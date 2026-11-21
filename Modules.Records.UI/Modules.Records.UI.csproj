@@ -38,6 +38,12 @@
     <None Include="..\Documents\charges.json" Link="SeedData\charges.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- Development-only configuration defaults, loaded from the project directory by Program.cs.
+       Never part of the published app or the container image. -->
+  <ItemGroup>
+    <Content Update="appsettings.Development.defaults.json" CopyToPublishDirectory="Never" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Modules.Records.Application\Modules.Records.Application.csproj" />
     <ProjectReference Include="..\Shared.Infrastructure\Shared.Infrastructure.csproj" />

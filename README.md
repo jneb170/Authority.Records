@@ -51,7 +51,7 @@ Requires the .NET 10 SDK.
 DefaultDatabaseProvider=Sqlite dotnet run --project Modules.Records.UI
 ```
 
-This uses local SQLite files. Leave out `DefaultDatabaseProvider` to use the SQL Server connection in `appsettings`. Either way, migrations apply on startup, and the demo agency, demo users and sample dataset are seeded automatically.
+The app listens on <https://localhost:51753> and <http://localhost:51754>. It uses local SQLite files in `Modules.Records.UI/App_Data/`. The defaults are in `Modules.Records.UI/appsettings.Development.defaults.json`, and your gitignored `appsettings.Development.json` or `ConnectionStrings__SqliteAppConnection` / `ConnectionStrings__SqliteAuthConnection` environment variables override them. Leave out `DefaultDatabaseProvider` to use SQL Server instead, with `ConnectionStrings:DefaultConnection` set in your `appsettings.Development.json`. Either way, migrations apply on startup, and the demo agency, demo users and sample dataset are seeded automatically.
 
 Or run the production container:
 

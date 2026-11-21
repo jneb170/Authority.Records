@@ -19,6 +19,21 @@ using Shared.Infrastructure.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Committed development defaults (cross-platform SQLite paths under App_Data/, relative to the
+// project directory). appsettings.Development.json is gitignored for local secrets, so these live
+// in their own file. Inserted first, so it has the lowest precedence: appsettings*.json, user
+// secrets, environment variables and the command line all override it. Development only, and
+// excluded from publish (see the csproj), so production configuration never sees it.
+if (builder.Environment.IsDevelopment())
+{
+    builder.Configuration.Sources.Insert(0, new Microsoft.Extensions.Configuration.Json.JsonConfigurationSource
+    {
+        FileProvider = builder.Environment.ContentRootFileProvider,
+        Path = "appsettings.Development.defaults.json",
+        Optional = true,
+    });
+}
+
 // QuestPDF runs under the Community license (free for individuals and organizations with
 // annual gross revenue under $1M USD). If this product crosses that threshold, switch to a
 // paid license. Must be set once at startup before any PDF is generated, or QuestPDF throws.
