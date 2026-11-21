@@ -4,6 +4,9 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <!-- Same store as Modules.Records.UI, so the dev connection string set for the UI is also
+         used by the EF design-time factories (see Persistence/DesignTimeConfiguration.cs). -->
+    <UserSecretsId>c7b525e0-89c9-4079-8707-abeb2dd89675</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>
@@ -49,7 +52,7 @@
     </PackageReference>
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.15" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.15" />
-    <PackageReference Include="Polly" Version="8.9.0" />
+    <PackageReference Include="Polly" Version="8.9.1" />
   </ItemGroup>
 
   <ItemGroup>

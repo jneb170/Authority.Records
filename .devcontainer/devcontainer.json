@@ -1,0 +1,38 @@
+// Dev container for GitHub Codespaces and VS Code "Reopen in Container".
+// Opens with the .NET 10 SDK, C# Dev Kit and restored NuGet packages, so the solution
+// builds, tests and runs from any machine with a browser.
+{
+  "name": "Authority.Records",
+  "image": "mcr.microsoft.com/devcontainers/dotnet:2-10.0-noble",
+  "containerEnv": {
+    // There is no SQL Server in the container, so `dotnet run` uses the SQLite provider
+    // (as production does). Migrations and demo seeding run on startup.
+    "DefaultDatabaseProvider": "Sqlite",
+    "ConnectionStrings__SqliteAppConnection": "Data Source=/home/vscode/.local/share/Authority.Records/app.db;Cache=Shared;Foreign Keys=True",
+    "ConnectionStrings__SqliteAuthConnection": "Data Source=/home/vscode/.local/share/Authority.Records/auth.db;Cache=Shared;Foreign Keys=True"
+  },
+  "postCreateCommand": "dotnet dev-certs https && dotnet restore",
+  "portsAttributes": {
+    "51753": {
+      "label": "Authority Records (dotnet run)",
+      // Kestrel serves the dev certificate here; the forwarder talks HTTPS to it.
+      "protocol": "https",
+      "onAutoForward": "openBrowser"
+    },
+    "51754": {
+      "label": "Authority Records (HTTP, redirects to HTTPS)",
+      "onAutoForward": "silent"
+    },
+    "8080": {
+      "label": "Production-like demo (scripts/run-local-demo.sh)",
+      "onAutoForward": "openBrowser"
+    }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-dotnettools.csdevkit"
+      ]
+    }
+  }
+}

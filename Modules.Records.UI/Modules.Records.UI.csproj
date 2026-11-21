@@ -21,7 +21,7 @@
 
   <ItemGroup>
     <PackageReference Include="MediatR" Version="14.3.0" />
-    <PackageReference Include="QuestPDF" Version="2026.9.1" />
+    <PackageReference Include="QuestPDF" Version="2026.9.2" />
   </ItemGroup>
 
   <!-- Arimo (Apache/OFL, metric-identical to Arial) is embedded and registered at runtime so the
@@ -36,6 +36,12 @@
        so it is available in the published output / container (see ChargeSeedFile). -->
   <ItemGroup>
     <None Include="..\Documents\charges.json" Link="SeedData\charges.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Development-only configuration defaults, loaded from the project directory by Program.cs.
+       Never part of the published app or the container image. -->
+  <ItemGroup>
+    <Content Update="appsettings.Development.defaults.json" CopyToPublishDirectory="Never" />
   </ItemGroup>
 
   <ItemGroup>

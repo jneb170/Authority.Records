@@ -51,7 +51,25 @@ Requires the .NET 10 SDK.
 DefaultDatabaseProvider=Sqlite dotnet run --project Modules.Records.UI
 ```
 
-This uses local SQLite files. Leave out `DefaultDatabaseProvider` to use the SQL Server connection in `appsettings`. Either way, migrations apply on startup, and the demo agency, demo users and sample dataset are seeded automatically.
+The app listens on <https://localhost:51753> and <http://localhost:51754>. It uses local SQLite files in `Modules.Records.UI/App_Data/`. The defaults are in `Modules.Records.UI/appsettings.Development.defaults.json`, and your gitignored `appsettings.Development.json` or `ConnectionStrings__SqliteAppConnection` / `ConnectionStrings__SqliteAuthConnection` environment variables override them. Leave out `DefaultDatabaseProvider` to use SQL Server instead (see below). Either way, migrations apply on startup, and the demo agency, demo users and sample dataset are seeded automatically.
+
+### SQL Server connection
+
+No database credentials are committed. The default connection (`DefaultConnection` in `Shared.Infrastructure/appsettings.json`) is Windows integrated security against a local default instance:
+
+```
+Server=localhost;Database=AuthorityRecords;Integrated Security=True;TrustServerCertificate=True;
+```
+
+To use a SQL login or another server, put the connection string in user secrets. `Modules.Records.UI` and `Shared.Infrastructure` share one user-secrets store, so this one setting covers both the running UI (in Development) and the EF design-time tools (`dotnet ef`, `scripts/update-db.ps1`):
+
+```bash
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=localhost;Database=AuthorityRecords;User Id=<login>;Password=<password>;TrustServerCertificate=True;" --project Modules.Records.UI
+```
+
+Or set the `ConnectionStrings__DefaultConnection` environment variable. It overrides user secrets, and it is the only override outside the Development environment (for example `scripts/update-db.ps1 -Environment Production`).
+
+`dotnet ef migrations add`, `migrations script` and `has-pending-model-changes` don't connect to a database, so they work without any of this.
 
 Or run the production container:
 
@@ -64,6 +82,16 @@ docker run --rm -p 8080:8080 authority-records
 ```
 
 Then open <http://localhost:8080>.
+
+## Working in the cloud
+
+To work from any machine with a browser, open the repository in GitHub Codespaces (**Code → Codespaces → Create codespace on master**). The dev container in [`.devcontainer/`](.devcontainer/devcontainer.json) comes with the .NET 10 SDK, C# Dev Kit, an HTTPS dev certificate and restored packages, and it points the app at local SQLite files. In its terminal:
+
+```bash
+dotnet run --project Modules.Records.UI
+```
+
+The app opens on forwarded port 51753. `dotnet test ./Authority.Records.sln` and `scripts/run-local-demo.sh` (port 8080) work there too. The same container works locally with VS Code's **Dev Containers: Reopen in Container**.
 
 ## Tests
 
