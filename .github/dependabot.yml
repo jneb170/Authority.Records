@@ -33,3 +33,9 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    ignore:
+      # The SDK/runtime images must match the target framework and global.json, so a
+      # major bump (dotnet/sdk 10.0 -> 11.0) is part of a deliberate .NET upgrade. The
+      # unpaired 11.0 bumps broke the image build (dotnet restore rejects global.json).
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
