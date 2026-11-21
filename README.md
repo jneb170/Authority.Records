@@ -65,6 +65,16 @@ docker run --rm -p 8080:8080 authority-records
 
 Then open <http://localhost:8080>.
 
+## Working in the cloud
+
+To work from any machine with a browser, open the repository in GitHub Codespaces (**Code → Codespaces → Create codespace on master**). The dev container in [`.devcontainer/`](.devcontainer/devcontainer.json) comes with the .NET 10 SDK, C# Dev Kit, an HTTPS dev certificate and restored packages, and it points the app at local SQLite files. In its terminal:
+
+```bash
+dotnet run --project Modules.Records.UI
+```
+
+The app opens on forwarded port 51753. `dotnet test ./Authority.Records.sln` and `scripts/run-local-demo.sh` (port 8080) work there too. The same container works locally with VS Code's **Dev Containers: Reopen in Container**.
+
 ## Tests
 
 ```bash
