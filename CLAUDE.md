@@ -74,6 +74,7 @@ UI service → MediatR command/query → domain aggregate(s) via IApplicationDbC
 - **Scheduled read-model rebuilds** run in infrastructure background services and can repopulate projections from aggregate tables. If persisted data looks correct before restart but wrong after restart, inspect the rebuild path as well as the write path.
 - **Soft delete and tenant isolation** are enforced via EF Core global query filters. Use `IgnoreQueryFilters()` only when a test or admin flow truly needs deleted or cross-tenant data.
 - **Pessimistic record locking** is a first-class feature. Check aggregate methods before bypassing lock ownership or lifecycle rules in handlers or UI flows.
+- **No database credentials in tracked files.** The committed `DefaultConnection` uses integrated security. Developers supply SQL logins through user secrets (shared by `Modules.Records.UI` and `Shared.Infrastructure`) or `ConnectionStrings__DefaultConnection`. See the README's "SQL Server connection" section.
 - **Tests use xUnit.** Domain tests construct aggregates directly and assert on both state and raised domain events. Integration tests use in-memory SQLite with real DI wiring rather than heavy mocking.
 
 ## Important files to read before deeper changes
