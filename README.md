@@ -51,7 +51,25 @@ Requires the .NET 10 SDK.
 DefaultDatabaseProvider=Sqlite dotnet run --project Modules.Records.UI
 ```
 
-This uses local SQLite files. Leave out `DefaultDatabaseProvider` to use the SQL Server connection in `appsettings`. Either way, migrations apply on startup, and the demo agency, demo users and sample dataset are seeded automatically.
+This uses local SQLite files. Leave out `DefaultDatabaseProvider` to use SQL Server instead (see below). Either way, migrations apply on startup, and the demo agency, demo users and sample dataset are seeded automatically.
+
+### SQL Server connection
+
+No database credentials are committed. The default connection (`DefaultConnection` in `Shared.Infrastructure/appsettings.json`) is Windows integrated security against a local default instance:
+
+```
+Server=localhost;Database=AuthorityRecords;Integrated Security=True;TrustServerCertificate=True;
+```
+
+To use a SQL login or another server, put the connection string in user secrets. `Modules.Records.UI` and `Shared.Infrastructure` share one user-secrets store, so this one setting covers both the running UI (in Development) and the EF design-time tools (`dotnet ef`, `scripts/update-db.ps1`):
+
+```bash
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=localhost;Database=AuthorityRecords;User Id=<login>;Password=<password>;TrustServerCertificate=True;" --project Modules.Records.UI
+```
+
+Or set the `ConnectionStrings__DefaultConnection` environment variable. It overrides user secrets, and it is the only override outside the Development environment (for example `scripts/update-db.ps1 -Environment Production`).
+
+`dotnet ef migrations add`, `migrations script` and `has-pending-model-changes` don't connect to a database, so they work without any of this.
 
 Or run the production container:
 
