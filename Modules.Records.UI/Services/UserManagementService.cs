@@ -13,7 +13,8 @@ public sealed class UserManagementService(
     AuthDbContext authDb,
     IServiceScopeFactory serviceScopeFactory,
     IConfiguration configuration,
-    AuthenticationStateProvider authStateProvider) : IUserManagementService
+    AuthenticationStateProvider authStateProvider,
+    ILogger<UserManagementService> logger) : IUserManagementService
 {
     /// <summary>Returned when an agency admin acts on a user or agency outside their own agencies (#118).</summary>
     public const string OutsideYourAgencies =
@@ -277,6 +278,48 @@ public sealed class UserManagementService(
         return await userManager.ChangePasswordAsync(user, currentPassword, newPassword);
     }
 
+    public async Task<IdentityResult> UnlockAsync(string userId)
+    {
+        var user = await userManager.FindByIdAsync(userId);
+        if (user is null)
+            return IdentityResult.Failed(new IdentityError { Description = "User not found." });
+
+        if (!await CanManageUserAsync(userId))
+            return Refused();
+
+        var result = await userManager.SetLockoutEndDateAsync(user, null);
+        if (!result.Succeeded) return result;
+
+        result = await userManager.ResetAccessFailedCountAsync(user);
+        if (result.Succeeded)
+            logger.LogWarning("User {UserId} unlocked by {AdminId}.", userId, await GetCallerIdAsync());
+        return result;
+    }
+
+    public async Task<IdentityResult> ResetMfaAsync(string userId)
+    {
+        var user = await userManager.FindByIdAsync(userId);
+        if (user is null)
+            return IdentityResult.Failed(new IdentityError { Description = "User not found." });
+
+        if (!await CanManageUserAsync(userId))
+            return Refused();
+
+        // Both calls rotate the security stamp, so the user's open sessions end within a minute.
+        // A new key voids the old app entry; recovery codes are replaced when the user re-enrolls
+        // and cannot be redeemed meanwhile, because recovery sign-in needs two-factor enabled.
+        var result = await userManager.SetTwoFactorEnabledAsync(user, false);
+        if (!result.Succeeded) return result;
+
+        result = await userManager.ResetAuthenticatorKeyAsync(user);
+        if (result.Succeeded)
+            logger.LogWarning("Authenticator app for user {UserId} reset by {AdminId}.", userId, await GetCallerIdAsync());
+        return result;
+    }
+
+    private async Task<string?> GetCallerIdAsync()
+        => (await authStateProvider.GetAuthenticationStateAsync()).User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
     public async Task<IdentityResult> DeleteAsync(string userId)
     {
         var user = await userManager.FindByIdAsync(userId);
@@ -344,7 +387,9 @@ public sealed class UserManagementService(
 
     private static UserDto ToDto(ApplicationUser u, List<string> roles, List<Guid> agencyIds)
         => new(u.Id, u.Email ?? string.Empty, u.FirstName, u.LastName, u.FullName,
-               u.IsActive, u.JurisdictionId, u.AgencyId, roles, agencyIds);
+               u.IsActive, u.JurisdictionId, u.AgencyId, roles, agencyIds,
+               IsLockedOut: u.LockoutEnd is { } end && end > DateTimeOffset.UtcNow,
+               MfaEnabled: u.TwoFactorEnabled);
 
     private static async Task<List<UserDto>> BuildUserDtosAsync(AuthDbContext readDb, List<ApplicationUser> users)
     {
