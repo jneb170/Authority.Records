@@ -69,3 +69,7 @@ deploy/aws/*.example  text eol=lf
 #*.PDF   diff=astextplain
 #*.rtf   diff=astextplain
 #*.RTF   diff=astextplain
+
+# Spreadsheets published by Texas DPS (Documents/dps); never touch their bytes.
+*.xls  binary
+*.xlsx binary

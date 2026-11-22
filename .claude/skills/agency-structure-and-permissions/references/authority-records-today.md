@@ -43,29 +43,31 @@ or `Admin,Supervisor`; Super pages to `Super`; a few print pages list the five a
 roles. The incident, arrest, citation, name and location pages do not narrow by role.
 `NavMenu.razor` hides sections with `AuthorizeView Roles=...`.
 
-**Request guards (every command, coarse).** `AuthorizationBehavior` runs first in the
+**Request guards (every command and query, coarse).** `AuthorizationBehavior` runs first in the
 MediatR pipeline and enforces `[RequiresRole(...)]` and `[DemoOnly]` on request types
-(issue #125). Every command now carries `RequiresRole`, and
+(issue #125). Every command and query now carries `RequiresRole`, and
 `CommandAuthorizationCoverageTests` fails the build's tests when a new one does not. The
 attribute accepts comma-separated lists, and `RoleGroups` holds the shared ones:
 
-| Group | Roles | Commands |
+| Group | Roles | Requests |
 |---|---|---|
 | `RoleGroups.RecordWriters` | Admin, Supervisor, Officer, Records | Create and edit: locks, open, close, archive, links, narratives, mugshots, record numbers. The five create pages carry the same group in `[Authorize(Roles = ...)]` |
-| `RoleGroups.AdminOrSupervisor` | Admin, Supervisor | Every `SoftDelete*` and `Restore*` command; picklist item and setting changes, charge seeding, test-data generators |
-| `RoleGroups.AgencyStaff` | Admin, Supervisor, Officer, Dispatcher, Records | Only picklist default seeding, which `GetPicklistItemsQuery` sends while any reader views a form |
-| `RoleNames.Admin` | Admin | Charge catalog changes, agency configuration, jurisdiction hotkeys and maps key, read-model rebuild |
+| `RoleGroups.AdminOrSupervisor` | Admin, Supervisor | Every `SoftDelete*` and `Restore*` command, `VoidIncidentCommand` and `GetDeletedIncidentsQuery`; picklist item and setting changes, charge seeding, test-data generators |
+| `RoleGroups.AgencyStaff` | Admin, Supervisor, Officer, Dispatcher, Records | Every other records query (records, dashboard, map, picklists, charges, configuration reads, mugshot content), plus picklist default seeding, which `GetPicklistItemsQuery` sends while any reader views a form. The `/mugshots/{id}` endpoint requires the same group |
+| `RoleNames.Admin` | Admin | Charge catalog changes, agency configuration, jurisdiction hotkeys and maps key, read-model rebuild, the jurisdiction audit log query |
+| `RoleNames.Super` | Super | The cross-jurisdiction audit log query only |
 
-`Dispatcher` is read-only. `Super` and users with no role are refused every command.
-Queries are not guarded yet. The record pages hide what the server would refuse: Modify,
+`Dispatcher` is read-only. `Super` and users with no role are refused every command and
+every records query. The record pages hide what the server would refuse: Modify,
 "+ Add" and the New links (dashboard, list headers, the New shortcut) need `RecordWriters`;
-Delete, Delete draft, Restore, list-row delete and narrative Delete need `AdminOrSupervisor`.
-Empty-state hints that tell the user to enter modify mode (or upload a mugshot) are shown only
-to `RecordWriters`; a read-only user sees just the "No … linked/stored" title.
-Markup uses `<AuthorizeView Roles="@RoleGroups.X">`; code paths (shortcuts, `?autoModify`,
-the list delete column) use `RoleGroupExtensions.IsInRoleGroup` in `Modules.Records.UI/Helpers`.
-Both read the same `RoleGroups` constant as the command's `[RequiresRole]`, so change the
-group in one place. Hiding is a convenience; `AuthorizationBehavior` remains the guard.
+Delete, Delete draft, Void, Restore, "Show deleted", list-row actions and narrative Delete need
+`AdminOrSupervisor`. Empty-state hints that tell the user to enter modify mode (or upload a
+mugshot) are shown only to `RecordWriters`; a read-only user sees just the "No … linked/stored"
+title. Markup uses `<AuthorizeView Roles="@RoleGroups.X">`; code paths (shortcuts,
+`?autoModify`, the list actions column, `_canSupervise`) use `RoleGroupExtensions.IsInRoleGroup`
+in `Modules.Records.UI/Helpers`. Both read the same `RoleGroups` constant as the request's
+`[RequiresRole]`, so change the group in one place. Hiding is a convenience;
+`AuthorizationBehavior` remains the guard.
 
 **Aggregate policies (lifecycle, not identity).** `DefaultAuthorizationPolicy<T>` and its
 per-aggregate subclasses check lock ownership and record status. `IModificationContext`
@@ -84,7 +86,7 @@ log viewers. It records changes. It does not record views, searches, prints or e
 
 | Gap | Consequence |
 |---|---|
-| Commands are checked by coarse role group only; queries not at all | Any signed-in user can send any query; the UI hides refused actions by the same role groups |
+| Requests are checked by coarse role group only | Any agency user can read every record in the agency; the UI hides refused actions by the same role groups |
 | Roles are hard-coded strings in attributes | An agency cannot tailor access; a new role means a code change in many files |
 | No scope: no "own", no unit | A supervisor is a supervisor of the whole agency |
 | No organisation structure | No routing of approvals, no unit queues |
@@ -103,8 +105,8 @@ usable: seed the demo role bundle with enough permissions to explore, and none o
 
 Each step leaves the app working and the demo unchanged in behaviour.
 
-1. **Close the request-guard gap with roles first.** *(Done for commands: `RoleGroups`,
-   `CommandAuthorizationCoverageTests`. Queries remain.)* Add `[RequiresRole]` to every
+1. **Close the request-guard gap with roles first.** *(Done for commands and queries: `RoleGroups`,
+   `CommandAuthorizationCoverageTests`.)* Add `[RequiresRole]` to every
    mutating command, using today's role names, so the server refuses what the UI already
    hides. Add an architecture test that fails when a command in
    `Modules.Records.Application` has neither a `RequiresRole` nor an explicit

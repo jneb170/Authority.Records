@@ -1,0 +1,84 @@
+@* Asks for the reason a record is being voided (issue #122). The reason is required and is
+   kept on the record and in the audit log. *@
+@if (Visible)
+{
+    <div class="modal d-block ar-modal-backdrop" tabindex="-1" role="dialog" aria-modal="true"
+         aria-labelledby="void-dialog-title" @onkeydown="HandleKeyAsync">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content ar-modal-content ar-modal-content-danger">
+                <div class="modal-header ar-modal-header">
+                    <div class="ar-modal-title-wrap">
+                        <span class="ar-modal-icon ar-modal-icon-danger">
+                            <i class="bi bi-slash-circle" aria-hidden="true"></i>
+                        </span>
+                        <div>
+                            <h5 class="modal-title mb-0" id="void-dialog-title">@Title</h5>
+                            <div class="ar-modal-subtitle">The record keeps its number and stays visible, read only.</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-body ar-modal-body">
+                    <p>@Message</p>
+                    <label class="form-label" for="void-reason">Reason <span class="text-danger" aria-hidden="true">*</span></label>
+                    <textarea id="void-reason" class="form-control" rows="3" maxlength="@MaxLength"
+                              aria-required="true" aria-describedby="void-reason-help"
+                              placeholder="For example: duplicate of incident 26-000123"
+                              @ref="_reasonInput" @bind="_reason" @bind:event="oninput"></textarea>
+                    <div id="void-reason-help" class="form-text">@(_reason?.Length ?? 0) / @MaxLength characters</div>
+                </div>
+                <div class="modal-footer ar-modal-footer">
+                    <button class="btn btn-secondary" @onclick="Cancel">Cancel</button>
+                    <button class="btn btn-danger" disabled="@(!HasReason)" @onclick="Confirm">@ConfirmLabel</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public string Title { get; set; } = "Void record";
+    [Parameter] public string Message { get; set; } = "Why is this record being voided?";
+    [Parameter] public string ConfirmLabel { get; set; } = "Void";
+    [Parameter] public int MaxLength { get; set; } = 500;
+    [Parameter] public EventCallback<string> OnConfirm { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    private string? _reason;
+    private ElementReference _reasonInput;
+    private bool _focused;
+
+    private bool HasReason => !string.IsNullOrWhiteSpace(_reason);
+
+    protected override void OnParametersSet()
+    {
+        if (!Visible)
+        {
+            _focused = false;
+            _reason = null;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Visible && !_focused)
+        {
+            _focused = true;
+            try { await _reasonInput.FocusAsync(); } catch { /* element gone */ }
+        }
+    }
+
+    // Enter belongs to the textarea; only Escape is a shortcut here.
+    private async Task HandleKeyAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") await Cancel();
+    }
+
+    private async Task Confirm()
+    {
+        if (HasReason)
+            await OnConfirm.InvokeAsync(_reason!.Trim());
+    }
+
+    private Task Cancel() => OnCancel.InvokeAsync();
+}

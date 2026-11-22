@@ -3,6 +3,8 @@ using Modules.Records.Application.Charges.Commands.ActivateCharge;
 using Modules.Records.Application.Charges.Commands.CreateCharge;
 using Modules.Records.Application.Charges.Commands.DeactivateCharge;
 using Modules.Records.Application.Charges.Commands.DeleteCharge;
+using Modules.Records.Application.Charges.Commands.ImportDpsNibrsMapping;
+using Modules.Records.Application.Charges.Commands.ImportDpsOffenseCodes;
 using Modules.Records.Application.Charges.Commands.LinkChargeToArrest;
 using Modules.Records.Application.Charges.Commands.LinkChargeToCitation;
 using Modules.Records.Application.Charges.Commands.LinkChargeToIncident;
@@ -29,17 +31,23 @@ public sealed class ChargeService : IChargeService
         _sender = sender;
     }
 
-    public Task<IReadOnlyList<ChargeDto>> SearchAsync(string? term = null, bool includeInactive = false, bool citationEligibleOnly = false) =>
-        _sender.Send(new SearchChargesQuery(term, includeInactive, citationEligibleOnly));
+    public Task<IReadOnlyList<ChargeDto>> SearchAsync(string? term = null, bool includeInactive = false, bool citationEligibleOnly = false, DateOnly? effectiveOn = null, bool includeHistorical = false) =>
+        _sender.Send(new SearchChargesQuery(term, includeInactive, citationEligibleOnly, effectiveOn, includeHistorical));
 
     public Task<int> CountAsync(bool includeInactive = false) =>
         _sender.Send(new CountChargesQuery(includeInactive));
 
-    public Task<Guid> CreateAsync(string offenseName, string ucrCategory, string nibrsGroup, string crimeAgainst, string ucrCode, string chargeLevel, string? stateClass, bool isCitationEligible, bool isActive = true) =>
-        _sender.Send(new CreateChargeCommand(offenseName, ucrCategory, nibrsGroup, crimeAgainst, ucrCode, chargeLevel, stateClass, isCitationEligible, isActive));
+    public Task<Guid> CreateAsync(CreateChargeCommand command) =>
+        _sender.Send(command);
 
-    public Task UpdateAsync(Guid chargeId, string offenseName, string ucrCategory, string nibrsGroup, string crimeAgainst, string ucrCode, string chargeLevel, string? stateClass, bool isCitationEligible, bool isActive) =>
-        _sender.Send(new UpdateChargeCommand(chargeId, offenseName, ucrCategory, nibrsGroup, crimeAgainst, ucrCode, chargeLevel, stateClass, isCitationEligible, isActive));
+    public Task UpdateAsync(UpdateChargeCommand command) =>
+        _sender.Send(command);
+
+    public Task<DpsOffenseCodeImportResult> ImportDpsOffenseCodesAsync(byte[] content, DateOnly? effectiveFrom = null) =>
+        _sender.Send(new ImportDpsOffenseCodesCommand(content, effectiveFrom));
+
+    public Task<DpsNibrsMappingImportResult> ImportDpsNibrsMappingAsync(byte[] content) =>
+        _sender.Send(new ImportDpsNibrsMappingCommand(content));
 
     public Task ActivateAsync(Guid chargeId) =>
         _sender.Send(new ActivateChargeCommand(chargeId));

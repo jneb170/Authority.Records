@@ -19,6 +19,14 @@ public class DefaultAuthorizationPolicy<TAggregate>
                 "Deleted records cannot be locked.");
         }
 
+        // Voided records are final; not even a lock override reopens one for editing (#122).
+        if (aggregate.Status == RecordStatus.Voided)
+        {
+            throw new DomainException(
+                "record.voided",
+                "Voided records cannot be locked.");
+        }
+
         if (aggregate.Status == RecordStatus.Closed &&
             !context.CanOverrideLocks)
         {
@@ -53,6 +61,13 @@ public class DefaultAuthorizationPolicy<TAggregate>
             throw new DomainException(
                 "record.archived",
                 "Archived records cannot be modified.");
+        }
+
+        if (aggregate.Status == RecordStatus.Voided)
+        {
+            throw new DomainException(
+                "record.voided",
+                "Voided records cannot be modified.");
         }
 
         if (aggregate.Status == RecordStatus.Draft && !aggregate.IsLocked)

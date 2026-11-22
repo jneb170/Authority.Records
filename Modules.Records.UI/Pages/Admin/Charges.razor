@@ -2,7 +2,13 @@
 @attribute [Authorize(Roles = "Admin,Supervisor")]
 @inject IChargeService ChargeService
 @using Microsoft.AspNetCore.Authorization
+@using Modules.Records.Application.Charges.Commands.CreateCharge
+@using Modules.Records.Application.Charges.Commands.ImportDpsNibrsMapping
+@using Modules.Records.Application.Charges.Commands.ImportDpsOffenseCodes
+@using Modules.Records.Application.Charges.Commands.UpdateCharge
+@using Modules.Records.Application.Charges.Queries.SearchCharges
 @using Modules.Records.Application.DTOs
+@using Modules.Records.Domain.Common
 @using Modules.Records.UI.Services
 
 <AppPageTitle Title="Charges" />
@@ -38,12 +44,16 @@
         <div class="row g-2 align-items-end">
             <div class="col-md-6">
                 <label class="form-label">Search</label>
-                <input class="form-control form-control-sm" @bind="_searchTerm" @bind:event="oninput" placeholder="Offense name, UCR code, level..." />
+                <input class="form-control form-control-sm" @bind="_searchTerm" @bind:event="oninput" placeholder="Offense, statute (PC 30.02), DPS code, NIBRS code, level..." @onkeydown="SearchOnEnterAsync" />
             </div>
             <div class="col-md-3">
-                <div class="form-check form-switch mt-4">
+                <div class="form-check form-switch">
                     <input class="form-check-input" type="checkbox" id="inactiveSwitch" @bind="_includeInactive" />
                     <label class="form-check-label" for="inactiveSwitch">Include inactive</label>
+                </div>
+                <div class="form-check form-switch">
+                    <input class="form-check-input" type="checkbox" id="historicalSwitch" @bind="_includeHistorical" />
+                    <label class="form-check-label" for="historicalSwitch">Include superseded DPS rows</label>
                 </div>
             </div>
             <div class="col-md-3 text-md-end">
@@ -51,11 +61,112 @@
                 @if (_canManage)
                 {
                     <button class="btn btn-sm btn-outline-primary ms-2" @onclick="StartAdd">Add Charge</button>
+                    <button class="btn btn-sm btn-outline-primary ms-2" @onclick="() => _showImport = !_showImport">Import DPS files</button>
                 }
             </div>
         </div>
     </div>
 </div>
+
+@if (_showImport && _canManage)
+{
+    <div class="card mb-3">
+        <div class="card-body">
+            <h6 class="card-title">Import the Texas DPS offense code list</h6>
+            <p class="small text-muted mb-2">
+                Download the offense code spreadsheet (for example <code>v20offensecodes.xls</code>) from the DPS
+                "Appendix K - Offense Codes" page and upload it here. Imported rows are read-only. Codes a newer list
+                changes or drops are closed the day before its effective date and stay on the records that use them.
+                Re-importing the same file changes nothing.
+            </p>
+            <div class="row g-2 align-items-end">
+                <div class="col-md-5">
+                    <label class="form-label" for="dpsFile">Offense code workbook (.xls)</label>
+                    <InputFile id="dpsFile" class="form-control form-control-sm" accept=".xls,.xlsx" OnChange="OnImportFileSelected" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label" for="dpsEffective">Effective date</label>
+                    <input id="dpsEffective" type="date" class="form-control form-control-sm" @bind="_importEffectiveFrom" />
+                    <div class="form-text">Leave blank for version 19 (2023-09-01) or 20 (2025-09-01).</div>
+                </div>
+                <div class="col-md-4">
+                    <button class="btn btn-sm btn-success" disabled="@(_importContent is null || _importing)" @onclick="ImportAsync">
+                        @(_importing ? "Importing..." : "Import")
+                    </button>
+                </div>
+            </div>
+            @if (_importResult is not null)
+            {
+                <div class="alert @(_importResult.Conflicts.Count > 0 ? "alert-warning" : "alert-success") mt-3 mb-0 small">
+                    DPS list version @_importResult.Version, effective @_importResult.EffectiveFrom.ToString("yyyy-MM-dd"):
+                    @_importResult.RowsRead rows read, @_importResult.Added added, @_importResult.Unchanged unchanged,
+                    @_importResult.Superseded superseded, @_importResult.Retired retired.
+                    @if (_importResult.Conflicts.Count > 0)
+                    {
+                        <div class="mt-2 fw-semibold">@_importResult.Conflicts.Count row(s) not applied:</div>
+                        <ul class="mb-0">
+                            @foreach (var conflict in _importResult.Conflicts.Take(20))
+                            {
+                                <li>@conflict</li>
+                            }
+                        </ul>
+                    }
+                </div>
+            }
+
+            <hr />
+            <h6 class="card-title">Import the Texas UCR Offense Code Table (NIBRS mapping)</h6>
+            <p class="small text-muted mb-2">
+                Download <code>txucroffensecodetable.xlsx</code> from the DPS "NIBRS Technical Documentation" page and
+                upload it after the offense code list. Each current DPS code gets the NIBRS code or codes DPS assigns to it.
+                Where DPS lists several codes, the incident facts decide which applies; <code>999</code> is not
+                reportable and <code>LAD</code> (Class C) is the agency's decision. Re-importing the same table changes nothing.
+            </p>
+            <div class="row g-2 align-items-end">
+                <div class="col-md-5">
+                    <label class="form-label" for="nibrsFile">UCR offense code table (.xlsx)</label>
+                    <InputFile id="nibrsFile" class="form-control form-control-sm" accept=".xlsx,.xls" OnChange="OnMappingFileSelected" />
+                </div>
+                <div class="col-md-4">
+                    <button class="btn btn-sm btn-success" disabled="@(_mappingContent is null || _importing)" @onclick="ImportMappingAsync">
+                        @(_importing ? "Importing..." : "Import mapping")
+                    </button>
+                </div>
+            </div>
+            @if (_mappingResult is not null)
+            {
+                <div class="alert @(_mappingResult.Conflicts.Count > 0 ? "alert-warning" : "alert-success") mt-3 mb-0 small">
+                    @_mappingResult.SheetName: @_mappingResult.RowsRead rows read, @_mappingResult.Mapped mapped,
+                    @_mappingResult.Unchanged unchanged, @_mappingResult.NotInCatalog not in the catalog.
+                    @if (_mappingResult.CatalogRowsWithoutMapping > 0)
+                    {
+                        <text> @_mappingResult.CatalogRowsWithoutMapping current DPS row(s) are not in the table.</text>
+                    }
+                    @if (_mappingResult.Conflicts.Count > 0)
+                    {
+                        <div class="mt-2 fw-semibold">@_mappingResult.Conflicts.Count row(s) not applied:</div>
+                        <ul class="mb-0">
+                            @foreach (var conflict in _mappingResult.Conflicts.Take(20))
+                            {
+                                <li>@conflict</li>
+                            }
+                        </ul>
+                    }
+                    @if (_mappingResult.Notes.Count > 0)
+                    {
+                        <div class="mt-2 fw-semibold">@_mappingResult.Notes.Count note(s):</div>
+                        <ul class="mb-0">
+                            @foreach (var note in _mappingResult.Notes.Take(20))
+                            {
+                                <li>@note</li>
+                            }
+                        </ul>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+}
 
 @if (_showEditor && _canManage)
 {
@@ -68,12 +179,30 @@
                     <input class="form-control form-control-sm" @bind="_editOffenseName" />
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label">UCR Code</label>
+                    <label class="form-label">NIBRS (UCR) Code</label>
                     <input class="form-control form-control-sm" @bind="_editUcrCode" />
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label">Charge Level</label>
-                    <input class="form-control form-control-sm" @bind="_editChargeLevel" />
+                    <label class="form-label">Level / degree</label>
+                    <select class="form-select form-select-sm" @bind="_editLevel">
+                        <option value="">Choose...</option>
+                        @foreach (var level in OffenseLevels.All)
+                        {
+                            <option value="@level">@level.Label()</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Statute</label>
+                    <input class="form-control form-control-sm" @bind="_editStatuteCode" placeholder="PC" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Citation</label>
+                    <input class="form-control form-control-sm" @bind="_editStatuteCitation" placeholder="30.02(c)(2)" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">DPS offense code</label>
+                    <input class="form-control form-control-sm" @bind="_editDpsOffenseCode" placeholder="8 digits, if any" />
                 </div>
                 <div class="col-md-4">
                     <label class="form-label">UCR Category</label>
@@ -86,10 +215,6 @@
                 <div class="col-md-4">
                     <label class="form-label">Crime Against</label>
                     <input class="form-control form-control-sm" @bind="_editCrimeAgainst" />
-                </div>
-                <div class="col-md-3">
-                    <label class="form-label">State Class</label>
-                    <input class="form-control form-control-sm" @bind="_editStateClass" />
                 </div>
                 <div class="col-md-3">
                     <div class="form-check mt-4">
@@ -124,14 +249,20 @@
         }
         else
         {
+            @if (_charges.Count >= SearchChargesHandler.MaxResults)
+            {
+                <p class="small text-muted">Showing the first @SearchChargesHandler.MaxResults matches. Refine the search to see others.</p>
+            }
+            <div class="table-responsive">
             <table class="table table-sm align-middle mb-0">
                 <thead>
                     <tr>
                         <th>Offense</th>
-                        <th>UCR</th>
+                        <th>Statute</th>
                         <th>Level</th>
-                        <th>Crime Against</th>
-                        <th>State Class</th>
+                        <th>DPS code</th>
+                        <th>NIBRS</th>
+                        <th>Source / effective</th>
                         <th>Active</th>
                         <th>Citation</th>
                         <th></th>
@@ -140,18 +271,35 @@
                 <tbody>
                     @foreach (var charge in _charges)
                     {
-                        <tr class="@(!charge.IsActive ? "text-muted" : string.Empty)">
+                        <tr class="@(!charge.IsActive || charge.EffectiveTo is not null ? "text-muted" : string.Empty)">
                             <td>@charge.OffenseName</td>
-                            <td><code>@charge.UcrCode</code></td>
-                            <td>@charge.ChargeLevel</td>
-                            <td>@charge.CrimeAgainst</td>
-                            <td>@(string.IsNullOrWhiteSpace(charge.StateClass) ? "—" : charge.StateClass)</td>
+                            <td class="text-nowrap">@(charge.StatuteLabel ?? "—")</td>
+                            <td>@charge.LevelLabel</td>
+                            <td>@if (charge.DpsOffenseCode is not null) { <code>@charge.DpsOffenseCode</code> } else { <text>—</text> }</td>
+                            <td>@if (charge.NibrsLabel is { } nibrs) { <code title="@(charge.NibrsMappingKind is null ? null : "Texas UCR Offense Code Table")">@nibrs</code> } else { <text>—</text> }</td>
+                            <td class="small text-nowrap">
+                                @if (charge.IsAgencyDefined)
+                                {
+                                    <text>Agency</text>
+                                }
+                                else
+                                {
+                                    <text>DPS v@(charge.DpsListVersion), from @charge.EffectiveFrom?.ToString("yyyy-MM-dd")</text>
+                                    @if (charge.EffectiveTo is { } to)
+                                    {
+                                        <div>to @to.ToString("yyyy-MM-dd")</div>
+                                    }
+                                }
+                            </td>
                             <td>@(charge.IsActive ? "Yes" : "No")</td>
                             <td>@(charge.IsCitationEligible ? "Eligible" : "No")</td>
-                            <td class="text-end">
+                            <td class="text-end text-nowrap">
                                 @if (_canManage)
                                 {
-                                    <button class="btn btn-sm btn-outline-secondary me-1" @onclick="() => StartEdit(charge)">Edit</button>
+                                    @if (charge.IsAgencyDefined)
+                                    {
+                                        <button class="btn btn-sm btn-outline-secondary me-1" @onclick="() => StartEdit(charge)">Edit</button>
+                                    }
                                     @if (charge.IsActive)
                                     {
                                         <button class="btn btn-sm btn-outline-warning me-1" @onclick="() => DeactivateAsync(charge.Id)">Deactivate</button>
@@ -160,13 +308,17 @@
                                     {
                                         <button class="btn btn-sm btn-outline-success me-1" @onclick="() => ActivateAsync(charge.Id)">Activate</button>
                                     }
-                                    <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteAsync(charge.Id)">Delete</button>
+                                    @if (charge.IsAgencyDefined)
+                                    {
+                                        <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteAsync(charge.Id)">Delete</button>
+                                    }
                                 }
                             </td>
                         </tr>
                     }
                 </tbody>
             </table>
+            </div>
         }
     </div>
 </div>
@@ -180,6 +332,14 @@
     private IReadOnlyList<ChargeDto> _charges = [];
     private bool _loading = true;
     private bool _includeInactive = true;
+    private bool _includeHistorical;
+    private bool _showImport;
+    private byte[]? _importContent;
+    private DateOnly? _importEffectiveFrom;
+    private bool _importing;
+    private DpsOffenseCodeImportResult? _importResult;
+    private byte[]? _mappingContent;
+    private DpsNibrsMappingImportResult? _mappingResult;
     private string _searchTerm = string.Empty;
     private string? _error;
     private string? _successMessage;
@@ -190,8 +350,10 @@
     private string _editNibrsGroup = string.Empty;
     private string _editCrimeAgainst = string.Empty;
     private string _editUcrCode = string.Empty;
-    private string _editChargeLevel = string.Empty;
-    private string? _editStateClass;
+    private OffenseLevel? _editLevel;
+    private string? _editStatuteCode;
+    private string? _editStatuteCitation;
+    private string? _editDpsOffenseCode;
     private bool _editCitationEligible;
     private bool _editIsActive = true;
 
@@ -213,7 +375,7 @@
 
         try
         {
-            _charges = await ChargeService.SearchAsync(_searchTerm, includeInactive: _includeInactive);
+            _charges = await ChargeService.SearchAsync(_searchTerm, includeInactive: _includeInactive, includeHistorical: _includeHistorical);
         }
         catch (Exception ex)
         {
@@ -234,8 +396,10 @@
         _editNibrsGroup = string.Empty;
         _editCrimeAgainst = string.Empty;
         _editUcrCode = string.Empty;
-        _editChargeLevel = string.Empty;
-        _editStateClass = null;
+        _editLevel = null;
+        _editStatuteCode = null;
+        _editStatuteCitation = null;
+        _editDpsOffenseCode = null;
         _editCitationEligible = false;
         _editIsActive = true;
         _showEditor = true;
@@ -250,8 +414,10 @@
         _editNibrsGroup = charge.NibrsGroup;
         _editCrimeAgainst = charge.CrimeAgainst;
         _editUcrCode = charge.UcrCode;
-        _editChargeLevel = charge.ChargeLevel;
-        _editStateClass = charge.StateClass;
+        _editLevel = charge.OffenseLevel ?? OffenseLevels.FromLegacy(charge.ChargeLevel, charge.StateClass);
+        _editStatuteCode = charge.StatuteCode;
+        _editStatuteCitation = charge.StatuteCitation;
+        _editDpsOffenseCode = charge.DpsOffenseCode;
         _editCitationEligible = charge.IsCitationEligible;
         _editIsActive = charge.IsActive;
         _showEditor = true;
@@ -265,38 +431,123 @@
 
     private async Task SaveAsync()
     {
+        if (_editLevel is not { } level)
+        {
+            _error = "Choose the level / degree.";
+            return;
+        }
+
         await RunAsync(async () =>
         {
             if (_editingId.HasValue)
             {
-                await ChargeService.UpdateAsync(
+                await ChargeService.UpdateAsync(new UpdateChargeCommand(
                     _editingId.Value,
                     _editOffenseName,
                     _editUcrCategory,
                     _editNibrsGroup,
                     _editCrimeAgainst,
                     _editUcrCode,
-                    _editChargeLevel,
-                    _editStateClass,
+                    level,
                     _editCitationEligible,
-                    _editIsActive);
+                    _editIsActive,
+                    _editStatuteCode,
+                    _editStatuteCitation,
+                    _editDpsOffenseCode));
             }
             else
             {
-                await ChargeService.CreateAsync(
+                await ChargeService.CreateAsync(new CreateChargeCommand(
                     _editOffenseName,
                     _editUcrCategory,
                     _editNibrsGroup,
                     _editCrimeAgainst,
                     _editUcrCode,
-                    _editChargeLevel,
-                    _editStateClass,
+                    level,
                     _editCitationEligible,
-                    _editIsActive);
+                    _editIsActive,
+                    _editStatuteCode,
+                    _editStatuteCitation,
+                    _editDpsOffenseCode));
             }
 
             _showEditor = false;
         }, _editingId.HasValue ? "Charge updated." : "Charge created.");
+    }
+
+    private Task SearchOnEnterAsync(KeyboardEventArgs args) =>
+        args.Key == "Enter" ? LoadAsync() : Task.CompletedTask;
+
+    private async Task OnImportFileSelected(InputFileChangeEventArgs args)
+    {
+        _error = null;
+        _importResult = null;
+        _importContent = null;
+
+        try
+        {
+            await using var stream = args.File.OpenReadStream(ImportDpsOffenseCodesCommandValidator.MaxFileBytes);
+            using var buffer = new MemoryStream();
+            await stream.CopyToAsync(buffer);
+            _importContent = buffer.ToArray();
+        }
+        catch (Exception ex)
+        {
+            _error = $"Could not read {args.File.Name}: {ex.Message}";
+        }
+    }
+
+    private async Task ImportAsync()
+    {
+        if (_importContent is null) return;
+        _importing = true;
+        try
+        {
+            await RunAsync(async () =>
+            {
+                _importResult = await ChargeService.ImportDpsOffenseCodesAsync(_importContent, _importEffectiveFrom);
+            }, "DPS offense code list imported.");
+        }
+        finally
+        {
+            _importing = false;
+        }
+    }
+
+    private async Task OnMappingFileSelected(InputFileChangeEventArgs args)
+    {
+        _error = null;
+        _mappingResult = null;
+        _mappingContent = null;
+
+        try
+        {
+            await using var stream = args.File.OpenReadStream(ImportDpsNibrsMappingCommandValidator.MaxFileBytes);
+            using var buffer = new MemoryStream();
+            await stream.CopyToAsync(buffer);
+            _mappingContent = buffer.ToArray();
+        }
+        catch (Exception ex)
+        {
+            _error = $"Could not read {args.File.Name}: {ex.Message}";
+        }
+    }
+
+    private async Task ImportMappingAsync()
+    {
+        if (_mappingContent is null) return;
+        _importing = true;
+        try
+        {
+            await RunAsync(async () =>
+            {
+                _mappingResult = await ChargeService.ImportDpsNibrsMappingAsync(_mappingContent);
+            }, "Texas UCR Offense Code Table imported.");
+        }
+        finally
+        {
+            _importing = false;
+        }
     }
 
     private Task ActivateAsync(Guid chargeId) =>

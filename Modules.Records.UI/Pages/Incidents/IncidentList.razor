@@ -5,14 +5,24 @@
 @inject IKeyboardShortcutService ShortcutService
 @inject IUserLookupService UserLookupService
 @using Modules.Records.UI.Services
+@using Modules.Records.Application.Abstractions
 
 <AppPageTitle Title="Incidents" />
 
 <PageHeader Icon="bi-clipboard2-pulse-fill" Title="Incidents" Subtitle="Incident Reports">
     <Actions>
+        <div class="d-flex flex-wrap gap-2 page-header-actions">
+        @if (_canSupervise)
+        {
+            @* Deleted drafts are listed separately so they can be found and restored (#122). *@
+            <button class="btn btn-outline-secondary" aria-pressed="@(_showDeleted ? "true" : "false")" @onclick="ToggleDeletedAsync">
+                <i class="bi @(_showDeleted ? "bi-list-ul" : "bi-trash3") me-1"></i>@(_showDeleted ? "Show current" : "Show deleted")
+            </button>
+        }
         <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="createAuth">
             <a class="btn btn-primary" href="/incidents/create"><i class="bi bi-plus-lg me-1"></i>New Incident</a>
         </AuthorizeView>
+        </div>
     </Actions>
 </PageHeader>
 
@@ -63,7 +73,7 @@
 {
     <div class="list-results-summary">
         <div class="list-results-count">
-            <strong>@VisibleCount</strong> incident record@(VisibleCount == 1 ? string.Empty : "s")
+            <strong>@VisibleCount</strong> @(_showDeleted ? "deleted " : string.Empty)incident record@(VisibleCount == 1 ? string.Empty : "s")
         </div>
         <div class="list-results-flags">
             @if (ActiveFilterCount > 0)
@@ -91,10 +101,6 @@ else if (_incidents is not null)
         <caption class="visually-hidden">Incidents, sortable by column. Use the search and filter controls above to narrow results.</caption>
         <thead>
             <tr>
-                @if (_canDelete)
-                {
-                    <th style="width:3rem"></th>
-                }
                 <SortableColumnHeader ColumnKey="id"        Label="ID"
                     CurrentSortColumn="@_sortColumn" SortAscending="@_sortAscending" OnSort="SortBy" />
                 <SortableColumnHeader ColumnKey="incident"  Label="Incident #"
@@ -108,35 +114,51 @@ else if (_incidents is not null)
                 <SortableColumnHeader ColumnKey="created"   Label="Created"
                     MobileLabel="Created"
                     CurrentSortColumn="@_sortColumn" SortAscending="@_sortAscending" OnSort="SortBy" />
+                @if (_canSupervise)
+                {
+                    <th style="width:3rem"><span class="visually-hidden">Actions</span></th>
+                }
             </tr>
         </thead>
         <tbody>
             @if (!SortedIncidents.Any())
             {
-                <EmptyState Columns="@(_canDelete ? 7 : 6)"
-                            Message="@(ActiveFilterCount > 0 ? "No incidents match your filters." : "No incidents recorded.")"
-                            SubMessage="@(ActiveFilterCount > 0 ? "Adjust or clear the filters above to see more results." : "Create an incident record to begin tracking public-safety events.")" />
+                <EmptyState Columns="@(_canSupervise ? 7 : 6)"
+                            Message="@(ActiveFilterCount > 0 ? "No incidents match your filters." : _showDeleted ? "No deleted incidents." : "No incidents recorded.")"
+                            SubMessage="@(ActiveFilterCount > 0 ? "Adjust or clear the filters above to see more results." : _showDeleted ? "Deleted drafts appear here so they can be restored." : "Create an incident record to begin tracking public-safety events.")" />
             }
             @foreach (var i in SortedIncidents)
             {
                 <tr>
-                    @if (_canDelete)
+                    <td><a href="/incidents/@i.RecordNumber">@i.RecordNumber</a></td>
+                    <td><a href="/incidents/@i.RecordNumber">@i.Details.IncidentNum</a></td>
+                    <td>
+                        <StatusBadge Status="@i.Status" />
+                        @if (i.IsDeleted)
+                        {
+                            <span class="record-pill record-pill-danger ms-1"><i class="bi bi-trash3-fill" aria-hidden="true"></i><span>Deleted</span></span>
+                        }
+                    </td>
+                    <td>@i.ArrestCount</td>
+                    <td><LockBadge IsLocked="@i.IsLocked" LockedByName="@GetLockName(i.LockedByUserId)" Compact="true" /></td>
+                    <td>@i.CreatedAtUtc.ToShortDateString()</td>
+                    @if (_canSupervise)
                     {
                         <td>
-                            @* Only drafts can be deleted; opened incidents are part of the record (#122). *@
-                            @if (i.Status == "Draft")
+                            @* Row actions sit last so the record link, not Delete, is first in each row (#122).
+                               Only drafts can be deleted; opened incidents are voided from their page. *@
+                            @if (_showDeleted)
                             {
-                                <button class="btn btn-sm row-delete-button" title="Delete draft incident" aria-label="Delete draft incident"
+                                <button class="btn btn-sm btn-outline-success text-nowrap" title="Restore incident" aria-label="Restore incident @i.RecordNumber"
+                                        @onclick="() => RestoreAsync(i.Id, i.Details.IncidentNum)"><i class="bi bi-arrow-counterclockwise me-1"></i>Restore</button>
+                            }
+                            else if (i.Status == "Draft")
+                            {
+                                <button class="btn btn-sm row-delete-button" title="Delete draft incident" aria-label="Delete draft incident @i.RecordNumber"
                                         @onclick="() => InitiateDelete(i.Id, i.Details.IncidentNum)"><i class="bi bi-trash3"></i></button>
                             }
                         </td>
                     }
-                    <td><a href="/incidents/@i.RecordNumber">@i.RecordNumber</a></td>
-                    <td><a href="/incidents/@i.RecordNumber">@i.Details.IncidentNum</a></td>
-                    <td><StatusBadge Status="@i.Status" /></td>
-                    <td>@i.ArrestCount</td>
-                    <td><LockBadge IsLocked="@i.IsLocked" LockedByName="@GetLockName(i.LockedByUserId)" Compact="true" /></td>
-                    <td>@i.CreatedAtUtc.ToShortDateString()</td>
                 </tr>
             }
         </tbody>
@@ -152,6 +174,10 @@ else if (_incidents is not null)
 
 @code {
     private bool _filterExpanded = false;
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+    private bool _canSupervise;
+    private bool _canWrite;
+    private bool _showDeleted;
     private IReadOnlyList<IncidentDto>? _incidents;
     private Dictionary<Guid, string> _lockUserNames = [];
     private bool _loading = true;
@@ -207,22 +233,14 @@ else if (_incidents is not null)
         else { _sortColumn = column; _sortAscending = true; }
     }
 
-    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
-
-    // Mirror the commands' [RequiresRole]: the delete column is for AdminOrSupervisor (SoftDelete*),
-    // the New shortcut for RecordWriters (Create*). The header link uses <AuthorizeView>.
-    private bool _canDelete;
-    private bool _canWrite;
-
     protected override async Task OnInitializedAsync()
     {
-        _canDelete = await AuthState.IsInRoleGroupAsync(RoleGroups.AdminOrSupervisor);
-        _canWrite = await AuthState.IsInRoleGroupAsync(RoleGroups.RecordWriters);
         ShortcutService.OnNew += HandleShortcutNew;
+        _canSupervise = await AuthState.IsInRoleGroupAsync(RoleGroups.AdminOrSupervisor);
+        _canWrite = await AuthState.IsInRoleGroupAsync(RoleGroups.RecordWriters);
         try
         {
-            _incidents = await IncidentService.GetByJurisdictionAsync();
-            await ResolveLockedNamesAsync();
+            await ReloadAsync();
         }
         catch (Exception ex)
         {
@@ -272,11 +290,44 @@ else if (_incidents is not null)
         try
         {
             await IncidentService.SoftDeleteAsync(_deleteTargetId);
-            _incidents = await IncidentService.GetByJurisdictionAsync();
-            await ResolveLockedNamesAsync();
+            await ReloadAsync();
             _successMessage = string.IsNullOrWhiteSpace(_deleteTargetName)
                 ? "Incident deleted."
                 : $"Incident \"{_deleteTargetName}\" deleted.";
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    private async Task ReloadAsync()
+    {
+        _incidents = _showDeleted
+            ? await IncidentService.GetDeletedAsync()
+            : await IncidentService.GetByJurisdictionAsync();
+        await ResolveLockedNamesAsync();
+    }
+
+    private async Task ToggleDeletedAsync()
+    {
+        _error          = null;
+        _successMessage = null;
+        _showDeleted    = !_showDeleted;
+        _loading        = true;
+        try { await ReloadAsync(); }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _loading = false; }
+    }
+
+    private async Task RestoreAsync(Guid id, string name)
+    {
+        _error          = null;
+        _successMessage = null;
+        try
+        {
+            await IncidentService.RestoreAsync(id);
+            await ReloadAsync();
+            _successMessage = string.IsNullOrWhiteSpace(name)
+                ? "Incident restored."
+                : $"Incident \"{name}\" restored.";
         }
         catch (Exception ex) { _error = ex.Message; }
     }

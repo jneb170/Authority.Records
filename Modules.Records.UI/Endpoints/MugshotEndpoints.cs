@@ -1,19 +1,22 @@
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Mugshots;
 using Modules.Records.Application.Mugshots.Queries.GetMugshotContent;
 
 namespace Modules.Records.UI.Endpoints;
 
 /// <summary>
-/// Serves mugshot images. Like the record pages (Pages/_Imports.razor), it requires a
-/// signed-in user; tenant isolation comes from the query filters behind
+/// Serves mugshot images to agency staff, the same roles <see cref="GetMugshotContentQuery"/>
+/// requires, so a user without one gets a 403 here rather than an error from the pipeline;
+/// tenant isolation comes from the query filters behind
 /// <see cref="GetMugshotContentQuery"/>, so another jurisdiction's mugshot is a 404.
 /// </summary>
 public static class MugshotEndpoints
 {
     public static IEndpointConventionBuilder MapMugshotEndpoints(this IEndpointRouteBuilder endpoints) =>
         endpoints.MapGet(MugshotUrls.RouteTemplate, GetMugshotAsync)
-            .RequireAuthorization();
+            .RequireAuthorization(new AuthorizeAttribute { Roles = RoleGroups.AgencyStaff });
 
     /// <summary>
     /// Mugshots used to be written to <c>wwwroot/uploads</c> and served as public static

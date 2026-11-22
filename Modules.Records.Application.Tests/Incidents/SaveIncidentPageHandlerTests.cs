@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
 using Modules.Records.Application.Tests.Infrastructure;
@@ -36,8 +37,8 @@ public sealed class SaveIncidentPageHandlerTests
             }
         });
 
-        var chargeToRemove = new Charge(jurisdictionId, agencyId, "Remove", "Cat", "Group", "Person", "001", "Misdemeanor", null, false);
-        var chargeToAdd = new Charge(jurisdictionId, agencyId, "Add", "Cat", "Group", "Person", "002", "Felony", null, false);
+        var chargeToRemove = new Charge(jurisdictionId, agencyId, "Remove", "Cat", "Group", "Person", "001", OffenseLevel.MisdemeanorUnspecified, false);
+        var chargeToAdd = new Charge(jurisdictionId, agencyId, "Add", "Cat", "Group", "Person", "002", OffenseLevel.FelonyUnspecified, false);
 
         db.Incidents.Add(incident);
         db.Charges.AddRange(chargeToRemove, chargeToAdd);
