@@ -166,6 +166,20 @@ internal static class AuditLogEntryFactory
                 $"Configuration {deleted.Key} deleted (was \"{deleted.PreviousValue}\"); the default now applies.");
         }
 
+        // NIBRS segments: the label names the offense code or the victim or offender number, never a descriptor.
+        if (domainEvent is IncidentNibrsSegmentChangedDomainEvent nibrs)
+        {
+            var severity = nibrs.Change == IncidentNibrsChanges.Removed ? "Warning" : "Information";
+            var verb = nibrs.Change switch
+            {
+                IncidentNibrsChanges.Added => "added",
+                IncidentNibrsChanges.Removed => "removed",
+                _ => "updated",
+            };
+            var what = nibrs.Segment == IncidentNibrsSegments.Offense ? $"NIBRS offense {nibrs.Label}" : nibrs.Label;
+            return new AuditLogMetadata(severity, "Incident", "Nibrs" + nibrs.Segment + nibrs.Change, $"{what} {verb}.");
+        }
+
         // Name detail rows: the event carries the kind and ids only, so the message names the kind (LEITSC section 2).
         switch (domainEvent)
         {
