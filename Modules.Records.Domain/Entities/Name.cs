@@ -703,7 +703,8 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         string reason,
         string? evidenceCodes,
         Guid? duplicateCandidateId,
-        IModificationContext context)
+        IModificationContext context,
+        TimeSpan lockTimeout)
     {
         ArgumentNullException.ThrowIfNull(retired);
         ArgumentNullException.ThrowIfNull(fieldsFromRetired);
@@ -719,8 +720,10 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         if (IsRetired || retired.IsRetired)
             throw new DomainException("name.merge.retired", "That name has already been merged into another record.");
 
-        EnsureCanModify(context);
-        retired.EnsureCanModify(context);
+        // Index upkeep by a reviewer: neither name needs the reviewer's lock, but one someone
+        // else has open for editing is refused (an expired lock counts as free).
+        EnsureNotLockedByAnother(context.UserId, lockTimeout, $"Name {RecordNumber}");
+        retired.EnsureNotLockedByAnother(context.UserId, lockTimeout, $"Name {retired.RecordNumber}");
 
         var fields = fieldsFromRetired.Distinct(StringComparer.Ordinal)
             .Select(key => NameMergeFields.Find(key) ?? throw new DomainException("name.merge.field", $"Unknown field '{key}'."))
@@ -796,7 +799,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
     /// merge added are removed. Detail and links added to this name after the merge stay here. The
     /// caller moves back the reports, photos and employer rows the merge recorded.
     /// </summary>
-    public NameUnmergeResult Unmerge(Name retired, NameMerge merge, string reason, IModificationContext context)
+    public NameUnmergeResult Unmerge(Name retired, NameMerge merge, string reason, IModificationContext context, TimeSpan lockTimeout)
     {
         ArgumentNullException.ThrowIfNull(retired);
         ArgumentNullException.ThrowIfNull(merge);
@@ -813,7 +816,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         if (IsDeleted)
             throw new DomainException("name.unmerge.deleted", "Restore the surviving name before undoing the merge.");
 
-        EnsureCanModify(context);
+        EnsureNotLockedByAnother(context.UserId, lockTimeout, $"Name {RecordNumber}");
 
         int fieldsKept = 0, rowsKept = 0;
 

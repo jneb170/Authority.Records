@@ -112,10 +112,10 @@ namespace Modules.Records.Domain.Entities
         /// an unmerge or a relink). The defendant snapshot printed on the citation is not changed.
         /// A citation someone else has open for editing is refused.
         /// </summary>
-        public void MoveDefendantLink(Guid fromNameId, Guid toNameId, Guid? mergeId, string? reason, Guid userId)
+        public void MoveDefendantLink(Guid fromNameId, Guid toNameId, Guid? mergeId, string? reason, Guid userId, TimeSpan lockTimeout)
         {
             NameLinkRules.EnsureMove(DefendantNameId, fromNameId, toNameId, "citation");
-            EnsureNotLockedByAnother(userId, $"Citation {CitationNum}");
+            EnsureNotLockedByAnother(userId, lockTimeout, $"Citation {CitationNum}");
 
             DefendantNameId = toNameId;
             AddDomainEvent(new NameLinkMovedDomainEvent(NameLinkRecordTypes.Citation, Id, fromNameId, toNameId, mergeId, reason, userId));

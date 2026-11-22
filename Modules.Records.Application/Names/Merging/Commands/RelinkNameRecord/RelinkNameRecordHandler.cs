@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Involvements;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -24,6 +25,7 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var userId = _tenantProvider.GetUserId();
         var reason = request.Reason.Trim();
+        var lockTimeout = await LockTimeoutResolver.ResolveAsync(_db, _tenantProvider.GetAgencyId(), cancellationToken);
 
         // A retired target resolves to the record it was merged into.
         var target = await ActiveNames.FindAsync(_db, request.ToNameId, jurisdictionId, cancellationToken)
@@ -37,14 +39,14 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
             case NameLinkRecordTypes.Arrest:
                 var arrest = await _db.Arrests.FirstOrDefaultAsync(a => a.Id == request.RecordId, cancellationToken)
                     ?? throw NotFound();
-                arrest.MoveNameLink(request.FromNameId, target.Id, null, reason, userId);
+                arrest.MoveNameLink(request.FromNameId, target.Id, null, reason, userId, lockTimeout);
                 await _db.SaveChangesAsync(cancellationToken);
                 break;
 
             case NameLinkRecordTypes.Citation:
                 var citation = await _db.Citations.FirstOrDefaultAsync(c => c.Id == request.RecordId, cancellationToken)
                     ?? throw NotFound();
-                citation.MoveDefendantLink(request.FromNameId, target.Id, null, reason, userId);
+                citation.MoveDefendantLink(request.FromNameId, target.Id, null, reason, userId, lockTimeout);
                 await _db.SaveChangesAsync(cancellationToken);
                 break;
 

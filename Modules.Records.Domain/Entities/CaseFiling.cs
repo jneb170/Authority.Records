@@ -174,7 +174,6 @@ public sealed class CaseFiling : AggregateRoot, IMultiTenant, IAgencyOwned
         AddDomainEvent(new CaseFilingDraftedDomainEvent(CaseId, IncidentId, Id, Number, ProsecutorOfficeId, refilesFilingId, byUserId));
     }
 
-    /// <summary>Changes the defendant, office, custody or charges of a draft.</summary>
     /// <summary>
     /// Moves the defendant link from one Master Name Index entry to another (a merge, an unmerge
     /// or a relink), whatever the filing's status. A packet already stored keeps the defendant as
@@ -188,6 +187,7 @@ public sealed class CaseFiling : AggregateRoot, IMultiTenant, IAgencyOwned
         AddDomainEvent(new NameLinkMovedDomainEvent(NameLinkRecordTypes.CaseFiling, Id, fromNameId, toNameId, mergeId, reason, userId));
     }
 
+    /// <summary>Changes the defendant, office, custody or charges of a draft.</summary>
     public void UpdateDraft(CaseFilingDetails details, Guid byUserId, DateTime nowUtc)
     {
         EnsureDraft("changed");

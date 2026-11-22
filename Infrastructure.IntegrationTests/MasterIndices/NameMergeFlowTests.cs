@@ -4,7 +4,10 @@ using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
+using Modules.Records.Application.Names.Commands.RestoreName;
 using Modules.Records.Application.Names.Commands.SaveNameEmail;
+using Modules.Records.Application.Names.Commands.SaveNameEmployer;
+using Modules.Records.Application.Names.Commands.SoftDeleteName;
 using Modules.Records.Application.Names.Duplicates.Commands.ScanNameDuplicates;
 using Modules.Records.Application.Names.Duplicates.Queries.GetNameDuplicateCandidates;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
@@ -18,6 +21,8 @@ using Modules.Records.Application.Names.Queries.GetNameByRecordNumber;
 using Modules.Records.Application.Names.Queries.SearchNames;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
 
 namespace Infrastructure.IntegrationTests.MasterIndices;
@@ -296,5 +301,89 @@ public sealed class NameMergeFlowTests : MasterIndexHarness
         Assert.DoesNotContain(await db.AuditLogReadModels.Select(a => a.Payload).ToListAsync(), p => p.Contains("234-56-7891") || p.Contains("234567891"));
         Assert.Contains(await db.AuditLogReadModels.Select(a => a.ActionType).ToListAsync(), t => t == "Merged");
         Assert.Contains(await db.AuditLogReadModels.Select(a => a.ActionType).ToListAsync(), t => t == "Unmerged");
+    }
+
+    [Fact]
+    public async Task Merge_MovesAnEmployerRow_OnADeletedPerson()
+    {
+        var survivor = await CreateNameAsync("Acme Supply", null, nameType: NameTypes.Business);
+        var retired = await CreateNameAsync("ACME Supply Co", null, nameType: NameTypes.Business);
+        var employee = await CreateNameAsync("Carter", "Marcus", Dob);
+        await Send(new SaveNameEmployerCommand(employee, null, "Acme Supply Co", retired, "Driver", null, null));
+        await Send(new SoftDeleteNameCommand(employee));
+
+        var merged = await MergeAsync(survivor, retired);
+        await Send(new RestoreNameCommand(employee));
+
+        await using (var db = CreateDb())
+        {
+            var row = Assert.Single(await db.Names.Where(n => n.Id == employee).SelectMany(n => n.Employers).ToListAsync());
+            Assert.Equal(survivor, row.EmployerNameId);
+        }
+
+        await Send(new SoftDeleteNameCommand(employee));
+        await Send(new UnmergeNameCommand(merged.MergeId, "Different businesses"));
+        await using (var db = CreateDb())
+        {
+            var row = Assert.Single(await db.Names.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(n => n.Id == employee).SelectMany(n => n.Employers).ToListAsync());
+            Assert.Equal(retired, row.EmployerNameId);
+        }
+    }
+
+    [Fact]
+    public async Task AnOldLinkEventReplayedAfterAnUnmerge_LeavesTheReadModelOnTheCurrentName()
+    {
+        var survivor = await CreateNameAsync("Carter", "Marcus", Dob);
+        var retired = await CreateNameAsync("Carter", "Marcus", Dob);
+        var arrest = await CreateArrestAsync(retired, AgencyA);
+        var merged = await MergeAsync(survivor, retired);
+        await Send(new UnmergeNameCommand(merged.MergeId, "Wrong merge"));
+
+        // An outbox retry delivers the merge's move after the unmerge's.
+        await Publish(new NameLinkMovedDomainEvent(NameLinkRecordTypes.Arrest, arrest, retired, survivor, merged.MergeId, null, UserA));
+
+        await using var db = CreateDb();
+        Assert.Equal(retired, (await db.ArrestReadModels.SingleAsync(a => a.Id == arrest)).NameId);
+    }
+
+    [Fact]
+    public async Task Preview_DoesNotPresetAnIdentifiedSurvivorToUnidentified()
+    {
+        var identified = await CreateNameAsync("Carter", "Marcus", Dob);
+        var johnDoe = await CreateNameAsync("Doe", "John");
+        await using (var db = CreateDb())
+        {
+            var doe = await db.Names.SingleAsync(n => n.Id == johnDoe);
+            doe.UpdateDetails(doe.NameType, doe.LastOrBusinessName, doe.FirstName, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, false, null, new UserModificationContext(UserA), isUnidentified: true);
+            await db.SaveChangesAsync();
+        }
+
+        var preview = await Send(new GetNameMergePreviewQuery(await NumberOf(identified), await NumberOf(johnDoe)));
+
+        var flag = Assert.Single(preview!.Fields, f => f.Key == NameMergeFields.IsUnidentified);
+        Assert.False(flag.FirstIsEmpty); // "No" is a value the survivor keeps by default
+        Assert.False(flag.SecondIsEmpty);
+    }
+
+    [Fact]
+    public async Task Merge_DoesNotNameAnotherAgencysLockedReport()
+    {
+        var survivor = await CreateNameAsync("Carter", "Marcus", Dob);
+        var retired = await CreateNameAsync("Carter", "Marcus", Dob);
+        var theirs = await CreateArrestAsync(retired, AgencyB);
+        await using (var db = CreateDb())
+        {
+            var arrest = await db.Arrests.IgnoreQueryFilters([QueryFilterNames.Agency]).SingleAsync(a => a.Id == theirs);
+            arrest.AcquireLock(new UserModificationContext(UserB), TimeSpan.FromMinutes(10));
+            await db.SaveChangesAsync();
+        }
+
+        var ex = await Assert.ThrowsAsync<DomainException>(() => MergeAsync(survivor, retired));
+
+        Assert.Equal("record.locked", ex.Code);
+        Assert.Contains("another agency", ex.Message);
+        Assert.DoesNotContain("AR-", ex.Message);
     }
 }

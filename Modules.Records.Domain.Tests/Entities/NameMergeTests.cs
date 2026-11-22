@@ -19,6 +19,7 @@ public sealed class NameMergeTests
     private static readonly Guid AgencyId = Guid.NewGuid();
     private static readonly Guid UserId = Guid.NewGuid();
     private static readonly IModificationContext Context = new Ctx(UserId);
+    private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(15);
 
     private static Name Person(string last, string first, DateTime? dob = null, string? ssn = null, int? height = null, string? dl = null) =>
         new(JurisdictionId, AgencyId, NameTypes.Person, last, first, null,
@@ -29,7 +30,7 @@ public sealed class NameMergeTests
             null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null);
 
     private static NameMerge Merge(Name survivor, Name retired, params string[] fieldsFromRetired) =>
-        survivor.Merge(retired, fieldsFromRetired, "Same SID and date of birth", "SAME_SID", null, Context);
+        survivor.Merge(retired, fieldsFromRetired, "Same SID and date of birth", "SAME_SID", null, Context, Timeout);
 
     // ── Merge ───────────────────────────────────────────────────────────────
 
@@ -209,14 +210,28 @@ public sealed class NameMergeTests
         retired.AcquireLock(new Ctx(Guid.NewGuid()), TimeSpan.FromMinutes(10));
 
         var ex = Assert.Throws<DomainException>(() => Merge(survivor, retired));
-        Assert.Equal("record.lock.ownership", ex.Code);
+        Assert.Equal("record.locked", ex.Code);
+    }
+
+    [Fact]
+    public void Merge_TreatsAnExpiredLockAsFree()
+    {
+        var survivor = Person("Smith", "John");
+        var retired = Person("Smith", "John");
+        retired.AcquireLock(new Ctx(Guid.NewGuid()), TimeSpan.FromMinutes(10));
+
+        // The other user's lock has outlived the timeout, as when a browser was closed mid-edit.
+        survivor.Merge(retired, [], "Same person", null, null, Context, lockTimeout: TimeSpan.Zero);
+
+        Assert.True(retired.IsRetired);
+        Assert.False(retired.IsLocked);
     }
 
     [Fact]
     public void Merge_RequiresAReason()
     {
         var ex = Assert.Throws<DomainException>(() =>
-            Person("Smith", "John").Merge(Person("Smith", "John"), [], "  ", null, null, Context));
+            Person("Smith", "John").Merge(Person("Smith", "John"), [], "  ", null, null, Context, Timeout));
         Assert.Equal("name.merge.reason", ex.Code);
     }
 
@@ -244,7 +259,7 @@ public sealed class NameMergeTests
 
         var merge = Merge(survivor, retired,
             NameMergeFields.LastOrBusinessName, NameMergeFields.SocialSecurityNumber, NameMergeFields.HeightInches);
-        var result = survivor.Unmerge(retired, merge, "Different people: fingerprints differ", Context);
+        var result = survivor.Unmerge(retired, merge, "Different people: fingerprints differ", Context, Timeout);
 
         Assert.False(retired.IsRetired);
         Assert.Null(retired.MergedAtUtc);
@@ -269,7 +284,7 @@ public sealed class NameMergeTests
         var merge = Merge(survivor, retired, NameMergeFields.HeightInches);
 
         survivor.RecordDescriptors(DateTime.UtcNow.Date, new NameDescriptors(74, null, null, null, null), null, Context);
-        var result = survivor.Unmerge(retired, merge, "Wrong merge", Context);
+        var result = survivor.Unmerge(retired, merge, "Wrong merge", Context, Timeout);
 
         Assert.Equal(74, survivor.HeightInches);
         Assert.Equal(1, result.FieldsKept);
@@ -284,7 +299,7 @@ public sealed class NameMergeTests
         var retired = Person("Smith", "John", new DateTime(1980, 2, 1));
         var merge = Merge(survivor, retired, NameMergeFields.DateOfBirth);
 
-        survivor.Unmerge(retired, merge, "Wrong merge", Context);
+        survivor.Unmerge(retired, merge, "Wrong merge", Context, Timeout);
 
         Assert.Equal(new DateTime(1980, 1, 2), survivor.DateOfBirth);
         Assert.False(other.IsRemoved);
@@ -299,7 +314,7 @@ public sealed class NameMergeTests
         var first = Merge(a, b);
         Merge(c, a);
 
-        var ex = Assert.Throws<DomainException>(() => a.Unmerge(b, first, "Wrong merge", Context));
+        var ex = Assert.Throws<DomainException>(() => a.Unmerge(b, first, "Wrong merge", Context, Timeout));
         Assert.Equal("name.unmerge.chained", ex.Code);
     }
 
@@ -309,9 +324,9 @@ public sealed class NameMergeTests
         var survivor = Person("Smith", "John");
         var retired = Person("Smith", "John");
         var merge = Merge(survivor, retired);
-        survivor.Unmerge(retired, merge, "Wrong merge", Context);
+        survivor.Unmerge(retired, merge, "Wrong merge", Context, Timeout);
 
-        Assert.Throws<DomainException>(() => survivor.Unmerge(retired, merge, "Again", Context));
+        Assert.Throws<DomainException>(() => survivor.Unmerge(retired, merge, "Again", Context, Timeout));
     }
 
     // ── Moving links ────────────────────────────────────────────────────────
@@ -324,7 +339,7 @@ public sealed class NameMergeTests
         var arrest = new Arrest(JurisdictionId, AgencyId, from, DateTime.UtcNow.AddDays(-1), "AR-2026-000001", null);
         arrest.ClearDomainEvents();
 
-        arrest.MoveNameLink(from, to, null, "Wrong person chosen", UserId);
+        arrest.MoveNameLink(from, to, null, "Wrong person chosen", UserId, Timeout);
 
         Assert.Equal(to, arrest.NameId);
         var moved = Assert.Single(arrest.DomainEvents.OfType<NameLinkMovedDomainEvent>());
@@ -340,11 +355,24 @@ public sealed class NameMergeTests
         var arrest = new Arrest(JurisdictionId, AgencyId, from, DateTime.UtcNow.AddDays(-1), "AR-2026-000002", null);
 
         Assert.Equal("name.link.stale", Assert.Throws<DomainException>(() =>
-            arrest.MoveNameLink(Guid.NewGuid(), Guid.NewGuid(), null, null, UserId)).Code);
+            arrest.MoveNameLink(Guid.NewGuid(), Guid.NewGuid(), null, null, UserId, Timeout)).Code);
 
         arrest.AcquireLock(new Ctx(Guid.NewGuid()), TimeSpan.FromMinutes(10));
         Assert.Equal("record.locked", Assert.Throws<DomainException>(() =>
-            arrest.MoveNameLink(from, Guid.NewGuid(), null, null, UserId)).Code);
+            arrest.MoveNameLink(from, Guid.NewGuid(), null, null, UserId, Timeout)).Code);
+    }
+
+    [Fact]
+    public void Arrest_MoveNameLink_IgnoresAnExpiredLock()
+    {
+        var from = Guid.NewGuid();
+        var to = Guid.NewGuid();
+        var arrest = new Arrest(JurisdictionId, AgencyId, from, DateTime.UtcNow.AddDays(-1), "AR-2026-000003", null);
+        arrest.AcquireLock(new Ctx(Guid.NewGuid()), TimeSpan.FromMinutes(10));
+
+        arrest.MoveNameLink(from, to, null, null, UserId, TimeSpan.Zero);
+
+        Assert.Equal(to, arrest.NameId);
     }
 
     [Fact]
@@ -355,7 +383,7 @@ public sealed class NameMergeTests
         var citation = new Citation(JurisdictionId, AgencyId, "Speeding", DateTime.UtcNow.AddDays(-1), "C-1");
         citation.UpdateDetails("Speeding", citation.IssueDate, null, "C-1", from, Context);
 
-        citation.MoveDefendantLink(from, to, null, null, UserId);
+        citation.MoveDefendantLink(from, to, null, null, UserId, Timeout);
 
         Assert.Equal(to, citation.DefendantNameId);
     }

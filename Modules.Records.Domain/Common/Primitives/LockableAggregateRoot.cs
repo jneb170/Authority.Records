@@ -104,15 +104,20 @@ public abstract class LockableAggregateRoot<TAggregate>
     /// <summary>
     /// Index upkeep that moves a link without changing what the record says (a name merge or
     /// relink) does not need the record's lock, but it must not change a record someone else has
-    /// open for editing: their save would put the old link back.
+    /// open for editing: their save would put the old link back. A lock past its timeout is
+    /// treated as free, as <see cref="AcquireLock"/> treats it.
     /// </summary>
-    protected void EnsureNotLockedByAnother(Guid userId, string description)
+    protected void EnsureNotLockedByAnother(Guid userId, TimeSpan lockTimeout, string description)
     {
-        if (IsLocked && LockedByUserId != userId)
+        if (IsLockedByAnother(userId, lockTimeout))
             throw new DomainException(
                 "record.locked",
                 $"{description} is being edited by another user. Try again when it is released.");
     }
+
+    /// <summary>True while another user holds a lock that has not yet timed out.</summary>
+    public bool IsLockedByAnother(Guid userId, TimeSpan lockTimeout) =>
+        IsLocked && LockedByUserId != userId && LockExpirationStrategy.IsLockActive((TAggregate)this, lockTimeout, Clock);
 
     protected virtual void EnsureCanLock(IModificationContext context)
     {

@@ -112,10 +112,10 @@ namespace Modules.Records.Domain.Entities
         /// arrested is not changed, and the record's lifecycle does not block it, but a record
         /// someone else has open for editing is refused.
         /// </summary>
-        public void MoveNameLink(Guid fromNameId, Guid toNameId, Guid? mergeId, string? reason, Guid userId)
+        public void MoveNameLink(Guid fromNameId, Guid toNameId, Guid? mergeId, string? reason, Guid userId, TimeSpan lockTimeout)
         {
             NameLinkRules.EnsureMove(NameId, fromNameId, toNameId, "arrest");
-            EnsureNotLockedByAnother(userId, $"Arrest {ArrestNum}");
+            EnsureNotLockedByAnother(userId, lockTimeout, $"Arrest {ArrestNum}");
 
             NameId = toNameId;
             AddDomainEvent(new NameLinkMovedDomainEvent(NameLinkRecordTypes.Arrest, Id, fromNameId, toNameId, mergeId, reason, userId));

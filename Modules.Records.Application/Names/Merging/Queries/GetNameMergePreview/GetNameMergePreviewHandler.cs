@@ -2,6 +2,7 @@ using System.Globalization;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Names.Matching;
@@ -26,6 +27,7 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
     {
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var userId = _tenantProvider.GetUserId();
+        var lockTimeout = await LockTimeoutResolver.ResolveAsync(_db, _tenantProvider.GetAgencyId(), cancellationToken);
 
         var numbers = new[] { request.FirstRecordNumber, request.SecondRecordNumber };
         var names = await _db.Names
@@ -48,7 +50,7 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
         {
             if (name.IsRetired)
                 problems.Add($"Name {name.RecordNumber} has already been merged into another record.");
-            else if (name.IsLocked && name.LockedByUserId != userId)
+            else if (name.IsLockedByAnother(userId, lockTimeout))
                 problems.Add($"Name {name.RecordNumber} is being edited by another user. Try again when it is released.");
         }
 
@@ -126,8 +128,11 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
                 x.Field.Label,
                 Display(x.Field, x.First, labels, addresses),
                 Display(x.Field, x.Second, labels, addresses),
-                string.IsNullOrEmpty(x.First) || x.First == "false",
-                string.IsNullOrEmpty(x.Second) || x.Second == "false"))
+                // A flag always has a value: "No" is a choice, not a blank, so the survivor keeps
+                // its own unless the reviewer picks the other (an identified person is never
+                // preset to "unidentified" by a John Doe record).
+                string.IsNullOrEmpty(x.First),
+                string.IsNullOrEmpty(x.Second)))
             .ToList();
     }
 

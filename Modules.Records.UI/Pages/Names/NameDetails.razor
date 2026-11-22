@@ -655,12 +655,13 @@ else if (_name is not null)
 
     <MugshotGallery NameId="_name.Id" CanModify="_modifyMode" />
 
-    <NameMergeHistory NameId="_name.Id" OnChanged="() => LoadAsync(false)" />
+    <NameMergeHistory NameId="_name.Id" OnChanged="OnMergeChangedAsync" />
 
     @if (!_name.IsRetired)
     {
         <AuthorizeView Roles="@RoleGroups.NameIndexReviewers" Context="relinkAuth">
-            <NameLinksPanel NameId="_name.Id" />
+            @* Re-keyed after an unmerge, so it lists what is linked now. *@
+            <NameLinksPanel @key="_linksVersion" NameId="_name.Id" />
         </AuthorizeView>
     }
 
@@ -787,6 +788,15 @@ else if (_name is not null)
     private string WorkPhoneLabel => _editNameType == NameTypes.Business ? "Secondary Phone" : "Work Phone";
 
     [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    private int _linksVersion;
+
+    /// <summary>An unmerge moved links and fields back: reload the name and its linked records.</summary>
+    private async Task OnMergeChangedAsync()
+    {
+        _linksVersion++;
+        await LoadAsync(false);
+    }
 
     // Mirrors [RequiresRole(RoleGroups.RecordWriters)] on Acquire*Lock, so the Modify shortcut and
     // ?autoModify don't send a command the server will refuse. The buttons use <AuthorizeView>.

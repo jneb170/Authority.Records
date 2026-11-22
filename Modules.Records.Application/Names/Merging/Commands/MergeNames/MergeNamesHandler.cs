@@ -34,7 +34,12 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
         var survivor = await NameMergeLoading.LoadAsync(_db, _tenantProvider, survivorId, cancellationToken);
         var retired = await NameMergeLoading.LoadAsync(_db, _tenantProvider, retiredId, cancellationToken);
 
-        var merge = survivor.Merge(retired, request.FieldsFromRetired, request.Reason, evidenceCodes, candidate?.Id, _modificationContext);
+        var reviewerAgencyId = _tenantProvider.GetAgencyId();
+        var locks = new MergeLocks(_db, reviewerAgencyId);
+        var nameLockTimeout = await locks.TimeoutForAsync(reviewerAgencyId, cancellationToken);
+
+        var merge = survivor.Merge(retired, request.FieldsFromRetired, request.Reason, evidenceCodes, candidate?.Id,
+            _modificationContext, nameLockTimeout);
 
         // Reports in every agency move: the name index is shared by the jurisdiction, and a link
         // left on the retired name would split the person's history. Deleted reports move too, so
@@ -47,7 +52,8 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
             .ToListAsync(cancellationToken);
         foreach (var arrest in arrests)
         {
-            arrest.MoveNameLink(retiredId, survivorId, merge.Id, null, userId);
+            var timeout = await locks.TimeoutForAsync(arrest.AgencyId, cancellationToken);
+            locks.Move(arrest.AgencyId, () => arrest.MoveNameLink(retiredId, survivorId, merge.Id, null, userId, timeout));
             merge.Record(NameMergeEntryKinds.Arrest, arrest.Id);
             reportLinks++;
         }
@@ -58,7 +64,8 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
             .ToListAsync(cancellationToken);
         foreach (var citation in citations)
         {
-            citation.MoveDefendantLink(retiredId, survivorId, merge.Id, null, userId);
+            var timeout = await locks.TimeoutForAsync(citation.AgencyId, cancellationToken);
+            locks.Move(citation.AgencyId, () => citation.MoveDefendantLink(retiredId, survivorId, merge.Id, null, userId, timeout));
             merge.Record(NameMergeEntryKinds.Citation, citation.Id);
             reportLinks++;
         }
@@ -182,11 +189,15 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
         return moved;
     }
 
-    /// <summary>A merged business: other names' employer rows naming it now name the survivor.</summary>
+    /// <summary>
+    /// A merged business: other names' employer rows naming it now name the survivor. Deleted names
+    /// too, so a restored person's employer is the surviving business.
+    /// </summary>
     private async Task MoveEmployerReferencesAsync(
         Guid jurisdictionId, Guid survivorId, Guid retiredId, NameMerge merge, Guid userId, CancellationToken cancellationToken)
     {
         var owners = await _db.Names
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .Where(n => n.JurisdictionId == jurisdictionId && n.MergedIntoNameId == null
                         && n.Id != survivorId && n.Id != retiredId
                         && n.Employers.Any(e => e.EmployerNameId == retiredId))

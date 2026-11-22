@@ -34,7 +34,9 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
         var survivor = await NameMergeLoading.LoadAsync(_db, _tenantProvider, merge.SurvivorNameId, cancellationToken);
         var retired = await NameMergeLoading.LoadAsync(_db, _tenantProvider, merge.RetiredNameId, cancellationToken);
 
-        var result = survivor.Unmerge(retired, merge, request.Reason, _modificationContext);
+        var locks = new MergeLocks(_db, _tenantProvider.GetAgencyId());
+        var nameLockTimeout = await locks.TimeoutForAsync(_tenantProvider.GetAgencyId(), cancellationToken);
+        var result = survivor.Unmerge(retired, merge, request.Reason, _modificationContext, nameLockTimeout);
 
         var survivorId = survivor.Id;
         var retiredId = retired.Id;
@@ -54,7 +56,10 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
         {
             var moved = arrest.NameId == survivorId;
             if (moved)
-                arrest.MoveNameLink(survivorId, retiredId, merge.Id, null, userId);
+            {
+                var timeout = await locks.TimeoutForAsync(arrest.AgencyId, cancellationToken);
+                locks.Move(arrest.AgencyId, () => arrest.MoveNameLink(survivorId, retiredId, merge.Id, null, userId, timeout));
+            }
             Count(moved);
         }
 
@@ -66,7 +71,10 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
         {
             var moved = citation.DefendantNameId == survivorId;
             if (moved)
-                citation.MoveDefendantLink(survivorId, retiredId, merge.Id, null, userId);
+            {
+                var timeout = await locks.TimeoutForAsync(citation.AgencyId, cancellationToken);
+                locks.Move(citation.AgencyId, () => citation.MoveDefendantLink(survivorId, retiredId, merge.Id, null, userId, timeout));
+            }
             Count(moved);
         }
 
@@ -121,6 +129,7 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
             .Distinct()
             .ToList();
         var owners = await _db.Names
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .Where(n => n.JurisdictionId == jurisdictionId && ownerIds.Contains(n.Id))
             .Include(n => n.Employers)
             .ToListAsync(cancellationToken);
