@@ -93,7 +93,7 @@ Each offense row carries:
 | Cargo theft | For specific offenses |
 
 Entry screens should show only the attributes the chosen offense uses. The mandatory set
-per offense is in the NIBRS skill's `mandatories.md`.
+per offense is in `nibrs-ucr-reporting/references/mandatories.md`.
 
 NIBRS limits an incident to ten offenses, and some pairs cannot be reported together for
 the same victim (lesser included and mutually exclusive offenses). The report itself may
