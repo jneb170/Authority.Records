@@ -296,7 +296,10 @@ else if (_arrest is not null)
                     <div class="empty-state">
                         <i class="bi bi-person-vcard"></i>
                         <div class="fw-medium">No At Time Of data stored.</div>
-                        <div class="small mt-1">Enter modify mode and copy the current linked Name to capture a historical snapshot.</div>
+                        @if (_canWrite)
+                        {
+                            <div class="small mt-1">Enter modify mode and copy the current linked Name to capture a historical snapshot.</div>
+                        }
                     </div>
                 </div>
             }
@@ -615,7 +618,7 @@ else if (_arrest is not null)
 
     <RecordChargesSection Title="Charges"
                           EmptyTitle="No charges linked."
-                          EmptyHint="Add one or more charges in modify mode for this arrest."
+                          EmptyHint='@(_canWrite ? "Add one or more charges in modify mode for this arrest." : null)'
                           Charges="VisibleCharges"
                           ModifyMode="_modifyMode"
                           OnChargeSelected="LinkChargeAsync"
@@ -637,7 +640,10 @@ else if (_arrest is not null)
                 <div class="empty-state">
                     <i class="bi bi-link-45deg"></i>
                     <div class="fw-medium">No linked incidents.</div>
-                    <div class="small mt-1">Link this arrest to an incident in modify mode when case association is needed.</div>
+                    @if (_canWrite)
+                    {
+                        <div class="small mt-1">Link this arrest to an incident in modify mode when case association is needed.</div>
+                    }
                 </div>
             </div>
         }

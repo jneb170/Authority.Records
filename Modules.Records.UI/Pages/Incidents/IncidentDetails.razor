@@ -249,7 +249,10 @@ else if (_incident is not null)
                 <div class="empty-state">
                     <i class="bi bi-person-x"></i>
                     <div class="fw-medium">No arrests recorded.</div>
-                    <div class="small mt-1">Add an arrest from modify mode when this incident results in a custodial action.</div>
+                    @if (_canWrite)
+                    {
+                        <div class="small mt-1">Add an arrest from modify mode when this incident results in a custodial action.</div>
+                    }
                 </div>
             </div>
         }
@@ -304,7 +307,10 @@ else if (_incident is not null)
                 <div class="empty-state">
                     <i class="bi bi-file-earmark-minus"></i>
                     <div class="fw-medium">No citations recorded.</div>
-                    <div class="small mt-1">Add a citation from modify mode when an enforcement action is issued for this incident.</div>
+                    @if (_canWrite)
+                    {
+                        <div class="small mt-1">Add a citation from modify mode when an enforcement action is issued for this incident.</div>
+                    }
                 </div>
             </div>
         }
@@ -344,7 +350,7 @@ else if (_incident is not null)
 
     <RecordChargesSection Title="Charges"
                           EmptyTitle="No charges linked."
-                          EmptyHint="Add one or more charges in modify mode when the incident needs offense tracking."
+                          EmptyHint='@(_canWrite ? "Add one or more charges in modify mode when the incident needs offense tracking." : null)'
                           Charges="VisibleCharges"
                           ModifyMode="_modifyMode"
                           OnChargeSelected="LinkChargeAsync"

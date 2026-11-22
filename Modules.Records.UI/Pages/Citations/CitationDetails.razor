@@ -296,7 +296,10 @@ else if (_citation is not null)
                     <div class="empty-state">
                         <i class="bi bi-person-vcard"></i>
                         <div class="fw-medium">No At Time Of data stored.</div>
-                        <div class="small mt-1">Enter modify mode and copy the current linked Name to capture a historical snapshot.</div>
+                        @if (_canWrite)
+                        {
+                            <div class="small mt-1">Enter modify mode and copy the current linked Name to capture a historical snapshot.</div>
+                        }
                     </div>
                 </div>
             }
@@ -429,7 +432,10 @@ else if (_citation is not null)
                     <div class="empty-state">
                         <i class="bi bi-person-badge"></i>
                         <div class="fw-medium">No officer data stored.</div>
-                        <div class="small mt-1">Enter modify mode to assign an officer and store badge, title, and unit details.</div>
+                        @if (_canWrite)
+                        {
+                            <div class="small mt-1">Enter modify mode to assign an officer and store badge, title, and unit details.</div>
+                        }
                     </div>
                 </div>
             }
@@ -511,7 +517,10 @@ else if (_citation is not null)
                     <div class="empty-state">
                         <i class="bi bi-car-front"></i>
                         <div class="fw-medium">No vehicle data stored.</div>
-                        <div class="small mt-1">Enter modify mode to add the plate, state, make, style, and commercial flags needed for Texas printing.</div>
+                        @if (_canWrite)
+                        {
+                            <div class="small mt-1">Enter modify mode to add the plate, state, make, style, and commercial flags needed for Texas printing.</div>
+                        }
                     </div>
                 </div>
             }
@@ -597,7 +606,10 @@ else if (_citation is not null)
                     <div class="empty-state">
                         <i class="bi bi-journal-text"></i>
                         <div class="fw-medium">No Texas citation mapping data stored.</div>
-                        <div class="small mt-1">Enter modify mode to capture violation, appearance, and signature fields for Texas printing.</div>
+                        @if (_canWrite)
+                        {
+                            <div class="small mt-1">Enter modify mode to capture violation, appearance, and signature fields for Texas printing.</div>
+                        }
                     </div>
                 </div>
             }
@@ -809,7 +821,7 @@ else if (_citation is not null)
 
     <RecordChargesSection Title="Charges"
                           EmptyTitle="No charges linked."
-                          EmptyHint="Add citation-eligible charges in modify mode for this citation."
+                          EmptyHint='@(_canWrite ? "Add citation-eligible charges in modify mode for this citation." : null)'
                           Charges="VisibleCharges"
                           ModifyMode="_modifyMode"
                           CitationEligibleOnly="true"
@@ -832,7 +844,10 @@ else if (_citation is not null)
                 <div class="empty-state">
                     <i class="bi bi-link-45deg"></i>
                     <div class="fw-medium">No linked incidents.</div>
-                    <div class="small mt-1">Link this citation to an incident in modify mode when the record belongs to a larger case.</div>
+                    @if (_canWrite)
+                    {
+                        <div class="small mt-1">Link this citation to an incident in modify mode when the record belongs to a larger case.</div>
+                    }
                 </div>
             </div>
         }

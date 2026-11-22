@@ -60,6 +60,8 @@ attribute accepts comma-separated lists, and `RoleGroups` holds the shared ones:
 Queries are not guarded yet. The record pages hide what the server would refuse: Modify,
 "+ Add" and the New links (dashboard, list headers, the New shortcut) need `RecordWriters`;
 Delete, Delete draft, Restore, list-row delete and narrative Delete need `AdminOrSupervisor`.
+Empty-state hints that tell the user to enter modify mode (or upload a mugshot) are shown only
+to `RecordWriters`; a read-only user sees just the "No … linked/stored" title.
 Markup uses `<AuthorizeView Roles="@RoleGroups.X">`; code paths (shortcuts, `?autoModify`,
 the list delete column) use `RoleGroupExtensions.IsInRoleGroup` in `Modules.Records.UI/Helpers`.
 Both read the same `RoleGroups` constant as the command's `[RequiresRole]`, so change the
