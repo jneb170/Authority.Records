@@ -21,7 +21,9 @@ public sealed class NameMatchKeyProjectionHandler :
     INotificationHandler<NameRestoredDomainEvent>,
     INotificationHandler<NameProfileItemAddedDomainEvent>,
     INotificationHandler<NameProfileItemChangedDomainEvent>,
-    INotificationHandler<NameProfileItemRemovedDomainEvent>
+    INotificationHandler<NameProfileItemRemovedDomainEvent>,
+    INotificationHandler<NameMergedDomainEvent>,
+    INotificationHandler<NameUnmergedDomainEvent>
 {
     private readonly IApplicationDbContext _dbContext;
 
@@ -51,6 +53,19 @@ public sealed class NameMatchKeyProjectionHandler :
     public Task Handle(NameProfileItemRemovedDomainEvent notification, CancellationToken cancellationToken) =>
         RefreshForKindAsync(notification.NameId, notification.Kind, cancellationToken);
 
+    /// <summary>A merge moves detail rows between the names and retires one: both sets of keys change.</summary>
+    public async Task Handle(NameMergedDomainEvent notification, CancellationToken cancellationToken)
+    {
+        await RefreshAsync(notification.RetiredNameId, cancellationToken);
+        await RefreshAsync(notification.SurvivorNameId, cancellationToken);
+    }
+
+    public async Task Handle(NameUnmergedDomainEvent notification, CancellationToken cancellationToken)
+    {
+        await RefreshAsync(notification.SurvivorNameId, cancellationToken);
+        await RefreshAsync(notification.RetiredNameId, cancellationToken);
+    }
+
     /// <summary>Only aliases, dates of birth and identifiers have keys; other detail changes nothing here.</summary>
     private Task RefreshForKindAsync(Guid nameId, string kind, CancellationToken cancellationToken) =>
         kind is NameProfileItemKinds.Alias or NameProfileItemKinds.AdditionalDateOfBirth or NameProfileItemKinds.Identifier
@@ -67,7 +82,7 @@ public sealed class NameMatchKeyProjectionHandler :
             .FirstOrDefaultAsync(cancellationToken);
 
         IReadOnlyList<NameMatchKeyReadModel> desired = [];
-        if (name is not null && !name.IsDeleted)
+        if (name is not null && !name.IsDeleted && !name.IsRetired)
         {
             var stateIdTypeIds = await NameMatchKeyLoader.StateIdTypeIdsAsync(_dbContext, name.JurisdictionId, cancellationToken);
             desired = NameMatchKeyReadModel.KeysFor(name, stateIdTypeIds);

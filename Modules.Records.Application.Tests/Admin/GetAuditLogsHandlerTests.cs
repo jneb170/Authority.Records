@@ -249,6 +249,7 @@ public sealed class GetAuditLogsHandlerTests
         public DbSet<NameNickname> NameNicknames => throw new NotImplementedException();
         public DbSet<NameDuplicateCandidate> NameDuplicateCandidates => throw new NotImplementedException();
         public DbSet<NameDuplicateScanState> NameDuplicateScanStates => throw new NotImplementedException();
+        public DbSet<NameMerge> NameMerges => throw new NotImplementedException();
 
         public AuditLogTestDbContext(DbContextOptions<AuditLogTestDbContext> options) : base(options) { }
 

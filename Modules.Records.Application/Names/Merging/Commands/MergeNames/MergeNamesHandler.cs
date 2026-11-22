@@ -1,0 +1,234 @@
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Names.Matching;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Names.Merging.Commands.MergeNames;
+
+public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, MergeNamesResult>
+{
+    private readonly IApplicationDbContext _db;
+    private readonly ITenantProvider _tenantProvider;
+    private readonly IModificationContext _modificationContext;
+
+    public MergeNamesHandler(IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext)
+    {
+        _db = db;
+        _tenantProvider = tenantProvider;
+        _modificationContext = modificationContext;
+    }
+
+    public async Task<MergeNamesResult> Handle(MergeNamesCommand request, CancellationToken cancellationToken)
+    {
+        var jurisdictionId = _tenantProvider.GetJurisdictionId();
+        var userId = _modificationContext.UserId;
+        var survivorId = request.SurvivorNameId;
+        var retiredId = request.RetiredNameId;
+
+        var (candidate, evidenceCodes) = await EvidenceAsync(request, jurisdictionId, cancellationToken);
+
+        var survivor = await NameMergeLoading.LoadAsync(_db, _tenantProvider, survivorId, cancellationToken);
+        var retired = await NameMergeLoading.LoadAsync(_db, _tenantProvider, retiredId, cancellationToken);
+
+        var reviewerAgencyId = _tenantProvider.GetAgencyId();
+        var locks = new MergeLocks(_db, reviewerAgencyId);
+        var nameLockTimeout = await locks.TimeoutForAsync(reviewerAgencyId, cancellationToken);
+
+        var merge = survivor.Merge(retired, request.FieldsFromRetired, request.Reason, evidenceCodes, candidate?.Id,
+            _modificationContext, nameLockTimeout);
+
+        // Reports in every agency move: the name index is shared by the jurisdiction, and a link
+        // left on the retired name would split the person's history. Deleted reports move too, so
+        // a restored one points at the survivor.
+        var reportLinks = 0;
+
+        var arrests = await _db.Arrests
+            .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+            .Where(a => a.JurisdictionId == jurisdictionId && a.NameId == retiredId)
+            .ToListAsync(cancellationToken);
+        foreach (var arrest in arrests)
+        {
+            var timeout = await locks.TimeoutForAsync(arrest.AgencyId, cancellationToken);
+            locks.Move(arrest.AgencyId, () => arrest.MoveNameLink(retiredId, survivorId, merge.Id, null, userId, timeout));
+            merge.Record(NameMergeEntryKinds.Arrest, arrest.Id);
+            reportLinks++;
+        }
+
+        var citations = await _db.Citations
+            .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+            .Where(c => c.JurisdictionId == jurisdictionId && c.DefendantNameId == retiredId)
+            .ToListAsync(cancellationToken);
+        foreach (var citation in citations)
+        {
+            var timeout = await locks.TimeoutForAsync(citation.AgencyId, cancellationToken);
+            locks.Move(citation.AgencyId, () => citation.MoveDefendantLink(retiredId, survivorId, merge.Id, null, userId, timeout));
+            merge.Record(NameMergeEntryKinds.Citation, citation.Id);
+            reportLinks++;
+        }
+
+        var filings = await _db.CaseFilings
+            .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+            .Where(f => f.JurisdictionId == jurisdictionId && f.DefendantNameId == retiredId)
+            .ToListAsync(cancellationToken);
+        foreach (var filing in filings)
+        {
+            filing.MoveDefendantLink(retiredId, survivorId, merge.Id, null, userId);
+            merge.Record(NameMergeEntryKinds.CaseFiling, filing.Id);
+            reportLinks++;
+        }
+
+        // Current involvements only: unlinked ones are history of what the report once said.
+        var involvements = await _db.NameInvolvements
+            .IgnoreQueryFilters([QueryFilterNames.Agency])
+            .Where(i => i.JurisdictionId == jurisdictionId && i.NameId == retiredId)
+            .ToListAsync(cancellationToken);
+        var survivorRoles = (await _db.NameInvolvements
+                .IgnoreQueryFilters([QueryFilterNames.Agency])
+                .AsNoTracking()
+                .Where(i => i.JurisdictionId == jurisdictionId && i.NameId == survivorId)
+                .Select(i => new { i.OwnerType, i.OwnerId, i.RoleId })
+                .ToListAsync(cancellationToken))
+            .Select(i => (i.OwnerType, i.OwnerId, i.RoleId))
+            .ToHashSet();
+        var involvementsLeft = 0;
+        foreach (var involvement in involvements)
+        {
+            // The report already lists the survivor in this role: moving would list them twice.
+            if (survivorRoles.Contains((involvement.OwnerType, involvement.OwnerId, involvement.RoleId)))
+            {
+                involvementsLeft++;
+                continue;
+            }
+
+            involvement.MoveToName(retiredId, survivorId, merge.Id, null, userId);
+            merge.Record(NameMergeEntryKinds.Involvement, involvement.Id);
+            reportLinks++;
+        }
+
+        var photosMoved = await MovePhotosAsync(jurisdictionId, survivorId, retiredId, merge, userId, cancellationToken);
+        await MoveEmployerReferencesAsync(jurisdictionId, survivorId, retiredId, merge, userId, cancellationToken);
+        await ResolveDuplicatePairsAsync(jurisdictionId, survivorId, retiredId, userId, cancellationToken);
+
+        merge.Complete();
+        _db.NameMerges.Add(merge);
+
+        try
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            throw new DomainException("name.merge.concurrent",
+                "One of the records changed while the merge was being made. Reload and try again.", ex);
+        }
+
+        return new MergeNamesResult(
+            merge.Id,
+            survivor.RecordNumber,
+            retired.RecordNumber,
+            merge.EntriesOf(NameMergeEntryKinds.Field).Count(),
+            merge.EntriesOf(NameMergeEntryKinds.ProfileItem).Count(),
+            reportLinks,
+            photosMoved,
+            involvementsLeft);
+    }
+
+    /// <summary>
+    /// The evidence recorded with the merge: the queue pair's when the merge came from it, else the
+    /// two names scored the way the duplicate scan scores them, as catalogue codes.
+    /// </summary>
+    private async Task<(NameDuplicateCandidate? Candidate, string? Codes)> EvidenceAsync(
+        MergeNamesCommand request, Guid jurisdictionId, CancellationToken cancellationToken)
+    {
+        if (request.DuplicateCandidateId is { } candidateId)
+        {
+            var candidate = await _db.NameDuplicateCandidates
+                .AsNoTracking()
+                .FirstOrDefaultAsync(c => c.Id == candidateId && c.JurisdictionId == jurisdictionId, cancellationToken)
+                ?? throw new DomainException("duplicate.not-found", "That possible duplicate was not found.");
+            if (!candidate.Involves(request.SurvivorNameId) || !candidate.Involves(request.RetiredNameId))
+                throw new DomainException("name.merge.candidate", "That possible duplicate is not between these two names.");
+            return (candidate, candidate.EvidenceCodes);
+        }
+
+        var score = await new NameMatchFinder(_db).ScorePairAsync(jurisdictionId, request.SurvivorNameId, request.RetiredNameId, cancellationToken);
+        return (null, score is null ? null : NameMergeLoading.Codes(score));
+    }
+
+    private async Task<int> MovePhotosAsync(
+        Guid jurisdictionId, Guid survivorId, Guid retiredId, NameMerge merge, Guid userId, CancellationToken cancellationToken)
+    {
+        var links = await _db.MugshotLinks
+            .Where(l => l.JurisdictionId == jurisdictionId && l.OwnerType == MugshotOwnerTypes.Name
+                        && (l.OwnerId == retiredId || l.OwnerId == survivorId))
+            .ToListAsync(cancellationToken);
+
+        var survivorLinks = links.Where(l => l.OwnerId == survivorId).ToList();
+        var survivorHasPrimary = survivorLinks.Any(l => l.IsPrimary);
+        var nextOrder = survivorLinks.Count == 0 ? 0 : survivorLinks.Max(l => l.DisplayOrder) + 1;
+
+        var moved = 0;
+        foreach (var link in links.Where(l => l.OwnerId == retiredId).OrderBy(l => l.DisplayOrder).ThenBy(l => l.LinkedAtUtc))
+        {
+            // The same photo is already on the survivor: leave this copy on the retired record.
+            if (survivorLinks.Any(l => l.MugshotId == link.MugshotId))
+                continue;
+
+            var detail = $"{(link.IsPrimary ? 1 : 0)},{link.DisplayOrder}";
+            var isPrimary = link.IsPrimary && !survivorHasPrimary;
+            survivorHasPrimary |= isPrimary;
+            link.MoveToOwner(survivorId, isPrimary, nextOrder++, userId);
+            merge.Record(NameMergeEntryKinds.Mugshot, link.Id, detail);
+            moved++;
+        }
+
+        return moved;
+    }
+
+    /// <summary>
+    /// A merged business: other names' employer rows naming it now name the survivor. Deleted names
+    /// too, so a restored person's employer is the surviving business.
+    /// </summary>
+    private async Task MoveEmployerReferencesAsync(
+        Guid jurisdictionId, Guid survivorId, Guid retiredId, NameMerge merge, Guid userId, CancellationToken cancellationToken)
+    {
+        var owners = await _db.Names
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(n => n.JurisdictionId == jurisdictionId && n.MergedIntoNameId == null
+                        && n.Id != survivorId && n.Id != retiredId
+                        && n.Employers.Any(e => e.EmployerNameId == retiredId))
+            .Include(n => n.Employers)
+            .ToListAsync(cancellationToken);
+
+        foreach (var owner in owners)
+        {
+            foreach (var row in owner.Employers.Where(e => e.EmployerNameId == retiredId).ToList())
+            {
+                owner.MoveEmployerLink(row.Id, retiredId, survivorId, merge.Id, userId);
+                merge.Record(NameMergeEntryKinds.EmployerReference, row.Id, owner.Id.ToString("D"));
+            }
+        }
+    }
+
+    /// <summary>The merged pair is resolved; other open pairs of the retired name close.</summary>
+    private async Task ResolveDuplicatePairsAsync(
+        Guid jurisdictionId, Guid survivorId, Guid retiredId, Guid userId, CancellationToken cancellationToken)
+    {
+        var pairs = await _db.NameDuplicateCandidates
+            .Where(c => c.JurisdictionId == jurisdictionId && (c.FirstNameId == retiredId || c.SecondNameId == retiredId))
+            .ToListAsync(cancellationToken);
+
+        var nowUtc = DateTime.UtcNow;
+        foreach (var pair in pairs)
+        {
+            if (pair.Involves(survivorId))
+                pair.MarkMerged(userId, nowUtc);
+            else
+                pair.Close(NameDuplicateClosedReasons.NameMerged);
+        }
+    }
+}

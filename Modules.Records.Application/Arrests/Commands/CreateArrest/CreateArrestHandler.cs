@@ -1,3 +1,4 @@
+using Modules.Records.Application.Names.Merging;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -39,9 +40,8 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
         if (agencyId == Guid.Empty)
             throw new InvalidOperationException("Select an active agency before creating an arrest.");
 
-        var name = await _dbContext.Names
-            .AsNoTracking()
-            .FirstOrDefaultAsync(n => n.Id == request.NameId && n.JurisdictionId == jurisdictionId, cancellationToken)
+        // A retired name resolves to the record it was merged into.
+        var name = await ActiveNames.FindAsync(_dbContext, request.NameId, jurisdictionId, cancellationToken)
             ?? throw new InvalidOperationException("Linked name not found.");
 
         if (request.LocationId.HasValue)
@@ -75,7 +75,7 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
         var arrest = _factory.Create(
             jurisdictionId,
             agencyId,
-            request.NameId,
+            name.Id,
             request.ArrestedAt,
             arrestNum,
             request.PrimaryIncidentId);

@@ -36,6 +36,9 @@ public sealed class NameEmployer : NameProfileItem
         TakeSource(source);
     }
 
+    /// <summary>The business this row names was merged into, or back out of, another index entry.</summary>
+    internal void PointEmployerAt(Guid employerNameId) => EmployerNameId = employerNameId;
+
     private void Set(string employerName, Guid? employerNameId, string? occupation, DateTime? fromDate, DateTime? toDate)
     {
         if (employerNameId == NameId)

@@ -62,5 +62,9 @@ public sealed class NameReadModelConfiguration : IEntityTypeConfiguration<NameRe
         builder.Property(x => x.IsUnidentified).HasDefaultValue(false);
         builder.Property(x => x.FingerprintClassification).HasMaxLength(Name.FingerprintClassificationMaxLength);
         builder.Property(x => x.ModusOperandi).HasMaxLength(Name.ModusOperandiMaxLength);
+
+        builder.Property(x => x.MergedIntoNameId).IsRequired(false);
+        builder.Property(x => x.MergedAtUtc).IsRequired(false);
+        builder.HasIndex(x => new { x.JurisdictionId, x.MergedIntoNameId });
     }
 }

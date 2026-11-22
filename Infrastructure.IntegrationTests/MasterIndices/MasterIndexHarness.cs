@@ -56,6 +56,7 @@ public abstract class MasterIndexHarness : IDisposable
         services.AddScoped<ICurrentUserContext, TestCurrentUser>();
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddApplication();
+        services.AddScoped<ArrestFactory>(); // CreateArrestHandler needs it; AddApplication() doesn't register domain factories
 
         Provider = services.BuildServiceProvider();
 

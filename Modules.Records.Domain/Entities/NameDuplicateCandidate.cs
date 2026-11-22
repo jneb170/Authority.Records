@@ -14,7 +14,7 @@ namespace Modules.Records.Domain.Entities;
 /// The scan opens, refreshes and closes pairs without events: it is upkeep of a work queue, not a
 /// change to a record. A reviewer's decision raises an event, so it is audited. A pair marked
 /// "not the same" stays that way when later scans find it again; merging (phase 2c) resolves the
-/// rest. Evidence is stored as catalogue codes only (<see cref="NameMatchEvidence"/>), never as
+/// rest (2c). Evidence is stored as catalogue codes only (<see cref="NameMatchEvidence"/>), never as
 /// the compared values.
 /// </para>
 /// </summary>
@@ -142,6 +142,29 @@ public sealed class NameDuplicateCandidate : AggregateRoot, IMultiTenant
         AddDomainEvent(new NameDuplicateReopenedDomainEvent(Id, JurisdictionId, FirstNameId, SecondNameId, userId));
     }
 
+    /// <summary>
+    /// The two names were merged. Whatever the pair's status, it is resolved; it is the merge
+    /// record, not this pair, that carries the event and the audit entry.
+    /// </summary>
+    public void MarkMerged(Guid userId, DateTime nowUtc)
+    {
+        Status = NameDuplicateStatuses.Merged;
+        ClosedReason = null;
+        ReviewedByUserId = userId;
+        ReviewedAtUtc = nowUtc;
+    }
+
+    /// <summary>The merge was undone: the pair goes back on the queue for a fresh decision.</summary>
+    public void ReturnAfterUnmerge(Guid userId, DateTime nowUtc)
+    {
+        if (Status != NameDuplicateStatuses.Merged)
+            return;
+
+        Status = NameDuplicateStatuses.Open;
+        ReviewedByUserId = userId;
+        ReviewedAtUtc = nowUtc;
+    }
+
     public override void SoftDelete(Guid userId) =>
         throw new DomainException("duplicate.delete", "Possible duplicates are closed or dismissed, not deleted.");
 
@@ -164,10 +187,13 @@ public static class NameDuplicateStatuses
     /// <summary>A reviewer said the names are not the same.</summary>
     public const string Dismissed = "Dismissed";
 
-    /// <summary>The scan stopped finding the pair, or one of the names was deleted.</summary>
+    /// <summary>The scan stopped finding the pair, or one of the names was deleted or merged into a third.</summary>
     public const string Closed = "Closed";
 
-    public static readonly IReadOnlyList<string> All = [Open, Dismissed, Closed];
+    /// <summary>A reviewer merged the two names.</summary>
+    public const string Merged = "Merged";
+
+    public static readonly IReadOnlyList<string> All = [Open, Dismissed, Closed, Merged];
 
     public static bool IsSupported(string? status) => status is not null && All.Contains(status);
 }
@@ -176,13 +202,15 @@ public static class NameDuplicateClosedReasons
 {
     public const string NoLongerMatches = "NoLongerMatches";
     public const string NameDeleted = "NameDeleted";
+    public const string NameMerged = "NameMerged";
 
-    public static bool IsSupported(string? reason) => reason is NoLongerMatches or NameDeleted;
+    public static bool IsSupported(string? reason) => reason is NoLongerMatches or NameDeleted or NameMerged;
 
     public static string Describe(string? reason) => reason switch
     {
         NoLongerMatches => "The names no longer match",
         NameDeleted => "One of the names was deleted",
+        NameMerged => "One of the names was merged into another record",
         _ => string.Empty
     };
 }

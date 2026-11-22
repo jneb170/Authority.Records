@@ -1,0 +1,190 @@
+using System.Globalization;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
+using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Names.Matching;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
+
+public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePreviewQuery, NameMergePreviewDto?>
+{
+    private readonly IApplicationDbContext _db;
+    private readonly ITenantProvider _tenantProvider;
+
+    public GetNameMergePreviewHandler(IApplicationDbContext db, ITenantProvider tenantProvider)
+    {
+        _db = db;
+        _tenantProvider = tenantProvider;
+    }
+
+    public async Task<NameMergePreviewDto?> Handle(GetNameMergePreviewQuery request, CancellationToken cancellationToken)
+    {
+        var jurisdictionId = _tenantProvider.GetJurisdictionId();
+        var userId = _tenantProvider.GetUserId();
+        var lockTimeout = await LockTimeoutResolver.ResolveAsync(_db, _tenantProvider.GetAgencyId(), cancellationToken);
+
+        var numbers = new[] { request.FirstRecordNumber, request.SecondRecordNumber };
+        var names = await _db.Names
+            .AsNoTracking()
+            .Where(n => n.JurisdictionId == jurisdictionId && numbers.Contains(n.RecordNumber))
+            .WithAllDetail()
+            .ToListAsync(cancellationToken);
+
+        var first = names.FirstOrDefault(n => n.RecordNumber == request.FirstRecordNumber);
+        var second = names.FirstOrDefault(n => n.RecordNumber == request.SecondRecordNumber);
+        if (first is null || second is null)
+            return null;
+
+        var problems = new List<string>();
+        if (first.Id == second.Id)
+            problems.Add("Choose two different names.");
+        if (first.NameType != second.NameType)
+            problems.Add("A person and a business cannot be merged.");
+        foreach (var name in new[] { first, second }.DistinctBy(n => n.Id))
+        {
+            if (name.IsRetired)
+                problems.Add($"Name {name.RecordNumber} has already been merged into another record.");
+            else if (name.IsLockedByAnother(userId, lockTimeout))
+                problems.Add($"Name {name.RecordNumber} is being edited by another user. Try again when it is released.");
+        }
+
+        var fields = await FieldsAsync(first, second, cancellationToken);
+
+        var (candidateId, score, evidence) = await EvidenceAsync(jurisdictionId, first.Id, second.Id, cancellationToken);
+
+        return new NameMergePreviewDto(
+            await SideAsync(first, cancellationToken),
+            await SideAsync(second, cancellationToken),
+            fields,
+            candidateId,
+            score,
+            evidence,
+            problems);
+    }
+
+    private async Task<NameMergeSideDto> SideAsync(Name name, CancellationToken cancellationToken)
+    {
+        var agencyId = _tenantProvider.GetAgencyId();
+
+        // The agency filter limits these to the reviewer's agency (issue #118).
+        var arrests = await _db.Arrests.CountAsync(a => a.NameId == name.Id, cancellationToken);
+        var citations = await _db.Citations.CountAsync(c => c.DefendantNameId == name.Id, cancellationToken);
+        var filings = await _db.CaseFilings.CountAsync(f => f.DefendantNameId == name.Id, cancellationToken);
+        var involvements = await _db.InvolvementReadModels
+            .Where(i => i.JurisdictionId == name.JurisdictionId && i.IndexType == MasterIndexTypes.Name && i.IndexEntryId == name.Id)
+            .WhereAgencyScoped(agencyId)
+            .CountAsync(cancellationToken);
+        var photos = await _db.MugshotLinks.CountAsync(
+            l => l.OwnerType == MugshotOwnerTypes.Name && l.OwnerId == name.Id, cancellationToken);
+        var detailRows = NameProfileItemKinds.All.Sum(kind => name.ProfileItems(kind).Count(i => !i.IsRemoved));
+
+        return new NameMergeSideDto(
+            name.Id, name.RecordNumber, name.NameType, DisplayName(name), name.DateOfBirth,
+            arrests, citations, filings, involvements, photos, detailRows);
+    }
+
+    private async Task<IReadOnlyList<NameMergeFieldDto>> FieldsAsync(Name first, Name second, CancellationToken cancellationToken)
+    {
+        var differing = NameMergeFields.For(first.NameType)
+            .Where(f => first.NameType == second.NameType || !f.PersonOnly)
+            .Select(f => (Field: f, First: first.MergeValue(f.Key), Second: second.MergeValue(f.Key)))
+            .Where(x => !string.Equals(x.First, x.Second, StringComparison.Ordinal))
+            .ToList();
+
+        var picklistIds = differing.Where(x => x.Field.ValueKind == NameMergeFieldKinds.Picklist)
+            .SelectMany(x => new[] { x.First, x.Second })
+            .Select(v => Guid.TryParse(v, out var id) ? id : (Guid?)null)
+            .OfType<Guid>()
+            .Distinct()
+            .ToList();
+        var labels = await _db.PicklistItems
+            .AsNoTracking()
+            .Where(p => picklistIds.Contains(p.Id))
+            .ToDictionaryAsync(p => p.Id, p => p.Label, cancellationToken);
+
+        var locationIds = differing.Where(x => x.Field.ValueKind == NameMergeFieldKinds.Location)
+            .SelectMany(x => new[] { x.First, x.Second })
+            .Select(v => Guid.TryParse(v, out var id) ? id : (Guid?)null)
+            .OfType<Guid>()
+            .Distinct()
+            .ToList();
+        var addresses = await _db.LocationReadModels
+            .AsNoTracking()
+            .Where(l => locationIds.Contains(l.Id))
+            .Select(l => new { l.Id, l.RecordNumber, l.Address, l.StreetNumber, l.StreetAddress, l.City })
+            .ToDictionaryAsync(
+                l => l.Id,
+                l => l.Address ?? $"{l.StreetNumber} {l.StreetAddress}, {l.City}".Trim(),
+                cancellationToken);
+
+        return differing.Select(x => new NameMergeFieldDto(
+                x.Field.Key,
+                x.Field.Label,
+                Display(x.Field, x.First, labels, addresses),
+                Display(x.Field, x.Second, labels, addresses),
+                // A flag always has a value: "No" is a choice, not a blank, so the survivor keeps
+                // its own unless the reviewer picks the other (an identified person is never
+                // preset to "unidentified" by a John Doe record).
+                string.IsNullOrEmpty(x.First),
+                string.IsNullOrEmpty(x.Second)))
+            .ToList();
+    }
+
+    private static string? Display(
+        NameMergeField field, string? value, IReadOnlyDictionary<Guid, string> labels, IReadOnlyDictionary<Guid, string> addresses)
+    {
+        if (string.IsNullOrEmpty(value))
+            return null;
+
+        switch (field.ValueKind)
+        {
+            case NameMergeFieldKinds.Picklist:
+                return Guid.TryParse(value, out var itemId) && labels.TryGetValue(itemId, out var label) ? label : "(retired value)";
+            case NameMergeFieldKinds.Location:
+                return Guid.TryParse(value, out var locationId) && addresses.TryGetValue(locationId, out var address) ? address : "(address)";
+            case NameMergeFieldKinds.Date:
+                return DateTime.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+                    ? date.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture)
+                    : value;
+            case NameMergeFieldKinds.Flag:
+                return value == "true" ? "Yes" : "No";
+            case NameMergeFieldKinds.Protected:
+                var digits = new string(value.Where(char.IsDigit).ToArray());
+                return digits.Length >= 4 ? $"•••-••-{digits[^4..]}" : "•••-••-••••";
+            case NameMergeFieldKinds.Number when field.Key == NameMergeFields.HeightInches && int.TryParse(value, out var inches):
+                return $"{inches / 12}' {inches % 12}\"";
+            default:
+                return value;
+        }
+    }
+
+    private async Task<(Guid? CandidateId, int? Score, IReadOnlyList<MatchEvidenceDto> Evidence)> EvidenceAsync(
+        Guid jurisdictionId, Guid firstId, Guid secondId, CancellationToken cancellationToken)
+    {
+        if (firstId == secondId)
+            return (null, null, []);
+
+        var (low, high) = NameDuplicateCandidate.Order(firstId, secondId);
+        var pair = await _db.NameDuplicateCandidates
+            .AsNoTracking()
+            .FirstOrDefaultAsync(c => c.JurisdictionId == jurisdictionId && c.FirstNameId == low && c.SecondNameId == high, cancellationToken);
+        if (pair is not null && pair.Status != NameDuplicateStatuses.Merged)
+            return (pair.Id, pair.Score, NameMergeLoading.Evidence(pair.EvidenceCodes).Select(MatchEvidenceDto.From).ToList());
+
+        var result = await new NameMatchFinder(_db).ScorePairAsync(jurisdictionId, firstId, secondId, cancellationToken);
+        return result is null
+            ? (null, null, [])
+            : (null, result.Score, result.Evidence.Select(MatchEvidenceDto.From).ToList());
+    }
+
+    private static string DisplayName(Name name) =>
+        name.NameType == NameTypes.Person
+            ? string.Join(" ", new[] { $"{name.LastOrBusinessName},", name.FirstName, name.MiddleName }.Where(p => !string.IsNullOrWhiteSpace(p))).TrimEnd(',')
+            : name.LastOrBusinessName;
+}

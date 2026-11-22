@@ -28,6 +28,19 @@ public sealed class GetNameByRecordNumberHandler : IRequestHandler<GetNameByReco
                 n.JurisdictionId == _tenantProvider.GetJurisdictionId(),
                 cancellationToken);
 
-        return rm?.ToDto();
+        if (rm is null)
+            return null;
+
+        var dto = rm.ToDto();
+        if (rm.MergedIntoNameId is not { } survivorId)
+            return dto;
+
+        // A retired record still opens; it says which record it was merged into.
+        var survivorNumber = await _dbContext.NameReadModels
+            .AsNoTracking()
+            .Where(n => n.Id == survivorId)
+            .Select(n => (long?)n.RecordNumber)
+            .FirstOrDefaultAsync(cancellationToken);
+        return dto with { MergedIntoRecordNumber = survivorNumber };
     }
 }

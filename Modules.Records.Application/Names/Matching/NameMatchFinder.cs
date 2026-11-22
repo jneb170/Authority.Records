@@ -47,7 +47,7 @@ internal sealed class NameMatchFinder
 
         var candidates = await _db.NameReadModels
             .AsNoTracking()
-            .Where(n => n.JurisdictionId == jurisdictionId && ids.Contains(n.Id))
+            .Where(n => n.JurisdictionId == jurisdictionId && ids.Contains(n.Id) && n.MergedIntoNameId == null)
             .ToListAsync(cancellationToken);
 
         var detail = await DetailKeysAsync(ids, cancellationToken);
@@ -94,8 +94,8 @@ internal sealed class NameMatchFinder
         var name = await _db.NameReadModels
             .AsNoTracking()
             .FirstOrDefaultAsync(n => n.JurisdictionId == jurisdictionId && n.Id == nameId, cancellationToken);
-        if (name is null)
-            return null;
+        if (name is null || name.MergedIntoNameId is not null)
+            return null; // a retired name is not matched; its survivor is
 
         var detail = await DetailKeysAsync([nameId], cancellationToken);
         return ProfileOf(name, detail[nameId]);

@@ -94,7 +94,7 @@ public sealed class UploadMugshotHandler : IRequestHandler<UploadMugshotCommand,
     {
         var exists = ownerType switch
         {
-            MugshotOwnerTypes.Name => await _dbContext.Names.AnyAsync(n => n.Id == ownerId, cancellationToken),
+            MugshotOwnerTypes.Name => await _dbContext.Names.AnyAsync(n => n.Id == ownerId && n.MergedIntoNameId == null, cancellationToken),
             MugshotOwnerTypes.Arrest => await _dbContext.Arrests.AnyAsync(a => a.Id == ownerId, cancellationToken),
             _ => false
         };

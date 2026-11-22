@@ -1,3 +1,4 @@
+using Modules.Records.Application.Names.Merging;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -23,13 +24,14 @@ public sealed class LinkNameInvolvementHandler : IRequestHandler<LinkNameInvolve
         var agencyId = await InvolvementRules.ResolveWritableOwnerAgencyAsync(
             _dbContext, request.OwnerType, request.OwnerId, cancellationToken);
 
-        if (!await _dbContext.Names.AnyAsync(n => n.Id == request.NameId, cancellationToken))
-            throw new InvalidOperationException("Name record not found.");
+        // A retired name resolves to the record it was merged into.
+        var name = await ActiveNames.FindAsync(_dbContext, request.NameId, _tenantProvider.GetJurisdictionId(), cancellationToken)
+            ?? throw new InvalidOperationException("Name record not found.");
 
         await InvolvementRules.EnsureRoleAsync(_dbContext, MasterIndexTypes.Name, agencyId, request.RoleId, cancellationToken);
 
         var existing = await InvolvementRules.FindLinkedIdAsync(
-            _dbContext, MasterIndexTypes.Name, request.OwnerType, request.OwnerId, request.NameId, request.RoleId, cancellationToken);
+            _dbContext, MasterIndexTypes.Name, request.OwnerType, request.OwnerId, name.Id, request.RoleId, cancellationToken);
         if (existing is { } existingId)
             return existingId;
 
@@ -41,7 +43,7 @@ public sealed class LinkNameInvolvementHandler : IRequestHandler<LinkNameInvolve
             agencyId,
             request.OwnerType,
             request.OwnerId,
-            request.NameId,
+            name.Id,
             request.RoleId,
             request.InvolvedOn,
             sequenceNumber,

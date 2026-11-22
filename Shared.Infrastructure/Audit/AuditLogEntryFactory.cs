@@ -198,6 +198,26 @@ internal static class AuditLogEntryFactory
             case NameNicknamesLoadedDomainEvent loaded:
                 return new AuditLogMetadata("Information", "Nickname", "Loaded",
                     $"Standard nickname list loaded: {loaded.Added} pairs added.");
+            // Merges carry ids, evidence codes and the reason; the message names no values.
+            case NameMergedDomainEvent merged:
+                return new AuditLogMetadata("Warning", "Name", "Merged",
+                    $"Names merged: one record retired into another ({merged.EntryCount} changes recorded for undoing).");
+            case NameUnmergedDomainEvent:
+                return new AuditLogMetadata("Warning", "Name", "Unmerged",
+                    "Name merge undone: the retired record is back in the index.");
+            case NameLinkMovedDomainEvent moved:
+                return new AuditLogMetadata("Information", moved.RecordType switch
+                    {
+                        NameLinkRecordTypes.Arrest => "Arrest",
+                        NameLinkRecordTypes.Citation => "Citation",
+                        NameLinkRecordTypes.CaseFiling => "Case",
+                        NameLinkRecordTypes.Involvement => "Involvement",
+                        _ => "Name"
+                    },
+                    "NameLinkMoved",
+                    moved.MergeId is null
+                        ? $"Link to the name index moved to another name ({NameLinkRecordTypes.Describe(moved.RecordType)})."
+                        : $"Link to the name index moved by a name merge or unmerge ({NameLinkRecordTypes.Describe(moved.RecordType)}).");
         }
 
         // Case events: say what changed without the free-text reason, which stays in the case history.
