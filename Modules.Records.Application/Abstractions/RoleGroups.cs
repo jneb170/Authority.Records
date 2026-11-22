@@ -1,0 +1,32 @@
+namespace Modules.Records.Application.Abstractions;
+
+/// <summary>
+/// Comma-separated role lists for <see cref="RequiresRoleAttribute"/> (and for page
+/// <c>[Authorize(Roles = ...)]</c> attributes), so a whole family of commands is widened or
+/// narrowed in one place (see the agency-structure-and-permissions skill, migration step 1).
+/// </summary>
+public static class RoleGroups
+{
+    /// <summary>
+    /// Every role that can view an agency's records (the records section of the nav menu).
+    /// Excludes <see cref="RoleNames.Super"/>, which provisions jurisdictions and has no
+    /// agency records access, and any user without a role. Only commands that reading itself
+    /// triggers belong here (picklist default seeding); changes use <see cref="RecordWriters"/>.
+    /// </summary>
+    public const string AgencyStaff =
+        RoleNames.Admin + "," + RoleNames.Supervisor + "," + RoleNames.Officer + "," +
+        RoleNames.Dispatcher + "," + RoleNames.Records;
+
+    /// <summary>
+    /// Roles that create and edit records. <see cref="RoleNames.Dispatcher"/> is read-only:
+    /// it reads names, locations and events but does not write reports.
+    /// </summary>
+    public const string RecordWriters =
+        RoleNames.Admin + "," + RoleNames.Supervisor + "," + RoleNames.Officer + "," + RoleNames.Records;
+
+    /// <summary>
+    /// Supervisory acts: deleting and restoring records, plus agency administration that
+    /// supervisors share (picklists, charge seeding, test data).
+    /// </summary>
+    public const string AdminOrSupervisor = RoleNames.Admin + "," + RoleNames.Supervisor;
+}

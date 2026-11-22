@@ -4,8 +4,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Incidents.Commands.AcquireIncidentLock
 {
+    [RequiresRole(RoleGroups.RecordWriters)]
     public sealed record AcquireIncidentLockCommand(Guid IncidentId) : IRequest;
 }

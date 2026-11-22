@@ -995,6 +995,12 @@ else if (_name is not null)
     {
         _showDeleteConfirm = false;
         await RunActionAsync(() => NameService.SoftDeleteAsync(_nameId));
+
+        // Stay on the page when the delete failed (for example, the user's role may not delete),
+        // so the banner can show why; RunActionAsync puts the exception into _actionError.
+        if (_actionError is not null)
+            return;
+
         Nav.NavigateTo("/names");
     }
 
