@@ -215,6 +215,61 @@ public sealed class ChargeTests
         Assert.Equal(expected, OffenseLevels.FromLegacy(chargeLevel, stateClass));
     }
 
+    [Fact]
+    public void ApplyNibrsMapping_SingleCode_SetsUcrCodeGroupAndCrimeAgainst()
+    {
+        var charge = DpsBurglary();
+        charge.ClearDomainEvents();
+
+        Assert.True(charge.ApplyNibrsMapping(NibrsMappingKind.Reportable, ["220"], "220"));
+
+        Assert.Equal(("220", "Group A", "Property", "220"), (charge.UcrCode, charge.NibrsGroup, charge.CrimeAgainst, charge.NibrsCandidateCodes));
+        Assert.Equal(["220"], charge.NibrsCandidates);
+        var evt = Assert.Single(charge.DomainEvents.OfType<ChargeNibrsMappingAppliedDomainEvent>());
+        Assert.Equal(("22990002", "Reportable", "220"), (evt.DpsOffenseCode, evt.NibrsMappingKind, evt.UcrCode));
+
+        // The DPS content is untouched.
+        Assert.Equal(("BURGLARY OF HABITATION", OffenseLevel.SecondDegreeFelony), (charge.OffenseName, charge.OffenseLevel!.Value));
+    }
+
+    [Fact]
+    public void ApplyNibrsMapping_SeveralCodes_KeepsCandidates_AndLeavesUcrCodeEmpty()
+    {
+        var charge = DpsBurglary();
+
+        charge.ApplyNibrsMapping(NibrsMappingKind.Reportable, ["220", "23f", "220"], "220, 23F");
+
+        Assert.Equal("220,23F", charge.NibrsCandidateCodes);
+        Assert.Equal(("", "Group A", "Property"), (charge.UcrCode, charge.NibrsGroup, charge.CrimeAgainst));
+
+        charge.ApplyNibrsMapping(NibrsMappingKind.Reportable, ["13A", "90Z"], "13A, 90Z");
+        Assert.Equal(("", ""), (charge.NibrsGroup, charge.CrimeAgainst));
+    }
+
+    [Fact]
+    public void ApplyNibrsMapping_SameMappingTwice_ReturnsFalse_AndRaisesNothing()
+    {
+        var charge = DpsBurglary();
+        charge.ApplyNibrsMapping(NibrsMappingKind.NotReportable, [], "999 - see information tab");
+        charge.ClearDomainEvents();
+
+        Assert.False(charge.ApplyNibrsMapping(NibrsMappingKind.NotReportable, [], "999 - see information tab"));
+        Assert.Empty(charge.DomainEvents);
+        Assert.Equal(string.Empty, charge.UcrCode);
+    }
+
+    [Fact]
+    public void ApplyNibrsMapping_RejectsUnknownCodes_InconsistentKinds_AndAgencyRows()
+    {
+        var charge = DpsBurglary();
+
+        Assert.Throws<DomainException>(() => charge.ApplyNibrsMapping(NibrsMappingKind.Reportable, ["90A"], "90A"));   // retired
+        Assert.Throws<DomainException>(() => charge.ApplyNibrsMapping(NibrsMappingKind.Reportable, [], "?"));
+        Assert.Throws<DomainException>(() => charge.ApplyNibrsMapping(NibrsMappingKind.LocalAgencyDecision, ["23H"], "LAD"));
+        Assert.Throws<DomainException>(() => CreateCharge().ApplyNibrsMapping(NibrsMappingKind.Reportable, ["13B"], "13B"));
+        Assert.Null(charge.NibrsMappingKind);
+    }
+
     private static Charge DpsBurglary() =>
         Charge.FromDpsList(TestJurisdictionId, TestAgencyId, "22990002", "BURGLARY OF HABITATION", "PC", "30.02(c)(2)",
             OffenseLevel.SecondDegreeFelony, 20, V20);

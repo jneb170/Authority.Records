@@ -59,12 +59,26 @@ internal sealed class ChargeConfiguration : IEntityTypeConfiguration<Charge>
         builder.Property(x => x.EffectiveTo).IsRequired(false);
         builder.Property(x => x.DpsListVersion).IsRequired(false);
 
+        builder.Property(x => x.NibrsMappingKind)
+               .HasConversion<string>()
+               .HasMaxLength(30)
+               .IsRequired(false);
+
+        builder.Property(x => x.NibrsCandidateCodes)
+               .HasMaxLength(100)
+               .IsRequired(false);
+
+        builder.Property(x => x.NibrsMappingText)
+               .HasMaxLength(200)
+               .IsRequired(false);
+
         builder.Ignore(x => x.IsAgencyDefined);
+        builder.Ignore(x => x.NibrsCandidates);
 
         builder.HasIndex(x => x.IsActive);
 
         // Agency-defined rows are unique on NIBRS code and name. DPS list rows repeat literals
-        // (and have no NIBRS code yet), so they are keyed on DPS code and effective date instead.
+        // (and often have several NIBRS candidates), so they are keyed on DPS code and effective date instead.
         // Both providers support partial indexes; the filters use bracket quoting, which SQLite accepts.
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.UcrCode, x.OffenseName })
                .IsUnique()

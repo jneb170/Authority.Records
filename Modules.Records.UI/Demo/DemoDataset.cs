@@ -10,6 +10,7 @@ using Modules.Records.Application.Arrests.Commands.OpenArrest;
 using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
 using Modules.Records.Application.Charges.Commands.CorrectChargeCodes;
+using Modules.Records.Application.Charges.Commands.ImportDpsNibrsMapping;
 using Modules.Records.Application.Charges.Commands.ImportDpsOffenseCodes;
 using Modules.Records.Application.Charges.Commands.SeedCharges;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
@@ -127,7 +128,7 @@ internal static class DemoDataset
         // The generic charges.json rows stay for Class C citations the DPS list does not itemise.
         try
         {
-            var path = DpsOffenseCodeSeedFile.Locate(sp.GetRequiredService<IWebHostEnvironment>());
+            var path = DpsOffenseCodeSeedFile.Locate(sp.GetRequiredService<IWebHostEnvironment>(), DpsOffenseCodeSeedFile.FileName);
             if (path is not null && !await db.Charges.AnyAsync(c => c.DpsListVersion != null))
             {
                 var result = await sp.GetRequiredService<ISender>()
@@ -140,6 +141,26 @@ internal static class DemoDataset
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Demo dataset: could not import the DPS offense code list.");
+        }
+
+        // NIBRS codes for the DPS rows: apply the Texas UCR Offense Code Table once.
+        try
+        {
+            var path = DpsOffenseCodeSeedFile.Locate(sp.GetRequiredService<IWebHostEnvironment>(), DpsOffenseCodeSeedFile.NibrsMappingFileName);
+            if (path is not null &&
+                await db.Charges.AnyAsync(c => c.DpsListVersion != null) &&
+                !await db.Charges.AnyAsync(c => c.DpsListVersion != null && c.NibrsMappingKind != null))
+            {
+                var result = await sp.GetRequiredService<ISender>()
+                    .Send(new ImportDpsNibrsMappingCommand(await File.ReadAllBytesAsync(path)));
+                logger.LogInformation(
+                    "Demo dataset: applied the Texas UCR Offense Code Table ({Sheet}): {Mapped} charges mapped to NIBRS, {Conflicts} not applied.",
+                    result.SheetName, result.Mapped, result.Conflicts.Count);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Demo dataset: could not import the Texas UCR Offense Code Table.");
         }
 
         if (await db.Names.IgnoreQueryFilters().AnyAsync(n => n.JurisdictionId == jurisdictionId))
@@ -1017,17 +1038,18 @@ internal static class DemoDataset
     }
 }
 
-/// <summary>Finds the Texas DPS offense code list shipped with the app (see Documents/dps/README.md).</summary>
+/// <summary>Finds the Texas DPS files shipped with the app (see Documents/dps/README.md).</summary>
 internal static class DpsOffenseCodeSeedFile
 {
     public const string FileName = "v20offensecodes.xls";
+    public const string NibrsMappingFileName = "txucroffensecodetable.xlsx";
 
-    public static string? Locate(IWebHostEnvironment env)
+    public static string? Locate(IWebHostEnvironment env, string fileName)
     {
         string[] candidates =
         [
-            Path.Combine(AppContext.BaseDirectory, "SeedData", "dps", FileName),
-            Path.GetFullPath(Path.Combine(env.ContentRootPath, "..", "Documents", "dps", FileName)),
+            Path.Combine(AppContext.BaseDirectory, "SeedData", "dps", fileName),
+            Path.GetFullPath(Path.Combine(env.ContentRootPath, "..", "Documents", "dps", fileName)),
         ];
         return candidates.FirstOrDefault(File.Exists);
     }

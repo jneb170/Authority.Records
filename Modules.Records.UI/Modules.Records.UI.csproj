@@ -38,6 +38,7 @@
     <None Include="..\Documents\charges.json" Link="SeedData\charges.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- Texas DPS offense code list (Appendix K), imported into the demo agency's catalog (see DpsOffenseCodeSeedFile). -->
     <None Include="..\Documents\dps\v20offensecodes.xls" Link="SeedData\dps\v20offensecodes.xls" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\Documents\dps\txucroffensecodetable.xlsx" Link="SeedData\dps\txucroffensecodetable.xlsx" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- Development-only configuration defaults, loaded from the project directory by Program.cs.

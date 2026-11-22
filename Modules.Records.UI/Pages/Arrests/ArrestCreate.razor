@@ -114,7 +114,7 @@
                             <div class="list-group-item py-2 d-flex justify-content-between align-items-center">
                                 <div>
                                     <div class="fw-semibold">@charge.OffenseName</div>
-                                    <div class="small text-muted"><ChargeSummary Level="@charge.LevelLabel" Statute="@charge.StatuteLabel" DpsOffenseCode="@charge.DpsOffenseCode" UcrCode="@charge.UcrCode" /></div>
+                                    <div class="small text-muted"><ChargeSummary Level="@charge.LevelLabel" Statute="@charge.StatuteLabel" DpsOffenseCode="@charge.DpsOffenseCode" Nibrs="@charge.NibrsLabel" /></div>
                                 </div>
                                 <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => RemoveCharge(charge.Id)">Remove</button>
                             </div>

@@ -1,4 +1,5 @@
 using Modules.Records.Application.Charges.Commands.CreateCharge;
+using Modules.Records.Application.Charges.Commands.ImportDpsNibrsMapping;
 using Modules.Records.Application.Charges.Commands.ImportDpsOffenseCodes;
 using Modules.Records.Application.Charges.Commands.SeedCharges;
 using Modules.Records.Application.Charges.Commands.UpdateCharge;
@@ -13,6 +14,7 @@ public interface IChargeService
     Task<Guid> CreateAsync(CreateChargeCommand command);
     Task UpdateAsync(UpdateChargeCommand command);
     Task<DpsOffenseCodeImportResult> ImportDpsOffenseCodesAsync(byte[] content, DateOnly? effectiveFrom = null);
+    Task<DpsNibrsMappingImportResult> ImportDpsNibrsMappingAsync(byte[] content);
     Task ActivateAsync(Guid chargeId);
     Task DeactivateAsync(Guid chargeId);
     Task DeleteAsync(Guid chargeId);

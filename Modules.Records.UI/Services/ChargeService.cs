@@ -3,6 +3,7 @@ using Modules.Records.Application.Charges.Commands.ActivateCharge;
 using Modules.Records.Application.Charges.Commands.CreateCharge;
 using Modules.Records.Application.Charges.Commands.DeactivateCharge;
 using Modules.Records.Application.Charges.Commands.DeleteCharge;
+using Modules.Records.Application.Charges.Commands.ImportDpsNibrsMapping;
 using Modules.Records.Application.Charges.Commands.ImportDpsOffenseCodes;
 using Modules.Records.Application.Charges.Commands.LinkChargeToArrest;
 using Modules.Records.Application.Charges.Commands.LinkChargeToCitation;
@@ -44,6 +45,9 @@ public sealed class ChargeService : IChargeService
 
     public Task<DpsOffenseCodeImportResult> ImportDpsOffenseCodesAsync(byte[] content, DateOnly? effectiveFrom = null) =>
         _sender.Send(new ImportDpsOffenseCodesCommand(content, effectiveFrom));
+
+    public Task<DpsNibrsMappingImportResult> ImportDpsNibrsMappingAsync(byte[] content) =>
+        _sender.Send(new ImportDpsNibrsMappingCommand(content));
 
     public Task ActivateAsync(Guid chargeId) =>
         _sender.Send(new ActivateChargeCommand(chargeId));

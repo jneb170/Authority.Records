@@ -3,6 +3,7 @@
 @inject IChargeService ChargeService
 @using Microsoft.AspNetCore.Authorization
 @using Modules.Records.Application.Charges.Commands.CreateCharge
+@using Modules.Records.Application.Charges.Commands.ImportDpsNibrsMapping
 @using Modules.Records.Application.Charges.Commands.ImportDpsOffenseCodes
 @using Modules.Records.Application.Charges.Commands.UpdateCharge
 @using Modules.Records.Application.Charges.Queries.SearchCharges
@@ -60,7 +61,7 @@
                 @if (_canManage)
                 {
                     <button class="btn btn-sm btn-outline-primary ms-2" @onclick="StartAdd">Add Charge</button>
-                    <button class="btn btn-sm btn-outline-primary ms-2" @onclick="() => _showImport = !_showImport">Import DPS list</button>
+                    <button class="btn btn-sm btn-outline-primary ms-2" @onclick="() => _showImport = !_showImport">Import DPS files</button>
                 }
             </div>
         </div>
@@ -107,6 +108,57 @@
                             @foreach (var conflict in _importResult.Conflicts.Take(20))
                             {
                                 <li>@conflict</li>
+                            }
+                        </ul>
+                    }
+                </div>
+            }
+
+            <hr />
+            <h6 class="card-title">Import the Texas UCR Offense Code Table (NIBRS mapping)</h6>
+            <p class="small text-muted mb-2">
+                Download <code>txucroffensecodetable.xlsx</code> from the DPS "NIBRS Technical Documentation" page and
+                upload it after the offense code list. Each current DPS code gets the NIBRS code or codes DPS assigns to it.
+                Where DPS lists several codes, the incident facts decide which applies; <code>999</code> is not
+                reportable and <code>LAD</code> (Class C) is the agency's decision. Re-importing the same table changes nothing.
+            </p>
+            <div class="row g-2 align-items-end">
+                <div class="col-md-5">
+                    <label class="form-label" for="nibrsFile">UCR offense code table (.xlsx)</label>
+                    <InputFile id="nibrsFile" class="form-control form-control-sm" accept=".xlsx,.xls" OnChange="OnMappingFileSelected" />
+                </div>
+                <div class="col-md-4">
+                    <button class="btn btn-sm btn-success" disabled="@(_mappingContent is null || _importing)" @onclick="ImportMappingAsync">
+                        @(_importing ? "Importing..." : "Import mapping")
+                    </button>
+                </div>
+            </div>
+            @if (_mappingResult is not null)
+            {
+                <div class="alert @(_mappingResult.Conflicts.Count > 0 ? "alert-warning" : "alert-success") mt-3 mb-0 small">
+                    @_mappingResult.SheetName: @_mappingResult.RowsRead rows read, @_mappingResult.Mapped mapped,
+                    @_mappingResult.Unchanged unchanged, @_mappingResult.NotInCatalog not in the catalog.
+                    @if (_mappingResult.CatalogRowsWithoutMapping > 0)
+                    {
+                        <text> @_mappingResult.CatalogRowsWithoutMapping current DPS row(s) are not in the table.</text>
+                    }
+                    @if (_mappingResult.Conflicts.Count > 0)
+                    {
+                        <div class="mt-2 fw-semibold">@_mappingResult.Conflicts.Count row(s) not applied:</div>
+                        <ul class="mb-0">
+                            @foreach (var conflict in _mappingResult.Conflicts.Take(20))
+                            {
+                                <li>@conflict</li>
+                            }
+                        </ul>
+                    }
+                    @if (_mappingResult.Notes.Count > 0)
+                    {
+                        <div class="mt-2 fw-semibold">@_mappingResult.Notes.Count note(s):</div>
+                        <ul class="mb-0">
+                            @foreach (var note in _mappingResult.Notes.Take(20))
+                            {
+                                <li>@note</li>
                             }
                         </ul>
                     }
@@ -224,7 +276,7 @@
                             <td class="text-nowrap">@(charge.StatuteLabel ?? "—")</td>
                             <td>@charge.LevelLabel</td>
                             <td>@if (charge.DpsOffenseCode is not null) { <code>@charge.DpsOffenseCode</code> } else { <text>—</text> }</td>
-                            <td>@if (!string.IsNullOrWhiteSpace(charge.UcrCode)) { <code>@charge.UcrCode</code> } else { <text>—</text> }</td>
+                            <td>@if (charge.NibrsLabel is { } nibrs) { <code title="@(charge.NibrsMappingKind is null ? null : "Texas UCR Offense Code Table")">@nibrs</code> } else { <text>—</text> }</td>
                             <td class="small text-nowrap">
                                 @if (charge.IsAgencyDefined)
                                 {
@@ -286,6 +338,8 @@
     private DateOnly? _importEffectiveFrom;
     private bool _importing;
     private DpsOffenseCodeImportResult? _importResult;
+    private byte[]? _mappingContent;
+    private DpsNibrsMappingImportResult? _mappingResult;
     private string _searchTerm = string.Empty;
     private string? _error;
     private string? _successMessage;
@@ -453,6 +507,42 @@
             {
                 _importResult = await ChargeService.ImportDpsOffenseCodesAsync(_importContent, _importEffectiveFrom);
             }, "DPS offense code list imported.");
+        }
+        finally
+        {
+            _importing = false;
+        }
+    }
+
+    private async Task OnMappingFileSelected(InputFileChangeEventArgs args)
+    {
+        _error = null;
+        _mappingResult = null;
+        _mappingContent = null;
+
+        try
+        {
+            await using var stream = args.File.OpenReadStream(ImportDpsNibrsMappingCommandValidator.MaxFileBytes);
+            using var buffer = new MemoryStream();
+            await stream.CopyToAsync(buffer);
+            _mappingContent = buffer.ToArray();
+        }
+        catch (Exception ex)
+        {
+            _error = $"Could not read {args.File.Name}: {ex.Message}";
+        }
+    }
+
+    private async Task ImportMappingAsync()
+    {
+        if (_mappingContent is null) return;
+        _importing = true;
+        try
+        {
+            await RunAsync(async () =>
+            {
+                _mappingResult = await ChargeService.ImportDpsNibrsMappingAsync(_mappingContent);
+            }, "Texas UCR Offense Code Table imported.");
         }
         finally
         {

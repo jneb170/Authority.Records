@@ -21,7 +21,9 @@ public sealed record ChargeDto(
     string? DpsOffenseCode = null,
     DateOnly? EffectiveFrom = null,
     DateOnly? EffectiveTo = null,
-    int? DpsListVersion = null)
+    int? DpsListVersion = null,
+    NibrsMappingKind? NibrsMappingKind = null,
+    string? NibrsCandidateCodes = null)
 {
     public bool IsAgencyDefined => DpsListVersion is null;
 
@@ -30,6 +32,9 @@ public sealed record ChargeDto(
 
     /// <summary>"PC 30.02(c)(2)", or null when the row has no statute.</summary>
     public string? StatuteLabel => ChargeLabels.Statute(StatuteCode, StatuteCitation);
+
+    /// <summary>"13B", "13A or 13B", "not reportable (999)", or null when the row has no NIBRS classification.</summary>
+    public string? NibrsLabel => ChargeLabels.Nibrs(UcrCode, NibrsMappingKind, NibrsCandidateCodes);
 }
 
 public static class ChargeLabels
@@ -37,6 +42,26 @@ public static class ChargeLabels
     public static string Level(OffenseLevel? level, string chargeLevel, string? stateClass) =>
         level?.Label()
         ?? (string.IsNullOrWhiteSpace(stateClass) ? chargeLevel : $"{chargeLevel}, {stateClass}");
+
+    public static string? Nibrs(string? ucrCode, NibrsMappingKind? kind, string? candidateCodes)
+    {
+        var codes = string.IsNullOrWhiteSpace(candidateCodes) ? [] : candidateCodes.Split(',');
+        var list = codes.Length switch
+        {
+            0 => null,
+            1 => codes[0],
+            _ => $"{string.Join(", ", codes[..^1])} or {codes[^1]}",
+        };
+
+        return kind switch
+        {
+            null => string.IsNullOrWhiteSpace(ucrCode) ? null : ucrCode,
+            Domain.Common.NibrsMappingKind.Reportable => list ?? ucrCode,
+            Domain.Common.NibrsMappingKind.NotReportable => "not reportable (999)",
+            Domain.Common.NibrsMappingKind.LocalAgencyDecision => "agency decision (LAD)",
+            _ => list is null ? "conditional" : $"{list} (conditional)",
+        };
+    }
 
     public static string? Statute(string? statuteCode, string? statuteCitation) =>
         string.IsNullOrWhiteSpace(statuteCitation) && string.IsNullOrWhiteSpace(statuteCode)

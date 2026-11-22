@@ -33,7 +33,9 @@ public sealed class GetChargesByArrestHandler : IRequestHandler<GetChargesByArre
                 charge.OffenseLevel,
                 charge.StatuteCode,
                 charge.StatuteCitation,
-                charge.DpsOffenseCode))
+                charge.DpsOffenseCode,
+                charge.NibrsMappingKind,
+                charge.NibrsCandidateCodes))
             .ToListAsync(cancellationToken);
     }
 }

@@ -58,10 +58,28 @@ public sealed class Charge : AggregateRoot, IMultiTenant
     /// <summary>The DPS offense code list version the row was imported from; null on agency-defined rows.</summary>
     public int? DpsListVersion { get; private set; }
 
+    /// <summary>
+    /// How the Texas UCR Offense Code Table maps this DPS code to NIBRS. Null on agency-defined rows and on DPS
+    /// rows the table has not been applied to.
+    /// </summary>
+    public NibrsMappingKind? NibrsMappingKind { get; private set; }
+
+    /// <summary>
+    /// The NIBRS codes the table allows for this DPS code, comma-separated ("13A,13B"). With one code it is also
+    /// <see cref="UcrCode"/>; with several, the incident facts decide.
+    /// </summary>
+    public string? NibrsCandidateCodes { get; private set; }
+
+    /// <summary>The table's NIBRS cell exactly as DPS printed it, for rows whose mapping needs a note.</summary>
+    public string? NibrsMappingText { get; private set; }
+
     public bool IsCitationEligible { get; private set; }
     public bool IsActive { get; private set; }
 
     public bool IsAgencyDefined => DpsListVersion is null;
+
+    public IReadOnlyList<string> NibrsCandidates =>
+        string.IsNullOrEmpty(NibrsCandidateCodes) ? [] : NibrsCandidateCodes.Split(',');
 
     private Charge() { } // EF
 
@@ -167,6 +185,48 @@ public sealed class Charge : AggregateRoot, IMultiTenant
 
         EffectiveTo = nextListEffectiveFrom.AddDays(-1);
         AddDomainEvent(new ChargeEffectivePeriodEndedDomainEvent(Id, DpsOffenseCode!, EffectiveTo.Value));
+    }
+
+    /// <summary>
+    /// Applies the Texas UCR Offense Code Table's NIBRS mapping to a DPS row. This classifies the row for crime
+    /// reporting and does not touch the DPS literal, statute or level, so it is allowed on read-only rows.
+    /// Returns false when the row already carries the same mapping.
+    /// </summary>
+    public bool ApplyNibrsMapping(NibrsMappingKind kind, IEnumerable<string> candidateCodes, string mappingText)
+    {
+        if (IsAgencyDefined)
+            throw new DomainException("charge.agency_defined",
+                "The Texas UCR Offense Code Table maps DPS offense codes. Set the NIBRS code of an agency-defined charge in the editor.");
+
+        var codes = new List<string>();
+        foreach (var raw in candidateCodes)
+        {
+            var offense = NibrsOffenses.Find(raw)
+                ?? throw new DomainException("charge.nibrs.unknown_code", $"'{raw}' is not a current NIBRS offense code.");
+            if (!codes.Contains(offense.Code))
+                codes.Add(offense.Code);
+        }
+
+        if (kind == Common.NibrsMappingKind.Reportable && codes.Count == 0)
+            throw new DomainException("charge.nibrs.codes_required", $"DPS offense code {DpsOffenseCode} is mapped as reportable but has no NIBRS code.");
+        if (kind is Common.NibrsMappingKind.NotReportable or Common.NibrsMappingKind.LocalAgencyDecision && codes.Count > 0)
+            throw new DomainException("charge.nibrs.codes_not_allowed", $"DPS offense code {DpsOffenseCode} is mapped as {kind} and cannot carry NIBRS codes.");
+
+        var candidates = codes.Count == 0 ? null : string.Join(',', codes);
+        var text = NullIfBlank(mappingText);
+        if (NibrsMappingKind == kind && NibrsCandidateCodes == candidates && NibrsMappingText == text)
+            return false;
+
+        var offenses = codes.Select(c => NibrsOffenses.Find(c)!).ToList();
+        NibrsMappingKind = kind;
+        NibrsCandidateCodes = candidates;
+        NibrsMappingText = text;
+        UcrCode = kind == Common.NibrsMappingKind.Reportable && codes.Count == 1 ? codes[0] : string.Empty;
+        NibrsGroup = offenses.Select(o => o.GroupName).Distinct().Count() == 1 ? offenses[0].GroupName : string.Empty;
+        CrimeAgainst = offenses.Select(o => o.CrimeAgainst).Distinct().Count() == 1 ? offenses[0].CrimeAgainst : string.Empty;
+
+        AddDomainEvent(new ChargeNibrsMappingAppliedDomainEvent(Id, DpsOffenseCode!, kind.ToString(), candidates, UcrCode));
+        return true;
     }
 
     /// <summary>Edits an agency-defined row.</summary>

@@ -73,7 +73,8 @@ public sealed partial class SearchChargesHandler : IRequestHandler<SearchCharges
                 EF.Functions.Like(c.ChargeLevel, pattern, "\\") ||
                 EF.Functions.Like(c.CrimeAgainst, pattern, "\\") ||
                 (c.StatuteCitation != null && EF.Functions.Like(c.StatuteCitation, pattern, "\\")) ||
-                (c.DpsOffenseCode != null && EF.Functions.Like(c.DpsOffenseCode, pattern, "\\")));
+                (c.DpsOffenseCode != null && EF.Functions.Like(c.DpsOffenseCode, pattern, "\\")) ||
+                (c.NibrsCandidateCodes != null && EF.Functions.Like(c.NibrsCandidateCodes, pattern, "\\")));
         }
 
         return await ToListAsync(query, cancellationToken);

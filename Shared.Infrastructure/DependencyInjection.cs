@@ -121,6 +121,7 @@ public static class DependencyInjection
         // Domain Services / Repositories
         // -------------------------------------------------------
         services.AddSingleton<Modules.Records.Application.Charges.Commands.ImportDpsOffenseCodes.IDpsOffenseCodeFileReader, Charges.DpsOffenseCodeWorkbookReader>();
+        services.AddSingleton<Modules.Records.Application.Charges.Commands.ImportDpsNibrsMapping.IDpsNibrsMappingFileReader, Charges.DpsNibrsMappingWorkbookReader>();
 
         services.AddScoped<IJurisdictionRulesService, JurisdictionRulesService>();
         services.AddScoped<IJurisdictionConfigurationRepository, JurisdictionConfigurationRepository>();

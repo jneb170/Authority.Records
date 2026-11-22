@@ -8,14 +8,14 @@
 {
     <span> · DPS @DpsOffenseCode</span>
 }
-@if (!string.IsNullOrWhiteSpace(UcrCode))
+@if (!string.IsNullOrWhiteSpace(Nibrs))
 {
-    <span> · NIBRS @UcrCode</span>
+    <span> · NIBRS @Nibrs</span>
 }
 
 @code {
     [Parameter] public string Level { get; set; } = string.Empty;
     [Parameter] public string? Statute { get; set; }
     [Parameter] public string? DpsOffenseCode { get; set; }
-    [Parameter] public string? UcrCode { get; set; }
+    [Parameter] public string? Nibrs { get; set; }
 }

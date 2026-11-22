@@ -54,9 +54,9 @@
                                 {
                                     <div>DPS <code>@charge.DpsOffenseCode</code></div>
                                 }
-                                @if (!string.IsNullOrWhiteSpace(charge.UcrCode))
+                                @if (!string.IsNullOrWhiteSpace(charge.NibrsLabel))
                                 {
-                                    <div>NIBRS <code>@charge.UcrCode</code></div>
+                                    <div>NIBRS <code>@charge.NibrsLabel</code></div>
                                 }
                             </td>
                             <td>@charge.LinkedAtUtc.ToShortDateString()</td>

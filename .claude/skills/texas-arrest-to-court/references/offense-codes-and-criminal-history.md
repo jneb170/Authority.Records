@@ -29,8 +29,10 @@ different codes, units and purposes.
 | Skill | `nibrs-ucr-reporting` | This file |
 
 A charge catalog row needs both codes. DPS publishes a Texas UCR offense code table
-mapping state statutes to NIBRS, updated alongside the offense code list (SC, DPS NIBRS
-technical documentation page).
+mapping state statutes to NIBRS, updated alongside the offense code list (V: the "Texas UCR
+Offense Code Table" on the DPS NIBRS Technical Documentation page. It was updated 5/4/2026 for
+Version 20 and has one row per DPS code; a copy is in `Documents/dps/`, and its README describes
+the cell values `999`, `LAD` and `LOTR`).
 
 ## The DPS offense code list
 
@@ -64,7 +66,7 @@ Implications:
 | Statute source and citation | Code and section, such as Penal Code 30.02(c)(2) |
 | Level and degree | Class C, B, A; state jail; third, second, first degree; capital; unclassified |
 | DPS offense code | Eight digits, where one exists |
-| NIBRS offense code | From the DPS UCR mapping table; see `nibrs-ucr-reporting` |
+| NIBRS offense code | From the Texas UCR Offense Code Table (one or several candidate codes, `999` not reportable, `LAD` agency decision); see `nibrs-ucr-reporting` |
 | Fine-only | Decides citation eligibility and court |
 | Reportable to criminal history | Derived from level, with the Class C exceptions |
 | Effective from and to; DPS list version | Versioning |
