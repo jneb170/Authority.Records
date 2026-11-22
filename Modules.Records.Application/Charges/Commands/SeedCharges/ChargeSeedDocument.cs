@@ -1,0 +1,66 @@
+using System.Text.Json;
+
+namespace Modules.Records.Application.Charges.Commands.SeedCharges;
+
+/// <summary>Parsed contents of a charge catalog seed file (<c>Documents/charges.json</c>).</summary>
+internal sealed record ChargeSeedDocument(IReadOnlyList<ChargeSeedItem> Offenses)
+{
+    private static readonly JsonSerializerOptions Options = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true
+    };
+
+    public static ChargeSeedDocument Parse(string json) =>
+        JsonSerializer.Deserialize<ChargeSeedDocument>(json, Options)
+        ?? throw new InvalidOperationException("Charge seed file is empty or invalid.");
+}
+
+internal sealed record ChargeSeedItem(
+    string OffenseName,
+    string UcrCategory,
+    string NibrsGroup,
+    string CrimeAgainst,
+    string UcrCode,
+    string ChargeLevel,
+    string? StateClass,
+    bool IsCitationEligible);
+
+/// <summary>
+/// Seed catalog entries that were corrected after databases had already been seeded with them
+/// (NIBRS Technical Specification 2025.0). Each entry records the values the stale row was seeded
+/// with and the offense name and code of the corrected entry in the seed file. Charges are matched
+/// on offense name and UCR code, so without this map a re-seed would insert the corrected entry
+/// beside the stale row instead of fixing it.
+/// </summary>
+public static class ChargeCodeCorrections
+{
+    public sealed record Correction(
+        string OldOffenseName,
+        string OldUcrCode,
+        string OldUcrCategory,
+        string OldCrimeAgainst,
+        string OffenseName,
+        string UcrCode);
+
+    public static readonly IReadOnlyList<Correction> All =
+    [
+        // 11A is "Rape"; "Forcible" was dropped from the definition.
+        new("Forcible Rape", "11A", "Part I", "Person", "Rape", "11A"),
+        // 23A is Pocket-picking only; generic larceny is 23H All Other Larceny.
+        new("Larceny-Theft", "23A", "Part I", "Property", "Larceny-Theft", "23H"),
+        // Value does not decide the NIBRS larceny type; larceny of any value is SRS Part I.
+        new("Theft Under $100", "23A", "Part II", "Property", "Theft Under $100", "23H"),
+        // 13C is Intimidation; Simple Assault is 13B.
+        new("Simple Assault", "13C", "Part II", "Person", "Simple Assault", "13B"),
+        // Texas Class A assault (bodily injury, no weapon or serious injury) is Simple Assault, not 13A.
+        new("Assault Causing Bodily Injury", "13A", "Part II", "Person", "Assault Causing Bodily Injury", "13B"),
+        // 90A Bad Checks was retired 2021-01-01.
+        new("Bad Checks", "90A", "Part II", "Property", "Bad Checks", "90Z"),
+        // 90E Drunkenness was retired 2021-01-01.
+        new("Public Intoxication", "90E", "Part II", "Society", "Public Intoxication", "90Z"),
+        // 90J Trespass of Real Property is a Crime Against Society.
+        new("Criminal Trespass", "90J", "Part II", "Property", "Criminal Trespass", "90J"),
+    ];
+}

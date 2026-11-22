@@ -15,7 +15,7 @@
       "isCitationEligible": false
     },
     {
-      "offenseName": "Forcible Rape",
+      "offenseName": "Rape",
       "ucrCategory": "Part I",
       "nibrsGroup": "Group A",
       "crimeAgainst": "Person",
@@ -59,7 +59,7 @@
       "ucrCategory": "Part I",
       "nibrsGroup": "Group A",
       "crimeAgainst": "Property",
-      "ucrCode": "23A",
+      "ucrCode": "23H",
       "chargeLevel": "Felony",
       "stateClass": null,
       "isCitationEligible": false
@@ -94,7 +94,7 @@
       "ucrCategory": "Part II",
       "nibrsGroup": "Group A",
       "crimeAgainst": "Person",
-      "ucrCode": "13C",
+      "ucrCode": "13B",
       "chargeLevel": "Misdemeanor",
       "stateClass": null,
       "isCitationEligible": false
@@ -148,7 +148,7 @@
       "ucrCategory": "Part II",
       "nibrsGroup": "Group B",
       "crimeAgainst": "Property",
-      "ucrCode": "90A",
+      "ucrCode": "90Z",
       "chargeLevel": "Misdemeanor",
       "stateClass": null,
       "isCitationEligible": false
@@ -165,7 +165,7 @@
       "ucrCategory": "Part II",
       "nibrsGroup": "Group B",
       "crimeAgainst": "Society",
-      "ucrCode": "90E",
+      "ucrCode": "90Z",
       "chargeLevel": "Misdemeanor",
       "stateClass": "Class C",
       "isCitationEligible": true
@@ -184,7 +184,7 @@
       "offenseName": "Criminal Trespass",
       "ucrCategory": "Part II",
       "nibrsGroup": "Group B",
-      "crimeAgainst": "Property",
+      "crimeAgainst": "Society",
       "ucrCode": "90J",
       "chargeLevel": "Misdemeanor",
       "stateClass": "Class B",
@@ -192,10 +192,10 @@
     },
     {
       "offenseName": "Theft Under $100",
-      "ucrCategory": "Part II",
+      "ucrCategory": "Part I",
       "nibrsGroup": "Group A",
       "crimeAgainst": "Property",
-      "ucrCode": "23A",
+      "ucrCode": "23H",
       "chargeLevel": "Misdemeanor",
       "stateClass": "Class C",
       "isCitationEligible": true
@@ -225,7 +225,7 @@
       "ucrCategory": "Part II",
       "nibrsGroup": "Group A",
       "crimeAgainst": "Person",
-      "ucrCode": "13A",
+      "ucrCode": "13B",
       "chargeLevel": "Misdemeanor",
       "stateClass": "Class A",
       "isCitationEligible": false

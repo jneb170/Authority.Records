@@ -9,6 +9,7 @@ using Modules.Records.Application.Arrests.Commands.FinalizeArrest;
 using Modules.Records.Application.Arrests.Commands.OpenArrest;
 using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
+using Modules.Records.Application.Charges.Commands.CorrectChargeCodes;
 using Modules.Records.Application.Charges.Commands.SeedCharges;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Citations.Commands.IssueCitation;
@@ -101,6 +102,24 @@ internal static class DemoDataset
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Demo dataset: could not move the seeded locations to their current coordinates.");
+        }
+
+        // Charges are seeded once, so databases seeded before the NIBRS code corrections
+        // still hold the old codes. Fix those rows in place on every start (idempotent).
+        try
+        {
+            var path = ChargeSeedFile.Locate(sp.GetRequiredService<IWebHostEnvironment>());
+            if (path is not null)
+            {
+                var corrected = await sp.GetRequiredService<ISender>()
+                    .Send(new CorrectChargeCodesCommand(await File.ReadAllTextAsync(path)));
+                if (corrected > 0)
+                    logger.LogInformation("Demo dataset: corrected NIBRS codes on {Count} seeded charge(s).", corrected);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Demo dataset: could not correct the seeded charge codes.");
         }
 
         if (await db.Names.IgnoreQueryFilters().AnyAsync(n => n.JurisdictionId == jurisdictionId))

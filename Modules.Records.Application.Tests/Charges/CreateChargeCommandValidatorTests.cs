@@ -15,7 +15,7 @@ public sealed class CreateChargeCommandValidatorTests
             "Part II",
             "Group B",
             "Society",
-            "90E",
+            "90Z",
             "Misdemeanor",
             "Class C",
             true);
@@ -33,7 +33,7 @@ public sealed class CreateChargeCommandValidatorTests
             "Part II",
             "Group B",
             "Society",
-            "90E",
+            "90Z",
             "Misdemeanor",
             "Class C",
             true);
