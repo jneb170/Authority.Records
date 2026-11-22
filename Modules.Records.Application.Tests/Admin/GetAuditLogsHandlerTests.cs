@@ -222,6 +222,7 @@ public sealed class GetAuditLogsHandlerTests
         public DbSet<CitationChargeLink> CitationChargeLinks => throw new NotImplementedException();
         public DbSet<IncidentChargeLink> IncidentChargeLinks => throw new NotImplementedException();
         public DbSet<Case> Cases => throw new NotImplementedException();
+        public DbSet<CaseActivity> CaseActivities => throw new NotImplementedException();
         public DbSet<CaseReadModel> CaseReadModels => throw new NotImplementedException();
         public DbSet<IncidentReadModel> IncidentReadModels { get; set; } = null!;
         public DbSet<ArrestReadModel> ArrestReadModels { get; set; } = null!;

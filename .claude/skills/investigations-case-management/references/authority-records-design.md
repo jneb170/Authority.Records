@@ -1,7 +1,7 @@
 # Case management in Authority.Records: proposed design
 
-This started as a proposal. **Step 1 of the build order is now built, with the status,
-suspension, closure and reopen parts of step 3** (see "What is built" below). Everything
+This started as a proposal. **Steps 1 and 2 of the build order are now built, with the
+status, suspension, closure and reopen parts of step 3** (see "What is built" below). Everything
 else is still a proposal. Check the repository before relying on any name in this file, and
 follow `Documents/records-module-blueprint.md` and `Documents/feature-template.md` when
 turning a slice of it into a feature.
@@ -23,8 +23,28 @@ turning a slice of it into a feature.
   `CaseQueue`), counts, caseload, assignees (`ICaseAssigneeDirectory`).
 - `Investigator` role; `InvestigativeUnit` picklist; pages `/cases` and
   `/incidents/{n}/case`, and a case panel on the incident page.
-- Not built: activities, tasks, screening and solvability, filings, clearance, restricted
-  cases, bulk reassignment, notifications.
+- Activity log (step 2): `CaseActivity` (`Modules.Records.Domain/Entities/CaseActivity.cs`),
+  created by `Case.LogActivity` but stored in its own `CaseActivities` table with its own
+  `RowVersion` rather than as an owned collection, so logging never modifies the case row
+  and never conflicts with another entry or a reassignment. Type from the
+  `CaseActivityType` picklist; performed time separate from logged time; optional link to a
+  narrative on the incident. Strike keeps the entry with who, when and why. Events
+  `CaseActivityLogged`, `CaseActivityStruck` carry ids and the type code only.
+  `LogCaseActivityCommand` (primary investigator or supervisor; not on a closed case) and
+  `StrikeCaseActivityCommand` (author or supervisor).
+- Supplements are the existing `Narrative` on the incident: the case page lists the report
+  and supplements and lets the investigator write one without taking the incident lock
+  (they may edit only their own there; deleting stays a supervisor action on the incident).
+  Narratives have no supplement type or review state yet.
+- `CaseReadModel.LastActivityAtUtc`: latest non-struck entry or narrative written on the
+  incident since the case opened (`CaseActivityClock`, used by the projection and the
+  rebuild). The "No recent activity" queue (`CaseQueue.Stalled`) holds assigned, open cases
+  with nothing logged, written or assigned in the agency's `CaseStalledAfterDays` (default
+  30); a reassignment restarts the clock. Counts and the caseload carry the number too.
+- Activity is always recorded as performed by the signed-in user; logging on someone
+  else's behalf, persons involved and time spent are not built.
+- Not built: tasks, screening and solvability, filings, clearance, restricted cases,
+  assisting investigators, bulk reassignment, notifications.
 
 ## Contents
 

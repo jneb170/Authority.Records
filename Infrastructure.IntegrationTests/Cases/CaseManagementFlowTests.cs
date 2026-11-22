@@ -34,7 +34,7 @@ namespace Infrastructure.IntegrationTests.Cases;
 /// Case management end to end: real handlers, validators, the authorization behavior, EF Core
 /// on SQLite (owned history tables, query filters), the outbox/audit path and the projection.
 /// </summary>
-public sealed class CaseManagementFlowTests : IDisposable
+public sealed partial class CaseManagementFlowTests : IDisposable
 {
     private static readonly Guid JurisdictionId = Guid.NewGuid();
     private static readonly Guid AgencyA = Guid.NewGuid();

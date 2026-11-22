@@ -39,3 +39,24 @@ public sealed record CaseStatusChangedDomainEvent(
     string? Disposition,
     Guid ChangedByUserId)
     : DomainEvent;
+
+/// <summary>
+/// An entry was added to a case's activity log. The summary is free text and stays in the
+/// activity table; the event carries the entry's id and type code only.
+/// </summary>
+public sealed record CaseActivityLoggedDomainEvent(
+    Guid CaseId,
+    Guid IncidentId,
+    Guid ActivityId,
+    string TypeCode,
+    DateTime PerformedOnUtc,
+    Guid ChangedByUserId)
+    : DomainEvent;
+
+/// <summary>An activity-log entry was struck. The reason stays in the activity table.</summary>
+public sealed record CaseActivityStruckDomainEvent(
+    Guid CaseId,
+    Guid IncidentId,
+    Guid ActivityId,
+    Guid ChangedByUserId)
+    : DomainEvent;

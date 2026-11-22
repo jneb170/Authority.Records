@@ -4,8 +4,10 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Cases.Commands.AssignCase;
 using Modules.Records.Application.Cases.Commands.ChangeCaseStatus;
 using Modules.Records.Application.Cases.Commands.CloseCase;
+using Modules.Records.Application.Cases.Commands.LogCaseActivity;
 using Modules.Records.Application.Cases.Commands.OpenCase;
 using Modules.Records.Application.Cases.Commands.ReopenCase;
+using Modules.Records.Application.Cases.Commands.StrikeCaseActivity;
 using Modules.Records.Application.Cases.Commands.SuspendCase;
 using Modules.Records.Application.Cases.Commands.UnassignCase;
 using Modules.Records.Application.Cases.Queries.GetCaseAssignees;
@@ -32,6 +34,9 @@ public interface ICaseService
     Task SuspendAsync(Guid caseId, string suspensionReason, string reason);
     Task CloseAsync(Guid caseId, string disposition, string reason);
     Task ReopenAsync(Guid caseId, string reason);
+
+    Task<Guid> LogActivityAsync(Guid caseId, string typeCode, DateTime performedOnUtc, string summary, Guid? narrativeId);
+    Task StrikeActivityAsync(Guid activityId, string reason);
 }
 
 /// <summary>Thin wrapper over the case commands and queries.</summary>
@@ -66,6 +71,12 @@ public sealed class CaseService(ISender sender) : ICaseService
         sender.Send(new CloseCaseCommand(caseId, disposition, reason));
 
     public Task ReopenAsync(Guid caseId, string reason) => sender.Send(new ReopenCaseCommand(caseId, reason));
+
+    public Task<Guid> LogActivityAsync(Guid caseId, string typeCode, DateTime performedOnUtc, string summary, Guid? narrativeId) =>
+        sender.Send(new LogCaseActivityCommand(caseId, typeCode, performedOnUtc, summary, narrativeId));
+
+    public Task StrikeActivityAsync(Guid activityId, string reason) =>
+        sender.Send(new StrikeCaseActivityCommand(activityId, reason));
 }
 
 public static class UiErrors

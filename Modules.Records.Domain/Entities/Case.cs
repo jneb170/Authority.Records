@@ -249,6 +249,57 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
     }
 
     // -------------------------------------------------------
+    // Activity log
+    // -------------------------------------------------------
+
+    /// <summary>
+    /// Creates an activity-log entry for this case. The case itself is not changed: the entry is
+    /// its own row (see <see cref="CaseActivity"/>), which the caller adds to the context. A closed
+    /// case takes no new entries; reopen it first. Whether the type code is one of the agency's
+    /// activity types, and whether the narrative belongs to this case's incident, are checked by
+    /// the caller.
+    /// </summary>
+    public CaseActivity LogActivity(
+        string typeCode,
+        DateTime performedOnUtc,
+        string summary,
+        Guid? narrativeId,
+        Guid byUserId,
+        DateTime nowUtc)
+    {
+        if (Status == CaseStatus.Closed)
+            throw new DomainException(
+                "case.activity.closed",
+                "A closed case takes no new activity. Reopen it first.");
+
+        if (string.IsNullOrWhiteSpace(typeCode))
+            throw new DomainException("case.activity.type", "Choose the type of activity.");
+
+        var code = typeCode.Trim();
+        if (code.Length > CaseActivity.MaxTypeCodeLength)
+            throw new DomainException("case.activity.type", "Choose the type of activity.");
+
+        if (string.IsNullOrWhiteSpace(summary))
+            throw new DomainException("case.activity.summary", "Describe what was done.");
+
+        var text = summary.Trim();
+        if (text.Length > CaseActivity.MaxSummaryLength)
+            throw new DomainException(
+                "case.activity.summary-length",
+                $"Keep the summary under {CaseActivity.MaxSummaryLength} characters. Put a longer account in a supplement and link it.");
+
+        if (performedOnUtc.Kind == DateTimeKind.Local)
+            performedOnUtc = performedOnUtc.ToUniversalTime();
+        if (performedOnUtc > nowUtc + CaseActivity.AllowedClockSkew)
+            throw new DomainException("case.activity.future", "The activity can't be in the future.");
+
+        if (narrativeId == Guid.Empty)
+            narrativeId = null;
+
+        return new CaseActivity(this, code, performedOnUtc, text, narrativeId, byUserId, nowUtc);
+    }
+
+    // -------------------------------------------------------
     // Helpers
     // -------------------------------------------------------
 

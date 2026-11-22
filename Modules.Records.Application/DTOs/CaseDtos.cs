@@ -19,14 +19,37 @@ public sealed record CaseListItemDto(
     DateTime StatusChangedAtUtc,
     DateTime? ClosedAtUtc,
     int AgeDays,
-    int DaysInStatus);
+    int DaysInStatus,
+    DateTime? LastActivityAtUtc,
+    int? DaysSinceActivity,
+    bool IsStalled);
 
-/// <summary>The case page: current state plus its full assignment and status history.</summary>
+/// <summary>The case page: current state, its activity log, and its full assignment and status history.</summary>
 public sealed record CaseDetailDto(
     CaseListItemDto Summary,
     string? DispositionReason,
     bool IncidentHasLinkedArrest,
-    IReadOnlyList<CaseHistoryEntryDto> History);
+    IReadOnlyList<CaseHistoryEntryDto> History,
+    IReadOnlyList<CaseActivityDto> Activities,
+    int StalledAfterDays);
+
+/// <summary>One activity-log entry, newest performed first. Struck entries are included and flagged.</summary>
+public sealed record CaseActivityDto(
+    Guid Id,
+    string TypeCode,
+    string TypeLabel,
+    DateTime PerformedOnUtc,
+    Guid PerformedByUserId,
+    string? PerformedByName,
+    DateTime LoggedOnUtc,
+    string Summary,
+    Guid? NarrativeId,
+    long? NarrativeRecordNumber,
+    string? NarrativeTitle,
+    bool IsStruck,
+    DateTime? StruckOnUtc,
+    string? StruckByName,
+    string? StrikeReason);
 
 /// <summary>One entry in the case timeline, newest first. Kind is "Status" or "Assignment".</summary>
 public sealed record CaseHistoryEntryDto(
@@ -45,7 +68,9 @@ public sealed record CaseloadRowDto(
     int Active,
     int Pending,
     int Total,
-    int OldestDays);
+    int OldestDays,
+    int Stalled);
 
 /// <summary>Case counts for queue tabs and the dashboard.</summary>
-public sealed record CaseQueueCountsDto(int Mine, int Unassigned, int Open, int Suspended, int Closed);
+/// <param name="Stalled">Assigned, open cases with no activity or supplement in <paramref name="StalledAfterDays"/> days.</param>
+public sealed record CaseQueueCountsDto(int Mine, int Unassigned, int Open, int Suspended, int Closed, int Stalled, int StalledAfterDays);

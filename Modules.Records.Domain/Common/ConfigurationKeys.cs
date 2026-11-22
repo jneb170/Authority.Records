@@ -113,6 +113,16 @@ public static class ConfigurationKeys
     /// incident page.
     /// </summary>
     public const string CaseIntakeMode = "CaseIntakeMode";
+
+    /// <summary>
+    /// Days without logged activity or a new supplement after which an assigned, open case shows
+    /// in the "No recent activity" queue. A whole number from 1 to 365; defaults to
+    /// <see cref="DefaultCaseStalledAfterDays"/> when unset or unparsable.
+    /// </summary>
+    public const string CaseStalledAfterDays = "CaseStalledAfterDays";
+
+    /// <summary>Fallback for <see cref="CaseStalledAfterDays"/>: a month, the usual progress-report interval.</summary>
+    public const int DefaultCaseStalledAfterDays = 30;
 }
 
 /// <summary>Values for <see cref="ConfigurationKeys.CaseIntakeMode"/>.</summary>

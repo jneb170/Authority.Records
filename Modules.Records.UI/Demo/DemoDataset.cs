@@ -179,6 +179,8 @@ internal static class DemoDataset
         (ConfigurationKeys.NarrativeLockTimeoutSeconds, "3600"),
         (ConfigurationKeys.MapStartCoordinates, "33.0200,-96.6990"),
         (ConfigurationKeys.CaseIntakeMode, CaseIntakeModes.Queue),
+        // Far shorter than a real agency's month, so the demo dataset (two weeks deep) has a quiet case to show.
+        (ConfigurationKeys.CaseStalledAfterDays, "4"),
     ];
 
     /// <summary>

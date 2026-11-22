@@ -52,6 +52,31 @@ public sealed class CaseConfiguration : IEntityTypeConfiguration<Case>
     }
 }
 
+public sealed class CaseActivityConfiguration : IEntityTypeConfiguration<CaseActivity>
+{
+    public void Configure(EntityTypeBuilder<CaseActivity> builder)
+    {
+        builder.ToTable("CaseActivities");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+
+        // Each entry is its own row with its own concurrency token: logging on a case never
+        // conflicts with another log entry or with an assignment or status change.
+        builder.HasOne<Case>().WithMany().HasForeignKey(x => x.CaseId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(x => new { x.CaseId, x.PerformedOnUtc });
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId });
+
+        builder.Property(x => x.TypeCode).HasMaxLength(CaseActivity.MaxTypeCodeLength).IsRequired();
+        builder.Property(x => x.Summary).HasMaxLength(CaseActivity.MaxSummaryLength).IsRequired();
+        builder.Property(x => x.StrikeReason).HasMaxLength(CaseActivity.MaxStrikeReasonLength);
+        builder.Ignore(x => x.IsStruck);
+
+        builder.Property(x => x.RowVersion)
+               .IsConcurrencyToken()
+               .ValueGeneratedNever();
+    }
+}
+
 public sealed class CaseReadModelConfiguration : IEntityTypeConfiguration<CaseReadModel>
 {
     public void Configure(EntityTypeBuilder<CaseReadModel> builder)

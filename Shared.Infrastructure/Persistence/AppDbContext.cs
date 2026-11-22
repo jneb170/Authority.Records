@@ -97,6 +97,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<CitationChargeLink> CitationChargeLinks => Set<CitationChargeLink>();
     public DbSet<IncidentChargeLink> IncidentChargeLinks => Set<IncidentChargeLink>();
     public DbSet<Case> Cases => Set<Case>();
+    public DbSet<CaseActivity> CaseActivities => Set<CaseActivity>();
 
     public DbSet<JurisdictionConfiguration> JurisdictionConfigurations => Set<JurisdictionConfiguration>();
     public DbSet<AgencyConfiguration> AgencyConfigurations => Set<AgencyConfiguration>();

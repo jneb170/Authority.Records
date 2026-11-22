@@ -59,10 +59,13 @@ key; 15 lines of Node `crypto`), submit it, then click "I've saved my codes". La
 unlocks it (or `--fresh`); the shared `demo@…` account has lockout off.
 
 **Cases:** every opened incident has a case. Two demo investigators (Dana Whitfield, Samuel Okafor;
-accounts with no password, assignable but not sign-in-able) hold the scripted ones; `26-004571` and
-`26-004466` wait in the Unassigned queue for a visitor to assign. Case pages: `/cases`, `/incidents/{n}/case`
-(burglary `10000` is pending prosecution, robbery is pending lab, trespass is suspended). Visitors are
-Supervisors, so they can assign, suspend, close and reopen. Demo visitor accounts are left out of the
+accounts with no password, assignable but not sign-in-able) hold the scripted ones, with seeded
+activity-log entries; `26-004571` waits in the Unassigned queue for a visitor to assign, and the
+harassment case `26-004466` (`/incidents/10008/case`) is the one in "No recent activity" (the demo
+agency's `CaseStalledAfterDays` is 4). Case pages: `/cases`, `/incidents/{n}/case`
+(burglary `10000` is pending prosecution, robbery `10004` is pending lab, trespass `10002` is suspended).
+Visitors are Supervisors, so they can log and strike activity, write supplements, assign, suspend, close
+and reopen. Demo visitor accounts are left out of the
 assignee list and caseload except as "You".
 
 Seeded record numbers on a fresh DB: incidents `10000-10009` (incident #s like `26-004102`),

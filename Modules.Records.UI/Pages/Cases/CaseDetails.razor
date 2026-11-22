@@ -6,6 +6,8 @@
 @inject IAgencyClock Clock
 @inject ITenantProvider TenantProvider
 @inject ICurrentUserContext CurrentUser
+@inject INarrativeService NarrativeService
+@inject IPicklistService PicklistService
 
 <AppPageTitle Title="Case File" />
 
@@ -101,6 +103,21 @@ else
                         <div class="small text-muted">@CasePanel.AgeText(s.AgeDays) @(s.ClosedAtUtc.HasValue ? "open" : "old")</div>
                     </div>
                     <div>
+                        <div class="case-field-label">Last activity</div>
+                        @if (s.LastActivityAtUtc is { } last)
+                        {
+                            <div class="@(s.IsStalled ? "text-danger fw-semibold" : "")">@Clock.Format(last, "MM/dd/yyyy")</div>
+                        }
+                        else
+                        {
+                            <div class="text-muted">None logged</div>
+                        }
+                        @if (s.IsStalled && s.DaysSinceActivity is { } quiet)
+                        {
+                            <div class="small text-danger">No activity for @CasePanel.AgeText(quiet)</div>
+                        }
+                    </div>
+                    <div>
                         <div class="case-field-label">Report</div>
                         <div><a href="/incidents/@RecordNumber">Incident #@RecordNumber</a></div>
                         <div class="small text-muted">Report status: @_incident.Status</div>
@@ -149,6 +166,37 @@ else
                     <p class="small text-muted mb-3">@ActionHelp(_action.Value)</p>
 
                     <div class="record-grid-3">
+                        @if (_action == CaseAction.LogActivity)
+                        {
+                            <FormField Label="Activity" For="case-activity-type" Required="true">
+                                <select id="case-activity-type" class="form-select" @bind="_activityType">
+                                    <option value="">— Select —</option>
+                                    @foreach (var t in _activityTypes)
+                                    {
+                                        <option value="@t.Value">@t.Label</option>
+                                    }
+                                </select>
+                            </FormField>
+                            <FormField Label="Done on" For="case-activity-when" Required="true">
+                                <input id="case-activity-when" type="datetime-local" class="form-control"
+                                       @bind="_performedLocal" @bind:format="yyyy-MM-ddTHH:mm" max="@Clock.Now.ToString("yyyy-MM-ddTHH:mm")" />
+                            </FormField>
+                            <FormField Label="Supplement (optional)" For="case-activity-narrative">
+                                <select id="case-activity-narrative" class="form-select" @bind="_narrativeRaw">
+                                    <option value="">— None —</option>
+                                    @foreach (var n in _narratives)
+                                    {
+                                        <option value="@n.Id">@n.Title (#@n.RecordNumber)</option>
+                                    }
+                                </select>
+                            </FormField>
+                            <div class="record-field-span-full">
+                                <FormField Label="Summary" For="case-activity-summary" Required="true">
+                                    <textarea id="case-activity-summary" class="form-control" rows="3" maxlength="@Modules.Records.Domain.Entities.CaseActivity.MaxSummaryLength"
+                                              @bind="_summary" placeholder="What was done and what came of it. Put a full account in a supplement."></textarea>
+                                </FormField>
+                            </div>
+                        }
                         @if (_action == CaseAction.Assign)
                         {
                             <FormField Label="Investigator" For="case-assignee" Required="true">
@@ -204,12 +252,15 @@ else
                                 </select>
                             </FormField>
                         }
-                        <div class="record-field-span-full">
-                            <FormField Label="@ReasonLabel(_action.Value)" For="case-reason" Required="@ReasonRequired(_action.Value)">
-                                <textarea id="case-reason" class="form-control" rows="3" maxlength="1000"
-                                          @bind="_reason" placeholder="@ReasonPlaceholder(_action.Value)"></textarea>
-                            </FormField>
-                        </div>
+                        @if (_action != CaseAction.LogActivity)
+                        {
+                            <div class="record-field-span-full">
+                                <FormField Label="@ReasonLabel(_action.Value)" For="case-reason" Required="@ReasonRequired(_action.Value)">
+                                    <textarea id="case-reason" class="form-control" rows="3" maxlength="1000"
+                                              @bind="_reason" placeholder="@ReasonPlaceholder(_action.Value)"></textarea>
+                                </FormField>
+                            </div>
+                        }
                     </div>
 
                     <div class="d-flex gap-2 mt-3">
@@ -221,6 +272,93 @@ else
                 </div>
             </div>
         }
+
+        <div class="record-related-section case-activity-section">
+            <div class="record-related-header">
+                <h4 class="record-related-title">Activity log</h4>
+                <span class="small text-muted">The work done on the case, latest first. Mistaken entries are struck, never removed.</span>
+            </div>
+            <div class="record-related-body">
+                @if (_case.Activities.Count == 0)
+                {
+                    <div class="small text-muted">
+                        No activity logged yet.
+                        @if (CanLog)
+                        {
+                            <span>Use <strong>Log activity</strong> for each interview, canvass, records request or lab submission.</span>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <ol class="case-timeline">
+                        @foreach (var a in _case.Activities)
+                        {
+                            <li class="case-timeline-item case-timeline-activity @(a.IsStruck ? "case-activity-struck" : "")">
+                                <div class="case-timeline-marker" aria-hidden="true"><i class="bi bi-journal-check"></i></div>
+                                <div class="case-timeline-content flex-grow-1">
+                                    <div class="d-flex flex-wrap align-items-start gap-2">
+                                        <div class="case-timeline-title me-auto">
+                                            @a.TypeLabel
+                                            @if (a.IsStruck)
+                                            {
+                                                <span class="badge text-bg-secondary ms-1">Struck</span>
+                                            }
+                                        </div>
+                                        @if (CanStrike(a) && _strikingId != a.Id)
+                                        {
+                                            <button type="button" class="btn btn-sm btn-link text-danger p-0" @onclick="() => StartStrike(a.Id)">Strike</button>
+                                        }
+                                    </div>
+                                    <div class="case-reason case-activity-summary">@a.Summary</div>
+                                    @if (a.NarrativeTitle is not null)
+                                    {
+                                        <div class="small mt-1"><i class="bi bi-journal-text me-1" aria-hidden="true"></i>Supplement: @a.NarrativeTitle (#@a.NarrativeRecordNumber)</div>
+                                    }
+                                    <div class="small text-muted">
+                                        @Clock.Format(a.PerformedOnUtc, "MM/dd/yyyy HH:mm", withZone: true) · @(a.PerformedByName ?? "Unknown user")
+                                        @if ((a.LoggedOnUtc - a.PerformedOnUtc).Duration() > TimeSpan.FromHours(1))
+                                        {
+                                            <span> · logged @Clock.Format(a.LoggedOnUtc, "MM/dd/yyyy HH:mm")</span>
+                                        }
+                                    </div>
+                                    @if (a.IsStruck)
+                                    {
+                                        <div class="small text-muted mt-1">
+                                            Struck by @(a.StruckByName ?? "Unknown user") on @Clock.Format(a.StruckOnUtc, "MM/dd/yyyy HH:mm"): @a.StrikeReason
+                                        </div>
+                                    }
+                                    @if (_strikingId == a.Id)
+                                    {
+                                        <div class="case-strike-form mt-2">
+                                            <label class="form-label small mb-1" for="case-strike-reason">Why is this entry being struck?</label>
+                                            <input id="case-strike-reason" class="form-control form-control-sm mb-2" maxlength="1000"
+                                                   @bind="_strikeReason" placeholder="e.g. Logged on the wrong case" />
+                                            <div class="d-flex gap-2">
+                                                <BusyButton Class="btn btn-sm btn-danger" OnClick="StrikeAsync" BusyText="Striking…">Strike entry</BusyButton>
+                                                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _strikingId = null">Cancel</button>
+                                            </div>
+                                        </div>
+                                    }
+                                </div>
+                            </li>
+                        }
+                    </ol>
+                }
+            </div>
+        </div>
+
+        <NarrativesSection OwnerType="@NarrativeOwnerTypes.Incident"
+                           OwnerId="_incident.Id"
+                           CanModify="CanLog"
+                           Title="Report and supplements"
+                           AddLabel="Write supplement"
+                           DefaultTitle="Follow-up supplement"
+                           EmptyText="No report narrative or supplements yet."
+                           Help="The original report and every supplement on the incident. A supplement written here counts as activity on the case."
+                           CanEditItem="n => n.CreatedBy == _currentUserId"
+                           AllowDelete="false"
+                           OnChanged="LoadAsync" />
 
         <div class="record-related-section">
             <div class="record-related-header">
@@ -260,7 +398,7 @@ else
 @code {
     [Parameter] public long RecordNumber { get; set; }
 
-    private enum CaseAction { Assign, Unassign, ChangeStatus, Suspend, Close, Reopen }
+    private enum CaseAction { LogActivity, Assign, Unassign, ChangeStatus, Suspend, Close, Reopen }
 
     private IncidentDto? _incident;
     private CaseDetailDto? _case;
@@ -279,10 +417,24 @@ else
     private string? _dispositionCode;
     private string? _reason;
 
+    private IReadOnlyList<PicklistItemDto> _activityTypes = [];
+    private IReadOnlyList<NarrativeDto> _narratives = [];
+    private string? _activityType;
+    private DateTime _performedLocal;
+    private string _narrativeRaw = string.Empty;
+    private string? _summary;
+    private Guid? _strikingId;
+    private string? _strikeReason;
+
     private Guid _currentUserId;
 
     private bool IsManager => RoleNames.CaseManagers.Any(CurrentUser.IsInRole);
     private bool IsPrimary => _case?.Summary.PrimaryInvestigatorUserId == _currentUserId;
+
+    /// <summary>Logging activity and writing supplements: the primary investigator, or a supervisor, on any case not closed.</summary>
+    private bool CanLog => _case is not null && _case.Summary.Status != nameof(CaseStatus.Closed) && (IsManager || IsPrimary);
+
+    private bool CanStrike(CaseActivityDto a) => !a.IsStruck && (IsManager || a.PerformedByUserId == _currentUserId);
 
     protected override async Task OnParametersSetAsync()
     {
@@ -321,6 +473,7 @@ else
             var status = Enum.TryParse<CaseStatus>(_case.Summary.Status, out var parsed) ? parsed : CaseStatus.Unassigned;
             var working = CaseStatuses.IsWorking(status);
 
+            if (CanLog) list.Add(CaseAction.LogActivity);
             if (IsManager && CaseStatuses.IsOpen(status)) list.Add(CaseAction.Assign);
             if (working && (IsManager || IsPrimary)) list.Add(CaseAction.ChangeStatus);
             if (IsManager && working) list.Add(CaseAction.Unassign);
@@ -341,6 +494,24 @@ else
         _unitId = _case?.Summary.AssignedUnitId;
         _assigneeRaw = string.Empty;
         _newStatus = CaseStatuses.Working.FirstOrDefault(x => x.ToString() != _case?.Summary.Status);
+        _strikingId = null;
+
+        if (action == CaseAction.LogActivity)
+        {
+            _activityType = null;
+            _summary = null;
+            _narrativeRaw = string.Empty;
+            _performedLocal = TrimToMinute(Clock.Now);
+            try
+            {
+                _activityTypes = await PicklistService.GetItemsAsync(PicklistTypes.CaseActivityType);
+                _narratives = await NarrativeService.GetByOwnerAsync(NarrativeOwnerTypes.Incident, _incident!.Id);
+            }
+            catch (Exception ex)
+            {
+                _actionError = UiErrors.Describe(ex);
+            }
+        }
 
         if (action == CaseAction.Assign)
         {
@@ -373,6 +544,17 @@ else
             string done;
             switch (_action.Value)
             {
+                case CaseAction.LogActivity:
+                    if (string.IsNullOrWhiteSpace(_activityType))
+                    {
+                        _actionError = "Choose the type of activity.";
+                        return;
+                    }
+                    await CaseService.LogActivityAsync(
+                        id, _activityType, Clock.ToUtc(_performedLocal), _summary ?? string.Empty,
+                        Guid.TryParse(_narrativeRaw, out var narrativeId) ? narrativeId : null);
+                    done = "Activity logged.";
+                    break;
                 case CaseAction.Assign:
                     if (_assigneeId is null)
                     {
@@ -416,6 +598,35 @@ else
         }
     }
 
+    private void StartStrike(Guid activityId)
+    {
+        _actionError = null;
+        _successMessage = null;
+        _strikingId = activityId;
+        _strikeReason = null;
+    }
+
+    private async Task StrikeAsync()
+    {
+        if (_strikingId is not { } id)
+            return;
+
+        _actionError = null;
+        try
+        {
+            await CaseService.StrikeActivityAsync(id, _strikeReason ?? string.Empty);
+            _strikingId = null;
+            await LoadAsync();
+            _successMessage = "Entry struck. It stays in the log.";
+        }
+        catch (Exception ex)
+        {
+            _actionError = UiErrors.Describe(ex);
+        }
+    }
+
+    private static DateTime TrimToMinute(DateTime t) => new(t.Year, t.Month, t.Day, t.Hour, t.Minute, 0, t.Kind);
+
     private async Task OpenCaseAsync()
     {
         try
@@ -440,6 +651,7 @@ else
 
     private string ActionLabel(CaseAction a) => a switch
     {
+        CaseAction.LogActivity  => "Log activity",
         CaseAction.Assign       => _case?.Summary.PrimaryInvestigatorUserId is null ? "Assign" : "Reassign",
         CaseAction.Unassign     => "Return to queue",
         CaseAction.ChangeStatus => "Change status",
@@ -453,11 +665,13 @@ else
     {
         CaseAction.Assign => ActionLabel(a),
         CaseAction.ChangeStatus => "Save status",
+        CaseAction.LogActivity  => "Save entry",
         _ => ActionLabel(a),
     };
 
     private static string ActionIcon(CaseAction a) => a switch
     {
+        CaseAction.LogActivity  => "bi-journal-plus",
         CaseAction.Assign       => "bi-person-check-fill",
         CaseAction.Unassign     => "bi-inbox",
         CaseAction.ChangeStatus => "bi-flag",
@@ -470,12 +684,14 @@ else
     private static string ActionButtonClass(CaseAction a) => a switch
     {
         CaseAction.Close or CaseAction.Suspend => "btn-outline-warning",
+        CaseAction.LogActivity => "btn-outline-success",
         CaseAction.Unassign => "btn-outline-secondary",
         _ => "btn-outline-primary",
     };
 
     private string ActionHelp(CaseAction a) => a switch
     {
+        CaseAction.LogActivity  => "One entry per piece of work: an interview, a canvass, a records request, a lab submission. It is recorded as done by you. Entries can be struck but not edited.",
         CaseAction.Assign       => "The primary investigator is the one person accountable for the case. The previous assignment stays in the history.",
         CaseAction.Unassign     => "For a transfer, leave or a mistaken assignment. The case goes back to the unassigned queue with its unit.",
         CaseAction.ChangeStatus => "Pending statuses keep the case on the investigator's list while they wait on someone else.",

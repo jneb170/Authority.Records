@@ -32,6 +32,7 @@ public interface IApplicationDbContext
     DbSet<CitationChargeLink> CitationChargeLinks { get; }
     DbSet<IncidentChargeLink> IncidentChargeLinks { get; }
     DbSet<Case> Cases { get; }
+    DbSet<CaseActivity> CaseActivities { get; }
 
     DbSet<IncidentReadModel> IncidentReadModels { get; }
     DbSet<ArrestReadModel> ArrestReadModels { get; }

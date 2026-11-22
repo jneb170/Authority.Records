@@ -30,9 +30,16 @@ public sealed class GetCaseByIncidentHandler(
         if (source is null)
             return null;
 
+        var activities = await db.CaseActivities.AsNoTracking()
+            .Where(a => a.CaseId == source.Id)
+            .OrderByDescending(a => a.PerformedOnUtc)
+            .ThenByDescending(a => a.LoggedOnUtc)
+            .ToListAsync(cancellationToken);
+
         var userIds = source.Assignments
             .SelectMany(a => new[] { a.FromUserId, a.ToUserId, (Guid?)a.ByUserId })
             .Concat(source.StatusChanges.Select(s => (Guid?)s.ByUserId))
+            .Concat(activities.SelectMany(a => new[] { (Guid?)a.PerformedByUserId, a.StruckByUserId }))
             .Append(source.PrimaryInvestigatorUserId)
             .Where(id => id.HasValue)
             .Select(id => id!.Value);
@@ -69,10 +76,54 @@ public sealed class GetCaseByIncidentHandler(
         var hasArrest = await db.IncidentArrestLinks.AsNoTracking()
             .AnyAsync(l => l.IncidentId == source.IncidentId, cancellationToken);
 
+        var typeCodes = activities.Select(a => a.TypeCode).Distinct().ToList();
+        var typeLabels = typeCodes.Count == 0
+            ? new Dictionary<string, string>()
+            : await db.PicklistItems.AsNoTracking()
+                .Where(p => p.AgencyId == source.AgencyId &&
+                            p.PicklistType == PicklistTypes.CaseActivityType &&
+                            typeCodes.Contains(p.Value))
+                .ToDictionaryAsync(p => p.Value, p => p.Label, cancellationToken);
+
+        var narrativeIds = activities.Where(a => a.NarrativeId.HasValue).Select(a => a.NarrativeId!.Value).Distinct().ToList();
+        var narratives = narrativeIds.Count == 0
+            ? new Dictionary<Guid, (long RecordNumber, string Title)>()
+            : (await db.Narratives.AsNoTracking()
+                .Where(n => narrativeIds.Contains(n.Id))
+                .Select(n => new { n.Id, n.RecordNumber, n.Title })
+                .ToListAsync(cancellationToken))
+                .ToDictionary(n => n.Id, n => (n.RecordNumber, n.Title));
+
+        var activityDtos = activities.Select(a =>
+        {
+            (long RecordNumber, string Title)? narrative =
+                a.NarrativeId is { } nid && narratives.TryGetValue(nid, out var n) ? n : null;
+            return new CaseActivityDto(
+                a.Id,
+                a.TypeCode,
+                typeLabels.GetValueOrDefault(a.TypeCode) ?? a.TypeCode,
+                a.PerformedOnUtc,
+                a.PerformedByUserId,
+                names.GetValueOrDefault(a.PerformedByUserId),
+                a.LoggedOnUtc,
+                a.Summary,
+                narrative is null ? null : a.NarrativeId,
+                narrative?.RecordNumber,
+                narrative?.Title,
+                a.IsStruck,
+                a.StruckOnUtc,
+                a.StruckByUserId is { } struckBy ? names.GetValueOrDefault(struckBy) ?? "Unknown user" : null,
+                a.StrikeReason);
+        }).ToList();
+
+        var stalledAfterDays = await CaseCommandSupport.GetStalledAfterDaysAsync(db, source.AgencyId, cancellationToken);
+
         return new CaseDetailDto(
-            CaseListMapper.Map(row, names, units, DateTime.UtcNow),
+            CaseListMapper.Map(row, names, units, DateTime.UtcNow, stalledAfterDays),
             source.DispositionReason,
             hasArrest,
-            history.OrderByDescending(h => h.On).ThenByDescending(h => h.Order).Select(h => h.Entry).ToList());
+            history.OrderByDescending(h => h.On).ThenByDescending(h => h.Order).Select(h => h.Entry).ToList(),
+            activityDtos,
+            stalledAfterDays);
     }
 }

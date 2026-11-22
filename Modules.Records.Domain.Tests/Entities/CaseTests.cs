@@ -346,4 +346,127 @@ public sealed class CaseTests
         public bool CanModifyClosedRecords => false;
         public bool IsSystem => false;
     }
+
+    // ---- Activity log ----
+
+    [Fact]
+    public void LogActivity_CreatesEntryWithoutChangingTheCase()
+    {
+        var c = AssignedCase();
+        var version = c.Version;
+        var performed = Now.AddHours(-3);
+
+        var entry = c.LogActivity("  VictimContact ", performed, "  Called the victim; no new information. ", null, DetectiveA, Now);
+
+        Assert.Equal(c.Id, entry.CaseId);
+        Assert.Equal(c.IncidentId, entry.IncidentId);
+        Assert.Equal(c.AgencyId, entry.AgencyId);
+        Assert.Equal(c.JurisdictionId, entry.JurisdictionId);
+        Assert.Equal("VictimContact", entry.TypeCode);
+        Assert.Equal("Called the victim; no new information.", entry.Summary);
+        Assert.Equal(performed, entry.PerformedOnUtc);
+        Assert.Equal(Now, entry.LoggedOnUtc);
+        Assert.Equal(DetectiveA, entry.PerformedByUserId);
+        Assert.Equal(DetectiveA, entry.LoggedByUserId);
+        Assert.False(entry.IsStruck);
+
+        var logged = Assert.IsType<CaseActivityLoggedDomainEvent>(Assert.Single(entry.DomainEvents));
+        Assert.Equal(entry.Id, logged.ActivityId);
+        Assert.Equal(c.Id, logged.CaseId);
+        Assert.Equal("VictimContact", logged.TypeCode);
+        Assert.Equal(DetectiveA, logged.ChangedByUserId);
+
+        // The case is not modified, so concurrent logging never conflicts on it.
+        Assert.Empty(c.DomainEvents);
+        Assert.Equal(version, c.Version);
+        Assert.Equal(CaseStatus.Active, c.Status);
+    }
+
+    [Fact]
+    public void LogActivity_EventCarriesNoSummaryText()
+    {
+        var entry = AssignedCase().LogActivity("Canvass", Now, "Spoke to Jane Roe at 12 Elm St", null, DetectiveA, Now);
+
+        var props = entry.DomainEvents.Single().GetType().GetProperties().Select(p => p.Name);
+        Assert.DoesNotContain("Summary", props);
+    }
+
+    [Fact]
+    public void LogActivity_OnSuspendedOrUnassignedCase_IsAllowed()
+    {
+        var unassigned = OpenCase();
+        Assert.NotNull(unassigned.LogActivity("Other", Now, "Screened by sergeant.", null, Sergeant, Now));
+
+        var suspended = AssignedCase();
+        suspended.Suspend(CaseDispositions.LeadsExhausted, "Nothing more to do.", Sergeant, Now);
+        Assert.NotNull(suspended.LogActivity("VictimContact", Now, "Victim called back; nothing new.", null, DetectiveA, Now));
+    }
+
+    [Fact]
+    public void LogActivity_OnClosedCase_Throws()
+    {
+        var c = AssignedCase();
+        c.Close(CaseDispositions.Unfounded, "No offense occurred.", false, Sergeant, Now);
+
+        var ex = Assert.Throws<DomainException>(() => c.LogActivity("Other", Now, "Late note", null, DetectiveA, Now));
+        Assert.Equal("case.activity.closed", ex.Code);
+    }
+
+    [Theory]
+    [InlineData("", "Summary", "case.activity.type")]
+    [InlineData("Canvass", "  ", "case.activity.summary")]
+    public void LogActivity_RequiresTypeAndSummary(string type, string summary, string code)
+    {
+        var ex = Assert.Throws<DomainException>(() => AssignedCase().LogActivity(type, Now, summary, null, DetectiveA, Now));
+        Assert.Equal(code, ex.Code);
+    }
+
+    [Fact]
+    public void LogActivity_SummaryOverLimit_Throws()
+    {
+        var ex = Assert.Throws<DomainException>(() => AssignedCase().LogActivity(
+            "Canvass", Now, new string('x', CaseActivity.MaxSummaryLength + 1), null, DetectiveA, Now));
+        Assert.Equal("case.activity.summary-length", ex.Code);
+    }
+
+    [Fact]
+    public void LogActivity_InTheFuture_Throws_ButSmallClockSkewIsAccepted()
+    {
+        var c = AssignedCase();
+        Assert.NotNull(c.LogActivity("Canvass", Now.AddMinutes(2), "Door knock", null, DetectiveA, Now));
+
+        var ex = Assert.Throws<DomainException>(() => c.LogActivity("Canvass", Now.AddHours(1), "Door knock", null, DetectiveA, Now));
+        Assert.Equal("case.activity.future", ex.Code);
+    }
+
+    [Fact]
+    public void Strike_KeepsTheEntryAndRecordsWhoAndWhy()
+    {
+        var entry = AssignedCase().LogActivity("Canvass", Now, "Wrong case", null, DetectiveA, Now);
+        entry.ClearDomainEvents();
+
+        entry.Strike("  Logged on the wrong case. ", Sergeant, Now.AddMinutes(5));
+
+        Assert.True(entry.IsStruck);
+        Assert.Equal("Wrong case", entry.Summary);
+        Assert.Equal(Sergeant, entry.StruckByUserId);
+        Assert.Equal(Now.AddMinutes(5), entry.StruckOnUtc);
+        Assert.Equal("Logged on the wrong case.", entry.StrikeReason);
+        var struck = Assert.IsType<CaseActivityStruckDomainEvent>(Assert.Single(entry.DomainEvents));
+        Assert.Equal(entry.Id, struck.ActivityId);
+        Assert.Equal(Sergeant, struck.ChangedByUserId);
+    }
+
+    [Fact]
+    public void Strike_Twice_OrWithoutReason_Throws()
+    {
+        var entry = AssignedCase().LogActivity("Canvass", Now, "Door knock", null, DetectiveA, Now);
+
+        Assert.Equal("case.activity.strike-reason",
+            Assert.Throws<DomainException>(() => entry.Strike(" ", DetectiveA, Now)).Code);
+
+        entry.Strike("Duplicate", DetectiveA, Now);
+        Assert.Equal("case.activity.already-struck",
+            Assert.Throws<DomainException>(() => entry.Strike("Again", DetectiveA, Now)).Code);
+    }
 }

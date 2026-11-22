@@ -32,17 +32,23 @@ public sealed class CaseReadModel
     public DateTime? ClosedAtUtc { get; private set; }
     public DateTime UpdatedAtUtc { get; private set; }
 
+    /// <summary>
+    /// Latest activity-log entry (not struck) or supplement added since the case opened; null when
+    /// there is none. See <c>CaseActivityClock</c>.
+    /// </summary>
+    public DateTime? LastActivityAtUtc { get; private set; }
+
     private CaseReadModel() { } // EF
 
-    public static CaseReadModel From(Case source, IncidentReadModel? incident)
+    public static CaseReadModel From(Case source, IncidentReadModel? incident, DateTime? lastActivityAtUtc)
     {
         var rm = new CaseReadModel { Id = source.Id };
-        rm.Apply(source, incident);
+        rm.Apply(source, incident, lastActivityAtUtc);
         return rm;
     }
 
     /// <summary>Overwrites every field from the aggregate. Safe to call repeatedly.</summary>
-    public void Apply(Case source, IncidentReadModel? incident)
+    public void Apply(Case source, IncidentReadModel? incident, DateTime? lastActivityAtUtc)
     {
         JurisdictionId            = source.JurisdictionId;
         AgencyId                  = source.AgencyId;
@@ -56,6 +62,7 @@ public sealed class CaseReadModel
         StatusChangedAtUtc        = source.StatusChangedAtUtc;
         ClosedAtUtc               = source.ClosedAtUtc;
         UpdatedAtUtc              = source.ModifiedAt ?? source.StatusChangedAtUtc;
+        LastActivityAtUtc         = lastActivityAtUtc;
 
         if (incident is not null)
             ApplyIncident(incident);

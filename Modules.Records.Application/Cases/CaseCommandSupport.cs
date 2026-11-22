@@ -16,6 +16,18 @@ internal static class CaseCommandSupport
         => await db.Cases.FirstOrDefaultAsync(c => c.Id == caseId, cancellationToken)
            ?? throw new InvalidOperationException("Case not found.");
 
+    /// <summary>
+    /// Working a case (logging activity) is for its primary investigator, or a supervisor or
+    /// admin on any case in the agency.
+    /// </summary>
+    public static void EnsureCanWork(Case caseRecord, Guid userId, ICurrentUserContext currentUser, string action)
+    {
+        if (RoleNames.CaseManagers.Any(currentUser.IsInRole))
+            return;
+        if (caseRecord.PrimaryInvestigatorUserId != userId)
+            throw new UnauthorizedAccessException($"Only the case's investigator or a supervisor can {action} this case.");
+    }
+
     public static async Task EnsureAssigneeAsync(
         ICaseAssigneeDirectory directory, Guid userId, Guid agencyId, CancellationToken cancellationToken)
     {
@@ -50,6 +62,20 @@ internal static class CaseCommandSupport
 
         value = value?.Trim();
         return value is not null && CaseIntakeModes.All.Contains(value) ? value : CaseIntakeModes.Default;
+    }
+
+    /// <summary>The agency's <see cref="ConfigurationKeys.CaseStalledAfterDays"/> (1 to 365), or the default.</summary>
+    public static async Task<int> GetStalledAfterDaysAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
+    {
+        var value = await db.AgencyConfigurations
+            .AsNoTracking()
+            .Where(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.CaseStalledAfterDays)
+            .Select(c => c.Value)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return int.TryParse(value?.Trim(), out var days) && days is >= 1 and <= 365
+            ? days
+            : ConfigurationKeys.DefaultCaseStalledAfterDays;
     }
 
     /// <summary>

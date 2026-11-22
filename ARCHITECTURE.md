@@ -137,6 +137,12 @@ Entity
 - Agency-owned (`IAgencyOwned`), so the Agency query filter applies. Created by `CaseFactory.Open`; `OpenIncidentHandler` opens it in the same save as the incident, according to the agency's `CaseIntakeMode` setting (`Queue`, `ReportingOfficer`, `Manual`).
 - Disposition is the agency's record, not a NIBRS clearance. See `.claude/skills/investigations-case-management`.
 
+#### `CaseActivity`
+- One activity-log entry on a case (type from the `CaseActivityType` picklist, when it was done, who did it, a short summary, an optional link to a supplement narrative on the incident). Created by `Case.LogActivity`, which checks the case's state without changing the case.
+- Its own table (`CaseActivities`) and `RowVersion`, not an owned collection: logging never touches the `Cases` row, so two people logging on one case, or a log entry racing a reassignment, never conflict.
+- Append-only: a mistaken entry is struck (who, when, why) and stays visible. Events carry ids and the type code, never the summary text.
+- "Last activity" on `CaseReadModel` is the latest non-struck entry or supplement written on the incident since the case opened (`CaseActivityClock`, shared by the projection and the rebuild). Cases with nothing logged, written or assigned for the agency's `CaseStalledAfterDays` (default 30) form the "No recent activity" queue.
+
 ### Association Aggregates
 
 - `IncidentArrestLink` models the association between an `Incident` and an `Arrest`.
@@ -424,7 +430,7 @@ Shows incident fields, status badge, lock badge, and linked arrest/citation list
 - `DisposeAsync` stops the timer only — does **not** release the lock (intentional: navigating away does not release the lock)
 
 #### `Cases/CaseList.razor` (`/cases`) and `Cases/CaseDetails.razor` (`/incidents/{n}/case`)
-Case queues (My cases, Unassigned, All open, Suspended, Closed) from `CaseReadModel`, with an open-caseload table for supervisors; the case file shows the case, role-dependent actions (assign, change status, return to queue, suspend, close, reopen) and the history timeline. `CasePanel` shows the case on the incident page.
+Case queues (My cases, Unassigned, All open, No recent activity, Suspended, Closed) from `CaseReadModel`, with an open-caseload table for supervisors; the case file shows the case, role-dependent actions (log activity, assign, change status, return to queue, suspend, close, reopen), the activity log with strike, the report and supplements (`NarrativesSection`, where the investigator writes supplements without the incident lock) and the history timeline. `CasePanel` shows the case on the incident page.
 
 #### `IncidentCreate.razor`
 Simple form. Uses a `_submitting` guard to prevent double-submit. On success, navigates to the new incident's detail page.

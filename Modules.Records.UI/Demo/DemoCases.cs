@@ -41,25 +41,49 @@ internal static class DemoCases
         string? StatusNote,
         string? SuspendCode,
         string? CloseCode,
-        string? Explanation);
+        string? Explanation,
+        Work[]? Activities = null);
 
     /// <summary>
-    /// What happened to each seeded incident's case. Shoplift and harassment are left in the
-    /// unassigned queue on purpose, so a visitor (a supervisor) has something to assign.
+    /// An activity-log entry, done by the case's investigator. <paramref name="At"/> places it
+    /// between the assignment (0) and now, or the suspension for a suspended case (1).
+    /// </summary>
+    private sealed record Work(string Type, double At, string Summary);
+
+    /// <summary>
+    /// What happened to each seeded incident's case. The shoplift is left in the unassigned queue
+    /// on purpose, so a visitor (a supervisor) has something to assign; the harassment case goes
+    /// quiet after one call, so the "No recent activity" queue has something to show.
     /// </summary>
     private static readonly Story[] Stories =
     [
         new("26-004512", Who.Property, "PropertyCrimes", "Pry-tool burglaries are on the property crimes rotation.",
             CaseStatus.PendingProsecution, "Carter arrested on the warrant; case filed with the DA for a charging decision.",
-            null, null, null),
-        new("26-004588", Who.Persons, "CrimesAgainstPersons", "Armed robbery with an on-view arrest; follow-up on the second suspect.",
-            CaseStatus.PendingLab, "Store video and the recovered knife sent to the lab.",
-            null, null, null),
+            null, null, null,
+            [
+                new("VictimContact", 0.05, "Met the store manager and confirmed the loss: register drawer (about $240) and several boxes of OTC medication."),
+                new("VideoReview", 0.2, "Reviewed the full exterior footage: one male, dark hooded sweatshirt, in at 02:47 and out at 02:58 with a black duffel bag. No vehicle in frame."),
+                new("LabSubmission", 0.35, "Lab result on the register latents: match to Marcus Carter."),
+                new("ArrestWarrant", 0.5, "Arrest warrant for Carter signed by the magistrate."),
+                new("ProsecutorConference", 0.9, "Walked the ADA through the prints and the video; charging decision expected next week."),
+            ]),
+        new("26-004588", Who.Persons, "CrimesAgainstPersons", "Robbery with an arrest near the scene; follow-up for the filing packet.",
+            CaseStatus.PendingLab, "Store video sent to the lab for comparison with the booking photo.",
+            null, null, null,
+            [
+                new("WitnessInterview", 0.2, "Recorded statement from the clerk: the suspect said he had a gun, but she never saw one."),
+                new("VideoReview", 0.45, "Pulled the store video; the suspect's face is clear at the counter."),
+                new("LabSubmission", 0.7, "Sent the video to the lab for a still-image comparison with the booking photo."),
+            ]),
         new("26-004421", Who.Property, "PropertyCrimes", null,
             null, null,
-            CaseDispositions.SuspectUnidentified,
+            CaseDispositions.VictimUncooperative,
             null,
-            "No suspect description and no video. Canvass of the block negative. Victim told by phone the case is suspended and will be reopened if anything new comes in."),
+            "The branch manager wants the trespass warning only and will not support charges. Suspended; to be reopened if Hollis returns to the property.",
+            [
+                new("VictimContact", 0.4, "Branch manager confirmed the library wants the warning only, no charges."),
+                new("RecordsRequest", 0.7, "Checked for earlier trespass warnings or reports involving Raymond Hollis: none."),
+            ]),
         new("26-004530", Who.Persons, "CrimesAgainstPersons", null,
             null, null, null,
             CaseDispositions.ClearedByArrest,
@@ -73,9 +97,14 @@ internal static class DemoCases
         new("26-004298", null, null, null, null, null, null,
             CaseDispositions.NonCriminal,
             "Welfare check; resident safe, referred to adult protective services."),
-        // Left waiting for a supervisor; only their opening time is moved back.
+        // Assigned, one call to the victim, then nothing: the "No recent activity" queue's example.
+        new("26-004466", Who.Persons, "CrimesAgainstPersons", "Harassment by a former acquaintance; the complainant asked about a protective order.",
+            null, null, null, null, null,
+            [
+                new("VictimContact", 0.04, "Spoke with the complainant, who is keeping copies of the messages and will forward them."),
+            ]),
+        // Left waiting for a supervisor; only its opening time is moved back.
         new("26-004571", null, null, null, null, null, null, null, null),
-        new("26-004466", null, null, null, null, null, null, null, null),
     ];
 
     /// <summary>Creates the demo investigators (idempotent). They have no password and cannot sign in.</summary>
@@ -180,11 +209,81 @@ internal static class DemoCases
             }
         }
 
+        await sender.Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.CaseActivityType));
+        var logged = 0;
+        foreach (var story in Stories.Where(s => s.Activities is { Length: > 0 }))
+        {
+            try
+            {
+                logged += await LogActivitiesAsync(db, agencyId, story);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Demo dataset: could not log activity on the case for incident {IncidentNum}.", story.IncidentNum);
+            }
+        }
+        scripted += logged > 0 ? 1 : 0;
+
         if (withoutCase.Count > 0 || scripted > 0)
         {
             await sender.Send(new RebuildReadModelsCommand());
             logger.LogInformation("Demo dataset: opened {Opened} case(s) and scripted {Scripted}.", withoutCase.Count, scripted);
         }
+    }
+
+    /// <summary>
+    /// Logs the story's activity on its case, once: only when the case has none yet and is held by
+    /// an investigator. Written through the aggregate as the investigator (who can't sign in), with
+    /// times spread between the assignment and now, or the suspension.
+    /// </summary>
+    private static async Task<int> LogActivitiesAsync(AppDbContext db, Guid agencyId, Story story)
+    {
+        var caseRecord = await db.Cases
+            .Where(c => c.AgencyId == agencyId)
+            .Where(c => db.Incidents.Any(i => i.Id == c.IncidentId && i.IncidentNum == story.IncidentNum))
+            .FirstOrDefaultAsync();
+        if (caseRecord?.PrimaryInvestigatorUserId is not { } investigator ||
+            caseRecord.Status == CaseStatus.Closed ||
+            await db.CaseActivities.AnyAsync(a => a.CaseId == caseRecord.Id))
+            return 0;
+
+        var now = DateTime.UtcNow;
+        var start = caseRecord.AssignedAtUtc ?? caseRecord.OpenedAtUtc;
+        var end = caseRecord.Status == CaseStatus.Suspended ? caseRecord.StatusChangedAtUtc : now.AddMinutes(-30);
+        if (end <= start)
+            end = now;
+
+        DateTime? previous = null;
+        foreach (var (work, index) in story.Activities!.Select((w, i) => (w, i)))
+        {
+            var at = DuringTheDay(start + TimeSpan.FromTicks((long)((end - start).Ticks * work.At)), index, start, end, previous);
+            previous = at;
+            // Logged shortly after it was done, as an investigator would.
+            db.CaseActivities.Add(caseRecord.LogActivity(work.Type, at, work.Summary, null, investigator, at.AddMinutes(25)));
+        }
+
+        await db.SaveChangesAsync();
+        return story.Activities!.Length;
+    }
+
+    /// <summary>
+    /// Moves a scripted time to working hours in the demo's Central time zone (15:00 to 22:00 UTC
+    /// is 9 AM to 4 PM CST) on the same day, or the day before when that is still to come, and
+    /// keeps entries in order. Falls back to the scripted time when the case's window is too
+    /// short (a case opened this morning).
+    /// </summary>
+    private static DateTime DuringTheDay(DateTime at, int index, DateTime start, DateTime end, DateTime? previous)
+    {
+        var moved = DateTime.SpecifyKind(at.Date.AddHours(15).AddMinutes(index * 97 % 420), DateTimeKind.Utc);
+        if (moved > end)
+            moved = moved.AddDays(-1);
+        if (moved < start || moved > end)
+            moved = at;
+        if (previous is { } p && moved <= p)
+            moved = p.AddMinutes(45);
+        if (moved > end)
+            moved = end;
+        return new DateTime(moved.Year, moved.Month, moved.Day, moved.Hour, moved.Minute, 0, DateTimeKind.Utc);
     }
 
     private static async Task<bool> PlayAsync(
@@ -230,8 +329,6 @@ internal static class DemoCases
         var now = DateTime.UtcNow;
         var opened = incidentCreatedAt.AddHours(2);
         if (opened > now) opened = now;
-        if (caseRecord.OpenedAtUtc == opened)
-            return false; // already spread on an earlier start
 
         // Rows written by one command share a timestamp; keep them together.
         var steps = caseRecord.StatusChanges.Select(s => (s.OnUtc, Entry: (object)s))
@@ -239,6 +336,11 @@ internal static class DemoCases
             .GroupBy(x => x.OnUtc)
             .OrderBy(g => g.Key)
             .ToList();
+
+        // A case still waiting in the queue was spread on an earlier start. One whose story was
+        // just played (an older database where it waited) has new steps stamped "now" to place.
+        if (caseRecord.OpenedAtUtc == opened && steps.Count <= 1)
+            return false;
 
         var span = now - opened;
         var gap = steps.Count <= 1 ? TimeSpan.Zero : TimeSpan.FromTicks(Math.Min(TimeSpan.FromDays(1.5).Ticks, span.Ticks / steps.Count));

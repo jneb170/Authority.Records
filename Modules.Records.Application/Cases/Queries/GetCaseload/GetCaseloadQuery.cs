@@ -30,7 +30,7 @@ public sealed class GetCaseloadHandler(
             .Where(c => c.JurisdictionId == tenantProvider.GetJurisdictionId())
             .WhereAgencyScoped(agencyId)
             .Where(c => c.PrimaryInvestigatorUserId != null && c.Status != suspended && c.Status != closed)
-            .Select(c => new { InvestigatorId = c.PrimaryInvestigatorUserId!.Value, c.Status, c.OpenedAtUtc })
+            .Select(c => new { InvestigatorId = c.PrimaryInvestigatorUserId!.Value, c.Status, c.OpenedAtUtc, c.LastActivityAtUtc, c.AssignedAtUtc })
             .ToListAsync(cancellationToken);
 
         var assignees = await directory.GetAssigneesAsync(agencyId, cancellationToken);
@@ -54,6 +54,7 @@ public sealed class GetCaseloadHandler(
 
         var now = DateTime.UtcNow;
         var active = nameof(CaseStatus.Active);
+        var stalledCutoff = now.AddDays(-await CaseCommandSupport.GetStalledAfterDaysAsync(db, agencyId, cancellationToken));
         return people
             .Select(p =>
             {
@@ -64,7 +65,10 @@ public sealed class GetCaseloadHandler(
                     Active: mine.Count(o => o.Status == active),
                     Pending: mine.Count(o => o.Status != active),
                     Total: mine.Count,
-                    OldestDays: mine.Count == 0 ? 0 : (int)(now - mine.Min(o => o.OpenedAtUtc)).TotalDays);
+                    OldestDays: mine.Count == 0 ? 0 : (int)(now - mine.Min(o => o.OpenedAtUtc)).TotalDays,
+                    Stalled: mine.Count(o =>
+                        (o.LastActivityAtUtc is null || o.LastActivityAtUtc < stalledCutoff) &&
+                        (o.AssignedAtUtc is null || o.AssignedAtUtc < stalledCutoff)));
             })
             .OrderByDescending(r => r.Total)
             .ThenBy(r => r.InvestigatorName, StringComparer.OrdinalIgnoreCase)

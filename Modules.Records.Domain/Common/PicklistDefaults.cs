@@ -164,6 +164,23 @@ public static class PicklistDefaults
                 ("TrafficInvestigations","Traffic Investigations"),
                 ("PatrolFollowUp",       "Patrol Follow-up"),
             ],
+            PicklistTypes.CaseActivityType =>
+            [
+                ("VictimContact",        "Victim contact"),
+                ("WitnessInterview",     "Witness interview"),
+                ("SuspectInterview",     "Suspect interview"),
+                ("Canvass",              "Neighborhood canvass"),
+                ("VideoReview",          "Video review"),
+                ("RecordsRequest",       "Records request or subpoena"),
+                ("PawnCheck",            "Pawn check"),
+                ("LabSubmission",        "Lab submission"),
+                ("PhotoLineup",          "Photo lineup"),
+                ("SearchWarrant",        "Search warrant"),
+                ("ArrestWarrant",        "Arrest warrant"),
+                ("Surveillance",         "Surveillance"),
+                ("ProsecutorConference", "Prosecutor conference"),
+                ("Other",                "Other"),
+            ],
             _ => []
         };
 }

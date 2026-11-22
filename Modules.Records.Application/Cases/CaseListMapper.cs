@@ -14,6 +14,7 @@ internal static class CaseListMapper
         IUserLookupService users,
         IReadOnlyCollection<CaseReadModel> rows,
         DateTime nowUtc,
+        int stalledAfterDays,
         CancellationToken cancellationToken)
     {
         if (rows.Count == 0)
@@ -24,17 +25,20 @@ internal static class CaseListMapper
             cancellationToken);
         var units = await UnitLabelsAsync(db, rows.Select(r => r.AssignedUnitId), cancellationToken);
 
-        return rows.Select(r => Map(r, names, units, nowUtc)).ToList();
+        return rows.Select(r => Map(r, names, units, nowUtc, stalledAfterDays)).ToList();
     }
 
     public static CaseListItemDto Map(
         CaseReadModel r,
         IReadOnlyDictionary<Guid, string> names,
         IReadOnlyDictionary<Guid, string> units,
-        DateTime nowUtc)
+        DateTime nowUtc,
+        int stalledAfterDays)
     {
         // Age stops at closure: a case closed in a week is a week old forever.
         var ageEnd = r.ClosedAtUtc ?? nowUtc;
+        var quietSince = QuietSince(r);
+        int? daysSinceActivity = quietSince is { } since ? Math.Max(0, (int)(nowUtc - since).TotalDays) : null;
         return new CaseListItemDto(
             r.Id,
             r.IncidentId,
@@ -53,7 +57,24 @@ internal static class CaseListMapper
             r.StatusChangedAtUtc,
             r.ClosedAtUtc,
             AgeDays: Math.Max(0, (int)(ageEnd - r.OpenedAtUtc).TotalDays),
-            DaysInStatus: Math.Max(0, (int)(nowUtc - r.StatusChangedAtUtc).TotalDays));
+            DaysInStatus: Math.Max(0, (int)(nowUtc - r.StatusChangedAtUtc).TotalDays),
+            r.LastActivityAtUtc,
+            daysSinceActivity,
+            IsStalled: daysSinceActivity >= stalledAfterDays);
+    }
+
+    /// <summary>
+    /// For an assigned, open case: when the clock for "no recent activity" started, which is the
+    /// later of the last activity and the assignment (a case handed over yesterday is not stalled
+    /// because the previous investigator went quiet). Null for unassigned, suspended and closed cases.
+    /// </summary>
+    public static DateTime? QuietSince(CaseReadModel r)
+    {
+        if (!Enum.TryParse<CaseStatus>(r.Status, out var status) || !CaseStatuses.IsWorking(status))
+            return null;
+
+        var start = r.AssignedAtUtc ?? r.OpenedAtUtc;
+        return r.LastActivityAtUtc is { } last && last > start ? last : start;
     }
 
     public static async Task<IReadOnlyDictionary<Guid, string>> UnitLabelsAsync(

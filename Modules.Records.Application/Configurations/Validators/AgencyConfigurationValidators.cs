@@ -39,6 +39,11 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .Must(v => CaseIntakeModes.All.Contains(v?.Trim()))
             .When(x => x.Key == ConfigurationKeys.CaseIntakeMode)
             .WithMessage($"CaseIntakeMode must be one of: {string.Join(", ", CaseIntakeModes.All)}.");
+
+        RuleFor(x => x.Value)
+            .Must(v => int.TryParse(v?.Trim(), out var days) && days is >= 1 and <= 365)
+            .When(x => x.Key == ConfigurationKeys.CaseStalledAfterDays)
+            .WithMessage("CaseStalledAfterDays must be a whole number of days between 1 and 365.");
     }
 
     private static bool BeAKnownTimeZone(string? value)

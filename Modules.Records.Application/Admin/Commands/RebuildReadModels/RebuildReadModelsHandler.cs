@@ -2,6 +2,7 @@ using System.Diagnostics;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.ValueObjects;
@@ -242,8 +243,12 @@ public sealed class RebuildReadModelsHandler
             .Where(c => c.JurisdictionId == jid)
             .ToListAsync(cancellationToken);
         var incidentReadModelById = incidentReadModels.ToDictionary(r => r.Id);
+        var lastActivityByCase = await CaseActivityClock.LastActivityAsync(_db, cases, jid, cancellationToken);
         var caseReadModels = cases
-            .Select(c => CaseReadModel.From(c, incidentReadModelById.GetValueOrDefault(c.IncidentId)))
+            .Select(c => CaseReadModel.From(
+                c,
+                incidentReadModelById.GetValueOrDefault(c.IncidentId),
+                lastActivityByCase.GetValueOrDefault(c.Id)))
             .ToList();
 
         _db.CaseReadModels.AddRange(caseReadModels);

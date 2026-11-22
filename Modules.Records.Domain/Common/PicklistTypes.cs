@@ -9,6 +9,9 @@ public static class PicklistTypes
     /// <summary>Investigative unit a case is routed to: burglary, crimes against persons, juvenile and so on.</summary>
     public const string InvestigativeUnit = "InvestigativeUnit";
 
+    /// <summary>Kind of work logged on a case: victim contact, canvass, lab submission and so on.</summary>
+    public const string CaseActivityType = "CaseActivityType";
+
     // Master Name Index (MNI) picklist types
     public const string Race      = "Race";
     public const string Sex       = "Sex";
@@ -58,6 +61,7 @@ public static class PicklistTypes
         IncidentSeverity,
         AreaType,
         HighwayType,
-        InvestigativeUnit
+        InvestigativeUnit,
+        CaseActivityType
     ];
 }

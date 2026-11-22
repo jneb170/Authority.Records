@@ -169,6 +169,11 @@ internal static class AuditLogEntryFactory
                     assigned.PreviousInvestigatorUserId is null ? "Case assigned." : "Case reassigned.");
             case CaseUnassignedDomainEvent:
                 return new AuditLogMetadata("Information", "Case", "Unassigned", "Case returned to the unassigned queue.");
+            case CaseActivityLoggedDomainEvent logged:
+                return new AuditLogMetadata("Information", "Case", "ActivityLogged",
+                    $"Case activity logged ({logged.TypeCode}).");
+            case CaseActivityStruckDomainEvent:
+                return new AuditLogMetadata("Information", "Case", "ActivityStruck", "Case activity entry struck.");
             case CaseStatusChangedDomainEvent changed:
                 var disposition = changed.Disposition is null ? "" : $" ({CaseDispositions.Label(changed.Disposition)})";
                 return new AuditLogMetadata("Information", "Case", "StatusChanged",

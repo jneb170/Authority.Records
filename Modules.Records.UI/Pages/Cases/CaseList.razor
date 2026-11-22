@@ -23,7 +23,7 @@
                    aria-selected="@(tab.Queue == _queue ? "true" : "false")"
                    href="/cases?queue=@tab.Queue.ToString().ToLowerInvariant()">
                     @tab.Label
-                    <span class="badge rounded-pill @(tab.Queue == CaseQueue.Unassigned && tab.Count > 0 ? "text-bg-danger" : "text-bg-secondary") ms-1">@tab.Count</span>
+                    <span class="badge rounded-pill @TabBadgeClass(tab) ms-1">@tab.Count</span>
                 </a>
             </li>
         }
@@ -54,14 +54,15 @@
                             <th>Status</th>
                             <th>Investigator</th>
                             <th>@(_queue is CaseQueue.Closed or CaseQueue.Suspended ? "Ended" : "Age")</th>
-                            <th>In status</th>
+                            <th>@(_queue == CaseQueue.Stalled ? "Quiet for" : "In status")</th>
+                            <th class="d-none d-lg-table-cell">Last activity</th>
                             <th></th>
                         </tr>
                     </thead>
                     <tbody>
                         @if (_rows.Count == 0)
                         {
-                            <EmptyState Columns="7" Message="@EmptyMessage" SubMessage="@EmptySubMessage" />
+                            <EmptyState Columns="8" Message="@EmptyMessage" SubMessage="@EmptySubMessage" />
                         }
                         @foreach (var c in _rows)
                         {
@@ -103,7 +104,26 @@
                                         <span class="@AgeClass(c.AgeDays)">@CasePanel.AgeText(c.AgeDays)</span>
                                     }
                                 </td>
-                                <td class="text-nowrap">@CasePanel.AgeText(c.DaysInStatus)</td>
+                                <td class="text-nowrap">
+                                    @if (_queue == CaseQueue.Stalled && c.DaysSinceActivity is { } quiet)
+                                    {
+                                        <span class="text-danger fw-semibold">@CasePanel.AgeText(quiet)</span>
+                                    }
+                                    else
+                                    {
+                                        @CasePanel.AgeText(c.DaysInStatus)
+                                    }
+                                </td>
+                                <td class="text-nowrap d-none d-lg-table-cell">
+                                    @if (c.LastActivityAtUtc is { } last)
+                                    {
+                                        <span class="@(c.IsStalled ? "text-danger" : "")">@Clock.Format(last, "MM/dd/yyyy")</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">None</span>
+                                    }
+                                </td>
                                 <td class="text-end">
                                     <a class="btn btn-sm @(IsManager && c.Status == nameof(CaseStatus.Unassigned) ? "btn-primary" : "btn-outline-primary")"
                                        href="/incidents/@c.IncidentRecordNumber/case">
@@ -137,7 +157,11 @@
                     {
                         <table class="table table-sm mb-0 case-caseload-table">
                             <thead>
-                                <tr><th>Person</th><th class="text-end">Active</th><th class="text-end">Pending</th><th class="text-end">Oldest</th></tr>
+                                <tr>
+                                    <th>Person</th><th class="text-end">Active</th><th class="text-end">Pending</th>
+                                    <th class="text-end" title="Assigned, open cases with no activity in @(_counts?.StalledAfterDays ?? 30) days">Quiet</th>
+                                    <th class="text-end">Oldest</th>
+                                </tr>
                             </thead>
                             <tbody>
                                 @foreach (var r in _caseload)
@@ -146,6 +170,7 @@
                                         <td>@r.InvestigatorName</td>
                                         <td class="text-end">@r.Active</td>
                                         <td class="text-end">@r.Pending</td>
+                                        <td class="text-end @(r.Stalled > 0 ? "text-danger fw-semibold" : "")">@r.Stalled</td>
                                         <td class="text-end text-nowrap">@(r.Total == 0 ? "—" : $"{r.OldestDays}d")</td>
                                     </tr>
                                 }
@@ -179,9 +204,19 @@
         new(CaseQueue.Mine, "My cases", _counts.Mine),
         new(CaseQueue.Unassigned, "Unassigned", _counts.Unassigned),
         new(CaseQueue.Open, "All open", _counts.Open),
+        new(CaseQueue.Stalled, "No recent activity", _counts.Stalled),
         new(CaseQueue.Suspended, "Suspended", _counts.Suspended),
         new(CaseQueue.Closed, "Closed", _counts.Closed),
     ];
+
+    private static string TabBadgeClass(Tab tab) => tab.Count == 0
+        ? "text-bg-secondary"
+        : tab.Queue switch
+        {
+            CaseQueue.Unassigned => "text-bg-danger",
+            CaseQueue.Stalled    => "text-bg-warning",
+            _                    => "text-bg-secondary",
+        };
 
     private string CurrentTabLabel => Tabs.FirstOrDefault(t => t.Queue == _queue)?.Label ?? _queue.ToString();
 
@@ -246,6 +281,7 @@
         CaseQueue.Mine       => "Open cases where you are the primary investigator, oldest first.",
         CaseQueue.Unassigned => "Opened reports waiting to be screened and assigned, oldest first.",
         CaseQueue.Open       => "Every case still being worked or waiting on someone, oldest first.",
+        CaseQueue.Stalled    => $"Assigned, open cases with no logged activity or new supplement in {_counts?.StalledAfterDays ?? 30} days, quietest first.",
         CaseQueue.Suspended  => "No workable leads. These can be reopened.",
         CaseQueue.Closed     => "Finished cases, latest first.",
         _                    => string.Empty,
@@ -255,6 +291,7 @@
     {
         CaseQueue.Mine       => "No open cases are assigned to you.",
         CaseQueue.Unassigned => "Nothing is waiting for assignment.",
+        CaseQueue.Stalled    => "Every assigned case has had recent activity.",
         _                    => "No cases here.",
     };
 
@@ -262,6 +299,7 @@
     {
         CaseQueue.Unassigned => "A case opens here when an incident report is opened.",
         CaseQueue.Mine       => "A supervisor assigns cases from the Unassigned tab.",
+        CaseQueue.Stalled    => "Log activity or write a supplement on a case to keep it off this list.",
         _                    => null,
     };
 

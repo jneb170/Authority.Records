@@ -2639,6 +2639,24 @@ kbd.shortcut-hint {
     color: var(--ar-navy-dark);
 }
 
+.case-timeline-activity .case-timeline-marker {
+    background: #2f7a54;
+}
+
+.case-activity-struck .case-timeline-marker {
+    background: #9aa8b8;
+}
+
+.case-activity-struck .case-activity-summary,
+.case-activity-struck .case-timeline-title {
+    text-decoration: line-through;
+    color: #6a7b90;
+}
+
+.case-strike-form {
+    max-width: 32rem;
+}
+
 .case-timeline-content {
     min-width: 0;
 }
