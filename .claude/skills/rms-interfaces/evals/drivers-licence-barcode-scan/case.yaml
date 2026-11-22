@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: drivers-licence-barcode-scan
+expected_outcome: |
+  A design for an AAMVA PDF417 parser run on the server, a keyboard-wedge capture in the browser, and a preview-and-match step against the Name index.

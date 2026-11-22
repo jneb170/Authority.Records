@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: exceptional-clearance-validation
+expected_outcome: |
+  A field and rule list based on NIBRS data elements 4 and 5, with the FBI error numbers each rule comes from.

@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: clearance-rate-tile-definition
+expected_outcome: |
+  A measure definition using the FBI convention (cleared in period over reported in period), with its caveats, labels and split by clearance type.

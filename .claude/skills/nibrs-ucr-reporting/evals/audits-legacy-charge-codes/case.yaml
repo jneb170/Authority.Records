@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: audits-legacy-charge-codes
+expected_outcome: |
+  Findings that flag the two retired Group B codes and the outdated rape offense name, leave the valid rows alone, and name the specification version used.
