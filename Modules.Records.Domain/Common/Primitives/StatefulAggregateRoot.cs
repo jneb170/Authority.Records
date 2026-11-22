@@ -22,6 +22,11 @@ public abstract class StatefulAggregateRoot<TAggregate>
                 "record.archived",
                 "Archived record cannot transition.");
 
+        if (Status == RecordStatus.Voided)
+            throw new DomainException(
+                "record.voided",
+                "Voided record cannot transition.");
+
         if (Status == newStatus)
             return;
 

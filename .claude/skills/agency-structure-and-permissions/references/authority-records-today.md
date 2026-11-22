@@ -52,7 +52,7 @@ attribute accepts comma-separated lists, and `RoleGroups` holds the shared ones:
 | Group | Roles | Commands |
 |---|---|---|
 | `RoleGroups.RecordWriters` | Admin, Supervisor, Officer, Records | Create and edit: locks, open, close, archive, links, narratives, mugshots, record numbers. The five create pages carry the same group in `[Authorize(Roles = ...)]` |
-| `RoleGroups.AdminOrSupervisor` | Admin, Supervisor | Every `SoftDelete*` and `Restore*` command; picklist item and setting changes, charge seeding, test-data generators |
+| `RoleGroups.AdminOrSupervisor` | Admin, Supervisor | Every `SoftDelete*` and `Restore*` command, `VoidIncidentCommand` and `GetDeletedIncidentsQuery`; picklist item and setting changes, charge seeding, test-data generators |
 | `RoleGroups.AgencyStaff` | Admin, Supervisor, Officer, Dispatcher, Records | Only picklist default seeding, which `GetPicklistItemsQuery` sends while any reader views a form |
 | `RoleNames.Admin` | Admin | Charge catalog changes, agency configuration, jurisdiction hotkeys and maps key, read-model rebuild |
 

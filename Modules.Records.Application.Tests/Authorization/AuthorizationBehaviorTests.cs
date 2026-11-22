@@ -15,6 +15,8 @@ using Modules.Records.Application.Configurations.Commands.UpdateJurisdictionHotk
 using Modules.Records.Application.Incidents.Commands.CloseIncident;
 using Modules.Records.Application.Incidents.Commands.RestoreIncident;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
+using Modules.Records.Application.Incidents.Commands.VoidIncident;
+using Modules.Records.Application.Incidents.Queries.GetDeletedIncidents;
 using Modules.Records.Application.Narratives.Commands.SoftDeleteNarrative;
 using Modules.Records.Application.Picklists.Commands.CreatePicklistItem;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
@@ -105,6 +107,19 @@ public sealed class AuthorizationBehaviorTests
 
         Assert.True(await Run(new SoftDeleteIncidentCommand(Guid.NewGuid()), RoleNames.Supervisor, demo: false));
         Assert.True(await Run(new RestoreIncidentCommand(Guid.NewGuid()), RoleNames.Admin, demo: false));
+    }
+
+    [Theory]
+    [InlineData(RoleNames.Officer)]
+    [InlineData(RoleNames.Records)]
+    [InlineData(RoleNames.Dispatcher)]
+    public async Task Only_supervisors_and_admins_void_incidents_or_list_deleted_ones(string role)
+    {
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new VoidIncidentCommand(Guid.NewGuid(), "Duplicate"), role, demo: false));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetDeletedIncidentsQuery(Guid.NewGuid()), role, demo: false));
+
+        Assert.True(await Run(new VoidIncidentCommand(Guid.NewGuid(), "Duplicate"), RoleNames.Supervisor, demo: false));
+        Assert.True(await Run(new GetDeletedIncidentsQuery(Guid.NewGuid()), RoleNames.Admin, demo: false));
     }
 
     [Fact]
