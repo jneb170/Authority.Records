@@ -13,7 +13,9 @@ public sealed record UserDto(
     Guid JurisdictionId,
     Guid PrimaryAgencyId,
     List<string> Roles,
-    List<Guid> AgencyIds);
+    List<Guid> AgencyIds,
+    bool IsLockedOut = false,
+    bool MfaEnabled = false);
 
 public interface IUserManagementService
 {
@@ -38,6 +40,15 @@ public interface IUserManagementService
         Guid primaryAgencyId, IEnumerable<string> roles, IEnumerable<Guid> agencyIds);
     Task<IdentityResult> ResetPasswordAsync(string userId, string newPassword);
     Task<IdentityResult> ChangePasswordAsync(string userId, string currentPassword, string newPassword);
+
+    /// <summary>Ends a lockout (CJIS AC-7 administrator release) and clears the failed-attempt count.</summary>
+    Task<IdentityResult> UnlockAsync(string userId);
+
+    /// <summary>
+    /// Turns off the user's authenticator app and voids its key and recovery codes, for a lost or
+    /// replaced phone. Signs the user out everywhere; they enroll a new app at their next sign-in.
+    /// </summary>
+    Task<IdentityResult> ResetMfaAsync(string userId);
 
     /// <summary>True for the shared demo account and per-visitor demo accounts, which can't change passwords.</summary>
     Task<bool> IsDemoAccountAsync(string userId);

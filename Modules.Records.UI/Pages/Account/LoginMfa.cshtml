@@ -1,0 +1,69 @@
+@page "/account/login-mfa"
+@model Modules.Records.UI.Pages.Account.LoginMfaModel
+@{
+    Layout = null;
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Verify sign-in — Authority Records</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" />
+    <link rel="stylesheet" href="/css/app.css" />
+</head>
+<body class="ar-auth-body">
+    <div class="ar-auth-shell">
+        <section class="ar-auth-card-panel">
+            <div class="ar-auth-card">
+                <div class="ar-auth-card-header">
+                    <span class="ar-auth-eyebrow">Step 2 of 2</span>
+                    <h1 class="ar-auth-card-title">Verify it's you</h1>
+                    @if (Model.UseRecoveryCode)
+                    {
+                        <p class="ar-auth-card-text">Enter one of the recovery codes you saved when you set up your authenticator app. Each code works once.</p>
+                    }
+                    else
+                    {
+                        <p class="ar-auth-card-text">Enter the 6-digit code shown in your authenticator app.</p>
+                    }
+                </div>
+
+                <form method="post" class="ar-auth-form" asp-route-returnUrl="@Model.ReturnUrl">
+                    <div asp-validation-summary="ModelOnly" class="ar-auth-validation"></div>
+                    <input type="hidden" asp-for="UseRecoveryCode" />
+
+                    <div class="mb-3">
+                        <label asp-for="Input.Code" class="form-label">@(Model.UseRecoveryCode ? "Recovery code" : "Authentication code")</label>
+                        @if (Model.UseRecoveryCode)
+                        {
+                            <input asp-for="Input.Code" class="form-control form-control-lg" autocomplete="off" autofocus />
+                        }
+                        else
+                        {
+                            <input asp-for="Input.Code" class="form-control form-control-lg" inputmode="numeric"
+                                   autocomplete="one-time-code" maxlength="8" autofocus />
+                        }
+                        <span asp-validation-for="Input.Code" class="text-danger small"></span>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary btn-lg w-100">Verify</button>
+                </form>
+
+                <div class="text-center mt-3 small">
+                    @if (Model.UseRecoveryCode)
+                    {
+                        <a asp-page="./LoginMfa" asp-route-returnUrl="@Model.ReturnUrl">Use my authenticator app instead</a>
+                    }
+                    else
+                    {
+                        <a asp-page="./LoginMfa" asp-route-returnUrl="@Model.ReturnUrl" asp-route-useRecoveryCode="true">Lost your device? Use a recovery code</a>
+                    }
+                    <div class="mt-2"><a href="/account/login">Start over</a></div>
+                </div>
+            </div>
+        </section>
+    </div>
+</body>
+</html>

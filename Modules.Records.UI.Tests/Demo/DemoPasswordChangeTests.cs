@@ -65,7 +65,8 @@ public sealed class DemoPasswordChangeTests : IDisposable
             scope.ServiceProvider.GetRequiredService<AuthDbContext>(),
             scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
             _host.Configuration,
-            new AnonymousAuthState());
+            new AnonymousAuthState(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<UserManagementService>.Instance);
         return await service.ChangePasswordAsync(userId, IdentityTestHost.Password, "N3w-Passw0rd!");
     }
 
