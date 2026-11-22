@@ -99,19 +99,9 @@ For create-heavy testing start with `DEMO_CREATE_LIMIT=1000 scripts/run-local-de
     `pgrep -f '^dotnet Modules\.Records\.UI\.dll'`.
 11. **Docker** is installed but the daemon isn't running. Start it with `dockerd &>/tmp/dockerd.log &` if needed.
     `docker build` of the repo's `Dockerfile` is an alternative to step 2, but it is slower.
-12. **Timestamps show in UTC** in the UI (issue #95), which is expected in this container. Don't misread
-   this as a seeding bug.
-13. The app log is noisy with `OutboxProcessor` "Unknown type …DomainEvent`1" warnings and dead-letter
-    errors. That is a known bug (issue #93), not something your change caused.
-14. Data persists in `/tmp/authority-demo/data` between runs. Use `--fresh` when a test needs pristine
-    seed data, for example to reproduce the demo-quota problem or to get record numbers starting at 10000.
+12. Data persists in `/tmp/authority-demo/data` between runs. Use `--fresh` when a test needs pristine
+    seed data, for example to get record numbers starting at 10000.
 
-## Known issues already filed (don't re-file; reference them)
+## Filing issues
 
-From the 2026-11-02 demo review, jneb170/Authority.Records issues #90-#102:
-#90 shared demo create quota · #91 demo password changeable / logs everyone out · #92 locking not
-demonstrable with a shared account · #93 outbox can't resolve generic events · #94 blank 404 and missing
-`/Error` page · #95 UI times in server time zone · #96 `h1` focus outline after navigation · #97 Charges and Logs
-shown to Supervisors but Admin-only · #98 Texas citation PDF layout and data · #99 synthetic-looking demo data
-· #100 dashboard metrics and greeting · #101 UI polish checklist · #102 vulnerable NuGet packages.
-Check the issue list for current state before filing new ones.
+Check the repository's issue list for an existing report before filing a new one.
