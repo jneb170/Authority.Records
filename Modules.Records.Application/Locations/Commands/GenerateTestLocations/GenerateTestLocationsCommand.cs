@@ -4,7 +4,7 @@ using Modules.Records.Application.Abstractions;
 namespace Modules.Records.Application.Locations.Commands.GenerateTestLocations;
 
 [DemoOnly]
-[RequiresRole(RoleNames.Admin, RoleNames.Supervisor)]
+[RequiresRole(RoleGroups.AdminOrSupervisor)]
 public sealed record GenerateTestLocationsCommand(
     string Keyword,
     int    Count,

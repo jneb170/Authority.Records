@@ -1,4 +1,5 @@
 using MediatR;
+using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Charges.Commands.CorrectChargeCodes;
 
@@ -11,4 +12,5 @@ namespace Modules.Records.Application.Charges.Commands.CorrectChargeCodes;
 /// no longer matches its stale values exactly (for example an admin edited it) is left alone.
 /// Idempotent. Returns the number of charges changed.
 /// </summary>
+[RequiresRole(RoleNames.Admin)]
 public sealed record CorrectChargeCodesCommand(string JsonContent) : IRequest<int>;

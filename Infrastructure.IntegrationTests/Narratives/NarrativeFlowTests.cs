@@ -46,6 +46,7 @@ public sealed class NarrativeFlowTests : IDisposable
         services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
         services.AddScoped<ITenantProvider>(_ => new FixedTenant(_jurisdictionId, _agencyId, _userId));
         services.AddScoped<IModificationContext>(_ => new UserModificationContext(_userId));
+        services.AddScoped<ICurrentUserContext, TestCurrentUser>(); // every command requires a role
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddApplication(); // real handlers, behaviors, validators, projections
 
