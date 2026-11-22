@@ -10,7 +10,7 @@
 </a>
 
 <nav class="nav flex-column px-0 pb-2 sidebar-nav">
-    <AuthorizeView Roles="Admin,Supervisor,Officer,Investigator,Dispatcher,Records">
+    <AuthorizeView Roles="@RoleGroups.AgencyStaff">
         <div class="sidebar-section">
             <button type="button"
                     class="sidebar-section-toggle"
@@ -74,7 +74,7 @@
         </div>
     </AuthorizeView>
 
-    <AuthorizeView Roles="Admin,Supervisor" Context="supervisorContext">
+    <AuthorizeView Roles="@RoleGroups.AdminOrSupervisor" Context="supervisorContext">
         <div class="sidebar-section">
             <button type="button"
                     class="sidebar-section-toggle"
@@ -112,7 +112,7 @@
                 }
 
                 @* Settings and the read-model rebuild are Admin-only (#125). *@
-                <AuthorizeView Roles="Admin">
+                <AuthorizeView Roles="@RoleNames.Admin">
                     <NavLink class="nav-link" href="admin/configurations" @onclick="OnNavClicked" title="Configurations">
                         <i class="bi bi-gear-fill"></i>
                         <span class="nav-link-label">
@@ -167,7 +167,7 @@
         </div>
     </AuthorizeView>
 
-    <AuthorizeView Roles="Super">
+    <AuthorizeView Roles="@RoleNames.Super">
         <div class="sidebar-section">
             <button type="button"
                     class="sidebar-section-toggle"

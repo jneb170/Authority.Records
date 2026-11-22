@@ -19,7 +19,10 @@
                 <div class="empty-state">
                     <i class="bi bi-exclamation-octagon"></i>
                     <div class="fw-medium">@EmptyTitle</div>
-                    <div class="small mt-1">@EmptyHint</div>
+                    @if (!string.IsNullOrEmpty(EmptyHint))
+                    {
+                        <div class="small mt-1">@EmptyHint</div>
+                    }
                 </div>
             </div>
         }
@@ -83,7 +86,8 @@
 @code {
     [Parameter] public string Title { get; set; } = "Charges";
     [Parameter] public string EmptyTitle { get; set; } = "No charges linked.";
-    [Parameter] public string EmptyHint { get; set; } = "Add one or more charges in modify mode.";
+    /// <summary>Modify-mode instruction under the empty title; pass null for users who can't modify.</summary>
+    [Parameter] public string? EmptyHint { get; set; } = "Add one or more charges in modify mode.";
     [Parameter] public IReadOnlyList<RecordChargeDto>? Charges { get; set; }
     [Parameter] public bool ModifyMode { get; set; }
     [Parameter] public bool CitationEligibleOnly { get; set; }

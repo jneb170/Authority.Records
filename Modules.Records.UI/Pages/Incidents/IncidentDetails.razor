@@ -13,7 +13,6 @@
 @inject ITenantProvider TenantProvider
 @inject IActiveAgencyContext ActiveAgencyContext
 @inject IUserLookupService UserLookupService
-@inject ICurrentUserContext CurrentUser
 @inject NavigationManager Nav
 @inject IKeyboardShortcutService ShortcutService
 @using Modules.Records.UI.Services
@@ -115,7 +114,9 @@ else if (_incident is not null)
         else
         {
             <div class="d-flex flex-wrap gap-2">
-                <button class="btn btn-outline-primary btn-sm" @onclick="EnterModifyModeAsync"><i class="bi bi-pencil-fill me-1"></i>Modify</button>
+                <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="modifyAuth">
+                    <button class="btn btn-outline-primary btn-sm" @onclick="EnterModifyModeAsync"><i class="bi bi-pencil-fill me-1"></i>Modify</button>
+                </AuthorizeView>
                 @if (CanVoid)
                 {
                     @* Opened incidents are part of the record: they are voided, not deleted (#122). *@
@@ -266,7 +267,9 @@ else if (_incident is not null)
             <h4 class="record-related-title">Arrests</h4>
             @if (_modifyMode)
             {
-                <a class="btn btn-sm btn-outline-primary" href="/incidents/@RecordNumber/arrests/create">+ Add Arrest</a>
+                <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="addArrestAuth">
+                    <a class="btn btn-sm btn-outline-primary" href="/incidents/@RecordNumber/arrests/create">+ Add Arrest</a>
+                </AuthorizeView>
             }
         </div>
         <div class="record-related-body">
@@ -280,7 +283,10 @@ else if (_incident is not null)
                 <div class="empty-state">
                     <i class="bi bi-person-x"></i>
                     <div class="fw-medium">No arrests recorded.</div>
-                    <div class="small mt-1">Add an arrest from modify mode when this incident results in a custodial action.</div>
+                    @if (_canWrite)
+                    {
+                        <div class="small mt-1">Add an arrest from modify mode when this incident results in a custodial action.</div>
+                    }
                 </div>
             </div>
         }
@@ -319,7 +325,9 @@ else if (_incident is not null)
             <h4 class="record-related-title">Citations</h4>
             @if (_modifyMode)
             {
-                <a class="btn btn-sm btn-outline-primary" href="/incidents/@RecordNumber/citations/create">+ Add Citation</a>
+                <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="addCitationAuth">
+                    <a class="btn btn-sm btn-outline-primary" href="/incidents/@RecordNumber/citations/create">+ Add Citation</a>
+                </AuthorizeView>
             }
         </div>
         <div class="record-related-body">
@@ -333,7 +341,10 @@ else if (_incident is not null)
                 <div class="empty-state">
                     <i class="bi bi-file-earmark-minus"></i>
                     <div class="fw-medium">No citations recorded.</div>
-                    <div class="small mt-1">Add a citation from modify mode when an enforcement action is issued for this incident.</div>
+                    @if (_canWrite)
+                    {
+                        <div class="small mt-1">Add a citation from modify mode when an enforcement action is issued for this incident.</div>
+                    }
                 </div>
             </div>
         }
@@ -373,7 +384,7 @@ else if (_incident is not null)
 
     <RecordChargesSection Title="Charges"
                           EmptyTitle="No charges linked."
-                          EmptyHint="Add one or more charges in modify mode when the incident needs offense tracking."
+                          EmptyHint='@(_canWrite ? "Add one or more charges in modify mode when the incident needs offense tracking." : null)'
                           Charges="VisibleCharges"
                           EffectiveOn="OffenseDate"
                           ModifyMode="_modifyMode"
@@ -459,6 +470,12 @@ else if (_incident is not null)
     [SupplyParameterFromQuery(Name = "autoModify")]
     public bool AutoModify { get; set; }
 
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    // Mirrors [RequiresRole(RoleGroups.RecordWriters)] on Acquire*Lock, so the Modify shortcut and
+    // ?autoModify don't send a command the server will refuse. The buttons use <AuthorizeView>.
+    private bool _canWrite;
+
     protected override async Task OnInitializedAsync()
     {
         _editContext = new EditContext(_editVm);
@@ -467,11 +484,12 @@ else if (_incident is not null)
 
         await ActiveAgencyContext.EnsureLoadedAsync();
         _currentUserId = TenantProvider.GetUserId();
-        _canSupervise = CurrentUser.IsInRole(RoleNames.Admin) || CurrentUser.IsInRole(RoleNames.Supervisor);
+        _canSupervise = await AuthState.IsInRoleGroupAsync(RoleGroups.AdminOrSupervisor);
         await LoadAsync();
         await LoadLockTimeoutAsync();
+        _canWrite = await AuthState.IsInRoleGroupAsync(RoleGroups.RecordWriters);
 
-        if (AutoModify)
+        if (AutoModify && _canWrite)
             await EnterModifyModeAsync();
         else
             RestoreModifyModeIfOwner();
@@ -483,10 +501,10 @@ else if (_incident is not null)
     }
 
     private void HandleShortcutNew()
-        => InvokeAsync(async () => { await RequestNewAsync(); StateHasChanged(); });
+        => InvokeAsync(async () => { if (_canWrite) { await RequestNewAsync(); StateHasChanged(); } });
 
     private void HandleShortcutModify()
-        => InvokeAsync(async () => { if (!_modifyMode) { await EnterModifyModeAsync(); StateHasChanged(); } });
+        => InvokeAsync(async () => { if (_canWrite && !_modifyMode) { await EnterModifyModeAsync(); StateHasChanged(); } });
 
     private void HandleShortcutRelease()
         => InvokeAsync(async () => { if (_modifyMode) { await RequestReleaseAsync(); StateHasChanged(); } });

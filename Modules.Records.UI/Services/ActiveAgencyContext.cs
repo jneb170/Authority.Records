@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Components.Authorization;
@@ -108,7 +109,7 @@ public sealed class ActiveAgencyContext(
         _defaultAgencyId = ParseGuid(user.FindFirst("agency")?.Value);
         _activeAgencyId = _defaultAgencyId;
 
-        if (user.Identity?.IsAuthenticated != true || user.IsInRole("Super"))
+        if (user.Identity?.IsAuthenticated != true || user.IsInRole(RoleNames.Super))
         {
             _availableAgencies = [];
             _activeAgencyId = Guid.Empty;

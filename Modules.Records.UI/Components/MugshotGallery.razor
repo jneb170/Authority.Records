@@ -77,7 +77,9 @@
                     <div class="empty-state">
                         <i class="bi bi-camera"></i>
                         <div class="fw-medium">No mugshots have been added yet.</div>
-                        <div class="small mt-1">Upload a mugshot to create a primary preview for this record.</div>
+                        <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="uploadHintAuth">
+                            <div class="small mt-1">Upload a mugshot to create a primary preview for this record.</div>
+                        </AuthorizeView>
                     </div>
                 </div>
             }

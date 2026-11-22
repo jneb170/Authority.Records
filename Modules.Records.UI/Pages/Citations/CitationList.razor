@@ -10,7 +10,9 @@
 
 <PageHeader Icon="bi-file-earmark-text-fill" Title="Citations" Subtitle="Citation Records">
     <Actions>
-        <a class="btn btn-primary" href="/citations/create"><i class="bi bi-plus-lg me-1"></i>New Citation</a>
+        <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="createAuth">
+            <a class="btn btn-primary" href="/citations/create"><i class="bi bi-plus-lg me-1"></i>New Citation</a>
+        </AuthorizeView>
     </Actions>
 </PageHeader>
 
@@ -93,7 +95,10 @@ else if (_citations is not null)
             <caption class="visually-hidden">Citations, sortable by column. Use the search and filter controls above to narrow results.</caption>
             <thead>
                 <tr>
-                    <th style="width:3rem"></th>
+                    @if (_canDelete)
+                    {
+                        <th style="width:3rem"></th>
+                    }
                     <SortableColumnHeader ColumnKey="num"         Label="#"
                         CurrentSortColumn="@_sortColumn" SortAscending="@_sortAscending" OnSort="SortBy" />
                     <SortableColumnHeader ColumnKey="citationnum" Label="Citation #"
@@ -112,17 +117,20 @@ else if (_citations is not null)
             <tbody>
                 @if (!SortedCitations.Any())
                 {
-                    <EmptyState Columns="7"
+                    <EmptyState Columns="@(_canDelete ? 7 : 6)"
                                 Message="@(ActiveFilterCount > 0 ? "No citations match your filters." : "No citations recorded.")"
                                 SubMessage="@(ActiveFilterCount > 0 ? "Adjust or clear the filters above to see more results." : "Create a citation record to track enforcement activity.")" />
                 }
                 @foreach (var c in SortedCitations)
                 {
                     <tr>
-                        <td>
-                            <button class="btn btn-sm row-delete-button" title="Delete citation" aria-label="Delete citation"
-                                    @onclick="() => InitiateDelete(c.Id, c.CitationNum)"><i class="bi bi-trash3"></i></button>
-                        </td>
+                        @if (_canDelete)
+                        {
+                            <td>
+                                <button class="btn btn-sm row-delete-button" title="Delete citation" aria-label="Delete citation"
+                                        @onclick="() => InitiateDelete(c.Id, c.CitationNum)"><i class="bi bi-trash3"></i></button>
+                            </td>
+                        }
                         <td><a href="/citations/@c.RecordNumber">@c.RecordNumber</a></td>
                         <td><a href="/citations/@c.RecordNumber">@c.CitationNum</a></td>
                         <td>@c.Description</td>
@@ -212,8 +220,17 @@ else if (_citations is not null)
             _filterExpanded = !_filterExpanded;
     }
 
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    // Mirror the commands' [RequiresRole]: the delete column is for AdminOrSupervisor (SoftDelete*),
+    // the New shortcut for RecordWriters (Create*). The header link uses <AuthorizeView>.
+    private bool _canDelete;
+    private bool _canWrite;
+
     protected override async Task OnInitializedAsync()
     {
+        _canDelete = await AuthState.IsInRoleGroupAsync(RoleGroups.AdminOrSupervisor);
+        _canWrite = await AuthState.IsInRoleGroupAsync(RoleGroups.RecordWriters);
         ShortcutService.OnNew += HandleShortcutNew;
         try
         {
@@ -230,7 +247,7 @@ else if (_citations is not null)
         }
     }
 
-    private void HandleShortcutNew() => InvokeAsync(() => Nav.NavigateTo("/citations/create"));
+    private void HandleShortcutNew() => InvokeAsync(() => { if (_canWrite) Nav.NavigateTo("/citations/create"); });
 
     public void Dispose() => ShortcutService.OnNew -= HandleShortcutNew;
 

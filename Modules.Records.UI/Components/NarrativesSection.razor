@@ -74,7 +74,10 @@
                                     <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => StartEditAsync(n)">Edit</button>
                                     @if (AllowDelete)
                                     {
-                                        <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => DeleteAsync(n.Id)">Delete</button>
+                                        @* CanModify already implies RecordWriters (modify mode needs the lock); deleting is supervisory. *@
+                                        <AuthorizeView Roles="@RoleGroups.AdminOrSupervisor" Context="deleteAuth">
+                                            <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => DeleteAsync(n.Id)">Delete</button>
+                                        </AuthorizeView>
                                     }
                                 </div>
                             }

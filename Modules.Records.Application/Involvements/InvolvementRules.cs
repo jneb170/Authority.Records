@@ -1,0 +1,208 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Primitives;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Involvements;
+
+/// <summary>Checks shared by the involvement commands, whatever the index.</summary>
+internal static class InvolvementRules
+{
+    /// <summary>
+    /// The agency of the report an involvement is written against. The agency query filter hides
+    /// another agency's reports, so a report that can't be found here is not the user's to link
+    /// (issue #118). A voided incident is read-only and refuses changes.
+    /// </summary>
+    public static async Task<Guid> ResolveWritableOwnerAgencyAsync(
+        IApplicationDbContext db,
+        string ownerType,
+        Guid ownerId,
+        CancellationToken cancellationToken)
+    {
+        Guid? agencyId;
+        switch (ownerType)
+        {
+            case InvolvementOwnerTypes.Incident:
+                var incident = await db.Incidents
+                    .AsNoTracking()
+                    .Where(x => x.Id == ownerId)
+                    .Select(x => new { x.AgencyId, x.Status })
+                    .FirstOrDefaultAsync(cancellationToken);
+                if (incident?.Status == RecordStatus.Voided)
+                    throw new InvalidOperationException("The incident has been voided and can no longer be changed.");
+                agencyId = incident?.AgencyId;
+                break;
+
+            case InvolvementOwnerTypes.Arrest:
+                agencyId = await db.Arrests
+                    .AsNoTracking()
+                    .Where(x => x.Id == ownerId)
+                    .Select(x => (Guid?)x.AgencyId)
+                    .FirstOrDefaultAsync(cancellationToken);
+                break;
+
+            case InvolvementOwnerTypes.Citation:
+                agencyId = await db.Citations
+                    .AsNoTracking()
+                    .Where(x => x.Id == ownerId)
+                    .Select(x => (Guid?)x.AgencyId)
+                    .FirstOrDefaultAsync(cancellationToken);
+                break;
+
+            default:
+                throw new InvalidOperationException($"Unsupported involvement owner type '{ownerType}'.");
+        }
+
+        return agencyId ?? throw new InvalidOperationException($"{ownerType} record not found.");
+    }
+
+    /// <summary>The role must be an active item of the index's role picklist, in the report's agency.</summary>
+    public static async Task EnsureRoleAsync(
+        IApplicationDbContext db,
+        string indexType,
+        Guid agencyId,
+        Guid roleId,
+        CancellationToken cancellationToken)
+    {
+        var picklistType = MasterIndexTypes.RolePicklistType(indexType);
+        var valid = await db.PicklistItems.AnyAsync(
+            p => p.Id == roleId && p.AgencyId == agencyId && p.PicklistType == picklistType && p.IsActive,
+            cancellationToken);
+
+        if (!valid)
+            throw new InvalidOperationException("The role is not an active involvement role for this index.");
+    }
+
+    /// <summary>
+    /// The next sequence number for a role on a report: one more than the highest ever given,
+    /// counting unlinked involvements, so a number is never handed out twice.
+    /// </summary>
+    public static async Task<int> NextSequenceNumberAsync(
+        IApplicationDbContext db,
+        string indexType,
+        string ownerType,
+        Guid ownerId,
+        Guid roleId,
+        CancellationToken cancellationToken)
+    {
+        var involvements = Query(db, indexType)
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(x => x.OwnerType == ownerType && x.OwnerId == ownerId && x.RoleId == roleId);
+
+        var max = await involvements.MaxAsync(x => (int?)x.SequenceNumber, cancellationToken);
+        return (max ?? 0) + 1;
+    }
+
+    /// <summary>A tracked involvement of the given index, within the user's agency.</summary>
+    public static async Task<InvolvementLink> FindAsync(
+        IApplicationDbContext db,
+        string indexType,
+        Guid involvementId,
+        CancellationToken cancellationToken)
+    {
+        return await Query(db, indexType).FirstOrDefaultAsync(x => x.Id == involvementId, cancellationToken)
+            ?? throw new InvalidOperationException("Involvement not found.");
+    }
+
+    /// <summary>True when the report already has this entry in this role (unlinked ones aside).</summary>
+    public static async Task<bool> ExistsAsync(
+        IApplicationDbContext db,
+        string indexType,
+        string ownerType,
+        Guid ownerId,
+        Guid indexEntryId,
+        Guid roleId,
+        CancellationToken cancellationToken) =>
+        await FindLinkedIdAsync(db, indexType, ownerType, ownerId, indexEntryId, roleId, cancellationToken) is not null;
+
+    /// <summary>The id of the report's linked involvement of this entry in this role, if there is one.</summary>
+    public static Task<Guid?> FindLinkedIdAsync(
+        IApplicationDbContext db,
+        string indexType,
+        string ownerType,
+        Guid ownerId,
+        Guid indexEntryId,
+        Guid roleId,
+        CancellationToken cancellationToken) => indexType switch
+    {
+        MasterIndexTypes.Name => db.NameInvolvements
+            .Where(x => x.OwnerType == ownerType && x.OwnerId == ownerId && x.NameId == indexEntryId && x.RoleId == roleId)
+            .Select(x => (Guid?)x.Id)
+            .FirstOrDefaultAsync(cancellationToken),
+        MasterIndexTypes.Location => db.LocationInvolvements
+            .Where(x => x.OwnerType == ownerType && x.OwnerId == ownerId && x.LocationId == indexEntryId && x.RoleId == roleId)
+            .Select(x => (Guid?)x.Id)
+            .FirstOrDefaultAsync(cancellationToken),
+        _ => throw new InvalidOperationException($"Unsupported master index type '{indexType}'.")
+    };
+
+    /// <summary>Adds a new involvement to the set for its index.</summary>
+    public static void Add(IApplicationDbContext db, InvolvementLink involvement)
+    {
+        switch (involvement)
+        {
+            case NameInvolvement name:
+                db.NameInvolvements.Add(name);
+                break;
+            case LocationInvolvement location:
+                db.LocationInvolvements.Add(location);
+                break;
+            default:
+                throw new InvalidOperationException($"Unsupported master index type '{involvement.IndexType}'.");
+        }
+    }
+
+    /// <summary>
+    /// Adds and saves a new link and returns its id. The involvement tables have unique indexes
+    /// on a linked entry and role, and on a role's sequence number, so when two saves race (a
+    /// double-click, or two users on one report) the later one fails here instead of writing a
+    /// duplicate. If the winner linked the same entry in the same role, its id is returned, so a
+    /// repeated link stays idempotent; otherwise the user is asked to try again.
+    /// </summary>
+    public static async Task<Guid> SaveNewLinkAsync(
+        IApplicationDbContext db,
+        InvolvementLink involvement,
+        CancellationToken cancellationToken)
+    {
+        Add(db, involvement);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            return involvement.Id;
+        }
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)
+        {
+            var winner = await FindLinkedIdAsync(db, involvement.IndexType, involvement.OwnerType, involvement.OwnerId,
+                involvement.IndexEntryId, involvement.RoleId, cancellationToken);
+            if (winner is { } winnerId)
+                return winnerId;
+
+            throw ConcurrentChange(ex);
+        }
+    }
+
+    /// <summary>Saves a change to a report's involvements, reporting a lost race on the unique indexes plainly.</summary>
+    public static async Task SaveAsync(IApplicationDbContext db, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)
+        {
+            throw ConcurrentChange(ex);
+        }
+    }
+
+    private static InvalidOperationException ConcurrentChange(Exception inner) => new(
+        "Another change to this report's involvements was saved at the same time. Reload the report and try again.",
+        inner);
+
+    private static IQueryable<InvolvementLink> Query(IApplicationDbContext db, string indexType) => indexType switch
+    {
+        MasterIndexTypes.Name => db.NameInvolvements,
+        MasterIndexTypes.Location => db.LocationInvolvements,
+        _ => throw new InvalidOperationException($"Unsupported master index type '{indexType}'.")
+    };
+}

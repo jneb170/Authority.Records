@@ -24,4 +24,7 @@ public static class RoleNames
 
     /// <summary>Roles that screen, assign, suspend, close and reopen cases.</summary>
     public static readonly IReadOnlyList<string> CaseManagers = [Supervisor, Admin];
+
+    /// <summary>Every role, in the order they are seeded and listed in the admin UI.</summary>
+    public static readonly IReadOnlyList<string> All = [Super, Admin, Supervisor, Officer, Investigator, Dispatcher, Records];
 }
