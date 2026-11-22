@@ -10,7 +10,9 @@
 
 <PageHeader Icon="bi-clipboard2-pulse-fill" Title="Incidents" Subtitle="Incident Reports">
     <Actions>
-        <a class="btn btn-primary" href="/incidents/create"><i class="bi bi-plus-lg me-1"></i>New Incident</a>
+        <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="createAuth">
+            <a class="btn btn-primary" href="/incidents/create"><i class="bi bi-plus-lg me-1"></i>New Incident</a>
+        </AuthorizeView>
     </Actions>
 </PageHeader>
 
@@ -89,7 +91,10 @@ else if (_incidents is not null)
         <caption class="visually-hidden">Incidents, sortable by column. Use the search and filter controls above to narrow results.</caption>
         <thead>
             <tr>
-                <th style="width:3rem"></th>
+                @if (_canDelete)
+                {
+                    <th style="width:3rem"></th>
+                }
                 <SortableColumnHeader ColumnKey="id"        Label="ID"
                     CurrentSortColumn="@_sortColumn" SortAscending="@_sortAscending" OnSort="SortBy" />
                 <SortableColumnHeader ColumnKey="incident"  Label="Incident #"
@@ -108,21 +113,24 @@ else if (_incidents is not null)
         <tbody>
             @if (!SortedIncidents.Any())
             {
-                <EmptyState Columns="7"
+                <EmptyState Columns="@(_canDelete ? 7 : 6)"
                             Message="@(ActiveFilterCount > 0 ? "No incidents match your filters." : "No incidents recorded.")"
                             SubMessage="@(ActiveFilterCount > 0 ? "Adjust or clear the filters above to see more results." : "Create an incident record to begin tracking public-safety events.")" />
             }
             @foreach (var i in SortedIncidents)
             {
                 <tr>
-                    <td>
-                        @* Only drafts can be deleted; opened incidents are part of the record (#122). *@
-                        @if (i.Status == "Draft")
-                        {
-                            <button class="btn btn-sm row-delete-button" title="Delete draft incident" aria-label="Delete draft incident"
-                                    @onclick="() => InitiateDelete(i.Id, i.Details.IncidentNum)"><i class="bi bi-trash3"></i></button>
-                        }
-                    </td>
+                    @if (_canDelete)
+                    {
+                        <td>
+                            @* Only drafts can be deleted; opened incidents are part of the record (#122). *@
+                            @if (i.Status == "Draft")
+                            {
+                                <button class="btn btn-sm row-delete-button" title="Delete draft incident" aria-label="Delete draft incident"
+                                        @onclick="() => InitiateDelete(i.Id, i.Details.IncidentNum)"><i class="bi bi-trash3"></i></button>
+                            }
+                        </td>
+                    }
                     <td><a href="/incidents/@i.RecordNumber">@i.RecordNumber</a></td>
                     <td><a href="/incidents/@i.RecordNumber">@i.Details.IncidentNum</a></td>
                     <td><StatusBadge Status="@i.Status" /></td>
@@ -199,8 +207,17 @@ else if (_incidents is not null)
         else { _sortColumn = column; _sortAscending = true; }
     }
 
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    // Mirror the commands' [RequiresRole]: the delete column is for AdminOrSupervisor (SoftDelete*),
+    // the New shortcut for RecordWriters (Create*). The header link uses <AuthorizeView>.
+    private bool _canDelete;
+    private bool _canWrite;
+
     protected override async Task OnInitializedAsync()
     {
+        _canDelete = await AuthState.IsInRoleGroupAsync(RoleGroups.AdminOrSupervisor);
+        _canWrite = await AuthState.IsInRoleGroupAsync(RoleGroups.RecordWriters);
         ShortcutService.OnNew += HandleShortcutNew;
         try
         {
@@ -217,7 +234,7 @@ else if (_incidents is not null)
         }
     }
 
-    private void HandleShortcutNew() => InvokeAsync(() => Nav.NavigateTo("/incidents/create"));
+    private void HandleShortcutNew() => InvokeAsync(() => { if (_canWrite) Nav.NavigateTo("/incidents/create"); });
 
     public void Dispose() => ShortcutService.OnNew -= HandleShortcutNew;
 

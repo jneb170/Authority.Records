@@ -57,9 +57,13 @@ attribute accepts comma-separated lists, and `RoleGroups` holds the shared ones:
 | `RoleNames.Admin` | Admin | Charge catalog changes, agency configuration, jurisdiction hotkeys and maps key, read-model rebuild |
 
 `Dispatcher` is read-only. `Super` and users with no role are refused every command.
-Queries are not guarded yet. Detail pages still show Modify, Delete and "+ Add" buttons to
-roles that will be refused; the server answers "You don't have permission to do this."
-in the page banner.
+Queries are not guarded yet. The record pages hide what the server would refuse: Modify,
+"+ Add" and the New links (dashboard, list headers, the New shortcut) need `RecordWriters`;
+Delete, Delete draft, Restore, list-row delete and narrative Delete need `AdminOrSupervisor`.
+Markup uses `<AuthorizeView Roles="@RoleGroups.X">`; code paths (shortcuts, `?autoModify`,
+the list delete column) use `RoleGroupExtensions.IsInRoleGroup` in `Modules.Records.UI/Helpers`.
+Both read the same `RoleGroups` constant as the command's `[RequiresRole]`, so change the
+group in one place. Hiding is a convenience; `AuthorizationBehavior` remains the guard.
 
 **Aggregate policies (lifecycle, not identity).** `DefaultAuthorizationPolicy<T>` and its
 per-aggregate subclasses check lock ownership and record status. `IModificationContext`
@@ -78,7 +82,7 @@ log viewers. It records changes. It does not record views, searches, prints or e
 
 | Gap | Consequence |
 |---|---|
-| Commands are checked by coarse role group only; queries not at all | Any signed-in user can send any query; buttons for refused actions are still shown |
+| Commands are checked by coarse role group only; queries not at all | Any signed-in user can send any query; the UI hides refused actions by the same role groups |
 | Roles are hard-coded strings in attributes | An agency cannot tailor access; a new role means a code change in many files |
 | No scope: no "own", no unit | A supervisor is a supervisor of the whole agency |
 | No organisation structure | No routing of approvals, no unit queues |

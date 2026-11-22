@@ -68,7 +68,9 @@
         </div>
         <div class="dashboard-grid-card-footer">
             <a href="/incidents" class="btn btn-sm btn-outline-secondary flex-fill">View All</a>
-            <a href="/incidents/create" class="btn btn-sm btn-primary flex-fill"><i class="bi bi-plus-lg me-1"></i>New</a>
+            <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="createIncidentsAuth">
+                <a href="/incidents/create" class="btn btn-sm btn-primary flex-fill"><i class="bi bi-plus-lg me-1"></i>New</a>
+            </AuthorizeView>
         </div>
     </div>
     <div class="dashboard-grid-card">
@@ -83,7 +85,9 @@
         </div>
         <div class="dashboard-grid-card-footer">
             <a href="/arrests" class="btn btn-sm btn-outline-secondary flex-fill">View All</a>
-            <a href="/arrests/create" class="btn btn-sm btn-primary flex-fill"><i class="bi bi-plus-lg me-1"></i>New</a>
+            <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="createArrestsAuth">
+                <a href="/arrests/create" class="btn btn-sm btn-primary flex-fill"><i class="bi bi-plus-lg me-1"></i>New</a>
+            </AuthorizeView>
         </div>
     </div>
     <div class="dashboard-grid-card">
@@ -98,7 +102,9 @@
         </div>
         <div class="dashboard-grid-card-footer">
             <a href="/citations" class="btn btn-sm btn-outline-secondary flex-fill">View All</a>
-            <a href="/citations/create" class="btn btn-sm btn-primary flex-fill"><i class="bi bi-plus-lg me-1"></i>New</a>
+            <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="createCitationsAuth">
+                <a href="/citations/create" class="btn btn-sm btn-primary flex-fill"><i class="bi bi-plus-lg me-1"></i>New</a>
+            </AuthorizeView>
         </div>
     </div>
     <div class="dashboard-grid-card">
@@ -113,7 +119,9 @@
         </div>
         <div class="dashboard-grid-card-footer">
             <a href="/names" class="btn btn-sm btn-outline-secondary flex-fill">View All</a>
-            <a href="/names/create" class="btn btn-sm btn-primary flex-fill"><i class="bi bi-plus-lg me-1"></i>New</a>
+            <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="createNamesAuth">
+                <a href="/names/create" class="btn btn-sm btn-primary flex-fill"><i class="bi bi-plus-lg me-1"></i>New</a>
+            </AuthorizeView>
         </div>
     </div>
 </section>
