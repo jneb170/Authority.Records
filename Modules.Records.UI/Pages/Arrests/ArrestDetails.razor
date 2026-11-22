@@ -613,6 +613,7 @@ else if (_arrest is not null)
                           EmptyTitle="No charges linked."
                           EmptyHint="Add one or more charges in modify mode for this arrest."
                           Charges="VisibleCharges"
+                          EffectiveOn="DateOnly.FromDateTime(_editArrestedAt)"
                           ModifyMode="_modifyMode"
                           OnChargeSelected="LinkChargeAsync"
                           OnChargeRemoved="UnlinkChargeAsync" />
@@ -1704,15 +1705,7 @@ else if (_arrest is not null)
                 .ToList();
 
     private static RecordChargeDto MapCharge(ChargeDto charge, DateTime linkedAtUtc) =>
-        new(
-            charge.Id,
-            charge.OffenseName,
-            charge.UcrCode,
-            charge.ChargeLevel,
-            charge.StateClass,
-            charge.IsCitationEligible,
-            charge.IsActive,
-            linkedAtUtc);
+        RecordChargeDto.FromCharge(charge, linkedAtUtc);
 
     private static IncidentArrestLinkDto MapIncidentLink(IncidentDto incident, DateTime linkedAtUtc) =>
         new(

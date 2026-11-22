@@ -1,8 +1,10 @@
 using MediatR;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Charges.Commands.CreateCharge;
 
+/// <summary>Creates an agency-defined catalog row (ordinances, local rows). DPS rows come from the importer.</summary>
 [RequiresRole(RoleNames.Admin)]
 public sealed record CreateChargeCommand(
     string OffenseName,
@@ -10,7 +12,9 @@ public sealed record CreateChargeCommand(
     string NibrsGroup,
     string CrimeAgainst,
     string UcrCode,
-    string ChargeLevel,
-    string? StateClass,
+    OffenseLevel OffenseLevel,
     bool IsCitationEligible,
-    bool IsActive = true) : IRequest<Guid>;
+    bool IsActive = true,
+    string? StatuteCode = null,
+    string? StatuteCitation = null,
+    string? DpsOffenseCode = null) : IRequest<Guid>;

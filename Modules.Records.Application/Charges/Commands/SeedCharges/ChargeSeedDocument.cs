@@ -25,7 +25,10 @@ internal sealed record ChargeSeedItem(
     string UcrCode,
     string ChargeLevel,
     string? StateClass,
-    bool IsCitationEligible);
+    bool IsCitationEligible,
+    string? StatuteCode = null,
+    string? StatuteCitation = null,
+    string? DpsOffenseCode = null);
 
 /// <summary>
 /// Seed catalog entries that were corrected after databases had already been seeded with them

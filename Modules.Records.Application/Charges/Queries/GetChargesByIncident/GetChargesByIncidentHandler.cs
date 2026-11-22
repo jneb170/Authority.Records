@@ -29,7 +29,13 @@ public sealed class GetChargesByIncidentHandler : IRequestHandler<GetChargesByIn
                 charge.StateClass,
                 charge.IsCitationEligible,
                 charge.IsActive,
-                link.LinkedAtUtc))
+                link.LinkedAtUtc,
+                charge.OffenseLevel,
+                charge.StatuteCode,
+                charge.StatuteCitation,
+                charge.DpsOffenseCode,
+                charge.NibrsMappingKind,
+                charge.NibrsCandidateCodes))
             .ToListAsync(cancellationToken);
     }
 }

@@ -7,4 +7,10 @@ public sealed record ChargeCreatedDomainEvent(
     string OffenseName,
     string UcrCode,
     string ChargeLevel,
-    bool IsCitationEligible) : DomainEvent;
+    bool IsCitationEligible,
+    string? OffenseLevel = null,
+    string? StatuteCode = null,
+    string? StatuteCitation = null,
+    string? DpsOffenseCode = null,
+    DateOnly? EffectiveFrom = null,
+    int? DpsListVersion = null) : DomainEvent;

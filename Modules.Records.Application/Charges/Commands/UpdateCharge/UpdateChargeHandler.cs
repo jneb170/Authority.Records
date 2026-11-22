@@ -32,6 +32,7 @@ public sealed class UpdateChargeHandler : IRequestHandler<UpdateChargeCommand>
             c => c.Id != request.ChargeId &&
                  c.JurisdictionId == jurisdictionId &&
                  c.AgencyId == agencyId &&
+                 c.DpsListVersion == null &&
                  c.UcrCode == request.UcrCode &&
                  c.OffenseName == request.OffenseName,
             cancellationToken);
@@ -45,9 +46,11 @@ public sealed class UpdateChargeHandler : IRequestHandler<UpdateChargeCommand>
             request.NibrsGroup,
             request.CrimeAgainst,
             request.UcrCode,
-            request.ChargeLevel,
-            request.StateClass,
-            request.IsCitationEligible);
+            request.OffenseLevel,
+            request.IsCitationEligible,
+            request.StatuteCode,
+            request.StatuteCitation,
+            request.DpsOffenseCode);
 
         if (request.IsActive)
             charge.Activate();

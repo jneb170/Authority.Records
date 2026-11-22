@@ -38,9 +38,56 @@ internal sealed class ChargeConfiguration : IEntityTypeConfiguration<Charge>
                .HasMaxLength(50)
                .IsRequired(false);
 
+        builder.Property(x => x.OffenseLevel)
+               .HasConversion<string>()
+               .HasMaxLength(30)
+               .IsRequired(false);
+
+        builder.Property(x => x.StatuteCode)
+               .HasMaxLength(10)
+               .IsRequired(false);
+
+        builder.Property(x => x.StatuteCitation)
+               .HasMaxLength(50)
+               .IsRequired(false);
+
+        builder.Property(x => x.DpsOffenseCode)
+               .HasMaxLength(Charge.DpsOffenseCodeLength)
+               .IsRequired(false);
+
+        builder.Property(x => x.EffectiveFrom).IsRequired(false);
+        builder.Property(x => x.EffectiveTo).IsRequired(false);
+        builder.Property(x => x.DpsListVersion).IsRequired(false);
+
+        builder.Property(x => x.NibrsMappingKind)
+               .HasConversion<string>()
+               .HasMaxLength(30)
+               .IsRequired(false);
+
+        builder.Property(x => x.NibrsCandidateCodes)
+               .HasMaxLength(100)
+               .IsRequired(false);
+
+        builder.Property(x => x.NibrsMappingText)
+               .HasMaxLength(200)
+               .IsRequired(false);
+
+        builder.Ignore(x => x.IsAgencyDefined);
+        builder.Ignore(x => x.NibrsCandidates);
+
         builder.HasIndex(x => x.IsActive);
 
+        // Agency-defined rows are unique on NIBRS code and name. DPS list rows repeat literals
+        // (and often have several NIBRS candidates), so they are keyed on DPS code and effective date instead.
+        // Both providers support partial indexes; the filters use bracket quoting, which SQLite accepts.
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.UcrCode, x.OffenseName })
-               .IsUnique();
+               .IsUnique()
+               .HasFilter("[DpsListVersion] IS NULL");
+
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.DpsOffenseCode, x.EffectiveFrom })
+               .IsUnique()
+               .HasFilter("[DpsListVersion] IS NOT NULL");
+
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.StatuteCode, x.StatuteCitation });
     }
 }

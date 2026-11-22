@@ -336,6 +336,7 @@ else if (_incident is not null)
                           EmptyTitle="No charges linked."
                           EmptyHint="Add one or more charges in modify mode when the incident needs offense tracking."
                           Charges="VisibleCharges"
+                          EffectiveOn="OffenseDate"
                           ModifyMode="_modifyMode"
                           OnChargeSelected="LinkChargeAsync"
                           OnChargeRemoved="UnlinkChargeAsync" />
@@ -393,6 +394,10 @@ else if (_incident is not null)
     private long?  _editLocationRecordNumber;
     private bool   _showLocationModal;
     private DateTime? _editOccurredOn;
+
+    /// <summary>Agency-local offense date, used to offer only charges in effect that day.</summary>
+    private DateOnly? OffenseDate =>
+        _editOccurredOn is { } occurredOn ? DateOnly.FromDateTime(Clock.ToAgencyTime(occurredOn)) : null;
     private string? _successMessage;
     private string? _pendingNavUri;
     private string? _createdByName;
@@ -847,15 +852,7 @@ else if (_incident is not null)
                 .ToList();
 
     private static RecordChargeDto MapCharge(ChargeDto charge, DateTime linkedAtUtc) =>
-        new(
-            charge.Id,
-            charge.OffenseName,
-            charge.UcrCode,
-            charge.ChargeLevel,
-            charge.StateClass,
-            charge.IsCitationEligible,
-            charge.IsActive,
-            linkedAtUtc);
+        RecordChargeDto.FromCharge(charge, linkedAtUtc);
 
     private async Task SoftDeleteAsync()
     {
