@@ -5,7 +5,7 @@ namespace Modules.Records.Application.Names.Nicknames;
 /// <summary>
 /// The standard nickname list loaded into every jurisdiction's nickname table. It is the
 /// <c>names.csv</c> file of the "nicknames" project by Old Dominion University's Web Science and
-/// Digital Libraries Research Group, licensed under the Apache License 2.0, embedded unchanged.
+/// Digital Libraries Research Group, licensed under the Apache License 2.0, embedded with its contents unchanged (line endings are LF here).
 /// The licence is next to the file (<c>StandardNicknames.LICENSE.txt</c>) and the attribution is
 /// in <c>THIRD-PARTY-NOTICES.md</c> at the repository root.
 /// <para>

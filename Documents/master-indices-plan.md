@@ -362,7 +362,7 @@ job feeding a review queue.
 - **Nicknames**: `NicknameTable` (domain) holds the pairs; two first names are equivalent when one
   is a nickname of the other or both are nicknames of one given name, not chained further.
   The standard list is `names.csv` from <https://github.com/carltonnorthern/nicknames> (Old
-  Dominion University WS-DL, Apache License 2.0, commit `ed160b3`, 2,827 pairs), embedded unchanged
+  Dominion University WS-DL, Apache License 2.0, commit `ed160b3`, 2,827 pairs), embedded with its contents unchanged
   as `Modules.Records.Application/Names/Nicknames/StandardNicknames.csv` with its licence beside it
   and the attribution in `THIRD-PARTY-NOTICES.md`. Its README says it came from a genealogy page
   and leans towards traditionally African American names, so names from other traditions may be
