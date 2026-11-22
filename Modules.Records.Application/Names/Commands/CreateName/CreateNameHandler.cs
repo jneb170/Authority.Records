@@ -124,11 +124,12 @@ public sealed class CreateNameHandler : IRequestHandler<CreateNameCommand, Creat
         if (Contradicts(request, match))
             return null;
 
-        var notSaved = DetailsNotHeld(request, match);
+        var (fields, values) = DetailsNotHeld(request, match);
         var userId = _tenantProvider.GetUserId();
+        Guid? actor = userId == Guid.Empty ? null : userId;
 
         // The FBI number itself stays out of the payload, as other identifiers do (rule 12).
-        // The fields not saved are named, never their values.
+        // The fields held for review are named, never their values.
         _dbContext.AuditLogReadModels.Add(AuditLogReadModel.Create(
             id: Guid.NewGuid(),
             eventId: Guid.NewGuid(),
@@ -140,13 +141,20 @@ public sealed class CreateNameHandler : IRequestHandler<CreateNameCommand, Creat
             aggregateVersion: match.Version,
             recordType: "Name",
             actionType: NameAutoLinkAudit.ActionType,
-            userId: userId == Guid.Empty ? null : userId,
+            userId: actor,
             message: NameAutoLinkAudit.Message,
-            payload: JsonSerializer.Serialize(new { NameId = match.Id, MatchedOn = "FbiNumber", DetailsNotSaved = notSaved }),
+            payload: JsonSerializer.Serialize(new { NameId = match.Id, MatchedOn = "FbiNumber", DetailsProposed = fields }),
             agencyId: agencyId));
+
+        // What the record does not hold is kept as a proposal on it, for someone who can edit
+        // the record to copy in or dismiss. The record itself is not touched.
+        if (fields.Count > 0)
+            _dbContext.NameProposedUpdates.Add(NameProposedUpdate.FromAutoLink(
+                jurisdictionId, match.Id, agencyId, actor, fields, values, DateTime.UtcNow));
+
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        return new CreateNameResult(match.RecordNumber, LinkedToExisting: true, notSaved);
+        return new CreateNameResult(match.RecordNumber, LinkedToExisting: true, fields);
     }
 
     /// <summary>
@@ -159,47 +167,62 @@ public sealed class CreateNameHandler : IRequestHandler<CreateNameCommand, Creat
         || (request.DateOfBirth.HasValue && match.DateOfBirth.HasValue && request.DateOfBirth.Value.Date != match.DateOfBirth.Value.Date)
         || (request.SexId.HasValue && match.SexId.HasValue && request.SexId != match.SexId);
 
-    /// <summary>The fields the entry filled in that the matched record does not hold with the same value.</summary>
-    private static IReadOnlyList<string> DetailsNotHeld(CreateNameCommand r, Name m)
+    /// <summary>
+    /// The fields the entry filled in that the matched record does not hold with the same value,
+    /// by display name in form order, and those entered values. A phone is proposed with its
+    /// extension as one field.
+    /// </summary>
+    private static (IReadOnlyList<string> Fields, NameProposedValues Values) DetailsNotHeld(CreateNameCommand r, Name m)
     {
         var fields = new List<string>();
-        void Text(string label, string? entered, string? held, Func<string?, string> key)
+        var v = new NameProposedValues();
+        static string Plain(string? value) => (value ?? string.Empty).Trim().ToUpperInvariant();
+        bool Text(string label, string? entered, string? held, Func<string?, string> key)
         {
             var e = key(entered);
-            if (e.Length > 0 && e != key(held)) fields.Add(label);
+            if (e.Length == 0 || e == key(held)) return false;
+            fields.Add(label);
+            return true;
         }
-        void Value<T>(string label, T? entered, T? held) where T : struct
+        bool Value<T>(string label, T? entered, T? held) where T : struct
         {
-            if (entered.HasValue && !entered.Equals(held)) fields.Add(label);
+            if (!entered.HasValue || entered.Equals(held)) return false;
+            fields.Add(label);
+            return true;
         }
-        static string Plain(string? v) => (v ?? string.Empty).Trim().ToUpperInvariant();
 
-        Text("First name", r.FirstName, m.FirstName, Plain);
-        Text("Middle name", r.MiddleName, m.MiddleName, Plain);
-        Value("Suffix", r.SuffixId, m.SuffixId);
-        Value("Sex", r.SexId, m.SexId);
-        Value("Race", r.RaceId, m.RaceId);
-        Value("Ethnicity", r.EthnicityId, m.EthnicityId);
-        Value("Date of birth", r.DateOfBirth?.Date, m.DateOfBirth?.Date);
-        Text("Place of birth", r.PlaceOfBirth, m.PlaceOfBirth, Plain);
-        Value("Height", r.HeightInches, m.HeightInches);
-        Value("Weight", r.WeightLbs, m.WeightLbs);
-        Value("Hair colour", r.HairColorId, m.HairColorId);
-        Value("Eye colour", r.EyeColorId, m.EyeColorId);
-        Value("Skin tone", r.SkinToneId, m.SkinToneId);
-        Text("Driver's licence number", r.DriversLicenseNumber, m.DriversLicenseNumber, MatchNormalizer.Identifier);
-        Value("Driver's licence state", r.DriversLicenseStateId, m.DriversLicenseStateId);
-        Text("Social Security number", r.SocialSecurityNumber, m.SocialSecurityNumber, MatchNormalizer.Digits);
-        Text("Local number", r.LocalNumber, m.LocalNumber, MatchNormalizer.Identifier);
-        Text("Primary phone", Join(r.PrimaryPhone, r.PrimaryPhoneExtension), Join(m.PrimaryPhone, m.PrimaryPhoneExtension), MatchNormalizer.Digits);
-        Text("Work phone", Join(r.WorkPhone, r.WorkPhoneExtension), Join(m.WorkPhone, m.WorkPhoneExtension), MatchNormalizer.Digits);
-        Text("Other phone", Join(r.OtherPhone, r.OtherPhoneExtension), Join(m.OtherPhone, m.OtherPhoneExtension), MatchNormalizer.Digits);
-        Value("Date of death", r.DeceasedDate?.Date, m.DeceasedDate?.Date);
-        Text("Fingerprint classification", r.FingerprintClassification, m.FingerprintClassification, Plain);
-        Text("Modus operandi", r.ModusOperandi, m.ModusOperandi, Plain);
-        if (r.IsCitizen && !m.IsCitizen) fields.Add("Citizen");
+        if (Text("First name", r.FirstName, m.FirstName, Plain)) v = v with { FirstName = r.FirstName!.Trim() };
+        if (Text("Middle name", r.MiddleName, m.MiddleName, Plain)) v = v with { MiddleName = r.MiddleName!.Trim() };
+        if (Value("Suffix", r.SuffixId, m.SuffixId)) v = v with { SuffixId = r.SuffixId };
+        if (Value("Sex", r.SexId, m.SexId)) v = v with { SexId = r.SexId };
+        if (Value("Race", r.RaceId, m.RaceId)) v = v with { RaceId = r.RaceId };
+        if (Value("Ethnicity", r.EthnicityId, m.EthnicityId)) v = v with { EthnicityId = r.EthnicityId };
+        if (Value("Date of birth", r.DateOfBirth?.Date, m.DateOfBirth?.Date)) v = v with { DateOfBirth = r.DateOfBirth!.Value.Date };
+        if (Text("Place of birth", r.PlaceOfBirth, m.PlaceOfBirth, Plain)) v = v with { PlaceOfBirth = r.PlaceOfBirth!.Trim() };
+        if (Value("Height", r.HeightInches, m.HeightInches)) v = v with { HeightInches = r.HeightInches };
+        if (Value("Weight", r.WeightLbs, m.WeightLbs)) v = v with { WeightLbs = r.WeightLbs };
+        if (Value("Hair colour", r.HairColorId, m.HairColorId)) v = v with { HairColorId = r.HairColorId };
+        if (Value("Eye colour", r.EyeColorId, m.EyeColorId)) v = v with { EyeColorId = r.EyeColorId };
+        if (Value("Skin tone", r.SkinToneId, m.SkinToneId)) v = v with { SkinToneId = r.SkinToneId };
+        if (Text("Driver's licence number", r.DriversLicenseNumber, m.DriversLicenseNumber, MatchNormalizer.Identifier))
+            v = v with { DriversLicenseNumber = r.DriversLicenseNumber!.Trim() };
+        if (Value("Driver's licence state", r.DriversLicenseStateId, m.DriversLicenseStateId)) v = v with { DriversLicenseStateId = r.DriversLicenseStateId };
+        if (Text("Social Security number", r.SocialSecurityNumber, m.SocialSecurityNumber, MatchNormalizer.Digits))
+            v = v with { SocialSecurityNumber = r.SocialSecurityNumber!.Trim() };
+        if (Text("Local number", r.LocalNumber, m.LocalNumber, MatchNormalizer.Identifier)) v = v with { LocalNumber = r.LocalNumber!.Trim() };
+        if (Text("Primary phone", Join(r.PrimaryPhone, r.PrimaryPhoneExtension), Join(m.PrimaryPhone, m.PrimaryPhoneExtension), MatchNormalizer.Digits))
+            v = v with { PrimaryPhone = r.PrimaryPhone, PrimaryPhoneExtension = r.PrimaryPhoneExtension };
+        if (Text("Work phone", Join(r.WorkPhone, r.WorkPhoneExtension), Join(m.WorkPhone, m.WorkPhoneExtension), MatchNormalizer.Digits))
+            v = v with { WorkPhone = r.WorkPhone, WorkPhoneExtension = r.WorkPhoneExtension };
+        if (Text("Other phone", Join(r.OtherPhone, r.OtherPhoneExtension), Join(m.OtherPhone, m.OtherPhoneExtension), MatchNormalizer.Digits))
+            v = v with { OtherPhone = r.OtherPhone, OtherPhoneExtension = r.OtherPhoneExtension };
+        if (Value("Date of death", r.DeceasedDate?.Date, m.DeceasedDate?.Date)) v = v with { DeceasedDate = r.DeceasedDate!.Value.Date };
+        if (r.IsCitizen && !m.IsCitizen) { fields.Add("Citizen"); v = v with { IsCitizen = true }; }
+        if (Text("Fingerprint classification", r.FingerprintClassification, m.FingerprintClassification, Plain))
+            v = v with { FingerprintClassification = r.FingerprintClassification!.Trim() };
+        if (Text("Modus operandi", r.ModusOperandi, m.ModusOperandi, Plain)) v = v with { ModusOperandi = r.ModusOperandi!.Trim() };
 
-        return fields;
+        return (fields, v);
     }
 
     private static string? Join(string? number, string? extension) =>

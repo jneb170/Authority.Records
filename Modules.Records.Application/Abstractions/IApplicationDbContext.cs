@@ -59,6 +59,7 @@ public interface IApplicationDbContext
     DbSet<NameMatchKeyReadModel> NameMatchKeyReadModels { get; }
     DbSet<NameNickname> NameNicknames { get; }
     DbSet<NameDuplicateCandidate> NameDuplicateCandidates { get; }
+    DbSet<NameProposedUpdate> NameProposedUpdates { get; }
     DbSet<JurisdictionConfiguration> JurisdictionConfigurations { get; }
     DbSet<NameDuplicateScanState> NameDuplicateScanStates { get; }
 

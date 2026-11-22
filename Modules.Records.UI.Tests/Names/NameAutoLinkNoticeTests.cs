@@ -12,8 +12,8 @@ public sealed class NameAutoLinkNoticeTests
         notice.Set(1042, ["Height", "Primary phone"]);
 
         Assert.False(notice.TryTake(1043, out _));
-        Assert.True(notice.TryTake(1042, out var notSaved));
-        Assert.Equal(["Height", "Primary phone"], notSaved);
+        Assert.True(notice.TryTake(1042, out var proposed));
+        Assert.Equal(["Height", "Primary phone"], proposed);
 
         // A refresh or a return visit finds nothing.
         Assert.False(notice.TryTake(1042, out _));
@@ -25,7 +25,7 @@ public sealed class NameAutoLinkNoticeTests
         var notice = new NameAutoLinkNotice();
         notice.Set(7, null);
 
-        Assert.True(notice.TryTake(7, out var notSaved));
-        Assert.Empty(notSaved);
+        Assert.True(notice.TryTake(7, out var proposed));
+        Assert.Empty(proposed);
     }
 }

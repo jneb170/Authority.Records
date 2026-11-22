@@ -4,6 +4,7 @@ using Modules.Records.Application.Configurations.Queries.GetNameIndexSettings;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Commands.SoftDeleteName;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
 
 namespace Infrastructure.IntegrationTests.MasterIndices;
 
@@ -61,11 +62,11 @@ public sealed class NameAutoLinkingFlowTests : MasterIndexHarness
         Assert.DoesNotContain("123456", audit.Payload);
 
         // Only the first name differed, and first names are not compared, but it was not saved.
-        Assert.Equal(["First name"], result.DetailsNotSaved);
+        Assert.Equal(["First name"], result.DetailsProposed);
     }
 
     [Fact]
-    public async Task WhenOn_TheDetailsTheExistingRecordLacks_AreNamed_NotSaved()
+    public async Task WhenOn_TheDetailsTheExistingRecordLacks_AreNamed_AndHeldAsAProposal()
     {
         var existing = await Create("Garza", "Luis", "123456AB7", dob: new DateTime(1990, 1, 2), phone: "512-555-0100");
         await Send(new UpdateNameAutoLinkingCommand(true));
@@ -74,15 +75,23 @@ public sealed class NameAutoLinkingFlowTests : MasterIndexHarness
 
         Assert.True(result.LinkedToExisting);
         Assert.Equal(existing.RecordNumber, result.RecordNumber);
-        Assert.Equal(["Height", "Primary phone"], result.DetailsNotSaved);
+        Assert.Equal(["Height", "Primary phone"], result.DetailsProposed);
 
         await using var db = CreateDb();
         var audit = await db.AuditLogReadModels.SingleAsync(a => a.EventType == NameAutoLinkAudit.EventType);
         Assert.Contains("Primary phone", audit.Payload);
         Assert.DoesNotContain("0199", audit.Payload);
 
-        // The same details again: nothing is lost.
-        Assert.Empty((await Create("Garza", "Luis", "123-456-AB7", dob: new DateTime(1990, 1, 2), phone: "5125550100")).DetailsNotSaved!);
+        // Held on the record for review; the record itself is unchanged.
+        var proposal = await db.NameProposedUpdates.AsNoTracking().SingleAsync();
+        var name = await db.Names.AsNoTracking().SingleAsync();
+        Assert.Equal((name.Id, NameProposedUpdateStatuses.Pending), (proposal.NameId, proposal.Status));
+        Assert.Equal(new NameProposedValues { HeightInches = 70, PrimaryPhone = "(512) 555-0199" }, proposal.Values);
+        Assert.Equal((null, "512-555-0100"), (name.HeightInches, name.PrimaryPhone));
+
+        // The same details again: nothing to hold, and no second proposal.
+        Assert.Empty((await Create("Garza", "Luis", "123-456-AB7", dob: new DateTime(1990, 1, 2), phone: "5125550100")).DetailsProposed!);
+        Assert.Equal(1, await db.NameProposedUpdates.CountAsync());
     }
 
     [Fact]

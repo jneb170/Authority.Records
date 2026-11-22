@@ -7,22 +7,22 @@ namespace Modules.Records.UI.Services;
 /// </summary>
 public sealed class NameAutoLinkNotice
 {
-    private (long RecordNumber, IReadOnlyList<string> DetailsNotSaved)? _pending;
+    private (long RecordNumber, IReadOnlyList<string> DetailsProposed)? _pending;
 
-    public void Set(long recordNumber, IReadOnlyList<string>? detailsNotSaved) =>
-        _pending = (recordNumber, detailsNotSaved ?? []);
+    public void Set(long recordNumber, IReadOnlyList<string>? detailsProposed) =>
+        _pending = (recordNumber, detailsProposed ?? []);
 
     /// <summary>The notice for this record, if one is waiting; reading it clears it.</summary>
-    public bool TryTake(long recordNumber, out IReadOnlyList<string> detailsNotSaved)
+    public bool TryTake(long recordNumber, out IReadOnlyList<string> detailsProposed)
     {
         if (_pending is { } pending && pending.RecordNumber == recordNumber)
         {
             _pending = null;
-            detailsNotSaved = pending.DetailsNotSaved;
+            detailsProposed = pending.DetailsProposed;
             return true;
         }
 
-        detailsNotSaved = [];
+        detailsProposed = [];
         return false;
     }
 }

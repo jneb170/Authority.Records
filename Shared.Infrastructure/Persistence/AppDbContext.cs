@@ -75,6 +75,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<NameMatchKeyReadModel> NameMatchKeyReadModels => Set<NameMatchKeyReadModel>();
     public DbSet<NameNickname> NameNicknames => Set<NameNickname>();
     public DbSet<NameDuplicateCandidate> NameDuplicateCandidates => Set<NameDuplicateCandidate>();
+    public DbSet<NameProposedUpdate> NameProposedUpdates => Set<NameProposedUpdate>();
     public DbSet<NameDuplicateScanState> NameDuplicateScanStates => Set<NameDuplicateScanState>();
 
     // Records module

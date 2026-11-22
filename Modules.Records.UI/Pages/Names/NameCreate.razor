@@ -335,7 +335,7 @@
             // instead of creating a duplicate: open that record read-only and say why, once.
             if (result.LinkedToExisting)
             {
-                AutoLinkNotice.Set(result.RecordNumber, result.DetailsNotSaved);
+                AutoLinkNotice.Set(result.RecordNumber, result.DetailsProposed);
                 Nav.NavigateTo($"/names/{result.RecordNumber}");
             }
             else
