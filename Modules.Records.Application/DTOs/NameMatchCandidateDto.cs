@@ -1,0 +1,23 @@
+using Modules.Records.Domain.Matching;
+
+namespace Modules.Records.Application.DTOs;
+
+/// <summary>
+/// An existing name that may be the person or business being entered, with the evidence for
+/// and against. Deliberately carries no SSN or licence number: the evidence says that they
+/// match, never what they are.
+/// </summary>
+public sealed record NameMatchCandidateDto(
+    Guid NameId,
+    long RecordNumber,
+    string NameType,
+    string LastOrBusinessName,
+    string? FirstName,
+    string? MiddleName,
+    DateTime? DateOfBirth,
+    int Score,
+    MatchStrength Strength,
+    bool HasConflicts,
+    IReadOnlyList<MatchEvidenceDto> Evidence);
+
+public sealed record MatchEvidenceDto(string Code, MatchStrength Strength, int Points, string Description);

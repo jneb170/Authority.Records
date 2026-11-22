@@ -1,6 +1,8 @@
 # Master indices plan: meeting LEITSC section 2
 
-Status: planned, nothing built yet. Written 2026-11-22.
+Status: phase 1 (shared foundation) built 2026-11-22; phases 2 to 7 not started. Written
+2026-11-22. The "State of the code" table below describes the code before phase 1; the
+phase 1 section says what was added and where.
 
 This plan brings the application's master indices up to section 2 ("Master Indices") of
 the LEITSC national RMS functional standard. The standard names five indices: Name (MNI),
@@ -70,16 +72,157 @@ application and integration tests.
 
 ### Phase 1: shared foundation
 
-- Involvement links between a report and an index entry: owner type, owner id, index
-  entry id, role, date and sequence number. Follow the existing `NarrativeLink` and
-  `MugshotLink` owner-type pattern, with one link entity per index.
-- A matching service used by every "search before create" screen. It returns ranked
-  candidates with the evidence for each ("same licence number", "date of birth differs by
-  one digit"). The user decides; nothing merges automatically.
-- A dated-history pattern for values that change over time: previous value, effective
-  date, who changed it and the source report.
-- New picklist types in `PicklistTypes` and `PicklistDefaults`. Where NCIC or NIBRS
-  defines the values, the picklist `Value` is the code and the `Label` is the text.
+Status: built. No new index and no screen changes, apart from the new picklist types and
+groups on the admin picklist page. One additive migration pair,
+`AddMasterIndexInvolvementsAndMatchKeys` (SQLite `20261122172029`, SQL Server
+`20261122172052`), adds four tables and their indexes; nothing existing changes, so rolling
+back the image is safe. No data migration: involvements start empty, and match keys fill on
+the automatic read-model rebuild after deploy.
+
+Original scope: involvement links (owner type, owner id, index entry id, role, date,
+sequence number) following the `NarrativeLink`/`MugshotLink` owner-type pattern with one
+link entity per index; a matching service returning ranked candidates with evidence and
+never merging; a dated-history pattern (previous value, effective date, who changed it,
+source report); and the picklist types later phases need, with NCIC or NIBRS codes as
+`Value` and their text as `Label`.
+
+**Involvement links**
+
+- Domain: `Modules.Records.Domain/Common/Primitives/InvolvementLink.cs` is the abstract base
+  (an agency-owned aggregate: `JurisdictionId`, `AgencyId` copied from the report,
+  `OwnerType`, `OwnerId`, `RoleId`, `InvolvedOn`, `SequenceNumber`, linked and unlinked
+  who and when; `ChangeRole`, `ChangeInvolvedOn`, `Unlink`). Subclasses
+  `Entities/NameInvolvement.cs` and `Entities/LocationInvolvement.cs` each have their own
+  table (`NameInvolvements`, `LocationInvolvements`) with a foreign key to their index.
+  `Common/InvolvementOwnerTypes.cs` (Incident, Arrest, Citation) and
+  `Common/MasterIndexTypes.cs` (Name, Location, plus the role picklist for each).
+  Events: `InvolvementLinked/Updated/UnlinkedDomainEvent`, ids, role and dates only.
+- Rules: one row per (report, entry, role); linking the same again returns the existing
+  id. Sequence numbers count per report, index and role, start at 1 and are never reused.
+  Unlink is a soft delete that keeps who and when (`Restore` is refused: link again
+  instead). Linking needs no lock, like the other report links. The report must be visible
+  through the agency filter, and a voided incident refuses changes. The role must be an
+  active item of the index's role picklist in the report's agency. An entry's list of
+  reports leaves out reports that are deleted, until they are restored.
+- Application: `Modules.Records.Application/Involvements`. Commands
+  `LinkNameInvolvement`, `LinkLocationInvolvement`, and the index-generic
+  `UpdateInvolvement` and `UnlinkInvolvement` (`RoleGroups.RecordWriters`). Queries
+  `GetInvolvementsByIndexEntry` and `GetInvolvementsByOwner` (`RoleGroups.AgencyStaff`)
+  return `DTOs/InvolvementDto.cs` with the report number and role label resolved at query
+  time. Shared checks are in `Involvements/InvolvementRules.cs`.
+- Read model: one `ReadModels/InvolvementReadModel.cs` table for every index, keyed by
+  `IndexType`, ids only, filtered by the reader's agency (`WhereAgencyScoped`). The
+  projector `Involvements/DomainEventHandlers/InvolvementProjectionHandler.cs` refreshes
+  the row from the aggregate on every event, so a replayed link cannot resurrect an
+  unlink. `RebuildReadModelsHandler` rebuilds it for every agency.
+- Infrastructure: `Persistence/Configurations/InvolvementLinkConfigurationExtensions.cs`
+  maps the shared columns and indexes; `NameInvolvementConfiguration`,
+  `LocationInvolvementConfiguration`, `InvolvementReadModelConfiguration`.
+- To add an index later (vehicle, property, organization): add its constant to
+  `MasterIndexTypes` (and its role picklist), subclass `InvolvementLink` with its own
+  columns (plate at the time, loss type, value), add a configuration calling
+  `ConfigureInvolvementLink`, a link command, and a case in `InvolvementRules`,
+  `InvolvementProjectionHandler` and the rebuild. The read model, queries, update and
+  unlink need no change.
+- Not done, by decision: no backfill from `Arrest.NameId`, `Citation.DefendantNameId` or the
+  reports' `LocationId`. Phases 2 and 3 move those once the report screens write
+  involvements, so there is never a second source of truth. No UI.
+
+**Matching ("search before create")**
+
+- Domain, pure and deterministic: `Modules.Records.Domain/Matching`. `NameMatcher` compares
+  two `NameMatchProfile`s and returns a `NameMatchResult` (score 0 to 100, strength, evidence).
+  `NameMatchEvidence` is the fixed catalogue of evidence with codes, strengths and points from
+  the signal table in `master-indices.md`: FBI number definitive; licence number and state very
+  strong; SSN strong, never more; same name and date of birth strong; sound-alike name with the
+  same date of birth, and same name with the date of birth one digit off, transposed or with
+  day and month swapped, moderate; same name with no date of birth to compare, swapped first and
+  last names, and same name with the same phone or address, supporting; businesses on
+  normalised (moderate) or sound-alike (supporting) name. Different FBI numbers, dates of birth
+  or sex are conflicts that lower the score. Descriptions never contain the compared values,
+  and a catalogue test checks they hold no digits. Helpers: `MatchNormalizer` (upper case,
+  accents and punctuation removed, suffixes dropped, compound surnames in joined and split
+  forms, identifier and phone forms), `Soundex` (American), `DateOfBirthComparer`.
+- Candidate keys: `ReadModels/NameMatchKeyReadModel.cs` (table `NameMatchKeyReadModels`), one row
+  per surname form, with normalised and Soundex last and first name, date of birth, licence
+  number and state, and FBI number. No SSN is stored there. `KeySource` is `Primary` today;
+  phase 2 adds alias and additional-date-of-birth rows to the same table. Projector:
+  `Names/DomainEventHandlers/NameMatchKeyProjectionHandler.cs` rebuilds a name's keys from the
+  current `Name` on create, update, delete and restore, and writes nothing when they already
+  match. The rebuild covers it.
+- Query: `Names/Queries/FindNameMatches` (`RoleGroups.AgencyStaff`, with a validator using the
+  existing SSN rule). It narrows the index with indexed lookups, most specific first
+  (identifiers, then exact name or swapped name, then sound-alike with the same date of birth,
+  then any sound-alike, at most 500 candidates), scores them and returns
+  `DTOs/NameMatchCandidateDto.cs` ranked, with evidence and no SSN or licence number. The
+  query's `ToString` hides the SSN, licence and FBI number. It writes nothing.
+- Left for phase 2: the create-screen UI; the nickname table (it needs a sourced list); alias,
+  additional date of birth and SID keys; the background duplicate job; an unidentified-person
+  flag so John Doe entries don't all match each other; and a stronger phonetic algorithm
+  (Double Metaphone or Jaro-Winkler) if Soundex proves too coarse in use.
+
+**Dated history**
+
+- `Modules.Records.Domain/Common/History`: `DatedHistoryEntry` (abstract: `JurisdictionId`,
+  `SubjectId`, `EffectiveDate` as a date, `RecordedAtUtc`, `RecordedByUserId`, source report
+  type and id, and `HasSameValueAs`), `SourceReport`, and `DatedHistory<TEntry>` with
+  `Current`, `AsOf(date)`, `PreviousOf(entry)` and `Record(entry)`. Entries are append-only; a
+  correction is a new entry. `Record` skips an unchanged value, rejects a future effective
+  date, places a backdated entry in order without displacing a later current value, and
+  reports the previous value. The previous value is derived from the ordered list rather than
+  stored, so it stays right when backdated entries arrive. A same-day correction recorded later
+  wins.
+- Infrastructure: `Persistence/Configurations/DatedHistoryEntryConfigurationExtensions.cs`
+  (`ConfigureDatedHistoryEntry`) maps the shared columns and the (jurisdiction, subject,
+  effective date) index. Entries are child rows without global filters; load them through
+  their subject.
+- Not applied to any `Name` or `Location` field yet, and no production table. Phase 2 uses it
+  for descriptors and address history, phase 4 for plates and vehicle status, phase 6 for
+  organization name and location changes.
+
+**Picklist types**
+
+- `Modules.Records.Domain/Common/PicklistTypes.cs` lists every new type, grouped by phase;
+  defaults are in `Common/PicklistDefaults.MasterIndices.cs`. Admin grouping and
+  descriptions are in `Modules.Records.UI/Helpers/PicklistAdminMetadata.cs`, which gains the
+  groups Report Involvements, Master Vehicle Index, Master Property Index and Master
+  Organization Index.
+- Coded from the standards (`Value` is the code): `Ethnicity` (NCIC ETN, the same as NIBRS:
+  H, N, U), `SkinTone` (NCIC SKN), `NameIdentifierType` (NCIC OLN, SOC, SID, FBI and the MNU
+  prefixes the skill lists), `PremiseType` (NIBRS DE 9), `VehicleColor` (NCIC VCO; MUL for
+  multicolored, which the skill says to confirm against COL in the Code Manual),
+  `PropertyDescription` (DE 15), `PropertyLossType` (DE 14), `DrugType` (DE 20),
+  `DrugMeasurement` (DE 22).
+- Local lists from the rms-data-entry skill: `NameInvolvementRole`, `LocationInvolvementRole`,
+  `VehicleInvolvementRole`, `OrganizationInvolvementRole`, `AliasType`, `NameAddressType`,
+  `CoordinateSource`, `VehicleType`, `VehicleStatus`, `VehiclePersonRole`, `OrganizationType`
+  (gang, club, school, government body, other agency; open decision 1 still decides where
+  organizations live).
+- Types with no defaults, because the skills only sample these NCIC tables: `VehicleMake`,
+  `VehicleStyle`, `PlateType`, `ScarMarkTattooType`, `ScarMarkTattooLocation`, `GunType`,
+  `GunMake`, `ArticleType`. Load them from the NCIC Code Manual.
+- Not added, because no sourced list exists in the skills: phone type, name relationship type
+  and organization member role. Add them in the phase that needs them.
+- For phase 2: the existing `Race`, `Sex`, `HairColor`, `EyeColor`, `Suffix` and `State` types
+  still have no system defaults, and the demo data seeds values that are not NCIC codes
+  (`H` as a race; `BRN` and `BLD` for hair, where NCIC has `BRO` and `BLN`). Phase 1 left them
+  alone to avoid changing existing screens.
+
+**Tests**
+
+- Domain: `Modules.Records.Domain.Tests/Entities/InvolvementLinkTests.cs`, `Matching/*`
+  (Soundex reference values, normaliser, date-of-birth comparer, every matcher signal and
+  conflict, evidence text holds no values), `Common/History/DatedHistoryTests.cs`,
+  `Common/PicklistDefaultsTests.cs` (column lengths, unique values, code counts and spot checks).
+- Application: `Involvements/InvolvementCommandValidatorTests.cs`,
+  `Names/FindNameMatchesQueryValidatorTests.cs`; the role-coverage tests pick up the new
+  requests automatically. UI: `Admin/PicklistAdminMetadataTests.cs`.
+- Integration (SQLite, real pipeline): `Infrastructure.IntegrationTests/MasterIndices`, covering
+  involvement flows, sequence numbers, unlink history, agency isolation, voided incidents,
+  replay idempotency, rebuild for every agency, no personal data in outbox or audit payloads,
+  the matching flow (ranking, identifiers, SSN never returned or stored in keys, compound and
+  swapped names, businesses, key upkeep on update, delete and restore, rebuild), and the
+  history mapping round trip.
 
 ### Phase 2: Name index upgrade
 

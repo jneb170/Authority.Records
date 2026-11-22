@@ -1,0 +1,208 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.Names.Commands.AcquireNameLock;
+using Modules.Records.Application.Names.Commands.RestoreName;
+using Modules.Records.Application.Names.Commands.SoftDeleteName;
+using Modules.Records.Application.Names.Commands.UpdateNameDetails;
+using Modules.Records.Application.Names.Queries.FindNameMatches;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Matching;
+
+namespace Infrastructure.IntegrationTests.MasterIndices;
+
+/// <summary>
+/// "Search before create" (master indices plan, phase 1): names are written through the real
+/// commands, the match-key projection follows, and FindNameMatches ranks candidates with evidence.
+/// </summary>
+public sealed class NameMatchingFlowTests : MasterIndexHarness
+{
+    private static readonly DateTime Dob = new(1985, 3, 7);
+
+    private Task<IReadOnlyList<Modules.Records.Application.DTOs.NameMatchCandidateDto>> Find(FindNameMatchesQuery query) => Send(query);
+
+    [Fact]
+    public async Task CreatedNames_AreRankedWithTheirEvidence()
+    {
+        var exact = await CreateNameAsync("Carter", "Marcus", Dob);
+        var nearMiss = await CreateNameAsync("Carter", "Marcus", new DateTime(1985, 7, 3));
+        var soundAlike = await CreateNameAsync("Kartar", "Markus", Dob); // K636 vs C636: not a sound-alike
+        var phonetic = await CreateNameAsync("Cartor", "Marcus", Dob);
+        await CreateNameAsync("Carter", "Marcus", new DateTime(1962, 11, 30)); // different person
+        await CreateNameAsync("Unrelated", "Person", Dob);
+
+        var matches = await Find(new FindNameMatchesQuery(NameTypes.Person, "carter", "MARCUS", Dob));
+
+        Assert.Equal([exact, nearMiss, phonetic], matches.Select(m => m.NameId));
+        Assert.DoesNotContain(matches, m => m.NameId == soundAlike);
+
+        Assert.Equal(MatchStrength.Strong, matches[0].Strength);
+        Assert.Equal("NAME_DOB", Assert.Single(matches[0].Evidence).Code);
+        Assert.Equal("NAME_DOB_DAY_MONTH_SWAPPED", Assert.Single(matches[1].Evidence).Code);
+        Assert.Equal("PHONETIC_NAME_DOB", Assert.Single(matches[2].Evidence).Code);
+        Assert.All(matches, m => Assert.False(string.IsNullOrWhiteSpace(m.Evidence[0].Description)));
+    }
+
+    [Fact]
+    public async Task Identifiers_FindANameEvenWhenTheNameIsDifferent()
+    {
+        var texas = Guid.NewGuid();
+        var byDl = await CreateNameAsync("Smith", "John", dl: "12345678", dlState: texas);
+        var byFbi = await CreateNameAsync("Jones", "Ann", fbi: "123456AB9");
+
+        var dlMatch = Assert.Single(await Find(new FindNameMatchesQuery(
+            NameTypes.Person, "Smyth-Jones", "J", DriversLicenseNumber: "1234 5678", DriversLicenseStateId: texas)));
+        Assert.Equal(byDl, dlMatch.NameId);
+        Assert.Equal(MatchStrength.VeryStrong, dlMatch.Strength);
+
+        var fbiMatch = Assert.Single(await Find(new FindNameMatchesQuery(NameTypes.Person, "Doe", "Jane", FbiNumber: "123456-ab9")));
+        Assert.Equal(byFbi, fbiMatch.NameId);
+        Assert.Equal(MatchStrength.Definitive, fbiMatch.Strength);
+    }
+
+    [Fact]
+    public async Task SsnMatch_IsStrong_AndTheSsnAppearsNowhereInTheResult()
+    {
+        const string ssn = "212-55-1234";
+        var nameId = await CreateNameAsync("Carter", "Marcus", ssn: ssn);
+
+        var matches = await Find(new FindNameMatchesQuery(NameTypes.Person, "Different", "Person", SocialSecurityNumber: "212551234"));
+
+        var match = Assert.Single(matches);
+        Assert.Equal(nameId, match.NameId);
+        Assert.Equal(MatchStrength.Strong, match.Strength);
+        Assert.Equal("SSN", Assert.Single(match.Evidence).Code);
+
+        var json = JsonSerializer.Serialize(matches);
+        Assert.DoesNotContain("1234", json);
+        Assert.DoesNotContain("212", json.Replace(nameId.ToString(), string.Empty));
+
+        // Nothing about the search is written: no audit row, no outbox message, no stored key with the SSN.
+        await using var db = CreateDb();
+        Assert.DoesNotContain(await db.AuditLogReadModels.Select(a => a.Payload).ToListAsync(), p => p.Contains("1234"));
+        Assert.DoesNotContain(await db.OutboxMessages.Select(o => o.Content).ToListAsync(), c => c.Contains("1234"));
+        var keyJson = JsonSerializer.Serialize(await db.NameMatchKeyReadModels.ToListAsync());
+        Assert.DoesNotContain("1234", keyJson);
+    }
+
+    [Fact]
+    public async Task CompoundSurnames_AreFoundByEitherPart()
+    {
+        var nameId = await CreateNameAsync("García-López", "Ana", Dob);
+
+        Assert.Equal(nameId, Assert.Single(await Find(new FindNameMatchesQuery(NameTypes.Person, "Lopez", "Ana", Dob))).NameId);
+        Assert.Equal(nameId, Assert.Single(await Find(new FindNameMatchesQuery(NameTypes.Person, "Garcia Lopez", "Ana", Dob))).NameId);
+
+        await using var db = CreateDb();
+        Assert.Equal(["GARCIA", "GARCIALOPEZ", "LOPEZ"],
+            (await db.NameMatchKeyReadModels.Where(k => k.NameId == nameId).Select(k => k.LastNameKey).ToListAsync()).OrderBy(x => x));
+    }
+
+    [Fact]
+    public async Task SwappedNames_AreFound()
+    {
+        var nameId = await CreateNameAsync("Van", "Nguyen");
+
+        var match = Assert.Single(await Find(new FindNameMatchesQuery(NameTypes.Person, "Nguyen", "Van")));
+        Assert.Equal(nameId, match.NameId);
+        Assert.Contains(match.Evidence, e => e.Code == "NAME_SWAPPED");
+    }
+
+    [Fact]
+    public async Task Businesses_AreMatchedOnlyToBusinesses()
+    {
+        var business = await CreateNameAsync("Joe's Bar & Grill", null, phone: "512-555-0100", nameType: NameTypes.Business);
+        await CreateNameAsync("Joes", "Bar");
+
+        var match = Assert.Single(await Find(new FindNameMatchesQuery(NameTypes.Business, "JOES BAR GRILL", Phone: "(512) 555-0100")));
+        Assert.Equal(business, match.NameId);
+        Assert.Contains(match.Evidence, e => e.Code == "BUSINESS_NAME");
+        Assert.Contains(match.Evidence, e => e.Code == "NAME_PHONE");
+    }
+
+    [Fact]
+    public async Task Keys_FollowUpdate_Delete_AndRestore()
+    {
+        var nameId = await CreateNameAsync("Carter", "Marcus", Dob);
+        Assert.Single(await Find(new FindNameMatchesQuery(NameTypes.Person, "Carter", "Marcus", Dob)));
+
+        await Send(new AcquireNameLockCommand(nameId));
+        await Send(new UpdateNameDetailsCommand(
+            nameId, NameTypes.Person, "Whitfield", "Marcus", null, null, null, Dob, null, null, null, null, null, null,
+            null, null, null, null, null, false, null));
+
+        Assert.Empty(await Find(new FindNameMatchesQuery(NameTypes.Person, "Carter", "Marcus", Dob)));
+        Assert.Equal(nameId, Assert.Single(await Find(new FindNameMatchesQuery(NameTypes.Person, "Whitfield", "Marcus", Dob))).NameId);
+
+        await Send(new SoftDeleteNameCommand(nameId));
+        Assert.Empty(await Find(new FindNameMatchesQuery(NameTypes.Person, "Whitfield", "Marcus", Dob)));
+        await using (var db = CreateDb())
+            Assert.False(await db.NameMatchKeyReadModels.AnyAsync(k => k.NameId == nameId));
+
+        await Send(new RestoreNameCommand(nameId));
+        Assert.Single(await Find(new FindNameMatchesQuery(NameTypes.Person, "Whitfield", "Marcus", Dob)));
+    }
+
+    [Fact]
+    public async Task ExcludeNameId_LeavesOutTheRecordBeingEdited()
+    {
+        var self = await CreateNameAsync("Carter", "Marcus", Dob);
+        var duplicate = await CreateNameAsync("Carter", "Marcus", Dob);
+
+        var matches = await Find(new FindNameMatchesQuery(NameTypes.Person, "Carter", "Marcus", Dob, ExcludeNameId: self));
+
+        Assert.Equal(duplicate, Assert.Single(matches).NameId);
+    }
+
+    [Fact]
+    public async Task MaxResults_LimitsTheList()
+    {
+        for (var i = 0; i < 5; i++)
+            await CreateNameAsync("Carter", "Marcus", Dob);
+
+        Assert.Equal(3, (await Find(new FindNameMatchesQuery(NameTypes.Person, "Carter", "Marcus", Dob, MaxResults: 3))).Count);
+    }
+
+    [Fact]
+    public async Task Names_AreShared_SoAnotherAgencyFindsThemToo()
+    {
+        var nameId = await CreateNameAsync("Carter", "Marcus", Dob);
+
+        ActAs(UserB, AgencyB);
+
+        Assert.Equal(nameId, Assert.Single(await Find(new FindNameMatchesQuery(NameTypes.Person, "Carter", "Marcus", Dob))).NameId);
+    }
+
+    [Fact]
+    public async Task ReplayedEvents_DoNotDuplicateKeys_AndRebuildRestoresThem()
+    {
+        var nameId = await CreateNameAsync("García-López", "Ana", Dob);
+        await using (var db = CreateDb())
+        {
+            var created = await db.OutboxMessages.Where(o => o.AggregateId == nameId).CountAsync();
+            Assert.True(created > 0);
+        }
+
+        await Publish(new Modules.Records.Domain.DomainEvents.NameCreatedDomainEvent(nameId, JurisdictionId, NameTypes.Person, "García-López", "Ana", null));
+        await using (var db = CreateDb())
+            Assert.Equal(3, await db.NameMatchKeyReadModels.CountAsync(k => k.NameId == nameId));
+
+        await using (var db = CreateDb())
+            await db.NameMatchKeyReadModels.ExecuteDeleteAsync();
+        Assert.Empty(await Find(new FindNameMatchesQuery(NameTypes.Person, "Lopez", "Ana", Dob)));
+
+        var result = await Send(new RebuildReadModelsCommand());
+
+        Assert.Equal(3, result.NameMatchKeysRebuilt);
+        Assert.Equal(nameId, Assert.Single(await Find(new FindNameMatchesQuery(NameTypes.Person, "Lopez", "Ana", Dob))).NameId);
+    }
+
+    [Fact]
+    public async Task InvalidSearch_IsRejectedByTheValidator()
+    {
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            Find(new FindNameMatchesQuery(NameTypes.Person, "")));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            Find(new FindNameMatchesQuery(NameTypes.Person, "Carter", SocialSecurityNumber: "000-12-3456")));
+    }
+}

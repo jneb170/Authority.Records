@@ -1,0 +1,329 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.Incidents.Commands.RestoreIncident;
+using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
+using Modules.Records.Application.Incidents.Commands.VoidIncident;
+using Modules.Records.Application.Involvements.Commands.LinkLocationInvolvement;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Involvements.Commands.UnlinkInvolvement;
+using Modules.Records.Application.Involvements.Commands.UpdateInvolvement;
+using Modules.Records.Application.Involvements.Queries.GetInvolvementsByIndexEntry;
+using Modules.Records.Application.Involvements.Queries.GetInvolvementsByOwner;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.DomainEvents;
+
+namespace Infrastructure.IntegrationTests.MasterIndices;
+
+/// <summary>
+/// Involvement links (master indices plan, phase 1): command → aggregate → domain event →
+/// projection → query, through the real pipeline on SQLite.
+/// </summary>
+public sealed class InvolvementFlowTests : MasterIndexHarness
+{
+    [Fact]
+    public async Task LinkName_IsQueryableFromTheNameAndFromTheReport()
+    {
+        var incidentId = await CreateIncidentAsync(number: "26-004417");
+        var nameId = await CreateNameAsync("Carter", "Marcus");
+        var victim = await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim");
+        var on = new DateTime(2026, 11, 20, 22, 15, 0);
+
+        var involvementId = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId, victim, on));
+
+        var byName = Assert.Single(await Send(new GetInvolvementsByIndexEntryQuery(MasterIndexTypes.Name, nameId)));
+        Assert.Equal(involvementId, byName.Id);
+        Assert.Equal(InvolvementOwnerTypes.Incident, byName.OwnerType);
+        Assert.Equal(incidentId, byName.OwnerId);
+        Assert.Equal("26-004417", byName.OwnerNumber);
+        Assert.NotNull(byName.OwnerRecordNumber);
+        Assert.Equal("Victim", byName.RoleValue);
+        Assert.Equal("Victim", byName.RoleLabel);
+        Assert.Equal(1, byName.SequenceNumber);
+        Assert.Equal(on, byName.InvolvedOn);
+
+        var byReport = Assert.Single(await Send(new GetInvolvementsByOwnerQuery(InvolvementOwnerTypes.Incident, incidentId)));
+        Assert.Equal(nameId, byReport.IndexEntryId);
+        Assert.Equal(MasterIndexTypes.Name, byReport.IndexType);
+
+        await using var db = CreateDb();
+        var stored = await db.NameInvolvements.SingleAsync(x => x.Id == involvementId);
+        Assert.Equal(AgencyA, stored.AgencyId);
+    }
+
+    [Fact]
+    public async Task SequenceNumbers_ArePerRole_AndNeverReused()
+    {
+        var incidentId = await CreateIncidentAsync();
+        var victim = await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim");
+        var witness = await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness");
+        var first = await CreateNameAsync("Alpha", "Ann");
+        var second = await CreateNameAsync("Bravo", "Ben");
+        var third = await CreateNameAsync("Charlie", "Cal");
+
+        var v1 = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, first, victim));
+        var v2 = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, second, victim));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, first, witness));
+
+        // Linking the same name in the same role again returns the existing involvement.
+        Assert.Equal(v1, await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, first, victim)));
+
+        var list = await Send(new GetInvolvementsByOwnerQuery(InvolvementOwnerTypes.Incident, incidentId, MasterIndexTypes.Name));
+        Assert.Equal(3, list.Count);
+        Assert.Equal(1, list.Single(x => x.Id == v1).SequenceNumber);
+        Assert.Equal(2, list.Single(x => x.Id == v2).SequenceNumber);
+        Assert.Equal(1, list.Single(x => x.RoleId == witness).SequenceNumber);
+
+        // Victim 2 is unlinked; the next victim is 3, not 2.
+        await Send(new UnlinkInvolvementCommand(MasterIndexTypes.Name, v2));
+        var v3 = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, third, victim));
+        var after = await Send(new GetInvolvementsByOwnerQuery(InvolvementOwnerTypes.Incident, incidentId));
+        Assert.Equal(3, after.Single(x => x.Id == v3).SequenceNumber);
+        Assert.DoesNotContain(after, x => x.Id == v2);
+    }
+
+    [Fact]
+    public async Task Unlink_KeepsTheInvolvementAsHistory()
+    {
+        var incidentId = await CreateIncidentAsync();
+        var nameId = await CreateNameAsync("Carter", "Marcus");
+        var victim = await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim");
+        var id = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId, victim));
+
+        await Send(new UnlinkInvolvementCommand(MasterIndexTypes.Name, id));
+
+        Assert.Empty(await Send(new GetInvolvementsByIndexEntryQuery(MasterIndexTypes.Name, nameId)));
+        Assert.Empty(await Send(new GetInvolvementsByOwnerQuery(InvolvementOwnerTypes.Incident, incidentId)));
+
+        await using var db = CreateDb();
+        var row = await db.NameInvolvements.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).SingleAsync(x => x.Id == id);
+        Assert.True(row.IsDeleted);
+        Assert.Equal(UserA, row.UnlinkedByUserId);
+        Assert.NotNull(row.UnlinkedAtUtc);
+        Assert.False(await db.InvolvementReadModels.AnyAsync(x => x.Id == id));
+    }
+
+    [Fact]
+    public async Task Update_ChangesRoleAndDate_AndRefusesADuplicateRole()
+    {
+        var incidentId = await CreateIncidentAsync();
+        var nameId = await CreateNameAsync("Carter", "Marcus");
+        var other = await CreateNameAsync("Diaz", "Rosa");
+        var victim = await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim");
+        var suspect = await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect");
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, other, suspect));
+        var id = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId, victim));
+        var on = new DateTime(2026, 11, 2);
+
+        await Send(new UpdateInvolvementCommand(MasterIndexTypes.Name, id, suspect, on));
+
+        var updated = (await Send(new GetInvolvementsByIndexEntryQuery(MasterIndexTypes.Name, nameId))).Single();
+        Assert.Equal(suspect, updated.RoleId);
+        Assert.Equal("Suspect", updated.RoleLabel);
+        Assert.Equal(2, updated.SequenceNumber); // Suspect 1 is already on the report
+        Assert.Equal(on, updated.InvolvedOn);
+
+        var otherVictim = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId, victim));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new UpdateInvolvementCommand(MasterIndexTypes.Name, otherVictim, suspect, null)));
+    }
+
+    [Fact]
+    public async Task Link_RefusesARoleFromAnotherIndex_AndUnknownEntries()
+    {
+        var incidentId = await CreateIncidentAsync();
+        var nameId = await CreateNameAsync("Carter", "Marcus");
+        var locationRole = await RoleAsync(PicklistTypes.LocationInvolvementRole, "OccurredAt");
+        var victim = await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId, locationRole)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, Guid.NewGuid(), victim)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Arrest, Guid.NewGuid(), nameId, victim)));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            Send(new LinkNameInvolvementCommand("Name", nameId, nameId, victim)));
+    }
+
+    [Fact]
+    public async Task LinkLocation_FlowsThroughTheSameReadModel()
+    {
+        var incidentId = await CreateIncidentAsync();
+        var locationId = await CreateLocationAsync();
+        var nameId = await CreateNameAsync("Carter", "Marcus");
+        var occurredAt = await RoleAsync(PicklistTypes.LocationInvolvementRole, "OccurredAt");
+        var victim = await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim");
+
+        var id = await Send(new LinkLocationInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, locationId, occurredAt));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId, victim));
+
+        var byLocation = Assert.Single(await Send(new GetInvolvementsByIndexEntryQuery(MasterIndexTypes.Location, locationId)));
+        Assert.Equal(id, byLocation.Id);
+        Assert.Equal("Occurred At", byLocation.RoleLabel);
+
+        var onReport = await Send(new GetInvolvementsByOwnerQuery(InvolvementOwnerTypes.Incident, incidentId));
+        Assert.Equal([MasterIndexTypes.Location, MasterIndexTypes.Name], onReport.Select(x => x.IndexType));
+        Assert.Single(await Send(new GetInvolvementsByOwnerQuery(InvolvementOwnerTypes.Incident, incidentId, MasterIndexTypes.Location)));
+
+        await Send(new UnlinkInvolvementCommand(MasterIndexTypes.Location, id));
+        Assert.Empty(await Send(new GetInvolvementsByIndexEntryQuery(MasterIndexTypes.Location, locationId)));
+    }
+
+    [Fact]
+    public async Task AnotherAgency_CannotLinkTo_OrSeeTheInvolvementsOf_ThisAgencysReports()
+    {
+        var incidentId = await CreateIncidentAsync();
+        var nameId = await CreateNameAsync("Carter", "Marcus");
+        var victim = await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim");
+        var id = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId, victim));
+
+        ActAs(UserB, AgencyB);
+        var victimB = await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim");
+
+        // The name is shared by the jurisdiction; agency A's report and its involvements are not.
+        Assert.Empty(await Send(new GetInvolvementsByIndexEntryQuery(MasterIndexTypes.Name, nameId)));
+        Assert.Empty(await Send(new GetInvolvementsByOwnerQuery(InvolvementOwnerTypes.Incident, incidentId)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId, victimB)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new UnlinkInvolvementCommand(MasterIndexTypes.Name, id)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new UpdateInvolvementCommand(MasterIndexTypes.Name, id, victimB, null)));
+
+        // Agency B links the same name to its own report; each agency sees only its own.
+        var incidentB = await CreateIncidentAsync();
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentB, nameId, victimB));
+        Assert.Equal(incidentB, Assert.Single(await Send(new GetInvolvementsByIndexEntryQuery(MasterIndexTypes.Name, nameId))).OwnerId);
+
+        // A role from agency A's picklist is not one of agency B's roles.
+        var incidentB2 = await CreateIncidentAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentB2, nameId, victim)));
+
+        ActAs(UserA, AgencyA);
+        Assert.Equal(incidentId, Assert.Single(await Send(new GetInvolvementsByIndexEntryQuery(MasterIndexTypes.Name, nameId))).OwnerId);
+    }
+
+    [Fact]
+    public async Task VoidedIncident_RefusesInvolvementChanges()
+    {
+        var incidentId = await CreateIncidentAsync(open: true);
+        var nameId = await CreateNameAsync("Carter", "Marcus");
+        var victim = await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim");
+        var id = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId, victim));
+
+        var other = await CreateNameAsync("Diaz", "Rosa");
+
+        await Send(new VoidIncidentCommand(incidentId, "Duplicate report"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, other, victim)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new UnlinkInvolvementCommand(MasterIndexTypes.Name, id)));
+
+        // What the report said stays visible.
+        Assert.Single(await Send(new GetInvolvementsByOwnerQuery(InvolvementOwnerTypes.Incident, incidentId)));
+    }
+
+    [Fact]
+    public async Task DeletedReport_DropsOutOfTheEntrysList_UntilRestored()
+    {
+        var incidentId = await CreateIncidentAsync(open: false); // only drafts can be deleted
+        var nameId = await CreateNameAsync("Carter", "Marcus");
+        var victim = await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim");
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId, victim));
+
+        await Send(new SoftDeleteIncidentCommand(incidentId));
+        Assert.Empty(await Send(new GetInvolvementsByIndexEntryQuery(MasterIndexTypes.Name, nameId)));
+
+        await Send(new RestoreIncidentCommand(incidentId));
+        Assert.Single(await Send(new GetInvolvementsByIndexEntryQuery(MasterIndexTypes.Name, nameId)));
+    }
+
+    [Fact]
+    public async Task Projection_IsIdempotent_AndAReplayedLinkNeverResurrectsAnUnlink()
+    {
+        var incidentId = await CreateIncidentAsync();
+        var nameId = await CreateNameAsync("Carter", "Marcus");
+        var victim = await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim");
+        var id = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId, victim));
+
+        var linked = new InvolvementLinkedDomainEvent(
+            id, MasterIndexTypes.Name, nameId, JurisdictionId, AgencyA, InvolvementOwnerTypes.Incident, incidentId,
+            victim, null, 1, DateTime.UtcNow, UserA);
+
+        // The outbox redelivers what was already dispatched in-process.
+        await Publish(linked);
+        await Publish(linked);
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.InvolvementReadModels.CountAsync(x => x.Id == id));
+
+        await Send(new UnlinkInvolvementCommand(MasterIndexTypes.Name, id));
+        await Publish(linked);
+
+        await using (var db = CreateDb())
+            Assert.False(await db.InvolvementReadModels.AnyAsync(x => x.Id == id));
+    }
+
+    [Fact]
+    public async Task Rebuild_RestoresEveryAgencysInvolvements_AndLeavesUnlinkedOnesOut()
+    {
+        var incidentA = await CreateIncidentAsync();
+        var nameId = await CreateNameAsync("Carter", "Marcus");
+        var locationId = await CreateLocationAsync();
+        var victimA = await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim");
+        var occurredAt = await RoleAsync(PicklistTypes.LocationInvolvementRole, "OccurredAt");
+        var keptA = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentA, nameId, victimA));
+        var location = await Send(new LinkLocationInvolvementCommand(InvolvementOwnerTypes.Incident, incidentA, locationId, occurredAt));
+        var unlinked = await Send(new LinkNameInvolvementCommand(
+            InvolvementOwnerTypes.Incident, incidentA, await CreateNameAsync("Diaz", "Rosa"), victimA));
+        await Send(new UnlinkInvolvementCommand(MasterIndexTypes.Name, unlinked));
+
+        ActAs(UserB, AgencyB);
+        var incidentB = await CreateIncidentAsync();
+        var keptB = await Send(new LinkNameInvolvementCommand(
+            InvolvementOwnerTypes.Incident, incidentB, nameId, await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+
+        // An admin of agency A rebuilds; the rebuild is jurisdiction-wide.
+        ActAs(UserA, AgencyA);
+        await using (var db = CreateDb())
+            await db.InvolvementReadModels.ExecuteDeleteAsync();
+        var result = await Send(new RebuildReadModelsCommand());
+
+        Assert.Equal(3, result.InvolvementsRebuilt);
+        await using (var db = CreateDb())
+        {
+            var ids = await db.InvolvementReadModels.Select(x => x.Id).ToListAsync();
+            Assert.Equal(new[] { keptA, location, keptB }.OrderBy(x => x), ids.OrderBy(x => x));
+            var rebuilt = await db.InvolvementReadModels.SingleAsync(x => x.Id == keptB);
+            Assert.Equal(AgencyB, rebuilt.AgencyId);
+            Assert.Equal(MasterIndexTypes.Name, rebuilt.IndexType);
+        }
+
+        // And agency isolation holds on the rebuilt rows.
+        Assert.Equal(incidentA, Assert.Single(await Send(new GetInvolvementsByIndexEntryQuery(MasterIndexTypes.Name, nameId))).OwnerId);
+    }
+
+    [Fact]
+    public async Task InvolvementEvents_CarryNoPersonalData_IntoTheOutboxOrAuditLog()
+    {
+        const string ssn = "212-55-1234";
+        var incidentId = await CreateIncidentAsync();
+        var nameId = await CreateNameAsync("Carter", "Marcus", new DateTime(1985, 3, 7), ssn: ssn);
+        var victim = await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim");
+        var id = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId, victim));
+        await Send(new UnlinkInvolvementCommand(MasterIndexTypes.Name, id));
+
+        await using var db = CreateDb();
+        var payloads = await db.OutboxMessages.Where(x => x.AggregateId == id).Select(x => x.Content).ToListAsync();
+        var audit = await db.AuditLogReadModels.Where(x => x.AggregateId == id).ToListAsync();
+
+        Assert.Equal(2, payloads.Count);
+        Assert.Equal(2, audit.Count);
+        Assert.All(audit, a => Assert.Equal(AgencyA, a.AgencyId));
+        foreach (var stored in payloads.Concat(audit.Select(a => a.Payload)))
+        {
+            Assert.DoesNotContain("1234", stored);
+            Assert.DoesNotContain("Carter", stored);
+            Assert.DoesNotContain("Marcus", stored);
+        }
+    }
+}
