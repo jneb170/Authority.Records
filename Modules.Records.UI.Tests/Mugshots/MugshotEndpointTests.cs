@@ -162,6 +162,18 @@ public sealed class MugshotEndpointTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, viaOldStaticPath.StatusCode);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData(RoleNames.Super)]
+    public async Task UserWithoutAnAgencyRole_IsForbidden(string role)
+    {
+        var mugshotId = await SeedMugshotAsync(_jurisdictionA);
+
+        var response = await GetAsUserAsync(MugshotUrls.For(mugshotId), _jurisdictionA, role);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
     [Fact]
     public async Task NewUploads_AreNotStoredUnderWebRoot()
     {
@@ -197,11 +209,12 @@ public sealed class MugshotEndpointTests : IAsyncLifetime
         new FixedTenantProvider(jurisdictionId, _agencyA),
         new NoOpDomainEventDispatcher());
 
-    private Task<HttpResponseMessage> GetAsUserAsync(string url, Guid jurisdictionId)
+    private Task<HttpResponseMessage> GetAsUserAsync(string url, Guid jurisdictionId, string role = RoleNames.Officer)
     {
         var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.Add(TestAuthHandler.JurisdictionHeader, jurisdictionId.ToString());
         request.Headers.Add(TestAuthHandler.AgencyHeader, _agencyA.ToString());
+        request.Headers.Add(TestAuthHandler.RoleHeader, role);
         return _client.SendAsync(request);
     }
 
@@ -223,6 +236,7 @@ public sealed class MugshotEndpointTests : IAsyncLifetime
         public const string SchemeName = "Test";
         public const string JurisdictionHeader = "X-Test-Jurisdiction";
         public const string AgencyHeader = "X-Test-Agency";
+        public const string RoleHeader = "X-Test-Role";
 
         protected override Task<AuthenticateResult> HandleAuthenticateAsync()
         {
@@ -235,6 +249,8 @@ public sealed class MugshotEndpointTests : IAsyncLifetime
                 new Claim("jurisdiction", jurisdiction.ToString()),
                 new Claim("agency", Request.Headers[AgencyHeader].ToString()),
             ], SchemeName);
+            if (Request.Headers.TryGetValue(RoleHeader, out var role) && !string.IsNullOrEmpty(role))
+                identity.AddClaim(new Claim(ClaimTypes.Role, role.ToString()));
 
             var ticket = new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName);
             return Task.FromResult(AuthenticateResult.Success(ticket));

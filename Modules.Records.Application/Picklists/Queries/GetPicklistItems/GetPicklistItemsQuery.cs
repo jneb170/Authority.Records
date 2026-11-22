@@ -1,5 +1,6 @@
 using MediatR;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Picklists.Queries.GetPicklistItems;
 
@@ -8,5 +9,6 @@ namespace Modules.Records.Application.Picklists.Queries.GetPicklistItems;
 /// If no items exist, seeds system defaults on-demand before returning.
 /// Pass <paramref name="activeOnly"/> = false to include deactivated items (for admin UIs).
 /// </summary>
+[RequiresRole(RoleGroups.AgencyStaff)]
 public sealed record GetPicklistItemsQuery(string PicklistType, bool ActiveOnly = true)
     : IRequest<IReadOnlyList<PicklistItemDto>>;
