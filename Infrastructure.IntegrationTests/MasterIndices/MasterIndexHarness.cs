@@ -1,0 +1,174 @@
+using Infrastructure.IntegrationTests.TestInfrastructure;
+using MediatR;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Names.Commands.CreateName;
+using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.Common.Policies;
+using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
+using Modules.Records.Domain.ValueObjects;
+using Shared.Infrastructure.DomainEvents;
+using Shared.Infrastructure.Persistence;
+
+namespace Infrastructure.IntegrationTests.MasterIndices;
+
+/// <summary>
+/// Real application pipeline (handlers, behaviors, validators, projections) on in-memory
+/// SQLite, with two agencies in one jurisdiction and a switchable acting user, so involvement
+/// and matching tests can check agency isolation (issue #118) as well as behaviour.
+/// </summary>
+public abstract class MasterIndexHarness : IDisposable
+{
+    protected static readonly Guid JurisdictionId = Guid.NewGuid();
+    protected static readonly Guid AgencyA = Guid.NewGuid();
+    protected static readonly Guid AgencyB = Guid.NewGuid();
+    protected static readonly Guid UserA = Guid.NewGuid();
+    protected static readonly Guid UserB = Guid.NewGuid();
+
+    private readonly SqliteConnection _connection;
+    private readonly Actor _actor = new();
+    protected readonly ServiceProvider Provider;
+
+    protected MasterIndexHarness()
+    {
+        _connection = new SqliteConnection("DataSource=:memory:");
+        _connection.Open();
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddDbContext<AppDbContext, SqliteTestAppDbContext>(o => o.UseSqlite(_connection));
+        services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
+        services.AddSingleton(_actor);
+        services.AddScoped<ITenantProvider>(sp => new ActorTenant(sp.GetRequiredService<Actor>()));
+        services.AddScoped<IModificationContext>(sp => new UserModificationContext(sp.GetRequiredService<Actor>().UserId));
+        services.AddScoped<ICurrentUserContext, TestCurrentUser>();
+        services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
+        services.AddApplication();
+
+        Provider = services.BuildServiceProvider();
+
+        using var scope = Provider.CreateScope();
+        scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreated();
+    }
+
+    protected void ActAs(Guid userId, Guid agencyId)
+    {
+        _actor.UserId = userId;
+        _actor.AgencyId = agencyId;
+    }
+
+    protected async Task<T> Send<T>(IRequest<T> request)
+    {
+        using var scope = Provider.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<ISender>().Send(request);
+    }
+
+    protected async Task Send(IRequest request)
+    {
+        using var scope = Provider.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<ISender>().Send(request);
+    }
+
+    protected async Task Publish(INotification notification)
+    {
+        using var scope = Provider.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<IPublisher>().Publish(notification);
+    }
+
+    /// <summary>A context as the acting user. Dispose it.</summary>
+    protected AppDbContext CreateDb() => Provider.CreateScope().ServiceProvider.GetRequiredService<AppDbContext>();
+
+    protected async Task<Guid> CreateIncidentAsync(bool open = true, string? number = null)
+    {
+        var incident = new IncidentFactory().Create(new CreateIncidentRequest
+        {
+            JurisdictionId = JurisdictionId,
+            AgencyId = _actor.AgencyId,
+            Details = new IncidentDetails
+            {
+                IncidentNum = number ?? "26-" + Random.Shared.Next(100000, 999999),
+                Description = "Master index test incident",
+                LocalNum = string.Empty
+            }
+        });
+
+        if (open)
+        {
+            incident.Open(
+                new UserModificationContext(_actor.UserId),
+                new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>()));
+        }
+
+        await using var db = CreateDb();
+        db.Incidents.Add(incident);
+        await db.SaveChangesAsync();
+        return incident.Id;
+    }
+
+    protected async Task<Guid> CreateLocationAsync(string street = "Main St", string city = "Austin")
+    {
+        var location = new Location(JurisdictionId, street, city, streetNumber: "100");
+        await using var db = CreateDb();
+        db.Locations.Add(location);
+        await db.SaveChangesAsync();
+        return location.Id;
+    }
+
+    protected async Task<Guid> CreateNameAsync(
+        string last,
+        string? first,
+        DateTime? dob = null,
+        string? dl = null,
+        Guid? dlState = null,
+        string? fbi = null,
+        string? ssn = null,
+        string? phone = null,
+        string nameType = "Person")
+    {
+        var recordNumber = await Send(new CreateNameCommand(
+            nameType, last, first, null, null, null, dob, dl, dlState, null, null, null, null,
+            null, null, fbi, null, ssn, false, null, PrimaryPhone: phone));
+
+        await using var db = CreateDb();
+        return await db.Names.Where(n => n.RecordNumber == recordNumber).Select(n => n.Id).SingleAsync();
+    }
+
+    /// <summary>Seeds the agency's defaults for a picklist type and returns the id of one value.</summary>
+    protected async Task<Guid> RoleAsync(string picklistType, string value)
+    {
+        await Send(new SeedDefaultPicklistItemsCommand(picklistType));
+        await using var db = CreateDb();
+        return await db.PicklistItems
+            .Where(p => p.AgencyId == _actor.AgencyId && p.PicklistType == picklistType && p.Value == value)
+            .Select(p => p.Id)
+            .SingleAsync();
+    }
+
+    public void Dispose()
+    {
+        Provider.Dispose();
+        _connection.Dispose();
+        GC.SuppressFinalize(this);
+    }
+
+    protected sealed class Actor
+    {
+        public Guid UserId { get; set; } = UserA;
+        public Guid AgencyId { get; set; } = AgencyA;
+    }
+
+    private sealed class ActorTenant(Actor actor) : ITenantProvider
+    {
+        public Guid GetJurisdictionId() => JurisdictionId;
+        public Guid GetAgencyId() => actor.AgencyId;
+        public Guid GetUserId() => actor.UserId;
+        public void SetJurisdictionId(Guid jurisdictionId) { }
+    }
+}

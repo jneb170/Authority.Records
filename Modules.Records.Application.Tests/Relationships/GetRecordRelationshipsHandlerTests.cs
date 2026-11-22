@@ -500,6 +500,10 @@ public sealed class GetRecordRelationshipsHandlerTests
         public DbSet<AgencySequenceCounter> AgencySequenceCounters => throw new NotImplementedException();
         public DbSet<PicklistItem> PicklistItems => throw new NotImplementedException();
         public DbSet<PicklistSetting> PicklistSettings => throw new NotImplementedException();
+        public DbSet<NameInvolvement> NameInvolvements => throw new NotImplementedException();
+        public DbSet<LocationInvolvement> LocationInvolvements => throw new NotImplementedException();
+        public DbSet<InvolvementReadModel> InvolvementReadModels => throw new NotImplementedException();
+        public DbSet<NameMatchKeyReadModel> NameMatchKeyReadModels => throw new NotImplementedException();
 
         public void Detach<TEntity>(TEntity entity) where TEntity : class =>
             Entry(entity).State = EntityState.Detached;
