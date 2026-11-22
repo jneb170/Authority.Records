@@ -89,6 +89,7 @@ builder.Services.AddScoped<
 builder.Services.AddScoped<Modules.Records.Application.Abstractions.ICurrentUserContext, BlazorCurrentUserContext>();
 
 builder.Services.AddScoped<IIncidentService, IncidentService>();
+builder.Services.AddScoped<ICaseService, CaseService>();
 builder.Services.AddScoped<IArrestService, ArrestService>();
 builder.Services.AddScoped<ICitationService, CitationService>();
 builder.Services.AddScoped<IActiveAgencyContext, ActiveAgencyContext>();

@@ -250,8 +250,8 @@ snapshot; SSNs kept out of events, logs and exports.
 
 #### 2a: name record data
 
-Status: built. One additive migration pair, `AddNameIndexDetail` (SQLite `20261122184722`,
-SQL Server `20261122184739`): five new columns on `Names` and on `NameReadModels`
+Status: built. One additive migration pair, `AddNameIndexDetail` (SQLite `20261122194421`,
+SQL Server `20261122194439`): five new columns on `Names` and on `NameReadModels`
 (nullable, or `IsUnidentified` with default false) and eight new tables. Nothing existing is
 altered, so rolling back the image is safe. No data migration: existing names gain history
 rows only when their description next changes.

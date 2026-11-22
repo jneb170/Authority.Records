@@ -2,6 +2,7 @@ using System.Diagnostics;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Application.Involvements.DomainEventHandlers;
@@ -60,6 +61,10 @@ public sealed class RebuildReadModelsHandler
             .ExecuteDeleteAsync(cancellationToken);
 
         await _db.MugshotReadModels
+            .Where(r => r.JurisdictionId == jid)
+            .ExecuteDeleteAsync(cancellationToken);
+
+        await _db.CaseReadModels
             .Where(r => r.JurisdictionId == jid)
             .ExecuteDeleteAsync(cancellationToken);
 
@@ -249,6 +254,24 @@ public sealed class RebuildReadModelsHandler
         _db.IncidentReadModels.AddRange(incidentReadModels);
         await _db.SaveChangesAsync(cancellationToken);
 
+        // ── 5b. Rebuild Cases (every agency's, like the incidents they hang off) ──
+        var cases = await _db.Cases
+            .IgnoreQueryFilters([QueryFilterNames.Agency])
+            .AsNoTracking()
+            .Where(c => c.JurisdictionId == jid)
+            .ToListAsync(cancellationToken);
+        var incidentById = await CaseIncident.ReadForCasesAsync(_db, jid, cancellationToken);
+        var progressByCase = await CaseActivityClock.ReadAsync(_db, cases, jid, cancellationToken);
+        var caseReadModels = cases
+            .Select(c => CaseReadModel.From(
+                c,
+                incidentById.GetValueOrDefault(c.IncidentId),
+                progressByCase.GetValueOrDefault(c.Id) ?? CaseProgress.None))
+            .ToList();
+
+        _db.CaseReadModels.AddRange(caseReadModels);
+        await _db.SaveChangesAsync(cancellationToken);
+
         // ── 6. Rebuild Arrest Links ──────────────────────────────────────────
         var arrestLinks = await _db.IncidentArrestLinks
             .AsNoTracking()
@@ -411,6 +434,7 @@ public sealed class RebuildReadModelsHandler
             CitationLinksRebuilt:  citationLinkReadModels.Count,
             MugshotsRebuilt:       mugshotReadModels.Count,
             MugshotLinksRebuilt:   mugshotLinkReadModels.Count,
+            CasesRebuilt:          caseReadModels.Count,
             InvolvementsRebuilt:   involvementReadModels.Count,
             NameMatchKeysRebuilt:  nameMatchKeys.Count,
             Elapsed:               sw.Elapsed);

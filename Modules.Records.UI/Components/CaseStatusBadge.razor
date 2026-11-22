@@ -1,0 +1,34 @@
+@* Case status (where the investigative work stands), styled like the record StatusBadge but with its own vocabulary. *@
+<span class="record-pill @BadgeClass @(Compact ? "record-pill-compact" : "")">
+    <i class="@BadgeIcon" aria-hidden="true"></i>
+    <span>@CaseStatuses.Label(Status)</span>
+</span>
+
+@code {
+    [Parameter, EditorRequired] public string Status { get; set; } = string.Empty;
+    [Parameter] public bool Compact { get; set; }
+
+    private string BadgeClass => Status switch
+    {
+        nameof(CaseStatus.Unassigned)         => "record-pill-danger",
+        nameof(CaseStatus.Active)             => "record-pill-primary",
+        nameof(CaseStatus.PendingLab)         => "record-pill-warning",
+        nameof(CaseStatus.PendingWarrant)     => "record-pill-warning",
+        nameof(CaseStatus.PendingProsecution) => "record-pill-warning",
+        nameof(CaseStatus.Suspended)          => "record-pill-neutral",
+        nameof(CaseStatus.Closed)             => "record-pill-success",
+        _                                     => "record-pill-neutral",
+    };
+
+    private string BadgeIcon => Status switch
+    {
+        nameof(CaseStatus.Unassigned)         => "bi bi-inbox-fill",
+        nameof(CaseStatus.Active)             => "bi bi-search",
+        nameof(CaseStatus.PendingLab)         => "bi bi-eyedropper",
+        nameof(CaseStatus.PendingWarrant)     => "bi bi-file-earmark-lock2",
+        nameof(CaseStatus.PendingProsecution) => "bi bi-bank",
+        nameof(CaseStatus.Suspended)          => "bi bi-pause-circle-fill",
+        nameof(CaseStatus.Closed)             => "bi bi-check2-circle",
+        _                                     => "bi bi-circle-fill",
+    };
+}

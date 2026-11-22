@@ -21,6 +21,9 @@ internal static class AgencyScopeExtensions
     public static IQueryable<CitationReadModel> WhereAgencyScoped(this IQueryable<CitationReadModel> query, Guid agencyId)
         => agencyId == Guid.Empty ? query.Where(_ => false) : query.Where(x => x.AgencyId == agencyId);
 
+    public static IQueryable<CaseReadModel> WhereAgencyScoped(this IQueryable<CaseReadModel> query, Guid agencyId)
+        => agencyId == Guid.Empty ? query.Where(_ => false) : query.Where(x => x.AgencyId == agencyId);
+
     public static IQueryable<InvolvementReadModel> WhereAgencyScoped(this IQueryable<InvolvementReadModel> query, Guid agencyId)
         => agencyId == Guid.Empty ? query.Where(_ => false) : query.Where(x => x.AgencyId == agencyId);
 

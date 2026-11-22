@@ -57,7 +57,7 @@ The working rule that reconciles the two: **design to the reference agency's wor
   - Be assigned cases, add supplements and track case status.
   - Assemble and file a case packet with the prosecutor.
 - **Needs from the product.** Cross-record search and history (the master indexes already serve this), supplements, case assignment and status, prosecutor filing export.
-- **App role today.** None. **Case management is the largest gap between the current app and this persona.**
+- **App role today.** `Investigator`. Cases with assignment, status, suspension, closure and history exist (`/cases`); the activity log, tasks, supplements as a case record and prosecutor filing are the remaining gap.
 
 ## Secondary personas
 
