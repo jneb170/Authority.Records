@@ -1,5 +1,6 @@
 using MediatR;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Charges.Queries.SearchCharges;
 
@@ -12,6 +13,7 @@ namespace Modules.Records.Application.Charges.Queries.SearchCharges;
 /// returned, unless <paramref name="IncludeHistorical"/> is set.
 /// </param>
 /// <param name="IncludeHistorical">Also return DPS rows closed by a later list (admin browsing).</param>
+[RequiresRole(RoleGroups.AgencyStaff)]
 public sealed record SearchChargesQuery(
     string? Term = null,
     bool IncludeInactive = false,

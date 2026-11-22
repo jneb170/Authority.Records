@@ -1,4 +1,5 @@
 using MediatR;
+using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Common.Queries.GetMapMarkers;
 
@@ -13,6 +14,7 @@ namespace Modules.Records.Application.Common.Queries.GetMapMarkers;
 /// with <paramref name="SinceAgencyLocal"/>, the same moment in the agency's time zone (falls back to
 /// <paramref name="Since"/> when not supplied).
 /// </para>
+[RequiresRole(RoleGroups.AgencyStaff)]
 public sealed record GetMapMarkersQuery(
     Guid      JurisdictionId,
     DateTime? Since,

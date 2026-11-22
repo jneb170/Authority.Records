@@ -43,21 +43,22 @@ or `Admin,Supervisor`; Super pages to `Super`; a few print pages list the five a
 roles. The incident, arrest, citation, name and location pages do not narrow by role.
 `NavMenu.razor` hides sections with `AuthorizeView Roles=...`.
 
-**Request guards (every command, coarse).** `AuthorizationBehavior` runs first in the
+**Request guards (every command and query, coarse).** `AuthorizationBehavior` runs first in the
 MediatR pipeline and enforces `[RequiresRole(...)]` and `[DemoOnly]` on request types
-(issue #125). Every command now carries `RequiresRole`, and
+(issue #125). Every command and query now carries `RequiresRole`, and
 `CommandAuthorizationCoverageTests` fails the build's tests when a new one does not. The
 attribute accepts comma-separated lists, and `RoleGroups` holds the shared ones:
 
-| Group | Roles | Commands |
+| Group | Roles | Requests |
 |---|---|---|
 | `RoleGroups.RecordWriters` | Admin, Supervisor, Officer, Records | Create and edit: locks, open, close, archive, links, narratives, mugshots, record numbers. The five create pages carry the same group in `[Authorize(Roles = ...)]` |
 | `RoleGroups.AdminOrSupervisor` | Admin, Supervisor | Every `SoftDelete*` and `Restore*` command, `VoidIncidentCommand` and `GetDeletedIncidentsQuery`; picklist item and setting changes, charge seeding, test-data generators |
-| `RoleGroups.AgencyStaff` | Admin, Supervisor, Officer, Dispatcher, Records | Only picklist default seeding, which `GetPicklistItemsQuery` sends while any reader views a form |
-| `RoleNames.Admin` | Admin | Charge catalog changes, agency configuration, jurisdiction hotkeys and maps key, read-model rebuild |
+| `RoleGroups.AgencyStaff` | Admin, Supervisor, Officer, Dispatcher, Records | Every other records query (records, dashboard, map, picklists, charges, configuration reads, mugshot content), plus picklist default seeding, which `GetPicklistItemsQuery` sends while any reader views a form. The `/mugshots/{id}` endpoint requires the same group |
+| `RoleNames.Admin` | Admin | Charge catalog changes, agency configuration, jurisdiction hotkeys and maps key, read-model rebuild, the jurisdiction audit log query |
+| `RoleNames.Super` | Super | The cross-jurisdiction audit log query only |
 
-`Dispatcher` is read-only. `Super` and users with no role are refused every command.
-Queries are not guarded yet. Detail pages still show Modify, Delete and "+ Add" buttons to
+`Dispatcher` is read-only. `Super` and users with no role are refused every command and
+every records query. Detail pages still show Modify, Delete and "+ Add" buttons to
 roles that will be refused; the server answers "You don't have permission to do this."
 in the page banner.
 
@@ -78,7 +79,7 @@ log viewers. It records changes. It does not record views, searches, prints or e
 
 | Gap | Consequence |
 |---|---|
-| Commands are checked by coarse role group only; queries not at all | Any signed-in user can send any query; buttons for refused actions are still shown |
+| Requests are checked by coarse role group only | Any agency user can read every record in the agency; buttons for refused actions are still shown |
 | Roles are hard-coded strings in attributes | An agency cannot tailor access; a new role means a code change in many files |
 | No scope: no "own", no unit | A supervisor is a supervisor of the whole agency |
 | No organisation structure | No routing of approvals, no unit queues |
@@ -97,8 +98,8 @@ usable: seed the demo role bundle with enough permissions to explore, and none o
 
 Each step leaves the app working and the demo unchanged in behaviour.
 
-1. **Close the request-guard gap with roles first.** *(Done for commands: `RoleGroups`,
-   `CommandAuthorizationCoverageTests`. Queries remain.)* Add `[RequiresRole]` to every
+1. **Close the request-guard gap with roles first.** *(Done for commands and queries: `RoleGroups`,
+   `CommandAuthorizationCoverageTests`.)* Add `[RequiresRole]` to every
    mutating command, using today's role names, so the server refuses what the UI already
    hides. Add an architecture test that fails when a command in
    `Modules.Records.Application` has neither a `RequiresRole` nor an explicit

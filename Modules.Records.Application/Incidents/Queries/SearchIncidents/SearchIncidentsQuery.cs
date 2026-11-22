@@ -1,5 +1,6 @@
 using MediatR;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Incidents.Queries.SearchIncidents;
 
@@ -7,4 +8,5 @@ namespace Modules.Records.Application.Incidents.Queries.SearchIncidents;
 /// Full-text incident search. Matches against record number, incident number,
 /// description, CFS number, and local number.
 /// </summary>
+[RequiresRole(RoleGroups.AgencyStaff)]
 public sealed record SearchIncidentsQuery(string? Term) : IRequest<IReadOnlyList<IncidentDto>>;
