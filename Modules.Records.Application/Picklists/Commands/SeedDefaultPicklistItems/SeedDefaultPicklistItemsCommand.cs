@@ -1,4 +1,5 @@
 using MediatR;
+using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 
@@ -6,4 +7,5 @@ namespace Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItem
 /// Seeds system default items for the given picklist type for the current agency,
 /// skipping any that already exist (by Value). Safe to call multiple times.
 /// </summary>
+[RequiresRole(RoleGroups.AgencyStaff)]
 public sealed record SeedDefaultPicklistItemsCommand(string PicklistType) : IRequest;

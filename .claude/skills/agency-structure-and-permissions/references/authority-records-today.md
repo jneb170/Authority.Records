@@ -43,11 +43,23 @@ or `Admin,Supervisor`; Super pages to `Super`; a few print pages list the five a
 roles. The incident, arrest, citation, name and location pages do not narrow by role.
 `NavMenu.razor` hides sections with `AuthorizeView Roles=...`.
 
-**Request guards (thin).** `AuthorizationBehavior` runs first in the MediatR pipeline and
-enforces `[RequiresRole(...)]` and `[DemoOnly]` on request types (issue #125). At the time
-of writing only five commands carry `RequiresRole`: the two test-data generators, the
-read-model rebuild and the two agency configuration commands. Every other command and
-query can be sent by any authenticated user in the tenant.
+**Request guards (every command, coarse).** `AuthorizationBehavior` runs first in the
+MediatR pipeline and enforces `[RequiresRole(...)]` and `[DemoOnly]` on request types
+(issue #125). Every command now carries `RequiresRole`, and
+`CommandAuthorizationCoverageTests` fails the build's tests when a new one does not. The
+attribute accepts comma-separated lists, and `RoleGroups` holds the shared ones. The
+groups mirror what the UI already offered each role, so no existing user lost access:
+
+| Group | Roles | Commands |
+|---|---|---|
+| `RoleGroups.AgencyStaff` | Admin, Supervisor, Officer, Dispatcher, Records | Records workflow: create, edit, locks, lifecycle (open, close, archive, delete, restore), links, narratives, mugshots, record numbers, picklist default seeding (sent from inside `GetPicklistItemsQuery`) |
+| `RoleGroups.AdminOrSupervisor` | Admin, Supervisor | Picklist item and setting changes, charge seeding, test-data generators |
+| `RoleNames.Admin` | Admin | Charge catalog changes, agency configuration, jurisdiction hotkeys and maps key, read-model rebuild |
+
+`Super` and users with no role are refused every command. Queries are not guarded yet.
+Still open: `Dispatcher` can write records and every agency role can delete, archive and
+restore, because the UI allows it; tightening is a one-line change per group, or a new
+group, once the agency decides (see the persona matrix in `permission-model.md`).
 
 **Aggregate policies (lifecycle, not identity).** `DefaultAuthorizationPolicy<T>` and its
 per-aggregate subclasses check lock ownership and record status. `IModificationContext`
@@ -66,7 +78,7 @@ log viewers. It records changes. It does not record views, searches, prints or e
 
 | Gap | Consequence |
 |---|---|
-| Most commands and queries have no role or permission check | A `Dispatcher` can do whatever the UI services expose, including creating and editing reports. Hiding a button is the only barrier |
+| Commands are checked by coarse role group only; queries not at all | A `Dispatcher` can still create and edit reports and any agency role can delete; any signed-in user can send any query |
 | Roles are hard-coded strings in attributes | An agency cannot tailor access; a new role means a code change in many files |
 | No scope: no "own", no unit | A supervisor is a supervisor of the whole agency |
 | No organisation structure | No routing of approvals, no unit queues |
@@ -85,7 +97,8 @@ usable: seed the demo role bundle with enough permissions to explore, and none o
 
 Each step leaves the app working and the demo unchanged in behaviour.
 
-1. **Close the request-guard gap with roles first.** Add `[RequiresRole]` to every
+1. **Close the request-guard gap with roles first.** *(Done for commands: `RoleGroups`,
+   `CommandAuthorizationCoverageTests`. Queries remain.)* Add `[RequiresRole]` to every
    mutating command, using today's role names, so the server refuses what the UI already
    hides. Add an architecture test that fails when a command in
    `Modules.Records.Application` has neither a `RequiresRole` nor an explicit

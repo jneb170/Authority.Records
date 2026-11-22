@@ -1,9 +1,11 @@
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Common.Violations;
 using MediatR;
+using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Citations.Commands.SaveCitationPage;
 
+[RequiresRole(RoleGroups.AgencyStaff)]
 public sealed record SaveCitationPageCommand(
     Guid CitationId,
     Guid? DefendantNameId,

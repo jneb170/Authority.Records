@@ -1,8 +1,10 @@
 using Modules.Records.Application.DTOs;
 using MediatR;
+using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 
+[RequiresRole(RoleGroups.AgencyStaff)]
 public sealed record SaveArrestPageCommand(
     Guid ArrestId,
     Guid NameId,

@@ -1,7 +1,9 @@
 using MediatR;
+using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Mugshots.Commands.SetPrimaryMugshot;
 
+[RequiresRole(RoleGroups.AgencyStaff)]
 public sealed record SetPrimaryMugshotCommand(
     Guid MugshotId,
     string OwnerType,
