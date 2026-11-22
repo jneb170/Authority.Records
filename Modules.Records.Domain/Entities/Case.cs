@@ -166,12 +166,15 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
     /// Stops work on a case with no workable leads. The investigator stays recorded, so a reopen
     /// returns the case to them.
     /// </summary>
-    public void Suspend(string suspensionReason, string reason, Guid byUserId, DateTime nowUtc)
+    /// <param name="openTaskCount">Tasks on the case still open. A suspended case is not being worked, so it has none.</param>
+    public void Suspend(string suspensionReason, string reason, Guid byUserId, DateTime nowUtc, int openTaskCount)
     {
         if (!CaseStatuses.IsWorking(Status))
             throw new DomainException(
                 "case.suspend.not-working",
                 "Only an assigned, open case can be suspended.");
+
+        EnsureNoOpenTasks(openTaskCount, "suspending");
 
         if (!CaseDispositions.IsSuspensionReason(suspensionReason))
             throw new DomainException("case.suspend.reason-code", "Choose a suspension reason.");
@@ -187,10 +190,13 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
     /// Ends the case with a disposition. "Closed at intake" is only for a case that was never
     /// assigned; "Cleared by arrest" needs an arrest linked to the incident.
     /// </summary>
-    public void Close(string disposition, string reason, bool incidentHasLinkedArrest, Guid byUserId, DateTime nowUtc)
+    /// <param name="openTaskCount">Tasks on the case still open. Each must be done or cancelled first.</param>
+    public void Close(string disposition, string reason, bool incidentHasLinkedArrest, Guid byUserId, DateTime nowUtc, int openTaskCount)
     {
         if (Status == CaseStatus.Closed)
             throw new DomainException("case.close.already-closed", "The case is already closed.");
+
+        EnsureNoOpenTasks(openTaskCount, "closing");
 
         if (!CaseDispositions.IsClosingDisposition(disposition))
             throw new DomainException("case.close.disposition", "Choose a closing disposition.");
@@ -300,8 +306,94 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
     }
 
     // -------------------------------------------------------
+    // Tasks
+    // -------------------------------------------------------
+
+    /// <summary>
+    /// Creates a task on this case for <paramref name="assigneeUserId"/>, due by the end of
+    /// <paramref name="dueOn"/> in the agency's calendar. The case itself is not changed: the task
+    /// is its own row (see <see cref="CaseTask"/>), which the caller adds to the context. A
+    /// suspended or closed case is not being worked and takes no tasks. Whether the type code is
+    /// one of the agency's activity types and whether the assignee can work cases are checked by
+    /// the caller.
+    /// </summary>
+    public CaseTask AssignTask(
+        string typeCode,
+        string instructions,
+        Guid assigneeUserId,
+        DateOnly dueOn,
+        Guid byUserId,
+        DateTime nowUtc,
+        DateOnly agencyToday)
+    {
+        if (!CaseStatuses.IsOpen(Status))
+            throw new DomainException(
+                "case.task.not-open",
+                Status == CaseStatus.Closed
+                    ? "A closed case takes no new tasks. Reopen it first."
+                    : "A suspended case takes no new tasks. Reopen it first.");
+
+        if (string.IsNullOrWhiteSpace(typeCode) || typeCode.Trim().Length > CaseActivity.MaxTypeCodeLength)
+            throw new DomainException("case.task.type", "Choose the type of task.");
+
+        if (string.IsNullOrWhiteSpace(instructions))
+            throw new DomainException("case.task.instructions", "Say what is to be done.");
+
+        var text = instructions.Trim();
+        if (text.Length > CaseTask.MaxInstructionsLength)
+            throw new DomainException(
+                "case.task.instructions-length",
+                $"Keep the instructions under {CaseTask.MaxInstructionsLength} characters.");
+
+        if (assigneeUserId == Guid.Empty)
+            throw new DomainException("case.task.assignee", "Choose who is to do the task.");
+
+        CaseTask.EnsureDueOn(dueOn, agencyToday);
+
+        return new CaseTask(this, typeCode.Trim(), text, assigneeUserId, dueOn, byUserId, nowUtc);
+    }
+
+    /// <summary>
+    /// Completes an open task on this case by logging what was done. The entry takes the task's
+    /// type and is recorded as performed by <paramref name="byUserId"/>; the task points to it.
+    /// Returns the new entry, which the caller adds to the context.
+    /// </summary>
+    public CaseActivity CompleteTask(
+        CaseTask task,
+        DateTime performedOnUtc,
+        string summary,
+        Guid? narrativeId,
+        Guid byUserId,
+        DateTime nowUtc)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        if (task.CaseId != Id)
+            throw new DomainException("case.task.other-case", "That task belongs to another case.");
+        if (!task.IsOpen)
+            throw new DomainException(
+                "case.task.not-open",
+                task.Status == CaseTaskStatus.Done
+                    ? "This task is already done and can't be completed."
+                    : "This task was cancelled and can't be completed.");
+
+        var entry = LogActivity(task.TypeCode, performedOnUtc, summary, narrativeId, byUserId, nowUtc);
+        task.MarkDone(entry, byUserId, nowUtc);
+        return entry;
+    }
+
+    // -------------------------------------------------------
     // Helpers
     // -------------------------------------------------------
+
+    private static void EnsureNoOpenTasks(int openTaskCount, string action)
+    {
+        if (openTaskCount > 0)
+            throw new DomainException(
+                "case.open-tasks",
+                openTaskCount == 1
+                    ? $"Complete or cancel the open task before {action} the case."
+                    : $"Complete or cancel the {openTaskCount} open tasks before {action} the case.");
+    }
 
     private void TransitionTo(CaseStatus newStatus, string? disposition, string? reason, Guid byUserId, DateTime nowUtc)
     {

@@ -31,14 +31,13 @@ public sealed class GetCaseloadHandler(
             .Where(c => c.JurisdictionId == tenantProvider.GetJurisdictionId())
             .WhereAgencyScoped(agencyId)
             .Where(c => c.PrimaryInvestigatorUserId != null && c.Status != suspended && c.Status != closed)
-            .Select(c => new { InvestigatorId = c.PrimaryInvestigatorUserId!.Value, c.Status, c.OpenedAtUtc, c.LastActivityAtUtc, c.AssignedAtUtc })
             .ToListAsync(cancellationToken);
 
         var assignees = await directory.GetAssigneesAsync(agencyId, cancellationToken);
         var people = assignees.ToDictionary(a => a.UserId, a => a.DisplayName);
 
         // Someone who left or changed role, or is not listed, can still hold open cases; they must stay visible.
-        var missing = open.Select(o => o.InvestigatorId).Distinct().Where(id => !people.ContainsKey(id)).ToList();
+        var missing = open.Select(o => o.PrimaryInvestigatorUserId!.Value).Distinct().Where(id => !people.ContainsKey(id)).ToList();
         if (missing.Count > 0)
         {
             var names = await users.GetDisplayNamesAsync(missing, cancellationToken);
@@ -53,13 +52,14 @@ public sealed class GetCaseloadHandler(
             }
         }
 
-        var now = DateTime.UtcNow;
+        var clock = await CaseCommandSupport.GetClockAsync(db, agencyId, DateTime.UtcNow, cancellationToken);
+        var now = clock.NowUtc;
         var active = nameof(CaseStatus.Active);
-        var stalledCutoff = now.AddDays(-await CaseCommandSupport.GetStalledAfterDaysAsync(db, agencyId, cancellationToken));
+        var stalledCutoff = clock.StalledCutoffUtc;
         return people
             .Select(p =>
             {
-                var mine = open.Where(o => o.InvestigatorId == p.Key).ToList();
+                var mine = open.Where(o => o.PrimaryInvestigatorUserId == p.Key).ToList();
                 return new CaseloadRowDto(
                     p.Key,
                     p.Value,
@@ -69,7 +69,8 @@ public sealed class GetCaseloadHandler(
                     OldestDays: mine.Count == 0 ? 0 : (int)(now - mine.Min(o => o.OpenedAtUtc)).TotalDays,
                     Stalled: mine.Count(o =>
                         (o.LastActivityAtUtc is null || o.LastActivityAtUtc < stalledCutoff) &&
-                        (o.AssignedAtUtc is null || o.AssignedAtUtc < stalledCutoff)));
+                        (o.AssignedAtUtc is null || o.AssignedAtUtc < stalledCutoff)),
+                    Overdue: mine.Count(o => CaseListMapper.OverdueSince(o, clock) is not null));
             })
             .OrderByDescending(r => r.Total)
             .ThenBy(r => r.InvestigatorName, StringComparer.OrdinalIgnoreCase)

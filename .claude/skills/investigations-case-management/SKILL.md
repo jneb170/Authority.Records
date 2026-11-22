@@ -1,6 +1,6 @@
 ---
 name: investigations-case-management
-description: How police investigations are managed after the patrol report - case screening and solvability factors, assignment to an investigator or unit, case status versus disposition versus clearance, the activity log, tasks and due dates, supplements, suspending and reopening, investigator workload and supervisor monitoring, and assembling the case filing packet for the prosecutor - plus the Case aggregate in Authority.Records (assignment, status and the activity log built; tasks, screening and filing proposed). Use this whenever work touches follow-up on an incident, a detective or investigator, CID, assigning or reassigning a report, "who is working this", case status, solvability, leads, case notes, supplements written by someone other than the original officer, caseload or workload reports, an overdue or unassigned queue, closing or clearing a case, or sending a case to the district or county attorney. Read it before adding any status, assignee, due date or disposition field to an incident, even if the request does not say "case management".
+description: How police investigations are managed after the patrol report - case screening and solvability factors, assignment to an investigator or unit, case status versus disposition versus clearance, the activity log, tasks and due dates, supplements, suspending and reopening, investigator workload and supervisor monitoring, and assembling the case filing packet for the prosecutor - plus the Case aggregate in Authority.Records (assignment, status, the activity log and tasks with due dates built; screening and filing proposed). Use this whenever work touches follow-up on an incident, a detective or investigator, CID, assigning or reassigning a report, "who is working this", case status, solvability, leads, case notes, supplements written by someone other than the original officer, caseload or workload reports, an overdue or unassigned queue, closing or clearing a case, or sending a case to the district or county attorney. Read it before adding any status, assignee, due date or disposition field to an incident, even if the request does not say "case management".
 ---
 
 # Investigations case management
@@ -49,7 +49,8 @@ supervisors and who may see a restricted case.
 1. **Check what exists.** Authority.Records now has a `Case` aggregate with assignment,
    status, suspension, closure and reopening, an activity log with supplements and a
    "no recent activity" queue, an `Investigator` role and case queues (see "What is built"
-   in `references/authority-records-design.md`). It has no tasks, screening, filing or
+   in `references/authority-records-design.md`) and tasks with due dates, an "Overdue" queue and a
+   progress-supplement interval. It has no screening, filing or
    clearance yet. `Incident` has a lifecycle of Draft,
    Open, Closed, Archived, which is a report lifecycle. Do not overload it with
    investigative meaning; see `references/authority-records-design.md`.

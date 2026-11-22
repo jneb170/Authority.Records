@@ -66,17 +66,91 @@ internal static class CaseCommandSupport
 
     /// <summary>The agency's <see cref="ConfigurationKeys.CaseStalledAfterDays"/> (1 to 365), or the default.</summary>
     public static async Task<int> GetStalledAfterDaysAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
-    {
-        var value = await db.AgencyConfigurations
-            .AsNoTracking()
-            .Where(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.CaseStalledAfterDays)
-            .Select(c => c.Value)
-            .FirstOrDefaultAsync(cancellationToken);
+        => (await GetClockAsync(db, agencyId, DateTime.UtcNow, cancellationToken)).StalledAfterDays;
 
-        return int.TryParse(value?.Trim(), out var days) && days is >= 1 and <= 365
-            ? days
+    /// <summary>
+    /// The agency settings every case queue measures against (no-activity threshold, progress-
+    /// supplement interval, time zone for due dates), read in one query.
+    /// </summary>
+    public static async Task<CaseClock> GetClockAsync(
+        IApplicationDbContext db, Guid agencyId, DateTime nowUtc, CancellationToken cancellationToken)
+    {
+        string[] keys = [ConfigurationKeys.CaseStalledAfterDays, ConfigurationKeys.CaseSupplementIntervalDays, ConfigurationKeys.TimeZoneId];
+        var values = await db.AgencyConfigurations
+            .AsNoTracking()
+            .Where(c => c.AgencyId == agencyId && keys.Contains(c.Key))
+            .Select(c => new { c.Key, c.Value })
+            .ToListAsync(cancellationToken);
+        string? Value(string key) => values.FirstOrDefault(v => v.Key == key)?.Value?.Trim();
+
+        var stalled = int.TryParse(Value(ConfigurationKeys.CaseStalledAfterDays), out var s) && s is >= 1 and <= 365
+            ? s
             : ConfigurationKeys.DefaultCaseStalledAfterDays;
+        var supplement = int.TryParse(Value(ConfigurationKeys.CaseSupplementIntervalDays), out var d) && d is >= 0 and <= 365
+            ? d
+            : ConfigurationKeys.DefaultCaseSupplementIntervalDays;
+
+        return new CaseClock(nowUtc, AgencyTimeZone.FromConfigValue(Value(ConfigurationKeys.TimeZoneId)), stalled, supplement);
     }
+
+    /// <summary>
+    /// Doing a task is for its assignee, the case's primary investigator, or a supervisor or admin.
+    /// </summary>
+    public static void EnsureCanDoTask(Case caseRecord, CaseTask task, Guid userId, ICurrentUserContext currentUser)
+    {
+        if (task.AssigneeUserId == userId || caseRecord.PrimaryInvestigatorUserId == userId ||
+            RoleNames.CaseManagers.Any(currentUser.IsInRole))
+            return;
+        throw new UnauthorizedAccessException("Only the person the task is for, the case's investigator or a supervisor can complete this task.");
+    }
+
+    /// <summary>
+    /// Changing or cancelling a task is for whoever assigned it, the case's primary investigator,
+    /// or a supervisor or admin. The assignee alone can't drop work they were given.
+    /// </summary>
+    public static void EnsureCanManageTask(Case caseRecord, CaseTask task, Guid userId, ICurrentUserContext currentUser, string action)
+    {
+        if (task.AssignedByUserId == userId || caseRecord.PrimaryInvestigatorUserId == userId ||
+            RoleNames.CaseManagers.Any(currentUser.IsInRole))
+            return;
+        throw new UnauthorizedAccessException($"Only whoever assigned the task, the case's investigator or a supervisor can {action} it.");
+    }
+
+    /// <summary>Checks <paramref name="typeCode"/> is an active <c>CaseActivityType</c> of the agency.</summary>
+    public static async Task EnsureActivityTypeAsync(
+        IApplicationDbContext db, Guid agencyId, string typeCode, string message, CancellationToken cancellationToken)
+    {
+        var known = await db.PicklistItems.AnyAsync(p =>
+            p.AgencyId == agencyId &&
+            p.PicklistType == PicklistTypes.CaseActivityType &&
+            p.Value == typeCode &&
+            p.IsActive, cancellationToken);
+        if (!known)
+            throw new InvalidOperationException(message);
+    }
+
+    /// <summary>Checks <paramref name="narrativeId"/>, when given, is a live narrative on the case's incident.</summary>
+    public static async Task EnsureNarrativeOnIncidentAsync(
+        IApplicationDbContext db, Case caseRecord, Guid? narrativeId, CancellationToken cancellationToken)
+    {
+        if (narrativeId is not { } id || id == Guid.Empty)
+            return;
+
+        var onIncident = await db.NarrativeLinks.AnyAsync(l =>
+            l.NarrativeId == id &&
+            l.OwnerType == NarrativeOwnerTypes.Incident &&
+            l.OwnerId == caseRecord.IncidentId, cancellationToken)
+            && await db.Narratives.AnyAsync(n => n.Id == id, cancellationToken);
+        if (!onIncident)
+            throw new InvalidOperationException("Link a supplement written on this case's incident.");
+    }
+
+    public static DateTime AsUtc(DateTime value) => value.Kind == DateTimeKind.Unspecified
+        ? DateTime.SpecifyKind(value, DateTimeKind.Utc)
+        : value.ToUniversalTime();
+
+    public static Task<int> CountOpenTasksAsync(IApplicationDbContext db, Guid caseId, CancellationToken cancellationToken)
+        => db.CaseTasks.CountAsync(t => t.CaseId == caseId && t.Status == CaseTaskStatus.Open, cancellationToken);
 
     /// <summary>
     /// Opens a case on <paramref name="incident"/> and adds it to the context (not saved). In

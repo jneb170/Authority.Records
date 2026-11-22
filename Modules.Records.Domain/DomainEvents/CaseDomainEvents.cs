@@ -60,3 +60,46 @@ public sealed record CaseActivityStruckDomainEvent(
     Guid ActivityId,
     Guid ChangedByUserId)
     : DomainEvent;
+
+/// <summary>
+/// A task was assigned on a case. The instructions are free text and stay in the task table; the
+/// event carries ids, the type code and the due date.
+/// </summary>
+public sealed record CaseTaskAssignedDomainEvent(
+    Guid CaseId,
+    Guid IncidentId,
+    Guid TaskId,
+    string TypeCode,
+    Guid AssigneeUserId,
+    DateOnly DueOn,
+    Guid ChangedByUserId)
+    : DomainEvent;
+
+/// <summary>An open task was handed to someone else or its due date moved.</summary>
+public sealed record CaseTaskChangedDomainEvent(
+    Guid CaseId,
+    Guid IncidentId,
+    Guid TaskId,
+    Guid PreviousAssigneeUserId,
+    Guid AssigneeUserId,
+    DateOnly PreviousDueOn,
+    DateOnly DueOn,
+    Guid ChangedByUserId)
+    : DomainEvent;
+
+/// <summary>A task was done. Completing it logged the activity <paramref name="ActivityId"/>.</summary>
+public sealed record CaseTaskCompletedDomainEvent(
+    Guid CaseId,
+    Guid IncidentId,
+    Guid TaskId,
+    Guid ActivityId,
+    Guid ChangedByUserId)
+    : DomainEvent;
+
+/// <summary>A task was cancelled. The reason stays in the task table.</summary>
+public sealed record CaseTaskCancelledDomainEvent(
+    Guid CaseId,
+    Guid IncidentId,
+    Guid TaskId,
+    Guid ChangedByUserId)
+    : DomainEvent;

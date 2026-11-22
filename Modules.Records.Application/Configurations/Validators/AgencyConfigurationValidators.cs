@@ -44,6 +44,11 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .Must(v => int.TryParse(v?.Trim(), out var days) && days is >= 1 and <= 365)
             .When(x => x.Key == ConfigurationKeys.CaseStalledAfterDays)
             .WithMessage("CaseStalledAfterDays must be a whole number of days between 1 and 365.");
+
+        RuleFor(x => x.Value)
+            .Must(v => int.TryParse(v?.Trim(), out var days) && days is >= 0 and <= 365)
+            .When(x => x.Key == ConfigurationKeys.CaseSupplementIntervalDays)
+            .WithMessage("CaseSupplementIntervalDays must be a whole number of days between 0 (off) and 365.");
     }
 
     private static bool BeAKnownTimeZone(string? value)

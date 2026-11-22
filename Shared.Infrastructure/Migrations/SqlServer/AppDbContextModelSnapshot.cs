@@ -222,6 +222,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<DateTime?>("LastActivityAtUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<DateTime?>("LastSupplementAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateOnly?>("NextTaskDueOn")
+                        .HasColumnType("date");
+
+                    b.Property<int>("OpenTaskCount")
+                        .HasColumnType("int");
+
                     b.Property<DateTime>("OpenedAtUtc")
                         .HasColumnType("datetime2");
 
@@ -1523,6 +1532,103 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.HasIndex("JurisdictionId", "AgencyId");
 
                     b.ToTable("CaseActivities", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.CaseTask", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AssignedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("AssignedOnUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("AssigneeUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<Guid?>("CancelledByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("CancelledOnUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("CaseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("CompletedActivityId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("CompletedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("CompletedOnUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("DueOn")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("IncidentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Instructions")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("TypeCode")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CaseId", "Status");
+
+                    b.HasIndex("JurisdictionId", "AgencyId");
+
+                    b.HasIndex("AssigneeUserId", "Status", "DueOn");
+
+                    b.ToTable("CaseTasks", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Charge", b =>
@@ -3362,6 +3468,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.CaseActivity", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Case", null)
+                        .WithMany()
+                        .HasForeignKey("CaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.CaseTask", b =>
                 {
                     b.HasOne("Modules.Records.Domain.Entities.Case", null)
                         .WithMany()

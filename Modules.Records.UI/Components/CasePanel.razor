@@ -91,6 +91,16 @@
                     {
                         <div class="small text-muted">@AgeText(s.DaysInStatus) in this status</div>
                     }
+                    @if (s.OpenTaskCount > 0)
+                    {
+                        <div class="small @(s.HasOverdueTask ? "text-danger fw-semibold" : "text-muted")">
+                            @s.OpenTaskCount open @(s.OpenTaskCount == 1 ? "task" : "tasks")@(s.HasOverdueTask ? ", overdue" : "")
+                        </div>
+                    }
+                    @if (s.IsSupplementOverdue)
+                    {
+                        <div class="small text-danger fw-semibold">Progress supplement overdue</div>
+                    }
                 </div>
             </div>
         }

@@ -246,12 +246,12 @@ public sealed class RebuildReadModelsHandler
             .Where(c => c.JurisdictionId == jid)
             .ToListAsync(cancellationToken);
         var incidentReadModelById = incidentReadModels.ToDictionary(r => r.Id);
-        var lastActivityByCase = await CaseActivityClock.LastActivityAsync(_db, cases, jid, cancellationToken);
+        var progressByCase = await CaseActivityClock.ReadAsync(_db, cases, jid, cancellationToken);
         var caseReadModels = cases
             .Select(c => CaseReadModel.From(
                 c,
                 incidentReadModelById.GetValueOrDefault(c.IncidentId),
-                lastActivityByCase.GetValueOrDefault(c.Id)))
+                progressByCase.GetValueOrDefault(c.Id) ?? CaseProgress.None))
             .ToList();
 
         _db.CaseReadModels.AddRange(caseReadModels);

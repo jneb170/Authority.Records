@@ -118,6 +118,30 @@ else
                         }
                     </div>
                     <div>
+                        <div class="case-field-label">Open tasks</div>
+                        @if (s.OpenTaskCount == 0)
+                        {
+                            <div class="text-muted">None</div>
+                        }
+                        else
+                        {
+                            <div class="@(s.HasOverdueTask ? "text-danger fw-semibold" : "")">@s.OpenTaskCount open</div>
+                            <div class="small @(s.HasOverdueTask ? "text-danger" : "text-muted")">
+                                @(s.HasOverdueTask ? "Overdue since" : "Next due") @s.NextTaskDueOn?.ToString("MM/dd/yyyy")
+                            </div>
+                        }
+                    </div>
+                    @if (s.SupplementDueOn is { } supplementDue)
+                    {
+                        <div>
+                            <div class="case-field-label">Progress supplement</div>
+                            <div class="@(s.IsSupplementOverdue ? "text-danger fw-semibold" : "")">
+                                @(s.IsSupplementOverdue ? "Overdue" : "Due") @supplementDue.ToString("MM/dd/yyyy")
+                            </div>
+                            <div class="small text-muted">Every @CasePanel.AgeText(_case.SupplementIntervalDays) while active</div>
+                        </div>
+                    }
+                    <div>
                         <div class="case-field-label">Report</div>
                         <div><a href="/incidents/@RecordNumber">Incident #@RecordNumber</a></div>
                         <div class="small text-muted">Report status: @_incident.Status</div>
@@ -197,6 +221,31 @@ else
                                 </FormField>
                             </div>
                         }
+                        @if (_action == CaseAction.AssignTask)
+                        {
+                            <FormField Label="Task" For="case-task-type" Required="true">
+                                <select id="case-task-type" class="form-select" @bind="_activityType">
+                                    <option value="">— Select —</option>
+                                    @foreach (var t in _activityTypes)
+                                    {
+                                        <option value="@t.Value">@t.Label</option>
+                                    }
+                                </select>
+                            </FormField>
+                            <FormField Label="For" For="case-task-assignee" Required="true">
+                                <AssigneeSelect Id="case-task-assignee" Assignees="_assignees" @bind-Value="_assigneeRaw" />
+                            </FormField>
+                            <FormField Label="Due by" For="case-task-due" Required="true">
+                                <input id="case-task-due" type="date" class="form-control" @bind="_taskDue"
+                                       min="@_case.Today.ToString("yyyy-MM-dd")" />
+                            </FormField>
+                            <div class="record-field-span-full">
+                                <FormField Label="What to do" For="case-task-instructions" Required="true">
+                                    <textarea id="case-task-instructions" class="form-control" rows="2" maxlength="@Modules.Records.Domain.Entities.CaseTask.MaxInstructionsLength"
+                                              @bind="_summary" placeholder="e.g. Canvass the 400 block of Elm for doorbell video"></textarea>
+                                </FormField>
+                            </div>
+                        }
                         @if (_action == CaseAction.Assign)
                         {
                             <FormField Label="Investigator" For="case-assignee" Required="true">
@@ -252,7 +301,14 @@ else
                                 </select>
                             </FormField>
                         }
-                        @if (_action != CaseAction.LogActivity)
+                        @if (_action is CaseAction.Suspend or CaseAction.Close && s.OpenTaskCount > 0)
+                        {
+                            <div class="record-field-span-full alert alert-warning small mb-0" role="status">
+                                <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
+                                The case has @(s.OpenTaskCount == 1 ? "an open task" : $"{s.OpenTaskCount} open tasks"). Complete or cancel @(s.OpenTaskCount == 1 ? "it" : "them") first.
+                            </div>
+                        }
+                        @if (_action is not (CaseAction.LogActivity or CaseAction.AssignTask))
                         {
                             <div class="record-field-span-full">
                                 <FormField Label="@ReasonLabel(_action.Value)" For="case-reason" Required="@ReasonRequired(_action.Value)">
@@ -272,6 +328,155 @@ else
                 </div>
             </div>
         }
+
+        <div class="record-related-section case-task-section">
+            <div class="record-related-header">
+                <h4 class="record-related-title">Tasks</h4>
+                <span class="small text-muted">Work still to be done, soonest due first. Completing a task logs it as activity.</span>
+            </div>
+            <div class="record-related-body">
+                @{
+                    var openTasks = _case.Tasks.Where(t => t.IsOpen).ToList();
+                    var finishedTasks = _case.Tasks.Where(t => !t.IsOpen).ToList();
+                }
+                @if (openTasks.Count == 0)
+                {
+                    <div class="small text-muted">
+                        No open tasks.
+                        @if (CanAssignTask)
+                        {
+                            <span>Use <strong>Assign task</strong> to give yourself or a colleague a piece of work with a due date.</span>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <ul class="case-task-list">
+                        @foreach (var t in openTasks)
+                        {
+                            <li class="case-task @(t.IsOverdue ? "case-task-overdue" : "")">
+                                <div class="d-flex flex-wrap align-items-start gap-2">
+                                    <div class="me-auto">
+                                        <div class="case-timeline-title">
+                                            @t.TypeLabel
+                                            @if (t.IsOverdue)
+                                            {
+                                                <span class="badge text-bg-danger ms-1">Overdue @CasePanel.AgeText(t.DaysOverdue)</span>
+                                            }
+                                            else if (t.DueOn == _case.Today)
+                                            {
+                                                <span class="badge text-bg-warning ms-1">Due today</span>
+                                            }
+                                        </div>
+                                        <div class="case-reason">@t.Instructions</div>
+                                        <div class="small text-muted">
+                                            For <span class="@(t.AssigneeUserId == _currentUserId ? "fw-semibold text-body" : "")">@(t.AssigneeUserId == _currentUserId ? "you" : t.AssigneeName ?? "Unknown user")</span>
+                                            · due @t.DueOn.ToString("MM/dd/yyyy") · assigned by @(t.AssignedByName ?? "Unknown user") on @Clock.Format(t.AssignedOnUtc, "MM/dd/yyyy")
+                                        </div>
+                                    </div>
+                                    @if (_taskFormId != t.Id)
+                                    {
+                                        <div class="d-flex gap-2 case-task-actions">
+                                            @if (CanDoTask(t))
+                                            {
+                                                <button type="button" class="btn btn-sm btn-outline-success" @onclick="() => StartTaskForm(t, TaskForm.Complete)">
+                                                    <i class="bi bi-check2 me-1" aria-hidden="true"></i>Done
+                                                </button>
+                                            }
+                                            @if (CanManageTask(t))
+                                            {
+                                                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => StartTaskForm(t, TaskForm.Change)">Change</button>
+                                                <button type="button" class="btn btn-sm btn-link text-danger p-0" @onclick="() => StartTaskForm(t, TaskForm.Cancel)">Cancel task</button>
+                                            }
+                                        </div>
+                                    }
+                                </div>
+                                @if (_taskFormId == t.Id)
+                                {
+                                    <div class="case-task-form mt-2">
+                                        @if (_taskForm == TaskForm.Complete)
+                                        {
+                                            <div class="record-grid-3">
+                                                <FormField Label="Done on" For="case-task-done-when" Required="true">
+                                                    <input id="case-task-done-when" type="datetime-local" class="form-control form-control-sm"
+                                                           @bind="_performedLocal" @bind:format="yyyy-MM-ddTHH:mm" max="@Clock.Now.ToString("yyyy-MM-ddTHH:mm")" />
+                                                </FormField>
+                                                <FormField Label="Supplement (optional)" For="case-task-done-narrative">
+                                                    <select id="case-task-done-narrative" class="form-select form-select-sm" @bind="_narrativeRaw">
+                                                        <option value="">— None —</option>
+                                                        @foreach (var n in _narratives)
+                                                        {
+                                                            <option value="@n.Id">@n.Title (#@n.RecordNumber)</option>
+                                                        }
+                                                    </select>
+                                                </FormField>
+                                                <div class="record-field-span-full">
+                                                    <FormField Label="What was done" For="case-task-done-summary" Required="true">
+                                                        <textarea id="case-task-done-summary" class="form-control form-control-sm" rows="2" maxlength="@Modules.Records.Domain.Entities.CaseActivity.MaxSummaryLength"
+                                                                  @bind="_taskText" placeholder="What came of it. This becomes the activity-log entry."></textarea>
+                                                    </FormField>
+                                                </div>
+                                            </div>
+                                        }
+                                        else if (_taskForm == TaskForm.Change)
+                                        {
+                                            <div class="record-grid-3">
+                                                <FormField Label="For" For="case-task-change-assignee" Required="true">
+                                                    <AssigneeSelect Id="case-task-change-assignee" Assignees="_assignees" Small="true" @bind-Value="_assigneeRaw" />
+                                                </FormField>
+                                                <FormField Label="Due by" For="case-task-change-due" Required="true">
+                                                    <input id="case-task-change-due" type="date" class="form-control form-control-sm" @bind="_taskDue" />
+                                                </FormField>
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <label class="form-label small mb-1" for="case-task-cancel-reason">Why is the task no longer needed?</label>
+                                            <input id="case-task-cancel-reason" class="form-control form-control-sm mb-2" maxlength="1000"
+                                                   @bind="_taskText" placeholder="e.g. Property recovered by the owner" />
+                                        }
+                                        <div class="d-flex gap-2 mt-2">
+                                            <BusyButton Class="@(_taskForm == TaskForm.Cancel ? "btn btn-sm btn-danger" : "btn btn-sm btn-primary")" OnClick="SubmitTaskFormAsync" BusyText="Saving…">
+                                                @(_taskForm switch { TaskForm.Complete => "Mark done and log it", TaskForm.Change => "Save changes", _ => "Cancel task" })
+                                            </BusyButton>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _taskFormId = null">Back</button>
+                                        </div>
+                                    </div>
+                                }
+                            </li>
+                        }
+                    </ul>
+                }
+                @if (finishedTasks.Count > 0)
+                {
+                    <details class="case-task-finished mt-2">
+                        <summary class="small">@finishedTasks.Count done or cancelled</summary>
+                        <ul class="case-task-list mt-2">
+                            @foreach (var t in finishedTasks)
+                            {
+                                <li class="case-task case-task-closed">
+                                    <div class="case-timeline-title">
+                                        @t.TypeLabel
+                                        <span class="badge @(t.Status == "Done" ? "text-bg-success" : "text-bg-secondary") ms-1">@(t.Status == "Done" ? "Done" : "Cancelled")</span>
+                                    </div>
+                                    <div class="case-reason">@t.Instructions</div>
+                                    <div class="small text-muted">
+                                        @if (t.Status == "Done")
+                                        {
+                                            <span>Done by @(t.CompletedByName ?? "Unknown user") on @Clock.Format(t.CompletedOnUtc, "MM/dd/yyyy") (due @t.DueOn.ToString("MM/dd/yyyy")); see the activity log.</span>
+                                        }
+                                        else
+                                        {
+                                            <span>Cancelled by @(t.CancelledByName ?? "Unknown user") on @Clock.Format(t.CancelledOnUtc, "MM/dd/yyyy"): @t.CancelReason</span>
+                                        }
+                                    </div>
+                                </li>
+                            }
+                        </ul>
+                    </details>
+                }
+            </div>
+        </div>
 
         <div class="record-related-section case-activity-section">
             <div class="record-related-header">
@@ -398,7 +603,9 @@ else
 @code {
     [Parameter] public long RecordNumber { get; set; }
 
-    private enum CaseAction { LogActivity, Assign, Unassign, ChangeStatus, Suspend, Close, Reopen }
+    private enum CaseAction { LogActivity, AssignTask, Assign, Unassign, ChangeStatus, Suspend, Close, Reopen }
+
+    private enum TaskForm { Complete, Change, Cancel }
 
     private IncidentDto? _incident;
     private CaseDetailDto? _case;
@@ -426,6 +633,11 @@ else
     private Guid? _strikingId;
     private string? _strikeReason;
 
+    private DateOnly _taskDue;
+    private Guid? _taskFormId;
+    private TaskForm _taskForm;
+    private string? _taskText;
+
     private Guid _currentUserId;
 
     private bool IsManager => RoleNames.CaseManagers.Any(CurrentUser.IsInRole);
@@ -433,6 +645,17 @@ else
 
     /// <summary>Logging activity and writing supplements: the primary investigator, or a supervisor, on any case not closed.</summary>
     private bool CanLog => _case is not null && _case.Summary.Status != nameof(CaseStatus.Closed) && (IsManager || IsPrimary);
+
+    /// <summary>Assigning tasks: the primary investigator or a supervisor, on a case that is not suspended or closed.</summary>
+    private bool CanAssignTask => _case is not null &&
+        _case.Summary.Status is not (nameof(CaseStatus.Suspended) or nameof(CaseStatus.Closed)) &&
+        (IsManager || IsPrimary);
+
+    /// <summary>Doing a task: its assignee, the primary investigator or a supervisor.</summary>
+    private bool CanDoTask(CaseTaskDto t) => t.IsOpen && (IsManager || IsPrimary || t.AssigneeUserId == _currentUserId);
+
+    /// <summary>Moving or cancelling a task: whoever assigned it, the primary investigator or a supervisor.</summary>
+    private bool CanManageTask(CaseTaskDto t) => t.IsOpen && (IsManager || IsPrimary || t.AssignedByUserId == _currentUserId);
 
     private bool CanStrike(CaseActivityDto a) => !a.IsStruck && (IsManager || a.PerformedByUserId == _currentUserId);
 
@@ -474,6 +697,7 @@ else
             var working = CaseStatuses.IsWorking(status);
 
             if (CanLog) list.Add(CaseAction.LogActivity);
+            if (CanAssignTask) list.Add(CaseAction.AssignTask);
             if (IsManager && CaseStatuses.IsOpen(status)) list.Add(CaseAction.Assign);
             if (working && (IsManager || IsPrimary)) list.Add(CaseAction.ChangeStatus);
             if (IsManager && working) list.Add(CaseAction.Unassign);
@@ -495,6 +719,24 @@ else
         _assigneeRaw = string.Empty;
         _newStatus = CaseStatuses.Working.FirstOrDefault(x => x.ToString() != _case?.Summary.Status);
         _strikingId = null;
+        _taskFormId = null;
+
+        if (action == CaseAction.AssignTask)
+        {
+            _activityType = null;
+            _summary = null;
+            _taskDue = _case!.Today.AddDays(7);
+            _assigneeRaw = _case.Summary.PrimaryInvestigatorUserId?.ToString() ?? _currentUserId.ToString();
+            try
+            {
+                _activityTypes = await PicklistService.GetItemsAsync(PicklistTypes.CaseActivityType);
+                _assignees = await CaseService.GetAssigneesAsync();
+            }
+            catch (Exception ex)
+            {
+                _actionError = UiErrors.Describe(ex);
+            }
+        }
 
         if (action == CaseAction.LogActivity)
         {
@@ -554,6 +796,20 @@ else
                         id, _activityType, Clock.ToUtc(_performedLocal), _summary ?? string.Empty,
                         Guid.TryParse(_narrativeRaw, out var narrativeId) ? narrativeId : null);
                     done = "Activity logged.";
+                    break;
+                case CaseAction.AssignTask:
+                    if (string.IsNullOrWhiteSpace(_activityType))
+                    {
+                        _actionError = "Choose the type of task.";
+                        return;
+                    }
+                    if (_assigneeId is null)
+                    {
+                        _actionError = "Choose who is to do the task.";
+                        return;
+                    }
+                    await CaseService.AssignTaskAsync(id, _activityType, _summary ?? string.Empty, _assigneeId.Value, _taskDue);
+                    done = _assigneeId == _currentUserId ? "Task added to your list." : "Task assigned.";
                     break;
                 case CaseAction.Assign:
                     if (_assigneeId is null)
@@ -625,6 +881,74 @@ else
         }
     }
 
+    private async Task StartTaskForm(CaseTaskDto task, TaskForm form)
+    {
+        _actionError = null;
+        _successMessage = null;
+        _action = null;
+        _strikingId = null;
+        _taskFormId = task.Id;
+        _taskForm = form;
+        _taskText = null;
+        _narrativeRaw = string.Empty;
+        _performedLocal = TrimToMinute(Clock.Now);
+        _taskDue = task.DueOn;
+        _assigneeRaw = task.AssigneeUserId.ToString();
+        try
+        {
+            if (form == TaskForm.Complete)
+                _narratives = await NarrativeService.GetByOwnerAsync(NarrativeOwnerTypes.Incident, _incident!.Id);
+            if (form == TaskForm.Change)
+                _assignees = await CaseService.GetAssigneesAsync();
+        }
+        catch (Exception ex)
+        {
+            _actionError = UiErrors.Describe(ex);
+        }
+    }
+
+    private async Task SubmitTaskFormAsync()
+    {
+        if (_taskFormId is not { } taskId)
+            return;
+
+        _actionError = null;
+        try
+        {
+            string done;
+            switch (_taskForm)
+            {
+                case TaskForm.Complete:
+                    await CaseService.CompleteTaskAsync(
+                        taskId, Clock.ToUtc(_performedLocal), _taskText ?? string.Empty,
+                        Guid.TryParse(_narrativeRaw, out var narrativeId) ? narrativeId : null);
+                    done = "Task done. The work is in the activity log.";
+                    break;
+                case TaskForm.Change:
+                    if (_assigneeId is null)
+                    {
+                        _actionError = "Choose who is to do the task.";
+                        return;
+                    }
+                    await CaseService.ChangeTaskAsync(taskId, _assigneeId.Value, _taskDue);
+                    done = "Task changed.";
+                    break;
+                default:
+                    await CaseService.CancelTaskAsync(taskId, _taskText ?? string.Empty);
+                    done = "Task cancelled. It stays on the case.";
+                    break;
+            }
+
+            _taskFormId = null;
+            await LoadAsync();
+            _successMessage = done;
+        }
+        catch (Exception ex)
+        {
+            _actionError = UiErrors.Describe(ex);
+        }
+    }
+
     private static DateTime TrimToMinute(DateTime t) => new(t.Year, t.Month, t.Day, t.Hour, t.Minute, 0, t.Kind);
 
     private async Task OpenCaseAsync()
@@ -652,6 +976,7 @@ else
     private string ActionLabel(CaseAction a) => a switch
     {
         CaseAction.LogActivity  => "Log activity",
+        CaseAction.AssignTask   => "Assign task",
         CaseAction.Assign       => _case?.Summary.PrimaryInvestigatorUserId is null ? "Assign" : "Reassign",
         CaseAction.Unassign     => "Return to queue",
         CaseAction.ChangeStatus => "Change status",
@@ -666,12 +991,14 @@ else
         CaseAction.Assign => ActionLabel(a),
         CaseAction.ChangeStatus => "Save status",
         CaseAction.LogActivity  => "Save entry",
+        CaseAction.AssignTask   => "Assign task",
         _ => ActionLabel(a),
     };
 
     private static string ActionIcon(CaseAction a) => a switch
     {
         CaseAction.LogActivity  => "bi-journal-plus",
+        CaseAction.AssignTask   => "bi-list-check",
         CaseAction.Assign       => "bi-person-check-fill",
         CaseAction.Unassign     => "bi-inbox",
         CaseAction.ChangeStatus => "bi-flag",
@@ -691,6 +1018,7 @@ else
 
     private string ActionHelp(CaseAction a) => a switch
     {
+        CaseAction.AssignTask   => "Work still to be done, for you or a colleague, with the last day to do it. It shows in their task list and goes overdue the day after. You keep the case.",
         CaseAction.LogActivity  => "One entry per piece of work: an interview, a canvass, a records request, a lab submission. It is recorded as done by you. Entries can be struck but not edited.",
         CaseAction.Assign       => "The primary investigator is the one person accountable for the case. The previous assignment stays in the history.",
         CaseAction.Unassign     => "For a transfer, leave or a mistaken assignment. The case goes back to the unassigned queue with its unit.",

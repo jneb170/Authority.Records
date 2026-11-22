@@ -9,7 +9,7 @@ namespace Modules.Records.Application.Cases.DomainEventHandlers;
 
 /// <summary>
 /// Keeps <see cref="CaseReadModel"/> in step with the <see cref="Domain.Entities.Case"/> aggregate,
-/// its activity log and the supplements on its incident. Every event re-projects the whole row
+/// its activity log, its tasks and the supplements on its incident. Every event re-projects the whole row
 /// from the source tables, so replaying events (outbox retry, double dispatch) or receiving them
 /// out of order always converges on the current state.
 /// </summary>
@@ -20,6 +20,10 @@ public sealed class CaseProjectionHandler(IApplicationDbContext db) :
     INotificationHandler<CaseStatusChangedDomainEvent>,
     INotificationHandler<CaseActivityLoggedDomainEvent>,
     INotificationHandler<CaseActivityStruckDomainEvent>,
+    INotificationHandler<CaseTaskAssignedDomainEvent>,
+    INotificationHandler<CaseTaskChangedDomainEvent>,
+    INotificationHandler<CaseTaskCompletedDomainEvent>,
+    INotificationHandler<CaseTaskCancelledDomainEvent>,
     INotificationHandler<IncidentDetailsUpdatedDomainEvent>,
     INotificationHandler<NarrativeLinkedToOwnerDomainEvent>,
     INotificationHandler<NarrativeUnlinkedFromOwnerDomainEvent>,
@@ -42,6 +46,18 @@ public sealed class CaseProjectionHandler(IApplicationDbContext db) :
         => ProjectAsync(notification.CaseId, cancellationToken);
 
     public Task Handle(CaseActivityStruckDomainEvent notification, CancellationToken cancellationToken)
+        => ProjectAsync(notification.CaseId, cancellationToken);
+
+    public Task Handle(CaseTaskAssignedDomainEvent notification, CancellationToken cancellationToken)
+        => ProjectAsync(notification.CaseId, cancellationToken);
+
+    public Task Handle(CaseTaskChangedDomainEvent notification, CancellationToken cancellationToken)
+        => ProjectAsync(notification.CaseId, cancellationToken);
+
+    public Task Handle(CaseTaskCompletedDomainEvent notification, CancellationToken cancellationToken)
+        => ProjectAsync(notification.CaseId, cancellationToken);
+
+    public Task Handle(CaseTaskCancelledDomainEvent notification, CancellationToken cancellationToken)
         => ProjectAsync(notification.CaseId, cancellationToken);
 
     // A supplement written, removed or restored on the incident moves the case's last activity.
@@ -111,13 +127,13 @@ public sealed class CaseProjectionHandler(IApplicationDbContext db) :
 
         var incident = await db.IncidentReadModels.AsNoTracking()
             .FirstOrDefaultAsync(i => i.Id == source.IncidentId, cancellationToken);
-        var lastActivity = await CaseActivityClock.LastActivityAsync(db, source, cancellationToken);
+        var progress = await CaseActivityClock.ReadAsync(db, source, cancellationToken);
 
         var readModel = await db.CaseReadModels.FirstOrDefaultAsync(c => c.Id == caseId, cancellationToken);
         if (readModel is null)
-            db.CaseReadModels.Add(CaseReadModel.From(source, incident, lastActivity));
+            db.CaseReadModels.Add(CaseReadModel.From(source, incident, progress));
         else
-            readModel.Apply(source, incident, lastActivity);
+            readModel.Apply(source, incident, progress);
 
         try
         {

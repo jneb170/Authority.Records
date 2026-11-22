@@ -2688,6 +2688,53 @@ kbd.shortcut-hint {
     max-width: 32rem;
 }
 
+/* Case tasks */
+.case-task-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.case-task {
+    border: 1px solid #dfe5ec;
+    border-left: 4px solid #3b82c4;
+    border-radius: 6px;
+    padding: 0.6rem 0.75rem;
+    background: #fff;
+}
+
+.case-task-overdue {
+    border-left-color: #c0392b;
+    background: #fff8f7;
+}
+
+.case-task-closed {
+    border-left-color: #9aa8b8;
+    background: #f8fafc;
+}
+
+.case-task-actions {
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.case-task-form {
+    max-width: 48rem;
+}
+
+.case-task-finished > summary {
+    cursor: pointer;
+    color: #4a5b70;
+}
+
+.case-queue-due-overdue {
+    color: #c0392b;
+    font-weight: 600;
+}
+
 .case-timeline-content {
     min-width: 0;
 }

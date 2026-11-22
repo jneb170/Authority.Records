@@ -1,6 +1,6 @@
 # Case management in Authority.Records: proposed design
 
-This started as a proposal. **Steps 1 and 2 of the build order are now built, with the
+This started as a proposal. **Steps 1, 2 and 5 of the build order are now built, with the
 status, suspension, closure and reopen parts of step 3** (see "What is built" below). Everything
 else is still a proposal. Check the repository before relying on any name in this file, and
 follow `Documents/records-module-blueprint.md` and `Documents/feature-template.md` when
@@ -43,7 +43,30 @@ turning a slice of it into a feature.
   30); a reassignment restarts the clock. Counts and the caseload carry the number too.
 - Activity is always recorded as performed by the signed-in user; logging on someone
   else's behalf, persons involved and time spent are not built.
-- Not built: tasks, screening and solvability, filings, clearance, restricted cases,
+- Tasks and due dates (step 5): `CaseTask` (`Modules.Records.Domain/Entities/CaseTask.cs`),
+  created by `Case.AssignTask` and stored in its own `CaseTasks` table like activities. Type
+  from `CaseActivityType`, short instructions, an assignee who can hold cases (the primary
+  investigator hands work to a patrol officer or colleague without giving up the case) and a
+  `DateOnly` due date in the agency's calendar, overdue from the day after. `Case.CompleteTask`
+  logs the activity of the task's type and links it; cancel needs a reason and keeps the task.
+  Assign: primary investigator or supervisor; complete: assignee, primary investigator or
+  supervisor; change (assignee, due date) and cancel: whoever assigned it, the primary
+  investigator or a supervisor. Suspend and close refuse while tasks are open (`case.open-tasks`;
+  the design only required it for closing, but a suspended case is not being worked either).
+  Reassigning a case moves the previous investigator's open tasks to the new one.
+  Events `CaseTaskAssigned`, `CaseTaskChanged`, `CaseTaskCompleted`, `CaseTaskCancelled` carry
+  ids, the type code and dates, never the instructions.
+- `CaseReadModel` gains `OpenTaskCount`, `NextTaskDueOn`, `LastSupplementAtUtc`. Queues:
+  "Overdue" (`CaseQueue.Overdue`: an open task past due, or an active case whose progress
+  supplement is past due) and "My tasks" (`GetMyCaseTasksQuery`, the signed-in user's open tasks
+  on any case). The progress-supplement interval is the agency setting
+  `CaseSupplementIntervalDays` (default 30, 0 for off): the clock starts at the latest of the move
+  to Active, the assignment and the last supplement, so a pending status stops it and a return to
+  Active starts it again. `CaseClock` holds now, the agency time zone and both intervals.
+- Not built for tasks: notifications (assignees see tasks in "My tasks" and on the case only),
+  recurring tasks, an automatic first-victim-contact task on assignment, supervisor review
+  tasks, tasks on cases the assignee may not otherwise see (restricted cases do not exist yet).
+- Not built: screening and solvability, filings, clearance, restricted cases,
   assisting investigators, bulk reassignment, notifications.
 
 ## Contents

@@ -62,10 +62,12 @@ unlocks it (or `--fresh`); the shared `demo@…` account has lockout off.
 accounts with no password, assignable but not sign-in-able) hold the scripted ones, with seeded
 activity-log entries; `26-004571` waits in the Unassigned queue for a visitor to assign, and the
 harassment case `26-004466` (`/incidents/10008/case`) is the one in "No recent activity" (the demo
-agency's `CaseStalledAfterDays` is 4). Case pages: `/cases`, `/incidents/{n}/case`
-(burglary `10000` is pending prosecution, robbery `10004` is pending lab, trespass `10002` is suspended).
-Visitors are Supervisors, so they can log and strike activity, write supplements, assign, suspend, close
-and reopen. Demo visitor accounts are left out of the
+agency's `CaseStalledAfterDays` is 4) and in "Overdue", with a task two days past due
+(`CaseSupplementIntervalDays` is 7). Case pages: `/cases`, `/incidents/{n}/case`, `/cases?queue=tasks`
+(burglary `10000` is pending prosecution with two open tasks, one handed to Okafor; robbery `10004` is
+pending lab with one; trespass `10002` is suspended). Visitors are Supervisors, so they can log and
+strike activity, assign, complete, change and cancel tasks, write supplements, assign, suspend, close
+and reopen. A visitor's "My tasks" tab starts empty: assign a task to "You" to fill it. Demo visitor accounts are left out of the
 assignee list and caseload except as "You".
 
 Seeded record numbers on a fresh DB: incidents `10000-10009` (incident #s like `26-004102`),

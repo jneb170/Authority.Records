@@ -5,10 +5,12 @@ using Modules.Records.Domain.Abstractions;
 namespace Modules.Records.Application.Cases.Queries.GetCaseAssignees;
 
 /// <summary>
-/// People in the signed-in user's agency who can be made primary investigator. The signed-in user
-/// is always offered (as "You") when they can hold cases, even if the directory leaves them out.
+/// People in the signed-in user's agency who can be made primary investigator or given a case
+/// task. The signed-in user is always offered (as "You") when they can hold cases, even if the
+/// directory leaves them out. Open to everyone who can assign tasks, since an investigator hands
+/// tasks to colleagues.
 /// </summary>
-[RequiresRole(RoleGroups.AdminOrSupervisor)]
+[RequiresRole(RoleNames.Investigator, RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin)]
 public sealed record GetCaseAssigneesQuery : IRequest<IReadOnlyList<CaseAssigneeDto>>;
 
 public sealed class GetCaseAssigneesHandler(

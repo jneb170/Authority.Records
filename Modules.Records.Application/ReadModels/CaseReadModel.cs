@@ -1,3 +1,4 @@
+using Modules.Records.Application.Cases;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.ReadModels;
@@ -38,17 +39,26 @@ public sealed class CaseReadModel
     /// </summary>
     public DateTime? LastActivityAtUtc { get; private set; }
 
+    /// <summary>Latest supplement written on the incident since the case opened (the progress-supplement clock).</summary>
+    public DateTime? LastSupplementAtUtc { get; private set; }
+
+    /// <summary>Tasks on the case still open.</summary>
+    public int OpenTaskCount { get; private set; }
+
+    /// <summary>Earliest due date among the open tasks; null when there are none. Agency calendar date.</summary>
+    public DateOnly? NextTaskDueOn { get; private set; }
+
     private CaseReadModel() { } // EF
 
-    public static CaseReadModel From(Case source, IncidentReadModel? incident, DateTime? lastActivityAtUtc)
+    public static CaseReadModel From(Case source, IncidentReadModel? incident, CaseProgress progress)
     {
         var rm = new CaseReadModel { Id = source.Id };
-        rm.Apply(source, incident, lastActivityAtUtc);
+        rm.Apply(source, incident, progress);
         return rm;
     }
 
     /// <summary>Overwrites every field from the aggregate. Safe to call repeatedly.</summary>
-    public void Apply(Case source, IncidentReadModel? incident, DateTime? lastActivityAtUtc)
+    public void Apply(Case source, IncidentReadModel? incident, CaseProgress progress)
     {
         JurisdictionId            = source.JurisdictionId;
         AgencyId                  = source.AgencyId;
@@ -62,7 +72,10 @@ public sealed class CaseReadModel
         StatusChangedAtUtc        = source.StatusChangedAtUtc;
         ClosedAtUtc               = source.ClosedAtUtc;
         UpdatedAtUtc              = source.ModifiedAt ?? source.StatusChangedAtUtc;
-        LastActivityAtUtc         = lastActivityAtUtc;
+        LastActivityAtUtc         = progress.LastActivityAtUtc;
+        LastSupplementAtUtc       = progress.LastSupplementAtUtc;
+        OpenTaskCount             = progress.OpenTaskCount;
+        NextTaskDueOn             = progress.NextTaskDueOn;
 
         if (incident is not null)
             ApplyIncident(incident);

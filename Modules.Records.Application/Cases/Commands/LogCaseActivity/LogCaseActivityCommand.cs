@@ -1,10 +1,8 @@
 using FluentValidation;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Domain.Abstractions;
-using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Cases.Commands.LogCaseActivity;
@@ -52,28 +50,10 @@ public sealed class LogCaseActivityHandler(
         CaseCommandSupport.EnsureCanWork(caseRecord, userId, currentUser, "log activity on");
 
         var typeCode = request.TypeCode.Trim();
-        var knownType = await db.PicklistItems.AnyAsync(p =>
-            p.AgencyId == caseRecord.AgencyId &&
-            p.PicklistType == PicklistTypes.CaseActivityType &&
-            p.Value == typeCode &&
-            p.IsActive, cancellationToken);
-        if (!knownType)
-            throw new InvalidOperationException("Choose one of the agency's activity types.");
+        await CaseCommandSupport.EnsureActivityTypeAsync(db, caseRecord.AgencyId, typeCode, "Choose one of the agency's activity types.", cancellationToken);
+        await CaseCommandSupport.EnsureNarrativeOnIncidentAsync(db, caseRecord, request.NarrativeId, cancellationToken);
 
-        if (request.NarrativeId is { } narrativeId && narrativeId != Guid.Empty)
-        {
-            var onIncident = await db.NarrativeLinks.AnyAsync(l =>
-                l.NarrativeId == narrativeId &&
-                l.OwnerType == NarrativeOwnerTypes.Incident &&
-                l.OwnerId == caseRecord.IncidentId, cancellationToken)
-                && await db.Narratives.AnyAsync(n => n.Id == narrativeId, cancellationToken);
-            if (!onIncident)
-                throw new InvalidOperationException("Link a supplement written on this case's incident.");
-        }
-
-        var performedOn = request.PerformedOnUtc.Kind == DateTimeKind.Unspecified
-            ? DateTime.SpecifyKind(request.PerformedOnUtc, DateTimeKind.Utc)
-            : request.PerformedOnUtc.ToUniversalTime();
+        var performedOn = CaseCommandSupport.AsUtc(request.PerformedOnUtc);
 
         var entry = caseRecord.LogActivity(typeCode, performedOn, request.Summary, request.NarrativeId, userId, DateTime.UtcNow);
         db.CaseActivities.Add(entry);

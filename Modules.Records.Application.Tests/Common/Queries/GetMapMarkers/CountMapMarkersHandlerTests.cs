@@ -232,6 +232,7 @@ public sealed class CountMapMarkersHandlerTests
         public DbSet<IncidentChargeLink>            IncidentChargeLinks            => throw new NotImplementedException();
         public DbSet<Case> Cases => throw new NotImplementedException();
         public DbSet<CaseActivity> CaseActivities => throw new NotImplementedException();
+        public DbSet<CaseTask> CaseTasks => throw new NotImplementedException();
         public DbSet<CaseReadModel> CaseReadModels => throw new NotImplementedException();
         public DbSet<NameReadModel>                 NameReadModels                 => throw new NotImplementedException();
         public DbSet<MugshotReadModel>              MugshotReadModels              => throw new NotImplementedException();

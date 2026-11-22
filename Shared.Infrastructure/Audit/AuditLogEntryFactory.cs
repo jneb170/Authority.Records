@@ -181,6 +181,20 @@ internal static class AuditLogEntryFactory
                     $"Case activity logged ({logged.TypeCode}).");
             case CaseActivityStruckDomainEvent:
                 return new AuditLogMetadata("Information", "Case", "ActivityStruck", "Case activity entry struck.");
+            case CaseTaskAssignedDomainEvent task:
+                return new AuditLogMetadata("Information", "Case", "TaskAssigned",
+                    $"Case task assigned ({task.TypeCode}, due {task.DueOn:yyyy-MM-dd}).");
+            case CaseTaskChangedDomainEvent taskChanged:
+                return new AuditLogMetadata("Information", "Case", "TaskChanged",
+                    taskChanged.PreviousAssigneeUserId != taskChanged.AssigneeUserId
+                        ? (taskChanged.PreviousDueOn != taskChanged.DueOn
+                            ? $"Case task reassigned and due date moved to {taskChanged.DueOn:yyyy-MM-dd}."
+                            : "Case task reassigned.")
+                        : $"Case task due date moved from {taskChanged.PreviousDueOn:yyyy-MM-dd} to {taskChanged.DueOn:yyyy-MM-dd}.");
+            case CaseTaskCompletedDomainEvent:
+                return new AuditLogMetadata("Information", "Case", "TaskCompleted", "Case task completed.");
+            case CaseTaskCancelledDomainEvent:
+                return new AuditLogMetadata("Information", "Case", "TaskCancelled", "Case task cancelled.");
             case CaseStatusChangedDomainEvent changed:
                 var disposition = changed.Disposition is null ? "" : $" ({CaseDispositions.Label(changed.Disposition)})";
                 return new AuditLogMetadata("Information", "Case", "StatusChanged",

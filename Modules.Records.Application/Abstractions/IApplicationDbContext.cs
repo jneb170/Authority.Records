@@ -33,6 +33,7 @@ public interface IApplicationDbContext
     DbSet<IncidentChargeLink> IncidentChargeLinks { get; }
     DbSet<Case> Cases { get; }
     DbSet<CaseActivity> CaseActivities { get; }
+    DbSet<CaseTask> CaseTasks { get; }
 
     DbSet<IncidentReadModel> IncidentReadModels { get; }
     DbSet<ArrestReadModel> ArrestReadModels { get; }

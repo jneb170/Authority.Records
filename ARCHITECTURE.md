@@ -143,6 +143,13 @@ Entity
 - Append-only: a mistaken entry is struck (who, when, why) and stays visible. Events carry ids and the type code, never the summary text.
 - "Last activity" on `CaseReadModel` is the latest non-struck entry or supplement written on the incident since the case opened (`CaseActivityClock`, shared by the projection and the rebuild). Cases with nothing logged, written or assigned for the agency's `CaseStalledAfterDays` (default 30) form the "No recent activity" queue.
 
+#### `CaseTask`
+- Work still to be done on a case: type (the `CaseActivityType` picklist), short instructions, an assignee (anyone who can hold cases, not only the primary investigator) and a due date (`DateOnly`, the agency's calendar; overdue from the day after). Status Open, Done or Cancelled.
+- Created by `Case.AssignTask` (not on a suspended or closed case) and stored like `CaseActivity`: its own table (`CaseTasks`) and `RowVersion`, so it never touches the `Cases` row. `Case.CompleteTask` logs the activity-log entry of the task's type and points the task at it; a task that is no longer needed is cancelled with a reason and stays visible.
+- `Case.Suspend` and `Case.Close` take the count of open tasks and refuse while any remain. Reassigning a case moves the previous investigator's open tasks to the new one, keeping their due dates.
+- `CaseReadModel` carries `OpenTaskCount`, `NextTaskDueOn` and `LastSupplementAtUtc`. The "Overdue" queue holds open cases with a task past due, or active cases whose progress supplement is past due under the agency's `CaseSupplementIntervalDays` (default 30, 0 for off; pending statuses stop the clock). Dates are compared in the agency's time zone (`CaseClock`).
+- Events carry ids, the type code and due dates, never the instructions.
+
 ### Association Aggregates
 
 - `IncidentArrestLink` models the association between an `Incident` and an `Arrest`.
@@ -430,7 +437,7 @@ Shows incident fields, status badge, lock badge, and linked arrest/citation list
 - `DisposeAsync` stops the timer only — does **not** release the lock (intentional: navigating away does not release the lock)
 
 #### `Cases/CaseList.razor` (`/cases`) and `Cases/CaseDetails.razor` (`/incidents/{n}/case`)
-Case queues (My cases, Unassigned, All open, No recent activity, Suspended, Closed) from `CaseReadModel`, with an open-caseload table for supervisors; the case file shows the case, role-dependent actions (log activity, assign, change status, return to queue, suspend, close, reopen), the activity log with strike, the report and supplements (`NarrativesSection`, where the investigator writes supplements without the incident lock) and the history timeline. `CasePanel` shows the case on the incident page.
+Case queues (My cases, Unassigned, All open, Overdue, No recent activity, Suspended, Closed) from `CaseReadModel`, a "My tasks" list of the signed-in user's open tasks on any case, and an open-caseload table for supervisors; the case file shows the case, role-dependent actions (log activity, assign task, assign, change status, return to queue, suspend, close, reopen), the tasks with done, change and cancel, the activity log with strike, the report and supplements (`NarrativesSection`, where the investigator writes supplements without the incident lock) and the history timeline. `CasePanel` shows the case on the incident page.
 
 #### `IncidentCreate.razor`
 Simple form. Uses a `_submitting` guard to prevent double-submit. On success, navigates to the new incident's detail page.

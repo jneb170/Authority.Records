@@ -42,13 +42,22 @@ internal static class DemoCases
         string? SuspendCode,
         string? CloseCode,
         string? Explanation,
-        Work[]? Activities = null);
+        Work[]? Activities = null,
+        Chore[]? Tasks = null);
 
     /// <summary>
     /// An activity-log entry, done by the case's investigator. <paramref name="At"/> places it
     /// between the assignment (0) and now, or the suspension for a suspended case (1).
     /// </summary>
-    private sealed record Work(string Type, double At, string Summary);
+    /// <param name="Task">When set, the work was first assigned as a task with these instructions, and this entry completed it.</param>
+    private sealed record Work(string Type, double At, string Summary, string? Task = null);
+
+    /// <summary>
+    /// An open task on the case, assigned <paramref name="AssignedDaysAgo"/> days ago by the case's
+    /// investigator and due <paramref name="DueInDays"/> from today (negative is overdue). It is for
+    /// the investigator unless <paramref name="For"/> names the other one.
+    /// </summary>
+    private sealed record Chore(string Type, string Instructions, int DueInDays, int AssignedDaysAgo, Who? For = null);
 
     /// <summary>
     /// What happened to each seeded incident's case. The shoplift is left in the unassigned queue
@@ -63,17 +72,26 @@ internal static class DemoCases
             [
                 new("VictimContact", 0.05, "Met the store manager and confirmed the loss: register drawer (about $240) and several boxes of OTC medication."),
                 new("VideoReview", 0.2, "Reviewed the full exterior footage: one male, dark hooded sweatshirt, in at 02:47 and out at 02:58 with a black duffel bag. No vehicle in frame."),
-                new("LabSubmission", 0.35, "Lab result on the register latents: match to Marcus Carter."),
+                new("LabSubmission", 0.35, "Lab result on the register latents: match to Marcus Carter.",
+                    Task: "Follow up with the lab on the latents lifted from the register."),
                 new("ArrestWarrant", 0.5, "Arrest warrant for Carter signed by the magistrate."),
                 new("ProsecutorConference", 0.9, "Walked the ADA through the prints and the video; charging decision expected next week."),
+            ],
+            [
+                new("VictimContact", "Get the store's written loss statement and a restitution figure for the ADA.", 5, 1),
+                new("PawnCheck", "Run Marcus Carter through the pawn database for the OTC medication and anything else from the store.", 1, 2, Who.Persons),
             ]),
         new("26-004588", Who.Persons, "CrimesAgainstPersons", "Robbery with an arrest near the scene; follow-up for the filing packet.",
             CaseStatus.PendingLab, "Store video sent to the lab for comparison with the booking photo.",
             null, null, null,
             [
                 new("WitnessInterview", 0.2, "Recorded statement from the clerk: the suspect said he had a gun, but she never saw one."),
-                new("VideoReview", 0.45, "Pulled the store video; the suspect's face is clear at the counter."),
+                new("VideoReview", 0.45, "Pulled the store video; the suspect's face is clear at the counter.",
+                    Task: "Pull the store video before the system overwrites it."),
                 new("LabSubmission", 0.7, "Sent the video to the lab for a still-image comparison with the booking photo."),
+            ],
+            [
+                new("LabSubmission", "Call the lab for the still-image comparison result; the ADA wants it before filing.", 3, 2),
             ]),
         new("26-004421", Who.Property, "PropertyCrimes", null,
             null, null,
@@ -102,6 +120,9 @@ internal static class DemoCases
             null, null, null, null, null,
             [
                 new("VictimContact", 0.04, "Spoke with the complainant, who is keeping copies of the messages and will forward them."),
+            ],
+            [
+                new("VictimContact", "Collect the copies of the messages from the complainant and screenshot the sender's profile.", -2, 6),
             ]),
         // Left waiting for a supervisor; only its opening time is moved back.
         new("26-004571", null, null, null, null, null, null, null, null),
@@ -224,6 +245,20 @@ internal static class DemoCases
         }
         scripted += logged > 0 ? 1 : 0;
 
+        var assigned = 0;
+        foreach (var story in Stories.Where(s => s.Tasks is { Length: > 0 }))
+        {
+            try
+            {
+                assigned += await AssignTasksAsync(db, agencyId, story, detectives);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Demo dataset: could not assign tasks on the case for incident {IncidentNum}.", story.IncidentNum);
+            }
+        }
+        scripted += assigned > 0 ? 1 : 0;
+
         if (withoutCase.Count > 0 || scripted > 0)
         {
             await sender.Send(new RebuildReadModelsCommand());
@@ -259,12 +294,66 @@ internal static class DemoCases
             var at = DuringTheDay(start + TimeSpan.FromTicks((long)((end - start).Ticks * work.At)), index, start, end, previous);
             previous = at;
             // Logged shortly after it was done, as an investigator would.
-            db.CaseActivities.Add(caseRecord.LogActivity(work.Type, at, work.Summary, null, investigator, at.AddMinutes(25)));
+            if (work.Task is { } instructions && CaseStatuses.IsOpen(caseRecord.Status))
+            {
+                // Assigned to themselves a day or two before, due the day after it was done.
+                var assignedAt = at.AddDays(-2) < start ? start : at.AddDays(-2);
+                var task = caseRecord.AssignTask(
+                    work.Type, instructions, investigator, AgencyDate(at).AddDays(1), investigator, assignedAt, AgencyDate(assignedAt));
+                db.CaseTasks.Add(task);
+                db.CaseActivities.Add(caseRecord.CompleteTask(task, at, work.Summary, null, investigator, at.AddMinutes(25)));
+            }
+            else
+            {
+                db.CaseActivities.Add(caseRecord.LogActivity(work.Type, at, work.Summary, null, investigator, at.AddMinutes(25)));
+            }
         }
 
         await db.SaveChangesAsync();
         return story.Activities!.Length;
     }
+
+    /// <summary>
+    /// Gives the case its open tasks, once: only when it has no open tasks yet, is open and is held
+    /// by an investigator. Assigned in the past through the aggregate, so a task can already be
+    /// overdue today.
+    /// </summary>
+    private static async Task<int> AssignTasksAsync(AppDbContext db, Guid agencyId, Story story, IReadOnlyDictionary<Who, Guid> detectives)
+    {
+        var caseRecord = await db.Cases
+            .Where(c => c.AgencyId == agencyId)
+            .Where(c => db.Incidents.Any(i => i.Id == c.IncidentId && i.IncidentNum == story.IncidentNum))
+            .FirstOrDefaultAsync();
+        if (caseRecord?.PrimaryInvestigatorUserId is not { } investigator ||
+            !CaseStatuses.IsOpen(caseRecord.Status) ||
+            await db.CaseTasks.AnyAsync(t => t.CaseId == caseRecord.Id && t.Status == CaseTaskStatus.Open))
+            return 0;
+
+        var now = DateTime.UtcNow;
+        var today = AgencyDate(now);
+        var start = caseRecord.AssignedAtUtc ?? caseRecord.OpenedAtUtc;
+        var count = 0;
+        foreach (var chore in story.Tasks!)
+        {
+            var assignee = chore.For is { } who && detectives.TryGetValue(who, out var other) ? other : investigator;
+            // Never before the case was assigned (a case opened this morning gets this morning's tasks).
+            var assignedAt = DuringTheDay(now.AddDays(-chore.AssignedDaysAgo), count, start, now.AddMinutes(-30), null);
+            if (assignedAt < start)
+                assignedAt = start.AddMinutes(10 + count * 7) < now ? start.AddMinutes(10 + count * 7) : now;
+            var due = today.AddDays(chore.DueInDays);
+            if (due < AgencyDate(assignedAt))
+                due = AgencyDate(assignedAt);
+            db.CaseTasks.Add(caseRecord.AssignTask(chore.Type, chore.Instructions, assignee, due, investigator, assignedAt, AgencyDate(assignedAt)));
+            count++;
+        }
+
+        await db.SaveChangesAsync();
+        return count;
+    }
+
+    private static readonly TimeZoneInfo DemoZone = AgencyTimeZone.FromConfigValue(null);
+
+    private static DateOnly AgencyDate(DateTime utc) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utc, DemoZone));
 
     /// <summary>
     /// Moves a scripted time to working hours in the demo's Central time zone (15:00 to 22:00 UTC

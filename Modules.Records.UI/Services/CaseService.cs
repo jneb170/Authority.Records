@@ -2,6 +2,10 @@ using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Cases.Commands.AssignCase;
+using Modules.Records.Application.Cases.Commands.AssignCaseTask;
+using Modules.Records.Application.Cases.Commands.CancelCaseTask;
+using Modules.Records.Application.Cases.Commands.ChangeCaseTask;
+using Modules.Records.Application.Cases.Commands.CompleteCaseTask;
 using Modules.Records.Application.Cases.Commands.ChangeCaseStatus;
 using Modules.Records.Application.Cases.Commands.CloseCase;
 using Modules.Records.Application.Cases.Commands.LogCaseActivity;
@@ -14,6 +18,7 @@ using Modules.Records.Application.Cases.Queries.GetCaseAssignees;
 using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
 using Modules.Records.Application.Cases.Queries.GetCaseload;
 using Modules.Records.Application.Cases.Queries.GetCases;
+using Modules.Records.Application.Cases.Queries.GetMyCaseTasks;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Common;
 
@@ -37,6 +42,12 @@ public interface ICaseService
 
     Task<Guid> LogActivityAsync(Guid caseId, string typeCode, DateTime performedOnUtc, string summary, Guid? narrativeId);
     Task StrikeActivityAsync(Guid activityId, string reason);
+
+    Task<IReadOnlyList<CaseTaskListItemDto>> GetMyTasksAsync();
+    Task<Guid> AssignTaskAsync(Guid caseId, string typeCode, string instructions, Guid assigneeUserId, DateOnly dueOn);
+    Task ChangeTaskAsync(Guid taskId, Guid assigneeUserId, DateOnly dueOn);
+    Task<Guid> CompleteTaskAsync(Guid taskId, DateTime performedOnUtc, string summary, Guid? narrativeId);
+    Task CancelTaskAsync(Guid taskId, string reason);
 }
 
 /// <summary>Thin wrapper over the case commands and queries.</summary>
@@ -77,6 +88,19 @@ public sealed class CaseService(ISender sender) : ICaseService
 
     public Task StrikeActivityAsync(Guid activityId, string reason) =>
         sender.Send(new StrikeCaseActivityCommand(activityId, reason));
+
+    public Task<IReadOnlyList<CaseTaskListItemDto>> GetMyTasksAsync() => sender.Send(new GetMyCaseTasksQuery());
+
+    public Task<Guid> AssignTaskAsync(Guid caseId, string typeCode, string instructions, Guid assigneeUserId, DateOnly dueOn) =>
+        sender.Send(new AssignCaseTaskCommand(caseId, typeCode, instructions, assigneeUserId, dueOn));
+
+    public Task ChangeTaskAsync(Guid taskId, Guid assigneeUserId, DateOnly dueOn) =>
+        sender.Send(new ChangeCaseTaskCommand(taskId, assigneeUserId, dueOn));
+
+    public Task<Guid> CompleteTaskAsync(Guid taskId, DateTime performedOnUtc, string summary, Guid? narrativeId) =>
+        sender.Send(new CompleteCaseTaskCommand(taskId, performedOnUtc, summary, narrativeId));
+
+    public Task CancelTaskAsync(Guid taskId, string reason) => sender.Send(new CancelCaseTaskCommand(taskId, reason));
 }
 
 public static class UiErrors

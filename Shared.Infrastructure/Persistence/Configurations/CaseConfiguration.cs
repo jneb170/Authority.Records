@@ -77,6 +77,32 @@ public sealed class CaseActivityConfiguration : IEntityTypeConfiguration<CaseAct
     }
 }
 
+public sealed class CaseTaskConfiguration : IEntityTypeConfiguration<CaseTask>
+{
+    public void Configure(EntityTypeBuilder<CaseTask> builder)
+    {
+        builder.ToTable("CaseTasks");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+
+        // Like activity entries, each task is its own row with its own concurrency token.
+        builder.HasOne<Case>().WithMany().HasForeignKey(x => x.CaseId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(x => new { x.CaseId, x.Status });
+        builder.HasIndex(x => new { x.AssigneeUserId, x.Status, x.DueOn });
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId });
+
+        builder.Property(x => x.TypeCode).HasMaxLength(CaseActivity.MaxTypeCodeLength).IsRequired();
+        builder.Property(x => x.Instructions).HasMaxLength(CaseTask.MaxInstructionsLength).IsRequired();
+        builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
+        builder.Property(x => x.CancelReason).HasMaxLength(CaseTask.MaxCancelReasonLength);
+        builder.Ignore(x => x.IsOpen);
+
+        builder.Property(x => x.RowVersion)
+               .IsConcurrencyToken()
+               .ValueGeneratedNever();
+    }
+}
+
 public sealed class CaseReadModelConfiguration : IEntityTypeConfiguration<CaseReadModel>
 {
     public void Configure(EntityTypeBuilder<CaseReadModel> builder)

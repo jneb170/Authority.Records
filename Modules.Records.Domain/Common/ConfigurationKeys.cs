@@ -123,6 +123,18 @@ public static class ConfigurationKeys
 
     /// <summary>Fallback for <see cref="CaseStalledAfterDays"/>: a month, the usual progress-report interval.</summary>
     public const int DefaultCaseStalledAfterDays = 30;
+
+    /// <summary>
+    /// Days an active case may go without a new supplement before its progress supplement is
+    /// overdue. The clock starts when the case becomes active or is assigned to a new
+    /// investigator; pending statuses (lab, warrant, prosecution) stop it. A whole number from
+    /// 0 to 365, where 0 turns the requirement off; defaults to
+    /// <see cref="DefaultCaseSupplementIntervalDays"/> when unset or unparsable.
+    /// </summary>
+    public const string CaseSupplementIntervalDays = "CaseSupplementIntervalDays";
+
+    /// <summary>Fallback for <see cref="CaseSupplementIntervalDays"/>: a progress supplement every 30 days, a common policy.</summary>
+    public const int DefaultCaseSupplementIntervalDays = 30;
 }
 
 /// <summary>Values for <see cref="ConfigurationKeys.CaseIntakeMode"/>.</summary>

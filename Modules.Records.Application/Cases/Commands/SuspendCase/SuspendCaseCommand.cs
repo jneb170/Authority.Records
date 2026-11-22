@@ -32,7 +32,8 @@ public sealed class SuspendCaseHandler(IApplicationDbContext db, ITenantProvider
     public async Task Handle(SuspendCaseCommand request, CancellationToken cancellationToken)
     {
         var caseRecord = await CaseCommandSupport.LoadAsync(db, request.CaseId, cancellationToken);
-        caseRecord.Suspend(request.SuspensionReason, request.Reason, tenantProvider.GetUserId(), DateTime.UtcNow);
+        var openTasks = await CaseCommandSupport.CountOpenTasksAsync(db, caseRecord.Id, cancellationToken);
+        caseRecord.Suspend(request.SuspensionReason, request.Reason, tenantProvider.GetUserId(), DateTime.UtcNow, openTasks);
         await db.SaveChangesAsync(cancellationToken);
     }
 }

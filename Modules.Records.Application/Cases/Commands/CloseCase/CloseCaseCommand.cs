@@ -36,7 +36,9 @@ public sealed class CloseCaseHandler(IApplicationDbContext db, ITenantProvider t
 
         var hasArrest = await db.IncidentArrestLinks.AnyAsync(l => l.IncidentId == caseRecord.IncidentId, cancellationToken);
 
-        caseRecord.Close(request.Disposition, request.Reason, hasArrest, tenantProvider.GetUserId(), DateTime.UtcNow);
+        var openTasks = await CaseCommandSupport.CountOpenTasksAsync(db, caseRecord.Id, cancellationToken);
+
+        caseRecord.Close(request.Disposition, request.Reason, hasArrest, tenantProvider.GetUserId(), DateTime.UtcNow, openTasks);
         await db.SaveChangesAsync(cancellationToken);
     }
 }

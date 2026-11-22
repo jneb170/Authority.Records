@@ -222,6 +222,8 @@ internal static class DemoDataset
         (ConfigurationKeys.CaseIntakeMode, CaseIntakeModes.Queue),
         // Far shorter than a real agency's month, so the demo dataset (two weeks deep) has a quiet case to show.
         (ConfigurationKeys.CaseStalledAfterDays, "4"),
+        // A week rather than a month, for the same reason: the active case owes a progress supplement.
+        (ConfigurationKeys.CaseSupplementIntervalDays, "7"),
     ];
 
     /// <summary>

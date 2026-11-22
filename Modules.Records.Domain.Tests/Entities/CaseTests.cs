@@ -145,7 +145,7 @@ public sealed class CaseTests
     public void Assign_ClosedCase_Throws()
     {
         var c = AssignedCase();
-        c.Close(CaseDispositions.Unfounded, "Victim recanted.", false, Sergeant, Now.AddDays(2));
+        c.Close(CaseDispositions.Unfounded, "Victim recanted.", false, Sergeant, Now.AddDays(2), openTaskCount: 0);
 
         var ex = Assert.Throws<DomainException>(() => c.Assign(DetectiveB, null, null, Sergeant, Now.AddDays(3)));
         Assert.Equal("case.assign.not-open", ex.Code);
@@ -217,10 +217,10 @@ public sealed class CaseTests
     {
         var c = AssignedCase();
 
-        Assert.Throws<DomainException>(() => c.Suspend(CaseDispositions.Unfounded, "x", Sergeant, Now));
-        Assert.Throws<DomainException>(() => c.Suspend(CaseDispositions.LeadsExhausted, "", Sergeant, Now));
+        Assert.Throws<DomainException>(() => c.Suspend(CaseDispositions.Unfounded, "x", Sergeant, Now, openTaskCount: 0));
+        Assert.Throws<DomainException>(() => c.Suspend(CaseDispositions.LeadsExhausted, "", Sergeant, Now, openTaskCount: 0));
 
-        c.Suspend(CaseDispositions.LeadsExhausted, "Canvass and pawn checks negative.", Sergeant, Now.AddDays(10));
+        c.Suspend(CaseDispositions.LeadsExhausted, "Canvass and pawn checks negative.", Sergeant, Now.AddDays(10), openTaskCount: 0);
 
         Assert.Equal(CaseStatus.Suspended, c.Status);
         Assert.Equal(CaseDispositions.LeadsExhausted, c.Disposition);
@@ -233,7 +233,7 @@ public sealed class CaseTests
     public void Suspend_UnassignedCase_Throws()
     {
         var c = OpenCase();
-        Assert.Throws<DomainException>(() => c.Suspend(CaseDispositions.LeadsExhausted, "No leads", Sergeant, Now));
+        Assert.Throws<DomainException>(() => c.Suspend(CaseDispositions.LeadsExhausted, "No leads", Sergeant, Now, openTaskCount: 0));
     }
 
     [Fact]
@@ -242,10 +242,10 @@ public sealed class CaseTests
         var c = AssignedCase();
 
         var ex = Assert.Throws<DomainException>(() =>
-            c.Close(CaseDispositions.ClearedByArrest, "Suspect arrested on warrant.", incidentHasLinkedArrest: false, Sergeant, Now));
+            c.Close(CaseDispositions.ClearedByArrest, "Suspect arrested on warrant.", incidentHasLinkedArrest: false, Sergeant, Now, openTaskCount: 0));
         Assert.Equal("case.close.no-arrest", ex.Code);
 
-        c.Close(CaseDispositions.ClearedByArrest, "Suspect arrested on warrant.", incidentHasLinkedArrest: true, Sergeant, Now.AddDays(5));
+        c.Close(CaseDispositions.ClearedByArrest, "Suspect arrested on warrant.", incidentHasLinkedArrest: true, Sergeant, Now.AddDays(5), openTaskCount: 0);
 
         Assert.Equal(CaseStatus.Closed, c.Status);
         Assert.Equal(Now.AddDays(5), c.ClosedAtUtc);
@@ -258,11 +258,11 @@ public sealed class CaseTests
     {
         var assigned = AssignedCase();
         var ex = Assert.Throws<DomainException>(() =>
-            assigned.Close(CaseDispositions.ClosedAtIntake, "No solvability factors.", false, Sergeant, Now));
+            assigned.Close(CaseDispositions.ClosedAtIntake, "No solvability factors.", false, Sergeant, Now, openTaskCount: 0));
         Assert.Equal("case.close.intake-assigned", ex.Code);
 
         var unassigned = OpenCase();
-        unassigned.Close(CaseDispositions.ClosedAtIntake, "No solvability factors; victim notified by letter.", false, Sergeant, Now);
+        unassigned.Close(CaseDispositions.ClosedAtIntake, "No solvability factors; victim notified by letter.", false, Sergeant, Now, openTaskCount: 0);
         Assert.Equal(CaseStatus.Closed, unassigned.Status);
         Assert.Null(unassigned.PrimaryInvestigatorUserId);
     }
@@ -271,14 +271,14 @@ public sealed class CaseTests
     public void Close_WithSuspensionCode_Throws()
     {
         var c = AssignedCase();
-        Assert.Throws<DomainException>(() => c.Close(CaseDispositions.LeadsExhausted, "x", false, Sergeant, Now));
+        Assert.Throws<DomainException>(() => c.Close(CaseDispositions.LeadsExhausted, "x", false, Sergeant, Now, openTaskCount: 0));
     }
 
     [Fact]
     public void Reopen_WhenInvestigatorStillActive_ReturnsToThemAsActive()
     {
         var c = AssignedCase(DetectiveA);
-        c.Suspend(CaseDispositions.SuspectUnidentified, "No suspect.", Sergeant, Now.AddDays(3));
+        c.Suspend(CaseDispositions.SuspectUnidentified, "No suspect.", Sergeant, Now.AddDays(3), openTaskCount: 0);
 
         c.Reopen("Pawn hit on stolen laptop.", previousInvestigatorCanHoldCases: true, Sergeant, Now.AddDays(30));
 
@@ -294,7 +294,7 @@ public sealed class CaseTests
     public void Reopen_WhenInvestigatorInactive_GoesToUnassignedQueue()
     {
         var c = AssignedCase(DetectiveA);
-        c.Close(CaseDispositions.ProsecutionDeclined, "DA declined.", false, Sergeant, Now.AddDays(3));
+        c.Close(CaseDispositions.ProsecutionDeclined, "DA declined.", false, Sergeant, Now.AddDays(3), openTaskCount: 0);
         c.ClearDomainEvents();
 
         c.Reopen("New witness came forward.", previousInvestigatorCanHoldCases: false, Sergeant, Now.AddDays(60));
@@ -320,9 +320,9 @@ public sealed class CaseTests
         c.Assign(DetectiveA, null, null, Sergeant, Now);
         c.ChangeStatus(CaseStatus.PendingWarrant, "Warrant issued", DetectiveA, Now.AddDays(1));
         c.Assign(DetectiveB, null, "Workload", Sergeant, Now.AddDays(2));
-        c.Suspend(CaseDispositions.VictimUnreachable, "Three attempts, letter sent.", Sergeant, Now.AddDays(3));
+        c.Suspend(CaseDispositions.VictimUnreachable, "Three attempts, letter sent.", Sergeant, Now.AddDays(3), openTaskCount: 0);
         c.Reopen("Victim called back.", true, Sergeant, Now.AddDays(4));
-        c.Close(CaseDispositions.ClearedByArrest, "Arrested.", true, Sergeant, Now.AddDays(5));
+        c.Close(CaseDispositions.ClearedByArrest, "Arrested.", true, Sergeant, Now.AddDays(5), openTaskCount: 0);
 
         Assert.Equal(
             [CaseStatus.Unassigned, CaseStatus.Active, CaseStatus.PendingWarrant, CaseStatus.Suspended, CaseStatus.Active, CaseStatus.Closed],
@@ -335,7 +335,7 @@ public sealed class CaseTests
     {
         var c = AssignedCase();
         var ex = Assert.Throws<DomainException>(() =>
-            c.Suspend(CaseDispositions.LeadsExhausted, new string('x', Case.MaxReasonLength + 1), Sergeant, Now));
+            c.Suspend(CaseDispositions.LeadsExhausted, new string('x', Case.MaxReasonLength + 1), Sergeant, Now, openTaskCount: 0));
         Assert.Equal("case.reason.length", ex.Code);
     }
 
@@ -398,7 +398,7 @@ public sealed class CaseTests
         Assert.NotNull(unassigned.LogActivity("Other", Now, "Screened by sergeant.", null, Sergeant, Now));
 
         var suspended = AssignedCase();
-        suspended.Suspend(CaseDispositions.LeadsExhausted, "Nothing more to do.", Sergeant, Now);
+        suspended.Suspend(CaseDispositions.LeadsExhausted, "Nothing more to do.", Sergeant, Now, openTaskCount: 0);
         Assert.NotNull(suspended.LogActivity("VictimContact", Now, "Victim called back; nothing new.", null, DetectiveA, Now));
     }
 
@@ -406,7 +406,7 @@ public sealed class CaseTests
     public void LogActivity_OnClosedCase_Throws()
     {
         var c = AssignedCase();
-        c.Close(CaseDispositions.Unfounded, "No offense occurred.", false, Sergeant, Now);
+        c.Close(CaseDispositions.Unfounded, "No offense occurred.", false, Sergeant, Now, openTaskCount: 0);
 
         var ex = Assert.Throws<DomainException>(() => c.LogActivity("Other", Now, "Late note", null, DetectiveA, Now));
         Assert.Equal("case.activity.closed", ex.Code);
@@ -468,5 +468,213 @@ public sealed class CaseTests
         entry.Strike("Duplicate", DetectiveA, Now);
         Assert.Equal("case.activity.already-struck",
             Assert.Throws<DomainException>(() => entry.Strike("Again", DetectiveA, Now)).Code);
+    }
+
+    // ---- Tasks ----
+
+    private static readonly DateOnly Today = DateOnly.FromDateTime(Now);
+
+    [Fact]
+    public void AssignTask_CreatesOpenTaskWithoutChangingTheCase()
+    {
+        var c = AssignedCase();
+        var version = c.Version;
+
+        var task = c.AssignTask(" VictimContact ", "  Call the victim about the stolen laptop. ", DetectiveB, Today.AddDays(3), DetectiveA, Now, Today);
+
+        Assert.Equal(version, c.Version);
+        Assert.Empty(c.DomainEvents);
+        Assert.Equal(c.Id, task.CaseId);
+        Assert.Equal(c.IncidentId, task.IncidentId);
+        Assert.Equal(c.AgencyId, task.AgencyId);
+        Assert.Equal("VictimContact", task.TypeCode);
+        Assert.Equal("Call the victim about the stolen laptop.", task.Instructions);
+        Assert.Equal(DetectiveB, task.AssigneeUserId);
+        Assert.Equal(Today.AddDays(3), task.DueOn);
+        Assert.Equal(CaseTaskStatus.Open, task.Status);
+        Assert.Equal(DetectiveA, task.AssignedByUserId);
+        Assert.Equal(Now, task.AssignedOnUtc);
+
+        var assigned = Assert.IsType<CaseTaskAssignedDomainEvent>(Assert.Single(task.DomainEvents));
+        Assert.Equal(task.Id, assigned.TaskId);
+        Assert.Equal(DetectiveB, assigned.AssigneeUserId);
+        Assert.Equal(Today.AddDays(3), assigned.DueOn);
+        Assert.DoesNotContain(assigned.GetType().GetProperties(), p => p.Name.Contains("Instruction"));
+    }
+
+    [Fact]
+    public void AssignTask_DueToday_IsAllowed_InThePast_OrTooFarAhead_Throws()
+    {
+        var c = AssignedCase();
+
+        Assert.True(c.AssignTask("Canvass", "Knock doors", DetectiveA, Today, DetectiveA, Now, Today).IsOpen);
+        Assert.Equal("case.task.due-past",
+            Assert.Throws<DomainException>(() => c.AssignTask("Canvass", "x", DetectiveA, Today.AddDays(-1), DetectiveA, Now, Today)).Code);
+        Assert.Equal("case.task.due-far",
+            Assert.Throws<DomainException>(() => c.AssignTask("Canvass", "x", DetectiveA, Today.AddDays(CaseTask.MaxDaysAhead + 1), DetectiveA, Now, Today)).Code);
+    }
+
+    [Theory]
+    [InlineData("", "Do it", "case.task.type")]
+    [InlineData("Canvass", " ", "case.task.instructions")]
+    public void AssignTask_RequiresTypeAndInstructions(string type, string instructions, string code)
+    {
+        Assert.Equal(code,
+            Assert.Throws<DomainException>(() => AssignedCase().AssignTask(type, instructions, DetectiveA, Today, DetectiveA, Now, Today)).Code);
+    }
+
+    [Fact]
+    public void AssignTask_RequiresAnAssigneeAndShortInstructions()
+    {
+        var c = AssignedCase();
+        Assert.Equal("case.task.assignee",
+            Assert.Throws<DomainException>(() => c.AssignTask("Canvass", "x", Guid.Empty, Today, DetectiveA, Now, Today)).Code);
+        Assert.Equal("case.task.instructions-length",
+            Assert.Throws<DomainException>(() => c.AssignTask("Canvass", new string('x', CaseTask.MaxInstructionsLength + 1), DetectiveA, Today, DetectiveA, Now, Today)).Code);
+    }
+
+    [Fact]
+    public void AssignTask_OnUnassignedCase_IsAllowed_OnSuspendedOrClosed_Throws()
+    {
+        Assert.True(OpenCase().AssignTask("VictimContact", "First contact", DetectiveA, Today, Sergeant, Now, Today).IsOpen);
+
+        var suspended = AssignedCase();
+        suspended.Suspend(CaseDispositions.LeadsExhausted, "Nothing more to do.", Sergeant, Now, openTaskCount: 0);
+        Assert.Equal("case.task.not-open",
+            Assert.Throws<DomainException>(() => suspended.AssignTask("Canvass", "x", DetectiveA, Today, Sergeant, Now, Today)).Code);
+
+        var closed = AssignedCase();
+        closed.Close(CaseDispositions.Unfounded, "No offense occurred.", false, Sergeant, Now, openTaskCount: 0);
+        Assert.Equal("case.task.not-open",
+            Assert.Throws<DomainException>(() => closed.AssignTask("Canvass", "x", DetectiveA, Today, Sergeant, Now, Today)).Code);
+    }
+
+    [Fact]
+    public void CompleteTask_LogsTheActivityWithTheTasksTypeAndLinksIt()
+    {
+        var c = AssignedCase();
+        var task = c.AssignTask("LabSubmission", "Submit the swabs", DetectiveB, Today.AddDays(2), DetectiveA, Now, Today);
+        task.ClearDomainEvents();
+
+        var entry = c.CompleteTask(task, Now.AddHours(-1), " Swabs taken to the DPS lab. ", null, DetectiveB, Now);
+
+        Assert.Equal("LabSubmission", entry.TypeCode);
+        Assert.Equal("Swabs taken to the DPS lab.", entry.Summary);
+        Assert.Equal(DetectiveB, entry.PerformedByUserId);
+        Assert.Equal(Now.AddHours(-1), entry.PerformedOnUtc);
+        Assert.Equal(CaseTaskStatus.Done, task.Status);
+        Assert.Equal(entry.Id, task.CompletedActivityId);
+        Assert.Equal(DetectiveB, task.CompletedByUserId);
+        Assert.Equal(Now, task.CompletedOnUtc);
+        Assert.False(task.IsOverdueOn(Today.AddDays(10)));
+
+        var completed = Assert.IsType<CaseTaskCompletedDomainEvent>(Assert.Single(task.DomainEvents));
+        Assert.Equal(entry.Id, completed.ActivityId);
+        Assert.IsType<CaseActivityLoggedDomainEvent>(Assert.Single(entry.DomainEvents));
+    }
+
+    [Fact]
+    public void CompleteTask_Twice_OrFromAnotherCase_OrCancelled_Throws()
+    {
+        var c = AssignedCase();
+        var task = c.AssignTask("Canvass", "Knock doors", DetectiveA, Today, DetectiveA, Now, Today);
+        c.CompleteTask(task, Now, "Done", null, DetectiveA, Now);
+        Assert.Equal("case.task.not-open",
+            Assert.Throws<DomainException>(() => c.CompleteTask(task, Now, "Again", null, DetectiveA, Now)).Code);
+
+        var other = AssignedCase().AssignTask("Canvass", "Elsewhere", DetectiveA, Today, DetectiveA, Now, Today);
+        Assert.Equal("case.task.other-case",
+            Assert.Throws<DomainException>(() => c.CompleteTask(other, Now, "Done", null, DetectiveA, Now)).Code);
+
+        var cancelled = c.AssignTask("PawnCheck", "Check pawn", DetectiveA, Today, DetectiveA, Now, Today);
+        cancelled.Cancel("Property recovered.", Sergeant, Now);
+        Assert.Equal("case.task.not-open",
+            Assert.Throws<DomainException>(() => c.CompleteTask(cancelled, Now, "Done", null, DetectiveA, Now)).Code);
+    }
+
+    [Fact]
+    public void CompleteTask_NeedsASummary_AndLeavesTheTaskOpenWhenItFails()
+    {
+        var c = AssignedCase();
+        var task = c.AssignTask("Canvass", "Knock doors", DetectiveA, Today, DetectiveA, Now, Today);
+
+        Assert.Equal("case.activity.summary",
+            Assert.Throws<DomainException>(() => c.CompleteTask(task, Now, " ", null, DetectiveA, Now)).Code);
+        Assert.True(task.IsOpen);
+    }
+
+    [Fact]
+    public void Cancel_KeepsTheTaskAndRecordsWhoAndWhy()
+    {
+        var task = AssignedCase().AssignTask("PawnCheck", "Check the pawn database", DetectiveA, Today, DetectiveA, Now, Today);
+        task.ClearDomainEvents();
+
+        Assert.Equal("case.task.cancel-reason",
+            Assert.Throws<DomainException>(() => task.Cancel(" ", Sergeant, Now)).Code);
+
+        task.Cancel(" Property recovered by the owner. ", Sergeant, Now.AddHours(2));
+
+        Assert.Equal(CaseTaskStatus.Cancelled, task.Status);
+        Assert.Equal("Property recovered by the owner.", task.CancelReason);
+        Assert.Equal(Sergeant, task.CancelledByUserId);
+        Assert.Equal(Now.AddHours(2), task.CancelledOnUtc);
+        Assert.IsType<CaseTaskCancelledDomainEvent>(Assert.Single(task.DomainEvents));
+        Assert.Equal("case.task.not-open",
+            Assert.Throws<DomainException>(() => task.Cancel("Again", Sergeant, Now)).Code);
+    }
+
+    [Fact]
+    public void Change_MovesAssigneeAndDueDate_AndIsANoOpWhenNothingChanges()
+    {
+        var task = AssignedCase().AssignTask("Canvass", "Knock doors", DetectiveA, Today.AddDays(1), DetectiveA, Now, Today);
+        task.ClearDomainEvents();
+
+        task.Change(DetectiveA, Today.AddDays(1), Sergeant, Now, Today);
+        Assert.Empty(task.DomainEvents);
+
+        task.Change(DetectiveB, Today.AddDays(5), Sergeant, Now, Today);
+
+        Assert.Equal(DetectiveB, task.AssigneeUserId);
+        Assert.Equal(Today.AddDays(5), task.DueOn);
+        var changed = Assert.IsType<CaseTaskChangedDomainEvent>(Assert.Single(task.DomainEvents));
+        Assert.Equal(DetectiveA, changed.PreviousAssigneeUserId);
+        Assert.Equal(Today.AddDays(1), changed.PreviousDueOn);
+    }
+
+    [Fact]
+    public void Change_OverdueTask_CanMoveToSomeoneElseKeepingItsDate_ButNotToANewPastDate()
+    {
+        var task = AssignedCase().AssignTask("Canvass", "Knock doors", DetectiveA, Today, DetectiveA, Now, Today);
+        var later = Today.AddDays(3);
+        Assert.True(task.IsOverdueOn(later));
+
+        task.Change(DetectiveB, Today, Sergeant, Now, later);
+        Assert.Equal(DetectiveB, task.AssigneeUserId);
+        Assert.True(task.IsOverdueOn(later));
+
+        Assert.Equal("case.task.due-past",
+            Assert.Throws<DomainException>(() => task.Change(DetectiveB, later.AddDays(-1), Sergeant, Now, later)).Code);
+    }
+
+    [Fact]
+    public void IsOverdue_FromTheDayAfterTheDueDate()
+    {
+        var task = AssignedCase().AssignTask("Canvass", "Knock doors", DetectiveA, Today, DetectiveA, Now, Today);
+
+        Assert.False(task.IsOverdueOn(Today));
+        Assert.True(task.IsOverdueOn(Today.AddDays(1)));
+    }
+
+    [Fact]
+    public void SuspendOrClose_WithOpenTasks_Throws()
+    {
+        var c = AssignedCase();
+
+        Assert.Equal("case.open-tasks",
+            Assert.Throws<DomainException>(() => c.Suspend(CaseDispositions.LeadsExhausted, "No leads.", Sergeant, Now, openTaskCount: 1)).Code);
+        var close = Assert.Throws<DomainException>(() => c.Close(CaseDispositions.Unfounded, "No offense.", false, Sergeant, Now, openTaskCount: 2));
+        Assert.Equal("case.open-tasks", close.Code);
+        Assert.Contains("2 open tasks", close.Message);
+        Assert.Equal(CaseStatus.Active, c.Status);
     }
 }

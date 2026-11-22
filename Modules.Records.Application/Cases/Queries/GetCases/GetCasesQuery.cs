@@ -22,6 +22,11 @@ public enum CaseQueue
     /// <c>CaseStalledAfterDays</c>, quietest first.
     /// </summary>
     Stalled,
+    /// <summary>
+    /// Open cases with a task past its due date, or active cases whose progress supplement is past
+    /// due under the agency's <c>CaseSupplementIntervalDays</c>; longest overdue first.
+    /// </summary>
+    Overdue,
     Suspended,
     Closed,
     All,
@@ -41,8 +46,7 @@ public sealed class GetCasesHandler(
 
     public async Task<IReadOnlyList<CaseListItemDto>> Handle(GetCasesQuery request, CancellationToken cancellationToken)
     {
-        var now = DateTime.UtcNow;
-        var stalledAfterDays = await CaseCommandSupport.GetStalledAfterDaysAsync(db, tenantProvider.GetAgencyId(), cancellationToken);
+        var clock = await CaseCommandSupport.GetClockAsync(db, tenantProvider.GetAgencyId(), DateTime.UtcNow, cancellationToken);
 
         var query = CaseQueues.Filter(
             db.CaseReadModels.AsNoTracking()
@@ -50,7 +54,7 @@ public sealed class GetCasesHandler(
                 .WhereAgencyScoped(tenantProvider.GetAgencyId()),
             request.Queue,
             tenantProvider.GetUserId(),
-            now.AddDays(-stalledAfterDays));
+            clock);
 
         if (request.InvestigatorUserId is { } investigator)
             query = query.Where(c => c.PrimaryInvestigatorUserId == investigator);
@@ -71,6 +75,15 @@ public sealed class GetCasesHandler(
                 .Take(MaxRows)
                 .ToList();
         }
+        else if (request.Queue == CaseQueue.Overdue)
+        {
+            // Longest overdue first, by the earlier of the task and supplement due dates.
+            rows = (await query.ToListAsync(cancellationToken))
+                .OrderBy(r => CaseListMapper.OverdueSince(r, clock))
+                .ThenBy(r => r.OpenedAtUtc)
+                .Take(MaxRows)
+                .ToList();
+        }
         else
         {
             // Working queues show the oldest first so nothing ages unnoticed; finished ones, the latest first.
@@ -80,7 +93,7 @@ public sealed class GetCasesHandler(
             rows = await query.Take(MaxRows).ToListAsync(cancellationToken);
         }
 
-        return await CaseListMapper.MapAsync(db, users, rows, now, stalledAfterDays, cancellationToken);
+        return await CaseListMapper.MapAsync(db, users, rows, clock, cancellationToken);
     }
 }
 
@@ -94,19 +107,22 @@ public sealed class GetCaseQueueCountsHandler(IApplicationDbContext db, ITenantP
     public async Task<CaseQueueCountsDto> Handle(GetCaseQueueCountsQuery request, CancellationToken cancellationToken)
     {
         var userId = tenantProvider.GetUserId();
-        var stalledAfterDays = await CaseCommandSupport.GetStalledAfterDaysAsync(db, tenantProvider.GetAgencyId(), cancellationToken);
-        var cutoff = DateTime.UtcNow.AddDays(-stalledAfterDays);
+        var clock = await CaseCommandSupport.GetClockAsync(db, tenantProvider.GetAgencyId(), DateTime.UtcNow, cancellationToken);
+        var cutoff = clock.StalledCutoffUtc;
 
         var rows = await db.CaseReadModels.AsNoTracking()
             .Where(c => c.JurisdictionId == tenantProvider.GetJurisdictionId())
             .WhereAgencyScoped(tenantProvider.GetAgencyId())
-            .Select(c => new { c.Status, c.PrimaryInvestigatorUserId, c.LastActivityAtUtc, c.AssignedAtUtc })
             .ToListAsync(cancellationToken);
 
         bool IsOpen(string s) => s != nameof(CaseStatus.Suspended) && s != nameof(CaseStatus.Closed);
-        bool IsStalled(string s, DateTime? last, DateTime? assigned) =>
-            IsOpen(s) && s != nameof(CaseStatus.Unassigned) &&
-            (last is null || last < cutoff) && (assigned is null || assigned < cutoff);
+        bool IsStalled(CaseReadModel c) =>
+            IsOpen(c.Status) && c.Status != nameof(CaseStatus.Unassigned) &&
+            (c.LastActivityAtUtc is null || c.LastActivityAtUtc < cutoff) && (c.AssignedAtUtc is null || c.AssignedAtUtc < cutoff);
+
+        var myTaskDueDates = await CaseTaskQueries.OpenTasksFor(db, userId)
+            .Select(t => t.DueOn)
+            .ToListAsync(cancellationToken);
 
         return new CaseQueueCountsDto(
             Mine:       rows.Count(c => IsOpen(c.Status) && c.PrimaryInvestigatorUserId == userId),
@@ -114,8 +130,12 @@ public sealed class GetCaseQueueCountsHandler(IApplicationDbContext db, ITenantP
             Open:       rows.Count(c => IsOpen(c.Status)),
             Suspended:  rows.Count(c => c.Status == nameof(CaseStatus.Suspended)),
             Closed:     rows.Count(c => c.Status == nameof(CaseStatus.Closed)),
-            Stalled:    rows.Count(c => IsStalled(c.Status, c.LastActivityAtUtc, c.AssignedAtUtc)),
-            StalledAfterDays: stalledAfterDays);
+            Stalled:    rows.Count(IsStalled),
+            StalledAfterDays: clock.StalledAfterDays,
+            Overdue:    rows.Count(c => CaseListMapper.OverdueSince(c, clock) is not null),
+            MyTasks:    myTaskDueDates.Count,
+            MyOverdueTasks: myTaskDueDates.Count(d => d < clock.Today),
+            SupplementIntervalDays: clock.SupplementIntervalDays);
     }
 }
 
@@ -124,19 +144,44 @@ internal static class CaseQueues
     private static readonly string Suspended = nameof(CaseStatus.Suspended);
     private static readonly string Closed = nameof(CaseStatus.Closed);
     private static readonly string Unassigned = nameof(CaseStatus.Unassigned);
+    private static readonly string Active = nameof(CaseStatus.Active);
 
-    /// <param name="stalledCutoffUtc">For <see cref="CaseQueue.Stalled"/>: nothing logged, written or assigned since this time.</param>
-    public static IQueryable<CaseReadModel> Filter(IQueryable<CaseReadModel> query, CaseQueue queue, Guid userId, DateTime stalledCutoffUtc) => queue switch
+    public static IQueryable<CaseReadModel> Filter(IQueryable<CaseReadModel> query, CaseQueue queue, Guid userId, CaseClock clock)
     {
-        CaseQueue.Mine       => query.Where(c => c.PrimaryInvestigatorUserId == userId && c.Status != Suspended && c.Status != Closed),
-        CaseQueue.Unassigned => query.Where(c => c.Status == Unassigned),
-        CaseQueue.Open       => query.Where(c => c.Status != Suspended && c.Status != Closed),
-        CaseQueue.Stalled    => query.Where(c =>
-                                    c.Status != Suspended && c.Status != Closed && c.Status != Unassigned &&
-                                    (c.LastActivityAtUtc == null || c.LastActivityAtUtc < stalledCutoffUtc) &&
-                                    (c.AssignedAtUtc == null || c.AssignedAtUtc < stalledCutoffUtc)),
-        CaseQueue.Suspended  => query.Where(c => c.Status == Suspended),
-        CaseQueue.Closed     => query.Where(c => c.Status == Closed),
-        _                    => query,
-    };
+        var stalledCutoffUtc = clock.StalledCutoffUtc;
+        return queue switch
+        {
+            CaseQueue.Mine       => query.Where(c => c.PrimaryInvestigatorUserId == userId && c.Status != Suspended && c.Status != Closed),
+            CaseQueue.Unassigned => query.Where(c => c.Status == Unassigned),
+            CaseQueue.Open       => query.Where(c => c.Status != Suspended && c.Status != Closed),
+            CaseQueue.Stalled    => query.Where(c =>
+                                        c.Status != Suspended && c.Status != Closed && c.Status != Unassigned &&
+                                        (c.LastActivityAtUtc == null || c.LastActivityAtUtc < stalledCutoffUtc) &&
+                                        (c.AssignedAtUtc == null || c.AssignedAtUtc < stalledCutoffUtc)),
+            CaseQueue.Overdue    => Overdue(query, clock),
+            CaseQueue.Suspended  => query.Where(c => c.Status == Suspended),
+            CaseQueue.Closed     => query.Where(c => c.Status == Closed),
+            _                    => query,
+        };
+    }
+
+    /// <summary>
+    /// The SQL form of <see cref="CaseListMapper.OverdueSince"/>: an open task due before today, or
+    /// an active case whose supplement clock (latest of the move to Active, the assignment and the
+    /// last supplement) started before the supplement cutoff.
+    /// </summary>
+    private static IQueryable<CaseReadModel> Overdue(IQueryable<CaseReadModel> query, CaseClock clock)
+    {
+        var today = clock.Today;
+        var open = query.Where(c => c.Status != Suspended && c.Status != Closed);
+        if (clock.SupplementCutoffUtc is not { } cutoff)
+            return open.Where(c => c.NextTaskDueOn != null && c.NextTaskDueOn < today);
+
+        return open.Where(c =>
+            (c.NextTaskDueOn != null && c.NextTaskDueOn < today) ||
+            (c.Status == Active &&
+             c.StatusChangedAtUtc < cutoff &&
+             (c.AssignedAtUtc == null || c.AssignedAtUtc < cutoff) &&
+             (c.LastSupplementAtUtc == null || c.LastSupplementAtUtc < cutoff)));
+    }
 }

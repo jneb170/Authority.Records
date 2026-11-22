@@ -8,7 +8,7 @@ using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Cases.Queries.GetCaseByIncident;
 
-/// <summary>The case on an incident (by the incident's record number), with its history; null when none is open.</summary>
+/// <summary>The case on an incident (by the incident's record number), with its history, activity log and tasks; null when none is open.</summary>
 [RequiresRole(RoleGroups.AgencyStaff)]
 public sealed record GetCaseByIncidentQuery(long IncidentRecordNumber) : IRequest<CaseDetailDto?>;
 
@@ -37,10 +37,20 @@ public sealed class GetCaseByIncidentHandler(
             .ThenByDescending(a => a.LoggedOnUtc)
             .ToListAsync(cancellationToken);
 
+        // Open tasks first, soonest due; then finished ones, latest first.
+        var tasks = (await db.CaseTasks.AsNoTracking()
+                .Where(t => t.CaseId == source.Id)
+                .ToListAsync(cancellationToken))
+            .OrderBy(t => t.IsOpen ? 0 : 1)
+            .ThenBy(t => t.IsOpen ? t.DueOn.DayNumber : -(t.CompletedOnUtc ?? t.CancelledOnUtc ?? t.AssignedOnUtc).Ticks)
+            .ThenBy(t => t.AssignedOnUtc)
+            .ToList();
+
         var userIds = source.Assignments
             .SelectMany(a => new[] { a.FromUserId, a.ToUserId, (Guid?)a.ByUserId })
             .Concat(source.StatusChanges.Select(s => (Guid?)s.ByUserId))
             .Concat(activities.SelectMany(a => new[] { (Guid?)a.PerformedByUserId, a.StruckByUserId }))
+            .Concat(tasks.SelectMany(t => new[] { (Guid?)t.AssigneeUserId, t.AssignedByUserId, t.CompletedByUserId, t.CancelledByUserId }))
             .Append(source.PrimaryInvestigatorUserId)
             .Where(id => id.HasValue)
             .Select(id => id!.Value);
@@ -77,14 +87,8 @@ public sealed class GetCaseByIncidentHandler(
         var hasArrest = await db.IncidentArrestLinks.AsNoTracking()
             .AnyAsync(l => l.IncidentId == source.IncidentId, cancellationToken);
 
-        var typeCodes = activities.Select(a => a.TypeCode).Distinct().ToList();
-        var typeLabels = typeCodes.Count == 0
-            ? new Dictionary<string, string>()
-            : await db.PicklistItems.AsNoTracking()
-                .Where(p => p.AgencyId == source.AgencyId &&
-                            p.PicklistType == PicklistTypes.CaseActivityType &&
-                            typeCodes.Contains(p.Value))
-                .ToDictionaryAsync(p => p.Value, p => p.Label, cancellationToken);
+        var typeLabels = await CaseTaskQueries.TypeLabelsAsync(
+            db, source.AgencyId, activities.Select(a => a.TypeCode).Concat(tasks.Select(t => t.TypeCode)), cancellationToken);
 
         var narrativeIds = activities.Where(a => a.NarrativeId.HasValue).Select(a => a.NarrativeId!.Value).Distinct().ToList();
         var narratives = narrativeIds.Count == 0
@@ -117,14 +121,17 @@ public sealed class GetCaseByIncidentHandler(
                 a.StrikeReason);
         }).ToList();
 
-        var stalledAfterDays = await CaseCommandSupport.GetStalledAfterDaysAsync(db, source.AgencyId, cancellationToken);
+        var clock = await CaseCommandSupport.GetClockAsync(db, source.AgencyId, DateTime.UtcNow, cancellationToken);
 
         return new CaseDetailDto(
-            CaseListMapper.Map(row, names, units, DateTime.UtcNow, stalledAfterDays),
+            CaseListMapper.Map(row, names, units, clock),
             source.DispositionReason,
             hasArrest,
             history.OrderByDescending(h => h.On).ThenByDescending(h => h.Order).Select(h => h.Entry).ToList(),
             activityDtos,
-            stalledAfterDays);
+            clock.StalledAfterDays,
+            tasks.Select(t => CaseTaskQueries.ToDto(t, typeLabels, names, clock)).ToList(),
+            clock.SupplementIntervalDays,
+            clock.Today);
     }
 }
