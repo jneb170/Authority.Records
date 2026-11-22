@@ -130,11 +130,21 @@ public sealed class ReportPersonTests
     }
 
     [Fact]
-    public void AgeAtTime_UsesTheReportsDateOfBirth_AndTheInvolvedDate()
+    public void AgeOn_UsesTheInvolvedDate_WhenOneWasGiven()
     {
         var involvement = Involve(Person(new DateTime(1990, 5, 20)), involvedOn: new DateTime(2026, 5, 19, 23, 30, 0));
 
-        Assert.Equal(35, involvement.AgeAtTime);
+        Assert.Equal(35, involvement.AgeOn(new DateTime(2026, 6, 1)));
+    }
+
+    [Fact]
+    public void AgeOn_FollowsTheReportsDate_WhenNoInvolvedDateWasGiven()
+    {
+        var involvement = Involve(Person(new DateTime(1990, 5, 20)));
+
+        Assert.Null(involvement.AgeOn(null)); // a draft with no date yet
+        Assert.Equal(35, involvement.AgeOn(new DateTime(2026, 5, 19)));
+        Assert.Equal(36, involvement.AgeOn(new DateTime(2026, 5, 20))); // the date corrected later
     }
 
     // ── What the report says about the person ─────────────────────────────
@@ -202,6 +212,31 @@ public sealed class ReportPersonTests
         Assert.Throws<DomainException>(() => involvement.UpdatePersonDetails(null, 30, 40, null, UserId));
         involvement.UpdatePersonDetails(true, null, null, "Manager on duty spoke for the store", UserId);
         Assert.True(involvement.StatementTaken);
+    }
+
+    [Fact]
+    public void UpdatePersonDetails_RefusesAnEstimate_WhenTheReportHasTheDateOfBirth()
+    {
+        var involvement = Involve(Person(new DateTime(1990, 5, 20)));
+
+        var ex = Assert.Throws<DomainException>(() => involvement.UpdatePersonDetails(null, 30, 35, null, UserId));
+        Assert.Equal("report.person.age", ex.Code);
+    }
+
+    [Fact]
+    public void RefreshSnapshot_BringingADateOfBirth_ClearsTheEstimate()
+    {
+        var unknown = Person(dob: null);
+        var involvement = Involve(unknown);
+        involvement.UpdatePersonDetails(null, 20, 30, null, UserId);
+        unknown.UpdateDetails(NameTypes.Person, "Smith", "John", "Q", SexId, null, new DateTime(1995, 1, 1), null, null,
+            70, 180, HairId, null, null, "Austin", "FBI123", "L1", "123-45-6789", true, null, new Ctx(UserId));
+
+        involvement.RefreshSnapshot(unknown, null, UserId);
+
+        Assert.Equal(new DateTime(1995, 1, 1), involvement.Snapshot!.DateOfBirth);
+        Assert.Null(involvement.EstimatedAgeLow);
+        Assert.Null(involvement.EstimatedAgeHigh);
     }
 
     [Fact]
@@ -281,7 +316,7 @@ public sealed class ReportPersonTests
         Assert.NotSame(involvement.Snapshot, moved.Snapshot);
         Assert.True(moved.StatementTaken);
         Assert.Equal("Blue jacket", moved.DescriptionAtTime);
-        Assert.Equal(36, moved.AgeAtTime);
+        Assert.Equal(36, moved.AgeOn(null));
     }
 
     [Fact]

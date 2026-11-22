@@ -503,31 +503,38 @@ time; injuries wait for the NIBRS victim work, where they are tied to offenses.
   written out, the primary phone, the source record number and who copied it when. It has no SSN,
   licence, FBI or local number: those stay on the name record. `NameInvolvement` gains
   `Snapshot`, `StatementTaken` (yes, no or not recorded), `EstimatedAgeLow/High` (one number is
-  an exact estimate; 0 to 120; a business has none), `DescriptionAtTime` (up to 2000) and
-  `AgeAtTime` (from the copy's date of birth and the involved date, `Common/PersonAge.cs`; a
-  leap-day birthday falls on 28 February, as in the filing packet). `UpdatePersonDetails` and
+  an exact estimate; 0 to 120; refused for a business and when the copy has a date of birth,
+  and cleared when a refresh brings one), `DescriptionAtTime` (up to 2000) and `AgeOn(reportDate)`
+  (from the copy's date of birth, on the involved date when one was given, otherwise on the
+  report's own date; `Common/PersonAge.cs`; a leap-day birthday falls on 28 February, as in the
+  filing packet). `UpdatePersonDetails` and
   `RefreshSnapshot` (the name must be the one linked and not retired) raise
   `ReportPersonDetailsUpdated` and `ReportPersonSnapshotRefreshed`, which carry ids, flags and
   ages only: the description is never in an event. A role change takes the copy and the details
   to the new involvement; a merge or relink moves the name link and leaves the copy as it was.
-- **Application**: `LinkNameInvolvement` now copies the person when linking, and dates the
-  involvement by the report (incident occurred, arrested, issued) when no date is given.
-  `UpdateReportPerson` and `RefreshReportPerson` (`RoleGroups.RecordWriters`, no lock, like the
-  other report links) are refused on a voided or archived incident; refreshing is also refused on
-  a closed one, which keeps what it was closed with (`Involvements/ReportPersons/ReportPersonRules.cs`).
+- **Application**: `LinkNameInvolvement` now copies the person when linking. No date is copied
+  onto the involvement: the age is worked out when queried from the report's own date on the
+  agency's calendar (the incident's UTC occurred time converted with the agency time zone; arrest
+  and issue times as entered), so a draft's later occurred date and a corrected one are followed.
+  `UpdateReportPerson` saves the role and the details in one go (a role change and refused details
+  never leave half a save) and `RefreshReportPerson` replaces the copy (`RoleGroups.RecordWriters`,
+  no lock, like the other report links); both are refused on a voided or archived incident, and
+  refreshing also on a closed one, which keeps what it was closed with
+  (`Involvements/ReportPersons/ReportPersonRules.cs`).
   `GetReportPersons` (`RoleGroups.AgencyStaff`) returns the report's people by role and number
   with labels resolved, the age, and `NameRecordDiffers` when the name record no longer matches
-  the copy; and, for an incident, the arrestees and cited people of its linked arrests and
+  the copy. A person whose name record was deleted stays on the report from its copy, marked
+  `NameRecordDeleted` (its number is never reused, so dropping it would leave a gap); and, for an incident, the arrestees and cited people of its linked arrests and
   citations from those records' own snapshots (a citation counts as an arrest by summons, NIBRS
   type of arrest S). Another agency's report returns nothing (issue #118). The location address
   formatting the arrest and citation snapshots used is shared as `Common/LocationAddressText.cs`.
 - **Read side**: no read model change. The involvement read model holds ids only; the persons
-  query reads the involvements, which carry the agency and soft-delete filters, and leaves out
-  deleted names until they are restored, as the other involvement lists do.
+  query reads the involvements, which carry the agency and soft-delete filters. Unlike the
+  generic involvement lists, it keeps people whose name record was deleted (see above).
 - **Audit**: `AuditLogEntryFactory` words both events without values.
 - **UI**: `Components/ReportPersonsSection.razor` on the incident page lists the persons ("Victim
-  1"), with the copy's date of birth and age (or the estimate), sex and race, statement, an
-  "Unidentified" badge and a "Record changed" badge; "Details" shows the description, address,
+  1"), with the copy's date of birth and age (or the estimate), sex and race, statement, and
+  "Unidentified", "Record changed" and "Name record deleted" badges; "Details" shows the description, address,
   phone, description at the time and where the copy came from. In modify mode a writer adds a
   person (find or create a name, then a role), edits role, statement, estimated age and
   description, refreshes the copy (not on a closed incident) and removes a person. Below, the
@@ -536,9 +543,11 @@ time; injuries wait for the NIBRS victim work, where they are tied to offenses.
   Service: `Services/ReportPersonService.cs`.
 - **Tests**: domain `Entities/ReportPersonTests.cs`; application
   `Involvements/ReportPersonValidatorTests.cs`; integration `MasterIndices/ReportPersonFlowTests.cs`
-  (copy and age, date from the report, later changes and refresh, closed incident, details
-  following a role change, validation and business age, nothing personal in the outbox or audit,
-  live arrestees from arrests and citations, another agency, merge).
+  (copy and age, the age following a draft's and a corrected occurred date on the agency's
+  calendar, later changes and refresh, closed incident, role and details saved together, a
+  refused detail leaving the role as it was, a deleted name record, validation and business age,
+  nothing personal in the outbox or audit, live arrestees from arrests and citations, another
+  agency, merge).
 - **Not done here**: injuries and the victim-to-offense and victim-to-offender links (NIBRS
   work); a persons section on arrests and citations (they have their own person); relationships
   between persons on a report (phase 7); a print view.

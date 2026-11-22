@@ -25,7 +25,7 @@ public sealed class RefreshReportPersonHandler : IRequestHandler<RefreshReportPe
 
         var name = await _dbContext.Names.AsNoTracking()
             .FirstOrDefaultAsync(n => n.Id == involvement.NameId, cancellationToken)
-            ?? throw new InvalidOperationException("Name record not found.");
+            ?? throw new InvalidOperationException("The name record has been deleted, so there is nothing to refresh the report's copy from.");
 
         involvement.RefreshSnapshot(
             name,

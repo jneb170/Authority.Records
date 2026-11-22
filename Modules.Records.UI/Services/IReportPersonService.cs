@@ -10,10 +10,11 @@ public interface IReportPersonService
     /// <summary>Puts a name on the report in a role. Returns the involvement id.</summary>
     Task<Guid> AddAsync(string ownerType, Guid ownerId, Guid nameId, Guid roleId, DateTime? involvedOn);
 
-    /// <summary>Moves the person to another role; returns the id of the involvement that now holds them.</summary>
-    Task<Guid> ChangeRoleAsync(Guid involvementId, Guid roleId, DateTime? involvedOn);
-
-    Task UpdateDetailsAsync(Guid involvementId, bool? statementTaken, int? estimatedAgeLow, int? estimatedAgeHigh, string? descriptionAtTime);
+    /// <summary>
+    /// Saves the person's role and details together (all or nothing). Returns the id of the
+    /// involvement that now holds the person, which is a new one after a role change.
+    /// </summary>
+    Task<Guid> UpdateAsync(Guid involvementId, Guid roleId, bool? statementTaken, int? estimatedAgeLow, int? estimatedAgeHigh, string? descriptionAtTime);
 
     Task RefreshAsync(Guid involvementId);
 

@@ -39,12 +39,9 @@ public sealed class LinkNameInvolvementHandler : IRequestHandler<LinkNameInvolve
         var sequenceNumber = await InvolvementRules.NextSequenceNumberAsync(
             _dbContext, MasterIndexTypes.Name, request.OwnerType, request.OwnerId, request.RoleId, cancellationToken);
 
-        // The report keeps a copy of the person as the name record describes them now, and is
-        // dated by the report unless a date is given, so the age at the time can be worked out.
+        // The report keeps a copy of the person as the name record describes them now.
         var userId = _tenantProvider.GetUserId();
         var snapshot = await ReportPersonRules.CaptureAsync(_dbContext, name, userId, cancellationToken);
-        var involvedOn = request.InvolvedOn
-            ?? await ReportPersonRules.ReportDateAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken);
 
         var involvement = new NameInvolvement(
             _tenantProvider.GetJurisdictionId(),
@@ -53,7 +50,7 @@ public sealed class LinkNameInvolvementHandler : IRequestHandler<LinkNameInvolve
             request.OwnerId,
             name.Id,
             request.RoleId,
-            involvedOn,
+            request.InvolvedOn,
             sequenceNumber,
             userId,
             snapshot);

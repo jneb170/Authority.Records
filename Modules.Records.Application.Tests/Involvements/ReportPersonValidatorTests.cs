@@ -9,8 +9,8 @@ public sealed class ReportPersonValidatorTests
 {
     private static readonly UpdateReportPersonCommandValidator Update = new();
 
-    private static UpdateReportPersonCommand Command(int? low = null, int? high = null, string? description = null, Guid? id = null) =>
-        new(id ?? Guid.NewGuid(), true, low, high, description);
+    private static UpdateReportPersonCommand Command(int? low = null, int? high = null, string? description = null, Guid? id = null, Guid? role = null) =>
+        new(id ?? Guid.NewGuid(), role ?? Guid.NewGuid(), true, low, high, description);
 
     [Fact]
     public void Update_AcceptsARange_OneNumber_OrNoAge()
@@ -32,10 +32,19 @@ public sealed class ReportPersonValidatorTests
     }
 
     [Fact]
-    public void Update_RejectsATooLongDescription_AndAMissingInvolvement()
+    public void Update_RejectsATooLongDescription_AndAMissingInvolvementOrRole()
     {
         Assert.False(Update.Validate(Command(description: new string('x', NameInvolvement.DescriptionMaxLength + 1))).IsValid);
         Assert.False(Update.Validate(Command(id: Guid.Empty)).IsValid);
+        Assert.False(Update.Validate(Command(role: Guid.Empty)).IsValid);
+    }
+
+    [Fact]
+    public void Update_MeasuresTheDescriptionAsStored_AfterTrimming()
+    {
+        var padded = "  " + new string('x', NameInvolvement.DescriptionMaxLength) + "   ";
+
+        Assert.True(Update.Validate(Command(description: padded)).IsValid);
     }
 
     [Fact]

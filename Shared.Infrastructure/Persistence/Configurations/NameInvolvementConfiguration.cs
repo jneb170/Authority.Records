@@ -16,7 +16,6 @@ internal sealed class NameInvolvementConfiguration : IEntityTypeConfiguration<Na
                .OnDelete(DeleteBehavior.Restrict);
 
         builder.Property(x => x.DescriptionAtTime).HasMaxLength(NameInvolvement.DescriptionMaxLength).IsRequired(false);
-        builder.Ignore(x => x.AgeAtTime);
 
         // The report's copy of the person, in the involvement's own row (Snapshot_* columns).
         // Rows linked before copies existed have none.

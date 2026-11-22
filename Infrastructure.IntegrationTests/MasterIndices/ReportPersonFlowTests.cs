@@ -2,9 +2,9 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Involvements.Commands.RefreshReportPerson;
-using Modules.Records.Application.Involvements.Commands.UpdateInvolvement;
 using Modules.Records.Application.Involvements.Commands.UpdateReportPerson;
 using Modules.Records.Application.Involvements.Queries.GetReportPersons;
+using Modules.Records.Application.Names.Commands.SoftDeleteName;
 using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Domain.Common;
@@ -69,27 +69,38 @@ public sealed class ReportPersonFlowTests : MasterIndexHarness
         Assert.Equal(UserA, stored.Snapshot.CapturedByUserId);
     }
 
-    [Fact]
-    public async Task Link_DatesTheInvolvementByTheReport_WhenNoDateIsGiven()
+    private async Task SetOccurredOnAsync(Guid incidentId, DateTime? occurredUtc)
     {
-        var nameId = await CreateNameAsync("Carter", "Marcus", Dob);
-        var arrestee = await RoleAsync(PicklistTypes.NameInvolvementRole, "Arrestee");
-        var arrestedAt = new DateTime(2026, 6, 1, 14, 0, 0);
-        Guid arrestId;
-        await using (var db = CreateDb())
-        {
-            var arrest = new Arrest(JurisdictionId, AgencyA, nameId, arrestedAt, "AR-100200", null);
-            db.Arrests.Add(arrest);
-            await db.SaveChangesAsync();
-            arrestId = arrest.Id;
-        }
+        await using var db = CreateDb();
+        var incident = await db.Incidents.SingleAsync(i => i.Id == incidentId);
+        incident.UpdateDetails(incident.Details, occurredUtc, new UserModificationContext(UserA));
+        await db.SaveChangesAsync();
+    }
 
-        var id = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Arrest, arrestId, nameId, arrestee));
+    private async Task<int?> AgeOfOnlyPersonAsync(Guid incidentId) =>
+        Assert.Single((await Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, incidentId))).People).AgeAtTime;
 
-        await using var check = CreateDb();
-        var stored = await check.NameInvolvements.AsNoTracking().SingleAsync(x => x.Id == id);
-        Assert.Equal(arrestedAt, stored.InvolvedOn);
-        Assert.Equal(36, stored.AgeAtTime);
+    [Fact]
+    public async Task Age_FollowsTheIncidentsDateOnTheAgencysCalendar_AsItIsFilledInAndCorrected()
+    {
+        // A draft with no occurred date yet: no age, and no date is copied onto the person.
+        var incidentId = await CreateIncidentAsync(open: false);
+        var nameId = await CreateNameAsync("Diaz", "Rosa", new DateTime(2000, 5, 5));
+        var victim = await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim");
+        var id = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId, victim));
+        Assert.Null(await AgeOfOnlyPersonAsync(incidentId));
+
+        // 01:30 UTC on 5 May is the evening of 4 May in Central time (the default agency zone):
+        // the day before her 26th birthday.
+        await SetOccurredOnAsync(incidentId, new DateTime(2026, 5, 5, 1, 30, 0, DateTimeKind.Utc));
+        Assert.Equal(25, await AgeOfOnlyPersonAsync(incidentId));
+
+        // The occurred date is corrected: the age follows.
+        await SetOccurredOnAsync(incidentId, new DateTime(2026, 5, 6, 15, 0, 0, DateTimeKind.Utc));
+        Assert.Equal(26, await AgeOfOnlyPersonAsync(incidentId));
+
+        await using var db = CreateDb();
+        Assert.Null((await db.NameInvolvements.AsNoTracking().SingleAsync(x => x.Id == id)).InvolvedOn);
     }
 
     [Fact]
@@ -116,7 +127,7 @@ public sealed class ReportPersonFlowTests : MasterIndexHarness
     [Fact]
     public async Task Refresh_IsRefusedOnAClosedIncident_ButDetailsCanStillBeRecorded()
     {
-        var (incidentId, _, _, id) = await VictimOnIncidentAsync();
+        var (incidentId, _, victim, id) = await VictimOnIncidentAsync();
         await using (var db = CreateDb())
         {
             var incident = await db.Incidents.SingleAsync(i => i.Id == incidentId);
@@ -127,19 +138,22 @@ public sealed class ReportPersonFlowTests : MasterIndexHarness
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RefreshReportPersonCommand(id)));
         Assert.Contains("closed", ex.Message);
 
-        await Send(new UpdateReportPersonCommand(id, true, null, null, null));
+        await Send(new UpdateReportPersonCommand(id, victim, true, null, null, null));
         Assert.True(Assert.Single((await Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, incidentId))).People).StatementTaken);
     }
 
     [Fact]
-    public async Task Details_AreSaved_AndFollowThePersonIntoANewRole()
+    public async Task RoleAndDetails_AreSavedTogether()
     {
-        var (incidentId, _, _, id) = await VictimOnIncidentAsync();
+        var incidentId = await CreateIncidentAsync();
+        var unknown = await CreateNameAsync("Doe", "John");
+        var victim = await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim");
         var witness = await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness");
+        var id = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, unknown, victim));
 
-        await Send(new UpdateReportPersonCommand(id, true, 30, 40, "Grey hoodie, black jeans"));
-        var movedId = await Send(new UpdateInvolvementCommand(MasterIndexTypes.Name, id, witness, null));
+        var movedId = await Send(new UpdateReportPersonCommand(id, witness, true, 30, 40, "Grey hoodie, black jeans"));
 
+        Assert.NotEqual(id, movedId);
         var p = Assert.Single((await Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, incidentId))).People);
         Assert.Equal(movedId, p.InvolvementId);
         Assert.Equal("Witness", p.RoleLabel);
@@ -147,7 +161,51 @@ public sealed class ReportPersonFlowTests : MasterIndexHarness
         Assert.Equal(30, p.EstimatedAgeLow);
         Assert.Equal(40, p.EstimatedAgeHigh);
         Assert.Equal("Grey hoodie, black jeans", p.DescriptionAtTime);
+        Assert.Equal("Doe, John", p.Snapshot!.DisplayName);
+
+        // Details only: the same involvement.
+        Assert.Equal(movedId, await Send(new UpdateReportPersonCommand(movedId, witness, false, 30, 40, null)));
+    }
+
+    [Fact]
+    public async Task ARefusedDetail_LeavesTheRoleAsItWas_AndTheRowCanBeSavedAgain()
+    {
+        var (incidentId, _, _, id) = await VictimOnIncidentAsync();
+        var witness = await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness");
+
+        // The report has his date of birth, so an estimate is refused, and the role change with it.
+        var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateReportPersonCommand(id, witness, true, 30, 40, null)));
+        Assert.Equal("report.person.age", ex.Code);
+
+        var unchanged = Assert.Single((await Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, incidentId))).People);
+        Assert.Equal(id, unchanged.InvolvementId);
+        Assert.Equal("Victim", unchanged.RoleLabel);
+        Assert.Null(unchanged.StatementTaken);
+
+        var movedId = await Send(new UpdateReportPersonCommand(id, witness, true, null, null, null));
+        var moved = Assert.Single((await Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, incidentId))).People);
+        Assert.Equal(movedId, moved.InvolvementId);
+        Assert.Equal("Witness", moved.RoleLabel);
+        Assert.Equal(1, moved.SequenceNumber);
+        Assert.True(moved.StatementTaken);
+    }
+
+    [Fact]
+    public async Task APersonWhoseNameRecordIsDeleted_StaysOnTheReport_FromItsCopy()
+    {
+        var (incidentId, nameId, _, id) = await VictimOnIncidentAsync();
+
+        await Send(new SoftDeleteNameCommand(nameId));
+
+        var p = Assert.Single((await Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, incidentId))).People);
+        Assert.Equal(id, p.InvolvementId);
+        Assert.True(p.NameRecordDeleted);
+        Assert.False(p.NameRecordDiffers);
         Assert.Equal("Carter, Marcus", p.Snapshot!.DisplayName);
+        Assert.Equal("Victim", p.RoleLabel);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RefreshReportPersonCommand(id)));
+        Assert.Contains("deleted", ex.Message);
     }
 
     [Fact]
@@ -159,17 +217,17 @@ public sealed class ReportPersonFlowTests : MasterIndexHarness
         var id = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, store, victim));
 
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
-            Send(new UpdateReportPersonCommand(id, null, 40, 30, null)));
-        var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateReportPersonCommand(id, null, 30, 40, null)));
+            Send(new UpdateReportPersonCommand(id, victim, null, 40, 30, null)));
+        var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateReportPersonCommand(id, victim, null, 30, 40, null)));
         Assert.Equal("report.person.age", ex.Code);
     }
 
     [Fact]
     public async Task TheDescriptionAndTheSsn_StayOutOfTheOutboxAndTheAuditTrail()
     {
-        var (_, _, _, id) = await VictimOnIncidentAsync();
+        var (_, _, victim, id) = await VictimOnIncidentAsync();
 
-        await Send(new UpdateReportPersonCommand(id, false, null, null, "Tattoo of a lion on the left forearm"));
+        await Send(new UpdateReportPersonCommand(id, victim, false, null, null, "Tattoo of a lion on the left forearm"));
         await Send(new RefreshReportPersonCommand(id));
 
         await using var db = CreateDb();
@@ -225,14 +283,14 @@ public sealed class ReportPersonFlowTests : MasterIndexHarness
     [Fact]
     public async Task AnotherAgency_SeesNoneOfTheReportsPeople_AndCannotChangeThem()
     {
-        var (incidentId, _, _, id) = await VictimOnIncidentAsync();
+        var (incidentId, _, victim, id) = await VictimOnIncidentAsync();
 
         ActAs(UserB, AgencyB);
 
         var persons = await Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, incidentId));
         Assert.Empty(persons.People);
         Assert.Empty(persons.Arrestees);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new UpdateReportPersonCommand(id, true, null, null, null)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new UpdateReportPersonCommand(id, victim, true, null, null, null)));
         await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RefreshReportPersonCommand(id)));
     }
 

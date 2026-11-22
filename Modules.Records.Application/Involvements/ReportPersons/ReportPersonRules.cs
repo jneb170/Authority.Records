@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases;
 using Modules.Records.Application.Common;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -27,23 +28,42 @@ internal static class ReportPersonRules
     }
 
     /// <summary>
-    /// The date the report is about, used as the involved date when none is given: when the
-    /// incident occurred, the arrest was made or the citation was issued.
+    /// The report's own date on the agency's calendar, for the age at the time: when the incident
+    /// occurred, the arrest was made or the citation was issued. An incident's occurred time is
+    /// stored in UTC, so it is converted with the agency's time zone before the date is taken (an
+    /// evening incident is still on its local day); arrest and citation times are entered as local
+    /// times. Null when the report has no date yet (a draft incident).
     /// </summary>
-    public static async Task<DateTime?> ReportDateAsync(
+    public static async Task<DateTime?> ReportLocalDateAsync(
         IApplicationDbContext db,
         string ownerType,
         Guid ownerId,
-        CancellationToken cancellationToken) => ownerType switch
+        CancellationToken cancellationToken)
     {
-        InvolvementOwnerTypes.Incident => await db.Incidents.AsNoTracking()
-            .Where(x => x.Id == ownerId).Select(x => x.OccurredOn).FirstOrDefaultAsync(cancellationToken),
-        InvolvementOwnerTypes.Arrest => await db.Arrests.AsNoTracking()
-            .Where(x => x.Id == ownerId).Select(x => (DateTime?)x.ArrestedAt).FirstOrDefaultAsync(cancellationToken),
-        InvolvementOwnerTypes.Citation => await db.Citations.AsNoTracking()
-            .Where(x => x.Id == ownerId).Select(x => (DateTime?)x.IssueDate).FirstOrDefaultAsync(cancellationToken),
-        _ => null
-    };
+        switch (ownerType)
+        {
+            case InvolvementOwnerTypes.Incident:
+                var incident = await db.Incidents.AsNoTracking()
+                    .Where(x => x.Id == ownerId)
+                    .Select(x => new { x.AgencyId, x.OccurredOn })
+                    .FirstOrDefaultAsync(cancellationToken);
+                if (incident?.OccurredOn is not { } occurredUtc)
+                    return null;
+                var clock = await CaseCommandSupport.GetClockAsync(db, incident.AgencyId, DateTime.UtcNow, cancellationToken);
+                return TimeZoneInfo.ConvertTimeFromUtc(CaseCommandSupport.AsUtc(occurredUtc), clock.TimeZone).Date;
+
+            case InvolvementOwnerTypes.Arrest:
+                return (await db.Arrests.AsNoTracking()
+                    .Where(x => x.Id == ownerId).Select(x => (DateTime?)x.ArrestedAt).FirstOrDefaultAsync(cancellationToken))?.Date;
+
+            case InvolvementOwnerTypes.Citation:
+                return (await db.Citations.AsNoTracking()
+                    .Where(x => x.Id == ownerId).Select(x => (DateTime?)x.IssueDate).FirstOrDefaultAsync(cancellationToken))?.Date;
+
+            default:
+                return null;
+        }
+    }
 
     /// <summary>
     /// A report's people can change while the report is the user's agency's and is not voided

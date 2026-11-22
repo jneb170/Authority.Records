@@ -107,6 +107,10 @@
                                         {
                                             <span class="badge text-bg-secondary ms-1">Unidentified</span>
                                         }
+                                        @if (p.NameRecordDeleted)
+                                        {
+                                            <span class="badge text-bg-danger ms-1" title="The name record was deleted. The report keeps its own copy of the person.">Name record deleted</span>
+                                        }
                                         @if (p.NameRecordDiffers)
                                         {
                                             <span class="badge text-bg-warning ms-1" title="The name record has changed since this report copied it.">Record changed</span>
@@ -146,7 +150,8 @@
                                                             <option value="no">No</option>
                                                         </select>
                                                     </div>
-                                                    @if (p.Snapshot?.NameType != NameTypes.Business)
+                                                    @* An estimate is for someone with no date of birth; a business has no age. *@
+                                                    @if (p.Snapshot is null || (p.Snapshot.NameType != NameTypes.Business && p.Snapshot.DateOfBirth is null))
                                                     {
                                                         <div class="col-sm-6 col-md-3">
                                                             <label class="form-label small mb-1" for="person-age-low">Estimated age, from</label>
@@ -167,7 +172,7 @@
                                                 <div class="d-flex flex-wrap gap-2 mt-2">
                                                     <BusyButton Class="btn btn-sm btn-primary" Disabled="@(_editRoleId is null)" OnClick="SaveEditAsync" BusyText="Saving…">Save</BusyButton>
                                                     <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _editing = null">Cancel</button>
-                                                    @if (p.NameRecordDiffers && !RefreshBlocked)
+                                                    @if (p.NameRecordDiffers && !p.NameRecordDeleted && !RefreshBlocked)
                                                     {
                                                         <BusyButton Class="btn btn-sm btn-outline-warning ms-auto" OnClick="() => RefreshAsync(p)" BusyText="Refreshing…">
                                                             Refresh from name record
@@ -396,12 +401,9 @@
             return;
         try
         {
-            var involvementId = _editing.InvolvementId;
-            if (_editRoleId != _editing.RoleId)
-                involvementId = await PersonService.ChangeRoleAsync(involvementId, _editRoleId.Value, _editing.InvolvedOn);
-
+            // Role and details are one save: if anything is refused, nothing changes and the row can be saved again.
             bool? statement = _editStatement switch { "yes" => true, "no" => false, _ => null };
-            await PersonService.UpdateDetailsAsync(involvementId, statement, _editAgeLow, _editAgeHigh, _editDescription);
+            await PersonService.UpdateAsync(_editing.InvolvementId, _editRoleId.Value, statement, _editAgeLow, _editAgeHigh, _editDescription);
 
             Show("Person updated.", isError: false);
             _editing = null;

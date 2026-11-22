@@ -29,7 +29,8 @@ public sealed class NameInvolvement : InvolvementLink
 
     /// <summary>
     /// The estimated age range, for a person whose date of birth is not known ("unknown suspect,
-    /// 20 to 30"). An exact estimate has the same low and high.
+    /// 20 to 30"). An exact estimate has the same low and high. Refused when the report's copy has
+    /// a date of birth, and cleared when a refresh brings one.
     /// </summary>
     public int? EstimatedAgeLow { get; private set; }
     public int? EstimatedAgeHigh { get; private set; }
@@ -40,8 +41,14 @@ public sealed class NameInvolvement : InvolvementLink
     public override string IndexType => MasterIndexTypes.Name;
     public override Guid IndexEntryId => NameId;
 
-    /// <summary>The age on the involved date, from the report's date of birth. Null when either is unknown.</summary>
-    public int? AgeAtTime => PersonAge.On(Snapshot?.DateOfBirth, InvolvedOn);
+    /// <summary>
+    /// The age at the time, from the report's date of birth: on the involved date when one was
+    /// given, otherwise on <paramref name="reportDate"/>, the report's own date on the agency's
+    /// calendar (incident occurred, arrested, issued). Taking the report's date when asked, rather
+    /// than copying it when linked, keeps the age right when that date is filled in or corrected
+    /// later. Null when either date is unknown.
+    /// </summary>
+    public int? AgeOn(DateTime? reportDate) => PersonAge.On(Snapshot?.DateOfBirth, InvolvedOn ?? reportDate);
 
     private NameInvolvement()
     {
@@ -99,6 +106,9 @@ public sealed class NameInvolvement : InvolvementLink
         {
             if (Snapshot?.IsBusiness == true)
                 throw new DomainException("report.person.age", "A business has no age.");
+            if (Snapshot?.DateOfBirth is not null)
+                throw new DomainException("report.person.age",
+                    "The report has the person's date of birth, so the age is worked out from it; an estimate is for someone whose date of birth is not known.");
             if (low < 0 || high > PersonAge.Maximum)
                 throw new DomainException("report.person.age", $"An estimated age must be between 0 and {PersonAge.Maximum}.");
             if (low > high)
@@ -139,7 +149,8 @@ public sealed class NameInvolvement : InvolvementLink
             throw new DomainException("name.merged", "The name record was merged into another; refresh from that one.");
 
         var snapshot = ReportPersonSnapshot.Of(name, address, userId);
-        if (snapshot.NameType == NameTypes.Business && EstimatedAgeLow is not null)
+        // A business has no age, and a known date of birth replaces an estimate.
+        if ((snapshot.IsBusiness || snapshot.DateOfBirth is not null) && EstimatedAgeLow is not null)
         {
             EstimatedAgeLow = null;
             EstimatedAgeHigh = null;

@@ -3,6 +3,8 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Involvements.ReportPersons;
+using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
@@ -30,15 +32,18 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
             .Where(x => x.OwnerType == request.OwnerType && x.OwnerId == request.OwnerId)
             .ToListAsync(cancellationToken);
 
-        // A deleted name is out of the index until it is restored, as in the other involvement
-        // lists; the soft-delete filter on names leaves it out here.
+        // The report keeps its people even when a name record is deleted (as a duplicate, say):
+        // it has its own copy of each, and its numbers ("Victim 1") are never reused, so dropping
+        // one would leave a gap. Deleted names are read past the soft-delete filter and marked.
         var nameIds = involvements.Select(x => x.NameId).Distinct().ToList();
         var names = nameIds.Count == 0
             ? new Dictionary<Guid, Name>()
             : await _dbContext.Names.AsNoTracking()
+                .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
                 .Where(n => nameIds.Contains(n.Id))
                 .ToDictionaryAsync(n => n.Id, cancellationToken);
-        var addresses = await PrimaryAddressesAsync(names.Values, cancellationToken);
+        var addresses = await PrimaryAddressesAsync(names.Values.Where(n => !n.IsDeleted), cancellationToken);
+        var reportDate = await ReportPersonRules.ReportLocalDateAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken);
 
         var arrestees = request.OwnerType == InvolvementOwnerTypes.Incident
             ? await LinkedArresteesAsync(request.OwnerId, cancellationToken)
@@ -65,23 +70,27 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
             {
                 var name = names[x.NameId];
                 labels.TryGetValue(x.RoleId, out var role);
-                var current = ReportPersonSnapshot.Of(name, addresses.GetValueOrDefault(name.Id), Guid.Empty);
+                // A deleted record is not compared: there is nothing to refresh the copy from.
+                var differs = !name.IsDeleted
+                    && (x.Snapshot is null
+                        || !x.Snapshot.HasSameValuesAs(ReportPersonSnapshot.Of(name, addresses.GetValueOrDefault(name.Id), Guid.Empty)));
                 return new ReportPersonDto(
                     x.Id,
                     x.NameId,
                     name.RecordNumber,
+                    name.IsDeleted,
                     x.RoleId,
                     role.Value,
                     role.Label,
                     x.SequenceNumber,
                     x.InvolvedOn,
                     x.Snapshot is null ? null : ToDto(x.Snapshot, Label),
-                    x.AgeAtTime,
+                    x.AgeOn(reportDate),
                     x.StatementTaken,
                     x.EstimatedAgeLow,
                     x.EstimatedAgeHigh,
                     x.DescriptionAtTime,
-                    x.Snapshot is null || !x.Snapshot.HasSameValuesAs(current),
+                    differs,
                     x.LinkedAtUtc);
             })
             .OrderBy(p => p.RoleLabel ?? string.Empty, StringComparer.OrdinalIgnoreCase)

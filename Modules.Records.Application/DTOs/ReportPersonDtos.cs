@@ -9,11 +9,14 @@ public sealed record ReportPersonsDto(
 /// A person on a report in one role, described as the report recorded them
 /// (<see cref="Snapshot"/>), with what the report says about them. The name record's number is
 /// the record the involvement points at now, which after a merge may differ from the one copied.
+/// A person whose name record was deleted stays on the report, shown from the copy, with
+/// <see cref="NameRecordDeleted"/> set.
 /// </summary>
 public sealed record ReportPersonDto(
     Guid InvolvementId,
     Guid NameId,
     long NameRecordNumber,
+    bool NameRecordDeleted,
     Guid RoleId,
     string? RoleValue,
     string? RoleLabel,

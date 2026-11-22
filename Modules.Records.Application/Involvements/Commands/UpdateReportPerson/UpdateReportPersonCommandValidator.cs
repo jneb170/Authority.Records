@@ -9,6 +9,7 @@ public sealed class UpdateReportPersonCommandValidator : AbstractValidator<Updat
     public UpdateReportPersonCommandValidator()
     {
         RuleFor(x => x.InvolvementId).NotEmpty();
+        RuleFor(x => x.RoleId).NotEmpty().WithMessage("Role is required.");
         RuleFor(x => x.EstimatedAgeLow)
             .InclusiveBetween(0, PersonAge.Maximum)
             .When(x => x.EstimatedAgeLow.HasValue)
@@ -22,7 +23,9 @@ public sealed class UpdateReportPersonCommandValidator : AbstractValidator<Updat
             .When(x => x.EstimatedAgeLow.HasValue && x.EstimatedAgeHigh.HasValue)
             .WithName(nameof(UpdateReportPersonCommand.EstimatedAgeLow))
             .WithMessage("The lower estimated age cannot be above the higher one.");
+        // Measured as stored: the description is trimmed before it is saved.
         RuleFor(x => x.DescriptionAtTime)
-            .MaximumLength(NameInvolvement.DescriptionMaxLength);
+            .Must(d => d is null || d.Trim().Length <= NameInvolvement.DescriptionMaxLength)
+            .WithMessage($"The description at the time cannot be longer than {NameInvolvement.DescriptionMaxLength} characters.");
     }
 }
