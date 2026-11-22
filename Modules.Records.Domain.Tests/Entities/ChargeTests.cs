@@ -44,13 +44,13 @@ public sealed class ChargeTests
             "Part II",
             "Group B",
             "Society",
-            "90E",
+            "90Z",
             "Misdemeanor",
             "Class C",
             true);
 
         Assert.Equal("Public Intoxication", charge.OffenseName);
-        Assert.Equal("90E", charge.UcrCode);
+        Assert.Equal("90Z", charge.UcrCode);
         Assert.Equal("Class C", charge.StateClass);
         Assert.True(charge.IsCitationEligible);
 
