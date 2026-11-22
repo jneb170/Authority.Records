@@ -8,7 +8,7 @@ internal sealed class NameInvolvementConfiguration : IEntityTypeConfiguration<Na
 {
     public void Configure(EntityTypeBuilder<NameInvolvement> builder)
     {
-        builder.ConfigureInvolvementLink("NameInvolvements", x => x.NameId);
+        builder.ConfigureInvolvementLink("NameInvolvements", nameof(NameInvolvement.NameId));
 
         builder.HasOne<Name>()
                .WithMany()

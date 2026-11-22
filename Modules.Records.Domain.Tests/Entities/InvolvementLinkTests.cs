@@ -84,32 +84,45 @@ public sealed class InvolvementLinkTests
     }
 
     [Fact]
-    public void ChangeRole_TakesTheNewSequenceNumber_AndRaisesUpdated()
+    public void MoveToRole_UnlinksThisInvolvement_AndReturnsANewOneInTheNewRole()
     {
+        var on = new DateTime(2026, 10, 5);
         var involvement = CreateName();
         involvement.ClearDomainEvents();
 
-        involvement.ChangeRole(WitnessRoleId, sequenceNumber: 3, UserId);
+        var moved = Assert.IsType<NameInvolvement>(involvement.MoveToRole(WitnessRoleId, sequenceNumber: 3, on, UserId));
 
-        Assert.Equal(WitnessRoleId, involvement.RoleId);
-        Assert.Equal(3, involvement.SequenceNumber);
-        var updated = Assert.IsType<InvolvementUpdatedDomainEvent>(Assert.Single(involvement.DomainEvents));
-        Assert.Equal(WitnessRoleId, updated.RoleId);
-        Assert.Equal(3, updated.SequenceNumber);
-        Assert.Equal(UserId, updated.UserId);
+        // The old row keeps its role and number as history, so "Victim 1" is never reused.
+        Assert.True(involvement.IsDeleted);
+        Assert.Equal(VictimRoleId, involvement.RoleId);
+        Assert.Equal(1, involvement.SequenceNumber);
+        Assert.IsType<InvolvementUnlinkedDomainEvent>(Assert.Single(involvement.DomainEvents));
+
+        Assert.NotEqual(involvement.Id, moved.Id);
+        Assert.False(moved.IsDeleted);
+        Assert.Equal(involvement.NameId, moved.NameId);
+        Assert.Equal(involvement.OwnerId, moved.OwnerId);
+        Assert.Equal(involvement.AgencyId, moved.AgencyId);
+        Assert.Equal(WitnessRoleId, moved.RoleId);
+        Assert.Equal(3, moved.SequenceNumber);
+        Assert.Equal(on, moved.InvolvedOn);
+        var linked = Assert.IsType<InvolvementLinkedDomainEvent>(Assert.Single(moved.DomainEvents));
+        Assert.Equal(WitnessRoleId, linked.RoleId);
+        Assert.Equal(3, linked.SequenceNumber);
     }
 
     [Fact]
-    public void ChangeRole_And_ChangeInvolvedOn_AreNoOpsWhenNothingChanges()
+    public void MoveToRole_RefusesTheSameRole_AndChangeInvolvedOnIsANoOpWhenNothingChanges()
     {
         var on = new DateTime(2026, 10, 5);
         var involvement = CreateName(involvedOn: on);
         involvement.ClearDomainEvents();
 
-        involvement.ChangeRole(VictimRoleId, 7, UserId);
+        Assert.Throws<InvalidOperationException>(() => involvement.MoveToRole(VictimRoleId, 7, on, UserId));
         involvement.ChangeInvolvedOn(on, UserId);
 
         Assert.Empty(involvement.DomainEvents);
+        Assert.False(involvement.IsDeleted);
         Assert.Equal(1, involvement.SequenceNumber);
     }
 
@@ -164,7 +177,7 @@ public sealed class InvolvementLinkTests
         var involvement = CreateName();
         involvement.Unlink(UserId);
 
-        Assert.Throws<InvalidOperationException>(() => involvement.ChangeRole(WitnessRoleId, 1, UserId));
+        Assert.Throws<InvalidOperationException>(() => involvement.MoveToRole(WitnessRoleId, 1, null, UserId));
         Assert.Throws<InvalidOperationException>(() => involvement.ChangeInvolvedOn(DateTime.Today, UserId));
     }
 

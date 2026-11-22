@@ -79,14 +79,49 @@ public sealed class NameMatcherTests
     }
 
     [Fact]
-    public void SameLicenceInAnotherOrUnknownState_IsNotEvidence()
-    {
+    public void SameLicenceInAnotherState_IsNotEvidence() =>
         Assert.False(NameMatcher.Compare(
             Person(last: "A", first: "B", dl: "12345678", dlState: Texas),
             Person(last: "C", first: "D", dl: "12345678", dlState: Guid.NewGuid())).IsCandidate);
-        Assert.False(NameMatcher.Compare(
-            Person(last: "A", first: "B", dl: "12345678"),
-            Person(last: "C", first: "D", dl: "12345678")).IsCandidate);
+
+    [Fact]
+    public void SameLicenceWithTheStateMissingOnEitherRecord_IsModerateEvidence()
+    {
+        foreach (var (probeState, candidateState) in new (Guid?, Guid?)[] { (Texas, null), (null, Texas), (null, null) })
+        {
+            var result = NameMatcher.Compare(
+                Person(last: "A", first: "B", dl: "12345678", dlState: probeState),
+                Person(last: "C", first: "D", dl: "1234-5678", dlState: candidateState));
+
+            Assert.True(result.IsCandidate);
+            Assert.Equal(MatchStrength.Moderate, result.Strength);
+            Assert.Equal(["DL_NUMBER"], Codes(result));
+        }
+    }
+
+    [Fact]
+    public void LastNameOnly_MatchesTheSameLastName_StrongerWithTheSameDateOfBirth()
+    {
+        var withDob = NameMatcher.Compare(Person(first: null, dob: Dob), Person(first: "Marcus", dob: Dob));
+        Assert.True(withDob.IsCandidate);
+        Assert.Equal(MatchStrength.Moderate, withDob.Strength);
+        Assert.Equal(["LAST_NAME_DOB"], Codes(withDob));
+
+        var noDob = NameMatcher.Compare(Person(first: " "), Person(first: "Marcus", dob: Dob));
+        Assert.True(noDob.IsCandidate);
+        Assert.Equal(MatchStrength.Supporting, noDob.Strength);
+        Assert.Equal(["LAST_NAME_ONLY"], Codes(noDob));
+        Assert.True(withDob.Score > noDob.Score);
+    }
+
+    [Fact]
+    public void LastNameOnly_DoesNotMatchAnotherLastName_OrADifferentDateOfBirth()
+    {
+        Assert.False(NameMatcher.Compare(Person(first: null, dob: Dob), Person(last: "Cartor", dob: Dob)).IsCandidate);
+
+        var differentDob = NameMatcher.Compare(Person(first: null, dob: Dob), Person(dob: new DateTime(1962, 11, 30)));
+        Assert.False(differentDob.IsCandidate);
+        Assert.True(differentDob.HasConflicts);
     }
 
     [Fact]

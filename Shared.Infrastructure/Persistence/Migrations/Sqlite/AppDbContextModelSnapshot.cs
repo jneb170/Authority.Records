@@ -2563,6 +2563,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
 
                     b.HasIndex("JurisdictionId", "OwnerType", "OwnerId", "RoleId");
 
+                    b.HasIndex("OwnerType", "OwnerId", "LocationId", "RoleId")
+                        .IsUnique()
+                        .HasFilter("[IsDeleted] = 0");
+
+                    b.HasIndex("OwnerType", "OwnerId", "RoleId", "SequenceNumber")
+                        .IsUnique();
+
                     b.ToTable("LocationInvolvements", (string)null);
                 });
 
@@ -2938,6 +2945,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.HasIndex("NameId");
 
                     b.HasIndex("JurisdictionId", "OwnerType", "OwnerId", "RoleId");
+
+                    b.HasIndex("OwnerType", "OwnerId", "NameId", "RoleId")
+                        .IsUnique()
+                        .HasFilter("[IsDeleted] = 0");
+
+                    b.HasIndex("OwnerType", "OwnerId", "RoleId", "SequenceNumber")
+                        .IsUnique();
 
                     b.ToTable("NameInvolvements", (string)null);
                 });

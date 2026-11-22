@@ -34,4 +34,7 @@ public sealed class NameInvolvement : InvolvementLink
         NameId = nameId;
         RaiseLinked();
     }
+
+    protected override InvolvementLink CreateInRole(Guid roleId, DateTime? involvedOn, int sequenceNumber, Guid userId) =>
+        new NameInvolvement(JurisdictionId, AgencyId, OwnerType, OwnerId, NameId, roleId, involvedOn, sequenceNumber, userId);
 }

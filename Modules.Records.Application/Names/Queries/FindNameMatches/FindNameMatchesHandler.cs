@@ -4,6 +4,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Matching;
 
 namespace Modules.Records.Application.Names.Queries.FindNameMatches;
@@ -92,8 +93,12 @@ public sealed class FindNameMatchesHandler : IRequestHandler<FindNameMatchesQuer
     {
         var ids = new HashSet<Guid>();
 
-        var lastForms = MatchNormalizer.NameForms(request.LastOrBusinessName).ToList();
-        var lastSoundexes = lastForms.Select(Soundex.Encode).Where(c => c.Length > 0).Distinct().ToList();
+        // The whole name is looked up before its parts, so a common part ("LLC", "AUTO", or a
+        // common half of a hyphenated surname) cannot fill the cap ahead of the exact name.
+        // A business name is compared whole (NameMatcher), so its parts are not looked up.
+        var lastForms = MatchNormalizer.NameForms(request.LastOrBusinessName);
+        var wholeForms = lastForms.Take(1).ToList();
+        List<string> partForms = request.NameType == NameTypes.Business ? [] : lastForms.Skip(1).ToList();
         var first = MatchNormalizer.Name(request.FirstName);
         var firstSoundex = Soundex.Encode(first);
         var dl = MatchNormalizer.Identifier(request.DriversLicenseNumber);
@@ -111,26 +116,39 @@ public sealed class FindNameMatchesHandler : IRequestHandler<FindNameMatchesQuer
             await AddAsync(ids, keys.Where(k => k.DriversLicenseKey == dl), cancellationToken);
         await AddSsnMatchesAsync(ids, request, jurisdictionId, cancellationToken);
 
-        // 2. The same name, or the same name with first and last swapped.
-        if (lastForms.Count > 0)
+        // 2. The same name, or the same name with first and last swapped: the whole name, then
+        //    its parts; within each, the same date of birth first.
+        foreach (var forms in new[] { wholeForms, partForms }.Where(f => f.Count > 0))
         {
             var sameName = first.Length > 0
-                ? keys.Where(k => lastForms.Contains(k.LastNameKey) && k.FirstNameKey == first
-                                  || k.LastNameKey == first && lastForms.Contains(k.FirstNameKey!))
-                : keys.Where(k => lastForms.Contains(k.LastNameKey));
+                ? keys.Where(k => forms.Contains(k.LastNameKey) && k.FirstNameKey == first
+                                  || k.LastNameKey == first && forms.Contains(k.FirstNameKey!))
+                : keys.Where(k => forms.Contains(k.LastNameKey));
+
+            if (dob is not null)
+                await AddAsync(ids, sameName.Where(k => k.DateOfBirth == dob), cancellationToken);
             await AddAsync(ids, sameName, cancellationToken);
         }
 
-        // 3. Sound-alike names with the same date of birth, then any sound-alike name.
-        if (lastSoundexes.Count > 0)
+        // 3. Sound-alike names with the same date of birth, then any sound-alike name. A person
+        //    entered with no first name is matched on the exact last name only (NameMatcher),
+        //    so sound-alike lookups would only spend the cap.
+        if (request.NameType == NameTypes.Business || first.Length > 0)
         {
-            var soundAlike = firstSoundex.Length > 0
-                ? keys.Where(k => lastSoundexes.Contains(k.LastNameSoundex) && k.FirstNameSoundex == firstSoundex)
-                : keys.Where(k => lastSoundexes.Contains(k.LastNameSoundex));
+            foreach (var forms in new[] { wholeForms, partForms }.Where(f => f.Count > 0))
+            {
+                var soundexes = forms.Select(Soundex.Encode).Where(c => c.Length > 0).Distinct().ToList();
+                if (soundexes.Count == 0)
+                    continue;
 
-            if (dob is not null)
-                await AddAsync(ids, soundAlike.Where(k => k.DateOfBirth == dob), cancellationToken);
-            await AddAsync(ids, soundAlike, cancellationToken);
+                var soundAlike = first.Length > 0
+                    ? keys.Where(k => soundexes.Contains(k.LastNameSoundex) && k.FirstNameSoundex == firstSoundex)
+                    : keys.Where(k => soundexes.Contains(k.LastNameSoundex));
+
+                if (dob is not null)
+                    await AddAsync(ids, soundAlike.Where(k => k.DateOfBirth == dob), cancellationToken);
+                await AddAsync(ids, soundAlike, cancellationToken);
+            }
         }
 
         return ids;

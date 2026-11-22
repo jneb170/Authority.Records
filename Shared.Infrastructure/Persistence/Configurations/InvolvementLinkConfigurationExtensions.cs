@@ -14,7 +14,7 @@ internal static class InvolvementLinkConfigurationExtensions
     public static void ConfigureInvolvementLink<T>(
         this EntityTypeBuilder<T> builder,
         string tableName,
-        System.Linq.Expressions.Expression<Func<T, object?>> indexEntryId)
+        string indexEntryIdProperty)
         where T : InvolvementLink
     {
         builder.ToTable(tableName);
@@ -32,6 +32,20 @@ internal static class InvolvementLinkConfigurationExtensions
         // Every involvement on a report, and the next sequence number for a role.
         builder.HasIndex(x => new { x.JurisdictionId, x.OwnerType, x.OwnerId, x.RoleId });
         // Every report an entry appears in.
-        builder.HasIndex(indexEntryId);
+        builder.HasIndex(indexEntryIdProperty);
+
+        // A sequence number is given once per role on a report, unlinked rows included, so two
+        // links racing for "Victim 2" cannot both be saved (the handlers report the loser).
+        builder.HasIndex(nameof(InvolvementLink.OwnerType), nameof(InvolvementLink.OwnerId),
+                nameof(InvolvementLink.RoleId), nameof(InvolvementLink.SequenceNumber))
+               .IsUnique();
+
+        // An entry is linked to a report in a role at most once at a time. Unlinked rows stay as
+        // history, so the index covers linked rows only. SQL Server and SQLite both read this
+        // filter (SQLite accepts bracketed names and stores the flag as 0/1).
+        builder.HasIndex(nameof(InvolvementLink.OwnerType), nameof(InvolvementLink.OwnerId),
+                indexEntryIdProperty, nameof(InvolvementLink.RoleId))
+               .IsUnique()
+               .HasFilter("[IsDeleted] = 0");
     }
 }

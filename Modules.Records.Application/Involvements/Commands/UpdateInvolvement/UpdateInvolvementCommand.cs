@@ -4,12 +4,14 @@ using Modules.Records.Application.Abstractions;
 namespace Modules.Records.Application.Involvements.Commands.UpdateInvolvement;
 
 /// <summary>
-/// Changes an involvement's role or date, for any index. A new role gets the next sequence
-/// number for that role on the report.
+/// Changes an involvement's role or date, for any index. A role change unlinks the involvement
+/// and links the entry again in the new role, with the next sequence number for that role, so
+/// the old number is never reused. Returns the id of the involvement that now holds the entry:
+/// the same id when only the date changed, a new one when the role changed.
 /// </summary>
 [RequiresRole(RoleGroups.RecordWriters)]
 public sealed record UpdateInvolvementCommand(
     string IndexType,
     Guid InvolvementId,
     Guid RoleId,
-    DateTime? InvolvedOn) : IRequest;
+    DateTime? InvolvedOn) : IRequest<Guid>;
