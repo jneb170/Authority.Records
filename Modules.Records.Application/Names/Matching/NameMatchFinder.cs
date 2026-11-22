@@ -37,10 +37,7 @@ internal sealed class NameMatchFinder
         Guid? excludeNameId,
         CancellationToken cancellationToken)
     {
-        var nicknames = probe.NameType == NameTypes.Person && !probe.IsUnidentified
-            ? await NicknameLookup.LoadForAsync(
-                _db, jurisdictionId, probe.Aliases.Select(a => a.FirstName).Prepend(probe.FirstName), cancellationToken)
-            : NicknameTable.Empty;
+        var nicknames = await NicknamesForAsync(jurisdictionId, probe, cancellationToken);
 
         var ids = await FindCandidateIdsAsync(jurisdictionId, probe, nicknames, cancellationToken);
         if (excludeNameId is { } excluded)
@@ -65,6 +62,31 @@ internal sealed class NameMatchFinder
             .ThenBy(x => x.Candidate.RecordNumber)
             .ToList();
     }
+
+    /// <summary>
+    /// How two names in the index score against each other, the way the duplicate scan scores
+    /// them; null when either is no longer in the index.
+    /// </summary>
+    public async Task<NameMatchResult?> ScorePairAsync(
+        Guid jurisdictionId,
+        Guid nameId,
+        Guid otherNameId,
+        CancellationToken cancellationToken)
+    {
+        var probe = await ProfileOfAsync(jurisdictionId, nameId, cancellationToken);
+        var other = await ProfileOfAsync(jurisdictionId, otherNameId, cancellationToken);
+        if (probe is null || other is null)
+            return null;
+
+        var nicknames = await NicknamesForAsync(jurisdictionId, probe, cancellationToken);
+        return NameMatcher.Compare(probe, other, nicknames);
+    }
+
+    private async Task<NicknameTable> NicknamesForAsync(Guid jurisdictionId, NameMatchProfile probe, CancellationToken cancellationToken) =>
+        probe.NameType == NameTypes.Person && !probe.IsUnidentified
+            ? await NicknameLookup.LoadForAsync(
+                _db, jurisdictionId, probe.Aliases.Select(a => a.FirstName).Prepend(probe.FirstName), cancellationToken)
+            : NicknameTable.Empty;
 
     /// <summary>The profile of a name already in the index, for scanning it against the rest.</summary>
     public async Task<NameMatchProfile?> ProfileOfAsync(Guid jurisdictionId, Guid nameId, CancellationToken cancellationToken)
@@ -214,6 +236,12 @@ internal sealed class NameMatchFinder
                     await AddAsync(ids, named.Where(k => forms.Contains(k.LastNameKey)
                                                          && equivalents.Contains(k.FirstNameKey!)
                                                          && dobs.Contains(k.DateOfBirth)), cancellationToken);
+
+                    // Alias rows carry only the primary date of birth, so an alias that is a
+                    // nickname equivalent may match on another date of birth: the matcher checks it.
+                    await AddAsync(ids, named.Where(k => k.KeySource == NameMatchKeyReadModel.AliasKeySource
+                                                         && forms.Contains(k.LastNameKey)
+                                                         && equivalents.Contains(k.FirstNameKey!)), cancellationToken);
                 }
             }
         }

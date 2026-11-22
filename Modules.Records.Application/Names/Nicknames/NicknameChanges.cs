@@ -1,5 +1,5 @@
-using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Names.Duplicates;
 
 namespace Modules.Records.Application.Names.Nicknames;
 
@@ -9,9 +9,6 @@ namespace Modules.Records.Application.Names.Nicknames;
 /// </summary>
 internal static class NicknameChanges
 {
-    public static async Task RequestFullDuplicateScanAsync(IApplicationDbContext db, Guid jurisdictionId, CancellationToken cancellationToken)
-    {
-        var state = await db.NameDuplicateScanStates.FirstOrDefaultAsync(s => s.JurisdictionId == jurisdictionId, cancellationToken);
-        state?.RequestFullScan();
-    }
+    public static Task RequestFullDuplicateScanAsync(IApplicationDbContext db, Guid jurisdictionId, CancellationToken cancellationToken) =>
+        NameDuplicateScanRequests.RequestFullScanAsync(db, jurisdictionId, cancellationToken);
 }
