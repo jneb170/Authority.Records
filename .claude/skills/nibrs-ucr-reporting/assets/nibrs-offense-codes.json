@@ -1,0 +1,765 @@
+{
+  "source": "FBI 2025.0 NIBRS Technical Specification (document date 06/16/2025), Appendix A",
+  "notes": [
+    "federalTribalOnly marks offenses the specification flags with an asterisk: reported by federal and tribal agencies only.",
+    "srsPartOne is not from the specification. It is the legacy Summary Reporting System Part I category the code rolls up to, for trend comparison only.",
+    "Retired Group B codes are listed under retired; the FBI no longer accepts them."
+  ],
+  "offenses": [
+    {
+      "code": "720",
+      "name": "Animal Cruelty",
+      "category": "Animal Cruelty Offenses",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "200",
+      "name": "Arson",
+      "category": "Arson",
+      "group": "A",
+      "crimeAgainst": "Property",
+      "federalTribalOnly": false,
+      "srsPartOne": "Arson"
+    },
+    {
+      "code": "13A",
+      "name": "Aggravated Assault",
+      "category": "Assault Offenses",
+      "group": "A",
+      "crimeAgainst": "Person",
+      "federalTribalOnly": false,
+      "srsPartOne": "Aggravated Assault"
+    },
+    {
+      "code": "13B",
+      "name": "Simple Assault",
+      "category": "Assault Offenses",
+      "group": "A",
+      "crimeAgainst": "Person",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "13C",
+      "name": "Intimidation",
+      "category": "Assault Offenses",
+      "group": "A",
+      "crimeAgainst": "Person",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "510",
+      "name": "Bribery",
+      "category": "Bribery",
+      "group": "A",
+      "crimeAgainst": "Property",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "220",
+      "name": "Burglary/Breaking & Entering",
+      "category": "Burglary/Breaking & Entering",
+      "group": "A",
+      "crimeAgainst": "Property",
+      "federalTribalOnly": false,
+      "srsPartOne": "Burglary"
+    },
+    {
+      "code": "58A",
+      "name": "Import Violations",
+      "category": "Commerce Violations",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": true,
+      "srsPartOne": null
+    },
+    {
+      "code": "58B",
+      "name": "Export Violations",
+      "category": "Commerce Violations",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": true,
+      "srsPartOne": null
+    },
+    {
+      "code": "61A",
+      "name": "Federal Liquor Offenses",
+      "category": "Commerce Violations",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": true,
+      "srsPartOne": null
+    },
+    {
+      "code": "61B",
+      "name": "Federal Tobacco Offenses",
+      "category": "Commerce Violations",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": true,
+      "srsPartOne": null
+    },
+    {
+      "code": "620",
+      "name": "Wildlife Trafficking",
+      "category": "Commerce Violations",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": true,
+      "srsPartOne": null
+    },
+    {
+      "code": "250",
+      "name": "Counterfeiting/Forgery",
+      "category": "Counterfeiting/Forgery",
+      "group": "A",
+      "crimeAgainst": "Property",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "290",
+      "name": "Destruction/Damage/Vandalism of Property",
+      "category": "Destruction/Damage/Vandalism of Property",
+      "group": "A",
+      "crimeAgainst": "Property",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "35A",
+      "name": "Drug/Narcotic Violations",
+      "category": "Drug/Narcotic Offenses",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "35B",
+      "name": "Drug Equipment Violations",
+      "category": "Drug/Narcotic Offenses",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "270",
+      "name": "Embezzlement",
+      "category": "Embezzlement",
+      "group": "A",
+      "crimeAgainst": "Property",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "103",
+      "name": "Espionage",
+      "category": "Espionage",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": true,
+      "srsPartOne": null
+    },
+    {
+      "code": "210",
+      "name": "Extortion/Blackmail",
+      "category": "Extortion/Blackmail",
+      "group": "A",
+      "crimeAgainst": "Property",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "26A",
+      "name": "False Pretenses/Swindle/Confidence Game",
+      "category": "Fraud Offenses",
+      "group": "A",
+      "crimeAgainst": "Property",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "26B",
+      "name": "Credit Card/Automated Teller Machine Fraud",
+      "category": "Fraud Offenses",
+      "group": "A",
+      "crimeAgainst": "Property",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "26C",
+      "name": "Impersonation",
+      "category": "Fraud Offenses",
+      "group": "A",
+      "crimeAgainst": "Property",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "26D",
+      "name": "Welfare Fraud",
+      "category": "Fraud Offenses",
+      "group": "A",
+      "crimeAgainst": "Property",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "26E",
+      "name": "Wire Fraud",
+      "category": "Fraud Offenses",
+      "group": "A",
+      "crimeAgainst": "Property",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "26F",
+      "name": "Identity Theft",
+      "category": "Fraud Offenses",
+      "group": "A",
+      "crimeAgainst": "Property",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "26G",
+      "name": "Hacking/Computer Invasion",
+      "category": "Fraud Offenses",
+      "group": "A",
+      "crimeAgainst": "Property",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "26H",
+      "name": "Money Laundering",
+      "category": "Fraud Offenses",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": true,
+      "srsPartOne": null
+    },
+    {
+      "code": "39A",
+      "name": "Betting/Wagering",
+      "category": "Gambling Offenses",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "39B",
+      "name": "Operating/Promoting/Assisting Gambling",
+      "category": "Gambling Offenses",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "39C",
+      "name": "Gambling Equipment Violations",
+      "category": "Gambling Offenses",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "39D",
+      "name": "Sports Tampering",
+      "category": "Gambling Offenses",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "09A",
+      "name": "Murder & Nonnegligent Manslaughter",
+      "category": "Homicide Offenses",
+      "group": "A",
+      "crimeAgainst": "Person",
+      "federalTribalOnly": false,
+      "srsPartOne": "Criminal Homicide"
+    },
+    {
+      "code": "09B",
+      "name": "Negligent Manslaughter",
+      "category": "Homicide Offenses",
+      "group": "A",
+      "crimeAgainst": "Person",
+      "federalTribalOnly": false,
+      "srsPartOne": "Criminal Homicide"
+    },
+    {
+      "code": "09C",
+      "name": "Justifiable Homicide",
+      "category": "Homicide Offenses",
+      "group": "A",
+      "crimeAgainst": "Not a Crime",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "30A",
+      "name": "Illegal Entry into the United States",
+      "category": "Immigration Violations",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": true,
+      "srsPartOne": null
+    },
+    {
+      "code": "30B",
+      "name": "False Citizenship",
+      "category": "Immigration Violations",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": true,
+      "srsPartOne": null
+    },
+    {
+      "code": "30C",
+      "name": "Smuggling Aliens",
+      "category": "Immigration Violations",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": true,
+      "srsPartOne": null
+    },
+    {
+      "code": "30D",
+      "name": "Re-entry after Deportation",
+      "category": "Immigration Violations",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": true,
+      "srsPartOne": null
+    },
+    {
+      "code": "64A",
+      "name": "Human Trafficking, Commercial Sex Acts",
+      "category": "Human Trafficking",
+      "group": "A",
+      "crimeAgainst": "Person",
+      "federalTribalOnly": false,
+      "srsPartOne": "Human Trafficking"
+    },
+    {
+      "code": "64B",
+      "name": "Human Trafficking, Involuntary Servitude",
+      "category": "Human Trafficking",
+      "group": "A",
+      "crimeAgainst": "Person",
+      "federalTribalOnly": false,
+      "srsPartOne": "Human Trafficking"
+    },
+    {
+      "code": "100",
+      "name": "Kidnapping/Abduction",
+      "category": "Kidnapping/Abduction",
+      "group": "A",
+      "crimeAgainst": "Person",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "49A",
+      "name": "Harboring Escapee/Concealing from Arrest",
+      "category": "Fugitive Offenses",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": true,
+      "srsPartOne": null
+    },
+    {
+      "code": "49B",
+      "name": "Flight to Avoid Prosecution",
+      "category": "Fugitive Offenses",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": true,
+      "srsPartOne": null
+    },
+    {
+      "code": "49C",
+      "name": "Flight to Avoid Deportation",
+      "category": "Fugitive Offenses",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": true,
+      "srsPartOne": null
+    },
+    {
+      "code": "23A",
+      "name": "Pocket-picking",
+      "category": "Larceny/Theft Offenses",
+      "group": "A",
+      "crimeAgainst": "Property",
+      "federalTribalOnly": false,
+      "srsPartOne": "Larceny-Theft"
+    },
+    {
+      "code": "23B",
+      "name": "Purse-snatching",
+      "category": "Larceny/Theft Offenses",
+      "group": "A",
+      "crimeAgainst": "Property",
+      "federalTribalOnly": false,
+      "srsPartOne": "Larceny-Theft"
+    },
+    {
+      "code": "23C",
+      "name": "Shoplifting",
+      "category": "Larceny/Theft Offenses",
+      "group": "A",
+      "crimeAgainst": "Property",
+      "federalTribalOnly": false,
+      "srsPartOne": "Larceny-Theft"
+    },
+    {
+      "code": "23D",
+      "name": "Theft From Building",
+      "category": "Larceny/Theft Offenses",
+      "group": "A",
+      "crimeAgainst": "Property",
+      "federalTribalOnly": false,
+      "srsPartOne": "Larceny-Theft"
+    },
+    {
+      "code": "23E",
+      "name": "Theft From Coin-Operated Machine or Device",
+      "category": "Larceny/Theft Offenses",
+      "group": "A",
+      "crimeAgainst": "Property",
+      "federalTribalOnly": false,
+      "srsPartOne": "Larceny-Theft"
+    },
+    {
+      "code": "23F",
+      "name": "Theft From Motor Vehicle",
+      "category": "Larceny/Theft Offenses",
+      "group": "A",
+      "crimeAgainst": "Property",
+      "federalTribalOnly": false,
+      "srsPartOne": "Larceny-Theft"
+    },
+    {
+      "code": "23G",
+      "name": "Theft of Motor Vehicle Parts or Accessories",
+      "category": "Larceny/Theft Offenses",
+      "group": "A",
+      "crimeAgainst": "Property",
+      "federalTribalOnly": false,
+      "srsPartOne": "Larceny-Theft"
+    },
+    {
+      "code": "23H",
+      "name": "All Other Larceny",
+      "category": "Larceny/Theft Offenses",
+      "group": "A",
+      "crimeAgainst": "Property",
+      "federalTribalOnly": false,
+      "srsPartOne": "Larceny-Theft"
+    },
+    {
+      "code": "240",
+      "name": "Motor Vehicle Theft",
+      "category": "Motor Vehicle Theft",
+      "group": "A",
+      "crimeAgainst": "Property",
+      "federalTribalOnly": false,
+      "srsPartOne": "Motor Vehicle Theft"
+    },
+    {
+      "code": "370",
+      "name": "Pornography/Obscene Material",
+      "category": "Pornography/Obscene Material",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "40A",
+      "name": "Prostitution",
+      "category": "Prostitution Offenses",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "40B",
+      "name": "Assisting or Promoting Prostitution",
+      "category": "Prostitution Offenses",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "40C",
+      "name": "Purchasing Prostitution",
+      "category": "Prostitution Offenses",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "120",
+      "name": "Robbery",
+      "category": "Robbery",
+      "group": "A",
+      "crimeAgainst": "Property",
+      "federalTribalOnly": false,
+      "srsPartOne": "Robbery"
+    },
+    {
+      "code": "11A",
+      "name": "Rape",
+      "category": "Sex Offenses",
+      "group": "A",
+      "crimeAgainst": "Person",
+      "federalTribalOnly": false,
+      "srsPartOne": "Rape"
+    },
+    {
+      "code": "11B",
+      "name": "Sodomy",
+      "category": "Sex Offenses",
+      "group": "A",
+      "crimeAgainst": "Person",
+      "federalTribalOnly": false,
+      "srsPartOne": "Rape"
+    },
+    {
+      "code": "11C",
+      "name": "Sexual Assault With An Object",
+      "category": "Sex Offenses",
+      "group": "A",
+      "crimeAgainst": "Person",
+      "federalTribalOnly": false,
+      "srsPartOne": "Rape"
+    },
+    {
+      "code": "11D",
+      "name": "Criminal Sexual Contact",
+      "category": "Sex Offenses",
+      "group": "A",
+      "crimeAgainst": "Person",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "36A",
+      "name": "Incest",
+      "category": "Sex Offenses",
+      "group": "A",
+      "crimeAgainst": "Person",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "36B",
+      "name": "Statutory Rape",
+      "category": "Sex Offenses",
+      "group": "A",
+      "crimeAgainst": "Person",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "360",
+      "name": "Failure to Register as a Sex Offender",
+      "category": "Sex Offenses",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": true,
+      "srsPartOne": null
+    },
+    {
+      "code": "280",
+      "name": "Stolen Property Offenses",
+      "category": "Stolen Property Offenses",
+      "group": "A",
+      "crimeAgainst": "Property",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "101",
+      "name": "Treason",
+      "category": "Treason",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": true,
+      "srsPartOne": null
+    },
+    {
+      "code": "520",
+      "name": "Weapon Law Violations",
+      "category": "Weapon Law Violations",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "521",
+      "name": "Violation of National Firearm Act of 1934",
+      "category": "Weapon Law Violations",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": true,
+      "srsPartOne": null
+    },
+    {
+      "code": "522",
+      "name": "Weapons of Mass Destruction",
+      "category": "Weapon Law Violations",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": true,
+      "srsPartOne": null
+    },
+    {
+      "code": "526",
+      "name": "Explosives",
+      "category": "Weapon Law Violations",
+      "group": "A",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": true,
+      "srsPartOne": null
+    },
+    {
+      "code": "90B",
+      "name": "Curfew/Loitering/Vagrancy Violations",
+      "category": "Curfew/Loitering/Vagrancy Violations",
+      "group": "B",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "90C",
+      "name": "Disorderly Conduct",
+      "category": "Disorderly Conduct",
+      "group": "B",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "90D",
+      "name": "Driving Under the Influence",
+      "category": "Driving Under the Influence",
+      "group": "B",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "90F",
+      "name": "Family Offenses, Nonviolent",
+      "category": "Family Offenses, Nonviolent",
+      "group": "B",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "90G",
+      "name": "Liquor Law Violations",
+      "category": "Liquor Law Violations",
+      "group": "B",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "90J",
+      "name": "Trespass of Real Property",
+      "category": "Trespass of Real Property",
+      "group": "B",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    },
+    {
+      "code": "90K",
+      "name": "Failure to Appear",
+      "category": "Bond Default",
+      "group": "B",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": true,
+      "srsPartOne": null
+    },
+    {
+      "code": "90L",
+      "name": "Federal Resource Violations",
+      "category": "Federal Resource Violations",
+      "group": "B",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": true,
+      "srsPartOne": null
+    },
+    {
+      "code": "90M",
+      "name": "Perjury",
+      "category": "Perjury",
+      "group": "B",
+      "crimeAgainst": "Society",
+      "federalTribalOnly": true,
+      "srsPartOne": null
+    },
+    {
+      "code": "90Z",
+      "name": "All Other Offenses",
+      "category": "All Other Offenses",
+      "group": "B",
+      "crimeAgainst": "Person, Property, or Society",
+      "federalTribalOnly": false,
+      "srsPartOne": null
+    }
+  ],
+  "retired": [
+    {
+      "code": "90A",
+      "name": "Bad Checks",
+      "group": "B",
+      "retired": "Removed effective 2021-01-01"
+    },
+    {
+      "code": "90E",
+      "name": "Drunkenness",
+      "group": "B",
+      "retired": "Removed effective 2021-01-01"
+    },
+    {
+      "code": "90H",
+      "name": "Peeping Tom",
+      "group": "B",
+      "retired": "Removed effective 2021-01-01"
+    },
+    {
+      "code": "90I",
+      "name": "Runaway",
+      "group": "B",
+      "retired": "Elimination approved December 2008; no longer accepted"
+    }
+  ]
+}

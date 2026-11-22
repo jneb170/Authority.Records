@@ -1,0 +1,101 @@
+---
+name: ncic-cjis
+description: Knowledge of the FBI National Crime Information Center (NCIC), the Interstate Identification Index, Nlets and state message switches (TLETS and TCIC in Texas), NCIC code tables for person, vehicle, gun and article descriptors, the rules for entering, confirming, validating and clearing wanted, missing and stolen records, ORIs, and the FBI CJIS Security Policy as it applies to RMS software and hosting. Use this whenever work touches warrants, wanted or missing persons, stolen vehicles, plates, guns or property, "run a name or plate", hit confirmation, criminal history, person or vehicle descriptor picklists (race, sex, eye, hair, height, vehicle make, model, style, colour), or anything about authentication, MFA, session timeout, audit logging, encryption, password rules, background checks, cloud hosting or vendor obligations for criminal justice information. Read it before choosing code values for descriptors or designing a security control, even if NCIC or CJIS is not named in the request.
+---
+
+# NCIC and CJIS for RMS work
+
+Two different things share this skill because they arrive together in practice:
+
+- **NCIC** is the FBI's national index of wanted and missing persons, stolen property and
+  related files. An RMS produces the data that gets entered there and consumes the
+  answers. Its code tables are the de facto national vocabulary for describing people,
+  vehicles and guns.
+- **The CJIS Security Policy** is the FBI's security standard for anyone who stores,
+  processes or transmits criminal justice information (CJI). An RMS and its hosting are
+  in scope the moment they hold NCIC responses or criminal history, and agencies and
+  auditors expect the whole product to meet it.
+
+## Which reference to read
+
+| You are working on | Read |
+|---|---|
+| What NCIC holds, who may do what, entry, modify, locate, clear and cancel, inquiries, hit confirmation, validation, timeliness, criminal history handling, Nlets, the state switch | `references/ncic-files-and-transactions.md` |
+| Picklist values and field formats for person, vehicle, plate, gun, article and boat descriptors | `references/ncic-code-tables.md` |
+| Authentication, sessions, audit, encryption, media, personnel, cloud responsibility, what the application must implement | `references/cjis-security-policy.md` (digest of the v6.1 requirements companion document) |
+
+Related skills: `rms-interfaces` for how an RMS connects to the state switch;
+`rms-data-entry` for warrant and descriptor capture; `modern-policing-practices` for
+records law, retention and public release.
+
+## Ground rules
+
+These are the points that get RMS projects into trouble. Hold to them unless the
+agency's CJIS Systems Agency (CSA) has said otherwise in writing.
+
+1. **An RMS does not talk to NCIC directly.** Agencies reach NCIC through their state
+   CSA's message switch (in Texas, DPS and TLETS, with TCIC as the state file). Every
+   state has its own transaction formats, certification and interface agreement. Build
+   NCIC features as an adapter behind an interface and treat the state's interface
+   specification as the contract.
+2. **A hit is not probable cause.** A positive NCIC response must be confirmed with the
+   agency that entered the record before arrest or seizure. The software must not present
+   an unconfirmed hit as an active warrant, and must record the confirmation.
+3. **The entering agency owns the record** and is the only one that can modify, clear or
+   cancel it. It must keep the supporting document (the warrant, the theft report),
+   answer hit confirmations around the clock, and validate records on schedule. An RMS
+   that helps with entry therefore has to help with the upkeep too.
+4. **NCIC and criminal history responses are CJI.** Do not persist them in the RMS, log
+   them, or include them in exports unless the design has been cleared with the CSA. If
+   they are stored, access is need-to-know, every view is audited, and every
+   dissemination outside the agency is logged with who received it and why.
+5. **Use NCIC codes as the stored values** for descriptors that will ever be sent to the
+   state or NCIC. Translation tables between a home-made list and NCIC codes are a
+   permanent source of rejected entries.
+6. **Load code tables from the current NCIC Code Manual**, which the agency obtains from
+   its CSA. The tables in this skill are for design and for seeding a demo. Vehicle make
+   and model, article type and several other tables are long and change with technical
+   updates.
+7. **CJIS requirements are minimums.** The CSA and the agency can add to them, never
+   subtract. When a design choice depends on the policy, cite the control ID from
+   `references/cjis-security-policy.md` so a reviewer can check it.
+
+## Applying this in Authority.Records
+
+Check the current code before relying on this list.
+
+| Topic | Where to look | What to check |
+|---|---|---|
+| Descriptor picklists | `PicklistTypes.Race`, `Sex`, `HairColor`, `EyeColor`, `State` in `Modules.Records.Domain/Common`; items are agency-scoped `PicklistItem` rows | Seeded or default `Value`s should be the NCIC codes. NIBRS uses the same race letters, so one list serves both |
+| Height and weight | `Name.HeightInches`, `Name.WeightLbs` | Stored as integers; convert to NCIC's three-character forms only at the interface |
+| Identifiers | `Name.FbiNumber`, `DriversLicenseNumber`, `DriversLicenseStateId`, `SocialSecurityNumber`, `LocalNumber` | SSN and licence numbers are personally identifiable; FBI and state ID numbers come from fingerprint processing |
+| Authentication | ASP.NET Core Identity under `Shared.Infrastructure/Identity`, login pages under `Modules.Records.UI/Pages/Account` | MFA, password rules, lockout, session lock and system-use notification against the IA and AC controls |
+| Audit | `Shared.Infrastructure/Audit` (`AuditInterceptor`, `AuditTrailDomainEventHandler`, `AuditTrailEntry`) and the Logs pages | Whether reads of sensitive records are audited, not only writes; retention; protection from modification; review |
+| Tenant isolation | EF Core global query filters, `ITenantProvider` | Agency separation is an access-control requirement, and one agency's CJI must not leak to another |
+| Data at rest and in transit | `deploy/aws/`, `Dockerfile`, Caddy configuration, SQLite and SQL Server providers, Data Protection keys, mugshot storage | Encryption with FIPS-validated modules, key handling, backups |
+| Secrets and personal data in events | Outbox and domain events | Identifiers such as SSNs must not be written into event payloads or logs |
+| Demo environment | `Modules.Records.UI/Demo` | The public demo must contain only synthetic data. Never load real CJI or real NCIC responses into it |
+
+When reviewing or designing a security feature, work from the checklist at the end of
+`references/cjis-security-policy.md` and state for each item whether the application
+meets it, the hosting meets it, or it is the agency's procedural responsibility.
+
+## Vocabulary
+
+| Term | Meaning |
+|---|---|
+| CJI | Criminal justice information: data provided through FBI CJIS systems, such as NCIC responses and criminal history, and data derived from it |
+| CHRI | Criminal history record information, a subset of CJI with extra restrictions |
+| CSA, CSO | CJIS Systems Agency (one per state, usually the state police) and its CJIS Systems Officer |
+| TAC | Terminal Agency Coordinator: the agency's point of contact for NCIC matters |
+| LASO | Local Agency Security Officer |
+| ORI | Originating Agency Identifier: the nine-character code identifying an agency in NCIC, Nlets and UCR |
+| III | Interstate Identification Index ("Triple I"): the index of criminal history records held by the FBI and the states |
+| NGI | Next Generation Identification: the FBI's biometric system |
+| Nlets | The interstate network linking state switches, used for driver, registration and criminal history queries between states and for hit confirmation |
+| MKE | Message key: the code that identifies an NCIC transaction type |
+| NIC | The NCIC number assigned to a record on entry |
+| OCA | Originating agency case number: the agency's own report number carried on the NCIC record. This is the join between an RMS incident and its NCIC entries |
+| Hit | A positive response to an inquiry |
+| Locate | A message placed on another agency's record saying the person or property has been found |
+| TLETS, TCIC | Texas Law Enforcement Telecommunications System and Texas Crime Information Center |
