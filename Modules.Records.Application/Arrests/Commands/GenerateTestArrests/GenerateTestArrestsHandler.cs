@@ -531,7 +531,12 @@ public sealed class GenerateTestArrestsHandler : IRequestHandler<GenerateTestArr
             name.WorkPhone,
             name.WorkPhoneExtension,
             name.OtherPhone,
-            name.OtherPhoneExtension);
+            name.OtherPhoneExtension,
+            name.EthnicityId,
+            name.SkinToneId,
+            name.IsUnidentified,
+            name.FingerprintClassification,
+            name.ModusOperandi);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

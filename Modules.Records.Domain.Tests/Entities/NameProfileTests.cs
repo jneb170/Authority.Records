@@ -373,6 +373,86 @@ public sealed class NameProfileTests
         Assert.Throws<DomainException>(() => name.AddAddress(Guid.Empty, null, null, null, null, Context));
     }
 
+    // ── Review fixes ────────────────────────────────────────────────────────
+
+    private static void ChangeType(Name name, string nameType, int? height = null) =>
+        name.UpdateDetails(nameType, name.LastOrBusinessName, name.FirstName, name.MiddleName,
+            null, null, name.DateOfBirth, null, null, height, null, null, null, null, null, null, null, null, false, null, Context);
+
+    [Fact]
+    public void Business_GetsNoDescriptorHistory_AndASwitchToBusinessRecordsNone()
+    {
+        var business = Business();
+        ChangeType(business, NameTypes.Business, height: 70);
+        Assert.Empty(business.DescriptorHistory);
+        Assert.Empty(business.DomainEvents.OfType<NameDescriptorsRecordedDomainEvent>());
+
+        var person = Person(height: 70);
+        ChangeType(person, NameTypes.Business);
+        Assert.Empty(person.DescriptorHistory);
+        Assert.Equal(NameTypes.Business, person.NameType);
+    }
+
+    [Fact]
+    public void PersonWithPersonOnlyDetail_CannotBecomeABusiness_UntilItIsRemoved()
+    {
+        var name = Person();
+        var smt = name.AddScarMarkTattoo(null, null, "Scar, left forearm", null, Context);
+
+        var ex = Assert.Throws<DomainException>(() => ChangeType(name, NameTypes.Business));
+        Assert.Equal("name.type.person-detail", ex.Code);
+        Assert.Equal(NameTypes.Person, name.NameType);
+
+        name.RemoveProfileItem(NameProfileItemKinds.ScarMarkTattoo, smt.Id, Context);
+        ChangeType(name, NameTypes.Business);
+        Assert.Equal(NameTypes.Business, name.NameType);
+    }
+
+    [Fact]
+    public void CorrectingARow_IntoACopyOfAnother_IsRefused()
+    {
+        var name = Person();
+        name.AddAlias(null, "Smyth", "John", null, null, Context);
+        var alias = name.AddAlias(null, "Smithe", "John", null, null, Context);
+        name.AddEmail("a@example.test", null, Context);
+        var email = name.AddEmail("b@example.test", null, Context);
+        var type = Guid.NewGuid();
+        name.AddIdentifier(type, "TX123", "TX", null, Context);
+        var identifier = name.AddIdentifier(type, "TX999", "TX", null, Context);
+        name.AddAdditionalDateOfBirth(new DateTime(1990, 1, 1), null, Context);
+        var dob = name.AddAdditionalDateOfBirth(new DateTime(1991, 1, 1), null, Context);
+        var location = Guid.NewGuid();
+        name.AddAddress(location, null, null, null, null, Context);
+        var address = name.AddAddress(Guid.NewGuid(), null, null, null, null, Context);
+
+        Assert.Equal("name.profile.duplicate", Assert.Throws<DomainException>(() =>
+            name.UpdateAlias(alias.Id, null, "SMYTH", "john", null, null, Context)).Code);
+        Assert.Equal("name.profile.duplicate", Assert.Throws<DomainException>(() =>
+            name.UpdateEmail(email.Id, "A@example.test", null, Context)).Code);
+        Assert.Equal("name.profile.duplicate", Assert.Throws<DomainException>(() =>
+            name.UpdateIdentifier(identifier.Id, type, "tx-123", "TX", null, Context)).Code);
+        Assert.Equal("name.profile.duplicate", Assert.Throws<DomainException>(() =>
+            name.UpdateAdditionalDateOfBirth(dob.Id, new DateTime(1990, 1, 1), null, Context)).Code);
+        Assert.Equal("name.profile.duplicate", Assert.Throws<DomainException>(() =>
+            name.UpdateAddress(address.Id, location, null, null, null, null, Context)).Code);
+
+        // A row may be saved with its own values, and an ended address may repeat a current one.
+        name.UpdateAlias(alias.Id, null, "Smithe", "Johnny", null, null, Context);
+        name.UpdateAddress(address.Id, location, null, new DateTime(2020, 1, 1), new DateTime(2021, 1, 1), null, Context);
+    }
+
+    [Fact]
+    public void PrimaryDateOfBirth_CannotRepeatAnAdditionalOne()
+    {
+        var name = Person(dob: new DateTime(1990, 1, 1));
+        name.AddAdditionalDateOfBirth(new DateTime(1991, 1, 1), null, Context);
+
+        var ex = Assert.Throws<DomainException>(() =>
+            name.UpdateDetails(name.NameType, name.LastOrBusinessName, name.FirstName, null, null, null,
+                new DateTime(1991, 1, 1), null, null, null, null, null, null, null, null, null, null, null, false, null, Context));
+        Assert.Equal("name.dob.additional", ex.Code);
+    }
+
     private sealed record Ctx(Guid UserId) : IModificationContext
     {
         public bool CanOverrideLocks => false;

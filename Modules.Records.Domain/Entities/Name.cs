@@ -268,16 +268,21 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
     {
         EnsureCanModify(context);
         EnsureUnidentifiedIsPerson(nameType, isUnidentified);
+        EnsureTypeChangeKeepsNoPersonDetail(nameType);
+        if (dateOfBirth is { } dob && dob.Date != DateOfBirth?.Date &&
+            _additionalDatesOfBirth.Any(d => !d.IsRemoved && d.DateOfBirth == dob.Date))
+            throw new DomainException("name.dob.additional",
+                "That date is already one of this person's other dates of birth. Remove it there first.");
 
         var ssnChanged = !string.Equals(SocialSecurityNumber, socialSecurityNumber, StringComparison.Ordinal);
         var newModusOperandi = NormalizeText(modusOperandi);
         var modusOperandiChanged = !string.Equals(ModusOperandi, newModusOperandi, StringComparison.Ordinal);
 
-        // A changed description is kept as dated history (today, no source report) before the
-        // fields take the new values.
+        // A changed description of a person is kept as dated history (today, no source report)
+        // before the fields take the new values. A business has no description history.
         var descriptors = new NameDescriptors(heightInches, weightLbs, hairColorId, eyeColorId, skinToneId);
         NameDescriptorEntry? descriptorEntry = null;
-        if (descriptors != CurrentDescriptors)
+        if (nameType == NameTypes.Person && descriptors != CurrentDescriptors)
             descriptorEntry = AppendDescriptorEntry(DateTime.UtcNow.Date, descriptors, source: null, context.UserId).Recorded;
 
         NameType              = nameType;
@@ -432,6 +437,8 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
     {
         EnsureCanEditProfile(NameProfileItemKinds.Alias, context);
         var alias = Current(_aliases, aliasId);
+        if (_aliases.Any(a => !a.IsRemoved && a.Id != aliasId && a.IsSameAs(lastOrBusinessName, firstName, middleName)))
+            throw Duplicate(NameProfileItemKinds.Alias);
         alias.Update(aliasTypeId, lastOrBusinessName, firstName, middleName, source);
         Changed(alias, context);
     }
@@ -455,6 +462,8 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         EnsureCanEditProfile(NameProfileItemKinds.AdditionalDateOfBirth, context);
         EnsureAdditionalDateOfBirth(dateOfBirth);
         var item = Current(_additionalDatesOfBirth, itemId);
+        if (_additionalDatesOfBirth.Any(d => !d.IsRemoved && d.Id != itemId && d.DateOfBirth == dateOfBirth.Date))
+            throw Duplicate(NameProfileItemKinds.AdditionalDateOfBirth);
         item.Update(dateOfBirth, source);
         Changed(item, context);
     }
@@ -481,6 +490,8 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
     {
         EnsureCanEditProfile(NameProfileItemKinds.Identifier, context);
         var item = Current(_identifiers, itemId);
+        if (_identifiers.Any(i => !i.IsRemoved && i.Id != itemId && i.IsSameAs(identifierTypeId, value, issuingAuthority)))
+            throw Duplicate(NameProfileItemKinds.Identifier);
         item.Update(identifierTypeId, value, issuingAuthority, source);
         Changed(item, context);
     }
@@ -529,7 +540,10 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         SourceReport? source, IModificationContext context)
     {
         EnsureCanEditProfile(NameProfileItemKinds.Address, context);
+        NameProfileItem.EnsureDateRange(fromDate, toDate);
         var item = Current(_addresses, itemId);
+        if (toDate is null && _addresses.Any(a => !a.IsRemoved && a.Id != itemId && a.IsSameAs(locationId, addressTypeId)))
+            throw Duplicate(NameProfileItemKinds.Address);
         item.Update(locationId, addressTypeId, fromDate, toDate, source);
         Changed(item, context);
     }
@@ -550,6 +564,8 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
     {
         EnsureCanEditProfile(NameProfileItemKinds.Email, context);
         var item = Current(_emails, itemId);
+        if (_emails.Any(e => !e.IsRemoved && e.Id != itemId && e.IsSameAs(address)))
+            throw Duplicate(NameProfileItemKinds.Email);
         item.Update(address, source);
         Changed(item, context);
     }
@@ -624,6 +640,25 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         EnsureCanModify(context);
         if (NameProfileItemKinds.IsPersonOnly(kind))
             EnsurePerson($"{NameProfileItemKinds.Describe(kind)} entries");
+    }
+
+    private static DomainException Duplicate(string kind) =>
+        new("name.profile.duplicate", $"That {NameProfileItemKinds.Describe(kind)} is already on this name.");
+
+    /// <summary>
+    /// A person cannot become a business while it still holds detail only a person can have,
+    /// which a business record would hide. The caller loads those rows when the type changes.
+    /// </summary>
+    private void EnsureTypeChangeKeepsNoPersonDetail(string nameType)
+    {
+        if (NameType != NameTypes.Person || nameType == NameTypes.Person)
+            return;
+
+        if (_additionalDatesOfBirth.Any(i => !i.IsRemoved) ||
+            _scarsMarksTattoos.Any(i => !i.IsRemoved) ||
+            _employers.Any(i => !i.IsRemoved))
+            throw new DomainException("name.type.person-detail",
+                "Remove this person's other dates of birth, scars, marks and tattoos, and employers before making the name a business.");
     }
 
     private void EnsurePerson(string what)

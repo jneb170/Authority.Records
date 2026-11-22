@@ -304,7 +304,18 @@ rows only when their description next changes.
   NCIC EYE codes) from the ncic-cjis skill. Defaults only seed into an agency with no rows of
   that type, so existing agencies keep their lists. The demo dataset and Test Data page use
   these defaults: the demo people now have NCIC codes (`BRO`, `BLN`, `WHI`) and ethnicity, with
-  race `W` and ethnicity `H` where they had race `H`.
+  race `W` and ethnicity `H` where they had race `H`. Databases already seeded with the Test
+  Data page's codes are converted on demo startup by `ConvertLegacyDescriptorCodesCommand`
+  (Admin): names, the name read model and descriptor history move to the NCIC code
+  (`LegacyDescriptorCodes` lists each one; legacy race `H` becomes race `U` with ethnicity `H`),
+  the old items are deactivated, and shared codes take the NCIC label. Arrest and citation
+  name snapshots keep what they recorded.
+- **Review fixes**: a business gets no descriptor history; a person holding other dates of
+  birth, scars, marks and tattoos or employers cannot become a business until they are
+  removed; correcting a row into a copy of another is refused, as is a primary date of birth
+  that repeats an additional one; identifier types coded `SSN` or labelled Social Security,
+  and any value written as `123-45-6789`, are refused as identifiers (a bare nine-digit number
+  is not, since passport numbers look the same).
 - **UI**: `Modules.Records.UI/Components/NameProfilePanel.razor` on the name page lists every kind
   with who recorded it, when and from which report, and while the user holds the lock offers
   add, correct and remove (saved at once) and "Record a description" for a dated one. The name

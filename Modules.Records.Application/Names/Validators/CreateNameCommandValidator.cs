@@ -59,10 +59,12 @@ public sealed class CreateNameCommandValidator : AbstractValidator<CreateNameCom
             .InclusiveBetween(1, 1000).WithMessage("Weight must be between 1 and 1000 lbs.")
             .When(x => x.WeightLbs.HasValue);
 
-        RuleFor(x => x.FingerprintClassification)
+        // Checked as it will be saved: surrounding spaces are trimmed.
+        RuleFor(x => x.FingerprintClassification!.Trim())
             .MaximumLength(Name.FingerprintClassificationMaxLength)
                 .WithMessage($"Fingerprint classification must not exceed {Name.FingerprintClassificationMaxLength} characters.")
             .Matches("^[A-Za-z0-9]*$").WithMessage("Fingerprint classification may contain only letters and digits.")
+            .OverridePropertyName(nameof(CreateNameCommand.FingerprintClassification))
             .When(x => !string.IsNullOrWhiteSpace(x.FingerprintClassification));
 
         RuleFor(x => x.ModusOperandi)

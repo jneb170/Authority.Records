@@ -102,9 +102,20 @@ public sealed class NameProfileFlowTests : MasterIndexHarness
         var soc = await RoleAsync(PicklistTypes.NameIdentifierType, "SOC");
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Send(new SaveNameIdentifierCommand(nameId, null, soc, "123-45-6789", null)));
-
+            Send(new SaveNameIdentifierCommand(nameId, null, soc, "123456789", null)));
         Assert.Contains("SSN field", ex.Message);
+
+        // An agency's own type for it, by code or by label.
+        var ssn = await Send(new CreatePicklistItemCommand(PicklistTypes.NameIdentifierType, "SSN", "SSN", 90));
+        var other = await Send(new CreatePicklistItemCommand(PicklistTypes.NameIdentifierType, "XSS", "Social security no.", 91));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SaveNameIdentifierCommand(nameId, null, ssn, "123456789", null)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SaveNameIdentifierCommand(nameId, null, other, "123456789", null)));
+
+        // Written as an SSN, under any type.
+        var oa = await RoleAsync(PicklistTypes.NameIdentifierType, "OA");
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            Send(new SaveNameIdentifierCommand(nameId, null, oa, "123-45-6789", null)));
+
         await using var db = CreateDb();
         Assert.False(await db.Names.Where(n => n.Id == nameId).SelectMany(n => n.Identifiers).AnyAsync());
     }
@@ -290,6 +301,24 @@ public sealed class NameProfileFlowTests : MasterIndexHarness
 
         Assert.Contains(audit, a => a.Message == "Name identifier added." && a.RecordType == "Name");
         Assert.Contains(audit, a => a.Message == "Name email address added.");
+    }
+
+    [Fact]
+    public async Task UpdatingDetails_ChecksTheDetailRows_ItDidNotUsedToLoad()
+    {
+        var nameId = await CreateNameAsync("Reyes", "Anthony", new DateTime(1998, 12, 4));
+        await Send(new SaveNameAdditionalDateOfBirthCommand(nameId, null, new DateTime(1998, 4, 12)));
+        await Send(new SaveNameScarMarkTattooCommand(nameId, null, null, null, "Scar, left forearm"));
+
+        var dob = await Assert.ThrowsAsync<Modules.Records.Domain.Common.Exceptions.DomainException>(() =>
+            Send(new UpdateNameDetailsCommand(nameId, NameTypes.Person, "Reyes", "Anthony", null,
+                null, null, new DateTime(1998, 4, 12), null, null, null, null, null, null, null, null, null, null, null, false, null)));
+        Assert.Equal("name.dob.additional", dob.Code);
+
+        var type = await Assert.ThrowsAsync<Modules.Records.Domain.Common.Exceptions.DomainException>(() =>
+            Send(new UpdateNameDetailsCommand(nameId, NameTypes.Business, "Reyes", null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null)));
+        Assert.Equal("name.type.person-detail", type.Code);
     }
 
     private Task UpdateAsync(Guid nameId, int? height, Guid? hair) =>

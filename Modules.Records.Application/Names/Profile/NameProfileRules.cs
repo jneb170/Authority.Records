@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Involvements;
@@ -13,6 +14,18 @@ internal static class NameProfileRules
 {
     /// <summary>The NCIC identifier type for a Social Security Number, which has its own protected field.</summary>
     public const string SocialSecurityIdentifierCode = "SOC";
+
+    public const string SocialSecurityNumberMessage =
+        "Enter a Social Security Number in the name's SSN field, where it is masked and protected, not as an identifier.";
+
+    // 123-45-6789 or 123 45 6789. A bare nine-digit number is not refused: passport, alien
+    // registration and some licence numbers have nine digits too.
+    private static readonly Regex SocialSecurityNumberShape =
+        new(@"^\s*\d{3}[- ]\d{2}[- ]\d{4}\s*$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+
+    /// <summary>True for a value written the way a Social Security Number is written.</summary>
+    public static bool LooksLikeSocialSecurityNumber(string? value) =>
+        value is not null && SocialSecurityNumberShape.IsMatch(value);
 
     /// <summary>
     /// Loads a name in the user's jurisdiction, tracked, with the rows of <paramref name="kind"/>
@@ -88,19 +101,26 @@ internal static class NameProfileRules
         return new SourceReport(ownerType, id);
     }
 
+    /// <summary>
+    /// Refuses the NCIC SOC type and any agency-added type that names a Social Security Number
+    /// (code SSN, or a label mentioning Social Security).
+    /// </summary>
     public static async Task EnsureNotSocialSecurityTypeAsync(
         IApplicationDbContext db,
         Guid identifierTypeId,
         CancellationToken cancellationToken)
     {
-        var code = await db.PicklistItems.AsNoTracking()
+        var type = await db.PicklistItems.AsNoTracking()
             .Where(p => p.Id == identifierTypeId)
-            .Select(p => p.Value)
+            .Select(p => new { p.Value, p.Label })
             .FirstOrDefaultAsync(cancellationToken);
+        if (type is null)
+            return;
 
-        if (string.Equals(code, SocialSecurityIdentifierCode, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException(
-                "Enter a Social Security Number in the name's SSN field, where it is masked and protected, not as an identifier.");
+        if (string.Equals(type.Value, SocialSecurityIdentifierCode, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(type.Value, "SSN", StringComparison.OrdinalIgnoreCase) ||
+            type.Label.Contains("social security", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(SocialSecurityNumberMessage);
     }
 
     public static async Task EnsureLocationExistsAsync(

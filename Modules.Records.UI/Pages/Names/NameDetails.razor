@@ -936,9 +936,14 @@ else if (_name is not null)
         if (target is not null) Nav.NavigateTo(target);
     }
 
-    private async Task LoadAsync()
+    /// <param name="showLoading">
+    /// False refreshes the record in place: the page stays on screen, at the same scroll
+    /// position, instead of being replaced by the loading message.
+    /// </param>
+    private async Task LoadAsync(bool showLoading = true)
     {
-        _loading = true;
+        if (showLoading)
+            _loading = true;
         _error = null;
         try
         {
@@ -1037,21 +1042,31 @@ else if (_name is not null)
 
     /// <summary>
     /// A description recorded in the profile panel may have changed the current descriptors.
-    /// The edit fields take the new values so that Save does not put the old ones back.
+    /// The record is refreshed in place. Descriptor edit fields the user has not touched take
+    /// the new values, so that Save does not put the old ones back; a value the user has typed
+    /// and not saved is kept.
     /// </summary>
     private async Task OnProfileDescriptorsChangedAsync()
     {
         var wasClean = _editSnapshot == ComputeEditSnapshot();
-        await LoadAsync();
-        if (_name is null || !_modifyMode)
+        var before = _name;
+        await LoadAsync(showLoading: false);
+        if (_name is null || before is null || !_modifyMode)
             return;
 
-        _editHeightFeet            = _name.HeightInches.HasValue ? _name.HeightInches.Value / 12 : null;
-        _editHeightInchesRemainder = _name.HeightInches.HasValue ? _name.HeightInches.Value % 12 : null;
-        _editWeightLbs             = _name.WeightLbs;
-        _editHairColorId           = _name.HairColorId;
-        _editEyeColorId            = _name.EyeColorId;
-        _editSkinToneId            = _name.SkinToneId;
+        static int? Feet(int? inches) => inches.HasValue ? inches.Value / 12 : null;
+        static int? Inches(int? inches) => inches.HasValue ? inches.Value % 12 : null;
+        static T Follow<T>(T edited, T was, T now) => EqualityComparer<T>.Default.Equals(edited, was) ? now : edited;
+
+        if (_editHeightFeet == Feet(before.HeightInches) && _editHeightInchesRemainder == Inches(before.HeightInches))
+        {
+            _editHeightFeet            = Feet(_name.HeightInches);
+            _editHeightInchesRemainder = Inches(_name.HeightInches);
+        }
+        _editWeightLbs   = Follow(_editWeightLbs, before.WeightLbs, _name.WeightLbs);
+        _editHairColorId = Follow(_editHairColorId, before.HairColorId, _name.HairColorId);
+        _editEyeColorId  = Follow(_editEyeColorId, before.EyeColorId, _name.EyeColorId);
+        _editSkinToneId  = Follow(_editSkinToneId, before.SkinToneId, _name.SkinToneId);
         if (wasClean)
             _editSnapshot = ComputeEditSnapshot();
     }

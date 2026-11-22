@@ -64,6 +64,17 @@ public sealed class NameProfileCommandValidatorTests
         Assert.False(validator.Validate(new SaveNameIdentifierCommand(NameId, null, Guid.NewGuid(), "", null)).IsValid);
     }
 
+    [Theory]
+    [InlineData("123-45-6789", false)]
+    [InlineData("123 45 6789", false)]
+    [InlineData("123456789", true)]   // a passport number has nine digits too
+    [InlineData("A123-45-6789", true)]
+    public void Identifier_WrittenAsAnSsn_IsRefused_WhateverItsType(string value, bool valid)
+    {
+        var command = new SaveNameIdentifierCommand(NameId, null, Guid.NewGuid(), value, null);
+        Assert.Equal(valid, new SaveNameIdentifierCommandValidator().Validate(command).IsValid);
+    }
+
     [Fact]
     public void ScarMarkTattoo_RequiresADescription()
     {
@@ -107,6 +118,8 @@ public sealed class NameProfileCommandValidatorTests
 
     [Theory]
     [InlineData("POAA12PM", true)]
+    [InlineData(" POAA12PM ", true)] // trimmed on save
+    [InlineData("12345678901234567890 ", true)]
     [InlineData("PO-AA", false)]
     [InlineData("123456789012345678901", false)]
     public void CreateName_ChecksTheFingerprintClassification(string fpc, bool valid)

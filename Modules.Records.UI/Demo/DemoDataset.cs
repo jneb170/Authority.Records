@@ -34,6 +34,7 @@ using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Commands.ReleaseNameLock;
 using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Picklists.Commands.ConvertLegacyDescriptorCodes;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.ValueObjects;
@@ -122,6 +123,20 @@ internal static class DemoDataset
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Demo dataset: could not correct the seeded charge codes.");
+        }
+
+        // Databases seeded before the NCIC descriptor defaults hold the Test Data page's race,
+        // hair and eye codes. Move names to the NCIC codes and retire the old items, so the
+        // lists do not show both (idempotent, on every start).
+        try
+        {
+            var converted = await sp.GetRequiredService<ISender>().Send(new ConvertLegacyDescriptorCodesCommand());
+            if (converted > 0)
+                logger.LogInformation("Demo dataset: moved {Count} name(s) to the NCIC race, hair and eye codes.", converted);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Demo dataset: could not convert the legacy race, hair and eye codes.");
         }
 
         // Real Texas charges: import the DPS offense code list once (existing demo databases too).
