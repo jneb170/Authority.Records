@@ -338,7 +338,7 @@ public sealed class GenerateTestArrestsHandlerTests
         public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default)
             => throw new NotSupportedException($"Unsupported untyped stream request '{request.GetType().Name}'.");
 
-        private async Task<long> HandleCreateNameAsync(CreateNameCommand command, CancellationToken cancellationToken)
+        private async Task<CreateNameResult> HandleCreateNameAsync(CreateNameCommand command, CancellationToken cancellationToken)
         {
             var entity = new Name(
                 _tenantProvider.GetJurisdictionId(),
@@ -376,7 +376,7 @@ public sealed class GenerateTestArrestsHandlerTests
             _dbContext.Names.Add(entity);
             await _dbContext.SaveChangesAsync(cancellationToken);
 
-            return recordNumber;
+            return new CreateNameResult(recordNumber, LinkedToExisting: false);
         }
 
         private async Task<long> HandleCreateLocationAsync(CreateLocationCommand command, CancellationToken cancellationToken)
