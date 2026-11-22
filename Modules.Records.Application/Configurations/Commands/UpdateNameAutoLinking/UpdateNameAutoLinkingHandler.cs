@@ -28,6 +28,10 @@ public sealed class UpdateNameAutoLinkingHandler : IRequestHandler<UpdateNameAut
 
         if (config is null)
         {
+            // No row yet means the default, off: switching off changes nothing to record.
+            if (!request.Enabled)
+                return;
+
             config = new JurisdictionConfiguration(jurisdictionId, false, false);
             _dbContext.JurisdictionConfigurations.Add(config);
         }

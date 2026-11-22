@@ -39,6 +39,19 @@ public sealed class PicklistItem : AggregateRoot, IMultiTenant
         string label,
         int sortOrder,
         bool isSystemDefault = false)
+        : this(jurisdictionId, agencyId, picklistType, value, label, sortOrder, isSystemDefault, raiseCreated: true)
+    {
+    }
+
+    private PicklistItem(
+        Guid jurisdictionId,
+        Guid agencyId,
+        string picklistType,
+        string value,
+        string label,
+        int sortOrder,
+        bool isSystemDefault,
+        bool raiseCreated)
     {
         Id = Guid.NewGuid();
         JurisdictionId = jurisdictionId;
@@ -50,7 +63,8 @@ public sealed class PicklistItem : AggregateRoot, IMultiTenant
         IsActive = true;
         IsSystemDefault = isSystemDefault;
 
-        AddDomainEvent(new PicklistItemCreatedDomainEvent(Id, JurisdictionId, AgencyId, PicklistType, Value, Label));
+        if (raiseCreated)
+            AddDomainEvent(new PicklistItemCreatedDomainEvent(Id, JurisdictionId, AgencyId, PicklistType, Value, Label));
     }
 
     /// <summary>
@@ -60,7 +74,8 @@ public sealed class PicklistItem : AggregateRoot, IMultiTenant
     /// item an administrator relabelled or switched off stays as it is. The items raise no
     /// event of their own: the first carries one <see cref="PicklistCodeTableImportedDomainEvent"/>
     /// for the batch, so loading ten thousand vehicle makes does not write ten thousand outbox
-    /// and audit rows.
+    /// and audit rows. Like the nickname list load, the audit row's record id is therefore the
+    /// first item added; the row's event id is what identifies the load.
     /// </summary>
     public static IReadOnlyList<PicklistItem> ImportCodeTable(
         Guid jurisdictionId,
@@ -84,18 +99,9 @@ public sealed class PicklistItem : AggregateRoot, IMultiTenant
             if (string.IsNullOrWhiteSpace(value) || string.IsNullOrWhiteSpace(label) || !held.Add(value))
                 continue;
 
-            added.Add(new PicklistItem
-            {
-                Id = Guid.NewGuid(),
-                JurisdictionId = jurisdictionId,
-                AgencyId = agencyId,
-                PicklistType = picklistType,
-                Value = value,
-                Label = label,
-                SortOrder = sortOrder++,
-                IsActive = true,
-                IsSystemDefault = true,
-            });
+            added.Add(new PicklistItem(
+                jurisdictionId, agencyId, picklistType, value, label, sortOrder++,
+                isSystemDefault: true, raiseCreated: false));
         }
 
         if (added.Count > 0)

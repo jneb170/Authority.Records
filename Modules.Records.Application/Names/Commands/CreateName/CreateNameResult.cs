@@ -1,11 +1,11 @@
 namespace Modules.Records.Application.Names.Commands.CreateName;
 
-/// <summary>
-/// The outcome of <see cref="CreateNameCommand"/>.
-/// </summary>
-/// <param name="RecordNumber">The record number of the name to use: the new one, or the existing one it was linked to.</param>
-/// <param name="LinkedToExisting">
-/// True when automatic linking is switched on for the jurisdiction and the entry's FBI number
-/// matched exactly one existing person, so no new record was created.
+/// <summary>The name record a create request ended on.</summary>
+/// <param name="RecordNumber">The new record, or the existing one automatic linking used instead.</param>
+/// <param name="LinkedToExisting">True when automatic linking used an existing record and created nothing.</param>
+/// <param name="DetailsNotSaved">
+/// When linked: the fields the request filled in that the existing record does not hold with the
+/// same value, by display name ("Primary phone", "Height"). They were not saved anywhere, so the
+/// person entering them must add any that are new. Names only, never the values.
 /// </param>
-public sealed record CreateNameResult(long RecordNumber, bool LinkedToExisting);
+public sealed record CreateNameResult(long RecordNumber, bool LinkedToExisting, IReadOnlyList<string>? DetailsNotSaved = null);

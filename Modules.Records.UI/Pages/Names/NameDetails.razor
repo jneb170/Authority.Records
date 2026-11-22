@@ -6,6 +6,7 @@
 @inject ITenantProvider TenantProvider
 @inject IUserLookupService UserLookupService
 @inject NavigationManager Nav
+@inject NameAutoLinkNotice AutoLinkNotice
 @inject IKeyboardShortcutService ShortcutService
 @inject ILocationService LocationService
 @inject IAgencyConfigurationService ConfigService
@@ -654,11 +655,17 @@ else if (_name is not null)
     [SupplyParameterFromQuery(Name = "autoModify")]
     public bool AutoModify { get; set; }
 
-    /// <summary>Set by Create Name when automatic linking used this existing record instead of creating one.</summary>
-    [SupplyParameterFromQuery(Name = "autoLinked")]
-    public bool AutoLinked { get; set; }
-
     private string? _autoLinkedMessage;
+
+    internal static string AutoLinkMessage(IReadOnlyList<string> detailsNotSaved)
+    {
+        const string linked = "No new record was created. The FBI number you entered matches this existing person, "
+            + "so automatic linking opened this record instead. Check it is the same person; if it is not, correct the FBI number on one of the records.";
+        return detailsNotSaved.Count == 0
+            ? linked + " Everything else you entered already matches this record."
+            : linked + " These details you entered were not saved, because this record does not hold them or holds something different: "
+              + string.Join(", ", detailsNotSaved) + ". Modify this record to add any that are new.";
+    }
 
     private Guid _nameId;
     private NameDto? _name;
@@ -771,9 +778,9 @@ else if (_name is not null)
         await LoadLockTimeoutAsync();
         _canWrite = await AuthState.IsInRoleGroupAsync(RoleGroups.RecordWriters);
 
-        if (AutoLinked)
-            _autoLinkedMessage = "No new record was created. The FBI number you entered matches this existing person, "
-                + "so automatic linking opened this record instead. Check it is the same person; if it is not, correct the FBI number on one of the records.";
+        // Left by Create Name when automatic linking used this existing record instead of creating one.
+        if (AutoLinkNotice.TryTake(RecordNumber, out var notSaved))
+            _autoLinkedMessage = AutoLinkMessage(notSaved);
 
         if (AutoModify && _canWrite)
             await EnterModifyModeAsync();

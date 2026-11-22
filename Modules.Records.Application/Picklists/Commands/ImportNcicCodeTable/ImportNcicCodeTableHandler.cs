@@ -23,8 +23,8 @@ public sealed class ImportNcicCodeTableHandler : IRequestHandler<ImportNcicCodeT
 
     public async Task<NcicCodeTableImportResult> Handle(ImportNcicCodeTableCommand request, CancellationToken cancellationToken)
     {
-        var table = NcicCodeTables.For(request.PicklistType)
-            ?? throw new InvalidOperationException($"There is no NCIC code table for the {request.PicklistType} picklist.");
+        // ImportNcicCodeTableValidator has already refused a type with no table.
+        var table = NcicCodeTables.For(request.PicklistType)!;
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var agencyId = _tenantProvider.GetAgencyId();
 
@@ -63,13 +63,28 @@ public sealed class ImportNcicCodeTableHandler : IRequestHandler<ImportNcicCodeT
             }
             catch (DbUpdateException ex)
             {
-                // The unique index on agency, type and value refused a code another request
-                // added at the same moment. Nothing from this load was saved.
+                // If the list changed since it was read, the unique index on agency, type and
+                // value refused a code another request added at the same moment, and loading
+                // again will work. Any other failure (a provider error, a timeout) is not a race
+                // and surfaces as it is. Nothing from this load was saved either way.
+                if (!await ListChangedSinceReadAsync(request.PicklistType, existing.Count, cancellationToken))
+                    throw;
                 throw new InvalidOperationException(
                     "Another change to this picklist was saved while the NCIC codes were loading. Load them again.", ex);
             }
         }
 
         return new NcicCodeTableImportResult(added.Count, codes.Count - added.Count, notInTable);
+    }
+
+    private async Task<bool> ListChangedSinceReadAsync(string picklistType, int countWhenRead, CancellationToken cancellationToken)
+    {
+        var jurisdictionId = _tenantProvider.GetJurisdictionId();
+        var agencyId = _tenantProvider.GetAgencyId();
+        var now = await _dbContext.PicklistItems
+            .AsNoTracking()
+            .CountAsync(p => p.JurisdictionId == jurisdictionId && p.AgencyId == agencyId && p.PicklistType == picklistType,
+                cancellationToken);
+        return now != countWhenRead;
     }
 }

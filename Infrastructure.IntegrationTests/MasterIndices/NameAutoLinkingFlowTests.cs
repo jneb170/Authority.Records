@@ -15,10 +15,10 @@ namespace Infrastructure.IntegrationTests.MasterIndices;
 public sealed class NameAutoLinkingFlowTests : MasterIndexHarness
 {
     private Task<CreateNameResult> Create(string last, string first, string? fbi, string nameType = NameTypes.Person,
-        bool unidentified = false, DateTime? dob = null) =>
+        bool unidentified = false, DateTime? dob = null, int? height = null, string? phone = null) =>
         Send(new CreateNameCommand(
-            nameType, last, nameType == NameTypes.Person ? first : null, null, null, null, dob, null, null, null, null, null, null,
-            null, null, fbi, null, null, false, null, IsUnidentified: unidentified));
+            nameType, last, nameType == NameTypes.Person ? first : null, null, null, null, dob, null, null, height, null, null, null,
+            null, null, fbi, null, null, false, null, PrimaryPhone: phone, IsUnidentified: unidentified));
 
     private async Task<int> NameCountAsync()
     {
@@ -59,6 +59,55 @@ public sealed class NameAutoLinkingFlowTests : MasterIndexHarness
         Assert.Equal(UserA, audit.UserId);
         Assert.Equal(AgencyA, audit.AgencyId);
         Assert.DoesNotContain("123456", audit.Payload);
+
+        // Only the first name differed, and first names are not compared, but it was not saved.
+        Assert.Equal(["First name"], result.DetailsNotSaved);
+    }
+
+    [Fact]
+    public async Task WhenOn_TheDetailsTheExistingRecordLacks_AreNamed_NotSaved()
+    {
+        var existing = await Create("Garza", "Luis", "123456AB7", dob: new DateTime(1990, 1, 2), phone: "512-555-0100");
+        await Send(new UpdateNameAutoLinkingCommand(true));
+
+        var result = await Create("Garza", "Luis", "123456AB7", dob: new DateTime(1990, 1, 2), height: 70, phone: "(512) 555-0199");
+
+        Assert.True(result.LinkedToExisting);
+        Assert.Equal(existing.RecordNumber, result.RecordNumber);
+        Assert.Equal(["Height", "Primary phone"], result.DetailsNotSaved);
+
+        await using var db = CreateDb();
+        var audit = await db.AuditLogReadModels.SingleAsync(a => a.EventType == NameAutoLinkAudit.EventType);
+        Assert.Contains("Primary phone", audit.Payload);
+        Assert.DoesNotContain("0199", audit.Payload);
+
+        // The same details again: nothing is lost.
+        Assert.Empty((await Create("Garza", "Luis", "123-456-AB7", dob: new DateTime(1990, 1, 2), phone: "5125550100")).DetailsNotSaved!);
+    }
+
+    [Fact]
+    public async Task WhenOn_AMatchWithADifferentSurnameOrDateOfBirth_CreatesARecord_SoNothingIsLost()
+    {
+        await Create("Garza", "Luis", "123456AB7", dob: new DateTime(1990, 1, 2));
+        await Send(new UpdateNameAutoLinkingCommand(true));
+
+        // A mistyped FBI number that happens to be someone else's.
+        Assert.False((await Create("Okafor", "Chidi", "123456AB7")).LinkedToExisting);
+        Assert.False((await Create("Garza", "Luis", "123456AB7", dob: new DateTime(1985, 6, 30))).LinkedToExisting);
+        Assert.Equal(3, await NameCountAsync());
+
+        await using var db = CreateDb();
+        Assert.False(await db.AuditLogReadModels.AnyAsync(a => a.EventType == NameAutoLinkAudit.EventType));
+    }
+
+    [Fact]
+    public async Task SwitchingOff_WhenItWasNeverOn_RecordsNothing()
+    {
+        await Send(new UpdateNameAutoLinkingCommand(false));
+
+        await using var db = CreateDb();
+        Assert.False(await db.AuditLogReadModels.AnyAsync(a => a.EventType == "NameAutoLinkingChanged"));
+        Assert.False(await db.JurisdictionConfigurations.AnyAsync());
     }
 
     [Fact]

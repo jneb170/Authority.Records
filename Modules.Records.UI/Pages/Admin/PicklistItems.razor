@@ -279,10 +279,27 @@ else
     private string _editLabel = string.Empty;
     private int _editSortOrder;
 
-    protected override async Task OnInitializedAsync()
+    private string? _loadedType;
+
+    protected override void OnInitialized() => ShortcutService.OnNew += HandleShortcutNew;
+
+    // Blazor reuses this page when only {PicklistType} changes (one list's page to another's
+    // without a reload), so everything that belongs to a list is reset here, not once.
+    protected override async Task OnParametersSetAsync()
     {
-        ShortcutService.OnNew += HandleShortcutNew;
+        if (PicklistType == _loadedType)
+            return;
+
+        _loadedType = PicklistType;
         _ncicTable = NcicCodeTables.For(PicklistType);
+        _importResult = null;
+        _filter = string.Empty;
+        _showAddForm = false;
+        _newValue = _newLabel = string.Empty;
+        _editingId = null;
+        _error = null;
+        _successMessage = null;
+        _items = [];
         await LoadAsync();
     }
 
