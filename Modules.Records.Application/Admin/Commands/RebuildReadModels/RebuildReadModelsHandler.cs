@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Cases;
+using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Application.Involvements.DomainEventHandlers;
@@ -77,9 +78,11 @@ public sealed class RebuildReadModelsHandler
             .ExecuteDeleteAsync(cancellationToken);
 
         // ── 2. Rebuild Names (global filter excludes soft-deleted) ───────────
+        // With the aliases, dates of birth and identifiers the match keys are built from.
         var names = await _db.Names
             .AsNoTracking()
             .Where(n => n.JurisdictionId == jid)
+            .WithMatchDetail()
             .ToListAsync(cancellationToken);
         var nameById = names.ToDictionary(n => n.Id);
 
@@ -128,7 +131,8 @@ public sealed class RebuildReadModelsHandler
         await _db.SaveChangesAsync(cancellationToken);
 
         // ── 2a. Rebuild name match keys (search before create) ───────────────
-        var nameMatchKeys = names.SelectMany(NameMatchKeyReadModel.PrimaryKeysFor).ToList();
+        var stateIdTypeIds = await NameMatchKeyLoader.StateIdTypeIdsAsync(_db, jid, cancellationToken);
+        var nameMatchKeys = names.SelectMany(n => NameMatchKeyReadModel.KeysFor(n, stateIdTypeIds)).ToList();
         _db.NameMatchKeyReadModels.AddRange(nameMatchKeys);
         await _db.SaveChangesAsync(cancellationToken);
 

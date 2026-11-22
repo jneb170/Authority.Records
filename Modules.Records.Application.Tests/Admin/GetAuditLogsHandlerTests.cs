@@ -243,6 +243,9 @@ public sealed class GetAuditLogsHandlerTests
         public DbSet<LocationInvolvement> LocationInvolvements => throw new NotImplementedException();
         public DbSet<InvolvementReadModel> InvolvementReadModels => throw new NotImplementedException();
         public DbSet<NameMatchKeyReadModel> NameMatchKeyReadModels => throw new NotImplementedException();
+        public DbSet<NameNickname> NameNicknames => throw new NotImplementedException();
+        public DbSet<NameDuplicateCandidate> NameDuplicateCandidates => throw new NotImplementedException();
+        public DbSet<NameDuplicateScanState> NameDuplicateScanStates => throw new NotImplementedException();
 
         public AuditLogTestDbContext(DbContextOptions<AuditLogTestDbContext> options) : base(options) { }
 

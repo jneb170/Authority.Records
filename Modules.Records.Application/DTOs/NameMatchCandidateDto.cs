@@ -1,3 +1,4 @@
+using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Matching;
 
 namespace Modules.Records.Application.DTOs;
@@ -18,6 +19,23 @@ public sealed record NameMatchCandidateDto(
     int Score,
     MatchStrength Strength,
     bool HasConflicts,
-    IReadOnlyList<MatchEvidenceDto> Evidence);
+    IReadOnlyList<MatchEvidenceDto> Evidence)
+{
+    internal static NameMatchCandidateDto From(NameReadModel candidate, NameMatchResult result) => new(
+        candidate.Id,
+        candidate.RecordNumber,
+        candidate.NameType,
+        candidate.LastOrBusinessName,
+        candidate.FirstName,
+        candidate.MiddleName,
+        candidate.DateOfBirth,
+        result.Score,
+        result.Strength,
+        result.HasConflicts,
+        result.Evidence.Select(MatchEvidenceDto.From).ToList());
+}
 
-public sealed record MatchEvidenceDto(string Code, MatchStrength Strength, int Points, string Description);
+public sealed record MatchEvidenceDto(string Code, MatchStrength Strength, int Points, string Description)
+{
+    internal static MatchEvidenceDto From(MatchEvidence e) => new(e.Code, e.Strength, e.Points, e.Description);
+}
