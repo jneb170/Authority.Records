@@ -8,4 +8,7 @@ public static class RoleNames
     public const string Supervisor = "Supervisor";
     public const string Officer = "Officer";
     public const string Dispatcher = "Dispatcher";
+
+    /// <summary>Records unit staff: index maintenance, state reporting, records release.</summary>
+    public const string Records = "Records";
 }

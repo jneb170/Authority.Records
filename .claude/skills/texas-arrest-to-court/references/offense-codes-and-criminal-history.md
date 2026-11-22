@@ -1,7 +1,8 @@
 # DPS offense codes and criminal history reporting
 
-Tags: **SC** = search-confirmed in late 2026 from the named source, exact wording not
-read. **R** = recalled, unconfirmed. Verify before relying on any statement.
+Tags: **V** = verified: read in the current text on the official statute site or the DPS
+site on 2026-11-22. **SC** = search-confirmed in late 2026 from the named source, exact
+wording not read. **R** = recalled, unconfirmed.
 
 ## Contents
 
@@ -35,11 +36,11 @@ technical documentation page).
 
 | Fact | Tag |
 |---|---|
-| DPS Crime Records publishes the list of offense codes used for criminal history reporting, on its website, as spreadsheet and PDF files in alphabetical, code and statute order | SC (DPS offense codes page) |
-| Each code is eight digits: the first four are the NCIC classification of the offense and the last four are a Texas-specific identifier | SC (same) |
-| Each code is tied to the specific Texas statute and citation where the level and degree are stated | SC (same) |
-| The list is versioned and reissued after every legislative session. Version 20 was effective September 1, 2025; Version 19, September 1, 2023. DPS also posts a workbook of changes between versions | SC (same). Check for a newer version; regular sessions are in odd-numbered years, with most laws effective September 1 |
-| Class C offenses are reported, where reportable, with generic "MC" offense codes; a table of them is in the DPS adult training manual | SC (DPS training manual and reporting material) |
+| DPS Crime Records publishes the offense codes on its "Appendix K - Offense Codes" page as a spreadsheet and as PDFs in alphabetical, code and statute order, with a statute abbreviations file | V (DPS page) |
+| Each code is eight digits: the first four are the NCIC classification of the offense and the last four are the Texas-specific identifier. Codes exist for offenses at Class B and above that are not fine only | V (DPS page, citing CCP art. 66.052(a)) |
+| Each code is tied to the specific Texas statute and citation where the level and degree are stated | V (DPS page) |
+| The list is reissued after every legislative session. Version 20 is effective 9/1/2025 (files dated 12/04/2025); Version 19 was effective 9/1/2023. A workbook lists the changes in each version | V (DPS page). Check for a newer version; most new laws take effect September 1 of odd-numbered years |
+| Class C charges on adults can be reported using generic "MC" offense codes, published as a separate spreadsheet. DPS also lists offenses for which the victim's age must be reported (CCP art. 66.102(h)) | V (DPS page) |
 
 Implications:
 
@@ -79,14 +80,14 @@ Governed by CCP Chapter 66 (formerly Chapter 60) and DPS Crime Records procedure
 
 | Fact | Tag |
 |---|---|
-| Chapter 66 sets the requirements for adult reporting to the state Computerized Criminal History system and creates the tracking number and suffix that link a charge from arrest to adjudication | SC (DPS CCH brief guide; DPS training decks) |
-| The arresting agency starts the process: it prepares the uniform incident fingerprint card, or uses an electronic method DPS has approved, for each offender charged | SC (statute mirror excerpt of art. 66.252 and 66.251). The excerpt showed felonies explicitly; the misdemeanor wording was cut off |
-| The card is serially numbered with an incident number | SC (art. 66.251 excerpt) |
+| Chapter 66 establishes the criminal justice information system, which covers each arrest for a felony or a misdemeanor other than a fine-only misdemeanor | V (CCP art. 66.053). That the tracking number and suffix link a charge from arrest to adjudication is SC (DPS guide) |
+| The arresting agency prepares a uniform incident fingerprint card and starts the reporting process for each offender charged with a felony, a misdemeanor for which confinement may be imposed, or a fine-only misdemeanor involving family violence | V (CCP art. 66.252(b)) |
+| The card is serially numbered with an incident number, has space for each charge, travels with the offender through the process, and can be replaced by electronic submission | V (CCP art. 66.251(b), (c)) |
 | Arrests are reported one of two ways: a Livescan device, or on paper with form CR-43 (CR-43J for juveniles) and a fingerprint card | SC (DPS reporting deck) |
-| Timeline for adults: arresting agency reports to DPS within 7 days of arrest; the prosecutor reports its action within 30 days of the decision; the court reports the disposition within 30 days. One DPS form for clerks shows 5 days to report after a disposition is final | SC (DPS decks from 2020 and 2024 agree on 7 and 30; the 5-day figure was seen once without its footnote). Statute text not read |
+| An arrest is reported to DPS not later than the seventh day after the arrest. Other required information is reported promptly and not later than the 30th day after the reporting agency receives it. The court clerk reports the disposition | V (CCP art. 66.252(c), (d), (e)). One DPS form for clerks showed 5 days after a disposition is final: SC, seen once |
 | The arresting agency passes the tracking number and suffix to the prosecutor, who passes them to the court. A disposition that cannot be matched by those numbers goes to a holding file awaiting the arrest report | SC (DPS CCH guide) |
 | DPS monitors each county's reporting completeness | SC (art. 66.353 named in DPS material; DPS publishes compliance reports) |
-| Counties must reach a set percentage of dispositions reported to stay eligible for certain state grants | R |
+| Before a county receives state or federal criminal justice grant money, the granting agency must certify the county is providing its criminal history records to DPS | V (CCP art. 66.402). A specific completeness percentage is R |
 | Each person in the file has a state identification number (SID) established by fingerprints | R |
 | Electronic disposition reporting has its own DPS specification (CR-50B and related forms) | SC (DPS forms listing) |
 
@@ -115,11 +116,11 @@ Design:
 
 | Fact | Tag |
 |---|---|
-| Reportable: arrests for felonies and for Class A and Class B misdemeanors | R |
-| Class C misdemeanors are generally not reportable; Class C family violence assault is | SC for the exception (DPS has a Class C domestic violence reporting deck and MC codes); R for the general rule |
+| Reportable: felonies and any misdemeanor for which confinement may be imposed (in practice Class A and B) | V (CCP art. 66.252(b)) |
+| Fine-only misdemeanors are not reportable, except one involving family violence | V (CCP art. 66.053, 66.252(b)(3)) |
 | Not reportable by law enforcement as new arrests: probation violations, parole violations, bond forfeitures | SC (DPS reporting deck) |
 | Juvenile referrals are reported to the Juvenile Justice Information System under Family Code Chapter 58, on separate forms and timelines | SC that the juvenile process is separate (DPS decks); details R |
-| DPS may not collect referrals of Class C charges against juveniles | SC (DPS material citing Family Code 51.03 and 58.104(a)) |
+| DPS may not collect referrals of Class C charges against juveniles | V (DPS page, citing Family Code 51.03 and 58.104(a)) |
 
 ## Design consequences
 

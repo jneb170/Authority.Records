@@ -264,7 +264,7 @@ static async Task SeedDevelopmentUsersAsync(IServiceProvider services)
     var userMgr = services.GetRequiredService<UserManager<ApplicationUser>>();
 
     // Ensure roles exist
-    foreach (var role in new[] { "Super", "Admin", "Supervisor", "Officer", "Dispatcher" })
+    foreach (var role in new[] { "Super", "Admin", "Supervisor", "Officer", "Dispatcher", "Records" })
     {
         if (!await roleMgr.RoleExistsAsync(role))
             await roleMgr.CreateAsync(new IdentityRole(role));

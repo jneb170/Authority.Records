@@ -33,7 +33,7 @@ are known, ranked and designed for.
 | Single instance, SQLite (today) | Demo; a very small agency with modest uptime needs | Simplest to run and back up. No redundancy: the instance is a single point of failure |
 | Single instance, SQL Server on the same or a managed host | Small to mid agency whose city IT already runs SQL Server | Uses the supported `DefaultDatabaseProvider=SqlServer` path; familiar backup tooling |
 | Agency-hosted on city infrastructure | Agencies that will not put CJI in a vendor cloud | The container image and compose file run anywhere Docker does; city IT owns network, backup and patching |
-| Multi-instance behind a load balancer | Plano-sized agency | Not supported by the current topology. Needs SQL Server, shared file storage for mugshots, a shared Data Protection key store, sticky sessions for Blazor Server circuits (the deployment guide lists these) |
+| Multi-instance behind a load balancer | Large agency (hundreds of sworn) | Not supported by the current topology. Needs SQL Server, shared file storage for mugshots, a shared Data Protection key store, sticky sessions for Blazor Server circuits (the deployment guide lists these) |
 
 One agency per deployment is the simplest answer to isolation and to "where is our data".
 The app is multi-tenant by jurisdiction and agency, which suits a county consortium

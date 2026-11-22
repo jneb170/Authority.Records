@@ -102,17 +102,18 @@ Use the agency configuration mechanism that exists (`AgencyConfiguration`,
 `ConfigurationKeys`, the Admin Configurations page; jurisdiction-level rules in
 `JurisdictionConfiguration`). Candidates:
 
-| Setting | Default to seed (verify first) |
+| Setting | Default to seed (check the tag in the reference file first) |
 |---|---|
-| Juvenile minimum and maximum age | 10 and 16 |
-| Magistration warning and limit, hours from arrest | Agency choice below the statutory limit, and the statutory limit |
-| Probable cause release thresholds, misdemeanor and felony | From the verified statute |
-| Juvenile processing office limit, hours | From the verified statute |
-| Criminal history reporting threshold, days from arrest | From the verified DPS requirement |
+| Juvenile minimum and maximum age | 10 and 16 (verified 2026-11-22) |
+| Magistration warning and limit, hours from arrest | Agency choice below the limit, and 48 (verified 2026-11-22) |
+| Probable cause release thresholds, misdemeanor and felony | 24 and 48 hours (verified 2026-11-22) |
+| Juvenile processing office limit, hours | 6 (verified 2026-11-22) |
+| Juvenile referral window before destruction, days | 10 (verified 2026-11-22) |
+| Criminal history reporting threshold, days from arrest | 7 (verified 2026-11-22) |
 | In-custody filing warning, days | Prosecutor's intake rule |
 | Cite-and-release offense list | Empty until the agency sets policy |
 | Citation notice texts, with effective dates | From the current statute and the municipal courts checklist |
-| Minimum days to court appearance on a citation | From the verified statute |
+| Minimum days to court appearance on a citation | 10 for traffic notices to appear (verified 2026-11-22) |
 
 State defaults belong in a Texas profile applied when a jurisdiction's state is TX
 (`Jurisdiction.State` exists), so another state could be added without forking code.

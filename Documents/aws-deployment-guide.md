@@ -201,7 +201,7 @@ names the rule that wasn't met; fix the value with `nano app.env` and run
 `docker compose up -d` again.
 
 On startup the app creates the standard roles (Super, Admin, Supervisor, Officer,
-Dispatcher) and the Super user. It logs `Bootstrapped Super user …`. Sign in, then
+Dispatcher, Records) and the Super user. It logs `Bootstrapped Super user …`. Sign in, then
 **delete those two lines** (`sed -i '/^Bootstrap__/d' app.env`) and run
 `docker compose up -d` again. The step is
 a no-op once any Super user exists, so it never resets a password.
