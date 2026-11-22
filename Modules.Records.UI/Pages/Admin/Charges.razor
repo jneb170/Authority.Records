@@ -362,7 +362,7 @@
         if (AuthenticationStateTask is not null)
         {
             var user = (await AuthenticationStateTask).User;
-            _canManage = user.IsInRole("Admin");
+            _canManage = user.IsInRole(RoleNames.Admin);
         }
 
         await LoadAsync();

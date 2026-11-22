@@ -157,7 +157,7 @@
         AgencyContext.Changed += HandleAgencyContextChanged;
         var authState = await AuthStateProvider.GetAuthenticationStateAsync();
         var user = authState.User;
-        _isSuper = user.IsInRole("Super");
+        _isSuper = user.IsInRole(RoleNames.Super);
         UpdateSuppressBody();
         await AgencyContext.EnsureLoadedAsync();
         try
