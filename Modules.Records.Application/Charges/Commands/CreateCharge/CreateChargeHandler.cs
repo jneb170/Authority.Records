@@ -25,6 +25,7 @@ public sealed class CreateChargeHandler : IRequestHandler<CreateChargeCommand, G
         var exists = await _dbContext.Charges.AnyAsync(
             c => c.JurisdictionId == jurisdictionId &&
                  c.AgencyId == agencyId &&
+                 c.DpsListVersion == null &&
                  c.UcrCode == request.UcrCode &&
                  c.OffenseName == request.OffenseName,
             cancellationToken);
@@ -40,9 +41,11 @@ public sealed class CreateChargeHandler : IRequestHandler<CreateChargeCommand, G
             request.NibrsGroup,
             request.CrimeAgainst,
             request.UcrCode,
-            request.ChargeLevel,
-            request.StateClass,
-            request.IsCitationEligible);
+            request.OffenseLevel,
+            request.IsCitationEligible,
+            request.StatuteCode,
+            request.StatuteCitation,
+            request.DpsOffenseCode);
 
         if (!request.IsActive)
             charge.Deactivate();

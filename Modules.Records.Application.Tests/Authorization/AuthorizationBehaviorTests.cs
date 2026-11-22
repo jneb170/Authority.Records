@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Commands.GenerateTestArrests;
 using Modules.Records.Application.Common.Behaviors;
 using Modules.Records.Application.Configurations.Commands.DeleteAgencyConfiguration;
@@ -15,11 +16,16 @@ using Modules.Records.Application.Configurations.Commands.UpdateJurisdictionHotk
 using Modules.Records.Application.Incidents.Commands.CloseIncident;
 using Modules.Records.Application.Incidents.Commands.RestoreIncident;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
+using Modules.Records.Application.Incidents.Commands.VoidIncident;
+using Modules.Records.Application.Incidents.Queries.GetDeletedIncidents;
 using Modules.Records.Application.Narratives.Commands.SoftDeleteNarrative;
 using Modules.Records.Application.Picklists.Commands.CreatePicklistItem;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Application.Picklists.Commands.SetPicklistSetting;
 using Modules.Records.Application.Picklists.Queries.GetPicklistItems;
+using Modules.Records.Application.Incidents.Queries.GetIncidentById;
+using Modules.Records.Application.Mugshots.Queries.GetMugshotContent;
+using Modules.Records.Application.Names.Queries.SearchNames;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Tests.Authorization;
@@ -54,10 +60,39 @@ public sealed class AuthorizationBehaviorTests
         Assert.True(await Run(command, RoleNames.Supervisor, demo: true));
     }
 
-    [Fact]
-    public async Task Queries_without_attributes_are_not_affected()
+    [Theory]
+    [InlineData(RoleNames.Admin)]
+    [InlineData(RoleNames.Supervisor)]
+    [InlineData(RoleNames.Officer)]
+    [InlineData(RoleNames.Dispatcher)]
+    [InlineData(RoleNames.Records)]
+    public async Task Agency_staff_can_read_records(string role)
     {
-        Assert.True(await Run(new GetPicklistItemsQuery(PicklistTypes.Sex), role: "none", demo: false));
+        Assert.True(await Run(new GetPicklistItemsQuery(PicklistTypes.Sex), role, demo: false));
+        Assert.True(await Run(new GetIncidentByIdQuery(Guid.NewGuid()), role, demo: false));
+        Assert.True(await Run(new SearchNamesQuery(NameContains: "x"), role, demo: false));
+    }
+
+    [Theory]
+    [InlineData("none")]
+    [InlineData(RoleNames.Super)]
+    public async Task Records_queries_are_refused_without_an_agency_role(string role)
+    {
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetPicklistItemsQuery(PicklistTypes.Sex), role, demo: false));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetIncidentByIdQuery(Guid.NewGuid()), role, demo: false));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetMugshotContentQuery(Guid.NewGuid()), role, demo: false));
+    }
+
+    [Fact]
+    public async Task Audit_logs_are_limited_to_their_administrators()
+    {
+        var search = new AuditLogSearchRequest();
+        Assert.True(await Run(new GetJurisdictionAuditLogsQuery(search), RoleNames.Admin, demo: false));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetJurisdictionAuditLogsQuery(search), RoleNames.Supervisor, demo: false));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetJurisdictionAuditLogsQuery(search), RoleNames.Super, demo: false));
+
+        Assert.True(await Run(new GetSuperAuditLogsQuery(search), RoleNames.Super, demo: false));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetSuperAuditLogsQuery(search), RoleNames.Admin, demo: false));
     }
 
     [Theory]
@@ -105,6 +140,19 @@ public sealed class AuthorizationBehaviorTests
 
         Assert.True(await Run(new SoftDeleteIncidentCommand(Guid.NewGuid()), RoleNames.Supervisor, demo: false));
         Assert.True(await Run(new RestoreIncidentCommand(Guid.NewGuid()), RoleNames.Admin, demo: false));
+    }
+
+    [Theory]
+    [InlineData(RoleNames.Officer)]
+    [InlineData(RoleNames.Records)]
+    [InlineData(RoleNames.Dispatcher)]
+    public async Task Only_supervisors_and_admins_void_incidents_or_list_deleted_ones(string role)
+    {
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new VoidIncidentCommand(Guid.NewGuid(), "Duplicate"), role, demo: false));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetDeletedIncidentsQuery(Guid.NewGuid()), role, demo: false));
+
+        Assert.True(await Run(new VoidIncidentCommand(Guid.NewGuid(), "Duplicate"), RoleNames.Supervisor, demo: false));
+        Assert.True(await Run(new GetDeletedIncidentsQuery(Guid.NewGuid()), RoleNames.Admin, demo: false));
     }
 
     [Fact]

@@ -27,7 +27,7 @@ Run a single test using `FullyQualifiedName` filtering (more reliable than categ
 dotnet test ./Modules.Records.Domain.Tests/Modules.Records.Domain.Tests.csproj --filter "FullyQualifiedName~Modules.Records.Domain.Tests.Entities.NameTests.Constructor_CreatesPerson_WithAllRequiredFields"
 ```
 
-CI runs `dotnet test` with `--filter "Category!=Integration"`, but no test carries that trait, so the integration tests run in CI too. Check `.github/workflows/deploy.yml` before changing build, migration, publish, or deployment behavior.
+CI runs every test project, `Infrastructure.IntegrationTests` included (in-memory SQLite, no external services), and a failing test blocks publish and deploy. No tests carry a `Category` trait, so don't rely on category filters to select them. Check `.github/workflows/deploy.yml` before changing build, migration, publish, or deployment behavior.
 
 ## Running the demo locally (manual QA, screenshots, UI verification)
 

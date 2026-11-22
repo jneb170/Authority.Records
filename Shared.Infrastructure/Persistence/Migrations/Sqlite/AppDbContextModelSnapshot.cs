@@ -461,6 +461,16 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<DateTime>("UpdatedAtUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("VoidReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("VoidedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("VoidedByUserId")
+                        .HasColumnType("TEXT");
+
                     b.HasKey("Id");
 
                     b.HasIndex("JurisdictionId");
@@ -1537,6 +1547,19 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .HasMaxLength(50)
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("DpsListVersion")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("DpsOffenseCode")
+                        .HasMaxLength(8)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateOnly?>("EffectiveFrom")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateOnly?>("EffectiveTo")
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("INTEGER");
 
@@ -1555,9 +1578,25 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<Guid?>("ModifiedBy")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("NibrsCandidateCodes")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("NibrsGroup")
                         .IsRequired()
                         .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NibrsMappingKind")
+                        .HasMaxLength(30)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NibrsMappingText")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OffenseLevel")
+                        .HasMaxLength(30)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("OffenseName")
@@ -1572,6 +1611,14 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
 
                     b.Property<string>("StateClass")
                         .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("StatuteCitation")
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("StatuteCode")
+                        .HasMaxLength(10)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("UcrCategory")
@@ -1591,8 +1638,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
 
                     b.HasIndex("IsActive");
 
+                    b.HasIndex("JurisdictionId", "AgencyId", "DpsOffenseCode", "EffectiveFrom")
+                        .IsUnique()
+                        .HasFilter("[DpsListVersion] IS NOT NULL");
+
+                    b.HasIndex("JurisdictionId", "AgencyId", "StatuteCode", "StatuteCitation");
+
                     b.HasIndex("JurisdictionId", "AgencyId", "UcrCode", "OffenseName")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("[DpsListVersion] IS NULL");
 
                     b.ToTable("Charges");
                 });
@@ -2237,6 +2291,16 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
 
                     b.Property<long>("Version")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("VoidReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("VoidedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("VoidedByUserId")
+                        .HasColumnType("TEXT");
 
                     b.HasKey("Id");
 

@@ -1,5 +1,6 @@
 using MediatR;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Names.Queries.SearchNames;
 
@@ -7,6 +8,7 @@ namespace Modules.Records.Application.Names.Queries.SearchNames;
 /// Flexible MNI search. All filter parameters are optional — provide any combination.
 /// Name search uses case-insensitive contains on LastOrBusinessName, FirstName, and MiddleName.
 /// </summary>
+[RequiresRole(RoleGroups.AgencyStaff)]
 public sealed record SearchNamesQuery(
     string? NameType             = null,
     string? NameContains         = null,

@@ -30,6 +30,11 @@ public sealed class IncidentReadModel
     public Guid?  LocationId      { get; private set; }
     public DateTime? OccurredOn   { get; private set; }
 
+    // Set when the incident is voided (issue #122); the status column then reads "Voided".
+    public string?   VoidReason     { get; private set; }
+    public DateTime? VoidedAtUtc    { get; private set; }
+    public Guid?     VoidedByUserId { get; private set; }
+
     private IncidentReadModel() { } // EF
 
     public static IncidentReadModel Create(
@@ -71,7 +76,8 @@ public sealed class IncidentReadModel
             Description = Description, 
             CFSNum = CFSNum },
         Status, IsDeleted, IsLocked, LockedByUserId, ArrestCount, CitationCount,
-        CreatedBy, ModifiedBy, CreatedAtUtc, UpdatedAtUtc, LocationId, OccurredOn);
+        CreatedBy, ModifiedBy, CreatedAtUtc, UpdatedAtUtc, LocationId, OccurredOn,
+        VoidReason, VoidedAtUtc, VoidedByUserId);
 
     public void ApplyDetailsChanged(IncidentDetails d) { 
         IncidentNum = d.IncidentNum; 
@@ -90,6 +96,15 @@ public sealed class IncidentReadModel
     }
 
     public void ApplyStatusChange(string status)           { Status = status; UpdatedAtUtc = DateTime.UtcNow; }
+    public void ApplyVoided(string reason, DateTime voidedAtUtc, Guid voidedByUserId)
+    {
+        Status         = nameof(RecordStatus.Voided);
+        VoidReason     = reason;
+        VoidedAtUtc    = voidedAtUtc;
+        VoidedByUserId = voidedByUserId;
+        UpdatedAtUtc   = DateTime.UtcNow;
+    }
+
     public void ApplyDeleted()                             { IsDeleted = true;  UpdatedAtUtc = DateTime.UtcNow; }
     public void ApplyRestored()                            { IsDeleted = false; UpdatedAtUtc = DateTime.UtcNow; }
     public void IncrementArrestCount()                     { ArrestCount++; UpdatedAtUtc = DateTime.UtcNow; }

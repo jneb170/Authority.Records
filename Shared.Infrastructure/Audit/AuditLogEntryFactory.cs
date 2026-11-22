@@ -145,6 +145,13 @@ internal static class AuditLogEntryFactory
                 $"{recordType} status changed from {previous} to {next}.");
         }
 
+        // A void names the status it left and the reason, so the audit log alone shows why (#122).
+        if (domainEvent is IncidentVoidedDomainEvent voided)
+        {
+            return new AuditLogMetadata("Warning", "Incident", "Voided",
+                $"Incident voided (was {voided.PreviousStatus}). Reason: {voided.Reason}");
+        }
+
         // Settings changes name the key and both values, e.g. TimeZoneId (#125).
         if (domainEvent is AgencyConfigurationSetDomainEvent set)
         {

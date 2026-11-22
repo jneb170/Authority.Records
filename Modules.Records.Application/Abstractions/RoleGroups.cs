@@ -10,8 +10,9 @@ public static class RoleGroups
     /// <summary>
     /// Every role that can view an agency's records (the records section of the nav menu).
     /// Excludes <see cref="RoleNames.Super"/>, which provisions jurisdictions and has no
-    /// agency records access, and any user without a role. Only commands that reading itself
-    /// triggers belong here (picklist default seeding); changes use <see cref="RecordWriters"/>.
+    /// agency records access, and any user without a role. Every records query requires it;
+    /// the only command here is one that reading itself triggers (picklist default seeding).
+    /// Changes use <see cref="RecordWriters"/>.
     /// </summary>
     public const string AgencyStaff =
         RoleNames.Admin + "," + RoleNames.Supervisor + "," + RoleNames.Officer + "," +

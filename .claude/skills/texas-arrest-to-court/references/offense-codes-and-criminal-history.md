@@ -29,8 +29,10 @@ different codes, units and purposes.
 | Skill | `nibrs-ucr-reporting` | This file |
 
 A charge catalog row needs both codes. DPS publishes a Texas UCR offense code table
-mapping state statutes to NIBRS, updated alongside the offense code list (SC, DPS NIBRS
-technical documentation page).
+mapping state statutes to NIBRS, updated alongside the offense code list (V: the "Texas UCR
+Offense Code Table" on the DPS NIBRS Technical Documentation page. It was updated 5/4/2026 for
+Version 20 and has one row per DPS code; a copy is in `Documents/dps/`, and its README describes
+the cell values `999`, `LAD` and `LOTR`).
 
 ## The DPS offense code list
 
@@ -39,6 +41,7 @@ technical documentation page).
 | DPS Crime Records publishes the offense codes on its "Appendix K - Offense Codes" page as a spreadsheet and as PDFs in alphabetical, code and statute order, with a statute abbreviations file | V (DPS page) |
 | Each code is eight digits: the first four are the NCIC classification of the offense and the last four are the Texas-specific identifier. Codes exist for offenses at Class B and above that are not fine only | V (DPS page, citing CCP art. 66.052(a)) |
 | Each code is tied to the specific Texas statute and citation where the level and degree are stated | V (DPS page) |
+| The Version 20 spreadsheet (`v20offensecodes.xls`, Excel 97-2003) has three sheets with the same 2,704 rows in code, alphabetical and statute order; columns Code, Literal, Citation, Statute, L/D. L/D values: FX, F1, F2, F3, FS, F*, MA, MB, MC, M*. The 43 generic Class C codes (statute `X`, citation `CLASS C`) are included in it. No effective date and no NIBRS code per row | V (file read 2026-11-22; copy in `Documents/dps/`) |
 | The list is reissued after every legislative session. Version 20 is effective 9/1/2025 (files dated 12/04/2025); Version 19 was effective 9/1/2023. A workbook lists the changes in each version | V (DPS page). Check for a newer version; most new laws take effect September 1 of odd-numbered years |
 | Class C charges on adults can be reported using generic "MC" offense codes, published as a separate spreadsheet. DPS also lists offenses for which the victim's age must be reported (CCP art. 66.102(h)) | V (DPS page) |
 
@@ -63,7 +66,7 @@ Implications:
 | Statute source and citation | Code and section, such as Penal Code 30.02(c)(2) |
 | Level and degree | Class C, B, A; state jail; third, second, first degree; capital; unclassified |
 | DPS offense code | Eight digits, where one exists |
-| NIBRS offense code | From the DPS UCR mapping table; see `nibrs-ucr-reporting` |
+| NIBRS offense code | From the Texas UCR Offense Code Table (one or several candidate codes, `999` not reportable, `LAD` agency decision); see `nibrs-ucr-reporting` |
 | Fine-only | Decides citation eligibility and court |
 | Reportable to criminal history | Derived from level, with the Class C exceptions |
 | Effective from and to; DPS list version | Versioning |
@@ -124,7 +127,7 @@ Design:
 
 ## Design consequences
 
-1. **Replace the generic charge seed.** `Documents/charges.json` is organised by UCR
+1. **Replace the generic charge seed** (done 2026-11-22: DPS Version 20 is imported beside the generic rows; see `Documents/dps/README.md`). `Documents/charges.json` is organised by UCR
    category with no statute, degree or DPS code; see `authority-records-mapping.md`.
 2. **Reportability is derived, then confirmable.** Compute it from the catalog row and
    the family violence flag; let records staff override with a reason.
