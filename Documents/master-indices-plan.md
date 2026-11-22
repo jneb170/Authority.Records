@@ -1,8 +1,8 @@
 # Master indices plan: meeting LEITSC section 2
 
 Status: phase 1 (shared foundation) built 2026-11-22. Phase 2 (name index) is split into
-four pull requests: 2a (name record data) built 2026-11-22; 2b (matching), 2c (merge, unmerge
-and relink) and 2d (persons on incidents) not started. Phases 3 to 7 not started. Written
+four pull requests: 2a (name record data), 2b (matching) and 2c (merge, unmerge and relink)
+built 2026-11-22; 2d (persons on incidents) not started. Phases 3 to 7 not started. Written
 2026-11-22. The "State of the code" table below describes the code before phase 1; the phase
 sections say what was added and where.
 
@@ -334,19 +334,149 @@ rows only when their description next changes.
 - **Not done here**: phone types (no sourced list; the three typed phones stay); a print view of
   the new detail; matching on aliases and the rest (2b).
 
-#### 2b: matching (not started)
+#### 2b: matching
 
-Match keys for aliases, additional dates of birth and SID numbers in `NameMatchKeyReadModel`;
-names flagged unidentified do not match each other; the nickname table from a licensed public
-list; a "possible matches" panel on name create; a background duplicate job feeding a review
-queue.
+Status: built. One migration pair, `AddNameMatchingReview` (SQLite `20261122200933`, SQL Server
+`20261122200948`): three new tables (`NameNicknames`, `NameDuplicateCandidates`,
+`NameDuplicateScanStates`), four new columns on `NameMatchKeyReadModels` (`SourceItemId`,
+`IsUnidentified`, `StateIdKey`, `StateIdIssuerKey`), and that table's unique index widened from
+(name, source, surname form) to (name, source, detail row, surname form). Nothing existing is
+altered or dropped apart from that read-model index, so rolling back the image is safe. The new
+keys fill on the automatic read-model rebuild after deploy.
 
-#### 2c: merge, unmerge and relink (not started)
+Original scope: match keys for aliases, additional dates of birth and SID numbers in
+`NameMatchKeyReadModel`; names flagged unidentified do not match each other; the nickname table
+from a licensed public list; a "possible matches" panel on name create; a background duplicate
+job feeding a review queue.
 
-Merge as a domain operation on the survivor that moves links and detail rows and records which
-came from which side, so unmerge can reverse it; the retired record number stays resolvable;
-relink an arrest, citation or involvement from one name to another; report snapshots stay
-unchanged. Roles: Admin, Supervisor and Records.
+- **Matcher** (`Modules.Records.Domain/Matching`): `NameMatchProfile` gains aliases, additional
+  dates of birth, SIDs and the unidentified flag. `NameMatcher` compares every name and alias on
+  one side with every one on the other, and every date of birth with every date of birth, and
+  keeps the best combination, so aliases weigh the same as the name (skill rule). Zero-point notes
+  say when an alias (`ALIAS`) or another date of birth (`OTHER_DOB`) made the match. New evidence:
+  `SID` (same number and state, definitive), `SID_NUMBER` (issuer missing on one side, very
+  strong), `SID_CONFLICT` (two numbers from one state), `NICKNAME_DOB` (moderate, only with the
+  same date of birth, per the skill's table). An unidentified name on either side is matched on
+  identifiers only: two John Does never match, and a John Doe never matches a real person named
+  Doe, but a fingerprint-backed number still finds it.
+- **Nicknames**: `NicknameTable` (domain) holds the pairs; two first names are equivalent when one
+  is a nickname of the other or both are nicknames of one given name, not chained further.
+  The standard list is `names.csv` from <https://github.com/carltonnorthern/nicknames> (Old
+  Dominion University WS-DL, Apache License 2.0, commit `ed160b3`, 2,827 pairs), embedded with its contents unchanged
+  as `Modules.Records.Application/Names/Nicknames/StandardNicknames.csv` with its licence beside it
+  and the attribution in `THIRD-PARTY-NOTICES.md`. Its README says it came from a genealogy page
+  and leans towards traditionally African American names, so names from other traditions may be
+  missing, and a few rows are run together in the source ("wilma, billiewilhelm"); administrators
+  add or switch off pairs. `NameNickname` is a jurisdiction-wide table (names are a shared
+  index), loaded into a jurisdiction by the first person search there or by "Add missing standard
+  pairs"; the load raises one event for the batch. Admin commands `AddNickname`,
+  `SetNicknameActive`, `LoadStandardNicknames` and query `GetNicknames`; page
+  `Pages/Admin/Nicknames.razor` (Admin). A search loads only the pairs it needs
+  (`Names/Nicknames/NicknameLookup.cs`).
+- **Match keys**: `NameMatchKeyReadModel.KeysFor` builds primary, alias, other-date-of-birth and
+  SID rows (identifier types coded `SID` in any agency's picklist), each tied to its detail row.
+  The projector refreshes all of a name's keys on alias, date-of-birth and identifier events too;
+  the rebuild uses the same builder (`Names/Matching/NameMatchKeyLoader.cs`).
+- **Search**: `Names/Matching/NameMatchFinder.cs` holds the narrowing and scoring that
+  `FindNameMatches` used to, now looking up every alias and date of birth of the probe, nickname
+  equivalents with a matching date of birth, and SIDs, and skipping unidentified names in name
+  lookups. Candidates' aliases, dates and SIDs come from their key rows. `FindNameMatchesQuery`
+  gains `IsUnidentified`.
+- **Create panel**: `Components/NameMatchPanel.razor` on `Pages/Names/NameCreate.razor` searches
+  as the identity fields are filled (300 ms after the last change; an SSN only once it has nine
+  digits) and lists up to ten candidates with their evidence and links that open in a new tab.
+  It only reads.
+- **Duplicate job and queue**: `NameDuplicateCandidate` (one row per pair, smaller id first) with
+  Open, Dismissed ("not the same") and Closed (no longer matches, or a name was deleted). The scan
+  (`Names/Duplicates/Commands/ScanNameDuplicates`) runs `NameMatchFinder` for each name created or
+  changed since the previous scan started (a one-minute overlap covers late commits; adding
+  detail moves `Name.ModifiedAt`), queues pairs scoring at least 40 with moderate or stronger
+  evidence, refreshes known ones, reopens closed ones that match again, leaves dismissed ones
+  alone, and closes open ones that no longer match. Writes from the scan raise no events; dismiss
+  and reopen do, so they are audited. Evidence is stored as catalogue codes, never values.
+  `Shared.Infrastructure/Names/NameDuplicateScanService.cs` runs it for every jurisdiction every
+  hour (settings `NameDuplicateScan:Enabled`, `InitialDelay`, `Interval`), registered only in the
+  UI host. Queue page `Pages/Names/NameDuplicates.razor` and "Scan now" for
+  `RoleGroups.NameIndexReviewers` (Admin, Supervisor, Records, the group 2c's merge will use).
+- **Tests**: domain `Matching/NameMatcherDetailTests.cs`, `Matching/NicknameTableTests.cs`,
+  `Entities/NameNicknameTests.cs`, `Entities/NameDuplicateCandidateTests.cs`; application
+  `Names/NameIndexReviewValidatorTests.cs`, `Names/StandardNicknameListTests.cs`; integration
+  `MasterIndices/NameMatchingDetailFlowTests.cs`, `NicknameTableFlowTests.cs`,
+  `NameDuplicateScanFlowTests.cs`. The master index test harness now registers the audit
+  interceptor, as production does, so `CreatedAt` and `ModifiedAt` are stamped.
+  Adding, switching or loading nickname pairs makes the next scan a full one, since it can change
+  matches between names that did not change.
+- **Not done here**: Double Metaphone or Jaro-Winkler (Soundex still); matching on descriptors
+  such as tattoos. Merging from the queue came in 2c.
+
+#### 2c: merge, unmerge and relink
+
+Status: built. One additive migration pair, `AddNameMerge` (SQLite `20261122220638`, SQL Server
+`20261122220651`): two nullable columns on `Names` and on `NameReadModels` (`MergedIntoNameId`,
+`MergedAtUtc`), indexes, and two new tables (`NameMerges`, `NameMergeEntries`). Nothing existing
+is altered and `Names` gets no new foreign key (on SQLite that would rebuild the table), so rolling
+back the image is safe while no merge has been made; after one, an older image would show the
+retired record as an ordinary name.
+
+- **Merge** (`Name.Merge`, `Modules.Records.Domain/Entities/Name.cs`): the survivor takes the
+  fields the reviewer chose from the retired record (`Common/NameMergeFields.cs` lists them, with
+  labels and kinds) and keeps its own for the rest; a changed description is written as dated
+  history. A name or date of birth that is no longer primary on either side becomes an alias or an
+  additional date of birth. The retired record's current detail rows move to the survivor unless
+  it already has the same one (those stay behind); removed rows stay. The retired name is kept
+  with all its own values, read only (`IsRetired`; every change, lock and delete is refused), with
+  `MergedIntoNameId` pointing at the survivor. Both names must be the same type, in the same
+  jurisdiction, not deleted, not already retired, and not locked by someone else.
+- **Merge record** (`Entities/NameMerge.cs`): survivor, retired name, reason, evidence codes (the
+  queue pair's, or the pair scored as the scan would), who and when, and one `NameMergeEntry` per
+  thing changed: each field (values before and after, kept here only so an unmerge can put them
+  back; the SSN included, never in events, logs or screens), each detail row moved, each alias or
+  date of birth added or removed, and each report link, photo and employer row moved.
+- **Links** (`Names/Merging/Commands/MergeNames`): arrests (`Arrest.MoveNameLink`), citation and
+  filing defendants (`MoveDefendantLink`), current report involvements (`NameInvolvement.MoveToName`,
+  keeping role and sequence number), photos (`MugshotLink.MoveToOwner`) and other names' employer
+  rows naming a merged business (`Name.MoveEmployerLink`) move in every agency of the jurisdiction,
+  deleted reports and deleted employees included, in one save. An involvement whose report already
+  lists the survivor in the same role stays on the retired name and is counted. A report someone
+  else has open for editing stops the merge; a lock past its agency's timeout counts as free, and
+  another agency's report is not named in the message (issue #118). Snapshots on reports (`ArrestNameSnapshot`, `CitationNameSnapshot`,
+  stored filing packets) are not touched. Each move raises `NameLinkMovedDomainEvent` from the
+  record that moved, so it is audited against that report; `NameLinkProjectionHandler` copies the
+  record's current link into the arrest, citation and involvement read models, so an event replayed
+  out of order cannot move one back.
+- **Unmerge** (`Name.Unmerge`, `Commands/UnmergeName`): fields go back unless changed since the
+  merge, rows and links go back if they are still on the survivor, aliases and dates of birth the
+  merge added are removed, and the queue pair returns to Open. Anything added to the survivor since
+  stays. Refused while the survivor has itself been merged into a third record.
+- **Relink** (`Commands/RelinkNameRecord`): one arrest, citation, filing or involvement of the
+  reviewer's own agency moves to another name with a reason; an involvement is refused when the
+  report already lists the target in that role.
+- **Retired numbers resolve**: `GetNameByRecordNumber`/`GetNameById` return a retired name with
+  the survivor's number; commands that link a report to a name, prosecutor filings included, follow
+  a retired id to its survivor (`Names/Merging/ActiveNames.cs`), so a form opened before the merge
+  saves cleanly. Retired names
+  are left out of name lists, search, matching and match keys; the scan closes their open pairs
+  (closed reason `NameMerged`); the queue has a Merged status. The rebuild keeps the merge state.
+- **Queries**: `GetNameMergePreview` (two record numbers; fields that differ, the SSN masked;
+  counts of the reviewer's agency's links; evidence; what blocks the merge), `GetNameMerges` (a
+  name's merge history, for agency staff) and `GetNameLinks` (the reviewer's agency's records on a
+  name). Merge, unmerge, relink, preview and links are `RoleGroups.NameIndexReviewers`.
+- **Audit**: `NameMergedDomainEvent` and `NameUnmergedDomainEvent` carry ids, the reason, evidence
+  codes and a count, never values; `AuditLogEntryFactory` words all three events.
+- **UI**: `Pages/Names/NameMerge.razor` (`/names/merge?first=&second=`): choose the survivor
+  (the older record by default), pick a value per differing field (the survivor's, or the other's
+  where the survivor has none), give a reason, confirm. "Compare and merge" on the queue and
+  "Merge with another name" on a name open it. On a name page, a retired record shows a banner
+  leading to the survivor and no Modify; `Components/NameMergeHistory.razor` lists merges with
+  "Undo merge"; `Components/NameLinksPanel.razor` lists the reviewer's agency's records with
+  "Move to another name".
+- **Tests**: domain `Entities/NameMergeTests.cs`; application `Names/NameMergeValidatorTests.cs`;
+  integration `MasterIndices/NameMergeFlowTests.cs` (links in every agency, read models, snapshots
+  unchanged, retired number resolving, search and matching, unmerge, the queue pair, a link made to
+  a retired name, relink limited to the agency, rebuild, no SSN in outbox or audit).
+- **Not done here**: automatic merging on a definitive identifier; moving descriptor history (the
+  retired record keeps its own); a count of other agencies' links on the preview (deliberately
+  not shown, issue #118); a "merged" badge in search results.
 
 #### 2d: persons on incidents (not started)
 

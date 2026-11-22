@@ -1,0 +1,185 @@
+@using Modules.Records.Application.DTOs
+@using Modules.Records.Application.Names.Queries.FindNameMatches
+@using Modules.Records.Domain.Common
+@using Modules.Records.Domain.Matching
+@using FluentValidation
+@inject INameIndexReviewService ReviewService
+@implements IDisposable
+
+@*
+    "Search before create" (LEITSC section 2): while a name is being entered, shows existing
+    names that may be the same person or business, ranked, with the evidence for and against.
+    It only reads. The user opens a match to use it instead, or carries on creating.
+*@
+
+@if (_visible)
+{
+    <div class="card record-form-card mb-3 name-match-panel" role="region" aria-labelledby="nameMatchPanelTitle">
+        <div class="card-body">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                <h6 id="nameMatchPanelTitle" class="card-title mb-0">
+                    <i class="bi bi-person-check" aria-hidden="true"></i> Possible matches already in the index
+                </h6>
+                @if (_searching)
+                {
+                    <span class="text-muted small"><span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Searching…</span>
+                }
+            </div>
+            <p class="record-form-note mb-2">
+                Check these before creating a new record. Open one in a new tab to use it instead. Nothing is merged or changed.
+            </p>
+
+            <div aria-live="polite">
+                @if (_error is not null)
+                {
+                    <div class="alert alert-warning py-2 mb-0" role="status">@_error</div>
+                }
+                else if (_matches.Count == 0)
+                {
+                    @if (!_searching)
+                    {
+                        <p class="text-muted small mb-0">No likely matches found.</p>
+                    }
+                }
+                else
+                {
+                    <ul class="list-unstyled mb-0 name-match-list">
+                        @foreach (var m in _matches)
+                        {
+                            <li class="name-match-item">
+                                <div class="d-flex flex-wrap align-items-baseline justify-content-between gap-2">
+                                    <div>
+                                        <a href="@($"/names/{m.RecordNumber}")" target="_blank" rel="noopener" class="fw-semibold">
+                                            @MatchStrengthDisplay.FormatName(m.LastOrBusinessName, m.FirstName, m.MiddleName)
+                                        </a>
+                                        <span class="text-muted small ms-1">
+                                            No. @m.RecordNumber@(m.DateOfBirth is { } dob ? $" · born {dob:MM/dd/yyyy}" : "")
+                                        </span>
+                                    </div>
+                                    <span class="badge @MatchStrengthDisplay.BadgeClass(m.Strength)">
+                                        @MatchStrengthDisplay.Label(m.Strength) · score @m.Score
+                                    </span>
+                                </div>
+                                <ul class="name-match-evidence small mb-0">
+                                    @foreach (var e in m.Evidence)
+                                    {
+                                        var conflict = e.Strength == MatchStrength.Conflict;
+                                        <li class="@(conflict ? "text-danger" : null)">
+                                            <i class="bi @(conflict ? "bi-x-circle" : e.Points == 0 ? "bi-info-circle" : "bi-check-circle")" aria-hidden="true"></i>
+                                            <span class="visually-hidden">@(conflict ? "Against:" : "For:")</span>
+                                            @e.Description
+                                        </li>
+                                    }
+                                </ul>
+                            </li>
+                        }
+                    </ul>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public string NameType { get; set; } = NameTypes.Person;
+    [Parameter] public string? LastOrBusinessName { get; set; }
+    [Parameter] public string? FirstName { get; set; }
+    [Parameter] public DateTime? DateOfBirth { get; set; }
+    [Parameter] public Guid? SexId { get; set; }
+    [Parameter] public string? DriversLicenseNumber { get; set; }
+    [Parameter] public Guid? DriversLicenseStateId { get; set; }
+    [Parameter] public string? FbiNumber { get; set; }
+    [Parameter] public string? SocialSecurityNumber { get; set; }
+    [Parameter] public string? Phone { get; set; }
+    [Parameter] public bool IsUnidentified { get; set; }
+    [Parameter] public int MaxResults { get; set; } = 10;
+
+    /// <summary>Wait after the last change before searching, so a burst of edits makes one search.</summary>
+    private static readonly TimeSpan Debounce = TimeSpan.FromMilliseconds(300);
+
+    private IReadOnlyList<NameMatchCandidateDto> _matches = [];
+    private CancellationTokenSource? _cts;
+    private string? _lastSignature;
+    private bool _visible;
+    private bool _searching;
+    private string? _error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var isPerson = NameType == NameTypes.Person;
+        // An SSN counts only once complete; a part-typed one would fail the query's format check.
+        var ssn = isPerson && MatchNormalizer.Digits(SocialSecurityNumber).Length == 9 ? SocialSecurityNumber : null;
+        var last = LastOrBusinessName?.Trim() ?? string.Empty;
+
+        var signature = string.Join('\u001f', NameType, last, isPerson ? FirstName : null, isPerson ? DateOfBirth?.ToString("yyyyMMdd") : null,
+            isPerson ? SexId : null, isPerson ? DriversLicenseNumber : null, isPerson ? DriversLicenseStateId : null,
+            isPerson ? FbiNumber : null, ssn, Phone, isPerson && IsUnidentified);
+        if (signature == _lastSignature)
+            return;
+        _lastSignature = signature;
+
+        _cts?.Cancel();
+        _cts?.Dispose();
+        _cts = new CancellationTokenSource();
+        var token = _cts.Token;
+
+        if (MatchNormalizer.Name(last).Length < 2)
+        {
+            _visible = false;
+            _matches = [];
+            _searching = false;
+            return;
+        }
+
+        _visible = true;
+        _searching = true;
+        try
+        {
+            await Task.Delay(Debounce, token);
+            var query = new FindNameMatchesQuery(
+                NameType,
+                last,
+                FirstName: isPerson ? FirstName : null,
+                DateOfBirth: isPerson ? DateOfBirth : null,
+                SexId: isPerson ? SexId : null,
+                DriversLicenseNumber: isPerson ? DriversLicenseNumber : null,
+                DriversLicenseStateId: isPerson ? DriversLicenseStateId : null,
+                FbiNumber: isPerson ? FbiNumber : null,
+                SocialSecurityNumber: ssn,
+                Phone: Phone,
+                IsUnidentified: isPerson && IsUnidentified,
+                MaxResults: MaxResults);
+
+            var results = await ReviewService.FindMatchesAsync(query, token);
+            if (token.IsCancellationRequested)
+                return;
+
+            _matches = results;
+            _error = null;
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (ValidationException)
+        {
+            // A value still being typed (too long, wrong format): show nothing rather than an error.
+            _matches = [];
+            _error = null;
+        }
+        catch (Exception)
+        {
+            _matches = [];
+            _error = "Possible matches could not be loaded. You can still create the record.";
+        }
+
+        if (!token.IsCancellationRequested)
+            _searching = false;
+    }
+
+    public void Dispose()
+    {
+        _cts?.Cancel();
+        _cts?.Dispose();
+    }
+}

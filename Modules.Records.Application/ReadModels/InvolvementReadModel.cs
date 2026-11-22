@@ -57,6 +57,9 @@ public sealed class InvolvementReadModel
         LinkedByUserId = linkedByUserId
     };
 
+    /// <summary>The involvement now points at another index entry (a name merge, unmerge or relink).</summary>
+    public void ApplyIndexEntryMoved(Guid indexEntryId) => IndexEntryId = indexEntryId;
+
     public void ApplyUpdated(Guid roleId, DateTime? involvedOn, int sequenceNumber)
     {
         RoleId = roleId;

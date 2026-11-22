@@ -14,7 +14,9 @@ public sealed class NameProjectionHandler :
     INotificationHandler<NameRestoredDomainEvent>,
     INotificationHandler<NameDescriptorsRecordedDomainEvent>,
     INotificationHandler<LockAcquiredDomainEvent<Name>>,
-    INotificationHandler<LockReleasedDomainEvent<Name>>
+    INotificationHandler<LockReleasedDomainEvent<Name>>,
+    INotificationHandler<NameMergedDomainEvent>,
+    INotificationHandler<NameUnmergedDomainEvent>
 {
     private readonly IApplicationDbContext _dbContext;
 
@@ -245,6 +247,32 @@ public sealed class NameProjectionHandler :
         if (readModel is null) return;
 
         readModel.ApplyLockReleased();
+        await _dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    public Task Handle(NameMergedDomainEvent notification, CancellationToken cancellationToken) =>
+        ApplyMergeStateAsync(notification.RetiredNameId, cancellationToken);
+
+    public Task Handle(NameUnmergedDomainEvent notification, CancellationToken cancellationToken) =>
+        ApplyMergeStateAsync(notification.RetiredNameId, cancellationToken);
+
+    /// <summary>
+    /// Copies whether the name is retired, and into which record, from the name itself, so a merge
+    /// or unmerge event replayed out of order leaves the read model as the name stands.
+    /// </summary>
+    private async Task ApplyMergeStateAsync(Guid nameId, CancellationToken cancellationToken)
+    {
+        var readModel = await _dbContext.NameReadModels
+            .FirstOrDefaultAsync(n => n.Id == nameId, cancellationToken);
+        if (readModel is null) return;
+
+        var current = await _dbContext.Names
+            .AsNoTracking()
+            .Where(n => n.Id == nameId)
+            .Select(n => new { n.MergedIntoNameId, n.MergedAtUtc })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        readModel.ApplyMerge(current?.MergedIntoNameId, current?.MergedAtUtc);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
 }

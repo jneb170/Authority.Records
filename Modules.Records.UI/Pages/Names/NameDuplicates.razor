@@ -1,0 +1,280 @@
+@page "/names/duplicates"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = Modules.Records.Application.Abstractions.RoleGroups.NameIndexReviewers)]
+@using Modules.Records.Application.Names.Duplicates.Queries.GetNameDuplicateCandidates
+@using Modules.Records.Domain.Entities
+@using Modules.Records.Domain.Matching
+@inject INameIndexReviewService ReviewService
+@inject IAgencyClock Clock
+@inject IUserLookupService UserLookup
+
+@*
+    The possible duplicate queue for the Master Name Index (LEITSC section 2). The background
+    scan fills it; a reviewer compares each pair and either marks it as different people or
+    businesses, or opens the merge page for it (phase 2c).
+*@
+
+<AppPageTitle Title="Possible Duplicate Names" />
+
+<div class="page-header">
+    <div>
+        <h1 class="page-header-title"><i class="bi bi-people"></i> Possible Duplicate Names</h1>
+        <div class="page-header-sub">
+            Pairs of names the duplicate scan thinks may be the same person or business. Compare them side by side,
+            then merge them or mark them as not the same.
+        </div>
+    </div>
+    <div class="d-flex gap-2 align-items-center">
+        <BusyButton Class="btn btn-sm btn-outline-primary" OnClick="ScanNowAsync" BusyText="Scanning…">
+            <i class="bi bi-arrow-repeat me-1" aria-hidden="true"></i>Scan now
+        </BusyButton>
+    </div>
+</div>
+
+@if (_message is not null)
+{
+    <div class="alert @(_messageIsError ? "alert-danger" : "alert-success") py-2" role="status">@_message</div>
+}
+
+@if (_page is not null)
+{
+    <p class="text-muted small">
+        @if (_page.LastScanCompletedAtUtc is { } scannedAt)
+        {
+            <text>Last scan @FormatTime(scannedAt): @_page.LastNamesScanned names checked, @_page.LastPairsFound pairs added, @_page.LastPairsClosed taken off.</text>
+        }
+        else
+        {
+            <text>The scan has not run yet. It runs in the background every hour, or now with "Scan now".</text>
+        }
+    </p>
+}
+
+<ul class="nav nav-tabs mb-3" role="tablist">
+    @foreach (var status in NameDuplicateStatuses.All)
+    {
+        <li class="nav-item" role="presentation">
+            <button type="button" role="tab" class="nav-link @(status == _status ? "active" : null)" aria-selected="@(status == _status)"
+                    @onclick="() => ShowAsync(status)">
+                @StatusTab(status)
+                @if (status == NameDuplicateStatuses.Open && _page is not null)
+                {
+                    <span class="badge text-bg-secondary ms-1">@_page.OpenCount</span>
+                }
+            </button>
+        </li>
+    }
+</ul>
+
+@if (_loading)
+{
+    <LoadingSpinner />
+}
+else if (_page is null || _page.Items.Count == 0)
+{
+    <div class="empty-state">
+        <i class="bi bi-people" aria-hidden="true"></i>
+        <div class="fw-medium">@EmptyTitle</div>
+        <div class="small mt-1">@EmptyMessage</div>
+    </div>
+}
+else
+{
+    <div class="name-duplicate-list">
+        @foreach (var pair in _page.Items)
+        {
+            <div class="card record-content-card mb-3">
+                <div class="card-body">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                        <span class="badge @MatchStrengthDisplay.BadgeClass(pair.Strength)">
+                            @MatchStrengthDisplay.Label(pair.Strength) · score @pair.Score
+                        </span>
+                        <span class="text-muted small">
+                            Found @FormatTime(pair.FirstFoundAtUtc)@(pair.LastFoundAtUtc > pair.FirstFoundAtUtc ? $", last seen {FormatTime(pair.LastFoundAtUtc)}" : "")
+                            @if (pair.ReviewedAtUtc is { } reviewedAt)
+                            {
+                                <text> · reviewed @FormatTime(reviewedAt)@(pair.ReviewedByUserId is { } reviewer && _reviewers.TryGetValue(reviewer, out var who) ? $" by {who}" : "")</text>
+                            }
+                            @if (pair.ClosedReason is not null)
+                            {
+                                <text> · @pair.ClosedReason</text>
+                            }
+                        </span>
+                    </div>
+
+                    <div class="row g-3">
+                        <div class="col-md-6">@Side(pair.First)</div>
+                        <div class="col-md-6">@Side(pair.Second)</div>
+                    </div>
+
+                    <ul class="name-match-evidence small mt-2 mb-2">
+                        @foreach (var e in pair.Evidence)
+                        {
+                            var conflict = e.Strength == MatchStrength.Conflict;
+                            <li class="@(conflict ? "text-danger" : null)">
+                                <i class="bi @(conflict ? "bi-x-circle" : e.Points == 0 ? "bi-info-circle" : "bi-check-circle")" aria-hidden="true"></i>
+                                <span class="visually-hidden">@(conflict ? "Against:" : "For:")</span>
+                                @e.Description
+                            </li>
+                        }
+                    </ul>
+
+                    <div class="d-flex flex-wrap gap-2">
+                        @if (pair.Status == NameDuplicateStatuses.Open && pair.First.IsAvailable && pair.Second.IsAvailable)
+                        {
+                            <a class="btn btn-sm btn-primary"
+                               href="@($"/names/merge?first={pair.First.RecordNumber}&second={pair.Second.RecordNumber}")">
+                                <i class="bi bi-intersect me-1" aria-hidden="true"></i>Compare and merge
+                            </a>
+                        }
+                        @if (pair.Status == NameDuplicateStatuses.Open)
+                        {
+                            <BusyButton Class="btn btn-sm btn-outline-secondary" OnClick="() => DismissAsync(pair.Id)" BusyText="Saving…">
+                                Not the same
+                            </BusyButton>
+                        }
+                        else if (pair.Status == NameDuplicateStatuses.Dismissed)
+                        {
+                            <BusyButton Class="btn btn-sm btn-outline-secondary" OnClick="() => ReopenAsync(pair.Id)" BusyText="Saving…">
+                                Put back on the queue
+                            </BusyButton>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+
+    @if (_page.TotalCount > PageSize)
+    {
+        <nav aria-label="Possible duplicate pages" class="d-flex align-items-center gap-2">
+            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(_skip == 0)" @onclick="() => PageAsync(-1)">Previous</button>
+            <span class="small text-muted">@(_skip + 1)–@Math.Min(_skip + PageSize, _page.TotalCount) of @_page.TotalCount</span>
+            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(_skip + PageSize >= _page.TotalCount)" @onclick="() => PageAsync(1)">Next</button>
+        </nav>
+    }
+}
+
+@code {
+    private const int PageSize = 25;
+
+    private NameDuplicatePageDto? _page;
+    private Dictionary<Guid, string> _reviewers = new();
+    private string _status = NameDuplicateStatuses.Open;
+    private int _skip;
+    private bool _loading = true;
+    private string? _message;
+    private bool _messageIsError;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _page = await ReviewService.GetDuplicatesAsync(_status, _skip, PageSize);
+            var reviewerIds = _page.Items.Where(p => p.ReviewedByUserId.HasValue).Select(p => p.ReviewedByUserId!.Value).Distinct().ToList();
+            _reviewers = reviewerIds.Count == 0 ? new() : await UserLookup.GetDisplayNamesAsync(reviewerIds);
+        }
+        catch (Exception ex)
+        {
+            Show(ex.Message, isError: true);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task ShowAsync(string status)
+    {
+        _status = status;
+        _skip = 0;
+        _message = null;
+        await LoadAsync();
+    }
+
+    private async Task PageAsync(int direction)
+    {
+        _skip = Math.Max(0, _skip + direction * PageSize);
+        await LoadAsync();
+    }
+
+    private async Task ScanNowAsync()
+    {
+        try
+        {
+            var result = await ReviewService.ScanDuplicatesNowAsync();
+            Show(result.AlreadyRunning
+                ? "A scan is already running. Try again in a moment."
+                : $"Scan finished: {result.NamesScanned} names checked, {result.PairsFound} pairs added, {result.PairsClosed} taken off.", isError: false);
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Show(ex.Message, isError: true);
+        }
+    }
+
+    private Task DismissAsync(Guid id) => DecideAsync(id, () => ReviewService.DismissDuplicateAsync(id), "Marked as not the same. Later scans will leave this pair alone.");
+
+    private Task ReopenAsync(Guid id) => DecideAsync(id, () => ReviewService.ReopenDuplicateAsync(id), "Put back on the queue.");
+
+    private async Task DecideAsync(Guid id, Func<Task> action, string done)
+    {
+        try
+        {
+            await action();
+            Show(done, isError: false);
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Show(ex.Message, isError: true);
+        }
+    }
+
+    private void Show(string message, bool isError)
+    {
+        _message = message;
+        _messageIsError = isError;
+    }
+
+    private string FormatTime(DateTime utc) => Clock.ToAgencyTime(utc).ToString("MM/dd/yyyy HH:mm");
+
+    private static string StatusTab(string status) => status switch
+    {
+        NameDuplicateStatuses.Open => "To review",
+        NameDuplicateStatuses.Dismissed => "Not the same",
+        NameDuplicateStatuses.Merged => "Merged",
+        _ => "No longer matching"
+    };
+
+    private string EmptyTitle => _status switch
+    {
+        NameDuplicateStatuses.Open => "Nothing to review",
+        NameDuplicateStatuses.Dismissed => "No pairs marked as not the same",
+        NameDuplicateStatuses.Merged => "No pairs merged",
+        _ => "No closed pairs"
+    };
+
+    private string EmptyMessage => _status == NameDuplicateStatuses.Open
+        ? "The duplicate scan has not found any names that look like the same person or business."
+        : "Pairs appear here once they leave the review queue.";
+
+    private RenderFragment Side(NameDuplicateSideDto side) => @<div class="name-duplicate-side">
+        @if (side.IsAvailable)
+        {
+            <a href="@($"/names/{side.RecordNumber}")" target="_blank" rel="noopener" class="fw-semibold">
+                @MatchStrengthDisplay.FormatName(side.LastOrBusinessName, side.FirstName, side.MiddleName)
+            </a>
+            <div class="text-muted small">
+                No. @side.RecordNumber · @(side.NameType == NameTypes.Business ? "Business" : "Person")@(side.DateOfBirth is { } dob ? $" · born {dob:MM/dd/yyyy}" : "")
+            </div>
+        }
+        else
+        {
+            <span class="text-muted">A name that has since been deleted</span>
+        }
+    </div>;
+}

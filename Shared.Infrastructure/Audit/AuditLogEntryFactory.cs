@@ -196,6 +196,42 @@ internal static class AuditLogEntryFactory
                 return new AuditLogMetadata("Information", "Name", "DescriptorsRecorded", recorded.BecameCurrent
                     ? "Name description recorded."
                     : $"Earlier name description recorded, as of {recorded.EffectiveDate:yyyy-MM-dd}.");
+            case NameDuplicateDismissedDomainEvent:
+                return new AuditLogMetadata("Information", "Name", "DuplicateDismissed",
+                    "Possible duplicate names marked as not the same.");
+            case NameDuplicateReopenedDomainEvent:
+                return new AuditLogMetadata("Information", "Name", "DuplicateReopened",
+                    "Possible duplicate names put back on the review queue.");
+            case NameNicknameAddedDomainEvent nicknameAdded:
+                return new AuditLogMetadata("Information", "Nickname", "Created",
+                    $"Nickname pair added: {nicknameAdded.Nickname} for {nicknameAdded.GivenName}.");
+            case NameNicknameDeactivatedDomainEvent:
+                return new AuditLogMetadata("Information", "Nickname", "Deactivated", "Nickname pair switched off.");
+            case NameNicknameActivatedDomainEvent:
+                return new AuditLogMetadata("Information", "Nickname", "Activated", "Nickname pair switched on.");
+            case NameNicknamesLoadedDomainEvent loaded:
+                return new AuditLogMetadata("Information", "Nickname", "Loaded",
+                    $"Standard nickname list loaded: {loaded.Added} pairs added.");
+            // Merges carry ids, evidence codes and the reason; the message names no values.
+            case NameMergedDomainEvent merged:
+                return new AuditLogMetadata("Warning", "Name", "Merged",
+                    $"Names merged: one record retired into another ({merged.EntryCount} changes recorded for undoing).");
+            case NameUnmergedDomainEvent:
+                return new AuditLogMetadata("Warning", "Name", "Unmerged",
+                    "Name merge undone: the retired record is back in the index.");
+            case NameLinkMovedDomainEvent moved:
+                return new AuditLogMetadata("Information", moved.RecordType switch
+                    {
+                        NameLinkRecordTypes.Arrest => "Arrest",
+                        NameLinkRecordTypes.Citation => "Citation",
+                        NameLinkRecordTypes.CaseFiling => "Case",
+                        NameLinkRecordTypes.Involvement => "Involvement",
+                        _ => "Name"
+                    },
+                    "NameLinkMoved",
+                    moved.MergeId is null
+                        ? $"Link to the name index moved to another name ({NameLinkRecordTypes.Describe(moved.RecordType)})."
+                        : $"Link to the name index moved by a name merge or unmerge ({NameLinkRecordTypes.Describe(moved.RecordType)}).");
         }
 
         // Case events: say what changed without the free-text reason, which stays in the case history.

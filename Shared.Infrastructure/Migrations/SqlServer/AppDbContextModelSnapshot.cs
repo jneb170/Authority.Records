@@ -811,6 +811,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .HasMaxLength(4)
                         .HasColumnType("nvarchar(4)");
 
+                    b.Property<bool>("IsUnidentified")
+                        .HasColumnType("bit");
+
                     b.Property<Guid>("JurisdictionId")
                         .HasColumnType("uniqueidentifier");
 
@@ -837,20 +840,33 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
+                    b.Property<Guid>("SourceItemId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("StateIdIssuerKey")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("StateIdKey")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("JurisdictionId", "DriversLicenseKey");
 
                     b.HasIndex("JurisdictionId", "FbiNumberKey");
 
-                    b.HasIndex("JurisdictionId", "NameType", "FirstNameKey");
+                    b.HasIndex("JurisdictionId", "StateIdKey");
 
-                    b.HasIndex("NameId", "KeySource", "LastNameKey")
-                        .IsUnique();
+                    b.HasIndex("JurisdictionId", "NameType", "FirstNameKey");
 
                     b.HasIndex("JurisdictionId", "NameType", "LastNameKey", "FirstNameKey");
 
                     b.HasIndex("JurisdictionId", "NameType", "LastNameSoundex", "FirstNameSoundex");
+
+                    b.HasIndex("NameId", "KeySource", "SourceItemId", "LastNameKey")
+                        .IsUnique();
 
                     b.ToTable("NameMatchKeyReadModels", (string)null);
                 });
@@ -933,6 +949,12 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .HasColumnType("nvarchar(20)");
 
                     b.Property<Guid?>("LockedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("MergedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("MergedIntoNameId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("MiddleName")
@@ -1030,6 +1052,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.HasIndex("JurisdictionId", "HeightInches");
 
                     b.HasIndex("JurisdictionId", "LastOrBusinessName");
+
+                    b.HasIndex("JurisdictionId", "MergedIntoNameId");
 
                     b.HasIndex("JurisdictionId", "NameType");
 
@@ -3498,6 +3522,12 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<Guid?>("LockedByUserId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTime?>("MergedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("MergedIntoNameId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("MiddleName")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
@@ -3587,6 +3617,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .HasColumnType("nvarchar(10)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("MergedIntoNameId");
 
                     b.HasIndex("RecordNumber")
                         .IsUnique();
@@ -3787,6 +3819,121 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.HasIndex("JurisdictionId", "SubjectId", "EffectiveDate");
 
                     b.ToTable("NameDescriptorHistory", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameDuplicateCandidate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ClosedReason")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("EvidenceCodes")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime>("FirstFoundAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("FirstNameId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("LastFoundAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ReviewedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("ReviewedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsRequired()
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<int>("Score")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("SecondNameId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("Strength")
+                        .HasColumnType("int");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FirstNameId");
+
+                    b.HasIndex("SecondNameId");
+
+                    b.HasIndex("JurisdictionId", "SecondNameId");
+
+                    b.HasIndex("JurisdictionId", "FirstNameId", "SecondNameId")
+                        .IsUnique();
+
+                    b.HasIndex("JurisdictionId", "Status", "Score");
+
+                    b.ToTable("NameDuplicateCandidates", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameDuplicateScanState", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("LastNamesScanned")
+                        .HasColumnType("int");
+
+                    b.Property<int>("LastPairsClosed")
+                        .HasColumnType("int");
+
+                    b.Property<int>("LastPairsFound")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("LastScanCompletedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("LastScanStartedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JurisdictionId")
+                        .IsUnique();
+
+                    b.ToTable("NameDuplicateScanStates", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.NameEmail", b =>
@@ -4017,6 +4164,189 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .IsUnique();
 
                     b.ToTable("NameInvolvements", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameMerge", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("DuplicateCandidateId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("EvidenceCodes")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("MergedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("MergedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid>("RetiredNameId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsRequired()
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<Guid>("SurvivorNameId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("UnmergeReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("UnmergedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("UnmergedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RetiredNameId");
+
+                    b.HasIndex("SurvivorNameId");
+
+                    b.HasIndex("JurisdictionId", "RetiredNameId");
+
+                    b.HasIndex("JurisdictionId", "SurvivorNameId");
+
+                    b.ToTable("NameMerges", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameMergeEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Detail")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("FieldKey")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<Guid?>("ItemId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<Guid>("MergeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("MergedValue")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("PreviousValue")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MergeId", "Kind");
+
+                    b.ToTable("NameMergeEntries", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameNickname", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("GivenName")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("GivenNameKey")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsStandard")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Nickname")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("NicknameKey")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsRequired()
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JurisdictionId", "NicknameKey");
+
+                    b.HasIndex("JurisdictionId", "GivenNameKey", "NicknameKey")
+                        .IsUnique();
+
+                    b.ToTable("NameNicknames", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.NameScarMarkTattoo", b =>
@@ -5127,6 +5457,21 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameDuplicateCandidate", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Name", null)
+                        .WithMany()
+                        .HasForeignKey("FirstNameId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Modules.Records.Domain.Entities.Name", null)
+                        .WithMany()
+                        .HasForeignKey("SecondNameId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.NameEmail", b =>
                 {
                     b.HasOne("Modules.Records.Domain.Entities.Name", null)
@@ -5168,6 +5513,30 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameMerge", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Name", null)
+                        .WithMany()
+                        .HasForeignKey("RetiredNameId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Modules.Records.Domain.Entities.Name", null)
+                        .WithMany()
+                        .HasForeignKey("SurvivorNameId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameMergeEntry", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.NameMerge", null)
+                        .WithMany("Entries")
+                        .HasForeignKey("MergeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.NameScarMarkTattoo", b =>
                 {
                     b.HasOne("Modules.Records.Domain.Entities.Name", null)
@@ -5194,6 +5563,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Navigation("Identifiers");
 
                     b.Navigation("ScarsMarksTattoos");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameMerge", b =>
+                {
+                    b.Navigation("Entries");
                 });
 #pragma warning restore 612, 618
         }

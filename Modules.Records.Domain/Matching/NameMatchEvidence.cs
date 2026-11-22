@@ -16,10 +16,16 @@ public static class NameMatchEvidence
         new("DL_NUMBER", MatchStrength.Moderate, 40, "Same driver licence number; the issuing state is missing on one record");
     public static readonly MatchEvidence SameSocialSecurityNumber =
         new("SSN", MatchStrength.Strong, 60, "Same Social Security Number (shared and stolen numbers exist; never proof on its own)");
+    public static readonly MatchEvidence SameStateId =
+        new("SID", MatchStrength.Definitive, 100, "Same state identification number from the same state (fingerprint-backed)");
+    public static readonly MatchEvidence SameStateIdIssuerUnknown =
+        new("SID_NUMBER", MatchStrength.VeryStrong, 80, "Same state identification number; the issuing state is missing on one record");
 
     // Person name and date of birth
     public static readonly MatchEvidence SameNameAndDateOfBirth =
         new("NAME_DOB", MatchStrength.Strong, 60, "Same last name, first name and date of birth");
+    public static readonly MatchEvidence NicknameAndDateOfBirth =
+        new("NICKNAME_DOB", MatchStrength.Moderate, 40, "Same last name, the first names are nickname equivalents, and the date of birth is the same");
     public static readonly MatchEvidence SoundAlikeNameAndDateOfBirth =
         new("PHONETIC_NAME_DOB", MatchStrength.Moderate, 40, "Names sound alike and the date of birth is the same");
     public static readonly MatchEvidence SameNameDateOfBirthOneDigit =
@@ -49,9 +55,17 @@ public static class NameMatchEvidence
     public static readonly MatchEvidence SameNameAndPhone =
         new("NAME_PHONE", MatchStrength.Supporting, 15, "Same name and the same phone number");
 
+    // Notes: say which of a record's values matched. No points of their own.
+    public static readonly MatchEvidence MatchedOnAlias =
+        new("ALIAS", MatchStrength.Supporting, 0, "The name that matched is an alias or prior name on one of the records");
+    public static readonly MatchEvidence MatchedOnOtherDateOfBirth =
+        new("OTHER_DOB", MatchStrength.Supporting, 0, "The date of birth that matched is another date of birth on one of the records");
+
     // Conflicts
     public static readonly MatchEvidence DifferentFbiNumber =
         new("FBI_NUMBER_CONFLICT", MatchStrength.Conflict, -60, "Different FBI numbers");
+    public static readonly MatchEvidence DifferentStateId =
+        new("SID_CONFLICT", MatchStrength.Conflict, -60, "Different state identification numbers from the same state");
     public static readonly MatchEvidence DifferentDateOfBirth =
         new("DOB_CONFLICT", MatchStrength.Conflict, -30, "Dates of birth differ");
     public static readonly MatchEvidence DifferentSex =
@@ -60,9 +74,11 @@ public static class NameMatchEvidence
     public static IReadOnlyList<MatchEvidence> All { get; } =
     [
         SameFbiNumber, SameDriversLicense, SameDriversLicenseStateUnknown, SameSocialSecurityNumber,
-        SameNameAndDateOfBirth, SoundAlikeNameAndDateOfBirth, SameNameDateOfBirthOneDigit,
+        SameStateId, SameStateIdIssuerUnknown,
+        SameNameAndDateOfBirth, NicknameAndDateOfBirth, SoundAlikeNameAndDateOfBirth, SameNameDateOfBirthOneDigit,
         SameNameDateOfBirthTransposed, SameNameDateOfBirthDayMonthSwapped, SameNameNoDateOfBirth,
         SameLastNameAndDateOfBirth, SameLastNameOnly, NamesSwapped, SameBusinessName, SoundAlikeBusinessName, SameNameAndAddress, SameNameAndPhone,
-        DifferentFbiNumber, DifferentDateOfBirth, DifferentSex
+        MatchedOnAlias, MatchedOnOtherDateOfBirth,
+        DifferentFbiNumber, DifferentStateId, DifferentDateOfBirth, DifferentSex
     ];
 }

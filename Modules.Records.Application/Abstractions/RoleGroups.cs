@@ -32,4 +32,10 @@ public static class RoleGroups
     /// supervisors share (picklists, charge seeding, test data).
     /// </summary>
     public const string AdminOrSupervisor = RoleNames.Admin + "," + RoleNames.Supervisor;
+
+    /// <summary>
+    /// Master Name Index upkeep: reviewing possible duplicate names now, and merging, unmerging
+    /// and relinking them (phase 2c). Decided with the project owner on 2026-11-22.
+    /// </summary>
+    public const string NameIndexReviewers = RoleNames.Admin + "," + RoleNames.Supervisor + "," + RoleNames.Records;
 }

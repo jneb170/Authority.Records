@@ -1,5 +1,6 @@
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Primitives;
+using Modules.Records.Domain.DomainEvents;
 
 namespace Modules.Records.Domain.Entities;
 
@@ -33,6 +34,21 @@ public sealed class NameInvolvement : InvolvementLink
     {
         NameId = nameId;
         RaiseLinked();
+    }
+
+    /// <summary>
+    /// Points the involvement at another name: the report's "Victim 2" turns out to be someone
+    /// else, or the name was merged. The role and sequence number stay, because they belong to the
+    /// report. The caller makes sure the report does not already list that name in this role.
+    /// </summary>
+    public void MoveToName(Guid fromNameId, Guid toNameId, Guid? mergeId, string? reason, Guid userId)
+    {
+        if (IsDeleted)
+            throw new InvalidOperationException("The involvement has been unlinked.");
+        NameLinkRules.EnsureMove(NameId, fromNameId, toNameId, "involvement");
+
+        NameId = toNameId;
+        AddDomainEvent(new NameLinkMovedDomainEvent(NameLinkRecordTypes.Involvement, Id, fromNameId, toNameId, mergeId, reason, userId));
     }
 
     protected override InvolvementLink CreateInRole(Guid roleId, DateTime? involvedOn, int sequenceNumber, Guid userId) =>

@@ -1,0 +1,354 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Names.Nicknames;
+using Modules.Records.Application.ReadModels;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Matching;
+
+namespace Modules.Records.Application.Names.Matching;
+
+/// <summary>
+/// Finds and scores the names that may be the same as a probe. It narrows the index with indexed
+/// lookups on <see cref="NameMatchKeyReadModel"/> (and the name read model for an SSN), then
+/// scores each candidate with <see cref="NameMatcher"/>, comparing aliases, additional dates of
+/// birth and SIDs on both sides. Lookups run from the most specific to the broadest, so a common
+/// surname cannot crowd out an exact identifier or name match before the candidate cap.
+/// <para>
+/// Used by "search before create" (<c>FindNameMatchesQuery</c>) and by the background duplicate
+/// scan. It reads only and writes nothing.
+/// </para>
+/// </summary>
+internal sealed class NameMatchFinder
+{
+    /// <summary>The most candidates scored for one probe.</summary>
+    internal const int CandidateLimit = 500;
+
+    private readonly IApplicationDbContext _db;
+
+    public NameMatchFinder(IApplicationDbContext db)
+    {
+        _db = db;
+    }
+
+    /// <summary>Candidates with positive evidence, best first.</summary>
+    public async Task<IReadOnlyList<ScoredCandidate>> FindAsync(
+        Guid jurisdictionId,
+        NameMatchProfile probe,
+        Guid? excludeNameId,
+        CancellationToken cancellationToken)
+    {
+        var nicknames = await NicknamesForAsync(jurisdictionId, probe, cancellationToken);
+
+        var ids = await FindCandidateIdsAsync(jurisdictionId, probe, nicknames, cancellationToken);
+        if (excludeNameId is { } excluded)
+            ids.Remove(excluded);
+        if (ids.Count == 0)
+            return [];
+
+        var candidates = await _db.NameReadModels
+            .AsNoTracking()
+            .Where(n => n.JurisdictionId == jurisdictionId && ids.Contains(n.Id) && n.MergedIntoNameId == null)
+            .ToListAsync(cancellationToken);
+
+        var detail = await DetailKeysAsync(ids, cancellationToken);
+
+        return candidates
+            .Select(c => new ScoredCandidate(c, NameMatcher.Compare(probe, ProfileOf(c, detail[c.Id]), nicknames)))
+            .Where(x => x.Result.IsCandidate)
+            .OrderByDescending(x => x.Result.Score)
+            .ThenByDescending(x => x.Result.Strength)
+            .ThenBy(x => x.Candidate.LastOrBusinessName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(x => x.Candidate.FirstName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(x => x.Candidate.RecordNumber)
+            .ToList();
+    }
+
+    /// <summary>
+    /// How two names in the index score against each other, the way the duplicate scan scores
+    /// them; null when either is no longer in the index.
+    /// </summary>
+    public async Task<NameMatchResult?> ScorePairAsync(
+        Guid jurisdictionId,
+        Guid nameId,
+        Guid otherNameId,
+        CancellationToken cancellationToken)
+    {
+        var probe = await ProfileOfAsync(jurisdictionId, nameId, cancellationToken);
+        var other = await ProfileOfAsync(jurisdictionId, otherNameId, cancellationToken);
+        if (probe is null || other is null)
+            return null;
+
+        var nicknames = await NicknamesForAsync(jurisdictionId, probe, cancellationToken);
+        return NameMatcher.Compare(probe, other, nicknames);
+    }
+
+    private async Task<NicknameTable> NicknamesForAsync(Guid jurisdictionId, NameMatchProfile probe, CancellationToken cancellationToken) =>
+        probe.NameType == NameTypes.Person && !probe.IsUnidentified
+            ? await NicknameLookup.LoadForAsync(
+                _db, jurisdictionId, probe.Aliases.Select(a => a.FirstName).Prepend(probe.FirstName), cancellationToken)
+            : NicknameTable.Empty;
+
+    /// <summary>The profile of a name already in the index, for scanning it against the rest.</summary>
+    public async Task<NameMatchProfile?> ProfileOfAsync(Guid jurisdictionId, Guid nameId, CancellationToken cancellationToken)
+    {
+        var name = await _db.NameReadModels
+            .AsNoTracking()
+            .FirstOrDefaultAsync(n => n.JurisdictionId == jurisdictionId && n.Id == nameId, cancellationToken);
+        if (name is null || name.MergedIntoNameId is not null)
+            return null; // a retired name is not matched; its survivor is
+
+        var detail = await DetailKeysAsync([nameId], cancellationToken);
+        return ProfileOf(name, detail[nameId]);
+    }
+
+    /// <summary>
+    /// The alias, date of birth and SID keys of each name, from which its profile's aliases,
+    /// additional dates of birth and SIDs are rebuilt. Keys hold normalised values, which is all
+    /// the matcher compares.
+    /// </summary>
+    private async Task<ILookup<Guid, NameMatchKeyReadModel>> DetailKeysAsync(
+        IReadOnlyCollection<Guid> nameIds,
+        CancellationToken cancellationToken)
+    {
+        var keys = await _db.NameMatchKeyReadModels
+            .AsNoTracking()
+            .Where(k => nameIds.Contains(k.NameId) && k.KeySource != NameMatchKeyReadModel.PrimaryKeySource)
+            .ToListAsync(cancellationToken);
+        return keys.ToLookup(k => k.NameId);
+    }
+
+    private static NameMatchProfile ProfileOf(NameReadModel n, IEnumerable<NameMatchKeyReadModel> detail)
+    {
+        var keys = detail.ToList();
+        return new NameMatchProfile
+        {
+            NameType = n.NameType,
+            LastOrBusinessName = n.LastOrBusinessName,
+            FirstName = n.FirstName,
+            DateOfBirth = n.DateOfBirth,
+            SexId = n.SexId,
+            DriversLicenseNumber = n.DriversLicenseNumber,
+            DriversLicenseStateId = n.DriversLicenseStateId,
+            FbiNumber = n.FbiNumber,
+            SocialSecurityNumber = n.SocialSecurityNumber,
+            Phones = [n.PrimaryPhone, n.WorkPhone, n.OtherPhone],
+            LocationIds = new[] { n.PrimaryLocationId, n.SecondaryLocationId }
+                .Where(id => id.HasValue)
+                .Select(id => id!.Value)
+                .ToList(),
+            IsUnidentified = n.IsUnidentified,
+            // One alias per surname form row: the matcher keeps the best pairing, so a compound
+            // alias surname matches on either part as it does for the primary name.
+            Aliases = keys
+                .Where(k => k.KeySource == NameMatchKeyReadModel.AliasKeySource)
+                .Select(k => new NameMatchAlias(k.LastNameKey, k.FirstNameKey))
+                .Distinct()
+                .ToList(),
+            AdditionalDatesOfBirth = keys
+                .Where(k => k.KeySource == NameMatchKeyReadModel.AdditionalDateOfBirthKeySource && k.DateOfBirth.HasValue)
+                .Select(k => k.DateOfBirth!.Value)
+                .Distinct()
+                .ToList(),
+            StateIds = keys
+                .Where(k => k.KeySource == NameMatchKeyReadModel.StateIdKeySource && k.StateIdKey != null)
+                .Select(k => new NameMatchStateId(k.StateIdKey!, k.StateIdIssuerKey))
+                .Distinct()
+                .ToList()
+        };
+    }
+
+    private async Task<HashSet<Guid>> FindCandidateIdsAsync(
+        Guid jurisdictionId,
+        NameMatchProfile probe,
+        NicknameTable nicknames,
+        CancellationToken cancellationToken)
+    {
+        var ids = new HashSet<Guid>();
+        var isBusiness = probe.NameType == NameTypes.Business;
+
+        var keys = _db.NameMatchKeyReadModels
+            .AsNoTracking()
+            .Where(k => k.JurisdictionId == jurisdictionId && k.NameType == probe.NameType);
+
+        // 1. Identifiers, which count even for an unidentified name.
+        var fbi = MatchNormalizer.Identifier(probe.FbiNumber);
+        if (fbi.Length > 0)
+            await AddAsync(ids, keys.Where(k => k.FbiNumberKey == fbi), cancellationToken);
+
+        var dl = MatchNormalizer.Identifier(probe.DriversLicenseNumber);
+        if (dl.Length > 0)
+            await AddAsync(ids, keys.Where(k => k.DriversLicenseKey == dl), cancellationToken);
+
+        var sids = probe.StateIds
+            .Select(s => MatchNormalizer.Identifier(s.Number))
+            .Where(s => s.Length > 0)
+            .Distinct()
+            .ToList();
+        if (sids.Count > 0)
+            await AddAsync(ids, keys.Where(k => sids.Contains(k.StateIdKey!)), cancellationToken);
+
+        await AddSsnMatchesAsync(ids, probe, jurisdictionId, cancellationToken);
+
+        // An unidentified name's name is a placeholder: it is matched on identifiers only, and
+        // unidentified names are never found by name.
+        if (probe.IsUnidentified)
+            return ids;
+
+        var named = keys.Where(k => !k.IsUnidentified);
+        var variants = NameVariants(probe, isBusiness);
+        List<DateTime?> dobs = isBusiness
+            ? []
+            : new[] { probe.DateOfBirth }.Concat(probe.AdditionalDatesOfBirth.Select(d => (DateTime?)d))
+                .Where(d => d.HasValue)
+                .Select(d => d!.Value.Date)
+                .Distinct()
+                .Select(d => (DateTime?)d)
+                .ToList();
+
+        // 2. The same name, or the same name with first and last swapped: the whole name, then
+        //    its parts; within each, a matching date of birth first.
+        foreach (var variant in variants)
+        {
+            foreach (var forms in variant.FormGroups)
+            {
+                var sameName = variant.First.Length > 0
+                    ? named.Where(k => forms.Contains(k.LastNameKey) && k.FirstNameKey == variant.First
+                                       || k.LastNameKey == variant.First && forms.Contains(k.FirstNameKey!))
+                    : named.Where(k => forms.Contains(k.LastNameKey));
+
+                if (dobs.Count > 0)
+                    await AddAsync(ids, sameName.Where(k => dobs.Contains(k.DateOfBirth)), cancellationToken);
+                await AddAsync(ids, sameName, cancellationToken);
+            }
+        }
+
+        // 3. Nickname equivalents with a matching date of birth (the only way they count).
+        if (!isBusiness && dobs.Count > 0)
+        {
+            foreach (var variant in variants.Where(v => v.First.Length > 0))
+            {
+                var equivalents = nicknames.EquivalentsOf(variant.First).Where(n => n != variant.First).ToList();
+                if (equivalents.Count == 0)
+                    continue;
+
+                foreach (var forms in variant.FormGroups)
+                {
+                    await AddAsync(ids, named.Where(k => forms.Contains(k.LastNameKey)
+                                                         && equivalents.Contains(k.FirstNameKey!)
+                                                         && dobs.Contains(k.DateOfBirth)), cancellationToken);
+
+                    // Alias rows carry only the primary date of birth, so an alias that is a
+                    // nickname equivalent may match on another date of birth: the matcher checks it.
+                    await AddAsync(ids, named.Where(k => k.KeySource == NameMatchKeyReadModel.AliasKeySource
+                                                         && forms.Contains(k.LastNameKey)
+                                                         && equivalents.Contains(k.FirstNameKey!)), cancellationToken);
+                }
+            }
+        }
+
+        // 4. Sound-alike names with a matching date of birth, then any sound-alike name. A person
+        //    entered with no first name is matched on the exact last name only (NameMatcher), so
+        //    sound-alike lookups would only spend the cap.
+        foreach (var variant in variants.Where(v => isBusiness || v.First.Length > 0))
+        {
+            var firstSoundex = Soundex.Encode(variant.First);
+            foreach (var forms in variant.FormGroups)
+            {
+                var soundexes = forms.Select(Soundex.Encode).Where(c => c.Length > 0).Distinct().ToList();
+                if (soundexes.Count == 0)
+                    continue;
+
+                var soundAlike = variant.First.Length > 0
+                    ? named.Where(k => soundexes.Contains(k.LastNameSoundex) && k.FirstNameSoundex == firstSoundex)
+                    : named.Where(k => soundexes.Contains(k.LastNameSoundex));
+
+                if (dobs.Count > 0)
+                    await AddAsync(ids, soundAlike.Where(k => dobs.Contains(k.DateOfBirth)), cancellationToken);
+                await AddAsync(ids, soundAlike, cancellationToken);
+            }
+        }
+
+        return ids;
+    }
+
+    /// <summary>
+    /// The probe's name, then its aliases. For each, the whole surname is looked up before its
+    /// parts, so a common part ("LLC", "AUTO", or a common half of a hyphenated surname) cannot
+    /// fill the cap ahead of the exact name. A business name is compared whole (NameMatcher), so
+    /// its parts are not looked up.
+    /// </summary>
+    private static List<NameVariant> NameVariants(NameMatchProfile probe, bool isBusiness)
+    {
+        var variants = new List<NameVariant>();
+        foreach (var (last, first) in probe.Aliases
+                     .Select(a => (a.LastOrBusinessName, a.FirstName))
+                     .Prepend((probe.LastOrBusinessName, probe.FirstName)))
+        {
+            var forms = MatchNormalizer.NameForms(last);
+            if (forms.Count == 0)
+                continue;
+
+            var groups = new List<List<string>> { forms.Take(1).ToList() };
+            if (!isBusiness && forms.Count > 1)
+                groups.Add(forms.Skip(1).ToList());
+
+            variants.Add(new NameVariant(groups, isBusiness ? string.Empty : MatchNormalizer.Name(first)));
+        }
+
+        return variants;
+    }
+
+    private async Task AddSsnMatchesAsync(
+        HashSet<Guid> ids,
+        NameMatchProfile probe,
+        Guid jurisdictionId,
+        CancellationToken cancellationToken)
+    {
+        var digits = MatchNormalizer.Digits(probe.SocialSecurityNumber);
+        if (digits.Length != 9 || ids.Count >= CandidateLimit)
+            return;
+
+        // Stored as entered by the name screens: normally XXX-XX-XXXX, possibly bare digits.
+        var dashed = $"{digits[..3]}-{digits[3..5]}-{digits[5..]}";
+        var matches = await _db.NameReadModels
+            .AsNoTracking()
+            .Where(n => n.JurisdictionId == jurisdictionId
+                        && n.NameType == probe.NameType
+                        && (n.SocialSecurityNumber == dashed || n.SocialSecurityNumber == digits))
+            .OrderBy(n => n.Id)
+            .Select(n => n.Id)
+            .Take(CandidateLimit - ids.Count)
+            .ToListAsync(cancellationToken);
+
+        ids.UnionWith(matches);
+    }
+
+    private static async Task AddAsync(
+        HashSet<Guid> ids,
+        IQueryable<NameMatchKeyReadModel> keys,
+        CancellationToken cancellationToken)
+    {
+        var remaining = CandidateLimit - ids.Count;
+        if (remaining <= 0)
+            return;
+
+        var found = await keys
+            .Select(k => k.NameId)
+            .Distinct()
+            .OrderBy(id => id)
+            .Take(remaining + ids.Count) // ids already held may come back again
+            .ToListAsync(cancellationToken);
+
+        foreach (var id in found)
+        {
+            if (ids.Count >= CandidateLimit)
+                break;
+            ids.Add(id);
+        }
+    }
+
+    private sealed record NameVariant(IReadOnlyList<List<string>> FormGroups, string First);
+}
+
+/// <summary>A name from the index and how it scored against the probe.</summary>
+internal sealed record ScoredCandidate(NameReadModel Candidate, NameMatchResult Result);

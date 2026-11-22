@@ -1,0 +1,38 @@
+using FluentValidation;
+using MediatR;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
+
+/// <summary>
+/// Moves one of the user's agency's records from one master name to another, when the wrong person
+/// was chosen: an arrest's arrested person, a citation's or filing's defendant, or a report
+/// involvement. The report's snapshot of the person as recorded at the time is not changed; only
+/// the index link moves. <see cref="RecordType"/> is one of <see cref="NameLinkRecordTypes.Relinkable"/>.
+/// </summary>
+[RequiresRole(RoleGroups.NameIndexReviewers)]
+public sealed record RelinkNameRecordCommand(
+    string RecordType,
+    Guid RecordId,
+    Guid FromNameId,
+    Guid ToNameId,
+    string Reason) : IRequest<RelinkNameRecordResult>;
+
+public sealed record RelinkNameRecordResult(long ToRecordNumber);
+
+public sealed class RelinkNameRecordCommandValidator : AbstractValidator<RelinkNameRecordCommand>
+{
+    public RelinkNameRecordCommandValidator()
+    {
+        RuleFor(x => x.RecordType).Must(NameLinkRecordTypes.IsRelinkable)
+            .WithMessage("Only an arrest, a citation, a filing or a report involvement can be moved to another name.");
+        RuleFor(x => x.RecordId).NotEmpty();
+        RuleFor(x => x.FromNameId).NotEmpty();
+        RuleFor(x => x.ToNameId).NotEmpty().WithMessage("Choose the name to move the record to.")
+            .NotEqual(x => x.FromNameId).WithMessage("Choose a different name to move the record to.");
+        RuleFor(x => x.Reason).NotEmpty().WithMessage("Give a reason for moving the record.")
+            .MaximumLength(NameMerge.ReasonMaxLength);
+    }
+}

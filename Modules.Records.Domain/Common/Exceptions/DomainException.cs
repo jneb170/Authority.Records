@@ -9,5 +9,11 @@
         {
             Code = code;
         }
+
+        public DomainException(string code, string message, Exception innerException)
+            : base(message, innerException)
+        {
+            Code = code;
+        }
     }
 }

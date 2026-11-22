@@ -1,3 +1,4 @@
+using System.Globalization;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -113,6 +114,15 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
 
     /// <summary>How the person is known to operate, written for investigators.</summary>
     public string? ModusOperandi { get; private set; }
+
+    /// <summary>
+    /// Set when this record was merged into another (LEITSC section 2). A retired name is kept,
+    /// read only, so its record number still opens and leads to the survivor; it is left out of
+    /// searches and matching.
+    /// </summary>
+    public Guid? MergedIntoNameId { get; private set; }
+    public DateTime? MergedAtUtc { get; private set; }
+    public bool IsRetired => MergedIntoNameId.HasValue;
 
     public const int FingerprintClassificationMaxLength = 20;
     public const int ModusOperandiMaxLength = 2000;
@@ -335,6 +345,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
     /// <summary>Sets or clears the primary and/or secondary address from the Master Location Index.</summary>
     public void SetLocations(Guid? primaryLocationId, Guid? secondaryLocationId, IModificationContext context)
     {
+        EnsureNotRetired();
         PrimaryLocationId   = primaryLocationId;
         SecondaryLocationId = secondaryLocationId;
     }
@@ -667,6 +678,453 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
             throw new DomainException("name.profile.person-only", $"Only a person can have {what}.");
     }
 
+    // ── Merge and unmerge (LEITSC section 2) ─────────────────────────────────
+
+    /// <summary>
+    /// Merges <paramref name="retired"/> into this name, which survives. Load every kind of detail
+    /// row on both names, and this name's descriptor history, before calling.
+    /// <list type="bullet">
+    /// <item>Each field in <paramref name="fieldsFromRetired"/> takes the retired record's value;
+    /// every other field keeps this name's. A changed description is recorded as dated history.</item>
+    /// <item>A name or date of birth that is no longer primary on either record is kept as an alias
+    /// or an additional date of birth.</item>
+    /// <item>The retired record's current detail rows move here, except ones this name already has,
+    /// which stay on the retired record.</item>
+    /// <item>The retired record is kept, read only, with its own values and record number, which
+    /// resolves to this name.</item>
+    /// </list>
+    /// The returned merge holds what changed. The caller moves the reports, photos and employer
+    /// rows that point at the retired name, records each one on it, then calls
+    /// <see cref="NameMerge.Complete"/> and adds it.
+    /// </summary>
+    public NameMerge Merge(
+        Name retired,
+        IReadOnlyCollection<string> fieldsFromRetired,
+        string reason,
+        string? evidenceCodes,
+        Guid? duplicateCandidateId,
+        IModificationContext context,
+        TimeSpan lockTimeout)
+    {
+        ArgumentNullException.ThrowIfNull(retired);
+        ArgumentNullException.ThrowIfNull(fieldsFromRetired);
+
+        if (retired.Id == Id)
+            throw new DomainException("name.merge.same", "A name cannot be merged with itself.");
+        if (retired.JurisdictionId != JurisdictionId)
+            throw new DomainException("name.merge.jurisdiction", "Only names in the same jurisdiction can be merged.");
+        if (retired.NameType != NameType)
+            throw new DomainException("name.merge.type", "A person and a business cannot be merged.");
+        if (IsDeleted || retired.IsDeleted)
+            throw new DomainException("name.merge.deleted", "A deleted name cannot be merged. Restore it first.");
+        if (IsRetired || retired.IsRetired)
+            throw new DomainException("name.merge.retired", "That name has already been merged into another record.");
+
+        // Index upkeep by a reviewer: neither name needs the reviewer's lock, but one someone
+        // else has open for editing is refused (an expired lock counts as free).
+        EnsureNotLockedByAnother(context.UserId, lockTimeout, $"Name {RecordNumber}");
+        retired.EnsureNotLockedByAnother(context.UserId, lockTimeout, $"Name {retired.RecordNumber}");
+
+        var fields = fieldsFromRetired.Distinct(StringComparer.Ordinal)
+            .Select(key => NameMergeFields.Find(key) ?? throw new DomainException("name.merge.field", $"Unknown field '{key}'."))
+            .ToList();
+        if (fields.FirstOrDefault(f => f.PersonOnly && NameType != NameTypes.Person) is { } businessField)
+            throw new DomainException("name.merge.field", $"A business has no {businessField.Label.ToLowerInvariant()}.");
+
+        var nowUtc = DateTime.UtcNow;
+        var merge = new NameMerge(JurisdictionId, Id, retired.Id, reason, evidenceCodes, duplicateCandidateId, context.UserId, nowUtc);
+
+        var previousName = (LastOrBusinessName, FirstName, MiddleName);
+        var previousDateOfBirth = DateOfBirth;
+
+        var changes = new Dictionary<string, (string? Before, string? After)>();
+        foreach (var field in fields)
+        {
+            var before = MergeValue(field.Key);
+            var after = retired.MergeValue(field.Key);
+            if (!string.Equals(before, after, StringComparison.Ordinal))
+                changes[field.Key] = (before, after);
+        }
+
+        foreach (var (key, change) in changes)
+            merge.RecordField(key, change.Before, change.After);
+
+        ApplyFieldValues(changes.ToDictionary(c => c.Key, c => c.Value.After), context.UserId);
+
+        // The primary date of birth may now be one of this person's additional ones.
+        if (DateOfBirth is { } dob && dob.Date != previousDateOfBirth?.Date)
+        {
+            foreach (var same in _additionalDatesOfBirth.Where(d => !d.IsRemoved && d.DateOfBirth == dob.Date).ToList())
+            {
+                same.MarkRemoved(context.UserId);
+                merge.Record(NameMergeEntryKinds.RemovedDateOfBirth, same.Id);
+                AddDomainEvent(new NameProfileItemRemovedDomainEvent(Id, same.Kind, same.Id, context.UserId));
+            }
+        }
+
+        TakeItems(_aliases, retired._aliases, (mine, theirs) => mine.IsSameAs(theirs.LastOrBusinessName, theirs.FirstName, theirs.MiddleName), merge);
+        TakeItems(_additionalDatesOfBirth, retired._additionalDatesOfBirth, (mine, theirs) => mine.DateOfBirth == theirs.DateOfBirth, merge,
+            theirs => DateOfBirth?.Date == theirs.DateOfBirth);
+        TakeItems(_identifiers, retired._identifiers, (mine, theirs) => mine.IsSameAs(theirs.IdentifierTypeId, theirs.Value, theirs.IssuingAuthority), merge);
+        TakeItems(_scarsMarksTattoos, retired._scarsMarksTattoos, (_, _) => false, merge);
+        TakeItems(_addresses, retired._addresses,
+            (mine, theirs) => mine.ToDate is null && theirs.ToDate is null && mine.IsSameAs(theirs.LocationId, theirs.AddressTypeId), merge);
+        TakeItems(_emails, retired._emails, (mine, theirs) => mine.IsSameAs(theirs.Address), merge);
+        TakeItems(_employers, retired._employers, (_, _) => false, merge);
+
+        // Losing values are kept: a name or date of birth that is no longer primary on either
+        // record becomes an alias or an additional date of birth here.
+        foreach (var (last, first, middle) in new[] { previousName, (retired.LastOrBusinessName, retired.FirstName, retired.MiddleName) })
+            KeepAsAlias(last, first, middle, merge, context);
+
+        if (NameType == NameTypes.Person)
+        {
+            foreach (var formerDateOfBirth in new[] { previousDateOfBirth, retired.DateOfBirth })
+                KeepAsAdditionalDateOfBirth(formerDateOfBirth, merge, context);
+        }
+
+        retired.Retire(Id, nowUtc, context);
+
+        RaiseDetailsUpdated(context,
+            ssnChanged: changes.ContainsKey(NameMergeFields.SocialSecurityNumber),
+            modusOperandiChanged: changes.ContainsKey(NameMergeFields.ModusOperandi));
+        return merge;
+    }
+
+    /// <summary>
+    /// Undoes <paramref name="merge"/> of <paramref name="retired"/> into this name. Load every
+    /// kind of detail row on both names, and this name's descriptor history, before calling.
+    /// Fields go back to their values from before the merge unless someone has changed them since;
+    /// detail rows that came from the retired record go back to it; aliases and dates of birth the
+    /// merge added are removed. Detail and links added to this name after the merge stay here. The
+    /// caller moves back the reports, photos and employer rows the merge recorded.
+    /// </summary>
+    public NameUnmergeResult Unmerge(Name retired, NameMerge merge, string reason, IModificationContext context, TimeSpan lockTimeout)
+    {
+        ArgumentNullException.ThrowIfNull(retired);
+        ArgumentNullException.ThrowIfNull(merge);
+
+        if (merge.SurvivorNameId != Id || merge.RetiredNameId != retired.Id)
+            throw new DomainException("name.unmerge.mismatch", "That merge is not between these two names.");
+        if (merge.IsUndone)
+            throw new DomainException("name.merge.undone", "This merge has already been undone.");
+        if (retired.MergedIntoNameId != Id)
+            throw new DomainException("name.unmerge.mismatch", "The retired name no longer points at this record.");
+        if (IsRetired)
+            throw new DomainException("name.unmerge.chained",
+                "This name was itself merged into another record later. Undo that merge first.");
+        if (IsDeleted)
+            throw new DomainException("name.unmerge.deleted", "Restore the surviving name before undoing the merge.");
+
+        EnsureNotLockedByAnother(context.UserId, lockTimeout, $"Name {RecordNumber}");
+
+        int fieldsKept = 0, rowsKept = 0;
+
+        var restore = new Dictionary<string, string?>();
+        foreach (var entry in merge.EntriesOf(NameMergeEntryKinds.Field))
+        {
+            if (entry.FieldKey is not { } key)
+                continue;
+            if (string.Equals(MergeValue(key), entry.MergedValue, StringComparison.Ordinal))
+                restore[key] = entry.PreviousValue;
+            else
+                fieldsKept++; // changed since the merge: the newer value stays
+        }
+
+        ApplyFieldValues(restore, context.UserId);
+
+        foreach (var entry in merge.EntriesOf(NameMergeEntryKinds.ProfileItem))
+        {
+            if (entry.ItemId is not { } itemId || entry.Detail is not { } kind || !NameProfileItemKinds.IsSupported(kind))
+                continue;
+            if (!GiveBack(kind, itemId, retired))
+                rowsKept++;
+        }
+
+        foreach (var entry in merge.EntriesOf(NameMergeEntryKinds.AddedAlias).Concat(merge.EntriesOf(NameMergeEntryKinds.AddedDateOfBirth)))
+        {
+            var item = AllProfileItems().FirstOrDefault(i => i.Id == entry.ItemId);
+            if (item is null || item.IsRemoved)
+                continue;
+            item.MarkRemoved(context.UserId);
+            AddDomainEvent(new NameProfileItemRemovedDomainEvent(Id, item.Kind, item.Id, context.UserId));
+        }
+
+        foreach (var entry in merge.EntriesOf(NameMergeEntryKinds.RemovedDateOfBirth))
+        {
+            var item = _additionalDatesOfBirth.FirstOrDefault(d => d.Id == entry.ItemId);
+            if (item is null || !item.IsRemoved || DateOfBirth?.Date == item.DateOfBirth)
+                continue;
+            item.Unremove();
+            AddDomainEvent(new NameProfileItemAddedDomainEvent(Id, item.Kind, item.Id, item.SourceOwnerType, item.SourceOwnerId, context.UserId));
+        }
+
+        retired.MergedIntoNameId = null;
+        retired.MergedAtUtc = null;
+        merge.MarkUndone(reason, context.UserId, DateTime.UtcNow);
+
+        RaiseDetailsUpdated(context,
+            ssnChanged: restore.ContainsKey(NameMergeFields.SocialSecurityNumber),
+            modusOperandiChanged: restore.ContainsKey(NameMergeFields.ModusOperandi));
+        return new NameUnmergeResult(restore.Count, fieldsKept, rowsKept);
+    }
+
+    /// <summary>
+    /// Points another name's employer row at the business that survived a merge, or back at the
+    /// restored one on unmerge. Index upkeep: the row says the same employer, so the lock is not needed.
+    /// </summary>
+    public void MoveEmployerLink(Guid employerItemId, Guid fromNameId, Guid toNameId, Guid? mergeId, Guid userId)
+    {
+        EnsureNotRetired();
+        var item = _employers.FirstOrDefault(e => e.Id == employerItemId)
+            ?? throw new DomainException("name.profile.notfound", "That employer entry is not on this name.");
+        NameLinkRules.EnsureMove(item.EmployerNameId, fromNameId, toNameId, "employer entry");
+        if (toNameId == Id)
+            throw new DomainException("name.profile.employer.self", "A name cannot be its own employer.");
+
+        item.PointEmployerAt(toNameId);
+        AddDomainEvent(new NameLinkMovedDomainEvent(NameLinkRecordTypes.Employer, item.Id, fromNameId, toNameId, mergeId, null, userId));
+    }
+
+    /// <summary>A field's value as a merge records it: ids as "D" GUIDs, dates as yyyy-MM-dd, invariant numbers.</summary>
+    public string? MergeValue(string key) => key switch
+    {
+        NameMergeFields.LastOrBusinessName => LastOrBusinessName,
+        NameMergeFields.FirstName => FirstName,
+        NameMergeFields.MiddleName => MiddleName,
+        NameMergeFields.SuffixId => FormatId(SuffixId),
+        NameMergeFields.SexId => FormatId(SexId),
+        NameMergeFields.RaceId => FormatId(RaceId),
+        NameMergeFields.EthnicityId => FormatId(EthnicityId),
+        NameMergeFields.DateOfBirth => FormatDate(DateOfBirth),
+        NameMergeFields.PlaceOfBirth => PlaceOfBirth,
+        NameMergeFields.IsCitizen => FormatFlag(IsCitizen),
+        NameMergeFields.DeceasedDate => FormatDate(DeceasedDate),
+        NameMergeFields.IsUnidentified => FormatFlag(IsUnidentified),
+        NameMergeFields.DriversLicenseNumber => DriversLicenseNumber,
+        NameMergeFields.DriversLicenseStateId => FormatId(DriversLicenseStateId),
+        NameMergeFields.SocialSecurityNumber => SocialSecurityNumber,
+        NameMergeFields.FbiNumber => FbiNumber,
+        NameMergeFields.LocalNumber => LocalNumber,
+        NameMergeFields.FingerprintClassification => FingerprintClassification,
+        NameMergeFields.HeightInches => FormatNumber(HeightInches),
+        NameMergeFields.WeightLbs => FormatNumber(WeightLbs),
+        NameMergeFields.HairColorId => FormatId(HairColorId),
+        NameMergeFields.EyeColorId => FormatId(EyeColorId),
+        NameMergeFields.SkinToneId => FormatId(SkinToneId),
+        NameMergeFields.PrimaryPhone => PrimaryPhone,
+        NameMergeFields.PrimaryPhoneExtension => PrimaryPhoneExtension,
+        NameMergeFields.WorkPhone => WorkPhone,
+        NameMergeFields.WorkPhoneExtension => WorkPhoneExtension,
+        NameMergeFields.OtherPhone => OtherPhone,
+        NameMergeFields.OtherPhoneExtension => OtherPhoneExtension,
+        NameMergeFields.PrimaryLocationId => FormatId(PrimaryLocationId),
+        NameMergeFields.SecondaryLocationId => FormatId(SecondaryLocationId),
+        NameMergeFields.ModusOperandi => ModusOperandi,
+        _ => throw new DomainException("name.merge.field", $"Unknown field '{key}'.")
+    };
+
+    private void ApplyFieldValues(IReadOnlyDictionary<string, string?> values, Guid userId)
+    {
+        if (values.Count == 0)
+            return;
+
+        // A changed description is recorded as dated history first, as an edit would be.
+        var descriptors = new NameDescriptors(
+            values.TryGetValue(NameMergeFields.HeightInches, out var h) ? ParseNumber(h) : HeightInches,
+            values.TryGetValue(NameMergeFields.WeightLbs, out var w) ? ParseNumber(w) : WeightLbs,
+            values.TryGetValue(NameMergeFields.HairColorId, out var hair) ? ParseId(hair) : HairColorId,
+            values.TryGetValue(NameMergeFields.EyeColorId, out var eye) ? ParseId(eye) : EyeColorId,
+            values.TryGetValue(NameMergeFields.SkinToneId, out var skin) ? ParseId(skin) : SkinToneId);
+        if (NameType == NameTypes.Person && descriptors != CurrentDescriptors)
+        {
+            var entry = AppendDescriptorEntry(DateTime.UtcNow.Date, descriptors, source: null, userId).Recorded;
+            if (entry is not null)
+                AddDomainEvent(new NameDescriptorsRecordedDomainEvent(
+                    Id, entry.Id, entry.EffectiveDate, BecameCurrent: true, SourceOwnerType: null, SourceOwnerId: null, userId));
+        }
+
+        foreach (var (key, value) in values)
+        {
+            switch (key)
+            {
+                case NameMergeFields.LastOrBusinessName:
+                    LastOrBusinessName = string.IsNullOrWhiteSpace(value)
+                        ? throw new DomainException("name.merge.field", "The surviving name needs a last or business name.")
+                        : value;
+                    break;
+                case NameMergeFields.FirstName: FirstName = value; break;
+                case NameMergeFields.MiddleName: MiddleName = value; break;
+                case NameMergeFields.SuffixId: SuffixId = ParseId(value); break;
+                case NameMergeFields.SexId: SexId = ParseId(value); break;
+                case NameMergeFields.RaceId: RaceId = ParseId(value); break;
+                case NameMergeFields.EthnicityId: EthnicityId = ParseId(value); break;
+                case NameMergeFields.DateOfBirth: DateOfBirth = ParseDate(value); break;
+                case NameMergeFields.PlaceOfBirth: PlaceOfBirth = value; break;
+                case NameMergeFields.IsCitizen: IsCitizen = ParseFlag(value); break;
+                case NameMergeFields.DeceasedDate: DeceasedDate = ParseDate(value); break;
+                case NameMergeFields.IsUnidentified: IsUnidentified = ParseFlag(value); break;
+                case NameMergeFields.DriversLicenseNumber: DriversLicenseNumber = value; break;
+                case NameMergeFields.DriversLicenseStateId: DriversLicenseStateId = ParseId(value); break;
+                case NameMergeFields.SocialSecurityNumber: SocialSecurityNumber = value; break;
+                case NameMergeFields.FbiNumber: FbiNumber = value; break;
+                case NameMergeFields.LocalNumber: LocalNumber = value; break;
+                case NameMergeFields.FingerprintClassification: FingerprintClassification = value; break;
+                case NameMergeFields.HeightInches: HeightInches = ParseNumber(value); break;
+                case NameMergeFields.WeightLbs: WeightLbs = ParseNumber(value); break;
+                case NameMergeFields.HairColorId: HairColorId = ParseId(value); break;
+                case NameMergeFields.EyeColorId: EyeColorId = ParseId(value); break;
+                case NameMergeFields.SkinToneId: SkinToneId = ParseId(value); break;
+                case NameMergeFields.PrimaryPhone: PrimaryPhone = value; break;
+                case NameMergeFields.PrimaryPhoneExtension: PrimaryPhoneExtension = value; break;
+                case NameMergeFields.WorkPhone: WorkPhone = value; break;
+                case NameMergeFields.WorkPhoneExtension: WorkPhoneExtension = value; break;
+                case NameMergeFields.OtherPhone: OtherPhone = value; break;
+                case NameMergeFields.OtherPhoneExtension: OtherPhoneExtension = value; break;
+                case NameMergeFields.PrimaryLocationId: PrimaryLocationId = ParseId(value); break;
+                case NameMergeFields.SecondaryLocationId: SecondaryLocationId = ParseId(value); break;
+                case NameMergeFields.ModusOperandi: ModusOperandi = value; break;
+                default: throw new DomainException("name.merge.field", $"Unknown field '{key}'.");
+            }
+        }
+    }
+
+    /// <summary>Moves the retired record's current rows here, leaving ones this name already has.</summary>
+    private void TakeItems<T>(
+        List<T> mine,
+        List<T> theirs,
+        Func<T, T, bool> isSame,
+        NameMerge merge,
+        Func<T, bool>? alreadyCovered = null) where T : NameProfileItem
+    {
+        foreach (var item in theirs.Where(i => !i.IsRemoved).ToList())
+        {
+            if (alreadyCovered?.Invoke(item) == true || mine.Any(m => !m.IsRemoved && isSame(m, item)))
+                continue;
+
+            theirs.Remove(item);
+            item.MoveTo(Id);
+            mine.Add(item);
+            merge.Record(NameMergeEntryKinds.ProfileItem, item.Id, item.Kind);
+        }
+    }
+
+    /// <summary>On unmerge, a row that came from the retired record goes back to it. False when it is no longer here.</summary>
+    private bool GiveBack(string kind, Guid itemId, Name retired)
+    {
+        return kind switch
+        {
+            NameProfileItemKinds.Alias => Give(_aliases, retired._aliases),
+            NameProfileItemKinds.AdditionalDateOfBirth => Give(_additionalDatesOfBirth, retired._additionalDatesOfBirth),
+            NameProfileItemKinds.Identifier => Give(_identifiers, retired._identifiers),
+            NameProfileItemKinds.ScarMarkTattoo => Give(_scarsMarksTattoos, retired._scarsMarksTattoos),
+            NameProfileItemKinds.Address => Give(_addresses, retired._addresses),
+            NameProfileItemKinds.Email => Give(_emails, retired._emails),
+            NameProfileItemKinds.Employer => Give(_employers, retired._employers),
+            _ => false
+        };
+
+        bool Give<T>(List<T> mine, List<T> theirs) where T : NameProfileItem
+        {
+            var item = mine.FirstOrDefault(i => i.Id == itemId);
+            if (item is null)
+                return false;
+
+            mine.Remove(item);
+            item.MoveTo(retired.Id);
+            theirs.Add(item);
+            return true;
+        }
+    }
+
+    private IEnumerable<NameProfileItem> AllProfileItems() =>
+        NameProfileItemKinds.All.SelectMany(ProfileItems);
+
+    private void KeepAsAlias(string last, string? first, string? middle, NameMerge merge, IModificationContext context)
+    {
+        if (string.IsNullOrWhiteSpace(last))
+            return;
+        if (NameType != NameTypes.Person)
+        {
+            first = null;
+            middle = null;
+        }
+
+        if (SameText(last, LastOrBusinessName) && SameText(first, FirstName) && SameText(middle, MiddleName))
+            return;
+        if (_aliases.Any(a => !a.IsRemoved && a.IsSameAs(last, first, middle)))
+            return;
+
+        var alias = Added(_aliases, new NameAlias(Id, JurisdictionId, context.UserId, null, null, last, first, middle), context);
+        merge.Record(NameMergeEntryKinds.AddedAlias, alias.Id);
+    }
+
+    private void KeepAsAdditionalDateOfBirth(DateTime? dateOfBirth, NameMerge merge, IModificationContext context)
+    {
+        if (dateOfBirth is not { } dob || dob.Date == DateOfBirth?.Date || dob.Date > DateTime.UtcNow.Date)
+            return;
+        if (_additionalDatesOfBirth.Any(d => !d.IsRemoved && d.DateOfBirth == dob.Date))
+            return;
+
+        var item = Added(_additionalDatesOfBirth, new NameAdditionalDateOfBirth(Id, JurisdictionId, context.UserId, null, dob), context);
+        merge.Record(NameMergeEntryKinds.AddedDateOfBirth, item.Id);
+    }
+
+    private void Retire(Guid survivorNameId, DateTime nowUtc, IModificationContext context)
+    {
+        if (IsLocked)
+        {
+            LockedByUserId = null;
+            LockedAtUtc = null;
+            AddDomainEvent(new LockReleasedDomainEvent<Name>(Id, context.UserId));
+        }
+
+        MergedIntoNameId = survivorNameId;
+        MergedAtUtc = nowUtc;
+    }
+
+    private void RaiseDetailsUpdated(IModificationContext context, bool ssnChanged, bool modusOperandiChanged) =>
+        AddDomainEvent(new NameDetailsUpdatedDomainEvent(
+            Id, NameType, LastOrBusinessName, FirstName, MiddleName,
+            SexId, RaceId, DateOfBirth, DriversLicenseNumber, DriversLicenseStateId,
+            HeightInches, WeightLbs, HairColorId, EyeColorId,
+            SuffixId, PlaceOfBirth, FbiNumber, LocalNumber,
+            PrimaryPhone, PrimaryPhoneExtension, WorkPhone, WorkPhoneExtension, OtherPhone, OtherPhoneExtension,
+            ssnChanged, IsCitizen, DeceasedDate, PrimaryLocationId, SecondaryLocationId, context.UserId,
+            EthnicityId, SkinToneId, IsUnidentified, FingerprintClassification, modusOperandiChanged));
+
+    private void EnsureNotRetired()
+    {
+        if (IsRetired)
+            throw new DomainException("name.merged",
+                "This name was merged into another record and can no longer be changed. Undo the merge to change it.");
+    }
+
+    protected override void EnsureCanModify(IModificationContext context)
+    {
+        EnsureNotRetired();
+        base.EnsureCanModify(context);
+    }
+
+    public override void AcquireLock(IModificationContext context, TimeSpan lockTimeout)
+    {
+        EnsureNotRetired();
+        base.AcquireLock(context, lockTimeout);
+    }
+
+    private static bool SameText(string? a, string? b) =>
+        string.Equals(a?.Trim() ?? string.Empty, b?.Trim() ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+
+    private static string? FormatId(Guid? value) => value?.ToString("D");
+    private static Guid? ParseId(string? value) => string.IsNullOrEmpty(value) ? null : Guid.Parse(value);
+    private static string? FormatDate(DateTime? value) => value?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    private static DateTime? ParseDate(string? value) =>
+        string.IsNullOrEmpty(value) ? null : DateTime.ParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+    private static string? FormatNumber(int? value) => value?.ToString(CultureInfo.InvariantCulture);
+    private static int? ParseNumber(string? value) => string.IsNullOrEmpty(value) ? null : int.Parse(value, CultureInfo.InvariantCulture);
+    private static string FormatFlag(bool value) => value ? "true" : "false";
+    private static bool ParseFlag(string? value) => value == "true";
+
     private void EnsureAdditionalDateOfBirth(DateTime dateOfBirth)
     {
         if (dateOfBirth.Date > DateTime.UtcNow.Date)
@@ -695,6 +1153,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
 
     public override void SoftDelete(Guid userId)
     {
+        EnsureNotRetired();
         base.SoftDelete(userId);
         DeletedBy = userId;
         DeletedAtUtc = DateTime.UtcNow;

@@ -56,6 +56,10 @@ public interface IApplicationDbContext
     DbSet<AuditLogReadModel> AuditLogReadModels { get; }
     DbSet<InvolvementReadModel> InvolvementReadModels { get; }
     DbSet<NameMatchKeyReadModel> NameMatchKeyReadModels { get; }
+    DbSet<NameNickname> NameNicknames { get; }
+    DbSet<NameDuplicateCandidate> NameDuplicateCandidates { get; }
+    DbSet<NameDuplicateScanState> NameDuplicateScanStates { get; }
+    DbSet<NameMerge> NameMerges { get; }
 
     DbSet<AgencyConfiguration> AgencyConfigurations { get; }
     DbSet<AgencySequenceCounter> AgencySequenceCounters { get; }

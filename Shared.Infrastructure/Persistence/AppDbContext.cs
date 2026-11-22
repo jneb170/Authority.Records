@@ -73,6 +73,10 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<CaseReadModel> CaseReadModels => Set<CaseReadModel>();
     public DbSet<InvolvementReadModel> InvolvementReadModels => Set<InvolvementReadModel>();
     public DbSet<NameMatchKeyReadModel> NameMatchKeyReadModels => Set<NameMatchKeyReadModel>();
+    public DbSet<NameNickname> NameNicknames => Set<NameNickname>();
+    public DbSet<NameDuplicateCandidate> NameDuplicateCandidates => Set<NameDuplicateCandidate>();
+    public DbSet<NameDuplicateScanState> NameDuplicateScanStates => Set<NameDuplicateScanState>();
+    public DbSet<NameMerge> NameMerges => Set<NameMerge>();
 
     // Records module
     public DbSet<Incident> Incidents => Set<Incident>();
@@ -560,6 +564,10 @@ public class AppDbContext : DbContext, IApplicationDbContext
 
         // AgencySequenceCounter is not an AggregateRoot so the global filter doesn't apply; add tenant filter manually
         modelBuilder.Entity<AgencySequenceCounter>()
+            .HasQueryFilter(c => c.JurisdictionId == CurrentTenantId);
+
+        // Not an AggregateRoot either.
+        modelBuilder.Entity<NameDuplicateScanState>()
             .HasQueryFilter(c => c.JurisdictionId == CurrentTenantId);
     }
 

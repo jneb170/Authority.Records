@@ -1,0 +1,154 @@
+@inject INameIndexReviewService ReviewService
+@inject IUserLookupService UserLookup
+@inject IAgencyClock Clock
+
+@*
+    The merges a name took part in (LEITSC section 2, phase 2c): which record survived, who merged
+    them, why and on what evidence, and whether it was undone. A reviewer can undo the latest merge
+    of a retired record from here, on either name's page.
+*@
+
+@if (_merges is { Count: > 0 })
+{
+    <div class="card record-content-card mb-4">
+        <div class="card-body">
+            <h6 class="card-title">Merge History</h6>
+
+            @if (_message is not null)
+            {
+                <div class="alert @(_messageIsError ? "alert-danger" : "alert-success") py-2" role="status">@_message</div>
+            }
+
+            @foreach (var m in _merges)
+            {
+                <div class="border-top pt-2 mt-2 small">
+                    <div>
+                        <span class="fw-semibold">
+                            No. <a href="@($"/names/{m.RetiredRecordNumber}")">@m.RetiredRecordNumber</a>
+                            merged into No. <a href="@($"/names/{m.SurvivorRecordNumber}")">@m.SurvivorRecordNumber</a>
+                        </span>
+                        <span class="text-muted">· @FormatTime(m.MergedAtUtc)@Who(m.MergedByUserId)</span>
+                        @if (m.IsUndone)
+                        {
+                            <span class="badge text-bg-secondary ms-1">Undone</span>
+                        }
+                    </div>
+                    <div>Reason: @m.Reason</div>
+                    @if (m.Evidence.Count > 0)
+                    {
+                        <div class="text-muted">Evidence: @string.Join("; ", m.Evidence.Select(e => e.Description))</div>
+                    }
+                    @if (m.IsUndone)
+                    {
+                        <div class="text-muted">Undone @FormatTime(m.UnmergedAtUtc!.Value)@Who(m.UnmergedByUserId): @m.UnmergeReason</div>
+                    }
+                    else if (m.CanUndo && _canReview)
+                    {
+                        @if (_undoing == m.MergeId)
+                        {
+                            <div class="mt-2">
+                                <label class="form-label small mb-1" for="@($"unmerge-{m.MergeId}")">Reason for undoing the merge <span class="text-danger">*</span></label>
+                                <textarea id="@($"unmerge-{m.MergeId}")" class="form-control form-control-sm" rows="2" maxlength="500" @bind="_reason" @bind:event="oninput"></textarea>
+                                <div class="d-flex gap-2 mt-2">
+                                    <BusyButton Class="btn btn-sm btn-danger" Disabled="@string.IsNullOrWhiteSpace(_reason)" OnClick="() => UndoAsync(m)" BusyText="Undoing…">
+                                        Undo merge
+                                    </BusyButton>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _undoing = null">Cancel</button>
+                                </div>
+                                <div class="form-text">
+                                    No. @m.RetiredRecordNumber comes back with what came from it. Anything changed or added on
+                                    No. @m.SurvivorRecordNumber since the merge stays there.
+                                </div>
+                            </div>
+                        }
+                        else
+                        {
+                            <button type="button" class="btn btn-sm btn-outline-danger mt-2" @onclick="() => StartUndo(m.MergeId)">
+                                <i class="bi bi-arrow-counterclockwise me-1" aria-hidden="true"></i>Undo merge
+                            </button>
+                        }
+                    }
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid NameId { get; set; }
+
+    /// <summary>Raised after an unmerge, so the page reloads the name.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    private IReadOnlyList<NameMergeSummaryDto>? _merges;
+    private Dictionary<Guid, string> _users = new();
+    private bool _canReview;
+    private Guid? _undoing;
+    private string? _reason;
+    private string? _message;
+    private bool _messageIsError;
+    private Guid _loadedFor;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedFor == NameId)
+            return;
+        _loadedFor = NameId;
+        _canReview = await AuthState.IsInRoleGroupAsync(RoleGroups.NameIndexReviewers);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _merges = await ReviewService.GetMergesAsync(NameId);
+            var userIds = _merges.Select(m => m.MergedByUserId)
+                .Concat(_merges.Where(m => m.UnmergedByUserId.HasValue).Select(m => m.UnmergedByUserId!.Value))
+                .Distinct()
+                .ToList();
+            _users = userIds.Count == 0 ? new() : await UserLookup.GetDisplayNamesAsync(userIds);
+        }
+        catch (Exception ex)
+        {
+            _message = ex.Message;
+            _messageIsError = true;
+        }
+    }
+
+    private void StartUndo(Guid mergeId)
+    {
+        _undoing = mergeId;
+        _reason = null;
+        _message = null;
+    }
+
+    private async Task UndoAsync(NameMergeSummaryDto merge)
+    {
+        try
+        {
+            var result = await ReviewService.UnmergeAsync(merge.MergeId, _reason!.Trim());
+            _undoing = null;
+            _message = $"Merge undone. No. {result.RestoredRecordNumber} is back in the index; {result.ItemsMovedBack} links and detail rows went back to it"
+                       + (result.FieldsRestored > 0 ? $" and {result.FieldsRestored} fields of No. {result.SurvivorRecordNumber} were put back" : "")
+                       + "."
+                       + (result.FieldsKept + result.ItemsKept > 0
+                           ? $" {result.FieldsKept + result.ItemsKept} changed or moved since the merge were left as they are."
+                           : "");
+            _messageIsError = false;
+            await LoadAsync();
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception ex)
+        {
+            _message = ex.Message;
+            _messageIsError = true;
+        }
+    }
+
+    private string FormatTime(DateTime utc) => Clock.ToAgencyTime(utc).ToString("MM/dd/yyyy HH:mm");
+
+    private string Who(Guid? userId) => userId is { } id && _users.TryGetValue(id, out var name) ? $" by {name}" : "";
+}
