@@ -1,5 +1,6 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
@@ -28,6 +29,16 @@ public sealed class CaseProjectionHandler(IApplicationDbContext db) :
     INotificationHandler<CaseScreenedDomainEvent>,
     INotificationHandler<CaseClosureRequestedDomainEvent>,
     INotificationHandler<CaseClosureRequestDecidedDomainEvent>,
+    INotificationHandler<CaseFilingDraftedDomainEvent>,
+    INotificationHandler<CaseFilingChangedDomainEvent>,
+    INotificationHandler<CaseFilingDiscardedDomainEvent>,
+    INotificationHandler<CaseFiledDomainEvent>,
+    INotificationHandler<CaseFilingDecidedDomainEvent>,
+    INotificationHandler<ArrestLinkedToIncidentDomainEvent>,
+    INotificationHandler<ArrestUnlinkedFromIncidentDomainEvent>,
+    INotificationHandler<ArrestDetailsUpdatedDomainEvent>,
+    INotificationHandler<ArrestSoftDeletedDomainEvent>,
+    INotificationHandler<ArrestRestoredDomainEvent>,
     INotificationHandler<IncidentDetailsUpdatedDomainEvent>,
     INotificationHandler<IncidentSoftDeletedDomainEvent>,
     INotificationHandler<IncidentRestoredDomainEvent>,
@@ -78,6 +89,50 @@ public sealed class CaseProjectionHandler(IApplicationDbContext db) :
 
     public Task Handle(CaseClosureRequestDecidedDomainEvent notification, CancellationToken cancellationToken)
         => ProjectAsync(notification.CaseId, cancellationToken);
+
+    public Task Handle(CaseFilingDraftedDomainEvent notification, CancellationToken cancellationToken)
+        => ProjectAsync(notification.CaseId, cancellationToken);
+
+    public Task Handle(CaseFilingChangedDomainEvent notification, CancellationToken cancellationToken)
+        => ProjectAsync(notification.CaseId, cancellationToken);
+
+    public Task Handle(CaseFilingDiscardedDomainEvent notification, CancellationToken cancellationToken)
+        => ProjectAsync(notification.CaseId, cancellationToken);
+
+    public Task Handle(CaseFiledDomainEvent notification, CancellationToken cancellationToken)
+        => ProjectAsync(notification.CaseId, cancellationToken);
+
+    public Task Handle(CaseFilingDecidedDomainEvent notification, CancellationToken cancellationToken)
+        => ProjectAsync(notification.CaseId, cancellationToken);
+
+    // An arrest linked to the incident with no filing puts the case in "To file".
+    public Task Handle(ArrestLinkedToIncidentDomainEvent notification, CancellationToken cancellationToken)
+        => ProjectIncidentCaseAsync(notification.IncidentId, cancellationToken);
+
+    public Task Handle(ArrestUnlinkedFromIncidentDomainEvent notification, CancellationToken cancellationToken)
+        => ProjectIncidentCaseAsync(notification.IncidentId, cancellationToken);
+
+    // The arrest's person or time moves which arrests a filing covers and the custody clock.
+    public Task Handle(ArrestDetailsUpdatedDomainEvent notification, CancellationToken cancellationToken)
+        => ProjectArrestCasesAsync(notification.ArrestId, cancellationToken);
+
+    // A deleted arrest no longer needs filing; a restored one does again.
+    public Task Handle(ArrestSoftDeletedDomainEvent notification, CancellationToken cancellationToken)
+        => ProjectArrestCasesAsync(notification.ArrestId, cancellationToken);
+
+    public Task Handle(ArrestRestoredDomainEvent notification, CancellationToken cancellationToken)
+        => ProjectArrestCasesAsync(notification.ArrestId, cancellationToken);
+
+    private async Task ProjectArrestCasesAsync(Guid arrestId, CancellationToken cancellationToken)
+    {
+        var incidentIds = await db.IncidentArrestLinks.AsNoTracking()
+            .Where(l => l.ArrestId == arrestId)
+            .Select(l => l.IncidentId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        foreach (var incidentId in incidentIds)
+            await ProjectIncidentCaseAsync(incidentId, cancellationToken);
+    }
 
     // A supplement written, removed or restored on the incident moves the case's last activity.
     public Task Handle(NarrativeLinkedToOwnerDomainEvent notification, CancellationToken cancellationToken)
@@ -144,6 +199,7 @@ public sealed class CaseProjectionHandler(IApplicationDbContext db) :
 
         var incident = await CaseIncident.ReadAsync(db, source.IncidentId, cancellationToken);
         var progress = await CaseActivityClock.ReadAsync(db, source, cancellationToken);
+        progress = progress with { Filing = await CaseFilingClock.ReadAsync(db, source, cancellationToken) };
 
         var readModel = await db.CaseReadModels.FirstOrDefaultAsync(c => c.Id == caseId, cancellationToken);
         if (readModel is null)

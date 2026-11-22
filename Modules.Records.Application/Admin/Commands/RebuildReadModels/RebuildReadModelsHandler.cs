@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Cases;
+using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Application.Involvements.DomainEventHandlers;
@@ -262,11 +263,15 @@ public sealed class RebuildReadModelsHandler
             .ToListAsync(cancellationToken);
         var incidentById = await CaseIncident.ReadForCasesAsync(_db, jid, cancellationToken);
         var progressByCase = await CaseActivityClock.ReadAsync(_db, cases, jid, cancellationToken);
+        var filingByCase = await CaseFilingClock.ReadAsync(_db, cases, jid, cancellationToken);
         var caseReadModels = cases
             .Select(c => CaseReadModel.From(
                 c,
                 incidentById.GetValueOrDefault(c.IncidentId),
-                progressByCase.GetValueOrDefault(c.Id) ?? CaseProgress.None))
+                (progressByCase.GetValueOrDefault(c.Id) ?? CaseProgress.None) with
+                {
+                    Filing = filingByCase.GetValueOrDefault(c.Id) ?? CaseFilingState.None,
+                }))
             .ToList();
 
         _db.CaseReadModels.AddRange(caseReadModels);

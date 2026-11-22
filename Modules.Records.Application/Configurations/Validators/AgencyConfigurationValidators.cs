@@ -67,6 +67,16 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .Must(v => CaseClosureApprovalModes.All.Contains(v?.Trim()))
             .When(x => x.Key == ConfigurationKeys.CaseClosureApproval)
             .WithMessage($"CaseClosureApproval must be one of: {string.Join(", ", CaseClosureApprovalModes.All)}.");
+
+        RuleFor(x => x.Value)
+            .Must(v => CaseFilingChecklistModes.All.Contains(v?.Trim()))
+            .When(x => x.Key == ConfigurationKeys.CaseFilingChecklistMode)
+            .WithMessage($"CaseFilingChecklistMode must be one of: {string.Join(", ", CaseFilingChecklistModes.All)}.");
+
+        RuleFor(x => x.Value)
+            .Must(v => int.TryParse(v?.Trim(), out var days) && days is >= 0 and <= 30)
+            .When(x => x.Key == ConfigurationKeys.CaseFilingInCustodyDays)
+            .WithMessage("CaseFilingInCustodyDays must be a whole number of days between 0 (off) and 30.");
     }
 
     private static bool BeAKnownTimeZone(string? value)

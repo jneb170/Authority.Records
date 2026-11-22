@@ -225,6 +225,11 @@ public sealed class AuthorizationBehaviorTests
         Assert.False(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.CaseSolvabilityThreshold, "-1")).IsValid);
         Assert.True(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.CaseClosureApproval, "SelfApproval")).IsValid);
         Assert.False(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.CaseClosureApproval, "Nobody")).IsValid);
+        Assert.True(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.CaseFilingChecklistMode, "Block")).IsValid);
+        Assert.False(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.CaseFilingChecklistMode, "Maybe")).IsValid);
+        Assert.True(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.CaseFilingInCustodyDays, "0")).IsValid);
+        Assert.True(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.CaseFilingInCustodyDays, "3")).IsValid);
+        Assert.False(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.CaseFilingInCustodyDays, "31")).IsValid);
     }
 
     private static async Task<bool> Run(IRequest request, string role, bool demo = true)

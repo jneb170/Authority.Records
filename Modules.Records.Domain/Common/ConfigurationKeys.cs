@@ -157,6 +157,22 @@ public static class ConfigurationKeys
     /// their own case in one step, for an agency with nobody else to approve.
     /// </summary>
     public const string CaseClosureApproval = "CaseClosureApproval";
+
+    /// <summary>
+    /// What the packet checklist does with an item nobody answered when a case is filed with the
+    /// prosecutor. One of <see cref="CaseFilingChecklistModes"/>: "Warn" (default) files anyway and
+    /// lists the item as not answered; "Block" refuses until every item is included, pending or not
+    /// applicable. The items themselves are the agency's <c>FilingChecklistItem</c> picklist.
+    /// </summary>
+    public const string CaseFilingChecklistMode = "CaseFilingChecklistMode";
+
+    /// <summary>
+    /// The prosecutor's intake deadline for a defendant in custody, in days from the arrest: a case
+    /// still not filed after this many days is flagged in the "To file" queue. A whole number from
+    /// 0 to 30, where 0 (the default) shows the days in custody without flagging any. This is the
+    /// receiving office's own rule, not the statutory release periods, so the agency sets it.
+    /// </summary>
+    public const string CaseFilingInCustodyDays = "CaseFilingInCustodyDays";
 }
 
 /// <summary>Values for <see cref="ConfigurationKeys.CaseIntakeMode"/>.</summary>

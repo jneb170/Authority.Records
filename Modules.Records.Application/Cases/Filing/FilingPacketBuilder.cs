@@ -1,0 +1,294 @@
+using System.Globalization;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Cases.Filing;
+
+/// <summary>
+/// Builds a <see cref="FilingPacket"/> from the record as it is now: the case, the filing, the
+/// incident, the people on it, and the narratives and log entries being disclosed. Called when a
+/// case is filed or more is disclosed (the result is then stored), and for a draft's preview.
+/// </summary>
+public static class FilingPacketBuilder
+{
+    /// <summary>Under 17 on the offense date: in Texas a juvenile for criminal responsibility.</summary>
+    private const int AdultAge = 17;
+
+    private const string DateFormat = "MM/dd/yyyy";
+    private const string DateTimeFormat = "MM/dd/yyyy HH:mm";
+
+    public const string StatementAuthority = "Texas Code of Criminal Procedure art. 2A.209 (formerly art. 2.1397); disclosure under art. 39.14.";
+
+    /// <param name="disclosure">The disclosure being sent; null for a draft's preview.</param>
+    /// <param name="items">What this disclosure carries: everything at filing, the new and changed items later.</param>
+    public static async Task<FilingPacket> BuildAsync(
+        IApplicationDbContext db,
+        ICaseAssigneeDirectory directory,
+        IUserLookupService users,
+        Case caseRecord,
+        CaseFiling filing,
+        CaseFilingDisclosure? disclosure,
+        CaseDisclosableSet items,
+        Guid actingUserId,
+        DateTime nowUtc,
+        CancellationToken cancellationToken)
+    {
+        var clock = await CaseCommandSupport.GetClockAsync(db, caseRecord.AgencyId, nowUtc, cancellationToken);
+        var zone = clock.TimeZone;
+        string Local(DateTime utc, string format = DateTimeFormat)
+            => TimeZoneInfo.ConvertTimeFromUtc(CaseCommandSupport.AsUtc(utc), zone).ToString(format, CultureInfo.InvariantCulture);
+
+        var incident = await db.Incidents.AsNoTracking()
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .FirstAsync(i => i.Id == caseRecord.IncidentId, cancellationToken);
+
+        var involvements = await db.NameInvolvements.AsNoTracking()
+            .Where(i => i.OwnerType == InvolvementOwnerTypes.Incident && i.OwnerId == incident.Id && i.UnlinkedAtUtc == null)
+            .OrderBy(i => i.SequenceNumber)
+            .ToListAsync(cancellationToken);
+
+        var arrest = filing.ArrestId is { } arrestId
+            ? await db.Arrests.AsNoTracking().FirstOrDefaultAsync(a => a.Id == arrestId, cancellationToken)
+            : null;
+
+        var nameIds = involvements.Select(i => i.NameId).Append(filing.DefendantNameId).Distinct().ToList();
+        var names = await db.Names.AsNoTracking()
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(n => nameIds.Contains(n.Id))
+            .ToDictionaryAsync(n => n.Id, cancellationToken);
+
+        var locationIds = names.Values.Select(n => n.PrimaryLocationId)
+            .Append(incident.LocationId)
+            .Append(arrest?.LocationId)
+            .Where(id => id is not null).Select(id => id!.Value).Distinct().ToList();
+        var locations = await db.Locations.AsNoTracking()
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(l => locationIds.Contains(l.Id))
+            .ToDictionaryAsync(l => l.Id, cancellationToken);
+
+        var picklistIds = names.Values.SelectMany(n => new[] { n.SexId, n.RaceId, n.DriversLicenseStateId })
+            .Where(id => id is not null).Select(id => id!.Value)
+            .Concat(involvements.Select(i => i.RoleId))
+            .Append(filing.ProsecutorOfficeId)
+            .Distinct().ToList();
+        var labels = await db.PicklistItems.AsNoTracking()
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(p => picklistIds.Contains(p.Id))
+            .ToDictionaryAsync(p => p.Id, p => new { p.Label, p.Value }, cancellationToken);
+        string? LabelOf(Guid? id) => id is { } x && labels.TryGetValue(x, out var l) ? l.Label : null;
+
+        var activityTypes = await db.PicklistItems.AsNoTracking()
+            .Where(p => p.AgencyId == caseRecord.AgencyId && p.PicklistType == PicklistTypes.CaseActivityType)
+            .Select(p => new { p.Value, p.Label })
+            .ToListAsync(cancellationToken);
+        string TypeLabel(string code) => activityTypes.FirstOrDefault(t => t.Value == code)?.Label ?? code;
+
+        var userIds = new[] { incident.CreatedBy, actingUserId, arrest?.CreatedBy ?? Guid.Empty }
+            .Concat(caseRecord.PrimaryInvestigatorUserId is { } pi ? [pi] : [])
+            .Concat(filing.FiledByUserId is { } fb ? [fb] : [])
+            .Concat(items.Narratives.Select(n => n.AuthorUserId))
+            .Concat(items.Activities.SelectMany(a => new[] { a.Entry.PerformedByUserId, a.Entry.StruckByUserId ?? Guid.Empty }))
+            .Where(id => id != Guid.Empty)
+            .Distinct();
+        var userNames = await users.GetDisplayNamesAsync(userIds, cancellationToken);
+        string UserName(Guid? id) => id is { } x && userNames.TryGetValue(x, out var n) ? n : "Unknown user";
+
+        var agencyName = await directory.GetAgencyNameAsync(caseRecord.AgencyId, cancellationToken) ?? "Agency";
+        // OccurredOn is stored in UTC; the offense date is the agency's calendar date.
+        DateTime? offenseDate = incident.OccurredOn is { } occurredUtc
+            ? TimeZoneInfo.ConvertTimeFromUtc(CaseCommandSupport.AsUtc(occurredUtc), zone)
+            : null;
+        var notices = new List<string>();
+
+        FilingPacketPerson Person(Guid nameId, string role, bool isProtected)
+        {
+            if (!names.TryGetValue(nameId, out var n))
+                return new FilingPacketPerson(role, "Unknown person", null, null, null, null, null, null, null, null, null, isProtected, false);
+
+            var juvenile = n.NameType != NameTypes.Business && n.DateOfBirth is { } dob && offenseDate is { } on && AgeOn(dob, on) < AdultAge;
+            var identifiers = string.Join("; ", new[]
+                {
+                    string.IsNullOrWhiteSpace(n.FbiNumber) ? null : $"FBI {n.FbiNumber}",
+                    string.IsNullOrWhiteSpace(n.LocalNumber) ? null : $"Local {n.LocalNumber}",
+                    $"MNI {n.RecordNumber}",
+                }.Where(x => x is not null));
+            return new FilingPacketPerson(
+                role,
+                FormatName(n),
+                n.DateOfBirth?.ToString(DateFormat, CultureInfo.InvariantCulture),
+                LabelOf(n.SexId),
+                LabelOf(n.RaceId),
+                n.HeightInches is { } h ? $"{h / 12}'{h % 12}\"" : null,
+                n.WeightLbs is { } w ? $"{w} lb" : null,
+                string.IsNullOrWhiteSpace(n.DriversLicenseNumber) ? null : $"{n.DriversLicenseNumber} {LabelOf(n.DriversLicenseStateId)}".Trim(),
+                identifiers,
+                n.PrimaryLocationId is { } loc && locations.TryGetValue(loc, out var l) ? FormatLocation(l) : null,
+                string.IsNullOrWhiteSpace(n.PrimaryPhone) ? null : n.PrimaryPhone,
+                isProtected,
+                juvenile);
+        }
+
+        var defendant = Person(filing.DefendantNameId, "Defendant", isProtected: false);
+
+        var persons = involvements
+            .Select(i =>
+            {
+                var role = labels.TryGetValue(i.RoleId, out var r) ? r : null;
+                var isVictim = role?.Value == "Victim";
+                return Person(i.NameId, $"{role?.Label ?? "Involved"} {i.SequenceNumber}", isVictim);
+            })
+            .ToList();
+
+        if (persons.Any(p => p.IsProtected))
+            notices.Add("Victim contact details are given to the prosecutor and are not for release.");
+        if (persons.Any(p => p.IsJuvenile) || defendant.IsJuvenile)
+            notices.Add("Contains information about a person under 17 on the offense date: juvenile information is handled under its own confidentiality rules.");
+        var pending = filing.Checklist.Where(c => c.Answer == CaseFilings.ChecklistPending).ToList();
+        if (pending.Count > 0)
+            notices.Add($"To follow: {string.Join("; ", pending.Select(p => p.Label))}.");
+        var unanswered = filing.UnansweredChecklistItems.ToList();
+        if (unanswered.Count > 0)
+            notices.Add($"Checklist items not answered: {string.Join("; ", unanswered.Select(p => p.Label))}.");
+
+        var charges = filing.FiledCharges
+            .Select(c => new FilingPacketCharge(c.Sequence, "As filed", c.OffenseName, c.StatuteCitation, c.OffenseLevel, c.DpsOffenseCode, c.Counts))
+            .Concat(filing.AcceptedCharges.Select(c => new FilingPacketCharge(c.Sequence, "As accepted", c.OffenseName, c.StatuteCitation, c.OffenseLevel, c.DpsOffenseCode, c.Counts)))
+            .ToList();
+
+        var officers = new List<FilingPacketOfficer> { new("Reporting officer", UserName(incident.CreatedBy)) };
+        if (caseRecord.PrimaryInvestigatorUserId is { } investigator)
+            officers.Add(new FilingPacketOfficer("Investigator", UserName(investigator)));
+        if (arrest is not null && arrest.CreatedBy != Guid.Empty)
+            officers.Add(new FilingPacketOfficer("Arresting officer", UserName(arrest.CreatedBy)));
+        var filingOfficer = disclosure?.CertifiedByUserId ?? actingUserId;
+        officers.Add(new FilingPacketOfficer(disclosure?.IsSupplemental == true ? "Disclosing officer" : "Filing officer", UserName(filingOfficer)));
+
+        string? ChangeNote(string type, Guid id, string fingerprint)
+        {
+            if (disclosure is not { IsSupplemental: true })
+                return null;
+            var earlier = filing.DisclosedItems
+                .Where(i => i.ItemType == type && i.ItemId == id && i.DisclosureNumber < disclosure.Number)
+                .MaxBy(i => i.DisclosureNumber);
+            return earlier is null ? null : $"Changed since disclosure {earlier.DisclosureNumber}";
+        }
+
+        var narratives = items.Narratives
+            .Select(n => new FilingPacketNarrative(
+                n.RecordNumber,
+                string.IsNullOrWhiteSpace(n.Title) ? "Narrative" : n.Title,
+                UserName(n.AuthorUserId),
+                Local(n.WrittenAtUtc),
+                n.LastChangedAtUtc is { } changed ? Local(changed) : null,
+                n.Content,
+                ChangeNote(CaseFilings.NarrativeItem, n.Id, n.Fingerprint)))
+            .ToList();
+
+        var activities = items.Activities
+            .Select(a => new FilingPacketActivity(
+                Local(a.Entry.PerformedOnUtc),
+                TypeLabel(a.Entry.TypeCode),
+                UserName(a.Entry.PerformedByUserId),
+                a.Entry.Summary,
+                a.Entry.StruckOnUtc is { } struck
+                    ? $"Struck {Local(struck)} by {UserName(a.Entry.StruckByUserId)}: {a.Entry.StrikeReason}"
+                    : null,
+                ChangeNote(CaseFilings.ActivityItem, a.Entry.Id, a.Fingerprint)))
+            .ToList();
+
+        var office = LabelOf(filing.ProsecutorOfficeId) ?? "Prosecutor";
+        FilingPacketStatement? statement = null;
+        if (disclosure is not null)
+        {
+            var officer = UserName(disclosure.CertifiedByUserId);
+            var text = disclosure.IsSupplemental
+                ? $"I, {officer}, an employee of {agencyName} with knowledge of this case, acknowledge that the documents, items and information listed in this supplemental disclosure were discovered or acquired by {agencyName} after filing {filing.Number} of case {incident.IncidentNum}, and are being disclosed to the {office}."
+                : $"I, {officer}, an employee of {agencyName} with knowledge of this case, acknowledge that all documents, items and information in the possession of {agencyName} that are required to be disclosed to the defendant under Article 39.14, Code of Criminal Procedure, have been disclosed to the {office} with this filing.";
+            statement = new FilingPacketStatement(text, officer, Local(disclosure.DisclosedAtUtc), StatementAuthority);
+        }
+
+        var refiles = filing.RefilesFilingId is { } refId
+            ? await db.CaseFilings.AsNoTracking().Where(f => f.Id == refId).Select(f => (int?)f.Number).FirstOrDefaultAsync(cancellationToken)
+            : null;
+
+        var title = disclosure switch
+        {
+            null => $"Filing {filing.Number} – draft preview",
+            { IsSupplemental: true } => $"Filing {filing.Number} – supplemental disclosure {disclosure.Number}",
+            _ => $"Filing {filing.Number}",
+        };
+
+        return new FilingPacket(
+            FilingPacket.CurrentSchemaVersion,
+            title,
+            agencyName,
+            incident.IncidentNum,
+            incident.RecordNumber,
+            filing.Number,
+            disclosure?.Number,
+            IsPreview: disclosure is null,
+            IsSupplemental: disclosure?.IsSupplemental == true,
+            Local(nowUtc),
+            zone.StandardName,
+            office,
+            filing.ProsecutorCaseNumber,
+            filing.FiledAtUtc is { } filedAt ? Local(filedAt) : null,
+            filing.FiledByUserId is { } filedBy ? UserName(filedBy) : null,
+            filing.FilingMethod is { } method ? CaseFilings.MethodLabel(method) : null,
+            refiles,
+            defendant,
+            CaseFilings.CustodyLabel(filing.CustodyStatus),
+            arrest is null
+                ? null
+                : new FilingPacketArrest(
+                    arrest.ArrestNum,
+                    // Arrest times are already the agency's wall-clock time.
+                    arrest.ArrestedAt.ToString(DateTimeFormat, CultureInfo.InvariantCulture),
+                    arrest.LocationId is { } al && locations.TryGetValue(al, out var arrestLocation) ? FormatLocation(arrestLocation) : null,
+                    arrest.CreatedBy == Guid.Empty ? null : UserName(arrest.CreatedBy)),
+            charges,
+            new FilingPacketOffense(
+                incident.OccurredOn is { } occurred ? Local(occurred) : null,
+                incident.LocationId is { } il && locations.TryGetValue(il, out var incidentLocation) ? FormatLocation(incidentLocation) : null,
+                incident.Description),
+            officers,
+            persons,
+            narratives,
+            activities,
+            filing.Checklist
+                .OrderBy(c => c.Sequence)
+                .Select(c => new FilingPacketChecklistItem(c.Label, CaseFilings.ChecklistAnswerLabel(c.Answer), c.Note))
+                .ToList(),
+            statement,
+            notices);
+    }
+
+    public static string FormatName(Name n)
+    {
+        if (n.NameType == NameTypes.Business || string.IsNullOrWhiteSpace(n.FirstName))
+            return n.LastOrBusinessName;
+        var middle = string.IsNullOrWhiteSpace(n.MiddleName) ? "" : $" {n.MiddleName}";
+        return $"{n.LastOrBusinessName}, {n.FirstName}{middle}";
+    }
+
+    public static string FormatLocation(Location l)
+    {
+        if (!string.IsNullOrWhiteSpace(l.Address))
+            return l.Address!;
+        var street = string.Join(" ", new[] { l.StreetNumber, l.StreetAddress }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        var apt = string.IsNullOrWhiteSpace(l.AptSuite) ? "" : $" #{l.AptSuite}";
+        var city = string.Join(" ", new[] { l.City, l.Zip }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        var parts = new[] { l.CommonPlaceName, street + apt, city }.Where(s => !string.IsNullOrWhiteSpace(s));
+        return string.Join(", ", parts);
+    }
+
+    private static int AgeOn(DateTime dateOfBirth, DateTime on)
+    {
+        var age = on.Year - dateOfBirth.Year;
+        if (on.Date < dateOfBirth.Date.AddYears(age))
+            age--;
+        return age;
+    }
+}

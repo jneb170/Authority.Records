@@ -33,8 +33,9 @@ public sealed class ApproveCaseClosureHandler(IApplicationDbContext db, ITenantP
         var selfApproval = await CaseCommandSupport.AllowsSelfApprovalAsync(db, caseRecord.AgencyId, cancellationToken);
         var hasArrest = await CaseCommandSupport.HasLinkedArrestAsync(db, caseRecord, cancellationToken);
         var openTasks = await CaseCommandSupport.CountOpenTasksAsync(db, caseRecord.Id, cancellationToken);
+        var openFilings = await Filing.CaseFilingSupport.CountOpenFilingsAsync(db, caseRecord.Id, cancellationToken);
 
-        caseRecord.ApproveClosureRequest(request.Note, tenantProvider.GetUserId(), selfApproval, hasArrest, openTasks, DateTime.UtcNow);
+        caseRecord.ApproveClosureRequest(request.Note, tenantProvider.GetUserId(), selfApproval, hasArrest, openTasks, DateTime.UtcNow, openFilings);
         await db.SaveChangesAsync(cancellationToken);
     }
 }

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.Cases.Commands.ApproveCaseClosure;
 using Modules.Records.Application.Cases.Commands.ChangeCaseStatus;
 using Modules.Records.Application.Cases.Commands.CloseCase;
@@ -165,6 +166,154 @@ internal static class DemoCases
             Factors: []),
     ];
 
+    /// <summary>
+    /// A filing with the prosecutor on a seeded case, for the incident's arrest. <paramref name="Outcome"/>
+    /// is how far it got: a draft, filed and waiting, or accepted. Times are days before now.
+    /// </summary>
+    /// <param name="Checklist">Answers to the packet checklist by item value; items not listed stay unanswered.</param>
+    /// <param name="LoggedAfterFiling">A log entry written after filing, so the case has something not yet disclosed.</param>
+    private sealed record FilingStory(
+        string IncidentNum,
+        Who By,
+        string Office,
+        string Custody,
+        string Outcome,
+        double DraftedDaysAgo,
+        double? FiledDaysAgo,
+        string? Method,
+        (string Item, string Answer, string? Note)[] Checklist,
+        double? DecidedDaysAgo = null,
+        string? CauseNumber = null,
+        string? DecisionNote = null,
+        Work? LoggedAfterFiling = null);
+
+    /// <summary>
+    /// The robbery waits in "To file" as a draft with the defendant in custody and the lab result to
+    /// follow; the burglary was filed with the district attorney and has a log entry written since,
+    /// so the visitor can disclose it; the assault was accepted by the county attorney before the
+    /// investigator asked to close it.
+    /// </summary>
+    private static readonly FilingStory[] FilingStories =
+    [
+        new("26-004588", Who.Persons, "DistrictAttorney", CaseFilings.InCustody, CaseFilings.Draft, 0.1, null, null,
+            [
+                ("ProbableCauseAffidavit", CaseFilings.ChecklistIncluded, null),
+                ("WrittenStatements", CaseFilings.ChecklistIncluded, "Clerk's recorded statement"),
+                ("LabResults", CaseFilings.ChecklistPending, "Still-image comparison with the booking photo"),
+                ("MediaIndex", CaseFilings.ChecklistIncluded, "Store video, counter and door cameras"),
+            ]),
+        new("26-004512", Who.Property, "DistrictAttorney", CaseFilings.InCustody, CaseFilings.Filed, 0.6, 0.4, CaseFilings.Portal,
+            [
+                ("ProbableCauseAffidavit", CaseFilings.ChecklistIncluded, null),
+                ("Warrants", CaseFilings.ChecklistIncluded, "Arrest warrant, affidavit and return"),
+                ("WrittenStatements", CaseFilings.ChecklistNotApplicable, null),
+                ("RecordedStatements", CaseFilings.ChecklistNotApplicable, null),
+                ("EvidenceList", CaseFilings.ChecklistIncluded, "Duffel bag, item 26-0412-01"),
+                ("LabResults", CaseFilings.ChecklistIncluded, "Latent print comparison"),
+                ("MediaIndex", CaseFilings.ChecklistIncluded, "Exterior camera footage, 02:40 to 03:05"),
+                ("VictimImpact", CaseFilings.ChecklistPending, "Restitution figure requested from the store"),
+                ("OffenseForms", CaseFilings.ChecklistNotApplicable, null),
+            ],
+            LoggedAfterFiling: new("VictimContact", 0, "Store manager emailed the written loss statement: $243 cash and $418 of medication, for restitution.")),
+        new("26-004530", Who.Persons, "CountyAttorney", CaseFilings.OnBond, CaseFilings.Accepted, 1.6, 1.5, CaseFilings.HandDelivery,
+            [
+                ("ProbableCauseAffidavit", CaseFilings.ChecklistIncluded, null),
+                ("WrittenStatements", CaseFilings.ChecklistIncluded, "Victim's and bartender's statements"),
+                ("MediaIndex", CaseFilings.ChecklistIncluded, "Officer's body-worn video"),
+                ("VictimImpact", CaseFilings.ChecklistIncluded, "Photos of the laceration"),
+                ("Warrants", CaseFilings.ChecklistNotApplicable, null),
+                ("LabResults", CaseFilings.ChecklistNotApplicable, null),
+            ],
+            DecidedDaysAgo: 1.2, CauseNumber: "M-26-01184", DecisionNote: "Accepted as filed; arraignment set for next month."),
+    ];
+
+    /// <summary>
+    /// Plays a filing story once: only when the case has no filing yet, is held by the story's
+    /// investigator and is being worked. Written through the aggregate as the investigator (who can't
+    /// sign in), at the story's times, with the packet stored as sent.
+    /// </summary>
+    private static async Task<bool> FileAsync(
+        IServiceProvider sp, AppDbContext db, Guid agencyId, FilingStory story, IReadOnlyDictionary<Who, Guid> detectives)
+    {
+        if (!detectives.TryGetValue(story.By, out var investigator))
+            return false;
+
+        var caseRecord = await db.Cases
+            .Where(c => c.AgencyId == agencyId)
+            .Where(c => db.Incidents.Any(i => i.Id == c.IncidentId && i.IncidentNum == story.IncidentNum))
+            .FirstOrDefaultAsync();
+        if (caseRecord is null || caseRecord.PrimaryInvestigatorUserId != investigator ||
+            !CaseStatuses.IsWorking(caseRecord.Status) ||
+            await db.CaseFilings.AnyAsync(f => f.CaseId == caseRecord.Id))
+            return false;
+
+        var arrest = await (
+                from link in db.IncidentArrestLinks
+                where link.IncidentId == caseRecord.IncidentId
+                join a in db.Arrests on link.ArrestId equals a.Id
+                where a.NameId != null
+                select new { a.Id, NameId = a.NameId!.Value })
+            .FirstOrDefaultAsync();
+        var office = await db.PicklistItems
+            .Where(p => p.AgencyId == agencyId && p.PicklistType == PicklistTypes.ProsecutorOffice && p.Value == story.Office)
+            .Select(p => (Guid?)p.Id)
+            .FirstOrDefaultAsync();
+        if (arrest is null || office is null)
+            return false;
+
+        var chargeIds = await db.ArrestChargeLinks.Where(l => l.ArrestId == arrest.Id).Select(l => l.ChargeId).ToListAsync();
+        if (chargeIds.Count == 0)
+            return false;
+
+        var now = DateTime.UtcNow;
+        // Exact offsets, so drafting, filing and the decision stay in order.
+        DateTime Ago(double days)
+        {
+            var at = now.AddDays(-days);
+            return new DateTime(at.Year, at.Month, at.Day, at.Hour, at.Minute, 0, DateTimeKind.Utc);
+        }
+
+        var details = await CaseFilingSupport.ResolveDetailsAsync(
+            db, caseRecord, arrest.NameId, arrest.Id, office.Value, story.Custody,
+            chargeIds.Select(id => new FilingChargeInput(id)).ToList(), CancellationToken.None);
+
+        var draftedAt = Ago(story.DraftedDaysAgo);
+        var filing = caseRecord.StartFiling(1, details, investigator, draftedAt);
+        var items = await CaseFilingSupport.ChecklistItemsAsync(db, agencyId, CancellationToken.None);
+        filing.AnswerChecklist(
+            CaseFilingSupport.MergeChecklist(items, null,
+                story.Checklist.Select(c => new FilingChecklistInput(c.Item, c.Answer, c.Note)).ToList()),
+            investigator, draftedAt);
+        db.CaseFilings.Add(filing);
+
+        if (story.FiledDaysAgo is { } filedDaysAgo && story.Method is { } method)
+        {
+            var filedAt = Ago(filedDaysAgo);
+            var disclosable = await CaseDisclosableItems.ReadAsync(db, caseRecord, CancellationToken.None);
+            var disclosure = caseRecord.File(filing, method, null, certified: true, disclosable.Refs, checklistBlocks: false, investigator, filedAt);
+            var packet = await FilingPacketBuilder.BuildAsync(
+                db, sp.GetRequiredService<ICaseAssigneeDirectory>(), sp.GetRequiredService<IUserLookupService>(),
+                caseRecord, filing, disclosure, disclosable, investigator, filedAt, CancellationToken.None);
+            db.CaseFilingPackets.Add(filing.StorePacket(disclosure.Number, packet.Serialize(), filedAt));
+
+            if (story.Outcome == CaseFilings.Accepted && story.DecidedDaysAgo is { } decidedDaysAgo)
+            {
+                caseRecord.RecordFilingDecision(filing, CaseFilings.Accepted, null, story.DecisionNote, story.CauseNumber,
+                    null, otherFilingsWithProsecutor: false, investigator, Ago(decidedDaysAgo));
+            }
+
+            if (story.LoggedAfterFiling is { } work)
+            {
+                var at = Ago(0.12);
+                db.CaseActivities.Add(caseRecord.LogActivity(work.Type, at, work.Summary, null, investigator, at.AddMinutes(20)));
+            }
+        }
+
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        return true;
+    }
+
     /// <summary>Creates the demo investigators (idempotent). They have no password and cannot sign in.</summary>
     public static async Task EnsureInvestigatorsAsync(
         UserManager<ApplicationUser> userMgr,
@@ -303,6 +452,23 @@ internal static class DemoCases
             }
         }
         scripted += assigned > 0 ? 1 : 0;
+
+        await sender.Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.ProsecutorOffice));
+        await sender.Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.FilingChecklistItem));
+        var filed = 0;
+        foreach (var story in FilingStories)
+        {
+            try
+            {
+                filed += await FileAsync(sp, db, agencyId, story, detectives) ? 1 : 0;
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Demo dataset: could not file the case for incident {IncidentNum}.", story.IncidentNum);
+                db.ChangeTracker.Clear();
+            }
+        }
+        scripted += filed;
 
         if (withoutCase.Count > 0 || scripted > 0)
         {

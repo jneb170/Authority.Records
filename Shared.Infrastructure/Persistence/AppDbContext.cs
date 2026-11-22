@@ -102,6 +102,9 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<CaseActivity> CaseActivities => Set<CaseActivity>();
     public DbSet<CaseTask> CaseTasks => Set<CaseTask>();
     public DbSet<CaseSolvabilityAssessment> CaseSolvabilityAssessments => Set<CaseSolvabilityAssessment>();
+    public DbSet<CaseFiling> CaseFilings => Set<CaseFiling>();
+    public DbSet<CaseFilingPacket> CaseFilingPackets => Set<CaseFilingPacket>();
+    public DbSet<CaseFilingExport> CaseFilingExports => Set<CaseFilingExport>();
     public DbSet<NameInvolvement> NameInvolvements => Set<NameInvolvement>();
     public DbSet<LocationInvolvement> LocationInvolvements => Set<LocationInvolvement>();
 

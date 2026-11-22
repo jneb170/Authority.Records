@@ -12,6 +12,12 @@ public static class PicklistTypes
     /// <summary>Kind of work logged on a case: victim contact, canvass, lab submission and so on.</summary>
     public const string CaseActivityType = "CaseActivityType";
 
+    /// <summary>Prosecutor's offices the agency files cases with: county attorney, district attorney and so on.</summary>
+    public const string ProsecutorOffice = "ProsecutorOffice";
+
+    /// <summary>What a filing packet has to include beyond what the RMS generates: probable cause affidavit, lab results and so on.</summary>
+    public const string FilingChecklistItem = "FilingChecklistItem";
+
     // Master Name Index (MNI) picklist types
     public const string Race      = "Race";
     public const string Sex       = "Sex";
@@ -107,6 +113,8 @@ public static class PicklistTypes
         HighwayType,
         InvestigativeUnit,
         CaseActivityType,
+        ProsecutorOffice,
+        FilingChecklistItem,
         NameInvolvementRole,
         LocationInvolvementRole,
         VehicleInvolvementRole,

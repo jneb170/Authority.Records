@@ -36,7 +36,8 @@ public sealed class RequestCaseSuspensionHandler(IApplicationDbContext db, ITena
         CaseCommandSupport.EnsureIsInvestigator(caseRecord, userId, "suspend");
 
         var openTasks = await CaseCommandSupport.CountOpenTasksAsync(db, caseRecord.Id, cancellationToken);
-        var created = caseRecord.RequestSuspension(request.SuspensionReason, request.Reason, userId, DateTime.UtcNow, openTasks);
+        var openFilings = await Filing.CaseFilingSupport.CountOpenFilingsAsync(db, caseRecord.Id, cancellationToken);
+        var created = caseRecord.RequestSuspension(request.SuspensionReason, request.Reason, userId, DateTime.UtcNow, openTasks, openFilings);
         await db.SaveChangesAsync(cancellationToken);
         return created.Id;
     }

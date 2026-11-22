@@ -159,3 +159,77 @@ public sealed record CaseClosureRequestDecidedDomainEvent(
     string Disposition,
     Guid ChangedByUserId)
     : DomainEvent;
+
+// Filing events carry ids and codes. Charges, the defendant's details, the prosecutor's notes and
+// the packet itself stay in the filing tables.
+
+/// <summary>A filing was started on a case (a draft), possibly refiling one the prosecutor returned.</summary>
+public sealed record CaseFilingDraftedDomainEvent(
+    Guid CaseId,
+    Guid IncidentId,
+    Guid FilingId,
+    int Number,
+    Guid ProsecutorOfficeId,
+    Guid? RefilesFilingId,
+    Guid ChangedByUserId)
+    : DomainEvent;
+
+/// <summary>A draft filing's details or checklist changed, or a filed one's prosecutor case number.</summary>
+public sealed record CaseFilingChangedDomainEvent(
+    Guid CaseId,
+    Guid IncidentId,
+    Guid FilingId,
+    Guid ChangedByUserId)
+    : DomainEvent;
+
+/// <summary>A draft filing was discarded. It stays on the case.</summary>
+public sealed record CaseFilingDiscardedDomainEvent(
+    Guid CaseId,
+    Guid IncidentId,
+    Guid FilingId,
+    Guid ChangedByUserId)
+    : DomainEvent;
+
+/// <summary>The case was sent to the prosecutor, with the first disclosure and its certification.</summary>
+public sealed record CaseFiledDomainEvent(
+    Guid CaseId,
+    Guid IncidentId,
+    Guid FilingId,
+    int Number,
+    Guid ProsecutorOfficeId,
+    string CustodyStatus,
+    string Method,
+    int ChargeCount,
+    int ItemCount,
+    Guid ChangedByUserId)
+    : DomainEvent;
+
+/// <summary>Material found after filing was sent to the prosecutor in a supplemental disclosure.</summary>
+public sealed record CaseFilingDisclosedDomainEvent(
+    Guid CaseId,
+    Guid IncidentId,
+    Guid FilingId,
+    int DisclosureNumber,
+    int ItemCount,
+    Guid ChangedByUserId)
+    : DomainEvent;
+
+/// <summary>The prosecutor's answer was recorded: accepted, returned for more work, or declined with a reason code.</summary>
+public sealed record CaseFilingDecidedDomainEvent(
+    Guid CaseId,
+    Guid IncidentId,
+    Guid FilingId,
+    string Decision,
+    string? DeclineReason,
+    Guid ChangedByUserId)
+    : DomainEvent;
+
+/// <summary>A filing packet was generated and handed out: an audited dissemination of criminal justice information.</summary>
+public sealed record CaseFilingPacketExportedDomainEvent(
+    Guid CaseId,
+    Guid IncidentId,
+    Guid FilingId,
+    int FilingNumber,
+    int? DisclosureNumber,
+    Guid ChangedByUserId)
+    : DomainEvent;

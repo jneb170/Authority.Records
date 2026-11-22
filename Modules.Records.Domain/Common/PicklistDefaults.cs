@@ -188,6 +188,23 @@ public static partial class PicklistDefaults
                 ("ProsecutorConference", "Prosecutor conference"),
                 ("Other",                "Other"),
             ],
+            PicklistTypes.ProsecutorOffice =>
+            [
+                ("CountyAttorney",   "County Attorney"),
+                ("DistrictAttorney", "District Attorney"),
+            ],
+            PicklistTypes.FilingChecklistItem =>
+            [
+                ("ProbableCauseAffidavit", "Probable cause affidavit"),
+                ("Warrants",               "Arrest or search warrants, with affidavits and returns"),
+                ("WrittenStatements",      "Written statements"),
+                ("RecordedStatements",     "Index of recorded statements and interviews"),
+                ("EvidenceList",           "Evidence list with storage location and chain of custody"),
+                ("LabResults",             "Lab submissions and results"),
+                ("MediaIndex",             "Media index: body-worn and in-car video, 911 audio, photos"),
+                ("VictimImpact",           "Victim impact, restitution and protective order information"),
+                ("OffenseForms",           "Offense-specific forms: DWI, family violence, lineup"),
+            ],
             _ => MasterIndexDefaults(picklistType)
         };
 }
