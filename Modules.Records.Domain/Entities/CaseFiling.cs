@@ -355,9 +355,11 @@ public sealed class CaseFiling : AggregateRoot, IMultiTenant, IAgencyOwned
                     throw new DomainException("case.filing.return-note", "Say what the prosecutor asked for.");
                 break;
             case CaseFilings.Accepted:
-                var accepted = acceptedCharges is { Count: > 0 }
-                    ? acceptedCharges
-                    : FiledCharges.Select(c => c.ToDetails()).ToList();
+                // Null means "as filed". An empty list is not an acceptance of nothing: refuse it
+                // rather than record charges the prosecutor did not take.
+                if (acceptedCharges is { Count: 0 })
+                    throw new DomainException("case.filing.accepted-charges", "Keep or add at least one charge the prosecutor accepted.");
+                var accepted = acceptedCharges ?? FiledCharges.Select(c => c.ToDetails()).ToList();
                 AddCharges(accepted, CaseFilingCharge.AsAccepted);
                 break;
         }
@@ -389,6 +391,13 @@ public sealed class CaseFiling : AggregateRoot, IMultiTenant, IAgencyOwned
 
         return new CaseFilingExport(this, disclosureNumber, byUserId, nowUtc);
     }
+
+    /// <summary>
+    /// Stores the packet exactly as it was sent with disclosure <paramref name="disclosureNumber"/>.
+    /// The packet is its own row, which the caller adds to the context.
+    /// </summary>
+    public CaseFilingPacket StorePacket(int disclosureNumber, string content, DateTime nowUtc)
+        => new(this, disclosureNumber, content, nowUtc);
 
     private CaseFilingDisclosure AddDisclosure(IReadOnlyCollection<CaseDisclosedItemRef> items, Guid byUserId, DateTime nowUtc)
     {
@@ -640,7 +649,7 @@ public sealed class CaseFilingPacket : IMultiTenant, IAgencyOwned
 
     private CaseFilingPacket() { }
 
-    public CaseFilingPacket(CaseFiling filing, int disclosureNumber, string content, DateTime nowUtc)
+    internal CaseFilingPacket(CaseFiling filing, int disclosureNumber, string content, DateTime nowUtc)
     {
         ArgumentNullException.ThrowIfNull(filing);
         if (filing.Disclosures.All(d => d.Number != disclosureNumber))

@@ -285,6 +285,19 @@ public sealed partial class CaseTests
         Assert.Equal(BurglaryCharge, Assert.Single(filing.AcceptedCharges).ChargeId);
     }
 
+    [Fact]
+    public void Accepted_WithAnEmptyChargeList_IsRefused()
+    {
+        var (c, filing) = FiledCase();
+
+        var ex = Assert.Throws<DomainException>(() =>
+            c.RecordFilingDecision(filing, CaseFilings.Accepted, null, null, null, [], false, Sergeant, Now));
+
+        Assert.Equal("case.filing.accepted-charges", ex.Code);
+        Assert.Equal(CaseFilings.Filed, filing.Status);
+        Assert.Empty(filing.AcceptedCharges);
+    }
+
     [Theory]
     [InlineData(CaseFilings.Returned)]
     [InlineData(CaseFilings.Declined)]
@@ -350,6 +363,18 @@ public sealed partial class CaseTests
         Assert.Equal(CaseFilings.Returned, filing.Status);
     }
 
+    [Fact]
+    public void Refile_IsRefused_WhenTheReturnedFilingIsAlreadyRefiled()
+    {
+        var (c, filing) = FiledCase();
+        c.RecordFilingDecision(filing, CaseFilings.Returned, null, "Get the lab report.", null, null, false, Sergeant, Now);
+
+        var ex = Assert.Throws<DomainException>(() =>
+            c.StartFiling(3, Details(), DetectiveA, Now, refiles: filing, alreadyRefiled: true));
+
+        Assert.Equal("case.filing.already-refiled", ex.Code);
+    }
+
     // ---- Disclosure ----
 
     [Fact]
@@ -412,9 +437,9 @@ public sealed partial class CaseTests
         Assert.Equal("case.filing.no-disclosure", Assert.Throws<DomainException>(() => filing.RecordExport(2, DetectiveA, Now)).Code);
         Assert.Equal(1, filing.RecordExport(1, Sergeant, Now).DisclosureNumber);
 
-        var packet = new CaseFilingPacket(filing, 1, "{}", Now);
+        var packet = filing.StorePacket(1, "{}", Now);
         Assert.Equal((filing.Id, c.Id, 1), (packet.FilingId, packet.CaseId, packet.DisclosureNumber));
-        Assert.Throws<DomainException>(() => new CaseFilingPacket(filing, 2, "{}", Now));
+        Assert.Throws<DomainException>(() => filing.StorePacket(2, "{}", Now));
     }
 
     [Fact]
