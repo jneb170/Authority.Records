@@ -4,7 +4,7 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Citations.Commands.CreateCitation;
 
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresRole(RoleGroups.RecordWriters)]
 public sealed record CreateCitationCommand(
     string Description,
     DateTime IssueDate,

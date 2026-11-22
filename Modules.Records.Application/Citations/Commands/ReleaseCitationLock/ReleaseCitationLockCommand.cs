@@ -3,5 +3,5 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Citations.Commands.ReleaseCitationLock;
 
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresRole(RoleGroups.RecordWriters)]
 public sealed record ReleaseCitationLockCommand(Guid CitationId) : IRequest;

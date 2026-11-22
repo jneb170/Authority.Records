@@ -5,5 +5,5 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Incidents.Commands.CreateIncident;
 
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresRole(RoleGroups.RecordWriters)]
 public sealed record CreateIncidentCommand(IncidentDetails Details) : IRequest<long>, IRateLimitedCommand;

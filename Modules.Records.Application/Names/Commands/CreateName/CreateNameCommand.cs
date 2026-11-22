@@ -4,7 +4,7 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Names.Commands.CreateName;
 
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresRole(RoleGroups.RecordWriters)]
 public sealed record CreateNameCommand(
     string NameType,
     string LastOrBusinessName,

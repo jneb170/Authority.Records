@@ -4,6 +4,6 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Locations.Commands.RenewLocationLock
 {
-    [RequiresRole(RoleGroups.AgencyStaff)]
+    [RequiresRole(RoleGroups.RecordWriters)]
     public sealed record RenewLocationLockCommand(Guid LocationId) : IRequest;
 }

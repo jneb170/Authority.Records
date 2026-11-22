@@ -3,5 +3,5 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Citations.Commands.SoftDeleteCitation;
 
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresRole(RoleGroups.AdminOrSupervisor)]
 public sealed record SoftDeleteCitationCommand(Guid CitationId) : IRequest;

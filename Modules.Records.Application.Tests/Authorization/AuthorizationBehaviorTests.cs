@@ -12,7 +12,10 @@ using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Modules.Records.Application.Charges.Commands.DeleteCharge;
 using Modules.Records.Application.Charges.Commands.LinkChargeToIncident;
 using Modules.Records.Application.Configurations.Commands.UpdateJurisdictionHotkeys;
+using Modules.Records.Application.Incidents.Commands.CloseIncident;
+using Modules.Records.Application.Incidents.Commands.RestoreIncident;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
+using Modules.Records.Application.Narratives.Commands.SoftDeleteNarrative;
 using Modules.Records.Application.Picklists.Commands.CreatePicklistItem;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Application.Picklists.Commands.SetPicklistSetting;
@@ -71,12 +74,51 @@ public sealed class AuthorizationBehaviorTests
     [InlineData(RoleNames.Admin)]
     [InlineData(RoleNames.Supervisor)]
     [InlineData(RoleNames.Officer)]
-    [InlineData(RoleNames.Dispatcher)]
     [InlineData(RoleNames.Records)]
-    public async Task Every_agency_role_can_send_records_commands(string role)
+    public async Task Record_writers_can_create_and_edit_records(string role)
     {
         Assert.True(await Run(SampleCreateName(), role, demo: false));
-        Assert.True(await Run(new SoftDeleteIncidentCommand(Guid.NewGuid()), role, demo: false));
+        Assert.True(await Run(new AcquireArrestLockCommand(Guid.NewGuid()), role, demo: false));
+        Assert.True(await Run(new CloseIncidentCommand(Guid.NewGuid()), role, demo: false));
+    }
+
+    [Fact]
+    public async Task Dispatcher_is_read_only()
+    {
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(SampleCreateName(), RoleNames.Dispatcher, demo: false));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new AcquireArrestLockCommand(Guid.NewGuid()), RoleNames.Dispatcher, demo: false));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new LinkChargeToIncidentCommand(Guid.NewGuid(), Guid.NewGuid()), RoleNames.Dispatcher, demo: false));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new SoftDeleteIncidentCommand(Guid.NewGuid()), RoleNames.Dispatcher, demo: false));
+        // Reading a picklist seeds its defaults on first use, which every reader must be able to trigger.
+        Assert.True(await Run(new SeedDefaultPicklistItemsCommand(PicklistTypes.Sex), RoleNames.Dispatcher, demo: false));
+    }
+
+    [Theory]
+    [InlineData(RoleNames.Officer)]
+    [InlineData(RoleNames.Records)]
+    [InlineData(RoleNames.Dispatcher)]
+    public async Task Only_supervisors_and_admins_delete_or_restore_records(string role)
+    {
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new SoftDeleteIncidentCommand(Guid.NewGuid()), role, demo: false));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new RestoreIncidentCommand(Guid.NewGuid()), role, demo: false));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new SoftDeleteNarrativeCommand(Guid.NewGuid()), role, demo: false));
+
+        Assert.True(await Run(new SoftDeleteIncidentCommand(Guid.NewGuid()), RoleNames.Supervisor, demo: false));
+        Assert.True(await Run(new RestoreIncidentCommand(Guid.NewGuid()), RoleNames.Admin, demo: false));
+    }
+
+    [Fact]
+    public void Every_delete_and_restore_command_is_supervisory()
+    {
+        var commands = typeof(Modules.Records.Application.DependencyInjection).Assembly.GetTypes()
+            .Where(t => t.Namespace?.Contains(".Commands.") == true
+                && (t.Name.StartsWith("SoftDelete") || t.Name.StartsWith("Restore")) && t.Name.EndsWith("Command"))
+            .ToList();
+
+        Assert.NotEmpty(commands);
+        Assert.All(commands, t => Assert.Equal(
+            [RoleNames.Admin, RoleNames.Supervisor],
+            ((RequiresRoleAttribute)Attribute.GetCustomAttribute(t, typeof(RequiresRoleAttribute))!).Roles));
     }
 
     [Theory]
@@ -88,8 +130,6 @@ public sealed class AuthorizationBehaviorTests
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new CreatePicklistItemCommand(PicklistTypes.Sex, "X", "X", 1), role, demo: false));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new SetPicklistSettingCommand(PicklistTypes.Sex, true), role, demo: false));
         Assert.True(await Run(new CreatePicklistItemCommand(PicklistTypes.Sex, "X", "X", 1), RoleNames.Supervisor, demo: false));
-        // Seeding defaults runs inside the picklist query every role sends, so any agency role may trigger it.
-        Assert.True(await Run(new SeedDefaultPicklistItemsCommand(PicklistTypes.Sex), role, demo: false));
     }
 
     [Fact]

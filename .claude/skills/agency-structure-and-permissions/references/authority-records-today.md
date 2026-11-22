@@ -47,19 +47,19 @@ roles. The incident, arrest, citation, name and location pages do not narrow by 
 MediatR pipeline and enforces `[RequiresRole(...)]` and `[DemoOnly]` on request types
 (issue #125). Every command now carries `RequiresRole`, and
 `CommandAuthorizationCoverageTests` fails the build's tests when a new one does not. The
-attribute accepts comma-separated lists, and `RoleGroups` holds the shared ones. The
-groups mirror what the UI already offered each role, so no existing user lost access:
+attribute accepts comma-separated lists, and `RoleGroups` holds the shared ones:
 
 | Group | Roles | Commands |
 |---|---|---|
-| `RoleGroups.AgencyStaff` | Admin, Supervisor, Officer, Dispatcher, Records | Records workflow: create, edit, locks, lifecycle (open, close, archive, delete, restore), links, narratives, mugshots, record numbers, picklist default seeding (sent from inside `GetPicklistItemsQuery`) |
-| `RoleGroups.AdminOrSupervisor` | Admin, Supervisor | Picklist item and setting changes, charge seeding, test-data generators |
+| `RoleGroups.RecordWriters` | Admin, Supervisor, Officer, Records | Create and edit: locks, open, close, archive, links, narratives, mugshots, record numbers. The five create pages carry the same group in `[Authorize(Roles = ...)]` |
+| `RoleGroups.AdminOrSupervisor` | Admin, Supervisor | Every `SoftDelete*` and `Restore*` command; picklist item and setting changes, charge seeding, test-data generators |
+| `RoleGroups.AgencyStaff` | Admin, Supervisor, Officer, Dispatcher, Records | Only picklist default seeding, which `GetPicklistItemsQuery` sends while any reader views a form |
 | `RoleNames.Admin` | Admin | Charge catalog changes, agency configuration, jurisdiction hotkeys and maps key, read-model rebuild |
 
-`Super` and users with no role are refused every command. Queries are not guarded yet.
-Still open: `Dispatcher` can write records and every agency role can delete, archive and
-restore, because the UI allows it; tightening is a one-line change per group, or a new
-group, once the agency decides (see the persona matrix in `permission-model.md`).
+`Dispatcher` is read-only. `Super` and users with no role are refused every command.
+Queries are not guarded yet. Detail pages still show Modify, Delete and "+ Add" buttons to
+roles that will be refused; the server answers "You don't have permission to do this."
+in the page banner.
 
 **Aggregate policies (lifecycle, not identity).** `DefaultAuthorizationPolicy<T>` and its
 per-aggregate subclasses check lock ownership and record status. `IModificationContext`
@@ -78,7 +78,7 @@ log viewers. It records changes. It does not record views, searches, prints or e
 
 | Gap | Consequence |
 |---|---|
-| Commands are checked by coarse role group only; queries not at all | A `Dispatcher` can still create and edit reports and any agency role can delete; any signed-in user can send any query |
+| Commands are checked by coarse role group only; queries not at all | Any signed-in user can send any query; buttons for refused actions are still shown |
 | Roles are hard-coded strings in attributes | An agency cannot tailor access; a new role means a code change in many files |
 | No scope: no "own", no unit | A supervisor is a supervisor of the whole agency |
 | No organisation structure | No routing of approvals, no unit queues |
