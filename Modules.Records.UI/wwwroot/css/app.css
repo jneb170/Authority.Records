@@ -2916,3 +2916,38 @@ kbd.shortcut-hint {
         white-space: nowrap;
     }
 }
+
+/* ── Possible matches and the duplicate queue (name matching) ── */
+.name-match-list {
+    display: grid;
+    gap: 0.75rem;
+}
+
+.name-match-item {
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--bs-border-color);
+}
+
+.name-match-item:first-child {
+    padding-top: 0;
+    border-top: 0;
+}
+
+.name-match-evidence {
+    list-style: none;
+    padding-left: 0;
+    margin-top: 0.25rem;
+}
+
+.name-match-evidence li {
+    display: flex;
+    gap: 0.375rem;
+    align-items: baseline;
+}
+
+.name-duplicate-side {
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.375rem;
+    background: var(--bs-tertiary-bg);
+    overflow-wrap: anywhere;
+}

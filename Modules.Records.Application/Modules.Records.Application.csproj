@@ -14,6 +14,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The standard nickname list (Apache-2.0); see THIRD-PARTY-NOTICES.md. -->
+    <EmbeddedResource Include="Names\Nicknames\StandardNicknames.csv" LogicalName="Modules.Records.Application.StandardNicknames.csv" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Modules.Records.Domain\Modules.Records.Domain.csproj" />
   </ItemGroup>
 

@@ -182,6 +182,22 @@ internal static class AuditLogEntryFactory
                 return new AuditLogMetadata("Information", "Name", "DescriptorsRecorded", recorded.BecameCurrent
                     ? "Name description recorded."
                     : $"Earlier name description recorded, as of {recorded.EffectiveDate:yyyy-MM-dd}.");
+            case NameDuplicateDismissedDomainEvent:
+                return new AuditLogMetadata("Information", "Name", "DuplicateDismissed",
+                    "Possible duplicate names marked as not the same.");
+            case NameDuplicateReopenedDomainEvent:
+                return new AuditLogMetadata("Information", "Name", "DuplicateReopened",
+                    "Possible duplicate names put back on the review queue.");
+            case NameNicknameAddedDomainEvent nicknameAdded:
+                return new AuditLogMetadata("Information", "Nickname", "Created",
+                    $"Nickname pair added: {nicknameAdded.Nickname} for {nicknameAdded.GivenName}.");
+            case NameNicknameDeactivatedDomainEvent:
+                return new AuditLogMetadata("Information", "Nickname", "Deactivated", "Nickname pair switched off.");
+            case NameNicknameActivatedDomainEvent:
+                return new AuditLogMetadata("Information", "Nickname", "Activated", "Nickname pair switched on.");
+            case NameNicknamesLoadedDomainEvent loaded:
+                return new AuditLogMetadata("Information", "Nickname", "Loaded",
+                    $"Standard nickname list loaded: {loaded.Added} pairs added.");
         }
 
         // Case events: say what changed without the free-text reason, which stays in the case history.

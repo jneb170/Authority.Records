@@ -1,0 +1,236 @@
+@page "/admin/nicknames"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = Modules.Records.Application.Abstractions.RoleNames.Admin)]
+@using Modules.Records.Application.Names.Nicknames
+@using Modules.Records.Application.Names.Nicknames.Queries.GetNicknames
+@inject INameIndexReviewService ReviewService
+
+@*
+    The jurisdiction's nickname table: given names and their nicknames (William and Bill) that
+    name matching treats as the same first name when the date of birth also matches. Most pairs
+    come from a licensed public list; an administrator adds local ones and switches off any that
+    cause false matches.
+*@
+
+<AppPageTitle Title="Nicknames" />
+
+<div class="page-header">
+    <div>
+        <h2 class="page-header-title"><i class="bi bi-person-vcard"></i> Nicknames</h2>
+        <div class="page-header-sub">
+            First names that name matching treats as the same person when the last name and date of birth also match.
+            The table is shared by every agency in the jurisdiction.
+        </div>
+    </div>
+    <div class="d-flex gap-2 align-items-center">
+        <button type="button" class="btn btn-sm btn-primary" @onclick="() => _showAdd = !_showAdd">
+            <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add Pair
+        </button>
+        <BusyButton Class="btn btn-sm btn-outline-secondary" OnClick="LoadStandardAsync" BusyText="Loading…">
+            Add missing standard pairs
+        </BusyButton>
+    </div>
+</div>
+
+@if (_message is not null)
+{
+    <div class="alert @(_messageIsError ? "alert-danger" : "alert-success") py-2" role="status">@_message</div>
+}
+
+@if (_showAdd)
+{
+    <div class="card mb-3">
+        <div class="card-body">
+            <h6 class="card-title">New pair</h6>
+            <div class="row g-2 align-items-end">
+                <div class="col-sm-4">
+                    <label class="form-label" for="nnGiven">Given name</label>
+                    <input id="nnGiven" class="form-control form-control-sm" @bind="_newGiven" maxlength="50" placeholder="e.g. Guillermo" />
+                </div>
+                <div class="col-sm-4">
+                    <label class="form-label" for="nnNick">Nickname</label>
+                    <input id="nnNick" class="form-control form-control-sm" @bind="_newNickname" maxlength="50" placeholder="e.g. Memo" />
+                </div>
+                <div class="col-sm-4 d-flex gap-2">
+                    <BusyButton Class="btn btn-sm btn-success" OnClick="AddAsync" BusyText="Adding…">Add</BusyButton>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _showAdd = false">Cancel</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<div class="row g-2 align-items-end mb-3">
+    <div class="col-sm-6 col-md-4">
+        <label class="form-label" for="nnSearch">Find a name</label>
+        <input id="nnSearch" class="form-control form-control-sm" @bind="_search" @bind:event="oninput" @bind:after="SearchAsync"
+               placeholder="Given name or nickname" maxlength="50" />
+    </div>
+    <div class="col-sm-6 col-md-4">
+        <div class="form-check mb-1">
+            <input id="nnInactive" class="form-check-input" type="checkbox" @bind="_includeInactive" @bind:after="SearchAsync" />
+            <label class="form-check-label" for="nnInactive">Show switched-off pairs</label>
+        </div>
+    </div>
+    @if (_page is not null)
+    {
+        <div class="col-md-4 text-md-end small text-muted">
+            @_page.ActiveCount of @_page.TableCount pairs switched on
+        </div>
+    }
+</div>
+
+@if (_page is null)
+{
+    <LoadingSpinner />
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-sm align-middle">
+            <thead>
+                <tr>
+                    <th scope="col">Given name</th>
+                    <th scope="col">Nickname</th>
+                    <th scope="col">Source</th>
+                    <th scope="col">Status</th>
+                    <th scope="col" class="text-end"><span class="visually-hidden">Actions</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (_page.Items.Count == 0)
+                {
+                    <EmptyState Columns="5" Message="No pairs match." SubMessage="@(_page.TableCount == 0 ? "The standard list loads the first time a person is searched for, or with \"Add missing standard pairs\"." : null)" />
+                }
+                @foreach (var pair in _page.Items)
+                {
+                    <tr class="@(pair.IsActive ? null : "text-muted")">
+                        <td class="fw-semibold">@pair.GivenName</td>
+                        <td>@pair.Nickname</td>
+                        <td>@(pair.IsStandard ? "Standard list" : "Added here")</td>
+                        <td>@(pair.IsActive ? "On" : "Off")</td>
+                        <td class="text-end">
+                            @if (pair.IsActive)
+                            {
+                                <BusyButton Class="btn btn-sm btn-outline-warning" OnClick="() => SetActiveAsync(pair, false)">Switch off</BusyButton>
+                            }
+                            else
+                            {
+                                <BusyButton Class="btn btn-sm btn-outline-success" OnClick="() => SetActiveAsync(pair, true)">Switch on</BusyButton>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    @if (_page.TotalCount > PageSize)
+    {
+        <nav aria-label="Nickname pages" class="d-flex align-items-center gap-2 mb-3">
+            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(_skip == 0)" @onclick="() => PageAsync(-1)">Previous</button>
+            <span class="small text-muted">@(_skip + 1)–@Math.Min(_skip + PageSize, _page.TotalCount) of @_page.TotalCount</span>
+            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(_skip + PageSize >= _page.TotalCount)" @onclick="() => PageAsync(1)">Next</button>
+        </nav>
+    }
+}
+
+<p class="small text-muted mt-3">
+    The standard pairs come from the <a href="@StandardNicknameList.SourceUrl" target="_blank" rel="noopener">nicknames</a> list
+    by the Web Science and Digital Libraries Research Group at Old Dominion University, under the @StandardNicknameList.Licence.
+    It was built from a genealogy source, so some older names are included and names from some traditions are missing; add those here.
+</p>
+
+@code {
+    private const int PageSize = 50;
+
+    private NicknamePageDto? _page;
+    private string? _search;
+    private bool _includeInactive = true;
+    private int _skip;
+    private bool _showAdd;
+    private string? _newGiven;
+    private string? _newNickname;
+    private string? _message;
+    private bool _messageIsError;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _page = await ReviewService.GetNicknamesAsync(_search, _includeInactive, _skip, PageSize);
+        }
+        catch (Exception ex)
+        {
+            Show(ex.Message, isError: true);
+        }
+    }
+
+    private Task SearchAsync()
+    {
+        _skip = 0;
+        return LoadAsync();
+    }
+
+    private Task PageAsync(int direction)
+    {
+        _skip = Math.Max(0, _skip + direction * PageSize);
+        return LoadAsync();
+    }
+
+    private async Task AddAsync()
+    {
+        try
+        {
+            await ReviewService.AddNicknameAsync(_newGiven ?? string.Empty, _newNickname ?? string.Empty);
+            Show($"Added {_newNickname?.Trim()} for {_newGiven?.Trim()}.", isError: false);
+            _search = _newGiven;
+            _newGiven = _newNickname = null;
+            _showAdd = false;
+            await SearchAsync();
+        }
+        catch (FluentValidation.ValidationException ex)
+        {
+            Show(string.Join(" ", ex.Errors.Select(e => e.ErrorMessage).Distinct()), isError: true);
+        }
+        catch (Exception ex)
+        {
+            Show(ex.Message, isError: true);
+        }
+    }
+
+    private async Task SetActiveAsync(NicknameDto pair, bool isActive)
+    {
+        try
+        {
+            await ReviewService.SetNicknameActiveAsync(pair.Id, isActive);
+            Show($"{pair.Nickname} for {pair.GivenName} switched {(isActive ? "on" : "off")}.", isError: false);
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Show(ex.Message, isError: true);
+        }
+    }
+
+    private async Task LoadStandardAsync()
+    {
+        try
+        {
+            var added = await ReviewService.LoadStandardNicknamesAsync();
+            Show(added == 0 ? "Every standard pair is already in the table." : $"{added} standard pairs added.", isError: false);
+            await SearchAsync();
+        }
+        catch (Exception ex)
+        {
+            Show(ex.Message, isError: true);
+        }
+    }
+
+    private void Show(string message, bool isError)
+    {
+        _message = message;
+        _messageIsError = isError;
+    }
+}

@@ -8,7 +8,10 @@ namespace Modules.Records.Application.Names.Queries.FindNameMatches;
 /// "Search before create" for the Master Name Index (LEITSC section 2): existing names that
 /// may be the person or business about to be entered, ranked, each with the evidence for the
 /// match. Nothing is merged or linked; the user decides. Provide whatever is known; only the
-/// name type and last or business name are required.
+/// name type and last or business name are required. Existing names are matched on their
+/// aliases, other dates of birth and SIDs too, and first names on nicknames.
+/// <see cref="IsUnidentified"/> says the name being entered stands for an unidentified person,
+/// which is then matched on identifiers only.
 /// </summary>
 [RequiresRole(RoleGroups.AgencyStaff)]
 public sealed record FindNameMatchesQuery(
@@ -24,6 +27,7 @@ public sealed record FindNameMatchesQuery(
     string? Phone = null,
     Guid? LocationId = null,
     Guid? ExcludeNameId = null,
+    bool IsUnidentified = false,
     int MaxResults = FindNameMatchesQuery.DefaultMaxResults) : IRequest<IReadOnlyList<NameMatchCandidateDto>>
 {
     public const int DefaultMaxResults = 25;

@@ -14,6 +14,7 @@ using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
+using Shared.Infrastructure.Audit;
 using Shared.Infrastructure.DomainEvents;
 using Shared.Infrastructure.Persistence;
 
@@ -43,7 +44,11 @@ public abstract class MasterIndexHarness : IDisposable
 
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddDbContext<AppDbContext, SqliteTestAppDbContext>(o => o.UseSqlite(_connection));
+        // With the audit interceptor, as AddInfrastructure registers it, so CreatedAt and
+        // ModifiedAt are stamped as in production (the duplicate scan reads them).
+        services.AddDbContext<AppDbContext, SqliteTestAppDbContext>((sp, o) => o
+            .UseSqlite(_connection)
+            .AddInterceptors(new AuditInterceptor(sp.GetRequiredService<IModificationContext>())));
         services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
         services.AddSingleton(_actor);
         services.AddScoped<ITenantProvider>(sp => new ActorTenant(sp.GetRequiredService<Actor>()));

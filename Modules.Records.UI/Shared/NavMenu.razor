@@ -63,6 +63,15 @@
                         <span class="nav-label-short">Names</span>
                     </span>
                 </NavLink>
+                <AuthorizeView Roles="@RoleGroups.NameIndexReviewers" Context="nameReviewContext">
+                    <NavLink class="nav-link" href="names/duplicates" @onclick="OnNavClicked" title="Possible Duplicate Names">
+                        <i class="bi bi-people"></i>
+                        <span class="nav-link-label">
+                            <span class="nav-label-full">Possible Duplicates</span>
+                            <span class="nav-label-short">Duplicates</span>
+                        </span>
+                    </NavLink>
+                </AuthorizeView>
                 <NavLink class="nav-link" href="locations" @onclick="OnNavClicked" title="Locations (MLI)">
                     <i class="bi bi-geo-alt-fill"></i>
                     <span class="nav-link-label">
@@ -146,6 +155,13 @@
                         <span class="nav-link-label">
                             <span class="nav-label-full">Hotkey Settings</span>
                             <span class="nav-label-short">Hotkeys</span>
+                        </span>
+                    </NavLink>
+                    <NavLink class="nav-link" href="admin/nicknames" @onclick="OnNavClicked" title="Nicknames">
+                        <i class="bi bi-person-vcard"></i>
+                        <span class="nav-link-label">
+                            <span class="nav-label-full">Nicknames</span>
+                            <span class="nav-label-short">Nicknames</span>
                         </span>
                     </NavLink>
                     <NavLink class="nav-link" href="admin/location-settings" @onclick="OnNavClicked" title="Location Settings">
