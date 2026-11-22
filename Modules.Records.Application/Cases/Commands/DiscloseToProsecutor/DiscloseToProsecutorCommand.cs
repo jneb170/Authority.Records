@@ -50,7 +50,7 @@ public sealed class DiscloseToProsecutorHandler(
 
         var packet = await FilingPacketBuilder.BuildAsync(
             db, directory, users, caseRecord, filing, disclosure, undisclosed, userId, now, cancellationToken);
-        db.CaseFilingPackets.Add(new CaseFilingPacket(filing, disclosure.Number, packet.Serialize(), now));
+        db.CaseFilingPackets.Add(filing.StorePacket(disclosure.Number, packet.Serialize(), now));
 
         await CaseFilingSupport.SaveAsync(db, cancellationToken);
         return disclosure.Number;

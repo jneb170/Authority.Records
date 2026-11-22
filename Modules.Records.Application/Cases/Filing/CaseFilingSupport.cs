@@ -89,17 +89,25 @@ public static class CaseFilingSupport
             .Where(c => ids.Contains(c.Id))
             .ToDictionaryAsync(c => c.Id, cancellationToken);
 
-        var offenseDate = await db.Incidents.AsNoTracking()
+        var occurredUtc = await db.Incidents.AsNoTracking()
             .Where(i => i.Id == caseRecord.IncidentId)
             .Select(i => i.OccurredOn)
             .FirstOrDefaultAsync(cancellationToken);
+
+        // OccurredOn is stored in UTC; a charge is in effect on the agency's calendar date.
+        DateOnly? offenseDate = null;
+        if (occurredUtc is { } utc)
+        {
+            var clock = await CaseCommandSupport.GetClockAsync(db, caseRecord.AgencyId, DateTime.UtcNow, cancellationToken);
+            offenseDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(CaseCommandSupport.AsUtc(utc), clock.TimeZone));
+        }
 
         var details = new List<CaseFilingChargeDetails>();
         foreach (var input in charges)
         {
             if (!catalog.TryGetValue(input.ChargeId, out var charge) || !charge.IsActive)
                 throw new InvalidOperationException("Choose each charge from the active charge catalog.");
-            if (offenseDate is { } occurred && !charge.IsEffectiveOn(DateOnly.FromDateTime(occurred)))
+            if (offenseDate is { } occurred && !charge.IsEffectiveOn(occurred))
                 throw new InvalidOperationException(
                     $"\"{charge.OffenseName}\" was not in effect on the offense date. Choose the version in effect then.");
 
@@ -216,8 +224,10 @@ public static class CaseFilingSupport
         {
             await db.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateConcurrencyException)
+        catch (DbUpdateException)
         {
+            // A concurrency token, or a unique number (two disclosures on one filing at once, which
+            // change no filing column and so bump no row version).
             throw new InvalidOperationException("Someone else changed this case or filing at the same time. Reload the case and try again.");
         }
     }

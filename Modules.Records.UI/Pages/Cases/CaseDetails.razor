@@ -790,7 +790,7 @@ else
         <CaseFilingsSection @ref="_filings"
                             CaseId="_case.Summary.Id"
                             CanWork="IsManager || IsPrimary"
-                            OffenseDate="@(_case.Summary.IncidentOccurredOn is { } occurred ? DateOnly.FromDateTime(occurred) : null)"
+                            OffenseDate="@(_case.Summary.IncidentOccurredOn is { } occurred ? DateOnly.FromDateTime(Clock.ToAgencyTime(occurred)) : null)"
                             OnChanged="LoadAsync" />
 
         <div class="record-related-section">

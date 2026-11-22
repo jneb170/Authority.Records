@@ -715,7 +715,8 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
     /// to the context.
     /// </summary>
     /// <param name="refiles">The returned filing this one sends again, when it is a refiling.</param>
-    public CaseFiling StartFiling(int number, CaseFilingDetails details, Guid byUserId, DateTime nowUtc, CaseFiling? refiles = null)
+    /// <param name="alreadyRefiled">Another filing that isn't discarded already refiles <paramref name="refiles"/>.</param>
+    public CaseFiling StartFiling(int number, CaseFilingDetails details, Guid byUserId, DateTime nowUtc, CaseFiling? refiles = null, bool alreadyRefiled = false)
     {
         EnsureCanFile();
 
@@ -725,6 +726,10 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
                 throw new DomainException("case.filing.other-case", "That filing belongs to another case.");
             if (refiles.Status != CaseFilings.Returned)
                 throw new DomainException("case.filing.refile-status", "Only a filing the prosecutor returned is refiled.");
+            if (alreadyRefiled)
+                throw new DomainException(
+                    "case.filing.already-refiled",
+                    "That filing has already been refiled. Work on the refiling, or discard its draft first.");
         }
 
         return new CaseFiling(this, number, details, refiles?.Id, byUserId, nowUtc);

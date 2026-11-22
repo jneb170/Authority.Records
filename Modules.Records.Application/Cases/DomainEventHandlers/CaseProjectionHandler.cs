@@ -37,6 +37,8 @@ public sealed class CaseProjectionHandler(IApplicationDbContext db) :
     INotificationHandler<ArrestLinkedToIncidentDomainEvent>,
     INotificationHandler<ArrestUnlinkedFromIncidentDomainEvent>,
     INotificationHandler<ArrestDetailsUpdatedDomainEvent>,
+    INotificationHandler<ArrestSoftDeletedDomainEvent>,
+    INotificationHandler<ArrestRestoredDomainEvent>,
     INotificationHandler<IncidentDetailsUpdatedDomainEvent>,
     INotificationHandler<IncidentSoftDeletedDomainEvent>,
     INotificationHandler<IncidentRestoredDomainEvent>,
@@ -111,10 +113,20 @@ public sealed class CaseProjectionHandler(IApplicationDbContext db) :
         => ProjectIncidentCaseAsync(notification.IncidentId, cancellationToken);
 
     // The arrest's person or time moves which arrests a filing covers and the custody clock.
-    public async Task Handle(ArrestDetailsUpdatedDomainEvent notification, CancellationToken cancellationToken)
+    public Task Handle(ArrestDetailsUpdatedDomainEvent notification, CancellationToken cancellationToken)
+        => ProjectArrestCasesAsync(notification.ArrestId, cancellationToken);
+
+    // A deleted arrest no longer needs filing; a restored one does again.
+    public Task Handle(ArrestSoftDeletedDomainEvent notification, CancellationToken cancellationToken)
+        => ProjectArrestCasesAsync(notification.ArrestId, cancellationToken);
+
+    public Task Handle(ArrestRestoredDomainEvent notification, CancellationToken cancellationToken)
+        => ProjectArrestCasesAsync(notification.ArrestId, cancellationToken);
+
+    private async Task ProjectArrestCasesAsync(Guid arrestId, CancellationToken cancellationToken)
     {
         var incidentIds = await db.IncidentArrestLinks.AsNoTracking()
-            .Where(l => l.ArrestId == notification.ArrestId)
+            .Where(l => l.ArrestId == arrestId)
             .Select(l => l.IncidentId)
             .Distinct()
             .ToListAsync(cancellationToken);

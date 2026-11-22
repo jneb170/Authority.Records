@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.Arrests.Commands.RestoreArrest;
+using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Cases.Commands.CloseCase;
 using Modules.Records.Application.Cases.Commands.DiscardCaseFiling;
@@ -272,6 +274,76 @@ public sealed partial class CaseManagementFlowTests
             [new FilingChargeInput(s.ChargeId)], answers));
         await Send(new FileCaseCommand(filingId, CaseFilings.Portal, true));
         Assert.Equal(CaseFilings.Filed, Assert.Single((await FilingsAsync(s.CaseId)).Filings).Status);
+    }
+
+    [Fact]
+    public async Task Block_mode_stops_on_a_checklist_item_added_after_the_draft()
+    {
+        var s = await FilingSetupAsync();
+        await using (var db = CreateDb())
+        {
+            db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.CaseFilingChecklistMode, CaseFilingChecklistModes.Block));
+            await db.SaveChangesAsync();
+        }
+
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var filingId = await StartFilingAsync(s);
+        var answers = PicklistDefaults.For(PicklistTypes.FilingChecklistItem)
+            .Select(d => new FilingChecklistInput(d.Value, CaseFilings.ChecklistNotApplicable))
+            .ToList();
+        await Send(new UpdateCaseFilingCommand(filingId, s.DefendantId, s.ArrestId, s.OfficeId, CaseFilings.InCustody,
+            [new FilingChargeInput(s.ChargeId)], answers));
+
+        await using (var db = CreateDb())
+        {
+            db.PicklistItems.Add(new PicklistItem(JurisdictionId, AgencyA, PicklistTypes.FilingChecklistItem, "JailCall", "Jail call recordings", 999));
+            await db.SaveChangesAsync();
+        }
+
+        var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new FileCaseCommand(filingId, CaseFilings.Portal, true)));
+        Assert.Equal("case.filing.checklist", ex.Code);
+    }
+
+    [Fact]
+    public async Task Accepting_as_filed_works_after_the_charge_is_deactivated()
+    {
+        var s = await FilingSetupAsync();
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var filingId = await StartFilingAsync(s);
+        await Send(new FileCaseCommand(filingId, CaseFilings.Portal, true));
+
+        // Unticking every charge is not an acceptance of the charges as filed.
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            Send(new RecordFilingDecisionCommand(filingId, CaseFilings.Accepted, AcceptedCharges: [])));
+
+        await using (var db = CreateDb())
+        {
+            var charge = await db.Charges.SingleAsync(c => c.Id == s.ChargeId);
+            charge.Deactivate();
+            await db.SaveChangesAsync();
+        }
+
+        await Send(new RecordFilingDecisionCommand(filingId, CaseFilings.Accepted,
+            AcceptedCharges: [new FilingChargeInput(s.ChargeId, 2)]));
+
+        var filing = Assert.Single((await FilingsAsync(s.CaseId)).Filings);
+        Assert.Equal(CaseFilings.Accepted, filing.Status);
+        var accepted = Assert.Single(filing.AcceptedCharges);
+        Assert.Equal(("BURGLARY OF BUILDING", 2), (accepted.OffenseName, accepted.Counts));
+    }
+
+    [Fact]
+    public async Task Deleting_the_arrest_takes_the_case_out_of_To_file()
+    {
+        var s = await FilingSetupAsync();
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        Assert.Single(await Send(new GetCasesQuery(CaseQueue.Filing)));
+
+        await Send(new SoftDeleteArrestCommand(s.ArrestId));
+        Assert.Empty(await Send(new GetCasesQuery(CaseQueue.Filing)));
+
+        await Send(new RestoreArrestCommand(s.ArrestId));
+        Assert.Single(await Send(new GetCasesQuery(CaseQueue.Filing)));
     }
 
     [Fact]

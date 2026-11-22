@@ -68,7 +68,9 @@ public sealed class StartCaseFilingHandler(
 
         var now = DateTime.UtcNow;
         var number = await CaseFilingSupport.NextNumberAsync(db, caseRecord.Id, cancellationToken);
-        var filing = caseRecord.StartFiling(number, details, userId, now, refiles);
+        var alreadyRefiled = refiles is not null && await db.CaseFilings.AnyAsync(
+            f => f.RefilesFilingId == refiles.Id && f.Status != CaseFilings.Discarded, cancellationToken);
+        var filing = caseRecord.StartFiling(number, details, userId, now, refiles, alreadyRefiled);
 
         var checklist = await CaseFilingSupport.ChecklistItemsAsync(db, caseRecord.AgencyId, cancellationToken);
         if (checklist.Count > 0)

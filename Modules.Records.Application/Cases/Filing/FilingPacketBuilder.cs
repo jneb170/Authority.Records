@@ -96,7 +96,10 @@ public static class FilingPacketBuilder
         string UserName(Guid? id) => id is { } x && userNames.TryGetValue(x, out var n) ? n : "Unknown user";
 
         var agencyName = await directory.GetAgencyNameAsync(caseRecord.AgencyId, cancellationToken) ?? "Agency";
-        var offenseDate = incident.OccurredOn;
+        // OccurredOn is stored in UTC; the offense date is the agency's calendar date.
+        DateTime? offenseDate = incident.OccurredOn is { } occurredUtc
+            ? TimeZoneInfo.ConvertTimeFromUtc(CaseCommandSupport.AsUtc(occurredUtc), zone)
+            : null;
         var notices = new List<string>();
 
         FilingPacketPerson Person(Guid nameId, string role, bool isProtected)

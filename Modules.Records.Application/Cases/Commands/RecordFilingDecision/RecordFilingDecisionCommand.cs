@@ -44,6 +44,9 @@ public sealed class RecordFilingDecisionValidator : AbstractValidator<RecordFili
             .WithMessage("Say what the prosecutor asked for.");
         RuleFor(x => x.Note).MaximumLength(CaseFiling.MaxNoteLength);
         RuleFor(x => x.ProsecutorCaseNumber).MaximumLength(CaseFiling.MaxCaseNumberLength);
+        RuleFor(x => x.AcceptedCharges).Must(c => c is null || c.Count > 0)
+            .When(x => x.Decision == CaseFilings.Accepted)
+            .WithMessage("Keep or add at least one charge the prosecutor accepted.");
         RuleForEach(x => x.AcceptedCharges).ChildRules(c =>
         {
             c.RuleFor(x => x.ChargeId).NotEmpty();
@@ -67,8 +70,23 @@ public sealed class RecordFilingDecisionHandler(
         CaseFilingSupport.EnsureCanFile(caseRecord, userId, currentUser, "record the prosecutor's decision on");
 
         IReadOnlyList<CaseFilingChargeDetails>? accepted = null;
-        if (request.Decision == CaseFilings.Accepted && request.AcceptedCharges is { Count: > 0 } charges)
-            accepted = await CaseFilingSupport.ResolveChargesAsync(db, caseRecord, charges, cancellationToken);
+        if (request.Decision == CaseFilings.Accepted && request.AcceptedCharges is { } charges)
+        {
+            // A charge kept from the filing keeps the snapshot taken when it was filed, so a later
+            // change to the catalog doesn't block recording the decision. Only added charges are
+            // checked against the catalog.
+            var filed = filing.FiledCharges.ToDictionary(c => c.ChargeId);
+            var added = charges.Where(c => !filed.ContainsKey(c.ChargeId)).ToList();
+            var resolved = added.Count > 0
+                ? (await CaseFilingSupport.ResolveChargesAsync(db, caseRecord, added, cancellationToken))
+                    .DistinctBy(c => c.ChargeId).ToDictionary(c => c.ChargeId)
+                : new Dictionary<Guid, CaseFilingChargeDetails>();
+            accepted = charges
+                .Select(c => filed.TryGetValue(c.ChargeId, out var kept)
+                    ? kept.ToDetails() with { Counts = c.Counts }
+                    : resolved[c.ChargeId] with { Counts = c.Counts })
+                .ToList();
+        }
 
         var others = await CaseFilingSupport.OtherFilingsWithProsecutorAsync(db, filing, cancellationToken);
         var now = DateTime.UtcNow;

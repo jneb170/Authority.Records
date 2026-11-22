@@ -58,13 +58,19 @@ public sealed class FileCaseHandler(
         var (checklistBlocks, _) = await CaseFilingSupport.GetSettingsAsync(db, caseRecord.AgencyId, cancellationToken);
         var now = DateTime.UtcNow;
 
+        // Items the agency added to the checklist since the draft was last saved are not answered:
+        // bring them in, so Block mode stops on them and the packet lists them.
+        var checklistItems = await CaseFilingSupport.ChecklistItemsAsync(db, caseRecord.AgencyId, cancellationToken);
+        if (filing.IsDraft && checklistItems.Any(i => filing.Checklist.All(a => a.ItemCode != i.Code)))
+            filing.AnswerChecklist(CaseFilingSupport.MergeChecklist(checklistItems, filing, answers: null), userId, now);
+
         var disclosure = caseRecord.File(
             filing, request.Method, request.ProsecutorCaseNumber, request.Certified,
             items.Refs, checklistBlocks, userId, now);
 
         var packet = await FilingPacketBuilder.BuildAsync(
             db, directory, users, caseRecord, filing, disclosure, items, userId, now, cancellationToken);
-        db.CaseFilingPackets.Add(new CaseFilingPacket(filing, disclosure.Number, packet.Serialize(), now));
+        db.CaseFilingPackets.Add(filing.StorePacket(disclosure.Number, packet.Serialize(), now));
 
         await CaseFilingSupport.SaveAsync(db, cancellationToken);
         return disclosure.Number;
