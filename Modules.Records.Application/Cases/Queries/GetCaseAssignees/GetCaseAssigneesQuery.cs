@@ -8,6 +8,7 @@ namespace Modules.Records.Application.Cases.Queries.GetCaseAssignees;
 /// People in the signed-in user's agency who can be made primary investigator. The signed-in user
 /// is always offered (as "You") when they can hold cases, even if the directory leaves them out.
 /// </summary>
+[RequiresRole(RoleGroups.AdminOrSupervisor)]
 public sealed record GetCaseAssigneesQuery : IRequest<IReadOnlyList<CaseAssigneeDto>>;
 
 public sealed class GetCaseAssigneesHandler(

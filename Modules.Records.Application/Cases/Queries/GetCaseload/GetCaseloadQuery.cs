@@ -12,6 +12,7 @@ namespace Modules.Records.Application.Cases.Queries.GetCaseload;
 /// Open caseload per person who can hold cases, including people with none, so a supervisor sees
 /// who has room. Counts, not a ranking: case mix differs too much between units for comparison.
 /// </summary>
+[RequiresRole(RoleGroups.AdminOrSupervisor)]
 public sealed record GetCaseloadQuery : IRequest<IReadOnlyList<CaseloadRowDto>>;
 
 public sealed class GetCaseloadHandler(

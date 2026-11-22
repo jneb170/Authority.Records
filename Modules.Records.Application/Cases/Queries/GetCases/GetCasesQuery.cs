@@ -28,6 +28,7 @@ public enum CaseQueue
 }
 
 /// <param name="InvestigatorUserId">With <see cref="CaseQueue.Open"/>, limits the list to one investigator's caseload.</param>
+[RequiresRole(RoleGroups.AgencyStaff)]
 public sealed record GetCasesQuery(CaseQueue Queue, Guid? InvestigatorUserId = null, string? Search = null)
     : IRequest<IReadOnlyList<CaseListItemDto>>;
 
@@ -84,6 +85,7 @@ public sealed class GetCasesHandler(
 }
 
 /// <summary>Case counts for the queue tabs and the home page.</summary>
+[RequiresRole(RoleGroups.AgencyStaff)]
 public sealed record GetCaseQueueCountsQuery : IRequest<CaseQueueCountsDto>;
 
 public sealed class GetCaseQueueCountsHandler(IApplicationDbContext db, ITenantProvider tenantProvider)
