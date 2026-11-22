@@ -1,0 +1,143 @@
+---
+name: nibrs-ucr-reporting
+description: FBI Uniform Crime Reporting knowledge for RMS work, covering NIBRS (the National Incident-Based Reporting System) in depth - Group A and Group B offense codes, all 58 data elements and their allowed values, mandatory elements by offense, the flat-file segment layouts, every FBI error and warning number, classification and counting rules, offense definitions, clearances and updates - plus the Texas DPS Texas-centric addendum (family violence, drug seizure and sexual assault segments), the retired Summary Reporting System, and the related hate crime, LEOKA, cargo theft and use-of-force collections. Use this whenever work touches offense or charge codes, crime classification, victim, offender, arrestee, property, weapon, bias, injury or relationship fields, exceptional clearance, a state or FBI crime-reporting export, a submission file, a rejected incident or an error number, crime statistics definitions, or seed data that carries a UCR or NIBRS code. Read it before adding or changing any coded field on an incident, offense, victim, property or arrest record, and before writing any validation that claims to be a reporting rule, even if NIBRS is not named in the request.
+---
+
+# NIBRS and UCR reporting
+
+Every US law enforcement agency is expected to report crime to the FBI's Uniform Crime
+Reporting (UCR) Program, almost always through its state UCR program (in Texas, the
+Department of Public Safety). Since 1 January 2021 the national collection is
+NIBRS-only. An RMS that cannot produce a clean NIBRS submission is not usable by an
+agency, and the NIBRS data elements are also the closest thing to a national standard
+for what an incident report must capture.
+
+This skill is built from the FBI *NIBRS Technical Specification* version 2025.0
+(16 June 2025), the *NIBRS User Manual* version 2023.0 (30 June 2023) and the Texas DPS
+*Uniform Crime Reporting Texas-Centric Technical Specifications and Error Codes*
+(revised July 2026). Most reference files are close transcriptions, with section numbers
+so they can be checked. Before building against them, confirm that the agency's state
+program has not moved to a newer version.
+
+## Which reference to read
+
+| You need to | Read |
+|---|---|
+| Pick or check an offense code, its group, crime-against category, or whether a code is retired | `references/offense-codes.md`, or load `assets/nibrs-offense-codes.json` for seeding and tests |
+| Classify a statute, a common crime name or an odd fact pattern | `references/offense-lookup-table.md` (crime name to code), then `references/offense-definitions.md` (official definitions and examples) |
+| Decide what counts as one incident, how many offenses and victims, which agency reports, how clearances and updates work, how certification works | `references/classification-rules.md` |
+| Know which fields an offense requires | `references/mandatories.md` |
+| Get the format, allowed values and edits of a data element | `references/data-elements-1-22.md` (header, administrative, offense, property), `references/data-elements-23-52.md` (victim, offender, arrestee, Group B, zero report) |
+| Understand what a value means and when to choose it (location types, weapon, bias, injury, relationship, property description and so on) | `references/data-value-guidance.md` |
+| Build or read a submission file | `references/record-layouts.md` (positions and lengths), `references/submission-specifications.md` (action types, justification, zero reports) |
+| Interpret or implement an error or warning number | `references/error-codes-structure-admin-offense-property.md`, `references/error-codes-victim-offender-arrestee.md`, `references/data-quality-warnings.md` |
+| Add Texas requirements: Segment Levels 8 and 9, family violence, drug seizures, sexual assault, T- errors | `references/texas-reporting.md` |
+| Deal with legacy Summary (Part I and Part II) statistics, the hierarchy rule, or the hate crime, LEOKA, cargo theft, use-of-force and other collections; NIBRS XML | `references/srs-and-other-collections.md` |
+
+The data-element and error files are long. Search them for the element number
+(`## DE 25`) or the error number rather than reading them end to end.
+
+## The model in one page
+
+- **Incident.** One or more offenses committed by the same offender, or group of
+  offenders acting in concert, at the same time and place. One incident number, one
+  administrative segment. See `classification-rules.md` for the tests.
+- **Group A offenses** (71 offenses in 28 categories) are reported as full incident
+  reports whether or not anyone is arrested. **Group B offenses** (10) are reported only
+  when someone is arrested, as a Group B Arrest Report.
+- **Segments** of a Group A Incident Report: Administrative (1), Offense (1 to 10),
+  Property (per type of loss), Victim (1 to 999), Offender (1 to 99), Arrestee (0 to 99).
+  The **Zero Report** says an agency had nothing to report for a month.
+- **Crime against** Person, Property or Society drives counting: one offense per victim
+  for person crimes, one per distinct operation for property crimes (one per stolen
+  vehicle for motor vehicle theft), one per violation for society crimes.
+- **No hierarchy rule.** Every distinct offense in the incident is reported, up to ten,
+  except that lesser included ("mutually exclusive") offenses against the same victim
+  are not.
+- **Offense attributes are conditional.** Which weapon, location, bias, entry, property,
+  injury, relationship and circumstance fields are required depends on the offense code.
+  `mandatories.md` is the map.
+- **Clearance is per incident.** The first arrestee clears the incident. Exceptional
+  clearance needs a reason code and a date, and cannot follow an arrest.
+- **Submissions are monthly and incremental.** An incident is added, then modified or
+  deleted by later submissions. The current FBI specification defines action types
+  I (incident report), A (add arrest) and D (delete); older "time-window" and partial
+  modify actions are legacy and should not be built.
+- **Errors reject the incident; warnings do not.** The FBI returns an Error Data Set and
+  a Warning Data Set keyed by error number. State programs add their own.
+- **Texas** adds Segment Level 8 (family violence, drug seizures) and Segment Level 9
+  (sexual assault), sent to DPS only, with T- prefixed errors.
+
+## Working method
+
+1. **Find the element or rule in the reference, and quote its number.** Refer to fields
+   as "DE 25 Type of Victim" and rules as "error 461". Records staff, the state program
+   and vendors all speak in those numbers, and they make a change traceable.
+2. **Store NIBRS codes, not labels,** for every coded reporting field. Labels can be
+   agency-friendly; the stored value is the code. Where the agency needs finer local
+   values, keep an explicit mapping from each local value to exactly one NIBRS code.
+3. **Capture reporting data as part of normal entry,** shown only when the selected
+   offense needs it. Do not build a separate "NIBRS screen" that a clerk fills in later
+   from the narrative.
+4. **Keep validation in a rule table keyed by FBI error number,** each rule with its
+   message, the segment and elements it reads, and unit tests named after the number.
+   Run it when a report is submitted for approval and again at export. It reports
+   problems back onto the incident; it never blocks an officer from saving a draft.
+5. **Generate the submission from a projection** of the incident as it stands, compare
+   with what was last accepted, and emit add, replace or delete accordingly. Keep every
+   submitted file, the response, and per-incident submission state (never sent,
+   accepted, rejected with errors, changed since acceptance).
+6. **Use agency-local dates** for incident dates and for deciding the month of
+   submission.
+7. **When a classification is a judgement call, say so.** Give the code, the definition
+   it rests on and the fact that would change the answer. Classification follows the
+   FBI definition of the conduct, not the name of the state statute.
+
+## Applying this in Authority.Records
+
+Check the current code before relying on this table.
+
+| Topic | Where to look | What to know |
+|---|---|---|
+| Offense reference data | `Charge` aggregate in `Modules.Records.Domain/Entities/Charge.cs`: `UcrCode`, `NibrsGroup`, `CrimeAgainst`, `UcrCategory`, `ChargeLevel`, `StateClass` | `UcrCode` holds the three-character NIBRS offense code. A statute maps to one NIBRS code; many statutes share a code |
+| Seed data | `Documents/charges.json`, `SeedChargesHandler` | Check every seeded code, group and crime-against value against `assets/nibrs-offense-codes.json`. Reject retired codes (90A, 90E, 90H, 90I) and names from before the 2013 rape definition change |
+| Offenses on an incident | `IncidentChargeLink`, `SaveIncidentPage` commands | Offense-level attributes (attempted or completed, location type, weapon, bias, entry method, criminal activity) belong on the link between incident and charge, not on the charge |
+| Persons and roles | `Name`, incident name involvement, `ArrestNameSnapshot` | Victim, offender and arrestee segments need the person's age, sex, race, ethnicity and resident status as of the event. Victim type, injury, circumstances and victim-to-offender relationships belong to the involvement |
+| Picklists | `PicklistTypes`, `PicklistDefaults`, agency-scoped `PicklistItem` (`Value`, `Label`) | Use the NIBRS code as `Value`. Race and sex letters are shared with NCIC (see the `ncic-cjis` skill) |
+| Arrests | `Arrest`, `ArrestChargeLink`, `IncidentArrestLink` | Arrest type maps to DE 43's three values. One arrest offense code is reported per arrestee. An arrest with only Group B charges and no linked Group A incident becomes a Group B Arrest Report |
+| Citations | `Citation`, `CitationChargeLink` | A citation for a reportable offense is an arrest for NIBRS ("summoned or cited"). Ordinary traffic infractions are not reported |
+| Lifecycle | `Incident` Draft, Open, Closed, Archived; close policies in `Modules.Records.Domain/Common/Policies` | Completeness rules gate the transition out of Draft or at approval. A closed incident can still need resubmission when an arrest or recovery is added |
+| Agency identity and dates | `AgencyConfiguration`, `AgencyTimeZone` | The ORI is nine characters and is part of every segment. Dates in the file are agency-local |
+| Changes after submission | Domain events and the outbox | A change to a reportable field after acceptance should mark the incident for resubmission. Events are a natural trigger |
+| Export | Not built at the time of writing | A natural shape is an application query that builds the submission projection, a pure formatter for the fixed-width file, and an infrastructure service that stores files and responses |
+
+## Mistakes that keep turning up
+
+- Using the statute title to choose the code. "Assault" in a penal code can be 13A, 13B
+  or 13C depending on weapon and injury; "theft" is one of eight larceny codes, or
+  fraud, embezzlement or motor vehicle theft.
+- Treating 13B Simple Assault and 13C Intimidation as the same, or coding a misdemeanor
+  assault with serious injury as 13B.
+- Counting one offense per victim for property crimes, or one per incident for person
+  crimes.
+- Recording a business or "society" as the victim of a crime against a person.
+- Leaving victim-to-offender relationship blank when the offender is known, or filling
+  it in when the only offender is unknown (offender sequence 00).
+- Reporting property value for drugs seized in a drug offense, or omitting quantity and
+  measurement for them.
+- Sending a Group B Arrest Report for an arrest that clears a previously reported
+  Group A incident.
+- Reporting the date the report was taken as the incident date without setting the
+  report-date indicator.
+- Hard-coding values from an older specification. Check `offense-codes.md` and the data
+  element files for 2025.0 changes (for example Criminal Sexual Contact replacing
+  Fondling, Unfounded as a DE 7 value, new relationship and injury codes).
+- Building SRS-style monthly tallies (Return A, hierarchy rule) as the primary output.
+  They are legacy; derive them from NIBRS data only if an agency still needs them.
+
+## Related skills
+
+`rms-data-entry` for how the fields are captured; `ncic-cjis` for descriptor codes and
+security; `rms-interfaces` for delivering the file to the state; `police-analytics` for
+turning NIBRS data into counts and rates; `modern-policing-practices` for Texas
+reporting duties outside UCR.
