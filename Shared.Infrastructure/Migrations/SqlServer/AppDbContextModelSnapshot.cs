@@ -1184,6 +1184,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("AutoLinkNamesOnDefinitiveIdentifier")
+                        .HasColumnType("bit");
+
                     b.Property<string>("GoogleMapsApiKey")
                         .HasColumnType("nvarchar(max)");
 

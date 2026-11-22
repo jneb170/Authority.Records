@@ -831,7 +831,7 @@ internal static class DemoDataset
         private async Task CreateNameAsync(PersonSeed p)
         {
             var dlState = p.Dl is null ? null : Pick(PicklistTypes.State, StateCode);
-            var recordNumber = await _sender.Send(new CreateNameCommand(
+            var recordNumber = (await _sender.Send(new CreateNameCommand(
                 NameType: NameTypes.Person,
                 LastOrBusinessName: p.Last,
                 FirstName: p.First,
@@ -853,7 +853,7 @@ internal static class DemoDataset
                 IsCitizen: true,
                 DeceasedDate: null,
                 PrimaryPhone: p.Phone,
-                EthnicityId: Pick(PicklistTypes.Ethnicity, p.Ethnicity)));
+                EthnicityId: Pick(PicklistTypes.Ethnicity, p.Ethnicity)))).RecordNumber;
 
             var nameId = await db.Names.AsNoTracking()
                 .Where(n => n.RecordNumber == recordNumber).Select(n => n.Id).SingleAsync();

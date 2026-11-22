@@ -1,0 +1,127 @@
+@page "/admin/name-index-settings"
+@attribute [Authorize(Roles = RoleNames.Admin)]
+@inject IMediator Mediator
+@using MediatR
+@using Microsoft.AspNetCore.Authorization
+@using Modules.Records.Application.Configurations.Commands.UpdateNameAutoLinking
+@using Modules.Records.Application.Configurations.Queries.GetNameIndexSettings
+
+<AppPageTitle Title="Name Index Settings" />
+
+<div class="page-header">
+    <div>
+        <h2 class="page-header-title"><i class="bi bi-person-lines-fill"></i> Name Index Settings</h2>
+        <div class="page-header-sub">How new names join the name index. These settings apply to every agency in the jurisdiction.</div>
+    </div>
+</div>
+
+<StatusMessage Kind="error" Message="@_error" OnDismiss="() => _error = null" />
+<StatusMessage Kind="success" Message="@_success" OnDismiss="() => _success = null" />
+
+@if (_loading)
+{
+    <LoadingSpinner />
+}
+else
+{
+    <div class="card mb-4">
+        <div class="card-header"><strong>Automatic linking</strong></div>
+        <div class="card-body">
+            <p class="text-muted small mb-3">
+                When someone creates a person, the system always shows possible matches already in the index.
+                This setting decides whether it may also act on a match by itself.
+            </p>
+
+            <fieldset>
+                <legend class="visually-hidden">Automatic linking</legend>
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="radio" name="autoLink" id="autoLinkNever"
+                           checked="@(!_pending)" @onchange="() => _pending = false" />
+                    <label class="form-check-label" for="autoLinkNever">
+                        <strong>Never</strong> (default)
+                        <span class="d-block text-muted small">Every new name entry creates a record. A person decides each link and merges duplicates later.</span>
+                    </label>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="autoLink" id="autoLinkFbi"
+                           checked="@_pending" @onchange="() => _pending = true" />
+                    <label class="form-check-label" for="autoLinkFbi">
+                        <strong>On an exact FBI number match</strong>
+                        <span class="d-block text-muted small">
+                            If a new person's FBI number matches exactly one existing person, no new record is created and the existing one opens instead.
+                            Each link is written to the audit log. Names, dates of birth and other numbers never link automatically.
+                        </span>
+                    </label>
+                </div>
+            </fieldset>
+        </div>
+        <div class="card-footer d-flex gap-2 justify-content-end">
+            <button class="btn btn-outline-secondary btn-sm" @onclick="() => _pending = _saved" disabled="@(!HasChanges || _saving)">
+                <i class="bi bi-arrow-counterclockwise me-1"></i>Discard Changes
+            </button>
+            <button class="btn btn-primary btn-sm" @onclick="SaveAsync" disabled="@(!HasChanges || _saving)">
+                @if (_saving)
+                {
+                    <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                }
+                else
+                {
+                    <i class="bi bi-floppy-fill me-1" aria-hidden="true"></i>
+                }
+                Save Changes
+            </button>
+        </div>
+    </div>
+}
+
+@code {
+    private bool _loading = true;
+    private bool _saving;
+    private string? _error;
+    private string? _success;
+
+    private bool _saved;
+    private bool _pending;
+
+    private bool HasChanges => _pending != _saved;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var settings = await Mediator.Send(new GetNameIndexSettingsQuery());
+            _saved = _pending = settings.AutoLinkOnDefinitiveIdentifier;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+        _error = null;
+        _success = null;
+        try
+        {
+            await Mediator.Send(new UpdateNameAutoLinkingCommand(_pending));
+            _saved = _pending;
+            _success = _saved
+                ? "Automatic linking is on for exact FBI number matches."
+                : "Automatic linking is off. Every new name entry creates a record.";
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

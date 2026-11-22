@@ -514,6 +514,7 @@ public sealed class GetRecordRelationshipsHandlerTests
         public DbSet<NameMatchKeyReadModel> NameMatchKeyReadModels => throw new NotImplementedException();
         public DbSet<NameNickname> NameNicknames => throw new NotImplementedException();
         public DbSet<NameDuplicateCandidate> NameDuplicateCandidates => throw new NotImplementedException();
+        public DbSet<Modules.Records.Domain.Common.JurisdictionConfiguration> JurisdictionConfigurations => throw new NotImplementedException();
         public DbSet<NameDuplicateScanState> NameDuplicateScanStates => throw new NotImplementedException();
 
         public void Detach<TEntity>(TEntity entity) where TEntity : class =>

@@ -119,9 +119,9 @@ public sealed class AgencyIsolationTests : IDisposable
     public async Task Names_are_shared_across_agencies_in_the_jurisdiction()
     {
         ActAs(UserA, AgencyA);
-        var recordNumber = await Send(new CreateNameCommand(
+        var recordNumber = (await Send(new CreateNameCommand(
             "Individual", "Carter", "Marcus", null, null, null, null, null, null,
-            null, null, null, null, null, null, null, null, null, false, null));
+            null, null, null, null, null, null, null, null, null, false, null))).RecordNumber;
 
         ActAs(UserB, AgencyB);
         Guid nameId;
@@ -157,9 +157,9 @@ public sealed class AgencyIsolationTests : IDisposable
     {
         var (incidentId, _, _) = await SeedAgencyARecordsAsync();
         ActAs(UserA, AgencyA);
-        var nameRecordNumber = await Send(new CreateNameCommand(
+        var nameRecordNumber = (await Send(new CreateNameCommand(
             "Individual", "Shared", "Person", null, null, null, null, null, null,
-            null, null, null, null, null, null, null, null, null, false, null));
+            null, null, null, null, null, null, null, null, null, false, null))).RecordNumber;
 
         ActAs(UserB, AgencyB);
         var asB = await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)));

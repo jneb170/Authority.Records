@@ -169,7 +169,7 @@ no review date is not allowed.
 
 | Signal | Strength | Action |
 |---|---|---|
-| Same SID or FBI number | Definitive | May auto-link; logged and reversible |
+| Same SID or FBI number | Definitive | May auto-link when an administrator switches automatic linking on (section 11); logged |
 | Same driver licence number and state | Very strong | Present as top candidate |
 | Same SSN | Strong | Never auto-merge on SSN alone |
 | Same last name, first name and date of birth | Strong | Twins and common names give false positives |
@@ -397,5 +397,5 @@ highest-value missing link, and NIBRS victim and offender reporting depends on i
 | Businesses | In the MNI (today) or in the MOI | Keep in the MNI |
 | Hidden linked reports | Count, locked row or nothing | Decide per deployment; default to nothing |
 | Who may merge | Any editor or records staff only | **Decided:** the name index reviewer group (`RoleGroups.NameIndexReviewers`: administrators, supervisors and records staff), the same group that works the duplicate review queue |
-| Automatic linking | Never, or on definitive identifiers only | On SID or FBI number only, logged and reversible |
+| Automatic linking | Never, or on definitive identifiers only | **Decided:** never by default, with a jurisdiction setting an administrator can switch on (Admin, Name Index Settings). When on, a new identified person whose FBI number exactly matches one existing identified person is not created; the existing record opens instead and an audit entry records the link. No match, or more than one, creates the record. Switching the setting is audited. SID joins the rule when an intake path supplies one on entry (imports, interfaces) |
 | Code table source | Hand-built or loaded from the NCIC Code Manual | Load from the agency's current manual; NCIC make and model tables are too large to maintain by hand |

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.DTOs;
 
 namespace Modules.Records.UI.Services;
@@ -22,7 +23,7 @@ public interface INameService
         Guid?   eyeColorId           = null,
         string? driversLicenseNumber = null,
         Guid?   driversLicenseStateId = null);
-    Task<long> CreateAsync(
+    Task<CreateNameResult> CreateAsync(
         string nameType,
         string lastOrBusinessName,
         string? firstName,

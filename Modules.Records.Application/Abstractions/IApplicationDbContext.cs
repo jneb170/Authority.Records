@@ -1,5 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
 
@@ -58,6 +59,7 @@ public interface IApplicationDbContext
     DbSet<NameMatchKeyReadModel> NameMatchKeyReadModels { get; }
     DbSet<NameNickname> NameNicknames { get; }
     DbSet<NameDuplicateCandidate> NameDuplicateCandidates { get; }
+    DbSet<JurisdictionConfiguration> JurisdictionConfigurations { get; }
     DbSet<NameDuplicateScanState> NameDuplicateScanStates { get; }
 
     DbSet<AgencyConfiguration> AgencyConfigurations { get; }

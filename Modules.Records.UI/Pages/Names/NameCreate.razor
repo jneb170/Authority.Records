@@ -299,7 +299,7 @@
         _vm.ErrorMessage = null;
         try
         {
-            var recordNumber = await NameService.CreateAsync(
+            var result = await NameService.CreateAsync(
                 _vm.NameType,
                 _vm.LastOrBusinessName,
                 _vm.IsPerson ? _vm.FirstName : null,
@@ -330,7 +330,11 @@
                 _vm.IsPerson ? _vm.SkinToneId : null,
                 _vm.IsPerson && _vm.IsUnidentified);
 
-            Nav.NavigateTo($"/names/{recordNumber}?autoModify=true");
+            // Automatic linking (if an administrator switched it on) used an existing person
+            // instead of creating a duplicate: open that record read-only and say why.
+            Nav.NavigateTo(result.LinkedToExisting
+                ? $"/names/{result.RecordNumber}?autoLinked=true"
+                : $"/names/{result.RecordNumber}?autoModify=true");
         }
         catch (Exception ex)
         {

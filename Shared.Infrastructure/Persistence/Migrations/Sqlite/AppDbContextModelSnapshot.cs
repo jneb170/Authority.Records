@@ -1179,6 +1179,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("AutoLinkNamesOnDefinitiveIdentifier")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("GoogleMapsApiKey")
                         .HasColumnType("TEXT");
 

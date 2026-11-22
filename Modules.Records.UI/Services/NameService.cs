@@ -52,7 +52,7 @@ public sealed class NameService : INameService
             hairColorId, eyeColorId,
             driversLicenseNumber, driversLicenseStateId));
 
-    public Task<long> CreateAsync(
+    public Task<CreateNameResult> CreateAsync(
         string nameType,
         string lastOrBusinessName,
         string? firstName,

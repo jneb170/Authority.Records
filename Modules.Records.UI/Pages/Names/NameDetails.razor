@@ -84,6 +84,7 @@ else if (_name is not null)
 
     <StatusMessage Kind="error" Message="@_actionError" OnDismiss="() => _actionError = null" />
     <StatusMessage Kind="success" Message="@_saveSuccessMessage" OnDismiss="() => _saveSuccessMessage = null" />
+    <StatusMessage Kind="info" Message="@_autoLinkedMessage" OnDismiss="() => _autoLinkedMessage = null" />
 
     <!-- Modify Mode Bar -->
     <div class="record-toolbar mb-3">
@@ -653,6 +654,12 @@ else if (_name is not null)
     [SupplyParameterFromQuery(Name = "autoModify")]
     public bool AutoModify { get; set; }
 
+    /// <summary>Set by Create Name when automatic linking used this existing record instead of creating one.</summary>
+    [SupplyParameterFromQuery(Name = "autoLinked")]
+    public bool AutoLinked { get; set; }
+
+    private string? _autoLinkedMessage;
+
     private Guid _nameId;
     private NameDto? _name;
     private bool _loading = true;
@@ -763,6 +770,10 @@ else if (_name is not null)
         await LoadAsync();
         await LoadLockTimeoutAsync();
         _canWrite = await AuthState.IsInRoleGroupAsync(RoleGroups.RecordWriters);
+
+        if (AutoLinked)
+            _autoLinkedMessage = "No new record was created. The FBI number you entered matches this existing person, "
+                + "so automatic linking opened this record instead. Check it is the same person; if it is not, correct the FBI number on one of the records.";
 
         if (AutoModify && _canWrite)
             await EnterModifyModeAsync();
