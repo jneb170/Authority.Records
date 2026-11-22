@@ -109,7 +109,11 @@ public sealed class NameMatchKeyReadModel
         foreach (var alias in name.Aliases.Where(a => !a.IsRemoved))
         {
             var aliasFirst = MatchNormalizer.Name(alias.FirstName);
-            foreach (var form in MatchNormalizer.NameForms(alias.LastOrBusinessName))
+            var aliasForms = MatchNormalizer.NameForms(alias.LastOrBusinessName);
+            // A business name is compared whole (NameMatcher), and each alias row becomes an alias
+            // of the profile, so a business alias gets its joined form only: its parts ("LLC",
+            // "AUTO") would otherwise match other businesses as whole names.
+            foreach (var form in name.NameType == NameTypes.Business ? aliasForms.Take(1) : aliasForms)
                 keys.Add(New(name, AliasKeySource, alias.Id, form, aliasFirst, dob));
         }
 

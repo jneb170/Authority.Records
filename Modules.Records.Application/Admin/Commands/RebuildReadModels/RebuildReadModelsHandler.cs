@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Cases;
+using Modules.Records.Application.Names.Duplicates;
 using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
@@ -134,6 +135,9 @@ public sealed class RebuildReadModelsHandler
         var stateIdTypeIds = await NameMatchKeyLoader.StateIdTypeIdsAsync(_db, jid, cancellationToken);
         var nameMatchKeys = names.SelectMany(n => NameMatchKeyReadModel.KeysFor(n, stateIdTypeIds)).ToList();
         _db.NameMatchKeyReadModels.AddRange(nameMatchKeys);
+        // The keys were cleared and rebuilt (new kinds of key included after an upgrade), and a
+        // scan running meanwhile saw them part-built, so the next duplicate scan looks at every name.
+        await NameDuplicateScanRequests.RequestFullScanAsync(_db, jid, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
 
         // ── 3. Rebuild Arrests ───────────────────────────────────────────────

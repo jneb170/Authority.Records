@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -27,9 +28,9 @@ public sealed class ScanNameDuplicatesHandler : IRequestHandler<ScanNameDuplicat
 
     private static readonly TimeSpan Overlap = TimeSpan.FromMinutes(1);
 
-    // One scan at a time in this process: the background scan and a reviewer's "scan now" would
-    // otherwise race to add the same pair.
-    private static readonly SemaphoreSlim Gate = new(1, 1);
+    // One scan at a time per jurisdiction in this process: the background scan and a reviewer's
+    // "scan now" would otherwise race to add the same pair.
+    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> Gates = new();
 
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
@@ -45,23 +46,25 @@ public sealed class ScanNameDuplicatesHandler : IRequestHandler<ScanNameDuplicat
 
     public async Task<NameDuplicateScanResult> Handle(ScanNameDuplicatesCommand request, CancellationToken cancellationToken)
     {
-        if (!await Gate.WaitAsync(0, cancellationToken))
+        var jurisdictionId = _tenantProvider.GetJurisdictionId();
+        var gate = Gates.GetOrAdd(jurisdictionId, _ => new SemaphoreSlim(1, 1));
+        if (!await gate.WaitAsync(0, cancellationToken))
             return new NameDuplicateScanResult(0, 0, 0, AlreadyRunning: true);
 
         try
         {
-            return await ScanAsync(request.FullScan, cancellationToken);
+            return await ScanAsync(jurisdictionId, request.FullScan, cancellationToken);
         }
         finally
         {
-            Gate.Release();
+            gate.Release();
         }
     }
 
-    private async Task<NameDuplicateScanResult> ScanAsync(bool fullScan, CancellationToken cancellationToken)
+    private async Task<NameDuplicateScanResult> ScanAsync(Guid jurisdictionId, bool fullScan, CancellationToken cancellationToken)
     {
-        var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var startedAtUtc = DateTime.UtcNow;
+        var fullScanRequestsAtStart = NameDuplicateScanRequests.CountFor(jurisdictionId);
 
         var state = await _db.NameDuplicateScanStates.FirstOrDefaultAsync(s => s.JurisdictionId == jurisdictionId, cancellationToken);
         if (state is null)
@@ -98,7 +101,7 @@ public sealed class ScanNameDuplicatesHandler : IRequestHandler<ScanNameDuplicat
                 closed++;
             }
 
-            await _db.SaveChangesAsync(cancellationToken);
+            await SaveAsync(cancellationToken);
         }
 
         foreach (var batch in changed.Where(n => !n.IsDeleted).Select(n => n.Id).Chunk(BatchSize))
@@ -147,7 +150,7 @@ public sealed class ScanNameDuplicatesHandler : IRequestHandler<ScanNameDuplicat
                                                            && !stillMatching.Contains(p.OtherThan(nameId))));
             }
 
-            await _db.SaveChangesAsync(cancellationToken);
+            await SaveAsync(cancellationToken);
         }
 
         foreach (var pair in noLongerMatching.Distinct().Where(p => !touchedThisScan.Contains(p.Id) && p.Status == NameDuplicateStatuses.Open))
@@ -157,8 +160,37 @@ public sealed class ScanNameDuplicatesHandler : IRequestHandler<ScanNameDuplicat
         }
 
         state.Completed(startedAtUtc, DateTime.UtcNow, scanned, found, closed);
-        await _db.SaveChangesAsync(cancellationToken);
+
+        // A full scan asked for while this one ran (a nickname change or a rebuild) was stored on
+        // the state, which Completed just overwrote, and names scanned before it used the old
+        // table or keys: ask again.
+        if (NameDuplicateScanRequests.CountFor(jurisdictionId) != fullScanRequestsAtStart)
+            state.RequestFullScan();
+
+        await SaveAsync(cancellationToken);
         return new NameDuplicateScanResult(scanned, found, closed);
+    }
+
+    /// <summary>
+    /// Saves the scan's changes. A reviewer may dismiss or reopen a pair the scan holds while it
+    /// runs; the reviewer's decision wins, so that pair is reloaded, the scan's change to it is
+    /// dropped, and the rest is saved again.
+    /// </summary>
+    private async Task SaveAsync(CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await _db.SaveChangesAsync(cancellationToken);
+                return;
+            }
+            catch (DbUpdateConcurrencyException ex) when (attempt < 3)
+            {
+                foreach (var entry in ex.Entries)
+                    await entry.ReloadAsync(cancellationToken);
+            }
+        }
     }
 
     private Task<List<NameDuplicateCandidate>> PairsInvolvingAsync(
