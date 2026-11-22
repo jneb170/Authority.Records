@@ -281,7 +281,7 @@ internal static class DemoDataset
         double Lat, double Lng, string? Apt = null, string? PreDirection = null);
 
     private sealed record PersonSeed(
-        string Key, string Last, string First, string? Middle, string Sex, string Race,
+        string Key, string Last, string First, string? Middle, string Sex, string Race, string Ethnicity,
         DateTime Dob, int Height, int Weight, string Hair, string Eyes, string? Dl,
         string? HomeKey, string? Phone);
 
@@ -435,20 +435,20 @@ internal static class DemoDataset
 
     private static readonly PersonSeed[] People =
     [
-        new("carter",   "Carter",   "Marcus",  "James",   "M", "B", new(1994, 3, 12),  71, 185, "BLK", "BRN", "41872256", "willow1450", "972-555-0142"),
-        new("alvarez",  "Alvarez",  "Sofia",   "Isabel",  "F", "H", new(1988, 7, 22),  64, 135, "BRN", "BRN", "30219874", "pecan610",   "972-555-0178"),
-        new("nguyen",   "Nguyen",   "Daniel",  "Minh",    "M", "A", new(1979, 11, 2),  68, 160, "BLK", "BRN", "27736410", "lakeview88", "972-555-0115"),
-        new("brooks",   "Brooks",   "Hannah",  "Lee",     "F", "W", new(2001, 5, 30),  66, 140, "BLD", "BLU", "45590123", "elm415",     "972-555-0193"),
-        new("hollis",   "Hollis",   "Raymond", "Earl",    "M", "W", new(1967, 1, 18),  70, 210, "GRY", "BLU", null,       null,         null),
-        new("whitaker", "Whitaker", "Eleanor", "Mae",     "F", "W", new(1941, 9, 9),   62, 120, "WHT", "HAZ", null,       "oak22",      "972-555-0107"),
-        new("reyes",    "Reyes",    "Anthony", "Michael", "M", "H", new(1998, 12, 4),  69, 175, "BLK", "BRN", "48812037", "elm415",     null),
-        new("patel",    "Patel",    "Priya",   null,      "F", "A", new(1990, 2, 14),  63, 125, "BLK", "BRN", "39904418", null,         "972-555-0166"),
-        new("doyle",    "Doyle",    "Kevin",   "Patrick", "M", "W", new(1985, 6, 27),  73, 230, "RED", "GRN", "33671205", null,         "972-555-0121"),
-        new("simmons",  "Simmons",  "Tyler",   "Ray",     "M", "B", new(1996, 8, 19),  72, 190, "BLK", "BRN", "46120987", null,         "972-555-0154"),
-        new("foster",   "Foster",   "Jessica", "Lynn",    "F", "W", new(2004, 10, 11), 65, 130, "BRN", "GRN", "50017733", null,         null),
-        new("kim",      "Kim",      "Jason",   "Ho",      "M", "A", new(1975, 4, 3),   67, 165, "BLK", "BRN", "25548861", null,         "972-555-0139"),
-        new("morales",  "Morales",  "Luis",    "Antonio", "M", "H", new(2003, 1, 25),  68, 155, "BLK", "BRN", null,       null,         null),
-        new("bennett",  "Bennett",  "Chloe",   "Anne",    "F", "W", new(2006, 3, 8),   64, 120, "BLD", "BLU", "52230419", null,         null),
+        new("carter",   "Carter",   "Marcus",  "James",   "M", "B", "N", new(1994, 3, 12),  71, 185, "BLK", "BRO", "41872256", "willow1450", "972-555-0142"),
+        new("alvarez",  "Alvarez",  "Sofia",   "Isabel",  "F", "W", "H", new(1988, 7, 22),  64, 135, "BRO", "BRO", "30219874", "pecan610",   "972-555-0178"),
+        new("nguyen",   "Nguyen",   "Daniel",  "Minh",    "M", "A", "N", new(1979, 11, 2),  68, 160, "BLK", "BRO", "27736410", "lakeview88", "972-555-0115"),
+        new("brooks",   "Brooks",   "Hannah",  "Lee",     "F", "W", "N", new(2001, 5, 30),  66, 140, "BLN", "BLU", "45590123", "elm415",     "972-555-0193"),
+        new("hollis",   "Hollis",   "Raymond", "Earl",    "M", "W", "N", new(1967, 1, 18),  70, 210, "GRY", "BLU", null,       null,         null),
+        new("whitaker", "Whitaker", "Eleanor", "Mae",     "F", "W", "N", new(1941, 9, 9),   62, 120, "WHI", "HAZ", null,       "oak22",      "972-555-0107"),
+        new("reyes",    "Reyes",    "Anthony", "Michael", "M", "W", "H", new(1998, 12, 4),  69, 175, "BLK", "BRO", "48812037", "elm415",     null),
+        new("patel",    "Patel",    "Priya",   null,      "F", "A", "N", new(1990, 2, 14),  63, 125, "BLK", "BRO", "39904418", null,         "972-555-0166"),
+        new("doyle",    "Doyle",    "Kevin",   "Patrick", "M", "W", "N", new(1985, 6, 27),  73, 230, "RED", "GRN", "33671205", null,         "972-555-0121"),
+        new("simmons",  "Simmons",  "Tyler",   "Ray",     "M", "B", "N", new(1996, 8, 19),  72, 190, "BLK", "BRO", "46120987", null,         "972-555-0154"),
+        new("foster",   "Foster",   "Jessica", "Lynn",    "F", "W", "N", new(2004, 10, 11), 65, 130, "BRO", "GRN", "50017733", null,         null),
+        new("kim",      "Kim",      "Jason",   "Ho",      "M", "A", "N", new(1975, 4, 3),   67, 165, "BLK", "BRO", "25548861", null,         "972-555-0139"),
+        new("morales",  "Morales",  "Luis",    "Antonio", "M", "W", "H", new(2003, 1, 25),  68, 155, "BLK", "BRO", null,       null,         null),
+        new("bennett",  "Bennett",  "Chloe",   "Anne",    "F", "W", "N", new(2006, 3, 8),   64, 120, "BLN", "BLU", "52230419", null,         null),
     ];
 
     private const string DpsPrefix = "dps:";
@@ -649,11 +649,8 @@ internal static class DemoDataset
             foreach (var type in types)
                 await _sender.Send(new SeedDefaultPicklistItemsCommand(type));
 
-            // Person descriptors and states, which the Test Data page seeds manually.
-            await EnsurePicklistAsync(PicklistTypes.Sex, FakeNameData.SexDefaults);
-            await EnsurePicklistAsync(PicklistTypes.Race, FakeNameData.RaceDefaults);
-            await EnsurePicklistAsync(PicklistTypes.HairColor, FakeNameData.HairColorDefaults);
-            await EnsurePicklistAsync(PicklistTypes.EyeColor, FakeNameData.EyeColorDefaults);
+            // Sex, race, hair and eye colour now have NCIC system defaults, seeded above.
+            // Suffixes and states, which the Test Data page seeds manually.
             await EnsurePicklistAsync(PicklistTypes.Suffix, FakeNameData.SuffixDefaults);
             await EnsurePicklistAsync(PicklistTypes.State,
                 FakeNameData.States.Select((s, i) => (s.Value, s.Label, i + 1)).ToArray());
@@ -686,6 +683,7 @@ internal static class DemoDataset
                          PicklistTypes.Sex, PicklistTypes.Race, PicklistTypes.HairColor, PicklistTypes.EyeColor,
                          PicklistTypes.State, PicklistTypes.StreetType, PicklistTypes.Direction,
                          PicklistTypes.Country, PicklistTypes.ArrestType,
+                         PicklistTypes.Ethnicity,
                      })
             {
                 _picklistIds[type] = (await _picklists.GetItemsAsync(type, activeOnly: false))
@@ -792,7 +790,8 @@ internal static class DemoDataset
                 SocialSecurityNumber: null,
                 IsCitizen: true,
                 DeceasedDate: null,
-                PrimaryPhone: p.Phone));
+                PrimaryPhone: p.Phone,
+                EthnicityId: Pick(PicklistTypes.Ethnicity, p.Ethnicity)));
 
             var nameId = await db.Names.AsNoTracking()
                 .Where(n => n.RecordNumber == recordNumber).Select(n => n.Id).SingleAsync();
@@ -812,7 +811,8 @@ internal static class DemoDataset
                         Pick(PicklistTypes.HairColor, p.Hair), Pick(PicklistTypes.EyeColor, p.Eyes),
                         SuffixId: null, PlaceOfBirth: null, FbiNumber: null, LocalNumber: null,
                         SocialSecurityNumber: null, IsCitizen: true, DeceasedDate: null,
-                        PrimaryLocationId: homeId, PrimaryPhone: p.Phone));
+                        PrimaryLocationId: homeId, PrimaryPhone: p.Phone,
+                        EthnicityId: Pick(PicklistTypes.Ethnicity, p.Ethnicity)));
                 }
                 finally
                 {

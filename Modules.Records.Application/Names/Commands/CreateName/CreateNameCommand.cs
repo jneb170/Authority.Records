@@ -31,4 +31,9 @@ public sealed record CreateNameCommand(
     string? WorkPhone = null,
     string? WorkPhoneExtension = null,
     string? OtherPhone = null,
-    string? OtherPhoneExtension = null) : IRequest<long>, IRateLimitedCommand;
+    string? OtherPhoneExtension = null,
+    Guid? EthnicityId = null,
+    Guid? SkinToneId = null,
+    bool IsUnidentified = false,
+    string? FingerprintClassification = null,
+    string? ModusOperandi = null) : IRequest<long>, IRateLimitedCommand;

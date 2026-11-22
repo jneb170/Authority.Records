@@ -23,7 +23,9 @@ public sealed class UpdateNameDetailsHandler : IRequestHandler<UpdateNameDetails
 
     public async Task Handle(UpdateNameDetailsCommand request, CancellationToken cancellationToken)
     {
+        // Descriptor history is loaded so a changed description is kept as history.
         var name = await _dbContext.Names
+            .Include(n => n.DescriptorHistory)
             .FirstOrDefaultAsync(n =>
                 n.Id == request.NameId &&
                 n.JurisdictionId == _tenantProvider.GetJurisdictionId(),
@@ -58,7 +60,12 @@ public sealed class UpdateNameDetailsHandler : IRequestHandler<UpdateNameDetails
             request.WorkPhone,
             request.WorkPhoneExtension,
             request.OtherPhone,
-            request.OtherPhoneExtension);
+            request.OtherPhoneExtension,
+            request.EthnicityId,
+            request.SkinToneId,
+            request.IsUnidentified,
+            request.FingerprintClassification,
+            request.ModusOperandi);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

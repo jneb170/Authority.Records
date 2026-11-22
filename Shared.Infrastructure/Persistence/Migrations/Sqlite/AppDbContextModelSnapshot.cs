@@ -738,10 +738,17 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<Guid?>("DriversLicenseStateId")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("EthnicityId")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("EyeColorId")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("FbiNumber")
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FingerprintClassification")
                         .HasMaxLength(20)
                         .HasColumnType("TEXT");
 
@@ -763,6 +770,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<bool>("IsLocked")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("IsUnidentified")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
+
                     b.Property<Guid>("JurisdictionId")
                         .HasColumnType("TEXT");
 
@@ -783,6 +795,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT");
 
                     b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ModusOperandi")
+                        .HasMaxLength(2000)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("NameType")
@@ -826,6 +842,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT");
 
                     b.Property<Guid?>("SexId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("SkinToneId")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("SocialSecurityNumber")
@@ -2740,10 +2759,17 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<Guid?>("DriversLicenseStateId")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("EthnicityId")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("EyeColorId")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("FbiNumber")
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FingerprintClassification")
                         .HasMaxLength(20)
                         .HasColumnType("TEXT");
 
@@ -2764,6 +2790,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsUnidentified")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
 
                     b.Property<Guid>("JurisdictionId")
                         .HasColumnType("TEXT");
@@ -2791,6 +2822,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT");
 
                     b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ModusOperandi")
+                        .HasMaxLength(2000)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("NameType")
@@ -2841,6 +2876,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<Guid?>("SexId")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("SkinToneId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("SocialSecurityNumber")
                         .HasMaxLength(11)
                         .HasColumnType("TEXT");
@@ -2871,6 +2909,349 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .IsUnique();
 
                     b.ToTable("Names");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameAdditionalDateOfBirth", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("DateOfBirth")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("NameId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("RecordedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("RemovedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("RemovedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("SourceOwnerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceOwnerType")
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NameId");
+
+                    b.ToTable("NameAdditionalDatesOfBirth", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameAddress", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("AddressTypeId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("FromDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("LocationId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("NameId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("RecordedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("RemovedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("RemovedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("SourceOwnerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceOwnerType")
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ToDate")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LocationId");
+
+                    b.HasIndex("NameId");
+
+                    b.ToTable("NameAddresses", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameAlias", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("AliasTypeId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FirstName")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LastOrBusinessName")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("MiddleName")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("NameId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("RecordedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("RemovedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("RemovedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("SourceOwnerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceOwnerType")
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NameId");
+
+                    b.ToTable("NameAliases", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameDescriptorEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("EffectiveDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("EyeColorId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("HairColorId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("HeightInches")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("RecordedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("SkinToneId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("SourceOwnerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceOwnerType")
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("SubjectId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("WeightLbs")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SubjectId");
+
+                    b.HasIndex("JurisdictionId", "SubjectId", "EffectiveDate");
+
+                    b.ToTable("NameDescriptorHistory", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameEmail", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Address")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("NameId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("RecordedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("RemovedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("RemovedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("SourceOwnerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceOwnerType")
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NameId");
+
+                    b.ToTable("NameEmails", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameEmployer", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EmployerName")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("EmployerNameId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("FromDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("NameId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Occupation")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("RecordedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("RemovedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("RemovedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("SourceOwnerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceOwnerType")
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ToDate")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EmployerNameId");
+
+                    b.HasIndex("NameId");
+
+                    b.ToTable("NameEmployers", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameIdentifier", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("IdentifierTypeId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("IssuingAuthority")
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("NameId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("RecordedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("RemovedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("RemovedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("SourceOwnerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceOwnerType")
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NameId");
+
+                    b.ToTable("NameIdentifiers", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.NameInvolvement", b =>
@@ -2954,6 +3335,54 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .IsUnique();
 
                     b.ToTable("NameInvolvements", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameScarMarkTattoo", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("BodyLocationId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("NameId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("RecordedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("RemovedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("RemovedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("SourceOwnerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceOwnerType")
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("TypeId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NameId");
+
+                    b.ToTable("NameScarsMarksTattoos", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Narrative", b =>
@@ -3396,6 +3825,80 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameAdditionalDateOfBirth", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Name", null)
+                        .WithMany("AdditionalDatesOfBirth")
+                        .HasForeignKey("NameId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameAddress", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Location", null)
+                        .WithMany()
+                        .HasForeignKey("LocationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Modules.Records.Domain.Entities.Name", null)
+                        .WithMany("Addresses")
+                        .HasForeignKey("NameId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameAlias", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Name", null)
+                        .WithMany("Aliases")
+                        .HasForeignKey("NameId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameDescriptorEntry", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Name", null)
+                        .WithMany("DescriptorHistory")
+                        .HasForeignKey("SubjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameEmail", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Name", null)
+                        .WithMany("Emails")
+                        .HasForeignKey("NameId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameEmployer", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Name", null)
+                        .WithMany()
+                        .HasForeignKey("EmployerNameId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Modules.Records.Domain.Entities.Name", null)
+                        .WithMany("Employers")
+                        .HasForeignKey("NameId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameIdentifier", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Name", null)
+                        .WithMany("Identifiers")
+                        .HasForeignKey("NameId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.NameInvolvement", b =>
                 {
                     b.HasOne("Modules.Records.Domain.Entities.Name", null)
@@ -3403,6 +3906,34 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .HasForeignKey("NameId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameScarMarkTattoo", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Name", null)
+                        .WithMany("ScarsMarksTattoos")
+                        .HasForeignKey("NameId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Name", b =>
+                {
+                    b.Navigation("AdditionalDatesOfBirth");
+
+                    b.Navigation("Addresses");
+
+                    b.Navigation("Aliases");
+
+                    b.Navigation("DescriptorHistory");
+
+                    b.Navigation("Emails");
+
+                    b.Navigation("Employers");
+
+                    b.Navigation("Identifiers");
+
+                    b.Navigation("ScarsMarksTattoos");
                 });
 #pragma warning restore 612, 618
         }

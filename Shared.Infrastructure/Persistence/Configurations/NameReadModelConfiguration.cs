@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Modules.Records.Application.ReadModels;
@@ -57,5 +58,9 @@ public sealed class NameReadModelConfiguration : IEntityTypeConfiguration<NameRe
         builder.HasIndex(x => new { x.JurisdictionId, x.SuffixId });
         builder.HasIndex(x => new { x.JurisdictionId, x.DeceasedDate });
         builder.HasIndex(x => x.DriversLicenseNumber);
+
+        builder.Property(x => x.IsUnidentified).HasDefaultValue(false);
+        builder.Property(x => x.FingerprintClassification).HasMaxLength(Name.FingerprintClassificationMaxLength);
+        builder.Property(x => x.ModusOperandi).HasMaxLength(Name.ModusOperandiMaxLength);
     }
 }

@@ -113,6 +113,7 @@ public sealed class RebuildReadModelsHandler
                   deceasedDate:          n.DeceasedDate,
                  createdAtUtc:          n.CreatedAt,
                  createdBy:             n.CreatedBy);
+            rm.ApplyIndexDetail(n.EthnicityId, n.SkinToneId, n.IsUnidentified, n.FingerprintClassification, n.ModusOperandi);
             rm.ApplyLocationChanged(n.PrimaryLocationId, n.SecondaryLocationId);
             rm.ApplyModifiedAudit(n.ModifiedBy, n.ModifiedAt, n.CreatedAt);
             return rm;

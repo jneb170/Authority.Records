@@ -266,6 +266,19 @@ else if (_name is not null)
                             </div>
                         }
                     </div>
+                    <div class="col-sm-6 col-md-3 d-flex align-items-end pb-1">
+                        @if (_modifyMode)
+                        {
+                            <div class="form-check" title="An unidentified person entered on purpose (John or Jane Doe). Such entries are not treated as the same person because they share a placeholder name.">
+                                <input type="checkbox" class="form-check-input" id="cbUnidentified" @bind="_editIsUnidentified" />
+                                <label class="form-check-label" for="cbUnidentified">Unidentified person</label>
+                            </div>
+                        }
+                        else if (_name.IsUnidentified)
+                        {
+                            <span class="badge bg-warning text-dark"><i class="bi bi-person-fill-exclamation me-1"></i>Unidentified person</span>
+                        }
+                    </div>
                 }
             </div>
             </EditForm>
@@ -346,6 +359,17 @@ else if (_name is not null)
                         }
                     </div>
                     <div class="col-sm-6 col-md-3">
+                        <label class="@LabelClass">Ethnicity</label>
+                        @if (_modifyMode)
+                        {
+                            <PicklistSelect PicklistType="@PicklistTypes.Ethnicity" @bind-Value="_editEthnicityId" />
+                        }
+                        else
+                        {
+                            <p class="form-control-plaintext form-control-sm ps-0 fw-semibold mb-0">@(_ethnicityLabel ?? "—")</p>
+                        }
+                    </div>
+                    <div class="col-sm-6 col-md-3">
                         <label class="@LabelClass">Date of Birth</label>
                         @if (_modifyMode)
                         {
@@ -421,6 +445,17 @@ else if (_name is not null)
                             <p class="form-control-plaintext form-control-sm ps-0 fw-semibold mb-0">@(_eyeColorLabel ?? "—")</p>
                         }
                     </div>
+                    <div class="col-sm-6 col-md-3">
+                        <label class="@LabelClass">Skin Tone</label>
+                        @if (_modifyMode)
+                        {
+                            <PicklistSelect PicklistType="@PicklistTypes.SkinTone" @bind-Value="_editSkinToneId" />
+                        }
+                        else
+                        {
+                            <p class="form-control-plaintext form-control-sm ps-0 fw-semibold mb-0">@(_skinToneLabel ?? "—")</p>
+                        }
+                    </div>
                 </div>
             </div>
         </div>
@@ -460,6 +495,12 @@ else if (_name is not null)
                             <ValidationMessage For="() => _editVm.LocalNumber" />
                         </FormField>
                     </div>
+                    <div class="col-sm-6 col-md-4">
+                        <label class="@LabelClass" for="name-fpc">Fingerprint Class (FPC)</label>
+                        <input id="name-fpc" maxlength="@Modules.Records.Domain.Entities.Name.FingerprintClassificationMaxLength" readonly="@(!_modifyMode)"
+                               class="@(_modifyMode ? "form-control form-control-sm text-uppercase" : "form-control-plaintext form-control-sm ps-0 fw-semibold mb-0")"
+                               @bind="_editFingerprintClassification" placeholder="—" />
+                    </div>
                 </div>
                 </EditForm>
             </div>
@@ -493,6 +534,23 @@ else if (_name is not null)
                     </div>
                 </div>
                 </EditForm>
+            </div>
+        </div>
+
+        <!-- Modus Operandi -->
+        <div class="card record-content-card mb-4">
+            <div class="card-body">
+                <h6 class="card-title">Modus Operandi</h6>
+                @if (_modifyMode)
+                {
+                    <textarea class="form-control form-control-sm" rows="3" maxlength="@Modules.Records.Domain.Entities.Name.ModusOperandiMaxLength"
+                              aria-label="Modus operandi" placeholder="How the person is known to operate"
+                              @bind="_editModusOperandi"></textarea>
+                }
+                else
+                {
+                    <p class="mb-0 @(string.IsNullOrWhiteSpace(_name.ModusOperandi) ? "text-muted" : null)" style="white-space: pre-wrap">@(_name.ModusOperandi ?? "—")</p>
+                }
             </div>
         </div>
     }
@@ -561,6 +619,12 @@ else if (_name is not null)
                          OnCreated="OnSecondaryLocationCreatedAsync"
                          OnCleared="OnSecondaryLocationCleared"
                          OnCancelled="() => _showSecondaryLocationModal = false" />
+
+    <NameProfilePanel @ref="_profilePanel"
+                      NameId="_name.Id"
+                      NameType="@_name.NameType"
+                      CanModify="_modifyMode"
+                      OnDescriptorsChanged="OnProfileDescriptorsChangedAsync" />
 
     <MugshotGallery NameId="_name.Id" CanModify="_modifyMode" />
 
@@ -632,6 +696,12 @@ else if (_name is not null)
     private string? _editOtherPhoneExtension;
     private bool _editIsCitizen;
     private DateTime? _editDeceasedDate;
+    private Guid? _editEthnicityId;
+    private Guid? _editSkinToneId;
+    private bool _editIsUnidentified;
+    private string? _editFingerprintClassification;
+    private string? _editModusOperandi;
+    private NameProfilePanel? _profilePanel;
     private bool _showSwitchTypeConfirm;
     private Guid?  _editPrimaryLocationId;
     private string? _editPrimaryLocationDisplay;
@@ -649,6 +719,8 @@ else if (_name is not null)
     private string? _eyeColorLabel;
     private string? _dlStateLabel;
     private string? _suffixLabel;
+    private string? _ethnicityLabel;
+    private string? _skinToneLabel;
 
     private string? _createdByName;
     private string? _modifiedByName;
@@ -757,6 +829,11 @@ else if (_name is not null)
         _editDeceasedDate          = _name.DeceasedDate;
         _editPrimaryLocationId     = _name.PrimaryLocationId;
         _editSecondaryLocationId   = _name.SecondaryLocationId;
+        _editEthnicityId           = _name.EthnicityId;
+        _editSkinToneId            = _name.SkinToneId;
+        _editIsUnidentified        = _name.IsUnidentified;
+        _editFingerprintClassification = _name.FingerprintClassification;
+        _editModusOperandi         = _name.ModusOperandi;
         _editSnapshot = ComputeEditSnapshot();
     }
 
@@ -768,7 +845,8 @@ else if (_name is not null)
             _editVm.FbiNumber, _editVm.LocalNumber,
             _editPrimaryPhone, _editPrimaryPhoneExtension, _editWorkPhone, _editWorkPhoneExtension, _editOtherPhone, _editOtherPhoneExtension,
             _editVm.Ssn, _editIsCitizen, _editDeceasedDate,
-            _editPrimaryLocationId, _editSecondaryLocationId);
+            _editPrimaryLocationId, _editSecondaryLocationId,
+            _editEthnicityId, _editSkinToneId, _editIsUnidentified, _editFingerprintClassification, _editModusOperandi);
 
     private bool HasPendingChanges =>
         _modifyMode && (_editSnapshot != ComputeEditSnapshot() || _createdForeignRecords.Count > 0);
@@ -890,6 +968,8 @@ else if (_name is not null)
             if (_name.EyeColorId.HasValue)   picklistIds.Add(_name.EyeColorId.Value);
             if (_name.DriversLicenseStateId.HasValue) picklistIds.Add(_name.DriversLicenseStateId.Value);
             if (_name.SuffixId.HasValue)     picklistIds.Add(_name.SuffixId.Value);
+            if (_name.EthnicityId.HasValue)  picklistIds.Add(_name.EthnicityId.Value);
+            if (_name.SkinToneId.HasValue)   picklistIds.Add(_name.SkinToneId.Value);
 
             if (picklistIds.Count > 0)
             {
@@ -900,6 +980,13 @@ else if (_name is not null)
                 _eyeColorLabel = _name.EyeColorId.HasValue  ? labels.GetValueOrDefault(_name.EyeColorId.Value) : null;
                 _dlStateLabel  = _name.DriversLicenseStateId.HasValue ? labels.GetValueOrDefault(_name.DriversLicenseStateId.Value) : null;
                 _suffixLabel   = _name.SuffixId.HasValue     ? labels.GetValueOrDefault(_name.SuffixId.Value) : null;
+                _ethnicityLabel = _name.EthnicityId.HasValue ? labels.GetValueOrDefault(_name.EthnicityId.Value) : null;
+                _skinToneLabel = _name.SkinToneId.HasValue   ? labels.GetValueOrDefault(_name.SkinToneId.Value) : null;
+            }
+            else
+            {
+                _sexLabel = _raceLabel = _hairColorLabel = _eyeColorLabel = _dlStateLabel = _suffixLabel = null;
+                _ethnicityLabel = _skinToneLabel = null;
             }
         }
         catch (Exception ex)
@@ -948,6 +1035,27 @@ else if (_name is not null)
 
     private Task SaveRecordAsync() => TrySaveAsync();
 
+    /// <summary>
+    /// A description recorded in the profile panel may have changed the current descriptors.
+    /// The edit fields take the new values so that Save does not put the old ones back.
+    /// </summary>
+    private async Task OnProfileDescriptorsChangedAsync()
+    {
+        var wasClean = _editSnapshot == ComputeEditSnapshot();
+        await LoadAsync();
+        if (_name is null || !_modifyMode)
+            return;
+
+        _editHeightFeet            = _name.HeightInches.HasValue ? _name.HeightInches.Value / 12 : null;
+        _editHeightInchesRemainder = _name.HeightInches.HasValue ? _name.HeightInches.Value % 12 : null;
+        _editWeightLbs             = _name.WeightLbs;
+        _editHairColorId           = _name.HairColorId;
+        _editEyeColorId            = _name.EyeColorId;
+        _editSkinToneId            = _name.SkinToneId;
+        if (wasClean)
+            _editSnapshot = ComputeEditSnapshot();
+    }
+
     private async Task<bool> TrySaveAsync()
     {
         _actionError = null;
@@ -987,9 +1095,16 @@ else if (_name is not null)
                 _editWorkPhone,
                 _editWorkPhoneExtension,
                 _editOtherPhone,
-                _editOtherPhoneExtension);
+                _editOtherPhoneExtension,
+                _editNameType == NameTypes.Person ? _editEthnicityId : null,
+                _editNameType == NameTypes.Person ? _editSkinToneId : null,
+                _editNameType == NameTypes.Person && _editIsUnidentified,
+                _editNameType == NameTypes.Person ? _editFingerprintClassification : null,
+                _editNameType == NameTypes.Person ? _editModusOperandi : null);
 
             await LoadAsync();
+            if (_profilePanel is not null)
+                await _profilePanel.ReloadAsync();
             _editSnapshot = ComputeEditSnapshot();
             _createdForeignRecords.Clear();
             _saveSuccessMessage = "Record saved successfully.";

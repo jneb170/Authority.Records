@@ -28,6 +28,9 @@ public sealed class CreateNameViewModel
     public int? WeightLbs { get; set; }
     public Guid? HairColorId { get; set; }
     public Guid? EyeColorId { get; set; }
+    public Guid? EthnicityId { get; set; }
+    public Guid? SkinToneId { get; set; }
+    public bool IsUnidentified { get; set; }
     public string? SocialSecurityNumber { get; set; }
     public string? FbiNumber { get; set; }
     public string? LocalNumber { get; set; }
@@ -68,6 +71,9 @@ public sealed class CreateNameViewModel
         WeightLbs = null;
         HairColorId = null;
         EyeColorId = null;
+        EthnicityId = null;
+        SkinToneId = null;
+        IsUnidentified = false;
         SocialSecurityNumber = null;
         FbiNumber = null;
         LocalNumber = null;

@@ -52,6 +52,12 @@ public sealed class PicklistDefaultsTests
     [InlineData(PicklistTypes.DrugType, 18, "E", "Marijuana")]
     [InlineData(PicklistTypes.DrugMeasurement, 11, "GM", "Gram")]
     [InlineData(PicklistTypes.NameIdentifierType, 16, "PP", "Passport number")]
+    [InlineData(PicklistTypes.Sex, 3, "U", "Unknown")]
+    [InlineData(PicklistTypes.Race, 6, "P", "Native Hawaiian or Other Pacific Islander")]
+    [InlineData(PicklistTypes.HairColor, 13, "BLN", "Blond or strawberry")]
+    [InlineData(PicklistTypes.HairColor, 13, "BRO", "Brown")]
+    [InlineData(PicklistTypes.EyeColor, 10, "BRO", "Brown")]
+    [InlineData(PicklistTypes.EyeColor, 10, "XXX", "Unknown")]
     public void CodedLists_UseTheStandardCodeAsTheValue(string type, int count, string value, string label)
     {
         var defaults = PicklistDefaults.For(type);
@@ -76,8 +82,7 @@ public sealed class PicklistDefaultsTests
     public void LocalLists_HaveTheirDefaults(string type, string value) =>
         Assert.Contains(PicklistDefaults.For(type), d => d.Value == value);
 
-    // NCIC tables the skills only sample: an agency loads them from the Code Manual. Also
-    // the existing descriptor lists, which phase 1 deliberately leaves unchanged.
+    // NCIC tables the skills only sample: an agency loads them from the Code Manual.
     [Theory]
     [InlineData(PicklistTypes.VehicleMake)]
     [InlineData(PicklistTypes.VehicleStyle)]
@@ -87,11 +92,15 @@ public sealed class PicklistDefaultsTests
     [InlineData(PicklistTypes.GunType)]
     [InlineData(PicklistTypes.GunMake)]
     [InlineData(PicklistTypes.ArticleType)]
-    [InlineData(PicklistTypes.Race)]
-    [InlineData(PicklistTypes.Sex)]
-    [InlineData(PicklistTypes.HairColor)]
-    [InlineData(PicklistTypes.EyeColor)]
     [InlineData(PicklistTypes.Court)]
     public void PartialOrAgencyDefinedTables_HaveNoDefaults(string type) =>
         Assert.Empty(PicklistDefaults.For(type));
+
+    // Neither NCIC nor NIBRS has a Hispanic race; Hispanic origin is ethnicity.
+    [Fact]
+    public void Race_HasNoHispanicValue()
+    {
+        Assert.DoesNotContain(PicklistDefaults.For(PicklistTypes.Race), d => d.Value == "H" || d.Label.Contains("Hispanic"));
+        Assert.Contains(PicklistDefaults.For(PicklistTypes.Ethnicity), d => d.Value == "H");
+    }
 }

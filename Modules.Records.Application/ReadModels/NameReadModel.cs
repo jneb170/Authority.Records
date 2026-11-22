@@ -44,6 +44,13 @@ public sealed class NameReadModel
     public Guid? SecondaryLocationId { get; private set; }
     public string? PrimaryMugshotUrl { get; private set; }
 
+    // Master name index detail (LEITSC section 2)
+    public Guid? EthnicityId { get; private set; }
+    public Guid? SkinToneId { get; private set; }
+    public bool IsUnidentified { get; private set; }
+    public string? FingerprintClassification { get; private set; }
+    public string? ModusOperandi { get; private set; }
+
     private NameReadModel() { } // EF
 
     public static NameReadModel Create(
@@ -201,6 +208,31 @@ public sealed class NameReadModel
         UpdatedAtUtc        = DateTime.UtcNow;
     }
 
+    /// <summary>The name-index fields added for LEITSC section 2, copied from the name.</summary>
+    public void ApplyIndexDetail(
+        Guid? ethnicityId,
+        Guid? skinToneId,
+        bool isUnidentified,
+        string? fingerprintClassification,
+        string? modusOperandi)
+    {
+        EthnicityId               = ethnicityId;
+        SkinToneId                = skinToneId;
+        IsUnidentified            = isUnidentified;
+        FingerprintClassification = fingerprintClassification;
+        ModusOperandi             = modusOperandi;
+    }
+
+    /// <summary>The current description, after a dated description was recorded.</summary>
+    public void ApplyDescriptors(int? heightInches, int? weightLbs, Guid? hairColorId, Guid? eyeColorId, Guid? skinToneId)
+    {
+        HeightInches = heightInches;
+        WeightLbs    = weightLbs;
+        HairColorId  = hairColorId;
+        EyeColorId   = eyeColorId;
+        SkinToneId   = skinToneId;
+    }
+
     public void ApplyPrimaryMugshot(string? primaryMugshotUrl)
     {
         PrimaryMugshotUrl = primaryMugshotUrl;
@@ -216,5 +248,6 @@ public sealed class NameReadModel
         SuffixId, PlaceOfBirth, FbiNumber, LocalNumber,
         PrimaryPhone, PrimaryPhoneExtension, WorkPhone, WorkPhoneExtension, OtherPhone, OtherPhoneExtension,
         SocialSecurityNumber, IsCitizen, DeceasedDate,
-        PrimaryLocationId, SecondaryLocationId, PrimaryMugshotUrl);
+        PrimaryLocationId, SecondaryLocationId, PrimaryMugshotUrl,
+        EthnicityId, SkinToneId, IsUnidentified, FingerprintClassification, ModusOperandi);
 }

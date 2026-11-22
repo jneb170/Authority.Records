@@ -1,8 +1,10 @@
 # Master indices plan: meeting LEITSC section 2
 
-Status: phase 1 (shared foundation) built 2026-11-22; phases 2 to 7 not started. Written
-2026-11-22. The "State of the code" table below describes the code before phase 1; the
-phase 1 section says what was added and where.
+Status: phase 1 (shared foundation) built 2026-11-22. Phase 2 (name index) is split into
+four pull requests: 2a (name record data) built 2026-11-22; 2b (matching), 2c (merge, unmerge
+and relink) and 2d (persons on incidents) not started. Phases 3 to 7 not started. Written
+2026-11-22. The "State of the code" table below describes the code before phase 1; the phase
+sections say what was added and where.
 
 This plan brings the application's master indices up to section 2 ("Master Indices") of
 the LEITSC national RMS functional standard. The standard names five indices: Name (MNI),
@@ -207,9 +209,9 @@ source report); and the picklist types later phases need, with NCIC or NIBRS cod
 - Not added, because no sourced list exists in the skills: phone type, name relationship type
   and organization member role. Add them in the phase that needs them.
 - For phase 2: the existing `Race`, `Sex`, `HairColor`, `EyeColor`, `Suffix` and `State` types
-  still have no system defaults, and the demo data seeds values that are not NCIC codes
-  (`H` as a race; `BRN` and `BLD` for hair, where NCIC has `BRO` and `BLN`). Phase 1 left them
-  alone to avoid changing existing screens.
+  had no system defaults, and the demo data seeded values that are not NCIC codes. Phase 2a
+  added NCIC defaults for `Race`, `Sex`, `HairColor` and `EyeColor` and corrected the demo data;
+  `Suffix` and `State` are unchanged.
 
 **Tests**
 
@@ -229,26 +231,117 @@ source report); and the picklist types later phases need, with NCIC or NIBRS cod
 
 ### Phase 2: Name index upgrade
 
-- Child collections on `Name`: aliases with a type (alias, prior name, moniker,
-  misspelling) and additional dates of birth; identifiers as (type, value, issuing
-  authority) covering driver licence, state ID, SSN, state identification number, FBI
-  number, local number and other; dated physical descriptors; scars, marks and tattoos
-  with coded body location and type plus description; address history linked to
-  `Location` with type and dates; phones and email with type; employers; associates and
-  relatives with a relationship type.
-- New fields: ethnicity (separate from race), modus operandi, NCIC fingerprint
-  classification, and an explicit unidentified flag for John Doe entries.
-- Matching on create and as a background job: normalised name form, phonetic comparison,
-  a nickname table for diminutives, date-of-birth transposition, and search across
-  aliases and additional dates of birth.
-- Merge, unmerge and relink as domain operations on `Name` that raise events, are
-  restricted by role, record both ids with the user and reason, and keep the retired
-  record number resolvable. Snapshots on arrests and citations stay unchanged; only the
-  link moves.
-- Persons on incidents with a role (victim, suspect, witness, reporting party and the
-  rest of the list in the skill's `incident-report-entry.md`) and a snapshot, following
-  `ArrestNameSnapshot`.
-- Keep SSNs out of domain event payloads, logs and exports, as the existing code does.
+Decided with the project owner on 2026-11-22: phase 2 ships as four pull requests in the order
+2a, 2b, 2c, 2d; the nickname table is loaded from an openly licensed public list (licence
+checked and the source cited) into an admin-editable table; Race, Sex, Hair and Eye get NCIC
+system defaults while existing agencies' saved picklist rows are left alone; and merge,
+unmerge and relink are allowed for Admin, Supervisor and Records. Associates and relatives
+moved to phase 7 (person-to-person links): the skills have no relationship-type list, and the
+data is criminal intelligence with its own retention rules.
+
+Original scope: child collections on `Name` (aliases, additional dates of birth, identifiers,
+dated descriptors, scars/marks/tattoos, address history, phones and email, employers,
+associates); ethnicity, modus operandi, NCIC fingerprint classification and an unidentified
+flag; matching on create and as a background job (normalised name, phonetic comparison,
+nicknames, date-of-birth transposition, aliases and additional dates of birth); merge, unmerge
+and relink as role-restricted domain operations that keep the retired record number
+resolvable and leave report snapshots unchanged; persons on incidents with a role and a
+snapshot; SSNs kept out of events, logs and exports.
+
+#### 2a: name record data
+
+Status: built. One additive migration pair, `AddNameIndexDetail` (SQLite `20261122184722`,
+SQL Server `20261122184739`): five new columns on `Names` and on `NameReadModels`
+(nullable, or `IsUnidentified` with default false) and eight new tables. Nothing existing is
+altered, so rolling back the image is safe. No data migration: existing names gain history
+rows only when their description next changes.
+
+- **New fields on `Name`** (`Modules.Records.Domain/Entities/Name.cs`): `EthnicityId` (NCIC ETN),
+  `SkinToneId` (NCIC SKN, a dated descriptor), `IsUnidentified` (person only), `FingerprintClassification`
+  (upper case, letters and digits, up to 20) and `ModusOperandi` (up to 2000). Create and update
+  commands, validators, `NameReadModel`, `NameDto`, the projector and the rebuild carry them.
+  `NameDetailsUpdatedDomainEvent` carries the coded fields but only a `ModusOperandiChanged` flag
+  for the free text, which the projector reads from the name, as for the SSN.
+- **Repeating detail**: `Entities/NameProfile/` holds `NameProfileItem` (base: name, jurisdiction,
+  recorded by and when, optional source report, removed by and when) and `NameAlias`,
+  `NameAdditionalDateOfBirth`, `NameIdentifier`, `NameScarMarkTattoo`, `NameAddress` (links to a
+  `Location`), `NameEmail` and `NameEmployer` (optionally links to a business name). They are EF
+  navigation collections of `Name` (tables `NameAliases`, `NameAdditionalDatesOfBirth`,
+  `NameIdentifiers`, `NameScarsMarksTattoos`, `NameAddresses`, `NameEmails`, `NameEmployers`) and
+  change only through `Name` methods (`AddAlias`/`UpdateAlias` and so on, `RemoveProfileItem`),
+  which honour the lock. Kinds are listed in `Common/NameProfileItemKinds.cs`.
+- **Rules**: adding a value already on the name returns the existing row; removal keeps the
+  row with who removed it (for 2c's unmerge); additional dates of birth, SMT and employers are
+  person only; an additional date of birth cannot be the primary one or in the future; address
+  and employer dates must be in order and not in the future; a name cannot employ itself. An
+  identifier of type `SOC` is refused: SSNs stay in the protected field.
+- **Dated descriptors**: `NameDescriptorEntry` (table `NameDescriptorHistory`) uses the phase 1
+  `DatedHistoryEntry`. `Name.UpdateDetails` records a changed height, weight, hair, eyes or skin
+  tone as of today; `Name.RecordDescriptors` records one as of a date with an optional source
+  report, filling values not given from the description in effect then, and only replaces the
+  name's fields when it becomes the newest. The first change to a name entered before this
+  writes the old description as a baseline dated the day the record was created, attributed to
+  its creator.
+- **Events**: `NameProfileItemAdded/Changed/RemovedDomainEvent` and
+  `NameDescriptorsRecordedDomainEvent` carry ids, the kind and dates only, so identifier
+  numbers, emails and other values never reach the outbox or audit payload.
+  `Shared.Infrastructure/Audit/AuditLogEntryFactory.cs` words them ("Name identifier added.").
+- **Application**: commands `SaveNameAlias`, `SaveNameAdditionalDateOfBirth`,
+  `SaveNameIdentifier`, `SaveNameScarMarkTattoo`, `SaveNameAddress`, `SaveNameEmail`,
+  `SaveNameEmployer` (add without an item id, correct with one), `RemoveNameProfileItem` and
+  `RecordNameDescriptors` (`RoleGroups.RecordWriters`); query `GetNameProfile`
+  (`RoleGroups.AgencyStaff`) returns `DTOs/NameProfileDto.cs` with labels, addresses, employer and
+  report numbers resolved. Shared checks are in `Names/Profile/NameProfileRules.cs`: picklist
+  values must be active items of the right type in the user's agency (an unchanged value may be
+  inactive); a source report must be visible to the user's agency, and another agency's report
+  shows its type only. Any agency in the jurisdiction may add detail, as names are a shared index.
+- **Read side**: no new read model. The profile query reads the child rows through the name
+  (one query per kind), which carries the jurisdiction and soft-delete filters. The name read
+  model's descriptor fields are refreshed by `NameProjectionHandler` on
+  `NameDescriptorsRecordedDomainEvent`, idempotently.
+- **NCIC picklists**: `PicklistDefaults.MasterIndices.cs` now has defaults for `Sex` (M, F, U),
+  `Race` (A, B, I, P, W, U; no Hispanic race), `HairColor` (13 NCIC HAI codes) and `EyeColor` (10
+  NCIC EYE codes) from the ncic-cjis skill. Defaults only seed into an agency with no rows of
+  that type, so existing agencies keep their lists. The demo dataset and Test Data page use
+  these defaults: the demo people now have NCIC codes (`BRO`, `BLN`, `WHI`) and ethnicity, with
+  race `W` and ethnicity `H` where they had race `H`.
+- **UI**: `Modules.Records.UI/Components/NameProfilePanel.razor` on the name page lists every kind
+  with who recorded it, when and from which report, and while the user holds the lock offers
+  add, correct and remove (saved at once) and "Record a description" for a dated one. The name
+  page and create page gain ethnicity, skin tone and the unidentified flag; the name page also
+  fingerprint class and modus operandi. Service: `Services/NameProfileService.cs`.
+- **Changed behaviour**: `Name.UpdateDetails` now checks the lock like `Location` does, so it is
+  refused while another user holds the name's lock (names are drafts, so an unlocked name can
+  still be edited directly).
+- **Tests**: domain `Entities/NameProfileTests.cs` and the new NCIC cases in
+  `Common/PicklistDefaultsTests.cs`; application `Names/NameProfileCommandValidatorTests.cs`;
+  integration `MasterIndices/NameProfileFlowTests.cs` (every kind with labels, correction and
+  de-duplication, removal kept, SSN refused, picklist agency and type, cross-agency detail,
+  employer must be a business, deleted names, lock, source report visibility, descriptor history
+  with backdating, new fields through the read model and rebuild, replay, and no values in the
+  outbox or audit log).
+- **Not done here**: phone types (no sourced list; the three typed phones stay); a print view of
+  the new detail; matching on aliases and the rest (2b).
+
+#### 2b: matching (not started)
+
+Match keys for aliases, additional dates of birth and SID numbers in `NameMatchKeyReadModel`;
+names flagged unidentified do not match each other; the nickname table from a licensed public
+list; a "possible matches" panel on name create; a background duplicate job feeding a review
+queue.
+
+#### 2c: merge, unmerge and relink (not started)
+
+Merge as a domain operation on the survivor that moves links and detail rows and records which
+came from which side, so unmerge can reverse it; the retired record number stays resolvable;
+relink an arrest, citation or involvement from one name to another; report snapshots stay
+unchanged. Roles: Admin, Supervisor and Records.
+
+#### 2d: persons on incidents (not started)
+
+A persons section on incidents using name involvements with a role and an as-of-report
+snapshot (like `ArrestNameSnapshot`), and a backfill of involvements from `Arrest.NameId` and
+`Citation.DefendantNameId`.
 
 ### Phase 3: Location index upgrade
 
@@ -308,7 +401,9 @@ source report); and the picklist types later phases need, with NCIC or NIBRS cod
 - One search across all five indices that returns every related record.
 - A relationships page for each new index, matching the existing ones.
 - Index-to-index links: person to person, person to place, person to vehicle, person to
-  organization.
+  organization. Associates and relatives (moved here from phase 2) are person-to-person links
+  with a relationship type; source a relationship-type list first, and keep the data separable
+  for intelligence retention rules (see the `modern-policing-practices` skill).
 - Read-model rebuild coverage for every new projection, and a check that linked reports
   are filtered by the viewer's agency and permissions.
 
@@ -331,6 +426,6 @@ that depends on each.
    the better choice only if gang intelligence needs its own retention rules.
 2. **Geofile source (phase 3).** Recommended: start with a manually maintained area table
    and add an optional geocoder later, unless agency GIS files are available.
-3. **Order after phase 1.** Names come first here because matching and merge protect data
-   quality for every other index. If NIBRS export is the nearer goal, move property
-   (phase 5) ahead of locations (phase 3).
+3. **Order after phase 1.** Answered 2026-11-22: names (phase 2) next. Names come first
+   because matching and merge protect data quality for every other index. If NIBRS export
+   is the nearer goal, move property (phase 5) ahead of locations (phase 3).

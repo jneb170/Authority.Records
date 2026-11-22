@@ -54,6 +54,55 @@ public static partial class PicklistDefaults
             ],
 
             // ── Master Name Index ───────────────────────────────────────────────
+            // NCIC SEX (person files). The Interstate Identification Index uses X for unknown.
+            PicklistTypes.Sex =>
+            [
+                ("M", "Male"),
+                ("F", "Female"),
+                ("U", "Unknown"),
+            ],
+            // NCIC RAC; NIBRS uses the same six letters for victim, offender and arrestee race.
+            // Neither has a Hispanic race: that is ethnicity.
+            PicklistTypes.Race =>
+            [
+                ("A", "Asian"),
+                ("B", "Black"),
+                ("I", "American Indian or Alaskan Native"),
+                ("P", "Native Hawaiian or Other Pacific Islander"),
+                ("W", "White"),
+                ("U", "Unknown"),
+            ],
+            // NCIC HAI. BLD (bald) appears on some state forms; NCIC uses XXX for completely bald.
+            PicklistTypes.HairColor =>
+            [
+                ("BLK", "Black"),
+                ("BLN", "Blond or strawberry"),
+                ("BLU", "Blue"),
+                ("BRO", "Brown"),
+                ("GRY", "Gray or partially gray"),
+                ("GRN", "Green"),
+                ("ONG", "Orange"),
+                ("PNK", "Pink"),
+                ("PLE", "Purple"),
+                ("RED", "Red or auburn"),
+                ("SDY", "Sandy"),
+                ("WHI", "White"),
+                ("XXX", "Unknown or completely bald"),
+            ],
+            // NCIC EYE.
+            PicklistTypes.EyeColor =>
+            [
+                ("BLK", "Black"),
+                ("BLU", "Blue"),
+                ("BRO", "Brown"),
+                ("GRY", "Gray"),
+                ("GRN", "Green"),
+                ("HAZ", "Hazel"),
+                ("MAR", "Maroon"),
+                ("MUL", "Multicolored"),
+                ("PNK", "Pink"),
+                ("XXX", "Unknown"),
+            ],
             // NCIC ETN; NIBRS uses the same three values.
             PicklistTypes.Ethnicity =>
             [

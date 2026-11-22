@@ -12,6 +12,7 @@ public sealed class NameProjectionHandler :
     INotificationHandler<NameDetailsUpdatedDomainEvent>,
     INotificationHandler<NameSoftDeletedDomainEvent>,
     INotificationHandler<NameRestoredDomainEvent>,
+    INotificationHandler<NameDescriptorsRecordedDomainEvent>,
     INotificationHandler<LockAcquiredDomainEvent<Name>>,
     INotificationHandler<LockReleasedDomainEvent<Name>>
 {
@@ -66,6 +67,10 @@ public sealed class NameProjectionHandler :
             createdAtUtc:          notification.OccurredOnUtc,
             createdBy:             name?.CreatedBy ?? Guid.Empty);
 
+        if (name is not null)
+            readModel.ApplyIndexDetail(name.EthnicityId, name.SkinToneId, name.IsUnidentified,
+                name.FingerprintClassification, name.ModusOperandi);
+
         _dbContext.NameReadModels.Add(readModel);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
@@ -116,6 +121,19 @@ public sealed class NameProjectionHandler :
             notification.OtherPhone,
             notification.OtherPhoneExtension);
 
+        // The modus operandi is not carried by the event either; same approach as the SSN.
+        var modusOperandi = readModel.ModusOperandi;
+        if (notification.ModusOperandiChanged)
+        {
+            modusOperandi = await _dbContext.Names
+                .AsNoTracking()
+                .Where(n => n.Id == notification.NameId)
+                .Select(n => n.ModusOperandi)
+                .FirstOrDefaultAsync(cancellationToken);
+        }
+
+        readModel.ApplyIndexDetail(notification.EthnicityId, notification.SkinToneId, notification.IsUnidentified,
+            notification.FingerprintClassification, modusOperandi);
         readModel.ApplyLocationChanged(notification.PrimaryLocationId, notification.SecondaryLocationId);
         readModel.ApplyModifiedAudit(notification.ModifiedBy, notification.OccurredOnUtc);
         await _dbContext.SaveChangesAsync(cancellationToken);
@@ -178,12 +196,35 @@ public sealed class NameProjectionHandler :
             createdAtUtc:          name.CreatedAt,
             createdBy:             name.CreatedBy);
 
+        readModel.ApplyIndexDetail(name.EthnicityId, name.SkinToneId, name.IsUnidentified,
+            name.FingerprintClassification, name.ModusOperandi);
         readModel.ApplyLocationChanged(name.PrimaryLocationId, name.SecondaryLocationId);
         if (name.IsLocked && name.LockedByUserId is Guid lockedBy)
             readModel.ApplyLockAcquired(lockedBy);
         readModel.ApplyModifiedAudit(name.ModifiedBy, name.ModifiedAt, name.CreatedAt);
 
         _dbContext.NameReadModels.Add(readModel);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// A dated description may or may not have changed the current one (a backdated entry
+    /// doesn't), so the descriptor fields are refreshed from the name. Replaying is harmless.
+    /// </summary>
+    public async Task Handle(NameDescriptorsRecordedDomainEvent notification, CancellationToken cancellationToken)
+    {
+        var readModel = await _dbContext.NameReadModels
+            .FirstOrDefaultAsync(n => n.Id == notification.NameId, cancellationToken);
+        if (readModel is null) return;
+
+        var current = await _dbContext.Names
+            .AsNoTracking()
+            .Where(n => n.Id == notification.NameId)
+            .Select(n => new { n.HeightInches, n.WeightLbs, n.HairColorId, n.EyeColorId, n.SkinToneId })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (current is null) return;
+
+        readModel.ApplyDescriptors(current.HeightInches, current.WeightLbs, current.HairColorId, current.EyeColorId, current.SkinToneId);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
 

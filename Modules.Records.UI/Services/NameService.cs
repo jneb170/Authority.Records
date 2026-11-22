@@ -78,7 +78,12 @@ public sealed class NameService : INameService
         string? workPhone = null,
         string? workPhoneExtension = null,
         string? otherPhone = null,
-        string? otherPhoneExtension = null) =>
+        string? otherPhoneExtension = null,
+        Guid? ethnicityId = null,
+        Guid? skinToneId = null,
+        bool isUnidentified = false,
+        string? fingerprintClassification = null,
+        string? modusOperandi = null) =>
         _sender.Send(new CreateNameCommand(
             nameType, lastOrBusinessName, firstName, middleName,
             sexId, raceId, dateOfBirth,
@@ -86,7 +91,8 @@ public sealed class NameService : INameService
             heightInches, weightLbs, hairColorId, eyeColorId,
             suffixId, placeOfBirth, fbiNumber, localNumber,
             socialSecurityNumber, isCitizen, deceasedDate,
-            primaryPhone, primaryPhoneExtension, workPhone, workPhoneExtension, otherPhone, otherPhoneExtension));
+            primaryPhone, primaryPhoneExtension, workPhone, workPhoneExtension, otherPhone, otherPhoneExtension,
+            ethnicityId, skinToneId, isUnidentified, fingerprintClassification, modusOperandi));
 
     public Task UpdateDetailsAsync(
         Guid id,
@@ -117,7 +123,12 @@ public sealed class NameService : INameService
         string? workPhone = null,
         string? workPhoneExtension = null,
         string? otherPhone = null,
-        string? otherPhoneExtension = null) =>
+        string? otherPhoneExtension = null,
+        Guid? ethnicityId = null,
+        Guid? skinToneId = null,
+        bool isUnidentified = false,
+        string? fingerprintClassification = null,
+        string? modusOperandi = null) =>
         _sender.Send(new UpdateNameDetailsCommand(
             id, nameType, lastOrBusinessName, firstName, middleName,
             sexId, raceId, dateOfBirth,
@@ -126,7 +137,8 @@ public sealed class NameService : INameService
             suffixId, placeOfBirth, fbiNumber, localNumber,
             socialSecurityNumber, isCitizen, deceasedDate,
             primaryLocationId, secondaryLocationId,
-            primaryPhone, primaryPhoneExtension, workPhone, workPhoneExtension, otherPhone, otherPhoneExtension));
+            primaryPhone, primaryPhoneExtension, workPhone, workPhoneExtension, otherPhone, otherPhoneExtension,
+            ethnicityId, skinToneId, isUnidentified, fingerprintClassification, modusOperandi));
 
     public Task AcquireLockAsync(Guid id) =>
         _sender.Send(new AcquireNameLockCommand(id));

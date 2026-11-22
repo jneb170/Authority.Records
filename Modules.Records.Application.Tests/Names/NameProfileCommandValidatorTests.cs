@@ -1,0 +1,130 @@
+using Modules.Records.Application.Names.Commands.CreateName;
+using Modules.Records.Application.Names.Commands.RecordNameDescriptors;
+using Modules.Records.Application.Names.Commands.RemoveNameProfileItem;
+using Modules.Records.Application.Names.Commands.SaveNameAddress;
+using Modules.Records.Application.Names.Commands.SaveNameAdditionalDateOfBirth;
+using Modules.Records.Application.Names.Commands.SaveNameAlias;
+using Modules.Records.Application.Names.Commands.SaveNameEmail;
+using Modules.Records.Application.Names.Commands.SaveNameEmployer;
+using Modules.Records.Application.Names.Commands.SaveNameIdentifier;
+using Modules.Records.Application.Names.Commands.SaveNameScarMarkTattoo;
+using Modules.Records.Application.Names.Validators;
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.Application.Tests.Names;
+
+public sealed class NameProfileCommandValidatorTests
+{
+    private static readonly Guid NameId = Guid.NewGuid();
+
+    [Fact]
+    public void Alias_RequiresALastName_AndAcceptsAFullSource()
+    {
+        var validator = new SaveNameAliasCommandValidator();
+
+        Assert.True(validator.Validate(new SaveNameAliasCommand(NameId, null, null, "Smyth", null, null,
+            InvolvementOwnerTypes.Arrest, Guid.NewGuid())).IsValid);
+        Assert.False(validator.Validate(new SaveNameAliasCommand(NameId, null, null, " ", null, null)).IsValid);
+        Assert.False(validator.Validate(new SaveNameAliasCommand(Guid.Empty, null, null, "Smyth", null, null)).IsValid);
+        Assert.False(validator.Validate(new SaveNameAliasCommand(NameId, null, null, new string('x', 251), null, null)).IsValid);
+    }
+
+    [Theory]
+    [InlineData(InvolvementOwnerTypes.Incident, false)] // type without a report
+    [InlineData(null, true)]                            // report without a type
+    [InlineData("Vehicle", true)]                       // not a report type
+    public void Source_MustBeGivenInFullOrNotAtAll(string? ownerType, bool withId)
+    {
+        var command = new SaveNameEmailCommand(NameId, null, "a@example.test", ownerType, withId ? Guid.NewGuid() : null);
+        Assert.False(new SaveNameEmailCommandValidator().Validate(command).IsValid);
+    }
+
+    [Fact]
+    public void Email_MustBeAnEmailAddress()
+    {
+        var validator = new SaveNameEmailCommandValidator();
+        Assert.True(validator.Validate(new SaveNameEmailCommand(NameId, null, "a@example.test")).IsValid);
+        Assert.False(validator.Validate(new SaveNameEmailCommand(NameId, null, "not an email")).IsValid);
+    }
+
+    [Fact]
+    public void AdditionalDateOfBirth_CannotBeInTheFuture()
+    {
+        var validator = new SaveNameAdditionalDateOfBirthCommandValidator();
+        Assert.True(validator.Validate(new SaveNameAdditionalDateOfBirthCommand(NameId, null, new DateTime(1990, 1, 1))).IsValid);
+        Assert.False(validator.Validate(new SaveNameAdditionalDateOfBirthCommand(NameId, null, DateTime.UtcNow.AddDays(2))).IsValid);
+    }
+
+    [Fact]
+    public void Identifier_RequiresATypeAndANumber()
+    {
+        var validator = new SaveNameIdentifierCommandValidator();
+        Assert.True(validator.Validate(new SaveNameIdentifierCommand(NameId, null, Guid.NewGuid(), "TX1234567", "TX")).IsValid);
+        Assert.False(validator.Validate(new SaveNameIdentifierCommand(NameId, null, Guid.Empty, "TX1234567", null)).IsValid);
+        Assert.False(validator.Validate(new SaveNameIdentifierCommand(NameId, null, Guid.NewGuid(), "", null)).IsValid);
+    }
+
+    [Fact]
+    public void ScarMarkTattoo_RequiresADescription()
+    {
+        var validator = new SaveNameScarMarkTattooCommandValidator();
+        Assert.True(validator.Validate(new SaveNameScarMarkTattooCommand(NameId, null, null, null, "Scar, left forearm")).IsValid);
+        Assert.False(validator.Validate(new SaveNameScarMarkTattooCommand(NameId, null, null, null, "")).IsValid);
+    }
+
+    [Fact]
+    public void AddressAndEmployer_DatesMustBeInOrderAndNotInTheFuture()
+    {
+        var address = new SaveNameAddressCommandValidator();
+        Assert.True(address.Validate(new SaveNameAddressCommand(NameId, null, Guid.NewGuid(), null, new DateTime(2020, 1, 1), new DateTime(2021, 1, 1))).IsValid);
+        Assert.False(address.Validate(new SaveNameAddressCommand(NameId, null, Guid.NewGuid(), null, new DateTime(2021, 1, 1), new DateTime(2020, 1, 1))).IsValid);
+        Assert.False(address.Validate(new SaveNameAddressCommand(NameId, null, Guid.NewGuid(), null, DateTime.UtcNow.AddDays(3), null)).IsValid);
+        Assert.False(address.Validate(new SaveNameAddressCommand(NameId, null, Guid.Empty, null, null, null)).IsValid);
+
+        var employer = new SaveNameEmployerCommandValidator();
+        Assert.True(employer.Validate(new SaveNameEmployerCommand(NameId, null, "Acme", null, "Clerk", null, null)).IsValid);
+        Assert.False(employer.Validate(new SaveNameEmployerCommand(NameId, null, "Acme", NameId, null, null, null)).IsValid);
+        Assert.False(employer.Validate(new SaveNameEmployerCommand(NameId, null, "", null, null, null, null)).IsValid);
+    }
+
+    [Fact]
+    public void Remove_RequiresAKnownKind()
+    {
+        var validator = new RemoveNameProfileItemCommandValidator();
+        Assert.True(validator.Validate(new RemoveNameProfileItemCommand(NameId, NameProfileItemKinds.Alias, Guid.NewGuid())).IsValid);
+        Assert.False(validator.Validate(new RemoveNameProfileItemCommand(NameId, "Vehicle", Guid.NewGuid())).IsValid);
+    }
+
+    [Fact]
+    public void Descriptors_NeedAtLeastOneValue_AndAPastOrPresentDate()
+    {
+        var validator = new RecordNameDescriptorsCommandValidator();
+        Assert.True(validator.Validate(new RecordNameDescriptorsCommand(NameId, DateTime.UtcNow.Date, 70, null, null, null, null)).IsValid);
+        Assert.False(validator.Validate(new RecordNameDescriptorsCommand(NameId, DateTime.UtcNow.Date, null, null, null, null, null)).IsValid);
+        Assert.False(validator.Validate(new RecordNameDescriptorsCommand(NameId, DateTime.UtcNow.AddDays(2), 70, null, null, null, null)).IsValid);
+        Assert.False(validator.Validate(new RecordNameDescriptorsCommand(NameId, DateTime.UtcNow.Date, 500, null, null, null, null)).IsValid);
+    }
+
+    [Theory]
+    [InlineData("POAA12PM", true)]
+    [InlineData("PO-AA", false)]
+    [InlineData("123456789012345678901", false)]
+    public void CreateName_ChecksTheFingerprintClassification(string fpc, bool valid)
+    {
+        var command = Person() with { FingerprintClassification = fpc };
+        Assert.Equal(valid, new CreateNameCommandValidator().Validate(command).IsValid);
+    }
+
+    [Fact]
+    public void CreateName_OnlyAPersonCanBeUnidentified()
+    {
+        var validator = new CreateNameCommandValidator();
+        Assert.True(validator.Validate(Person() with { IsUnidentified = true }).IsValid);
+        Assert.False(validator.Validate(Person() with { NameType = NameTypes.Business, IsUnidentified = true }).IsValid);
+        Assert.False(validator.Validate(Person() with { ModusOperandi = new string('x', 2001) }).IsValid);
+    }
+
+    private static CreateNameCommand Person() => new(
+        NameTypes.Person, "Doe", "John", null, null, null, null, null, null, null, null, null, null,
+        null, null, null, null, null, false, null);
+}

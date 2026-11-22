@@ -48,5 +48,36 @@ internal sealed class NameConfiguration : IEntityTypeConfiguration<Name>
         builder.Property(x => x.DeceasedDate).IsRequired(false);
         builder.Property(x => x.PrimaryLocationId).IsRequired(false);
         builder.Property(x => x.SecondaryLocationId).IsRequired(false);
+
+        // Master name index detail (LEITSC section 2)
+        builder.Property(x => x.EthnicityId).IsRequired(false);
+        builder.Property(x => x.SkinToneId).IsRequired(false);
+        builder.Property(x => x.IsUnidentified).HasDefaultValue(false);
+        builder.Property(x => x.FingerprintClassification).HasMaxLength(Name.FingerprintClassificationMaxLength).IsRequired(false);
+        builder.Property(x => x.ModusOperandi).HasMaxLength(Name.ModusOperandiMaxLength).IsRequired(false);
+
+        builder.Ignore(x => x.CurrentDescriptors);
+        builder.Ignore(x => x.DescriptorTimeline);
+
+        // Repeating detail and descriptor history are child rows reached through the name, which
+        // carries the jurisdiction and soft-delete filters; they have none of their own.
+        builder.HasMany(x => x.Aliases).WithOne().HasForeignKey(x => x.NameId).OnDelete(DeleteBehavior.Cascade);
+        builder.HasMany(x => x.AdditionalDatesOfBirth).WithOne().HasForeignKey(x => x.NameId).OnDelete(DeleteBehavior.Cascade);
+        builder.HasMany(x => x.Identifiers).WithOne().HasForeignKey(x => x.NameId).OnDelete(DeleteBehavior.Cascade);
+        builder.HasMany(x => x.ScarsMarksTattoos).WithOne().HasForeignKey(x => x.NameId).OnDelete(DeleteBehavior.Cascade);
+        builder.HasMany(x => x.Addresses).WithOne().HasForeignKey(x => x.NameId).OnDelete(DeleteBehavior.Cascade);
+        builder.HasMany(x => x.Emails).WithOne().HasForeignKey(x => x.NameId).OnDelete(DeleteBehavior.Cascade);
+        builder.HasMany(x => x.Employers).WithOne().HasForeignKey(x => x.NameId).OnDelete(DeleteBehavior.Cascade);
+        builder.HasMany(x => x.DescriptorHistory).WithOne().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Cascade);
+
+        foreach (var navigation in new[]
+                 {
+                     nameof(Name.Aliases), nameof(Name.AdditionalDatesOfBirth), nameof(Name.Identifiers),
+                     nameof(Name.ScarsMarksTattoos), nameof(Name.Addresses), nameof(Name.Emails),
+                     nameof(Name.Employers), nameof(Name.DescriptorHistory)
+                 })
+        {
+            builder.Navigation(navigation).UsePropertyAccessMode(PropertyAccessMode.Field);
+        }
     }
 }

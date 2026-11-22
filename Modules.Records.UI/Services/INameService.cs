@@ -48,7 +48,12 @@ public interface INameService
         string? workPhone = null,
         string? workPhoneExtension = null,
         string? otherPhone = null,
-        string? otherPhoneExtension = null);
+        string? otherPhoneExtension = null,
+        Guid? ethnicityId = null,
+        Guid? skinToneId = null,
+        bool isUnidentified = false,
+        string? fingerprintClassification = null,
+        string? modusOperandi = null);
     Task UpdateDetailsAsync(
         Guid id,
         string nameType,
@@ -78,7 +83,12 @@ public interface INameService
         string? workPhone = null,
         string? workPhoneExtension = null,
         string? otherPhone = null,
-        string? otherPhoneExtension = null);
+        string? otherPhoneExtension = null,
+        Guid? ethnicityId = null,
+        Guid? skinToneId = null,
+        bool isUnidentified = false,
+        string? fingerprintClassification = null,
+        string? modusOperandi = null);
     Task AcquireLockAsync(Guid id);
     Task RenewLockAsync(Guid id);
     Task ReleaseLockAsync(Guid id);
