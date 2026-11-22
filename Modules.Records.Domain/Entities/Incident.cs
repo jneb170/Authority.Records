@@ -26,6 +26,18 @@ public sealed class Incident
     /// <summary>Date and time the incident occurred (distinct from when the record was created).</summary>
     public DateTime? OccurredOn { get; private set; }
 
+    /// <summary>Maximum length of the reason given when an incident is voided.</summary>
+    public const int VoidReasonMaxLength = 500;
+
+    /// <summary>Why the incident was voided. Null unless <see cref="Status"/> is Voided.</summary>
+    public string? VoidReason { get; private set; }
+
+    /// <summary>When the incident was voided (UTC).</summary>
+    public DateTime? VoidedAtUtc { get; private set; }
+
+    /// <summary>The user who voided the incident.</summary>
+    public Guid? VoidedByUserId { get; private set; }
+
     // Flat EF-mapped columns— kept separate so no migration is needed
     public string IncidentNum { get; private set; } = string.Empty;
     public string LocalNum { get; private set; } = string.Empty;
@@ -152,6 +164,79 @@ public sealed class Incident
             ReleaseLock(context);
 
         SoftDelete(context.UserId);
+    }
+
+    // -------------------------------------------------------
+    // Void (issue #122)
+    // -------------------------------------------------------
+
+    /// <summary>
+    /// Voids an incident that is already part of the record (Open, Closed or Archived), for
+    /// example a duplicate report or one opened for the wrong call. Unlike delete, the record
+    /// keeps its number and stays visible, read-only, with the reason, who voided it and when.
+    /// Drafts are deleted instead. Voiding respects another user's active lock, as delete does.
+    /// </summary>
+    public void Void(string reason, IModificationContext context, TimeSpan lockTimeout)
+    {
+        if (Status == RecordStatus.Voided)
+            return;
+
+        if (IsDeleted)
+        {
+            throw new DomainException(
+                "incident.void.deleted",
+                "Deleted incidents can't be voided.");
+        }
+
+        if (Status == RecordStatus.Draft)
+        {
+            throw new DomainException(
+                "incident.void.draft",
+                "Draft incidents aren't part of the record yet. Delete the draft instead of voiding it.");
+        }
+
+        var trimmedReason = reason?.Trim() ?? string.Empty;
+        if (trimmedReason.Length == 0)
+        {
+            throw new DomainException(
+                "incident.void.reason-required",
+                "A reason is required to void an incident.");
+        }
+
+        if (trimmedReason.Length > VoidReasonMaxLength)
+        {
+            throw new DomainException(
+                "incident.void.reason-too-long",
+                $"The void reason can't be longer than {VoidReasonMaxLength} characters.");
+        }
+
+        if (IsLocked &&
+            LockedByUserId != context.UserId &&
+            !context.CanOverrideLocks &&
+            LockExpirationStrategy.IsLockActive(this, lockTimeout, Clock))
+        {
+            throw new DomainException(
+                "record.locked",
+                "This incident is being edited by another user. It can't be voided until they release it.");
+        }
+
+        // A voided incident can't be locked, so no lock may outlive the void: not the voider's
+        // own, an expired one, or one a supervisor is overriding.
+        if (IsLocked)
+        {
+            LockedByUserId = null;
+            LockedAtUtc    = null;
+            AddDomainEvent(new LockReleasedDomainEvent<Incident>(Id, context.UserId));
+        }
+
+        var previousStatus = Status;
+
+        Status         = RecordStatus.Voided;
+        VoidReason     = trimmedReason;
+        VoidedAtUtc    = Clock.UtcNow;
+        VoidedByUserId = context.UserId;
+
+        AddDomainEvent(new IncidentVoidedDomainEvent(Id, context.UserId, trimmedReason, previousStatus));
     }
 
     // -------------------------------------------------------

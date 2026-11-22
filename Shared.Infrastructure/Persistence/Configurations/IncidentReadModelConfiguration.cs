@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Domain.Entities;
 
 namespace Shared.Infrastructure.Persistence.Configurations;
 
@@ -16,6 +17,8 @@ public sealed class IncidentReadModelConfiguration : IEntityTypeConfiguration<In
         builder.Property(x => x.CFSNum).HasMaxLength(30).IsRequired().HasDefaultValue(string.Empty);
         builder.Property(x => x.LocalNum).HasMaxLength(30).IsRequired().HasDefaultValue(string.Empty);
         builder.Property(x => x.Status).IsRequired().HasMaxLength(50);
+
+        builder.Property(x => x.VoidReason).HasMaxLength(Incident.VoidReasonMaxLength).IsRequired(false);
 
         builder.HasIndex(x => x.JurisdictionId);
         builder.HasIndex(x => x.Status);

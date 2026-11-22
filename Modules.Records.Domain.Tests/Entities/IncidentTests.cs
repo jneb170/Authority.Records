@@ -585,4 +585,151 @@ public sealed class IncidentTests
     }
 
     #endregion
+    #region Void (issue #122)
+
+    private static readonly TimeSpan LockTimeout = TimeSpan.FromMinutes(10);
+
+    private static Incident CreateIncidentInStatus(RecordStatus status)
+    {
+        var incident = CreateIncident();
+        var context = CreateContext();
+        if (status >= RecordStatus.Open) incident.Open(context, DefaultPolicy());
+        if (status >= RecordStatus.Closed) incident.Close(context, DefaultPolicy());
+        if (status >= RecordStatus.Archived) incident.Archive(context, DefaultPolicy());
+        incident.ClearDomainEvents();
+        return incident;
+    }
+
+    [Theory]
+    [InlineData(RecordStatus.Open)]
+    [InlineData(RecordStatus.Closed)]
+    [InlineData(RecordStatus.Archived)]
+    public void Void_OpenedIncident_SetsVoidedStateAndRaisesEvent(RecordStatus status)
+    {
+        var incident = CreateIncidentInStatus(status);
+
+        incident.Void("  Duplicate of 26-000123  ", CreateContext(), LockTimeout);
+
+        Assert.Equal(RecordStatus.Voided, incident.Status);
+        Assert.Equal("Duplicate of 26-000123", incident.VoidReason);
+        Assert.Equal(TestUserId, incident.VoidedByUserId);
+        Assert.NotNull(incident.VoidedAtUtc);
+        Assert.False(incident.IsDeleted);
+
+        var evt = Assert.Single(incident.DomainEvents.OfType<IncidentVoidedDomainEvent>());
+        Assert.Equal(incident.Id, evt.IncidentId);
+        Assert.Equal(TestUserId, evt.UserId);
+        Assert.Equal("Duplicate of 26-000123", evt.Reason);
+        Assert.Equal(status, evt.PreviousStatus);
+    }
+
+    [Fact]
+    public void Void_DraftIncident_Throws()
+    {
+        var incident = CreateIncident();
+
+        var ex = Assert.Throws<DomainException>(() => incident.Void("Duplicate", CreateContext(), LockTimeout));
+        Assert.Equal("incident.void.draft", ex.Code);
+        Assert.Equal(RecordStatus.Draft, incident.Status);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Void_WithoutReason_Throws(string reason)
+    {
+        var incident = CreateIncidentInStatus(RecordStatus.Open);
+
+        var ex = Assert.Throws<DomainException>(() => incident.Void(reason, CreateContext(), LockTimeout));
+        Assert.Equal("incident.void.reason-required", ex.Code);
+        Assert.Equal(RecordStatus.Open, incident.Status);
+    }
+
+    [Fact]
+    public void Void_WithReasonOverMaxLength_Throws()
+    {
+        var incident = CreateIncidentInStatus(RecordStatus.Open);
+        var reason = new string('x', Incident.VoidReasonMaxLength + 1);
+
+        var ex = Assert.Throws<DomainException>(() => incident.Void(reason, CreateContext(), LockTimeout));
+        Assert.Equal("incident.void.reason-too-long", ex.Code);
+    }
+
+    [Fact]
+    public void Void_DeletedIncident_Throws()
+    {
+        var incident = CreateIncidentInStatus(RecordStatus.Open);
+        incident.SoftDelete(TestUserId);
+
+        var ex = Assert.Throws<DomainException>(() => incident.Void("Duplicate", CreateContext(), LockTimeout));
+        Assert.Equal("incident.void.deleted", ex.Code);
+    }
+
+    [Fact]
+    public void Void_WhileAnotherUserHoldsActiveLock_Throws()
+    {
+        var incident = CreateIncidentInStatus(RecordStatus.Open);
+        incident.AcquireLock(CreateContext(Guid.NewGuid()), LockTimeout);
+
+        var ex = Assert.Throws<DomainException>(() => incident.Void("Duplicate", CreateContext(), LockTimeout));
+        Assert.Equal("record.locked", ex.Code);
+        Assert.Equal(RecordStatus.Open, incident.Status);
+    }
+
+    [Fact]
+    public void Void_WhenAnotherUsersLockHasExpired_SucceedsAndClearsTheLock()
+    {
+        var incident = CreateIncidentInStatus(RecordStatus.Open);
+        incident.AcquireLock(CreateContext(Guid.NewGuid()), LockTimeout);
+
+        incident.Void("Duplicate", CreateContext(), TimeSpan.Zero);
+
+        Assert.Equal(RecordStatus.Voided, incident.Status);
+        Assert.False(incident.IsLocked);
+        Assert.Single(incident.DomainEvents.OfType<LockReleasedDomainEvent<Incident>>());
+    }
+
+    [Fact]
+    public void Void_ByLockOwner_ReleasesTheLock()
+    {
+        var incident = CreateIncidentInStatus(RecordStatus.Open);
+        var owner = CreateContext();
+        incident.AcquireLock(owner, LockTimeout);
+
+        incident.Void("Duplicate", owner, LockTimeout);
+
+        Assert.Equal(RecordStatus.Voided, incident.Status);
+        Assert.False(incident.IsLocked);
+    }
+
+    [Fact]
+    public void Void_AlreadyVoided_IsNoOp()
+    {
+        var incident = CreateIncidentInStatus(RecordStatus.Open);
+        incident.Void("First reason", CreateContext(), LockTimeout);
+        incident.ClearDomainEvents();
+
+        incident.Void("Second reason", CreateContext(), LockTimeout);
+
+        Assert.Equal("First reason", incident.VoidReason);
+        Assert.Empty(incident.DomainEvents);
+    }
+
+    [Fact]
+    public void VoidedIncident_CannotTransitionLockOrBeDeleted()
+    {
+        var incident = CreateIncidentInStatus(RecordStatus.Open);
+        incident.Void("Duplicate", CreateContext(), LockTimeout);
+
+        Assert.Equal("record.voided",
+            Assert.Throws<DomainException>(() => incident.Close(CreateContext(), DefaultPolicy())).Code);
+        Assert.Equal("record.voided",
+            Assert.Throws<DomainException>(() => incident.AcquireLock(CreateContext(), LockTimeout)).Code);
+        Assert.Equal("record.voided",
+            Assert.Throws<DomainException>(() => incident.AcquireLock(CreateContext(canOverrideLocks: true), LockTimeout)).Code);
+        Assert.Equal("incident.delete.not-draft",
+            Assert.Throws<DomainException>(() => incident.Delete(CreateContext(), LockTimeout)).Code);
+    }
+
+    #endregion
 }

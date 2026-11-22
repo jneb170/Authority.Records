@@ -1416,6 +1416,37 @@ h1:focus-visible,
     box-shadow: 0 0 0 0.2rem rgba(185, 28, 28, .16);
 }
 
+/* Deleted and voided records (issue #122). The reason keeps its line breaks. */
+.record-void-reason {
+    white-space: pre-line;
+    word-break: break-word;
+}
+
+/* Diagonal watermark on printed deleted or voided records; screens show the banner instead. */
+.record-print-watermark {
+    display: none;
+}
+
+@media print {
+    .record-print-watermark {
+        display: block;
+        position: fixed;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%) rotate(-30deg);
+        font-size: 9rem;
+        font-weight: 800;
+        letter-spacing: .5rem;
+        color: rgba(185, 28, 28, .18);
+        border: .6rem solid rgba(185, 28, 28, .18);
+        padding: 0 2rem;
+        pointer-events: none;
+        z-index: 2000;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+}
+
 .admin-picklist-groups {
     display: grid;
     gap: 1rem;
