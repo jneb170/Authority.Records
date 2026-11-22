@@ -2828,6 +2828,56 @@ kbd.shortcut-hint {
     max-width: 48rem;
 }
 
+/* Prosecutor filing section */
+.case-filing {
+    border: 1px solid #dfe5ec;
+    border-left: 4px solid #6b5bb5;
+    border-radius: 6px;
+    padding: 0.6rem 0.75rem;
+    background: #fff;
+    margin-bottom: 0.6rem;
+}
+
+.case-filing-discarded {
+    border-left-color: #b8c0ca;
+    opacity: 0.75;
+}
+
+.case-filing-charges {
+    padding-left: 1.1rem;
+    margin-top: 0.25rem;
+}
+
+.case-filing-undisclosed {
+    border: 1px solid #f0c36d;
+    background: #fff8e6;
+    border-radius: 6px;
+    padding: 0.4rem 0.6rem;
+}
+
+.case-filing-undisclosed ul {
+    padding-left: 1.1rem;
+}
+
+.case-filing-checklist td {
+    vertical-align: middle;
+}
+
+@media (max-width: 576px) {
+    .case-filing-checklist,
+    .case-filing-checklist tbody,
+    .case-filing-checklist tr,
+    .case-filing-checklist td {
+        display: block;
+        width: 100% !important;
+    }
+
+    .case-filing-checklist tr {
+        padding: 0.35rem 0;
+        border-bottom: 1px solid #e5e7eb;
+    }
+}
+
 .case-task-finished > summary {
     cursor: pointer;
     color: #4a5b70;

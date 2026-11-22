@@ -46,6 +46,14 @@ public sealed class CaseAssigneeDirectory(AuthDbContext authDb) : ICaseAssigneeD
             .ToList();
     }
 
+    public async Task<string?> GetAgencyNameAsync(Guid agencyId, CancellationToken cancellationToken = default)
+        => agencyId == Guid.Empty
+            ? null
+            : await authDb.Agencies.AsNoTracking()
+                .Where(a => a.Id == agencyId)
+                .Select(a => a.Name)
+                .FirstOrDefaultAsync(cancellationToken);
+
     public async Task<bool> CanHoldCasesAsync(Guid userId, Guid agencyId, CancellationToken cancellationToken = default)
     {
         if (userId == Guid.Empty || agencyId == Guid.Empty)

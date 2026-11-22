@@ -22,6 +22,16 @@ using Modules.Records.Application.Cases.Commands.RequestCaseClosure;
 using Modules.Records.Application.Cases.Commands.RequestCaseSuspension;
 using Modules.Records.Application.Cases.Commands.ReturnCaseClosure;
 using Modules.Records.Application.Cases.Commands.WithdrawCaseClosureRequest;
+using Modules.Records.Application.Cases.Commands.DiscardCaseFiling;
+using Modules.Records.Application.Cases.Commands.DiscloseToProsecutor;
+using Modules.Records.Application.Cases.Commands.ExportFilingPacket;
+using Modules.Records.Application.Cases.Commands.FileCase;
+using Modules.Records.Application.Cases.Commands.RecordFilingDecision;
+using Modules.Records.Application.Cases.Commands.SetFilingCaseNumber;
+using Modules.Records.Application.Cases.Commands.StartCaseFiling;
+using Modules.Records.Application.Cases.Commands.UpdateCaseFiling;
+using Modules.Records.Application.Cases.Filing;
+using Modules.Records.Application.Cases.Queries.GetCaseFilings;
 using Modules.Records.Application.Cases.Queries.GetCaseAssignees;
 using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
 using Modules.Records.Application.Cases.Queries.GetCaseload;
@@ -65,6 +75,16 @@ public interface ICaseService
     Task<Guid> AssessSolvabilityAsync(Guid caseId, IReadOnlyList<string> presentFactors);
     Task ScreenInAsync(Guid caseId, Guid? unitId, Guid? investigatorUserId, string? reason);
     Task ScreenOutAsync(Guid caseId, string declineReason, string explanation, string? victimNotifiedBy);
+
+    Task<CaseFilingsDto?> GetFilingsAsync(Guid caseId);
+    Task<Guid> StartFilingAsync(StartCaseFilingCommand command);
+    Task UpdateFilingAsync(UpdateCaseFilingCommand command);
+    Task DiscardFilingAsync(Guid filingId);
+    Task<int> FileAsync(Guid filingId, string method, bool certified, string? prosecutorCaseNumber);
+    Task<int> DiscloseAsync(Guid filingId, bool certified);
+    Task RecordFilingDecisionAsync(RecordFilingDecisionCommand command);
+    Task SetFilingCaseNumberAsync(Guid filingId, string? prosecutorCaseNumber);
+    Task<FilingPacket> ExportFilingPacketAsync(Guid filingId, int? disclosureNumber);
 }
 
 /// <summary>Thin wrapper over the case commands and queries.</summary>
@@ -139,6 +159,27 @@ public sealed class CaseService(ISender sender) : ICaseService
 
     public Task ScreenOutAsync(Guid caseId, string declineReason, string explanation, string? victimNotifiedBy) =>
         sender.Send(new ScreenOutCaseCommand(caseId, declineReason, explanation, string.IsNullOrEmpty(victimNotifiedBy) ? null : victimNotifiedBy));
+
+    public Task<CaseFilingsDto?> GetFilingsAsync(Guid caseId) => sender.Send(new GetCaseFilingsQuery(caseId));
+
+    public Task<Guid> StartFilingAsync(StartCaseFilingCommand command) => sender.Send(command);
+
+    public Task UpdateFilingAsync(UpdateCaseFilingCommand command) => sender.Send(command);
+
+    public Task DiscardFilingAsync(Guid filingId) => sender.Send(new DiscardCaseFilingCommand(filingId));
+
+    public Task<int> FileAsync(Guid filingId, string method, bool certified, string? prosecutorCaseNumber) =>
+        sender.Send(new FileCaseCommand(filingId, method, certified, prosecutorCaseNumber));
+
+    public Task<int> DiscloseAsync(Guid filingId, bool certified) => sender.Send(new DiscloseToProsecutorCommand(filingId, certified));
+
+    public Task RecordFilingDecisionAsync(RecordFilingDecisionCommand command) => sender.Send(command);
+
+    public Task SetFilingCaseNumberAsync(Guid filingId, string? prosecutorCaseNumber) =>
+        sender.Send(new SetFilingCaseNumberCommand(filingId, prosecutorCaseNumber));
+
+    public Task<FilingPacket> ExportFilingPacketAsync(Guid filingId, int? disclosureNumber) =>
+        sender.Send(new ExportFilingPacketCommand(filingId, disclosureNumber));
 }
 
 public static class UiErrors

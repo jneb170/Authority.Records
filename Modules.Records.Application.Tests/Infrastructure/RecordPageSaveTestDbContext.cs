@@ -42,6 +42,9 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<CaseActivity> CaseActivities => throw new NotImplementedException();
     public DbSet<CaseTask> CaseTasks => throw new NotImplementedException();
     public DbSet<CaseSolvabilityAssessment> CaseSolvabilityAssessments => throw new NotImplementedException();
+    public DbSet<CaseFiling> CaseFilings => throw new NotImplementedException();
+    public DbSet<CaseFilingPacket> CaseFilingPackets => throw new NotImplementedException();
+    public DbSet<CaseFilingExport> CaseFilingExports => throw new NotImplementedException();
     public DbSet<CaseReadModel> CaseReadModels => throw new NotImplementedException();
 
     public DbSet<IncidentReadModel> IncidentReadModels => throw new NotImplementedException();

@@ -159,6 +159,80 @@
                 </table>
             </div>
         }
+        else if (_rows is not null && _queue == CaseQueue.Filing)
+        {
+            <div class="table-responsive list-table-shell">
+                <table class="table table-hover list-page-table case-queue-table case-filing-table">
+                    <caption class="visually-hidden">Cases waiting to be filed with the prosecutor</caption>
+                    <thead>
+                        <tr>
+                            <th>Case #</th>
+                            <th class="d-none d-md-table-cell">Summary</th>
+                            <th>To file</th>
+                            <th>Custody</th>
+                            <th class="d-none d-lg-table-cell">Investigator</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (_rows.Count == 0)
+                        {
+                            <EmptyState Columns="6" Message="@EmptyMessage" SubMessage="@EmptySubMessage" />
+                        }
+                        @foreach (var c in _rows)
+                        {
+                            <tr>
+                                <td class="text-nowrap">
+                                    <a href="/incidents/@c.IncidentRecordNumber/case#filing" class="fw-semibold">
+                                        @(string.IsNullOrWhiteSpace(c.IncidentNum) ? $"#{c.IncidentRecordNumber}" : c.IncidentNum)
+                                    </a>
+                                </td>
+                                <td class="case-queue-summary d-none d-md-table-cell" title="@c.IncidentSummary">@c.IncidentSummary</td>
+                                <td>
+                                    @if (c.FilingDraftCount > 0)
+                                    {
+                                        <div class="fw-semibold">Draft filing</div>
+                                    }
+                                    @if (c.FilingNeedsRefiling)
+                                    {
+                                        <div class="fw-semibold">Returned: refile</div>
+                                    }
+                                    @if (c.UnfiledArrestAtUtc is not null)
+                                    {
+                                        <div class="@(c.FilingDraftCount > 0 || c.FilingNeedsRefiling ? "small text-muted" : "fw-semibold")">Arrest not filed</div>
+                                    }
+                                    @if (c.FilingsAwaitingDecision > 0)
+                                    {
+                                        <div class="small text-muted">@c.FilingsAwaitingDecision with the prosecutor</div>
+                                    }
+                                </td>
+                                <td class="text-nowrap">
+                                    @if (c.DaysInCustodyUnfiled is { } days)
+                                    {
+                                        <span class="badge @(c.IsInCustodyFilingOverdue ? "text-bg-danger" : "text-bg-warning")"
+                                              title="@(_counts?.InCustodyFilingDays > 0 ? $"Deadline: {_counts.InCustodyFilingDays} days from the arrest" : "In custody since the arrest")">
+                                            In custody @CasePanel.AgeText(days)
+                                        </span>
+                                    }
+                                    else if (c.UnfiledArrestAtUtc is { } arrested)
+                                    {
+                                        <span class="small" title="Custody is recorded on the filing">Arrested @CasePanel.AgeText(Math.Max(0, (int)(DateTime.UtcNow - arrested).TotalDays)) ago</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="small text-muted">—</span>
+                                    }
+                                </td>
+                                <td class="d-none d-lg-table-cell">@(c.PrimaryInvestigatorName ?? "Unassigned")</td>
+                                <td class="text-end">
+                                    <a class="btn btn-sm btn-outline-primary" href="/incidents/@c.IncidentRecordNumber/case#filing">Open</a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
         else if (_rows is not null && _queue == CaseQueue.Screening)
         {
             <div class="table-responsive list-table-shell">
@@ -435,6 +509,7 @@
         new(null, "My tasks", _counts.MyTasks, Alert: _counts.MyOverdueTasks > 0),
         new(CaseQueue.Screening, "To screen", _counts.ToScreen),
         new(CaseQueue.Approvals, "Awaiting approval", _counts.AwaitingApproval),
+        new(CaseQueue.Filing, "To file", _counts.ToFile, Alert: _counts.ToFileInCustodyOverdue > 0),
         new(CaseQueue.Unassigned, "Unassigned", _counts.Unassigned),
         new(CaseQueue.Open, "All open", _counts.Open),
         new(CaseQueue.Overdue, "Overdue", _counts.Overdue),
@@ -450,6 +525,8 @@
         : tab.Queue switch
         {
             null when tab.Alert  => "text-bg-danger",
+            CaseQueue.Filing when tab.Alert => "text-bg-danger",
+            CaseQueue.Filing     => "text-bg-warning",
             CaseQueue.Unassigned => "text-bg-danger",
             CaseQueue.Screening  => "text-bg-danger",
             CaseQueue.Approvals  => "text-bg-danger",
@@ -571,6 +648,7 @@
         CaseQueue.Unassigned => "Nothing is waiting for assignment.",
         CaseQueue.Screening  => "Nothing is waiting to be screened.",
         CaseQueue.Approvals  => "No requests are waiting for approval.",
+        CaseQueue.Filing     => "Nothing is waiting to be filed.",
         CaseQueue.Stalled    => "Every assigned case has had recent activity.",
         CaseQueue.Overdue    => "Nothing is overdue.",
         _                    => "No cases here.",
@@ -581,6 +659,7 @@
         CaseQueue.Unassigned => "A case opens here when an incident report is opened.",
         CaseQueue.Screening  => "A case comes here when an incident report is opened. Agencies where the reporting officer keeps the case skip this step.",
         CaseQueue.Approvals  => "A request comes here when an investigator asks to suspend or close their case.",
+        CaseQueue.Filing     => "A case comes here when an arrest is linked to its incident without a filing, a filing is still a draft, or the prosecutor returns one.",
         CaseQueue.Mine       => "A supervisor assigns cases from the Unassigned tab.",
         CaseQueue.Stalled    => "Log activity or write a supplement on a case to keep it off this list.",
         CaseQueue.Overdue    => "Tasks go overdue the day after they are due; progress supplements when the agency's interval passes.",

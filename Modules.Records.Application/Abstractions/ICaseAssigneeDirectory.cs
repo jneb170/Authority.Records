@@ -14,6 +14,10 @@ public interface ICaseAssigneeDirectory
 
     /// <summary>True when the user is active, belongs to the agency and holds a case-holding role.</summary>
     Task<bool> CanHoldCasesAsync(Guid userId, Guid agencyId, CancellationToken cancellationToken = default);
+
+    /// <summary>The agency's name, for documents such as the filing packet's cover sheet; null when unknown.</summary>
+    Task<string?> GetAgencyNameAsync(Guid agencyId, CancellationToken cancellationToken = default)
+        => Task.FromResult<string?>(null);
 }
 
 /// <param name="Role">The most specific case-holding role the user has: Investigator, Officer or Supervisor.</param>

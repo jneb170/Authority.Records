@@ -35,6 +35,9 @@ public interface IApplicationDbContext
     DbSet<CaseActivity> CaseActivities { get; }
     DbSet<CaseTask> CaseTasks { get; }
     DbSet<CaseSolvabilityAssessment> CaseSolvabilityAssessments { get; }
+    DbSet<CaseFiling> CaseFilings { get; }
+    DbSet<CaseFilingPacket> CaseFilingPackets { get; }
+    DbSet<CaseFilingExport> CaseFilingExports { get; }
     DbSet<NameInvolvement> NameInvolvements { get; }
     DbSet<LocationInvolvement> LocationInvolvements { get; }
 

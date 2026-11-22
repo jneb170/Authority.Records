@@ -12,13 +12,15 @@ namespace Modules.Records.Application.Cases;
 /// <param name="NextTaskDueOn">Earliest due date among the open tasks.</param>
 /// <param name="SolvabilityFactors">Factor codes of the latest solvability assessment; null when there is none.</param>
 /// <param name="SolvabilityAssessedAtUtc">When the latest assessment was recorded.</param>
+/// <param name="Filing">The case's filings and the arrests on its incident (see <c>CaseFilingClock</c>).</param>
 public sealed record CaseProgress(
     DateTime? LastActivityAtUtc,
     DateTime? LastSupplementAtUtc,
     int OpenTaskCount,
     DateOnly? NextTaskDueOn,
     string? SolvabilityFactors = null,
-    DateTime? SolvabilityAssessedAtUtc = null)
+    DateTime? SolvabilityAssessedAtUtc = null,
+    Filing.CaseFilingState? Filing = null)
 {
     public static readonly CaseProgress None = new(null, null, 0, null);
 }

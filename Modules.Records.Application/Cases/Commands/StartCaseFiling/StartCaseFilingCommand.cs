@@ -1,0 +1,92 @@
+using FluentValidation;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases.Filing;
+using Modules.Records.Application.Common;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Cases.Commands.StartCaseFiling;
+
+/// <summary>
+/// Starts a filing with the prosecutor (a draft) for one defendant: the office, the defendant's
+/// custody, the charges from the catalog, and the agency's packet checklist, not yet answered.
+/// Nothing goes to the prosecutor until the case is filed. For the case's primary investigator, or a
+/// supervisor or admin. Returns the filing id.
+/// </summary>
+/// <param name="ArrestId">The defendant's arrest linked to the incident, when there is one.</param>
+/// <param name="RefilesFilingId">A filing the prosecutor returned, when this sends the case again.</param>
+[RequiresRole(RoleNames.Investigator, RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin)]
+public sealed record StartCaseFilingCommand(
+    Guid CaseId,
+    Guid DefendantNameId,
+    Guid? ArrestId,
+    Guid ProsecutorOfficeId,
+    string CustodyStatus,
+    IReadOnlyList<FilingChargeInput> Charges,
+    Guid? RefilesFilingId = null) : IRequest<Guid>, IRateLimitedCommand;
+
+public sealed class StartCaseFilingValidator : AbstractValidator<StartCaseFilingCommand>
+{
+    public StartCaseFilingValidator()
+    {
+        RuleFor(x => x.CaseId).NotEmpty();
+        RuleFor(x => x.DefendantNameId).NotEmpty().WithMessage("Choose the defendant.");
+        RuleFor(x => x.ProsecutorOfficeId).NotEmpty().WithMessage("Choose the prosecutor's office.");
+        RuleFor(x => x.CustodyStatus).Must(CaseFilings.IsCustodyStatus).WithMessage("Say whether the defendant is in custody.");
+        RuleFor(x => x.Charges).NotEmpty().WithMessage("Add at least one charge from the charge catalog.")
+            .Must(c => c is null || c.Count <= CaseFiling.MaxCharges).WithMessage($"A filing has at most {CaseFiling.MaxCharges} charges.");
+        RuleForEach(x => x.Charges).ChildRules(c =>
+        {
+            c.RuleFor(x => x.ChargeId).NotEmpty().WithMessage("Choose each charge from the charge catalog.");
+            c.RuleFor(x => x.Counts).InclusiveBetween(1, CaseFiling.MaxCounts).WithMessage($"Each charge has from 1 to {CaseFiling.MaxCounts} counts.");
+        });
+    }
+}
+
+public sealed class StartCaseFilingHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenantProvider,
+    ICurrentUserContext currentUser) : IRequestHandler<StartCaseFilingCommand, Guid>
+{
+    public async Task<Guid> Handle(StartCaseFilingCommand request, CancellationToken cancellationToken)
+    {
+        var caseRecord = await CaseCommandSupport.LoadAsync(db, request.CaseId, cancellationToken);
+        var userId = tenantProvider.GetUserId();
+        CaseFilingSupport.EnsureCanFile(caseRecord, userId, currentUser, "start a filing on");
+
+        CaseFiling? refiles = null;
+        if (request.RefilesFilingId is { } refId && refId != Guid.Empty)
+            refiles = await db.CaseFilings.FirstOrDefaultAsync(f => f.Id == refId && f.CaseId == caseRecord.Id, cancellationToken)
+                      ?? throw new InvalidOperationException("Choose a filing on this case to refile.");
+
+        var details = await CaseFilingSupport.ResolveDetailsAsync(
+            db, caseRecord, request.DefendantNameId, request.ArrestId, request.ProsecutorOfficeId,
+            request.CustodyStatus, request.Charges, cancellationToken);
+
+        var now = DateTime.UtcNow;
+        var number = await CaseFilingSupport.NextNumberAsync(db, caseRecord.Id, cancellationToken);
+        var alreadyRefiled = refiles is not null && await db.CaseFilings.AnyAsync(
+            f => f.RefilesFilingId == refiles.Id && f.Status != CaseFilings.Discarded, cancellationToken);
+        var filing = caseRecord.StartFiling(number, details, userId, now, refiles, alreadyRefiled);
+
+        var checklist = await CaseFilingSupport.ChecklistItemsAsync(db, caseRecord.AgencyId, cancellationToken);
+        if (checklist.Count > 0)
+            filing.AnswerChecklist(CaseFilingSupport.MergeChecklist(checklist, refiles, answers: null), userId, now);
+
+        db.CaseFilings.Add(filing);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // The filing number is unique within the case: someone started another one at the same time.
+            throw new InvalidOperationException("Someone else started a filing on this case at the same time. Reload the case and try again.");
+        }
+
+        return filing.Id;
+    }
+}

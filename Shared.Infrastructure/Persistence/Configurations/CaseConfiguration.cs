@@ -168,5 +168,126 @@ public sealed class CaseReadModelConfiguration : IEntityTypeConfiguration<CaseRe
         builder.Property(x => x.SolvabilityFactors).HasMaxLength(CaseSolvabilityAssessment.MaxFactorsLength);
         builder.Property(x => x.PendingRequestKind).HasMaxLength(20);
         builder.Property(x => x.PendingRequestDisposition).HasMaxLength(50);
+        builder.Property(x => x.LatestFilingStatus).HasMaxLength(20);
+        builder.Ignore(x => x.ToFile);
+    }
+}
+
+public sealed class CaseFilingConfiguration : IEntityTypeConfiguration<CaseFiling>
+{
+    public void Configure(EntityTypeBuilder<CaseFiling> builder)
+    {
+        builder.ToTable("CaseFilings");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+
+        // Like tasks, each filing is its own row with its own concurrency token; the number is
+        // unique within the case, so two drafts started at once can't share one.
+        builder.HasOne<Case>().WithMany().HasForeignKey(x => x.CaseId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(x => new { x.CaseId, x.Number }).IsUnique();
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.Status });
+        builder.HasIndex(x => x.DefendantNameId);
+
+        builder.Property(x => x.CustodyStatus).HasMaxLength(CaseFiling.MaxCodeLength).IsRequired();
+        builder.Property(x => x.Status).HasMaxLength(20).IsRequired();
+        builder.Property(x => x.FilingMethod).HasMaxLength(CaseFiling.MaxCodeLength);
+        builder.Property(x => x.ProsecutorCaseNumber).HasMaxLength(CaseFiling.MaxCaseNumberLength);
+        builder.Property(x => x.DeclineReason).HasMaxLength(CaseFiling.MaxCodeLength);
+        builder.Property(x => x.DecisionNote).HasMaxLength(CaseFiling.MaxNoteLength);
+        builder.Ignore(x => x.IsDraft);
+        builder.Ignore(x => x.IsAwaitingDecision);
+        builder.Ignore(x => x.IsOpen);
+        builder.Ignore(x => x.TakesDisclosures);
+        builder.Ignore(x => x.FiledCharges);
+        builder.Ignore(x => x.AcceptedCharges);
+        builder.Ignore(x => x.UnansweredChecklistItems);
+
+        builder.Property(x => x.RowVersion)
+               .IsConcurrencyToken()
+               .ValueGeneratedNever();
+
+        builder.OwnsMany(x => x.Charges, c =>
+        {
+            c.ToTable("CaseFilingCharges");
+            c.WithOwner().HasForeignKey(x => x.FilingId);
+            c.HasKey(x => x.Id);
+            c.Property(x => x.Id).ValueGeneratedNever();
+            c.Property(x => x.Stage).HasMaxLength(20).IsRequired();
+            c.Property(x => x.OffenseName).HasMaxLength(CaseFiling.MaxChargeTextLength).IsRequired();
+            c.Property(x => x.StatuteCitation).HasMaxLength(CaseFiling.MaxChargeTextLength);
+            c.Property(x => x.OffenseLevel).HasMaxLength(CaseFiling.MaxChargeTextLength);
+            c.Property(x => x.DpsOffenseCode).HasMaxLength(20);
+            c.HasIndex(x => x.ChargeId);
+        });
+        builder.Navigation(x => x.Charges).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.OwnsMany(x => x.Checklist, a =>
+        {
+            a.ToTable("CaseFilingChecklistAnswers");
+            a.WithOwner().HasForeignKey(x => x.FilingId);
+            a.HasKey(x => x.Id);
+            a.Property(x => x.Id).ValueGeneratedNever();
+            a.Property(x => x.ItemCode).HasMaxLength(CaseFiling.MaxCodeLength).IsRequired();
+            a.Property(x => x.Label).HasMaxLength(CaseFiling.MaxChargeTextLength).IsRequired();
+            a.Property(x => x.Answer).HasMaxLength(20).IsRequired();
+            a.Property(x => x.Note).HasMaxLength(CaseFiling.MaxChecklistNoteLength);
+        });
+        builder.Navigation(x => x.Checklist).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.OwnsMany(x => x.Disclosures, d =>
+        {
+            d.ToTable("CaseFilingDisclosures");
+            d.WithOwner().HasForeignKey(x => x.FilingId);
+            d.HasKey(x => x.Id);
+            d.Property(x => x.Id).ValueGeneratedNever();
+            d.HasIndex(x => new { x.FilingId, x.Number }).IsUnique();
+            d.Ignore(x => x.IsSupplemental);
+        });
+        builder.Navigation(x => x.Disclosures).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.OwnsMany(x => x.DisclosedItems, i =>
+        {
+            i.ToTable("CaseFilingDisclosedItems");
+            i.WithOwner().HasForeignKey(x => x.FilingId);
+            i.HasKey(x => x.Id);
+            i.Property(x => x.Id).ValueGeneratedNever();
+            i.Property(x => x.ItemType).HasMaxLength(20).IsRequired();
+            i.Property(x => x.Fingerprint).HasMaxLength(CaseFiling.MaxFingerprintLength).IsRequired();
+            i.HasIndex(x => new { x.ItemType, x.ItemId });
+        });
+        builder.Navigation(x => x.DisclosedItems).UsePropertyAccessMode(PropertyAccessMode.Field);
+    }
+}
+
+public sealed class CaseFilingPacketConfiguration : IEntityTypeConfiguration<CaseFilingPacket>
+{
+    public void Configure(EntityTypeBuilder<CaseFilingPacket> builder)
+    {
+        // The packet as sent, one per disclosure, kept apart from the filing so loading a filing
+        // never reads the documents.
+        builder.ToTable("CaseFilingPackets");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.HasOne<CaseFiling>().WithMany().HasForeignKey(x => x.FilingId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(x => new { x.FilingId, x.DisclosureNumber }).IsUnique();
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId });
+        builder.Property(x => x.Content).IsRequired();
+    }
+}
+
+public sealed class CaseFilingExportConfiguration : IEntityTypeConfiguration<CaseFilingExport>
+{
+    public void Configure(EntityTypeBuilder<CaseFilingExport> builder)
+    {
+        builder.ToTable("CaseFilingExports");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.HasOne<CaseFiling>().WithMany().HasForeignKey(x => x.FilingId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(x => new { x.FilingId, x.ExportedAtUtc });
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId });
+
+        builder.Property(x => x.RowVersion)
+               .IsConcurrencyToken()
+               .ValueGeneratedNever();
     }
 }
