@@ -1,0 +1,113 @@
+@page "/account/mfa"
+@model Modules.Records.UI.Pages.Account.MfaModel
+@{
+    Layout = null;
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Two-step sign-in — Authority Records</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" />
+    <link rel="stylesheet" href="/css/app.css" />
+</head>
+<body class="ar-auth-body">
+    <div class="ar-auth-shell">
+        <section class="ar-auth-card-panel">
+            <div class="ar-auth-card">
+                <div class="ar-auth-card-header">
+                    <span class="ar-auth-eyebrow">Account security</span>
+                    <h1 class="ar-auth-card-title">Two-step sign-in</h1>
+                </div>
+
+                @if (Model.StatusMessage is not null)
+                {
+                    <div class="alert alert-success" role="status"><i class="bi bi-check-circle me-1"></i>@Model.StatusMessage</div>
+                }
+
+                @if (Model.IsDemoAccount)
+                {
+                    <p class="ar-auth-card-text">
+                        You're using a demo account. Its sign-in details are public, so two-step sign-in can't be set up on it.
+                        Sign in with your own account to set up an authenticator app.
+                    </p>
+                    <a href="/" class="btn btn-primary btn-lg w-100">Back to the workspace</a>
+                }
+                else if (Model.NewRecoveryCodes is not null)
+                {
+                    <p class="ar-auth-card-text">
+                        Save these recovery codes somewhere safe, away from your phone. If you lose your device, each code
+                        lets you sign in once. They won't be shown again.
+                    </p>
+                    <ul class="list-unstyled font-monospace fs-5 row row-cols-2 g-1 mb-3" aria-label="Recovery codes">
+                        @foreach (var code in Model.NewRecoveryCodes)
+                        {
+                            <li class="col">@code</li>
+                        }
+                    </ul>
+                    <a href="@Model.ReturnUrl" class="btn btn-primary btn-lg w-100">I've saved my codes, continue</a>
+                }
+                else if (Model.IsEnabled)
+                {
+                    <p class="ar-auth-card-text">
+                        <i class="bi bi-shield-check text-success me-1"></i>
+                        Two-step sign-in is on. You'll be asked for a code from your authenticator app each time you sign in.
+                    </p>
+                    <p class="small @(Model.RecoveryCodesLeft <= 3 ? "text-danger" : "text-muted")">
+                        Recovery codes left: @Model.RecoveryCodesLeft
+                    </p>
+
+                    <form method="post" asp-page-handler="RecoveryCodes" asp-route-returnUrl="@Model.ReturnUrl" class="mb-2">
+                        <button type="submit" class="btn btn-outline-primary w-100">Generate new recovery codes</button>
+                    </form>
+                    <form method="post" asp-page-handler="Reset" asp-route-returnUrl="@Model.ReturnUrl" class="mb-3"
+                          onsubmit="return confirm('Your current authenticator app and recovery codes will stop working, and you will set up a new app now. Continue?');">
+                        <button type="submit" class="btn btn-outline-danger w-100">Set up a different authenticator app</button>
+                    </form>
+                    <a href="/" class="btn btn-primary btn-lg w-100">Back to the workspace</a>
+                }
+                else
+                {
+                    @if (Model.IsRequired)
+                    {
+                        <div class="ar-auth-card-notice">Your agency requires two-step sign-in. Set it up to continue.</div>
+                    }
+                    <ol class="ar-auth-card-text ps-3">
+                        <li class="mb-2">Install an authenticator app on your phone, such as Microsoft Authenticator or Google Authenticator.</li>
+                        <li class="mb-2">
+                            Scan this QR code with the app, or enter the key by hand.
+                            <div class="text-center my-2">
+                                <img src="@Model.QrCodeDataUri" width="200" height="200" alt="QR code for your authenticator app" />
+                            </div>
+                            <div class="text-center"><code class="fs-6 user-select-all" aria-label="Setup key">@Model.SharedKey</code></div>
+                        </li>
+                        <li>Enter the 6-digit code the app shows.</li>
+                    </ol>
+
+                    <form method="post" asp-page-handler="Enable" asp-route-returnUrl="@Model.ReturnUrl" class="ar-auth-form">
+                        <div asp-validation-summary="ModelOnly" class="ar-auth-validation"></div>
+                        <div class="mb-3">
+                            <label asp-for="Input.Code" class="form-label">Verification code</label>
+                            <input asp-for="Input.Code" class="form-control form-control-lg" inputmode="numeric"
+                                   autocomplete="one-time-code" maxlength="8" autofocus />
+                            <span asp-validation-for="Input.Code" class="text-danger small"></span>
+                        </div>
+                        <button type="submit" class="btn btn-primary btn-lg w-100">Turn on two-step sign-in</button>
+                    </form>
+
+                    @if (Model.IsRequired)
+                    {
+                        <div class="text-center mt-3 small"><a href="/account/logout">Sign out</a></div>
+                    }
+                    else
+                    {
+                        <div class="text-center mt-3 small"><a href="/">Not now, back to the workspace</a></div>
+                    }
+                }
+            </div>
+        </section>
+    </div>
+</body>
+</html>

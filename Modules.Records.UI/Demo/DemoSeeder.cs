@@ -56,6 +56,12 @@ public static class DemoSeeder
                 agencyId: agency.Id);
             await EnsureUserAgencyAsync(authDb, demoUser.Id, agency.Id);
 
+            // The shared demo account's password is published, so lockout protects nothing and would
+            // only let a stranger break the documented sign-in for everyone else. Real accounts,
+            // including the demo admin, keep lockout.
+            if (await userMgr.GetLockoutEnabledAsync(demoUser))
+                await userMgr.SetLockoutEnabledAsync(demoUser, false);
+
             var configuredAdminPassword = configuration[DemoUserDefaults.AdminPasswordConfigKey];
             var adminPassword = string.IsNullOrWhiteSpace(configuredAdminPassword)
                 ? GenerateUnguessablePassword()

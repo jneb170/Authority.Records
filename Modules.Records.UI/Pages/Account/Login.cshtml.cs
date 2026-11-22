@@ -29,6 +29,11 @@ public class LoginModel : PageModel
         _visitorAccounts = visitorAccounts;
     }
 
+    /// <summary>Shown for every failed sign-in: wrong credentials, a deactivated account or a locked one.</summary>
+    public const string FailedSignInMessage =
+        "Invalid email or password, or the account is locked. After repeated failed attempts an account " +
+        "stays locked until an administrator unlocks it.";
+
     [BindProperty]
     public InputModel Input { get; set; } = default!;
 
@@ -46,6 +51,10 @@ public class LoginModel : PageModel
     public void OnGet(string? returnUrl = null)
     {
         ReturnUrl = returnUrl ?? Url.Content("~/");
+
+        // Set by LoginMfa when second-factor failures lock the account.
+        if (TempData["LoginError"] is string error)
+            ModelState.AddModelError(string.Empty, error);
     }
 
     public async Task<IActionResult> OnPostAsync(string? returnUrl = null)
@@ -55,16 +64,23 @@ public class LoginModel : PageModel
         if (!ModelState.IsValid)
             return Page();
 
+        // lockoutOnFailure: consecutive failures lock the account (CJIS AC-7, limit and duration in
+        // SignInSecurityOptions). A locked account is refused even with the right password.
         var result = await _signInManager.PasswordSignInAsync(
-            Input.Email, Input.Password, isPersistent: false, lockoutOnFailure: false);
+            Input.Email, Input.Password, isPersistent: false, lockoutOnFailure: true);
 
         if (result.Succeeded)
             return LocalRedirect(returnUrl);
 
-        // Deactivated accounts come back as NotAllowed (see ActiveUserConfirmation). Identity
-        // returns that before checking the password, so report it with the same generic
-        // message as a bad password rather than revealing which accounts are deactivated.
-        ModelState.AddModelError(string.Empty, "Invalid email or password.");
+        // Password accepted; the second factor comes next. SignInManager has set the short-lived
+        // two-factor cookie that LoginMfa reads, and no application cookie yet.
+        if (result.RequiresTwoFactor)
+            return RedirectToPage("./LoginMfa", new { returnUrl });
+
+        // Deactivated accounts come back as NotAllowed (see ActiveUserConfirmation) and locked ones
+        // as IsLockedOut. Identity returns both before checking the password, so all failures get
+        // one message rather than revealing which accounts exist, are deactivated or are locked.
+        ModelState.AddModelError(string.Empty, FailedSignInMessage);
         return Page();
     }
 

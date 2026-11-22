@@ -48,7 +48,15 @@ Use two `start()` calls for two independent visitors (separate browsers and cook
 |---|---|---|
 | Demo visitor | "Explore the live demo" button (posts `?handler=Demo`; no password needed) | Supervisor, Demo Police Department |
 | `demo@authorityrecords.dev` / `Demo@1234` | Sign-in form (password is a public constant in `Demo/DemoUserDefaults.cs`) | same account |
-| `admin@demo.authorityrecords.dev` | Password = `DEMO_ADMIN_PASSWORD` (default `Local-Admin-1!`) | Admin, so you can see Charges, Logs, Users, Agencies, Hotkeys, Location Settings |
+| `admin@demo.authorityrecords.dev` | Password = `DEMO_ADMIN_PASSWORD` (default `Local-Admin-1!`), then two-step sign-in (below) | Admin, so you can see Charges, Logs, Users, Agencies, Hotkeys, Location Settings |
+
+**Two-step sign-in is enforced for every account except the demo ones** (`Authentication:RequireMfa`,
+default true). After the admin's password, a fresh database sends you to `/account/mfa`: read the key
+from `code[aria-label="Setup key"]`, compute the RFC 6238 code yourself (HMAC-SHA1, 30 s step, base32
+key; 15 lines of Node `crypto`), submit it, then click "I've saved my codes". Later sign-ins go to
+`/account/login-mfa` for a code. To skip all this for unrelated QA, start the app with
+`Authentication__RequireMfa=false` exported. Five wrong passwords lock the admin until another admin
+unlocks it (or `--fresh`); the shared `demo@…` account has lockout off.
 
 Seeded record numbers on a fresh DB: incidents `10000-10009` (incident #s like `26-004102`),
 arrests `10000-10003`, citations `10000-10005`, names `10000-10013`, locations `20000-20013`.
