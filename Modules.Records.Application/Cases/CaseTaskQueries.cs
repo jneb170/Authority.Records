@@ -8,9 +8,14 @@ namespace Modules.Records.Application.Cases;
 
 internal static class CaseTaskQueries
 {
-    /// <summary>Open tasks assigned to <paramref name="userId"/>. The agency query filter limits them to the user's agency.</summary>
+    /// <summary>
+    /// Open tasks assigned to <paramref name="userId"/>, on cases whose incident has not been deleted
+    /// or voided. The agency query filter limits them to the user's agency.
+    /// </summary>
     public static IQueryable<CaseTask> OpenTasksFor(IApplicationDbContext db, Guid userId) =>
-        db.CaseTasks.AsNoTracking().Where(t => t.AssigneeUserId == userId && t.Status == CaseTaskStatus.Open);
+        db.CaseTasks.AsNoTracking()
+            .Where(t => t.AssigneeUserId == userId && t.Status == CaseTaskStatus.Open)
+            .Where(t => db.CaseReadModels.Any(c => c.Id == t.CaseId && !c.IncidentRemoved));
 
     /// <summary>Maps tasks to DTOs, resolving type labels and user names in bulk.</summary>
     public static async Task<IReadOnlyList<CaseTaskDto>> ToDtosAsync(

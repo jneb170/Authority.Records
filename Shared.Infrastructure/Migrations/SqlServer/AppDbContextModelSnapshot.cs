@@ -214,6 +214,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<long>("IncidentRecordNumber")
                         .HasColumnType("bigint");
 
+                    b.Property<bool>("IncidentRemoved")
+                        .HasColumnType("bit");
+
                     b.Property<string>("IncidentSummary")
                         .IsRequired()
                         .HasMaxLength(500)

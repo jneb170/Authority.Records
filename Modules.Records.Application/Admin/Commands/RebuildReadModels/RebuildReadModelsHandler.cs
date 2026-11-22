@@ -257,15 +257,14 @@ public sealed class RebuildReadModelsHandler
         var cases = await _db.Cases
             .IgnoreQueryFilters([QueryFilterNames.Agency])
             .AsNoTracking()
-            
             .Where(c => c.JurisdictionId == jid)
             .ToListAsync(cancellationToken);
-        var incidentReadModelById = incidentReadModels.ToDictionary(r => r.Id);
+        var incidentById = await CaseIncident.ReadForCasesAsync(_db, jid, cancellationToken);
         var progressByCase = await CaseActivityClock.ReadAsync(_db, cases, jid, cancellationToken);
         var caseReadModels = cases
             .Select(c => CaseReadModel.From(
                 c,
-                incidentReadModelById.GetValueOrDefault(c.IncidentId),
+                incidentById.GetValueOrDefault(c.IncidentId),
                 progressByCase.GetValueOrDefault(c.Id) ?? CaseProgress.None))
             .ToList();
 

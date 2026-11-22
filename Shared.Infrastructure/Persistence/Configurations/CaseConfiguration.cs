@@ -55,6 +55,7 @@ public sealed class CaseConfiguration : IEntityTypeConfiguration<Case>
 
         builder.Ignore(x => x.PendingClosureRequest);
         builder.Ignore(x => x.LatestClosureRequest);
+        builder.Ignore(x => x.ReturnedClosureRequest);
         builder.OwnsMany(x => x.ClosureRequests, r =>
         {
             r.ToTable("CaseClosureRequests");

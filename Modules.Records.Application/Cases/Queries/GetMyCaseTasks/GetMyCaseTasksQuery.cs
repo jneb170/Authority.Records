@@ -37,6 +37,7 @@ public sealed class GetMyCaseTasksHandler(
         var cases = await db.CaseReadModels.AsNoTracking()
             .Where(c => c.JurisdictionId == tenantProvider.GetJurisdictionId())
             .WhereAgencyScoped(agencyId)
+            .Listed()
             .Where(c => caseIds.Contains(c.Id))
             .ToDictionaryAsync(c => c.Id, cancellationToken);
 

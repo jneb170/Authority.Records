@@ -6,7 +6,7 @@ namespace Modules.Records.Application.ReadModels;
 
 /// <summary>
 /// One row per case, flattened with the incident fields every case queue shows. Rebuilt in full
-/// from the <see cref="Case"/> aggregate and the incident read model on every case event, so the
+/// from the <see cref="Case"/> and <see cref="Incident"/> aggregates on every case event, so the
 /// projection is idempotent and the read-model rebuild produces exactly the same row.
 /// </summary>
 public sealed class CaseReadModel
@@ -22,6 +22,12 @@ public sealed class CaseReadModel
     public string IncidentNum { get; private set; } = string.Empty;
     public string IncidentSummary { get; private set; } = string.Empty;
     public DateTime? IncidentOccurredOn { get; private set; }
+
+    /// <summary>
+    /// The incident was deleted or voided. Such a case is left out of every queue, count, caseload
+    /// and task list (see <c>CaseReadModelQueries.Listed</c>); restoring a deleted incident brings it back.
+    /// </summary>
+    public bool IncidentRemoved { get; private set; }
 
     public string Status { get; private set; } = string.Empty;
     public Guid? PrimaryInvestigatorUserId { get; private set; }
@@ -72,14 +78,14 @@ public sealed class CaseReadModel
     public Guid? PendingRequestedByUserId { get; private set; }
 
     /// <summary>
-    /// When the latest request was returned to the investigator, while the case is still open and
-    /// nothing newer has been asked; null otherwise.
+    /// When the latest request was returned to the investigator who asked, while that investigator
+    /// still holds the case, it is still open and nothing newer has been asked; null otherwise.
     /// </summary>
     public DateTime? RequestReturnedAtUtc { get; private set; }
 
     private CaseReadModel() { } // EF
 
-    public static CaseReadModel From(Case source, IncidentReadModel? incident, CaseProgress progress)
+    public static CaseReadModel From(Case source, CaseIncident? incident, CaseProgress progress)
     {
         var rm = new CaseReadModel { Id = source.Id };
         rm.Apply(source, incident, progress);
@@ -87,7 +93,7 @@ public sealed class CaseReadModel
     }
 
     /// <summary>Overwrites every field from the aggregate. Safe to call repeatedly.</summary>
-    public void Apply(Case source, IncidentReadModel? incident, CaseProgress progress)
+    public void Apply(Case source, CaseIncident? incident, CaseProgress progress)
     {
         JurisdictionId            = source.JurisdictionId;
         AgencyId                  = source.AgencyId;
@@ -116,22 +122,17 @@ public sealed class CaseReadModel
         PendingRequestDisposition = pending?.Disposition;
         PendingRequestedAtUtc     = pending?.RequestedAtUtc;
         PendingRequestedByUserId  = pending?.RequestedByUserId;
-        RequestReturnedAtUtc      = source.LatestClosureRequest is { Outcome: CaseClosureRequests.Returned } returned &&
-                                    CaseStatuses.IsOpen(source.Status)
-            ? returned.DecidedAtUtc
-            : null;
+        RequestReturnedAtUtc      = source.ReturnedClosureRequest?.DecidedAtUtc;
 
-        if (incident is not null)
-            ApplyIncident(incident);
-    }
+        if (incident is null)
+            return;
 
-    public void ApplyIncident(IncidentReadModel incident)
-    {
         IncidentRecordNumber = incident.RecordNumber;
         IncidentNum          = incident.IncidentNum;
         IncidentSummary      = incident.Description.Length > MaxSummaryLength
             ? incident.Description[..MaxSummaryLength]
             : incident.Description;
         IncidentOccurredOn   = incident.OccurredOn;
+        IncidentRemoved      = incident.IsRemoved;
     }
 }

@@ -89,6 +89,18 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
     /// <summary>The most recent request, whatever its outcome.</summary>
     public CaseClosureRequest? LatestClosureRequest => _closureRequests.MaxBy(r => r.RequestedAtUtc);
 
+    /// <summary>
+    /// The latest request when a supervisor returned it, the case is still open and the investigator
+    /// who asked still holds it; null otherwise. A return is feedback to that investigator, so it does
+    /// not follow the case to whoever is assigned next.
+    /// </summary>
+    public CaseClosureRequest? ReturnedClosureRequest =>
+        LatestClosureRequest is { Outcome: CaseClosureRequests.Returned } latest &&
+        CaseStatuses.IsOpen(Status) &&
+        latest.RequestedByUserId == PrimaryInvestigatorUserId
+            ? latest
+            : null;
+
     private Case() { } // EF Core materialization: must not raise events.
 
     internal Case(Guid jurisdictionId, Guid agencyId, Guid incidentId, Guid openedByUserId, DateTime nowUtc)

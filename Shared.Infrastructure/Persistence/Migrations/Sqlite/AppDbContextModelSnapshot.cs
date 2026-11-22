@@ -210,6 +210,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<long>("IncidentRecordNumber")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("IncidentRemoved")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("IncidentSummary")
                         .IsRequired()
                         .HasMaxLength(500)

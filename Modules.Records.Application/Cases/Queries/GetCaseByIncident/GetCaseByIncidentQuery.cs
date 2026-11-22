@@ -182,9 +182,7 @@ public sealed class GetCaseByIncidentHandler(
             r.RequestedByUserId, names.GetValueOrDefault(r.RequestedByUserId), r.RequestedAtUtc,
             r.Outcome, r.DecidedByUserId, r.DecidedByUserId is { } decider ? names.GetValueOrDefault(decider) : null,
             r.DecidedAtUtc, r.DecisionNote);
-        var returned = source.LatestClosureRequest is { Outcome: CaseClosureRequests.Returned } latest && CaseStatuses.IsOpen(source.Status)
-            ? latest
-            : null;
+        var returned = source.ReturnedClosureRequest;
         var approval = new CaseApprovalDto(
             source.PendingClosureRequest is { } waiting ? ToRequestDto(waiting) : null,
             returned is null ? null : ToRequestDto(returned),

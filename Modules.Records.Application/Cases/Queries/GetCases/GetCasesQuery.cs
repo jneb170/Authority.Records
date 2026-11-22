@@ -60,7 +60,8 @@ public sealed class GetCasesHandler(
         var query = CaseQueues.Filter(
             db.CaseReadModels.AsNoTracking()
                 .Where(c => c.JurisdictionId == tenantProvider.GetJurisdictionId())
-                .WhereAgencyScoped(tenantProvider.GetAgencyId()),
+                .WhereAgencyScoped(tenantProvider.GetAgencyId())
+                .Listed(),
             request.Queue,
             tenantProvider.GetUserId(),
             clock);
@@ -135,39 +136,50 @@ public sealed class GetCaseQueueCountsHandler(IApplicationDbContext db, ITenantP
     {
         var userId = tenantProvider.GetUserId();
         var clock = await CaseCommandSupport.GetClockAsync(db, tenantProvider.GetAgencyId(), DateTime.UtcNow, cancellationToken);
-        var cutoff = clock.StalledCutoffUtc;
         var screening = await CaseCommandSupport.GetScreeningSettingsAsync(db, tenantProvider.GetAgencyId(), cancellationToken);
 
-        var rows = await db.CaseReadModels.AsNoTracking()
+        // Each count runs in the database with the same filter as its queue, so a tab never
+        // disagrees with the list it opens.
+        var cases = db.CaseReadModels.AsNoTracking()
             .Where(c => c.JurisdictionId == tenantProvider.GetJurisdictionId())
             .WhereAgencyScoped(tenantProvider.GetAgencyId())
-            .ToListAsync(cancellationToken);
+            .Listed();
+        Task<int> CountAsync(CaseQueue queue) =>
+            CaseQueues.Filter(cases, queue, userId, clock).CountAsync(cancellationToken);
 
-        bool IsOpen(string s) => s != nameof(CaseStatus.Suspended) && s != nameof(CaseStatus.Closed);
-        bool IsStalled(CaseReadModel c) =>
-            IsOpen(c.Status) && c.Status != nameof(CaseStatus.Unassigned) &&
-            (c.LastActivityAtUtc is null || c.LastActivityAtUtc < cutoff) && (c.AssignedAtUtc is null || c.AssignedAtUtc < cutoff);
+        // One context, so the counts run one after another.
+        var mine        = await CountAsync(CaseQueue.Mine);
+        var unassigned  = await CountAsync(CaseQueue.Unassigned);
+        var open        = await CountAsync(CaseQueue.Open);
+        var suspended   = await CountAsync(CaseQueue.Suspended);
+        var closed      = await CountAsync(CaseQueue.Closed);
+        var stalled     = await CountAsync(CaseQueue.Stalled);
+        var overdue     = await CountAsync(CaseQueue.Overdue);
+        var toScreen    = await CountAsync(CaseQueue.Screening);
+        var approvals   = await CountAsync(CaseQueue.Approvals);
+        var myReturned  = await cases
+            .CountAsync(c => c.RequestReturnedAtUtc != null && c.PrimaryInvestigatorUserId == userId, cancellationToken);
 
         var myTaskDueDates = await CaseTaskQueries.OpenTasksFor(db, userId)
             .Select(t => t.DueOn)
             .ToListAsync(cancellationToken);
 
         return new CaseQueueCountsDto(
-            Mine:       rows.Count(c => IsOpen(c.Status) && c.PrimaryInvestigatorUserId == userId),
-            Unassigned: rows.Count(c => c.Status == nameof(CaseStatus.Unassigned)),
-            Open:       rows.Count(c => IsOpen(c.Status)),
-            Suspended:  rows.Count(c => c.Status == nameof(CaseStatus.Suspended)),
-            Closed:     rows.Count(c => c.Status == nameof(CaseStatus.Closed)),
-            Stalled:    rows.Count(IsStalled),
+            Mine:       mine,
+            Unassigned: unassigned,
+            Open:       open,
+            Suspended:  suspended,
+            Closed:     closed,
+            Stalled:    stalled,
             StalledAfterDays: clock.StalledAfterDays,
-            Overdue:    rows.Count(c => CaseListMapper.OverdueSince(c, clock) is not null),
+            Overdue:    overdue,
             MyTasks:    myTaskDueDates.Count,
             MyOverdueTasks: myTaskDueDates.Count(d => d < clock.Today),
             SupplementIntervalDays: clock.SupplementIntervalDays,
-            ToScreen:   rows.Count(c => c.AwaitingScreening),
+            ToScreen:   toScreen,
             SolvabilityWeighted: screening.Weights.IsWeighted,
-            AwaitingApproval: rows.Count(c => c.PendingRequestKind != null),
-            MyReturnedRequests: rows.Count(c => c.RequestReturnedAtUtc != null && c.PrimaryInvestigatorUserId == userId));
+            AwaitingApproval: approvals,
+            MyReturnedRequests: myReturned);
     }
 }
 

@@ -129,15 +129,16 @@
             return;
         }
 
-        // The parent re-renders often (and passes callbacks, which count as changed parameters);
-        // reload only when the owner changes.
-        if (_loadedFor == (OwnerType, OwnerId))
+        // The parent re-renders often (and passes callbacks, which count as changed parameters), so
+        // reload only when the owner changes or the parent moves in or out of modify mode. Entering
+        // modify mode shows narratives others wrote meanwhile; leaving it shows the saved state.
+        if (_loadedFor == (OwnerType, OwnerId, CanModify))
             return;
-        _loadedFor = (OwnerType, OwnerId);
+        _loadedFor = (OwnerType, OwnerId, CanModify);
         await LoadAsync();
     }
 
-    private (string, Guid)? _loadedFor;
+    private (string, Guid, bool)? _loadedFor;
 
     private async Task LoadAsync()
     {

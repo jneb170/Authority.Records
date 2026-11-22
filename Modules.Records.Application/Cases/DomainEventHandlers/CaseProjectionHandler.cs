@@ -9,7 +9,7 @@ namespace Modules.Records.Application.Cases.DomainEventHandlers;
 
 /// <summary>
 /// Keeps <see cref="CaseReadModel"/> in step with the <see cref="Domain.Entities.Case"/> aggregate,
-/// its activity log, its tasks and the supplements on its incident. Every event re-projects the whole row
+/// its activity log, its tasks, its incident and the supplements on it. Every event re-projects the whole row
 /// from the source tables, so replaying events (outbox retry, double dispatch) or receiving them
 /// out of order always converges on the current state.
 /// </summary>
@@ -29,6 +29,9 @@ public sealed class CaseProjectionHandler(IApplicationDbContext db) :
     INotificationHandler<CaseClosureRequestedDomainEvent>,
     INotificationHandler<CaseClosureRequestDecidedDomainEvent>,
     INotificationHandler<IncidentDetailsUpdatedDomainEvent>,
+    INotificationHandler<IncidentSoftDeletedDomainEvent>,
+    INotificationHandler<IncidentRestoredDomainEvent>,
+    INotificationHandler<IncidentVoidedDomainEvent>,
     INotificationHandler<NarrativeLinkedToOwnerDomainEvent>,
     INotificationHandler<NarrativeUnlinkedFromOwnerDomainEvent>,
     INotificationHandler<NarrativeSoftDeletedDomainEvent>,
@@ -93,22 +96,20 @@ public sealed class CaseProjectionHandler(IApplicationDbContext db) :
     public Task Handle(NarrativeRestoredDomainEvent notification, CancellationToken cancellationToken)
         => ProjectNarrativeCasesAsync(notification.NarrativeId, cancellationToken);
 
-    /// <summary>The incident number and summary shown in every queue follow the report.</summary>
-    public async Task Handle(IncidentDetailsUpdatedDomainEvent notification, CancellationToken cancellationToken)
-    {
-        var readModel = await db.CaseReadModels
-            .FirstOrDefaultAsync(c => c.IncidentId == notification.IncidentId, cancellationToken);
-        if (readModel is null)
-            return;
+    // The incident number and summary shown in every queue follow the report, and a deleted or
+    // voided report takes its case out of the queues. The row is re-projected from the incident
+    // aggregate, so it does not matter whether the incident read model has been updated yet.
+    public Task Handle(IncidentDetailsUpdatedDomainEvent notification, CancellationToken cancellationToken)
+        => ProjectIncidentCaseAsync(notification.IncidentId, cancellationToken);
 
-        var incident = await db.IncidentReadModels.AsNoTracking()
-            .FirstOrDefaultAsync(i => i.Id == notification.IncidentId, cancellationToken);
-        if (incident is null)
-            return;
+    public Task Handle(IncidentSoftDeletedDomainEvent notification, CancellationToken cancellationToken)
+        => ProjectIncidentCaseAsync(notification.IncidentId, cancellationToken);
 
-        readModel.ApplyIncident(incident);
-        await db.SaveChangesAsync(cancellationToken);
-    }
+    public Task Handle(IncidentRestoredDomainEvent notification, CancellationToken cancellationToken)
+        => ProjectIncidentCaseAsync(notification.IncidentId, cancellationToken);
+
+    public Task Handle(IncidentVoidedDomainEvent notification, CancellationToken cancellationToken)
+        => ProjectIncidentCaseAsync(notification.IncidentId, cancellationToken);
 
     private async Task ProjectNarrativeCasesAsync(Guid narrativeId, CancellationToken cancellationToken)
     {
@@ -141,8 +142,7 @@ public sealed class CaseProjectionHandler(IApplicationDbContext db) :
         if (source is null)
             return;
 
-        var incident = await db.IncidentReadModels.AsNoTracking()
-            .FirstOrDefaultAsync(i => i.Id == source.IncidentId, cancellationToken);
+        var incident = await CaseIncident.ReadAsync(db, source.IncidentId, cancellationToken);
         var progress = await CaseActivityClock.ReadAsync(db, source, cancellationToken);
 
         var readModel = await db.CaseReadModels.FirstOrDefaultAsync(c => c.Id == caseId, cancellationToken);
