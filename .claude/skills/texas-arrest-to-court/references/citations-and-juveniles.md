@@ -1,7 +1,8 @@
 # Citations, municipal court and juveniles
 
-Tags: **SC** = search-confirmed in late 2026 from the named source, exact wording not
-read. **R** = recalled, unconfirmed. Verify before relying on any statement.
+Tags: **V** = verified: read in the current text on the official statute site or the DPS
+site on 2026-11-22. **SC** = search-confirmed in late 2026 from the named source, exact
+wording not read. **R** = recalled, unconfirmed.
 
 ## Contents
 
@@ -19,9 +20,10 @@ read. **R** = recalled, unconfirmed. Verify before relying on any statement.
 
 | Rule | Source | Tag |
 |---|---|---|
-| For a Class C misdemeanor an officer may issue a citation in place of taking the person before a magistrate. Public intoxication is excluded | CCP art. 14.06(b) | SC (statute mirror summary) |
-| For certain Class A and Class B misdemeanors an officer may issue a citation in place of arrest when the person lives in the county where the offense occurred | CCP art. 14.06(c) and (d) | SC (statute mirror summary; a county cite-and-release flyer) |
-| The eligible offenses are listed in the statute. Entries seen: contraband in a correctional facility when a Class B misdemeanor, and driving while licence invalid | Same | SC for those two. The rest of the list is recalled as low-level marijuana possession, criminal mischief, graffiti and theft in the lower value ranges, and theft of service: R |
+| For a Class C misdemeanor an officer may issue a citation in place of taking the person before a magistrate. Public intoxication (Penal Code 49.02) is excluded. The subsection expressly includes a child | CCP art. 14.06(b) | V |
+| For listed Class A and Class B misdemeanors an officer may issue a citation in place of arrest when the person lives in the county where the offense occurred | CCP art. 14.06(c) | V |
+| The list: Health and Safety Code 481.121 and 481.1161 when punishable under subsection (b)(1) or (2) of each (the lowest possession ranges); criminal mischief (Penal Code 28.03(b)(2)); graffiti (28.08(b)(2), (3)); theft (31.03(e)(2)(A)); theft of service (31.04(e)(2)); tampering with a temporary tag (37.10); contraband in a correctional facility as a Class B (38.114); driving while licence invalid (Transportation Code 521.457) | CCP art. 14.06(d) | V. The list is by punishment subsection, so store it as catalog rows, not statute sections |
+| If a person cited under art. 14.06(c) fails to appear, the magistrate issues an arrest warrant | CCP art. 15.17(g) | V |
 | Whether to use cite and release for A and B misdemeanors is agency and county policy | County programs | SC |
 
 A cited Class A or B misdemeanor is still a criminal case headed to county court and is
@@ -33,8 +35,9 @@ not treat "citation" as meaning "Class C".
 
 | Rule | Source | Tag |
 |---|---|---|
-| A citation under art. 14.06(b) contains written notice of the time and place to appear before a magistrate, the name and address of the person charged, and the offense charged | CCP art. 14.06(b) | SC (search summary of the statute; TMCEC summaries list the same items for traffic notices) |
-| It also contains a statutory admonishment, in prescribed form and wording, that a conviction for a misdemeanor involving family violence may make it unlawful to possess or purchase a firearm or ammunition under federal law and Penal Code 46.04(b) | CCP art. 14.06(b) | SC (H.B. 1644, 81st Legislature, bill text and analysis). A 2023 bill proposed changing "purchase" to "acquire"; whether it was enacted is unconfirmed, so take the wording from the current statute |
+| A citation under art. 14.06(b) contains: (1) written notice of the time and place to appear before a magistrate; (2) the name and address of the person charged; (3) the offense charged; (4) information about alternatives to full payment of any fine or costs for a person unable to pay; (5) the admonishment below | CCP art. 14.06(b) | V |
+| The admonishment must be in boldfaced or underlined type or in capital letters. Text on 2026-11-22: "If you are convicted of a misdemeanor offense involving violence where you are or were a spouse, intimate partner, parent, or guardian of the victim or are or were involved in another, similar relationship with the victim, it may be unlawful for you to possess or purchase a firearm, including a handgun or long gun, or ammunition, pursuant to federal law under 18 U.S.C. Section 922(g)(9) or Section 46.04(b), Texas Penal Code. If you have any questions whether these laws make it illegal for you to possess or purchase a firearm, you should consult an attorney." | CCP art. 14.06(b)(5) | V. Still copy it from the statute, not from here, when putting it on a form |
+| A citation under art. 14.06(c) contains written notice of the time and place to appear, the name and address of the person charged, and the offense charged | CCP art. 14.06(c) | V |
 | Other statutes add required notices to citations for particular situations | TMCEC publishes a list, "Citation Requirements" (2025 edition seen) and an earlier "What does the law require be printed on a citation" | SC that the list exists; contents not read |
 
 The Texas Municipal Courts Education Center list is the practical checklist for printed
@@ -49,20 +52,20 @@ Transportation Code Chapter 543, Subchapter A.
 
 | Rule | Tag |
 |---|---|
-| For speeding (and the other offenses the section lists), the officer must issue a written notice to appear if the person makes a written promise to appear. Those are the only offenses where issuing the notice is mandatory | SC (legislature's statute page for sec. 543.004, amended effective September 1, 2023) |
-| The written notice contains the time and place to appear, the offense charged, the name and address of the person charged and, if applicable, the licence number of the vehicle | SC (TMCEC summary of sec. 543.003) |
-| The appearance time must be at least 10 days after the date of arrest unless the person demands an earlier hearing | SC (sec. 543.006(a) quoted in search results) |
-| The place must be before a magistrate with jurisdiction of the offense in the municipality or county where the offense is alleged to have occurred | SC (sec. 543.006(b) quoted) |
-| The person secures release by signing the promise to appear; signing is not an admission of guilt | R (sec. 543.005) |
-| In some situations the officer must take the person before a magistrate instead | R (sec. 543.002) |
+| An officer must issue a written notice to appear when the offense is speeding, use of a wireless communication device (sec. 545.4251) or an open container violation (Penal Code 49.031) and the person makes a written promise to appear. Those are the only offenses where issuing the notice is mandatory | V (sec. 543.004) |
+| The written notice shows the time and place to appear, the offense charged, the name and address of the person charged and, if applicable, the licence number of the vehicle | V (sec. 543.003) |
+| The appearance time must be at least 10 days after the date of arrest unless the person demands an earlier hearing | V (sec. 543.006(a)) |
+| The place must be before a magistrate with jurisdiction of the offense in the municipality or county where the offense is alleged to have occurred | V (sec. 543.006(b)) |
+| The person secures release by signing the written promise to appear. The signature may be captured on a duplicate form or an electronic device that can produce a copy; the officer keeps the original and gives the person the copy | V (sec. 543.005). That signing is not an admission of guilt is R |
+| The officer must take the person before a magistrate immediately when the charge is failure to stop after a collision causing property damage, or when the person demands it or refuses to sign the promise to appear | V (sec. 543.002(a)) |
 
 ## Municipal and justice court
 
 | Rule | Tag |
 |---|---|
 | Fine-only offenses are filed in municipal court (offenses in the city, including ordinance violations) or justice court | R |
-| A citation can serve as the charging instrument for the purpose of a plea; if the defendant pleads not guilty or does not appear, a sworn complaint is filed | R (CCP art. 27.14(d)); a search did not surface the text |
-| The complaint's requirements are in CCP art. 45A.101, which was art. 45.019 before 2025 | SC (search summary of the revision) |
+| A written notice of a fine-only offense that has been filed with the court, with a legible copy given to the defendant, serves as a complaint to which the defendant may plead. On a plea of not guilty or a failure to appear, a complaint conforming to Chapter 45A is filed | V (CCP art. 27.14(d)) |
+| The complaint's requirements are in CCP art. 45A.101, which was art. 45.019 before 2025 | V for the current article; SC for the old number |
 
 What the court needs from a citation, whether by paper, export or interface: citation
 number, defendant identity and address, driver licence number, state and class,
@@ -79,9 +82,9 @@ Much of this is already modelled in `Citation`, `CitationOffenseDetails`,
 
 | Rule | Source | Tag |
 |---|---|---|
-| A "child" for juvenile law is a person 10 or older and under 17 at the time of the conduct (and those under 18 still under juvenile court jurisdiction for earlier conduct). A 17-year-old is an adult for criminal law | Family Code 51.02(2) | SC (bill drafts from 2024 and 2025 show "under 17" as the existing text being amended) |
+| A "child" is a person 10 or older and under 17, or 17 and under 18 who is alleged or found to have engaged in delinquent conduct or conduct indicating a need for supervision by acts committed before turning 17 | Family Code 51.02(2) | V |
 | Bills to raise the age to 18 were filed in 2025 | H.B. 2234, 89th Legislature | SC that it was filed; outcome unconfirmed. Make the age a setting |
-| Children under 10 are not prosecuted | Penal Code 8.07 | R |
+| A person may not be prosecuted in criminal court for an offense committed before 17 unless the juvenile court certifies them, except for perjury, traffic offenses, fine-only misdemeanors and ordinance violations. For fine-only and ordinance offenses: no prosecution for conduct under 10, and a child of 10 to 14 is presumed incapable unless the state proves otherwise | Penal Code 8.07(a), (b), (d), (e) | V. This corrects an earlier note that said only "under 10 are not prosecuted" |
 | Juvenile matters are "delinquent conduct" or "conduct indicating a need for supervision", not crimes; a child is "taken into custody", not arrested, and "referred" to juvenile court, not charged | Family Code 51.03, 52.01 | R |
 
 The age test uses the date of the conduct, not the date of contact. A 17-year-old picked
@@ -91,34 +94,35 @@ up for something done at 16 is handled as a juvenile.
 
 | Rule | Source | Tag |
 |---|---|---|
-| A person who takes a child into custody must act without unnecessary delay and without first taking the child anywhere other than a juvenile processing office, choosing among options the statute lists: release to a parent or guardian, bring before the designated juvenile court office, a detention facility, a medical facility, and others | Family Code 52.02 | SC (older statute compilations; one secondary source placed the phrase in 52.01) |
-| The parent or guardian must be notified promptly, with the reason | Family Code 52.02(b) | R |
-| A child may be held in a juvenile processing office for no more than six hours | Family Code 52.025(d) | SC (2005 and 2009 compilations and secondary guides agree) |
-| The office may be used only for listed purposes: returning the child to a parent, completing essential forms and records, photographing and fingerprinting where authorised, issuing warnings, receiving a statement | Family Code 52.025(b) | SC (same) |
-| A child may not be left unattended there and may be accompanied by a parent, guardian or attorney | Family Code 52.025(c) | SC (same) |
-| A child's statement is admissible only under strict conditions, generally including warnings by a magistrate outside the presence of officers | Family Code 51.095 | R |
+| A person who takes a child into custody must, without unnecessary delay and without first taking the child anywhere other than a juvenile processing office, do one of: release to a parent, guardian, custodian or other responsible adult on a promise to bring the child to court; bring the child to the office designated by the juvenile board; to a designated detention facility; to a secure detention facility; to a medical facility; dispose of the case under sec. 52.03; or, in school hours, return the child to their campus if the school agrees | Family Code 52.02(a) | V |
+| The person must promptly notify the parent, guardian or custodian, and the office designated by the juvenile board, of the custody and the reason | Family Code 52.02(b) | V |
+| A child may not be detained in a juvenile processing office for longer than six hours. The office is designated by the juvenile board and may not be a cell or holding facility used for other detentions | Family Code 52.025(a), (d) | V |
+| The office may be used only for: returning the child to a parent or other person; completing essential forms and records; photographing and fingerprinting if otherwise authorised; issuing warnings; receiving a statement under sec. 51.095 | Family Code 52.025(b) | V |
+| A child may not be left unattended there and is entitled to be accompanied by a parent, guardian, custodian or attorney | Family Code 52.025(c) | V |
+| A child's written statement is admissible only if it shows the child first received warnings from a magistrate; other conditions follow in the section | Family Code 51.095(a) | V for the magistrate warning; the remaining conditions were not read |
 
 ## Juveniles: fingerprints, photographs and records
 
 | Rule | Source | Tag |
 |---|---|---|
-| A child may not be photographed or fingerprinted without the juvenile court's consent unless an exception applies | Family Code 58.002 | SC (statute opening words quoted; the exception list was cut off) |
-| The main exception is a child taken into custody or referred for conduct that is a felony or a misdemeanor punishable by confinement | Family Code 58.002 | R |
-| Temporary fingerprints or photographs taken only to identify a child must be destroyed immediately once identity is determined or cannot be | Family Code 58.0021 or 58.001 | SC (statute excerpt) |
-| Law enforcement records about a child are confidential and may be inspected only by listed parties, including juvenile justice agencies | Family Code 58.008 | SC (statute excerpt) |
-| Those records must be kept separate from adult records, and electronic records must be kept separately or under controls that limit access | Family Code 58.008 | R; the same statement is in `modern-policing-practices` also tagged recalled |
-| Juvenile referrals are reported to the state Juvenile Justice Information System, not the adult criminal history file, on form CR-43J or electronically | Family Code ch. 58 subch. B; DPS | SC (DPS decks) |
-| Juvenile records are sealed automatically or on application when conditions are met, and law enforcement must act on a sealing order | Family Code ch. 58 subch. C-1 | R |
+| A child may not be photographed or fingerprinted without the juvenile court's consent unless the child is taken into custody, or is referred to juvenile court for conduct that is a felony or a misdemeanor punishable by jail. A parent or guardian may also consent in writing | Family Code 58.002(a), (c) | V |
+| Fingerprints and other information on a child taken into custody are forwarded to DPS only if the child is referred to juvenile court within 10 days. Otherwise the agency destroys all of it, photographs and fingerprints included, unless the child is in a first offender program or on informal disposition | Family Code 58.001(c) | V |
+| The head of each municipal or county agency certifies to the juvenile board by December 31 each year that the required destruction was done; the board may audit | Family Code 58.002(b) | V |
+| An officer may take temporary custody of a child to obtain fingerprints or a photograph for comparison in an investigation, on probable cause. They are destroyed immediately if they do not lead to a positive comparison or identification, the parent is notified, and the event is not reported to the juvenile justice information system | Family Code 58.0021 | V |
+| Law enforcement records concerning a child may not be disclosed to the public. They may be inspected or copied by a juvenile justice agency, a criminal justice agency, the child, the parent or guardian, and a school's chief executive for a threat assessment or safety plan | Family Code 58.008(b), (d) | V |
+| Paper records are kept separate from adult records. Electronic records in the same system as adult records must be "accessible only under controls that are separate and distinct from the controls to access electronic data concerning adults". They are kept locally and not sent to a central state or federal depository except as the chapter allows | Family Code 58.008(b)(1)-(3) | V. The same statement in `modern-policing-practices` is tagged recalled there |
+| The juvenile justice information system holds conduct that would be an offense other than a fine-only offense if committed by an adult. Reporting is on form CR-43J or electronically | Family Code 58.104(a); DPS | V for the statute; SC for the form |
+| Juvenile records are sealed without application or on application when conditions are met; an entity receiving a sealing order must act on it; juvenile records are not subject to expunction | Family Code ch. 58 subch. C-1 (secs. 58.251 to 58.265; 58.259 for actions on receipt) | V that the sections exist under those headings; their conditions and deadlines were not read |
 
 ## Juveniles: fine-only offenses
 
 | Rule | Source | Tag |
 |---|---|---|
-| A child accused of a fine-only offense (other than public intoxication) is handled in municipal or justice court, not juvenile court, though the court may transfer some cases | Family Code 51.08; CCP ch. 45A | R |
-| Records of a child's fine-only case are confidential | CCP former art. 45.0217 and 44.2811, renumbered in 2025 | R |
-| Courts must have a youth diversion plan for children accused of fine-only offenses, effective January 1, 2025 | H.B. 3186, 88th Legislature | R; a search did not confirm it |
-| Custody rules for a child held on a fine-only offense appear in CCP art. 45A.453, formerly art. 45.058 | Statute mirror titles | SC that the article exists at that number; content not read |
-| DPS does not collect Class C referrals of juveniles | DPS material | SC |
+| A criminal court transfers a child's case to juvenile court unless the charge is perjury, a traffic offense, a fine-only misdemeanor or an ordinance violation, so those stay in municipal or justice court | Family Code 51.08(a) | V |
+| Records relating to a child charged with a fine-only misdemeanor other than a traffic offense, including those held by law enforcement, are confidential and may not be disclosed to the public | CCP art. 45A.462 | V |
+| Each justice and municipal court must adopt a youth diversion plan | CCP art. 45A.506 | V. The January 1, 2025 start date is R |
+| A child in custody for a fine-only offense, if not released to a parent or taken to court, goes only to a designated place of nonsecure custody: unlocked, not a secure detention area, the child not secured to any stationary object, under continuous visual supervision, for no more than six hours | CCP art. 45A.453 | V |
+| DPS is not allowed to collect referrals of Class C charges against juveniles | DPS offense codes page, citing Family Code 51.03 and 58.104(a) | V |
 
 ## Design consequences
 
@@ -130,7 +134,10 @@ up for something done at 16 is handled as a juvenile.
    time brought to the processing office; time released and to whom), forms and reporting
    all differ.
 3. **Clock the processing office.** Record time in and time out; show elapsed time
-   against a configurable limit.
+   against a configurable limit. The same applies to nonsecure custody on a fine-only
+   offense.
+   Track the 10-day referral window too: a child taken into custody and not referred
+   creates a destruction task for the prints, photographs and information held.
 4. **Gate fingerprints and photographs.** Before a mugshot or print record is attached to
    a juvenile, require the basis (qualifying conduct, court consent, identification only).
    Identification-only images get a destruction task.

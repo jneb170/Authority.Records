@@ -14,32 +14,43 @@ recorded, and those values are relied on by everyone downstream.
 
 ## Read this first: how far to trust this skill
 
-This skill was written without access to the statute text. The official statute site and
-the common statute mirrors were blocked from the environment it was written in, so
-nothing here was read in a primary source. Each fact carries one of two tags:
+Each fact in the reference files carries one of three tags:
 
-- **Search-confirmed**: the statement appeared in web search results quoting or
-  summarising a named source (a statute mirror, Texas DPS, the Texas Municipal Courts
-  Education Center, the Texas Indigent Defense Commission, court opinions) in late 2026.
-  The exact subsection wording was usually not visible.
-- **Recalled**: from general knowledge, not confirmed by a search. Treat as a lead.
+- **V, verified**: read in the current text on the official statute site
+  (statutes.capitol.texas.gov) or on the Texas DPS site on 2026-11-22. Chapters read:
+  Code of Criminal Procedure 2A, 5, 14, 15, 16, 17, 27, 39, 45A and 66; Penal Code 8 and
+  12; Transportation Code 543; Family Code 51, 52 and 58. Only the sections cited in a V
+  row were read, not every section of those chapters.
+- **SC, search-confirmed**: the statement appeared in web search results quoting or
+  summarising a named source in late 2026. The exact wording was not read.
+- **R, recalled**: from general knowledge, not confirmed. Treat as a lead.
+
+Still unverified: which trial court hears which level, the 2025 constitutional bail
+amendment, DPS forms and tracking number formats, the DWI, DNA, sexual assault kit and
+victim notification duties, and anything about juvenile sealing conditions.
 
 Consequences:
 
-1. **Never put an article number, deadline or required wording from this skill into
-   code, printed forms or a pull request description as fact.** Open the current statute
-   (statutes.capitol.texas.gov) or the DPS document, confirm it, and cite what you read.
+1. **A V tag has a date.** Law changes every odd-numbered year, mostly on September 1.
+   Before a deadline or required wording goes into code, a printed form or a pull request
+   description, open the current statute and confirm it, even for a V row older than the
+   last legislative session. For SC and R rows, always.
 2. **Make every deadline and every printed legal text configuration, not a constant.**
    The legislature meets every two years and changed bail law in 2021 and 2025.
 3. **Watch the renumbering.** A nonsubstantive revision moved parts of the Code of
    Criminal Procedure on January 1, 2025: Chapter 2 became 2A and 2B, Chapter 45 became
-   45A, Chapter 55 became 55A, among others (search-confirmed, H.B. 4504, 88th
-   Legislature). A further revision creating Chapters 5A, 9A, 49A and 50A was reported
-   with an effective date of April 1, 2027 (search-confirmed, H.B. 1610, 89th
-   Legislature; sources disagreed on the date). Old numbers still appear on forms,
+   45A, Chapter 55 became 55A, among others (2A and 45A verified in use; the rest
+   search-confirmed, H.B. 4504, 88th Legislature). A further revision creating Chapters
+   5A, 9A, 49A and 50A was reported with an effective date of April 1, 2027
+   (search-confirmed, H.B. 1610, 89th Legislature; sources disagreed on the date).
+   Chapter 5 was still in force on 2026-11-22. Old numbers still appear on forms,
    training material and in other skills in this repo.
-4. **When you verify a fact, update the tag here** to "Verified" with the date and the
-   source, so the next reader does not repeat the work.
+4. **When you verify a fact, update its tag** to V and the date in this section, so the
+   next reader does not repeat the work.
+5. **Reading the statutes from a cloud session.** The statute site is a script-driven
+   page; the text comes from `https://tcss.legis.texas.gov/resources/<CODE>/htm/<CODE>.<chapter>.htm`
+   (for example `CR/htm/CR.17.htm`, `PE/htm/PE.12.htm`, `FA/htm/FA.58.htm`,
+   `TN/htm/TN.543.htm`). Both hosts must be allowed in the environment's network settings.
 
 This is engineering reference, not legal advice. The agency's legal advisor and the
 district and county attorneys decide how the law applies.
