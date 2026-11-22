@@ -1,0 +1,144 @@
+# Mapping onto Authority.Records
+
+The "today" statements were checked against the code when written. Re-check before
+relying on them. The proposals are not built.
+
+## Contents
+
+- [What exists](#what-exists)
+- [Gaps](#gaps)
+- [Charge catalog redesign](#charge-catalog-redesign)
+- [Arrest additions](#arrest-additions)
+- [Juvenile handling](#juvenile-handling)
+- [Settings, not constants](#settings-not-constants)
+- [Build order](#build-order)
+- [Tests](#tests)
+
+## What exists
+
+| Area | Code | State |
+|---|---|---|
+| Charge catalog | `Charge` aggregate (`Modules.Records.Domain/Entities/Charge.cs`): `OffenseName`, `UcrCategory`, `NibrsGroup`, `CrimeAgainst`, `UcrCode`, `ChargeLevel`, `StateClass`, `IsCitationEligible`, `IsActive`. Seeded from `Documents/charges.json` | 29 generic offenses organised by UCR category. `ChargeLevel` is only Felony or Misdemeanor; `StateClass` is Class A, B, C or null (null for every felony, so no degree). No statute citation, no DPS offense code, no effective dates |
+| Arrest | `Arrest`: `NameId`, `ArrestedAt`, `ArrestNum`, `ArrestTypeId`, `PrimaryIncidentId`, `LocationId`, `IsFinalized`; `ArrestNameSnapshot` with identifiers and descriptors as of arrest; `ArrestChargeLink` (arrest, charge, who linked, when) | No magistration, bail, custody, warrant, tracking number or state ID fields. The charge link carries no instance facts (offense date, counts, family violence, suffix) |
+| Citation | `Citation` with `CourtId`, `IssueDate`, `IsIssued`; `CitationOffenseDetails` (violation section, speed and zone, court appearance date and location, signatures, bond notes); `CitationTexasDetails`; `CitationVehicle`; `CitationViolationFlag`; a Texas citation PDF | The richest of the three. Printed legal notices have not been reconciled against a current statutory checklist |
+| Person | `Name.DateOfBirth`; snapshots copy it | No juvenile determination anywhere; nothing in the domain mentions juveniles |
+| Mugshots | `Mugshot`, `MugshotLink` | No gate for juveniles |
+
+## Gaps
+
+In order of how much they block a Texas agency:
+
+1. The charge catalog cannot express a Texas charge (statute, degree, DPS code).
+2. Arrest charges cannot carry the facts state reporting and the prosecutor need.
+3. No tracking number or state ID number on an arrest.
+4. No juvenile workflow or restriction.
+5. No record of magistration, bail or release, so the agency cannot show it met its
+   deadlines.
+6. Printed citation notices unverified against current law.
+
+## Charge catalog redesign
+
+Target attributes are listed in `offense-codes-and-criminal-history.md` ("What a charge
+catalog row needs"). Migration approach:
+
+- **Add, do not replace, columns** on `Charge`: statute source, statute citation, level
+  (an enumerated code covering Class C to capital and unclassified), DPS offense code,
+  fine-only, effective from and to, list version, agency-defined. Keep `UcrCode` as the
+  NIBRS code. Follow the expand-and-contract rule in the `production-operations` skill;
+  existing arrests and citations link to existing rows.
+- **Import the DPS file** with a repeatable importer that upserts on DPS code plus
+  version, closes rows that disappear in a new version and never edits a closed row.
+  Record the file's version and date. The file must be downloaded from DPS by a person
+  and committed or uploaded; do not have the build fetch it.
+- **Keep the 29 generic rows for the demo** unless a real DPS file is loaded, and mark
+  them agency-defined. The demo seeder depends on names such as "Theft Under $100".
+- **Pickers search by literal, statute citation and code,** show the level, and hide
+  rows not effective on the offense date.
+- `IsCitationEligible` becomes derived from fine-only plus the agency's cite-and-release
+  policy list, with an override.
+- The charges admin page is gated to `Admin` and `Supervisor` today. Imported state rows
+  should be read-only; only agency-defined rows are editable.
+
+## Arrest additions
+
+Per arrest: arrest basis (warrantless or warrant, with warrant number and court),
+tracking number (TRN), state ID number, custody disposition and times (booked where,
+released when and how, cited and released), magistration (magistrate, time, probable
+cause found), bail (type, amount, conditions), emergency protective order (issued,
+expiry), probable cause affidavit (narrative type or attachment, sworn time), jail
+observations.
+
+Per arrest charge, turning `ArrestChargeLink` into a real charge instance: offense date,
+counts, family violence flag, attempt or conspiracy, tracking suffix (TRS), warrant
+reference, and status (filed, accepted, declined, disposed) once case filing exists.
+
+Guidance:
+
+- Group magistration, bail and release as an owned "custody" section or child entity so
+  the arrest aggregate does not become a flat list of thirty nullable columns.
+- Almost none of it is required to save. Requirements apply at finalisation, and several
+  values arrive after finalisation from the jail; allow post-finalisation entry of those
+  specific fields with audit, without reopening the arrest.
+- `IsFinalized` exists. Decide which checks finalisation performs: charges present, each
+  charge's level known, TRN present or a recorded reason, juvenile route chosen.
+- Raise domain events for the additions and keep identifiers such as the state ID number
+  out of event payloads where they are not needed.
+
+## Juvenile handling
+
+- A domain service computes juvenile status from date of birth and offense date using
+  configured ages. Unknown date of birth yields "unknown", which must be resolved before
+  finalisation.
+- The arrest page switches to the juvenile variant: custody vocabulary, parent
+  notification fields, processing office times, referral or release outcome.
+- Mugshot and fingerprint attachment requires a recorded basis.
+- The record gets the Juvenile restriction from `agency-structure-and-permissions`. That
+  model does not exist yet. Until it does, do not present the product as handling
+  juvenile records, and keep juvenile examples out of the public demo dataset.
+
+## Settings, not constants
+
+Use the agency configuration mechanism that exists (`AgencyConfiguration`,
+`ConfigurationKeys`, the Admin Configurations page; jurisdiction-level rules in
+`JurisdictionConfiguration`). Candidates:
+
+| Setting | Default to seed (verify first) |
+|---|---|
+| Juvenile minimum and maximum age | 10 and 16 |
+| Magistration warning and limit, hours from arrest | Agency choice below the statutory limit, and the statutory limit |
+| Probable cause release thresholds, misdemeanor and felony | From the verified statute |
+| Juvenile processing office limit, hours | From the verified statute |
+| Criminal history reporting threshold, days from arrest | From the verified DPS requirement |
+| In-custody filing warning, days | Prosecutor's intake rule |
+| Cite-and-release offense list | Empty until the agency sets policy |
+| Citation notice texts, with effective dates | From the current statute and the municipal courts checklist |
+| Minimum days to court appearance on a citation | From the verified statute |
+
+State defaults belong in a Texas profile applied when a jurisdiction's state is TX
+(`Jurisdiction.State` exists), so another state could be added without forking code.
+
+## Build order
+
+1. **Charge catalog attributes and DPS import.** Unblocks everything else and improves
+   the demo immediately: real statute citations and degrees.
+2. **Arrest charge instance facts,** then TRN, TRS and state ID with the reporting queue.
+3. **Custody section** on the arrest with elapsed-time display from settings.
+4. **Citation notice reconciliation** against the current checklist; versioned notice
+   texts.
+5. **Juvenile determination and workflow,** together with the Juvenile restriction.
+6. **Filing fields,** with the case management work.
+
+## Tests
+
+- Catalog import: idempotent re-import; a new version closes and adds rows without
+  altering rows linked to existing arrests; picker respects the offense date.
+- Juvenile determination at the boundaries: the day before and the day of the 17th
+  birthday, measured at the offense date; offense date before date of birth; unknown date
+  of birth.
+- Elapsed-time calculations across daylight saving changes in the agency's time zone, and
+  with the arrest time stored in UTC.
+- Finalisation rules: missing TRN requires a reason; juvenile arrests cannot enter the
+  adult reporting queue.
+- Reportability: Class C not reportable unless the family violence flag is set.
+- Changing a setting changes the thresholds without a deploy, and a record keeps the
+  notice text version it was printed with.
