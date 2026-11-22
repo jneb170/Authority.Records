@@ -37,7 +37,7 @@ and so on.
 ## Deploy
 
 A merge to `master` deploys. The workflow restores with NuGet audit failing on high and
-critical advisories, builds, runs tests excluding `Category=Integration`, builds and
+critical advisories, builds, runs every test project (integration tests included), builds and
 pushes the image tagged with the commit SHA, copies the compose file, Caddyfile and `.env`
 to the host, then runs `docker compose pull` and `docker compose up -d`.
 
@@ -47,9 +47,8 @@ concurrency group and are not cancelled mid-flight.
 
 Things to know before merging:
 
-- **Integration tests do not run in CI.** Run
-  `dotnet test ./Infrastructure.IntegrationTests/Infrastructure.IntegrationTests.csproj`
-  locally for anything touching persistence, tenancy or projections.
+- **Integration tests run in CI, but only on in-memory SQLite.** A green build says
+  nothing about the SQL Server provider (see `agency-readiness.md`).
 - **Migrations apply at startup** on SQLite. A migration that fails stops the app from
   starting, and the deploy job reports failure with the logs.
 - **Every deploy restarts the app** and drops every Blazor Server circuit. Users see the
