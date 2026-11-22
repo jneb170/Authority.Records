@@ -1,0 +1,56 @@
+namespace Modules.Records.Domain.Common.Nibrs;
+
+/// <summary>
+/// Which conditional NIBRS fields apply to an offense, for entry screens that show a field only
+/// when the offense needs it (nibrs-ucr-reporting skill, working method 3). Reads the same tables
+/// as <see cref="NibrsIncidentCheck"/>, so the screen and the check cannot disagree.
+/// </summary>
+public static class NibrsOffenseFields
+{
+    /// <summary>The Group A offenses a local agency reports on an incident, by code.</summary>
+    public static IReadOnlyList<NibrsOffense> IncidentOffenses { get; } =
+        NibrsOffenses.All.Where(o => o.Group == NibrsOffenseGroup.GroupA && !o.FederalOnly).ToList();
+
+    /// <summary>DE 7 must be C = Completed (edit 256).</summary>
+    public static bool MustBeCompleted(string code) => NibrsIncidentCheck.MustBeCompleted.Contains(code);
+
+    /// <summary>DE 9 may be 58 = Cyberspace (edit 205).</summary>
+    public static bool AllowsCyberspace(string code) => NibrsIncidentCheck.CyberspaceAllowed.Contains(code);
+
+    /// <summary>DE 10 Number of Premises Entered applies (edits 252, 257).</summary>
+    public static bool UsesPremisesEntered(string code, string? locationType) => code == "220" && locationType is "14" or "19";
+
+    /// <summary>DE 11 Method of Entry applies (edits 253, 254).</summary>
+    public static bool UsesMethodOfEntry(string code) => code == "220";
+
+    /// <summary>DE 13 Type Weapon/Force Involved applies and is required (edits 221, 222).</summary>
+    public static bool UsesWeapons(string code) => NibrsIncidentCheck.WeaponOffenses.Contains(code);
+
+    /// <summary>DE 12 is required for the offense (edit 220).</summary>
+    public static bool RequiresCriminalActivity(string code) => NibrsIncidentCheck.CriminalActivityRequired.Contains(code);
+
+    /// <summary>The DE 12 codes allowed for the offense (edit 219); empty when DE 12 does not apply.</summary>
+    public static IReadOnlyList<NibrsCode> CriminalActivities(string code) =>
+        NibrsIncidentCheck.CriminalActivityAllowed.TryGetValue(code, out var allowed)
+            ? NibrsCodes.CriminalActivity.Codes.Where(c => allowed.Contains(c.Code)).ToList()
+            : [];
+
+    /// <summary>DE 33 Type Injury applies to a victim connected to any of the codes (edit 419).</summary>
+    public static bool UsesInjury(IEnumerable<string> codes) => codes.Any(NibrsIncidentCheck.InjuryOffenses.Contains);
+
+    /// <summary>The DE 31 circumstances allowed for a victim connected to the codes; empty when DE 31 does not apply.</summary>
+    public static IReadOnlyList<NibrsCode> Circumstances(IEnumerable<string> codes)
+    {
+        var allowed = codes.Where(NibrsIncidentCheck.CircumstancesByOffense.ContainsKey)
+            .SelectMany(c => NibrsIncidentCheck.CircumstancesByOffense[c])
+            .ToHashSet();
+        return NibrsCodes.Circumstances.Codes.Where(c => allowed.Contains(c.Code)).ToList();
+    }
+
+    /// <summary>DE 25 L = Law Enforcement Officer is allowed for a victim connected to the codes (edit 482).</summary>
+    public static bool AllowsOfficerVictim(IEnumerable<string> codes) => codes.Any(NibrsIncidentCheck.OfficerOffenses.Contains);
+
+    /// <summary>DE 34 and DE 35 relationships are required for a person victim connected to the codes.</summary>
+    public static bool RequiresRelationships(IEnumerable<string> codes) =>
+        codes.Select(NibrsOffenses.Find).OfType<NibrsOffense>().Any(o => o.CrimeAgainst is "Person" or "Not a Crime" || o.Code == "120");
+}

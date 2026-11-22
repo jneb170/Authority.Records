@@ -1,0 +1,160 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Incidents.Nibrs;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.Persistence;
+
+namespace Modules.Records.UI.Demo;
+
+/// <summary>
+/// NIBRS offense, victim and offender segments on the seeded incidents, so the incident page shows
+/// what a reported incident looks like. Four are complete and pass the NIBRS check; the robbery is
+/// left half-finished (no weapon, no injury) so the check has something to list.
+/// <para>
+/// Runs on every start and is idempotent: an incident that already has an offense is left alone,
+/// so a visitor's changes are kept. Several seeded incidents are closed, which no user can edit, so
+/// this works on the aggregate with a seeding context that may lock and change closed records, then
+/// releases the lock.
+/// </para>
+/// </summary>
+internal static class DemoNibrs
+{
+    private sealed record Person(string Last, string First);
+
+    private sealed record VictimSeed(string Type, string[] Offenses, Person? Name = null, string[]? Injuries = null,
+        string[]? Circumstances = null, string? Relationship = null, string? Resident = null);
+
+    private sealed record Script(string IncidentNum, (string Code, IncidentOffenseDetails Details)[] Offenses, VictimSeed[] Victims, Person[] Offenders);
+
+    private static IncidentOffenseDetails Offense(string location, string[]? weapons = null, string[]? activities = null,
+        string? entry = null, string[]? usingCodes = null) => new()
+    {
+        AttemptedCompleted = "C",
+        OffenderSuspectedOfUsing = usingCodes ?? ["N"],
+        BiasMotivations = ["88"],
+        LocationType = location,
+        Weapons = (weapons ?? []).Select(NibrsWeapon.Parse).ToList(),
+        CriminalActivities = activities ?? [],
+        MethodOfEntry = entry,
+    };
+
+    private static readonly Script[] Scripts =
+    [
+        // Walgreens burglary: the store is the victim; Carter was identified from the prints.
+        new("26-004512",
+            [("220", Offense(location: "09", entry: "F"))],
+            [new VictimSeed("B", ["220"])],
+            [new Person("Carter", "Marcus")]),
+
+        // 7-Eleven robbery, half-finished: the weapon and the clerk's injury are still blank.
+        new("26-004588",
+            [("120", Offense(location: "07") with { Weapons = [] })],
+            [new VictimSeed("I", ["120"], new Person("Patel", "Priya"), Relationship: "ST", Resident: "R"), new VictimSeed("B", ["120"])],
+            [new Person("Reyes", "Anthony")]),
+
+        // The Fillmore Pub fight: a simple assault by a stranger who had been drinking.
+        new("26-004530",
+            [("13B", Offense(location: "03", weapons: ["40"], usingCodes: ["A"]))],
+            [new VictimSeed("I", ["13B"], new Person("Simmons", "Tyler"), Injuries: ["M"], Relationship: "ST", Resident: "R")],
+            [new Person("Doyle", "Kevin")]),
+
+        // Haggard Park: marijuana and a pipe, both crimes against society.
+        new("26-004102",
+            [("35A", Offense(location: "50", activities: ["P"], usingCodes: ["D"])), ("35B", Offense(location: "50", activities: ["P"], usingCodes: ["D"]))],
+            [new VictimSeed("S", ["35A", "35B"])],
+            [new Person("Simmons", "Tyler")]),
+
+        // Walmart shoplifting: the store is the victim.
+        new("26-004571",
+            [("23C", Offense(location: "12"))],
+            [new VictimSeed("B", ["23C"])],
+            [new Person("Foster", "Jessica")]),
+    ];
+
+    public static async Task EnsureSafelyAsync(IServiceProvider sp, AppDbContext db, Guid jurisdictionId, ILogger logger)
+    {
+        Guid userId;
+        try
+        {
+            userId = sp.GetRequiredService<ITenantProvider>().GetUserId();
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Demo dataset: no acting user for the NIBRS segments.");
+            return;
+        }
+
+        foreach (var script in Scripts)
+        {
+            try
+            {
+                await ApplyAsync(db, jurisdictionId, userId, script);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Demo dataset: could not add the NIBRS segments to incident {IncidentNum}.", script.IncidentNum);
+            }
+            finally
+            {
+                db.ChangeTracker.Clear();
+            }
+        }
+    }
+
+    private static async Task ApplyAsync(AppDbContext db, Guid jurisdictionId, Guid userId, Script script)
+    {
+        var incident = await db.Incidents.FirstOrDefaultAsync(i => i.JurisdictionId == jurisdictionId && i.IncidentNum == script.IncidentNum);
+        if (incident is null || incident.IsDeleted || incident.Status == RecordStatus.Voided || incident.Offenses.Count > 0)
+            return;
+
+        // Someone is editing it: try again on the next start.
+        if (incident.IsLocked)
+            return;
+
+        IModificationContext context = new UserModificationContext(userId, canOverrideLocks: true, canModifyClosedRecords: true);
+        var needsLock = incident.Status != RecordStatus.Draft;
+        if (needsLock)
+            incident.AcquireLock(context, TimeSpan.FromSeconds(ConfigurationKeys.DefaultLockTimeoutSeconds));
+
+        foreach (var (code, details) in script.Offenses)
+            incident.AddOffense(code, details, context);
+
+        foreach (var person in script.Offenders)
+        {
+            var nameId = await FindNameAsync(db, person);
+            var details = new IncidentOffenderDetails { NameId = nameId };
+            details = await IncidentNibrsSupport.PrefillAsync(db, incident, details, CancellationToken.None);
+            incident.AddOffender(details, context);
+        }
+
+        foreach (var seed in script.Victims)
+        {
+            var details = new IncidentVictimDetails
+            {
+                VictimType = seed.Type,
+                OffenseCodes = seed.Offenses,
+                NameId = seed.Name is null ? null : await FindNameAsync(db, seed.Name),
+                Injuries = seed.Injuries ?? [],
+                Circumstances = seed.Circumstances ?? [],
+                ResidentStatus = seed.Resident,
+                Relationships = seed.Relationship is null ? [] : [new NibrsRelationship(1, seed.Relationship)],
+            };
+            details = await IncidentNibrsSupport.PrefillAsync(db, incident, details, CancellationToken.None);
+            incident.AddVictim(details, context);
+        }
+
+        if (needsLock)
+            incident.ReleaseLock(context);
+
+        await db.SaveChangesAsync();
+    }
+
+    private static async Task<Guid?> FindNameAsync(AppDbContext db, Person person) =>
+        await db.Names.Where(n => n.LastOrBusinessName == person.Last.ToUpper() || n.LastOrBusinessName == person.Last)
+            .Where(n => n.FirstName == person.First.ToUpper() || n.FirstName == person.First)
+            .Select(n => (Guid?)n.Id)
+            .FirstOrDefaultAsync();
+}

@@ -1,0 +1,1095 @@
+@inject IIncidentNibrsService NibrsService
+@using Modules.Records.Application.DTOs
+@using Modules.Records.Application.Incidents.Nibrs.Queries
+@using Modules.Records.Domain.Common
+@using Modules.Records.Domain.Common.Nibrs
+@using Modules.Records.Domain.Entities
+@using Modules.Records.UI.Helpers
+@using Modules.Records.UI.Services
+
+@*
+    The incident's NIBRS Group A segments: offenses (DE 6-13), victims (DE 23-35) and offenders
+    (DE 36-39A), with the findings of the NIBRS check. Edits apply at once while the page is in
+    modify mode (the incident lock), like narratives. A field appears only when the offense needs it.
+*@
+<div class="card mb-3" id="nibrs-section">
+    <div class="card-body">
+        <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+            <h6 class="card-title mb-0"><i class="bi bi-clipboard-data me-1"></i>NIBRS reporting</h6>
+            @if (_data is not null)
+            {
+                @if (_data.Offenses.Count == 0)
+                {
+                    <span class="badge text-bg-light border" data-testid="nibrs-status">No Group A offense</span>
+                }
+                else if (_data.ErrorCount > 0)
+                {
+                    <span class="badge text-bg-danger" data-testid="nibrs-status">@_data.ErrorCount to fix</span>
+                }
+                else if (_data.WarningCount > 0)
+                {
+                    <span class="badge text-bg-warning" data-testid="nibrs-status">@_data.WarningCount to check</span>
+                }
+                else
+                {
+                    <span class="badge text-bg-success" data-testid="nibrs-status"><i class="bi bi-check2 me-1"></i>Passes the NIBRS check</span>
+                }
+            }
+        </div>
+
+        <p class="small text-muted mb-3">
+            What the FBI receives for this incident: each Group A offense, who it happened to and who did it.
+            Missing fields are listed below and don't stop you saving.
+        </p>
+
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger py-2" role="alert">@_error</div>
+        }
+
+        @if (_data is null)
+        {
+            <div class="text-muted small">Loading…</div>
+        }
+        else
+        {
+            @if (CanModify && _data.UnreportedChargeCodes.Count > 0)
+            {
+                <div class="alert alert-info py-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <span class="small">
+                        The linked charges are reported as
+                        @string.Join(", ", _data.UnreportedChargeCodes.Select(OffenseName)).
+                    </span>
+                    <button type="button" class="btn btn-sm btn-primary" disabled="@_busy" @onclick="AddFromChargesAsync">
+                        <i class="bi bi-plus-lg me-1"></i>Add from charges
+                    </button>
+                </div>
+            }
+            else if (_data.ChargesSuggestGroupA)
+            {
+                <div class="alert alert-light border py-2 small">
+                    A linked charge can be reported as a Group A offense. Choose the offense that fits what happened.
+                </div>
+            }
+
+            @OffensesBlock()
+            @VictimsBlock()
+            @OffendersBlock()
+            @FindingsBlock()
+        }
+    </div>
+</div>
+
+<NameSearchModal Visible="_showNameModal"
+                 CurrentNameId="CurrentFormNameId"
+                 OnSelected="OnNameSelected"
+                 OnCreated="OnNameSelected"
+                 OnCleared="OnNameCleared"
+                 OnCancelled="() => _showNameModal = false" />
+
+@code {
+    [Parameter] public Guid IncidentId { get; set; }
+    [Parameter] public bool CanModify { get; set; }
+
+    /// <summary>Bumped by the page after it saves, so suggestions from newly linked charges show.</summary>
+    [Parameter] public int Revision { get; set; }
+
+    private IncidentNibrsDto? _data;
+    private string? _error;
+    private bool _busy;
+    private (Guid, bool, int)? _loadedFor;
+
+    private string? _editing; // "offense", "victim", "offender"
+    private OffenseForm _offense = new();
+    private VictimForm _victim = new();
+    private OffenderForm _offender = new();
+    private bool _showNameModal;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (IncidentId == Guid.Empty)
+            return;
+
+        if (_loadedFor == (IncidentId, CanModify, Revision))
+            return;
+
+        _loadedFor = (IncidentId, CanModify, Revision);
+        if (!CanModify)
+            _editing = null;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _data = await NibrsService.GetAsync(IncidentId);
+        }
+        catch (Exception ex)
+        {
+            _error = UiErrors.Describe(ex);
+        }
+    }
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            await action();
+            _editing = null;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = UiErrors.Describe(ex);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private Task AddFromChargesAsync() => RunAsync(() => NibrsService.AddOffensesFromChargesAsync(IncidentId));
+
+    private static string OffenseName(string code) =>
+        NibrsOffenses.Find(code) is { } o ? $"{o.Code} {o.Name}" : code;
+
+    private static string Codes(NibrsCodeList list, IEnumerable<string> codes) =>
+        string.Join(", ", codes.Select(c => list.MeaningOf(c) ?? c));
+
+    private void Cancel()
+    {
+        _editing = null;
+        _error = null;
+    }
+
+    // ---------------------------------------------------------------------
+    // Offenses
+    // ---------------------------------------------------------------------
+
+    private RenderFragment OffensesBlock() => __builder =>
+    {
+        <div class="d-flex justify-content-between align-items-center mt-2 mb-1">
+            <h6 class="mb-0 small text-uppercase text-muted">Offenses</h6>
+            @if (CanModify && _editing is null && _data!.Offenses.Count < IncidentOffense.MaxPerIncident)
+            {
+                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="StartAddOffense" data-testid="nibrs-add-offense">
+                    <i class="bi bi-plus-lg me-1"></i>Add offense
+                </button>
+            }
+        </div>
+
+        @if (_editing == "offense" && _offense.Id is null)
+        {
+            @OffenseFormBlock()
+        }
+
+        @if (_data!.Offenses.Count == 0 && !(_editing == "offense" && _offense.Id is null))
+        {
+            <div class="text-muted small mb-2">No offense reported. An incident is sent to NIBRS when it has a Group A offense.</div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-2">
+                    <thead><tr><th>Offense</th><th>Status</th><th>Location</th><th>Weapon or force</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var o in _data.Offenses)
+                        {
+                            <tr>
+                                <td><span class="fw-semibold">@o.OffenseCode</span> @o.OffenseName <span class="text-muted small">· against @o.CrimeAgainst.ToLowerInvariant()</span></td>
+                                <td>@(NibrsCodes.AttemptedCompleted.MeaningOf(o.Details.AttemptedCompleted) ?? "—")</td>
+                                <td>@(NibrsCodes.LocationType.MeaningOf(o.Details.LocationType) ?? "—")</td>
+                                <td>@(o.Details.Weapons.Count == 0 ? "—" : string.Join(", ", o.Details.Weapons.Select(w => NibrsCodes.WeaponForce.MeaningOf(w.Code) + (w.Automatic ? " (automatic)" : ""))))</td>
+                                <td class="text-end text-nowrap">
+                                    @if (CanModify && _editing is null)
+                                    {
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => StartEditOffense(o)">Edit</button>
+                                        <button type="button" class="btn btn-sm btn-outline-danger ms-1" disabled="@_busy"
+                                                @onclick="() => RunAsync(() => NibrsService.RemoveOffenseAsync(IncidentId, o.Id))">Remove</button>
+                                    }
+                                </td>
+                            </tr>
+                            @if (_editing == "offense" && _offense.Id == o.Id)
+                            {
+                                <tr><td colspan="5">@OffenseFormBlock()</td></tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    };
+
+    private RenderFragment OffenseFormBlock() => __builder =>
+    {
+        var code = _offense.Code;
+        var suggested = _data!.Charges.SelectMany(c => c.GroupACandidates).DistinctBy(c => c.Code).ToList();
+        <div class="border rounded p-3 mb-3 bg-body-tertiary" data-testid="nibrs-offense-form">
+            <div class="row g-2">
+                <div class="col-md-6">
+                    <label class="form-label small mb-1" for="nibrs-offense-code">Offense (DE 6)</label>
+                    <select id="nibrs-offense-code" class="form-select form-select-sm" @bind="_offense.Code">
+                        <option value="">Choose…</option>
+                        @if (suggested.Count > 0)
+                        {
+                            <optgroup label="Suggested by the linked charges">
+                                @foreach (var s in suggested)
+                                {
+                                    <option value="@s.Code">@s.Code @s.Name</option>
+                                }
+                            </optgroup>
+                        }
+                        @foreach (var group in NibrsOffenseFields.IncidentOffenses.GroupBy(o => o.CrimeAgainst))
+                        {
+                            <optgroup label="Crimes against @group.Key.ToLowerInvariant()">
+                                @foreach (var o in group)
+                                {
+                                    <option value="@o.Code">@o.Code @o.Name</option>
+                                }
+                            </optgroup>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small mb-1" for="nibrs-offense-ac">Attempted or completed (DE 7)</label>
+                    <select id="nibrs-offense-ac" class="form-select form-select-sm" @bind="_offense.AttemptedCompleted">
+                        <option value="">—</option>
+                        @foreach (var c in NibrsCodes.AttemptedCompleted.Codes)
+                        {
+                            <option value="@c.Code">@c.Meaning</option>
+                        }
+                    </select>
+                    @if (code.Length > 0 && NibrsOffenseFields.MustBeCompleted(code))
+                    {
+                        <div class="form-text">Assaults and homicides are always Completed.</div>
+                    }
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small mb-1" for="nibrs-offense-location">Location type (DE 9)</label>
+                    <select id="nibrs-offense-location" class="form-select form-select-sm" @bind="_offense.LocationType">
+                        <option value="">—</option>
+                        @foreach (var c in NibrsCodes.LocationType.Codes.Where(c => c.Code != "58" || code.Length == 0 || NibrsOffenseFields.AllowsCyberspace(code)))
+                        {
+                            <option value="@c.Code">@c.Meaning</option>
+                        }
+                    </select>
+                </div>
+
+                <div class="col-md-6">
+                    <span class="form-label small mb-1 d-block">Offender suspected of using (DE 8)</span>
+                    @foreach (var c in NibrsCodes.OffenderSuspectedOfUsing.Codes)
+                    {
+                        var id = "nibrs-using-" + c.Code;
+                        <div class="form-check form-check-inline small">
+                            <input class="form-check-input" type="checkbox" id="@id" checked="@_offense.Using.Contains(c.Code)"
+                                   @onchange="e => ToggleExclusive(_offense.Using, c.Code, (bool)e.Value!, NibrsCodes.OffenderSuspectedOfUsing)" />
+                            <label class="form-check-label" for="@id">@c.Meaning</label>
+                        </div>
+                    }
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small mb-1" for="nibrs-bias-0">Bias motivation (DE 8A)</label>
+                    @for (var i = 0; i < 5; i++)
+                    {
+                        var index = i;
+                        if (index > 0 && (string.IsNullOrEmpty(_offense.Bias[index - 1]) || _offense.Bias[index - 1] is "88" or "99"))
+                            break;
+                        <select id="nibrs-bias-@index" class="form-select form-select-sm mb-1" value="@_offense.Bias[index]"
+                                @onchange="e => _offense.Bias[index] = e.Value?.ToString()">
+                            <option value="">@(index == 0 ? "—" : "Add another bias…")</option>
+                            @foreach (var c in NibrsCodes.BiasMotivation.Codes.Where(c => index == 0 || c.Code is not ("88" or "99")))
+                            {
+                                <option value="@c.Code">@c.Meaning</option>
+                            }
+                        </select>
+                    }
+                </div>
+
+                @if (code.Length > 0 && NibrsOffenseFields.UsesWeapons(code))
+                {
+                    <div class="col-md-6">
+                        <label class="form-label small mb-1" for="nibrs-weapon-0">Weapon or force (DE 13)</label>
+                        @for (var i = 0; i < 3; i++)
+                        {
+                            var index = i;
+                            if (index > 0 && (string.IsNullOrEmpty(_offense.Weapons[index - 1]) || _offense.Weapons[index - 1] == "99"))
+                                break;
+                            <div class="d-flex gap-2 align-items-center mb-1">
+                                <select id="nibrs-weapon-@index" class="form-select form-select-sm" value="@_offense.Weapons[index]"
+                                        @onchange="e => _offense.Weapons[index] = e.Value?.ToString()">
+                                    <option value="">@(index == 0 ? "—" : "Add another…")</option>
+                                    @foreach (var c in NibrsCodes.WeaponForce.Codes.Where(c => index == 0 || c.Code != "99"))
+                                    {
+                                        <option value="@c.Code">@c.Meaning</option>
+                                    }
+                                </select>
+                                @if (_offense.Weapons[index] is { } w && NibrsCodes.FirearmWeapons.Contains(w))
+                                {
+                                    <div class="form-check small text-nowrap">
+                                        <input class="form-check-input" type="checkbox" id="nibrs-auto-@index" @bind="_offense.Automatic[index]" />
+                                        <label class="form-check-label" for="nibrs-auto-@index">Automatic</label>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+
+                @if (code.Length > 0 && NibrsOffenseFields.CriminalActivities(code) is { Count: > 0 } activities)
+                {
+                    <div class="col-md-6">
+                        <label class="form-label small mb-1" for="nibrs-activity-0">
+                            Criminal activity or gang information (DE 12)@(NibrsOffenseFields.RequiresCriminalActivity(code) ? "" : ", if any")
+                        </label>
+                        @for (var i = 0; i < 3; i++)
+                        {
+                            var index = i;
+                            if (index > 0 && string.IsNullOrEmpty(_offense.Activities[index - 1]))
+                                break;
+                            <select id="nibrs-activity-@index" class="form-select form-select-sm mb-1" value="@_offense.Activities[index]"
+                                    @onchange="e => _offense.Activities[index] = e.Value?.ToString()">
+                                <option value="">@(index == 0 ? "—" : "Add another…")</option>
+                                @foreach (var c in activities)
+                                {
+                                    <option value="@c.Code">@c.Meaning</option>
+                                }
+                            </select>
+                        }
+                    </div>
+                }
+
+                @if (code.Length > 0 && NibrsOffenseFields.UsesMethodOfEntry(code))
+                {
+                    <div class="col-md-3">
+                        <label class="form-label small mb-1" for="nibrs-entry">Method of entry (DE 11)</label>
+                        <select id="nibrs-entry" class="form-select form-select-sm" @bind="_offense.MethodOfEntry">
+                            <option value="">—</option>
+                            @foreach (var c in NibrsCodes.MethodOfEntry.Codes)
+                            {
+                                <option value="@c.Code">@c.Meaning</option>
+                            }
+                        </select>
+                    </div>
+                }
+
+                @if (code.Length > 0 && NibrsOffenseFields.UsesPremisesEntered(code, _offense.LocationType))
+                {
+                    <div class="col-md-3">
+                        <label class="form-label small mb-1" for="nibrs-premises">Rooms or units entered (DE 10)</label>
+                        <input id="nibrs-premises" type="number" min="1" max="99" class="form-control form-control-sm" @bind="_offense.PremisesEntered" />
+                    </div>
+                }
+            </div>
+            <div class="d-flex gap-2 mt-3">
+                <button type="button" class="btn btn-sm btn-primary" disabled="@(_busy || code.Length == 0)" @onclick="SaveOffenseAsync">Save offense</button>
+                <button type="button" class="btn btn-sm btn-secondary" disabled="@_busy" @onclick="Cancel">Cancel</button>
+            </div>
+        </div>
+    };
+
+    private void StartAddOffense()
+    {
+        _offense = new OffenseForm
+        {
+            Code = _data!.UnreportedChargeCodes.FirstOrDefault() ?? string.Empty,
+            AttemptedCompleted = "C",
+        };
+        _editing = "offense";
+    }
+
+    private void StartEditOffense(IncidentOffenseDto o)
+    {
+        _offense = OffenseForm.From(o);
+        _editing = "offense";
+    }
+
+    private Task SaveOffenseAsync()
+    {
+        var form = _offense;
+        return RunAsync(() => NibrsService.SaveOffenseAsync(IncidentId, form.Id, form.Code, form.ToDetails()));
+    }
+
+    // ---------------------------------------------------------------------
+    // Victims
+    // ---------------------------------------------------------------------
+
+    private RenderFragment VictimsBlock() => __builder =>
+    {
+        <div class="d-flex justify-content-between align-items-center mt-3 mb-1">
+            <h6 class="mb-0 small text-uppercase text-muted">Victims</h6>
+            @if (CanModify && _editing is null && _data!.Offenses.Count > 0)
+            {
+                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="StartAddVictim" data-testid="nibrs-add-victim">
+                    <i class="bi bi-plus-lg me-1"></i>Add victim
+                </button>
+            }
+        </div>
+
+        @if (_editing == "victim" && _victim.Id is null)
+        {
+            @VictimFormBlock()
+        }
+
+        @if (_data!.Victims.Count == 0 && !(_editing == "victim" && _victim.Id is null))
+        {
+            <div class="text-muted small mb-2">No victim entered. Every offense needs one; for a drug or weapon offense the victim is Society/Public.</div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-2">
+                    <thead><tr><th>#</th><th>Victim</th><th>Offenses</th><th>Injury</th><th>Relationship</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var v in _data.Victims)
+                        {
+                            var d = v.Details;
+                            <tr>
+                                <td class="text-muted">@v.SequenceLabel</td>
+                                <td>
+                                    <div>@NibrsCodes.VictimType.MeaningOf(d.VictimType)@(v.NameDisplay is null ? "" : ": ")
+                                        @if (v.NameDisplay is not null)
+                                        {
+                                            <a href="/names/@v.NameRecordNumber">@v.NameDisplay</a>
+                                        }
+                                    </div>
+                                    @if (d.VictimType is NibrsCodes.VictimIndividual or NibrsCodes.VictimLawEnforcement)
+                                    {
+                                        <div class="small text-muted">@PersonSummary(d.Age, d.Sex, d.Race, d.Ethnicity)</div>
+                                    }
+                                </td>
+                                <td>@(d.OffenseCodes.Count == 0 ? "—" : string.Join(", ", d.OffenseCodes))</td>
+                                <td>@(d.Injuries.Count == 0 ? "—" : Codes(NibrsCodes.Injury, d.Injuries))</td>
+                                <td>@(d.Relationships.Count == 0 ? "—" : string.Join(", ", d.Relationships.Select(r => $"{r.OffenderSequenceNumber:00}: {NibrsCodes.Relationship.MeaningOf(r.Code)?.Replace("Victim Was ", "")}")))</td>
+                                <td class="text-end text-nowrap">
+                                    @if (CanModify && _editing is null)
+                                    {
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => StartEditVictim(v)">Edit</button>
+                                        <button type="button" class="btn btn-sm btn-outline-danger ms-1" disabled="@_busy"
+                                                @onclick="() => RunAsync(() => NibrsService.RemoveVictimAsync(IncidentId, v.Id))">Remove</button>
+                                    }
+                                </td>
+                            </tr>
+                            @if (_editing == "victim" && _victim.Id == v.Id)
+                            {
+                                <tr><td colspan="6">@VictimFormBlock()</td></tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    };
+
+    private RenderFragment VictimFormBlock() => __builder =>
+    {
+        var codes = _victim.Offenses.ToList();
+        var person = _victim.IsPerson;
+        var circumstances = NibrsOffenseFields.Circumstances(codes);
+        var knownOffenders = _data!.Offenders.Where(o => !o.IsUnknown).Take(IncidentVictim.MaxRelationships).ToList();
+        <div class="border rounded p-3 mb-3 bg-body-tertiary" data-testid="nibrs-victim-form">
+            <div class="row g-2">
+                <div class="col-md-4">
+                    <label class="form-label small mb-1" for="nibrs-victim-type">Type of victim (DE 25)</label>
+                    <select id="nibrs-victim-type" class="form-select form-select-sm" @bind="_victim.Type">
+                        @foreach (var c in NibrsCodes.VictimType.Codes)
+                        {
+                            <option value="@c.Code">@c.Meaning</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-8">
+                    <span class="form-label small mb-1 d-block">Offenses against this victim (DE 24)</span>
+                    @foreach (var o in _data.Offenses)
+                    {
+                        var id = "nibrs-victim-offense-" + o.OffenseCode;
+                        <div class="form-check form-check-inline small">
+                            <input class="form-check-input" type="checkbox" id="@id" checked="@_victim.Offenses.Contains(o.OffenseCode)"
+                                   @onchange="e => Toggle(_victim.Offenses, o.OffenseCode, (bool)e.Value!)" />
+                            <label class="form-check-label" for="@id">@o.OffenseCode @o.OffenseName</label>
+                        </div>
+                    }
+                </div>
+
+                @if (person)
+                {
+                    <div class="col-12">
+                        <span class="form-label small mb-1 d-block">Person in the name index</span>
+                        @if (_victim.NameId is not null)
+                        {
+                            <span class="me-2">@_victim.NameDisplay</span>
+                        }
+                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _showNameModal = true">
+                            <i class="bi bi-search me-1"></i>@(_victim.NameId is null ? "Link a name" : "Change")
+                        </button>
+                        <div class="form-text">Blank age, sex, race and ethnicity are copied from the name record when you save; the age is as of the incident date.</div>
+                    </div>
+                    @PersonFields(_victim, victim: true)
+                    <div class="col-md-3">
+                        <label class="form-label small mb-1" for="nibrs-victim-resident">Resident status (DE 30)</label>
+                        <select id="nibrs-victim-resident" class="form-select form-select-sm" @bind="_victim.Resident">
+                            <option value="">—</option>
+                            @foreach (var c in NibrsCodes.ResidentStatus.Codes)
+                            {
+                                <option value="@c.Code">@c.Meaning</option>
+                            }
+                        </select>
+                    </div>
+                }
+
+                @if (_victim.Type == NibrsCodes.VictimLawEnforcement)
+                {
+                    <div class="col-md-4">
+                        <label class="form-label small mb-1" for="nibrs-officer-activity">Officer activity (DE 25A)</label>
+                        <select id="nibrs-officer-activity" class="form-select form-select-sm" @bind="_victim.OfficerActivity">
+                            <option value="">—</option>
+                            @foreach (var c in NibrsCodes.OfficerActivity.Codes)
+                            {
+                                <option value="@c.Code">@c.Meaning</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small mb-1" for="nibrs-officer-assignment">Officer assignment (DE 25B)</label>
+                        <select id="nibrs-officer-assignment" class="form-select form-select-sm" @bind="_victim.OfficerAssignment">
+                            <option value="">—</option>
+                            @foreach (var c in NibrsCodes.OfficerAssignment.Codes)
+                            {
+                                <option value="@c.Code">@c.Meaning</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small mb-1" for="nibrs-officer-ori">Officer's agency ORI, if not ours (DE 25C)</label>
+                        <input id="nibrs-officer-ori" class="form-control form-control-sm text-uppercase" maxlength="9" @bind="_victim.OfficerOri" />
+                    </div>
+                }
+
+                @if (circumstances.Count > 0)
+                {
+                    <div class="col-md-6">
+                        <label class="form-label small mb-1" for="nibrs-circ-0">Circumstances (DE 31)</label>
+                        @for (var i = 0; i < 2; i++)
+                        {
+                            var index = i;
+                            if (index > 0 && (string.IsNullOrEmpty(_victim.Circumstances[0]) || NibrsCodeRules.NibrsCircumstanceCategory(_victim.Circumstances[0]!) != "assault" || _victim.Circumstances[0] == "10"))
+                                break;
+                            <select id="nibrs-circ-@index" class="form-select form-select-sm mb-1" value="@_victim.Circumstances[index]"
+                                    @onchange="e => _victim.Circumstances[index] = e.Value?.ToString()">
+                                <option value="">@(index == 0 ? "—" : "Add another…")</option>
+                                @foreach (var c in circumstances.Where(c => index == 0 || (NibrsCodeRules.NibrsCircumstanceCategory(c.Code) == "assault" && c.Code != "10")))
+                                {
+                                    <option value="@c.Code">@c.Meaning</option>
+                                }
+                            </select>
+                        }
+                    </div>
+                    @if (_victim.Circumstances.Any(c => c is "20" or "21"))
+                    {
+                        <div class="col-md-6">
+                            <label class="form-label small mb-1" for="nibrs-justifiable">Justifiable homicide circumstance (DE 32)</label>
+                            <select id="nibrs-justifiable" class="form-select form-select-sm" @bind="_victim.Justifiable">
+                                <option value="">—</option>
+                                @foreach (var c in NibrsCodes.JustifiableHomicideCircumstance.Codes)
+                                {
+                                    <option value="@c.Code">@c.Meaning</option>
+                                }
+                            </select>
+                        </div>
+                    }
+                }
+
+                @if (person && NibrsOffenseFields.UsesInjury(codes))
+                {
+                    <div class="col-12">
+                        <span class="form-label small mb-1 d-block">Injury (DE 33)</span>
+                        @foreach (var c in NibrsCodes.Injury.Codes)
+                        {
+                            var id = "nibrs-injury-" + c.Code;
+                            <div class="form-check form-check-inline small">
+                                <input class="form-check-input" type="checkbox" id="@id" checked="@_victim.Injuries.Contains(c.Code)"
+                                       @onchange="e => ToggleExclusive(_victim.Injuries, c.Code, (bool)e.Value!, NibrsCodes.Injury)" />
+                                <label class="form-check-label" for="@id">@c.Meaning</label>
+                            </div>
+                        }
+                    </div>
+                }
+
+                @if (person && knownOffenders.Count > 0)
+                {
+                    <div class="col-12">
+                        <span class="form-label small mb-1 d-block">
+                            Relationship to each offender (DE 35)@(NibrsOffenseFields.RequiresRelationships(codes) ? "" : ", optional for this offense")
+                        </span>
+                        <div class="row g-2">
+                            @foreach (var o in knownOffenders)
+                            {
+                                var seq = o.SequenceNumber;
+                                <div class="col-md-4">
+                                    <label class="form-label small mb-1" for="nibrs-rel-@seq">Offender @o.SequenceLabel@(o.NameDisplay is null ? "" : $" ({o.NameDisplay})")</label>
+                                    <select id="nibrs-rel-@seq" class="form-select form-select-sm" value="@_victim.Relationships.GetValueOrDefault(seq)"
+                                            @onchange="e => _victim.Relationships[seq] = e.Value?.ToString()">
+                                        <option value="">—</option>
+                                        @foreach (var c in NibrsCodes.Relationship.Codes)
+                                        {
+                                            <option value="@c.Code">@c.Meaning</option>
+                                        }
+                                    </select>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+            <div class="d-flex gap-2 mt-3">
+                <button type="button" class="btn btn-sm btn-primary" disabled="@_busy" @onclick="SaveVictimAsync">Save victim</button>
+                <button type="button" class="btn btn-sm btn-secondary" disabled="@_busy" @onclick="Cancel">Cancel</button>
+            </div>
+        </div>
+    };
+
+    private void StartAddVictim()
+    {
+        // One offense: connect the victim to it. A society-only incident: the victim is Society/Public.
+        var offenses = _data!.Offenses;
+        _victim = new VictimForm
+        {
+            Type = offenses.All(o => o.CrimeAgainst == "Society") ? NibrsCodes.VictimSociety : NibrsCodes.VictimIndividual,
+        };
+        if (offenses.Count == 1)
+            _victim.Offenses.Add(offenses[0].OffenseCode);
+        _editing = "victim";
+    }
+
+    private void StartEditVictim(IncidentVictimDto v)
+    {
+        _victim = VictimForm.From(v);
+        _editing = "victim";
+    }
+
+    private Task SaveVictimAsync()
+    {
+        var form = _victim;
+        return RunAsync(() => NibrsService.SaveVictimAsync(IncidentId, form.Id, form.ToDetails()));
+    }
+
+    // ---------------------------------------------------------------------
+    // Offenders
+    // ---------------------------------------------------------------------
+
+    private RenderFragment OffendersBlock() => __builder =>
+    {
+        <div class="d-flex justify-content-between align-items-center mt-3 mb-1 flex-wrap gap-2">
+            <h6 class="mb-0 small text-uppercase text-muted">Offenders</h6>
+            @if (CanModify && _editing is null)
+            {
+                <div class="d-flex gap-1">
+                    @if (_data!.Offenders.Count == 0)
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_busy" title="Nothing is known about the offenders, not even how many"
+                                @onclick="() => RunAsync(() => NibrsService.AddUnknownOffenderAsync(IncidentId))">Nothing known (00)</button>
+                    }
+                    @if (!_data!.Offenders.Any(o => o.IsUnknown) && _data.Offenders.Count < IncidentOffender.MaxPerIncident)
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-primary" @onclick="StartAddOffender" data-testid="nibrs-add-offender">
+                            <i class="bi bi-plus-lg me-1"></i>Add offender
+                        </button>
+                    }
+                </div>
+            }
+        </div>
+
+        @if (_editing == "offender" && _offender.Id is null)
+        {
+            @OffenderFormBlock()
+        }
+
+        @if (_data!.Offenders.Count == 0 && !(_editing == "offender" && _offender.Id is null))
+        {
+            <div class="text-muted small mb-2">
+                No offender entered. Add each offender, even if they can't be described; if nothing at all is known, use "Nothing known (00)".
+            </div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-2">
+                    <thead><tr><th>#</th><th>Offender</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var o in _data.Offenders)
+                        {
+                            <tr>
+                                <td class="text-muted">@o.SequenceLabel</td>
+                                <td>
+                                    @if (o.IsUnknown)
+                                    {
+                                        <span>Unknown: nothing is known about the offenders</span>
+                                    }
+                                    else
+                                    {
+                                        @if (o.NameDisplay is not null)
+                                        {
+                                            <a href="/names/@o.NameRecordNumber" class="me-2">@o.NameDisplay</a>
+                                        }
+                                        <span class="small text-muted">@PersonSummary(o.Details.Age, o.Details.Sex, o.Details.Race, o.Details.Ethnicity)</span>
+                                    }
+                                </td>
+                                <td class="text-end text-nowrap">
+                                    @if (CanModify && _editing is null)
+                                    {
+                                        @if (!o.IsUnknown)
+                                        {
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => StartEditOffender(o)">Edit</button>
+                                        }
+                                        <button type="button" class="btn btn-sm btn-outline-danger ms-1" disabled="@_busy"
+                                                @onclick="() => RunAsync(() => NibrsService.RemoveOffenderAsync(IncidentId, o.Id))">Remove</button>
+                                    }
+                                </td>
+                            </tr>
+                            @if (_editing == "offender" && _offender.Id == o.Id)
+                            {
+                                <tr><td colspan="3">@OffenderFormBlock()</td></tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    };
+
+    private RenderFragment OffenderFormBlock() => __builder =>
+    {
+        <div class="border rounded p-3 mb-3 bg-body-tertiary" data-testid="nibrs-offender-form">
+            <div class="row g-2">
+                <div class="col-12">
+                    <span class="form-label small mb-1 d-block">Person in the name index, once identified</span>
+                    @if (_offender.NameId is not null)
+                    {
+                        <span class="me-2">@_offender.NameDisplay</span>
+                    }
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _showNameModal = true">
+                        <i class="bi bi-search me-1"></i>@(_offender.NameId is null ? "Link a name" : "Change")
+                    </button>
+                </div>
+                @PersonFields(_offender, victim: false)
+            </div>
+            <div class="form-text">Enter what witnesses saw; use Unknown for what they couldn't tell. A range such as 2530 is fine for age.</div>
+            <div class="d-flex gap-2 mt-3">
+                <button type="button" class="btn btn-sm btn-primary" disabled="@_busy" @onclick="SaveOffenderAsync">Save offender</button>
+                <button type="button" class="btn btn-sm btn-secondary" disabled="@_busy" @onclick="Cancel">Cancel</button>
+            </div>
+        </div>
+    };
+
+    private void StartAddOffender()
+    {
+        _offender = new OffenderForm();
+        _editing = "offender";
+    }
+
+    private void StartEditOffender(IncidentOffenderDto o)
+    {
+        _offender = OffenderForm.From(o);
+        _editing = "offender";
+    }
+
+    private Task SaveOffenderAsync()
+    {
+        var form = _offender;
+        return RunAsync(() => NibrsService.SaveOffenderAsync(IncidentId, form.Id, form.ToDetails()));
+    }
+
+    // ---------------------------------------------------------------------
+    // Findings
+    // ---------------------------------------------------------------------
+
+    private RenderFragment FindingsBlock() => __builder =>
+    {
+        @if (_data!.Findings.Count > 0)
+        {
+            <h6 class="mt-3 mb-1 small text-uppercase text-muted">NIBRS check</h6>
+            <ul class="list-unstyled mb-0" data-testid="nibrs-findings">
+                @foreach (var f in _data.Findings)
+                {
+                    var error = f.Severity == NibrsFindingSeverity.Error;
+                    <li class="d-flex gap-2 small py-1 border-bottom">
+                        <i class="bi @(error ? "bi-x-circle-fill text-danger" : "bi-exclamation-triangle-fill text-warning") mt-1" aria-hidden="true"></i>
+                        <div>
+                            <span class="fw-semibold">@f.ItemLabel</span>: @f.Message
+                            <span class="text-muted">(@(error ? "error" : "warning") @f.ErrorNumber)</span>
+                        </div>
+                    </li>
+                }
+            </ul>
+        }
+    };
+
+    // ---------------------------------------------------------------------
+    // Shared form pieces
+    // ---------------------------------------------------------------------
+
+    private RenderFragment PersonFields(PersonForm form, bool victim) => __builder =>
+    {
+        var prefix = victim ? "nibrs-victim" : "nibrs-offender";
+        <div class="col-md-3">
+            <label class="form-label small mb-1" for="@prefix-age">Age (@(victim ? "DE 26" : "DE 37"))</label>
+            <input id="@prefix-age" class="form-control form-control-sm" maxlength="4" placeholder="34, 2530 or 00" @bind="form.Age" />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label small mb-1" for="@prefix-sex">Sex</label>
+            <select id="@prefix-sex" class="form-select form-select-sm" @bind="form.Sex">
+                <option value="">—</option>
+                @foreach (var c in NibrsCodes.Sex.Codes)
+                {
+                    <option value="@c.Code">@c.Meaning</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label small mb-1" for="@prefix-race">Race</label>
+            <select id="@prefix-race" class="form-select form-select-sm" @bind="form.Race">
+                <option value="">—</option>
+                @foreach (var c in NibrsCodes.Race.Codes)
+                {
+                    <option value="@c.Code">@c.Meaning</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label small mb-1" for="@prefix-ethnicity">Ethnicity</label>
+            <select id="@prefix-ethnicity" class="form-select form-select-sm" @bind="form.Ethnicity">
+                <option value="">—</option>
+                @foreach (var c in NibrsCodes.Ethnicity.Codes)
+                {
+                    <option value="@c.Code">@c.Meaning</option>
+                }
+            </select>
+        </div>
+    };
+
+    private static string PersonSummary(string? age, string? sex, string? race, string? ethnicity)
+    {
+        var parts = new List<string>();
+        if (age is not null)
+            parts.Add(age == NibrsAge.Unknown ? "age unknown" : $"age {(age.Length == 4 ? age[..2] + "–" + age[2..] : age)}");
+        if (NibrsCodes.Sex.MeaningOf(sex) is { } s) parts.Add(s.ToLowerInvariant());
+        if (NibrsCodes.Race.MeaningOf(race) is { } r) parts.Add(r);
+        if (NibrsCodes.Ethnicity.MeaningOf(ethnicity) is { } e) parts.Add(e);
+        return parts.Count == 0 ? "No description" : string.Join(" · ", parts);
+    }
+
+    private static void Toggle(HashSet<string> set, string code, bool on)
+    {
+        if (on) set.Add(code);
+        else set.Remove(code);
+    }
+
+    /// <summary>Ticking a mutually exclusive value (None, Not applicable) clears the rest, and the reverse.</summary>
+    private static void ToggleExclusive(HashSet<string> set, string code, bool on, NibrsCodeList list)
+    {
+        if (on)
+        {
+            if (list.MutuallyExclusive.Contains(code))
+                set.Clear();
+            else
+                set.RemoveWhere(c => list.MutuallyExclusive.Contains(c));
+        }
+
+        Toggle(set, code, on);
+    }
+
+    private Guid? CurrentFormNameId => _editing == "victim" ? _victim.NameId : _editing == "offender" ? _offender.NameId : null;
+
+    private void OnNameSelected(NameDto name)
+    {
+        var display = string.IsNullOrWhiteSpace(name.FirstName) ? name.LastOrBusinessName : $"{name.LastOrBusinessName}, {name.FirstName}";
+        if (_editing == "victim")
+            (_victim.NameId, _victim.NameDisplay) = (name.Id, display);
+        else if (_editing == "offender")
+            (_offender.NameId, _offender.NameDisplay) = (name.Id, display);
+        _showNameModal = false;
+    }
+
+    private void OnNameCleared()
+    {
+        if (_editing == "victim")
+            (_victim.NameId, _victim.NameDisplay) = (null, null);
+        else if (_editing == "offender")
+            (_offender.NameId, _offender.NameDisplay) = (null, null);
+        _showNameModal = false;
+    }
+
+    private static string? Value(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    private sealed class OffenseForm
+    {
+        public Guid? Id { get; set; }
+        public string Code { get; set; } = string.Empty;
+        public string? AttemptedCompleted { get; set; }
+        public HashSet<string> Using { get; } = [];
+        public string?[] Bias { get; } = new string?[5];
+        public string? LocationType { get; set; }
+        public int? PremisesEntered { get; set; }
+        public string? MethodOfEntry { get; set; }
+        public string?[] Activities { get; } = new string?[3];
+        public string?[] Weapons { get; } = new string?[3];
+        public bool[] Automatic { get; } = new bool[3];
+
+        public static OffenseForm From(IncidentOffenseDto o)
+        {
+            var form = new OffenseForm
+            {
+                Id = o.Id,
+                Code = o.OffenseCode,
+                AttemptedCompleted = o.Details.AttemptedCompleted,
+                LocationType = o.Details.LocationType,
+                PremisesEntered = o.Details.PremisesEntered,
+                MethodOfEntry = o.Details.MethodOfEntry,
+            };
+            form.Using.UnionWith(o.Details.OffenderSuspectedOfUsing);
+            for (var i = 0; i < o.Details.BiasMotivations.Count && i < 5; i++) form.Bias[i] = o.Details.BiasMotivations[i];
+            for (var i = 0; i < o.Details.CriminalActivities.Count && i < 3; i++) form.Activities[i] = o.Details.CriminalActivities[i];
+            for (var i = 0; i < o.Details.Weapons.Count && i < 3; i++)
+            {
+                form.Weapons[i] = o.Details.Weapons[i].Code;
+                form.Automatic[i] = o.Details.Weapons[i].Automatic;
+            }
+            return form;
+        }
+
+        /// <summary>Only the fields that apply to the chosen offense are sent; hidden ones are cleared.</summary>
+        public IncidentOffenseDetails ToDetails()
+        {
+            var weapons = NibrsOffenseFields.UsesWeapons(Code)
+                ? Weapons.Select((w, i) => (w, i)).Where(x => Value(x.w) is not null)
+                    .Select(x => new NibrsWeapon(x.w!, Automatic[x.i] && NibrsCodes.FirearmWeapons.Contains(x.w!))).ToList()
+                : [];
+            var allowedActivities = NibrsOffenseFields.CriminalActivities(Code).Select(c => c.Code).ToHashSet();
+
+            return new IncidentOffenseDetails
+            {
+                AttemptedCompleted = Value(AttemptedCompleted),
+                OffenderSuspectedOfUsing = NibrsCodes.OffenderSuspectedOfUsing.Codes.Select(c => c.Code).Where(Using.Contains).ToList(),
+                BiasMotivations = Bias.Select(Value).OfType<string>().Distinct().ToList(),
+                LocationType = Value(LocationType),
+                PremisesEntered = NibrsOffenseFields.UsesPremisesEntered(Code, LocationType) ? PremisesEntered : null,
+                MethodOfEntry = NibrsOffenseFields.UsesMethodOfEntry(Code) ? Value(MethodOfEntry) : null,
+                CriminalActivities = Activities.Select(Value).OfType<string>().Where(allowedActivities.Contains).Distinct().ToList(),
+                Weapons = weapons.DistinctBy(w => w.Code).ToList(),
+            };
+        }
+    }
+
+    private class PersonForm
+    {
+        public Guid? NameId { get; set; }
+        public string? NameDisplay { get; set; }
+        public string? Age { get; set; }
+        public string? Sex { get; set; }
+        public string? Race { get; set; }
+        public string? Ethnicity { get; set; }
+    }
+
+    private sealed class VictimForm : PersonForm
+    {
+        public Guid? Id { get; set; }
+        public string Type { get; set; } = NibrsCodes.VictimIndividual;
+        public HashSet<string> Offenses { get; } = [];
+        public string? Resident { get; set; }
+        public string? OfficerActivity { get; set; }
+        public string? OfficerAssignment { get; set; }
+        public string? OfficerOri { get; set; }
+        public string?[] Circumstances { get; } = new string?[2];
+        public string? Justifiable { get; set; }
+        public HashSet<string> Injuries { get; } = [];
+        public Dictionary<int, string?> Relationships { get; } = [];
+
+        public bool IsPerson => Type is NibrsCodes.VictimIndividual or NibrsCodes.VictimLawEnforcement;
+
+        public static VictimForm From(IncidentVictimDto v)
+        {
+            var d = v.Details;
+            var form = new VictimForm
+            {
+                Id = v.Id,
+                Type = d.VictimType,
+                NameId = d.NameId,
+                NameDisplay = v.NameDisplay,
+                Age = d.Age,
+                Sex = d.Sex,
+                Race = d.Race,
+                Ethnicity = d.Ethnicity,
+                Resident = d.ResidentStatus,
+                OfficerActivity = d.OfficerActivity,
+                OfficerAssignment = d.OfficerAssignment,
+                OfficerOri = d.OfficerOtherOri,
+                Justifiable = d.JustifiableHomicideCircumstance,
+            };
+            form.Offenses.UnionWith(d.OffenseCodes);
+            form.Injuries.UnionWith(d.Injuries);
+            for (var i = 0; i < d.Circumstances.Count && i < 2; i++) form.Circumstances[i] = d.Circumstances[i];
+            foreach (var r in d.Relationships) form.Relationships[r.OffenderSequenceNumber] = r.Code;
+            return form;
+        }
+
+        /// <summary>Only the fields that apply to this type of victim and these offenses are sent; hidden ones are cleared.</summary>
+        public IncidentVictimDetails ToDetails()
+        {
+            var codes = Offenses.ToList();
+            var officer = Type == NibrsCodes.VictimLawEnforcement;
+            var allowedCircumstances = NibrsOffenseFields.Circumstances(codes).Select(c => c.Code).ToHashSet();
+            var circumstances = Circumstances.Select(Value).OfType<string>().Where(allowedCircumstances.Contains).Distinct().ToList();
+
+            return new IncidentVictimDetails
+            {
+                VictimType = Type,
+                NameId = IsPerson ? NameId : null,
+                OffenseCodes = codes,
+                Age = IsPerson ? Value(Age) : null,
+                Sex = IsPerson ? Value(Sex) : null,
+                Race = IsPerson ? Value(Race) : null,
+                Ethnicity = IsPerson ? Value(Ethnicity) : null,
+                ResidentStatus = IsPerson ? Value(Resident) : null,
+                OfficerActivity = officer ? Value(OfficerActivity) : null,
+                OfficerAssignment = officer ? Value(OfficerAssignment) : null,
+                OfficerOtherOri = officer ? Value(OfficerOri) : null,
+                Circumstances = circumstances,
+                JustifiableHomicideCircumstance = circumstances.Any(c => c is "20" or "21") ? Value(Justifiable) : null,
+                Injuries = IsPerson && NibrsOffenseFields.UsesInjury(codes)
+                    ? NibrsCodes.Injury.Codes.Select(c => c.Code).Where(Injuries.Contains).ToList()
+                    : [],
+                Relationships = IsPerson
+                    ? Relationships.Where(r => Value(r.Value) is not null).OrderBy(r => r.Key)
+                        .Select(r => new NibrsRelationship(r.Key, r.Value!)).ToList()
+                    : [],
+            };
+        }
+    }
+
+    private sealed class OffenderForm : PersonForm
+    {
+        public Guid? Id { get; set; }
+
+        public static OffenderForm From(IncidentOffenderDto o) => new()
+        {
+            Id = o.Id,
+            NameId = o.Details.NameId,
+            NameDisplay = o.NameDisplay,
+            Age = o.Details.Age,
+            Sex = o.Details.Sex,
+            Race = o.Details.Race,
+            Ethnicity = o.Details.Ethnicity,
+        };
+
+        public IncidentOffenderDetails ToDetails() => new()
+        {
+            NameId = NameId,
+            Age = Value(Age),
+            Sex = Value(Sex),
+            Race = Value(Race),
+            Ethnicity = Value(Ethnicity),
+        };
+    }
+}

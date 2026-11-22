@@ -209,7 +209,7 @@ public sealed class NibrsIncidentCheckTests
     }
 
     [Fact]
-    public void Error219_CriminalActivityOnAnOffenseThatTakesNone()
+    public void Error219_PossessingOnABurglary_WhichTakesGangCodesOnly()
     {
         var incident = BurglaryOf(location: "20", premises: null);
         var burglary = incident.Offenses.Single();

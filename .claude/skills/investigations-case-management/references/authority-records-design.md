@@ -1,7 +1,8 @@
 # Case management in Authority.Records: proposed design
 
 This started as a proposal. **Steps 1 to 6 of the build order are now built** (see "What is
-built" below). Clearance (7) is still a proposal. Check the repository before relying on any name in this file, and
+built" below), and so are the NIBRS offense, victim and offender segments that clearance (7)
+waited for. Clearance itself is still a proposal. Check the repository before relying on any name in this file, and
 follow `Documents/records-module-blueprint.md` and `Documents/feature-template.md` when
 turning a slice of it into a feature.
 
@@ -165,6 +166,21 @@ turning a slice of it into a feature.
   the statutory release-readiness clock (art. 17.151), juvenile routing, and redaction for onward release.
 - Not built: clearance, restricted cases, assisting investigators, bulk reassignment, notifications.
 
+### The prerequisite for clearance: NIBRS segments on the incident
+
+Built on the incident, not the case, because they describe the event and state reporting reads
+them (owned by the `nibrs-ucr-reporting` skill; see its "Applying this in Authority.Records").
+
+- `IncidentOffense` (DE 6 to 13), `IncidentVictim` (DE 23 to 35, relationships as DE 34/35 pairs)
+  and `IncidentOffender` (DE 36 to 39A, offender 00 for "nothing known") are owned by `Incident`
+  (`Entities/Incident.Nibrs.cs`), so the incident's lock and lifecycle apply. Codes are the FBI's
+  (`Common/Nibrs/NibrsCodes.cs`); a victim or offender can link a name, whose descriptors and
+  age on the incident date fill blank fields.
+- `NibrsIncidentCheck` reports findings keyed by FBI error number (`NibrsRules`, 47 rules); it
+  never blocks a save. `NibrsOffenseFields` tells the screen which fields an offense uses.
+- Not built yet for NIBRS: the Administrative Segment's clearance (DE 4, 5), property (DE 14 to
+  22), arrestees (DE 40 to 52), the export file, and running the check at approval.
+
 ## Contents
 
 - [Starting point](#starting-point)
@@ -198,7 +214,7 @@ What the code has at the time of writing:
 | Field on `Incident` or a new aggregate? | New `Case` aggregate, one per incident to start, referencing `IncidentId` | Different owner, lifecycle and lock holder from the report. An investigator editing case notes must not hold the pessimistic lock on the incident |
 | Reuse `RecordStatus`? | No. `Case` has its own `CaseStatus`. It can still inherit `LockableAggregateRoot<Case>` for locking, soft delete and concurrency if record status is kept to Open and Closed | `RecordStatus` is the report lifecycle and has close policies tied to it |
 | Where do activities live? | Child entities of `Case`, append-only, saved with small commands that do not need the case lock | Two people log activity on the same case at once; a whole-record lock would block that |
-| Where does clearance live? | On the incident's offenses, where state reporting reads it. `Case` holds the disposition and a command that sets clearance through the incident | Clearance is per offense and feeds NIBRS |
+| Where does clearance live? | On the incident, where state reporting reads it: NIBRS reports clearance once per incident (DE 4 Cleared Exceptionally and DE 5 its date; clearance by arrest comes from the arrestee segments). `Case` holds the disposition and a command that sets clearance through the incident | Clearance feeds NIBRS, which counts it per incident, not per offense |
 | Case number | Reuse the incident number, displayed as the case number | What agencies do; avoids a second number for one event |
 | Units | Depend on the organisation structure in `agency-structure-and-permissions`. Until it exists, `AssignedUnit` is an agency picklist value | Lets case management ship first |
 
@@ -331,7 +347,11 @@ Each step is shippable and demo-able by itself.
 6. **Filing.** Filing record, packet checklist, PDF bundle, decision tracking,
    disclosure tracking.
 7. **Clearance.** Only after victim, offender and offense structures exist on the incident
-   for NIBRS; until then record disposition only and do not claim to report clearance.
+   for NIBRS; until then record disposition only and do not claim to report clearance. The
+   structures now exist (`IncidentOffense`, `IncidentVictim`, `IncidentOffender`); clearance
+   adds DE 4 and DE 5 to the incident, with error 557 (no exceptional clearance with only the
+   unknown offender), 558 (one offender with known age, sex and race) and 071 (not after an
+   arrest) in `NibrsRules`.
 
 ## Tests to write
 

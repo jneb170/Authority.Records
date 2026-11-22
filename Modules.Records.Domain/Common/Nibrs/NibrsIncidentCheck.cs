@@ -25,36 +25,36 @@ public static class NibrsIncidentCheck
 {
     // Offense groups named by the edits that use them.
     private static readonly HashSet<string> Homicides = ["09A", "09B", "09C"];
-    private static readonly HashSet<string> MustBeCompleted = ["09A", "09B", "09C", "13A", "13B", "13C"];
+    internal static readonly HashSet<string> MustBeCompleted = ["09A", "09B", "09C", "13A", "13B", "13C"];
 
-    private static readonly HashSet<string> CyberspaceAllowed =
+    internal static readonly HashSet<string> CyberspaceAllowed =
     [
         "210", "250", "270", "280", "290", "370", "510", "26A", "26B", "26C", "26D", "26E", "26F", "26G",
         "39A", "39B", "39C", "13C", "35A", "35B", "520", "64A", "64B", "40A", "40B", "40C",
     ];
 
-    private static readonly HashSet<string> WeaponOffenses =
+    internal static readonly HashSet<string> WeaponOffenses =
     [
         "09A", "09B", "09C", "100", "11A", "11B", "11C", "11D", "120", "13A", "13B", "210", "520", "64A", "64B",
     ];
 
-    private static readonly HashSet<string> CriminalActivityRequired = ["250", "280", "35A", "35B", "39C", "370", "520", "720"];
+    internal static readonly HashSet<string> CriminalActivityRequired = ["250", "280", "35A", "35B", "39C", "370", "520", "720"];
 
     /// <summary>The DE 12 codes edit 219 allows for each offense; an offense not listed takes none.</summary>
-    private static readonly Dictionary<string, HashSet<string>> CriminalActivityAllowed = BuildCriminalActivityAllowed();
+    internal static readonly Dictionary<string, HashSet<string>> CriminalActivityAllowed = BuildCriminalActivityAllowed();
 
     /// <summary>For the offenses that require DE 12: the codes of which at least one must be entered (edit 219).</summary>
     private static readonly HashSet<string> CoreCriminalActivities = ["B", "C", "D", "E", "O", "P", "T", "U"];
     private static readonly HashSet<string> AnimalCrueltyActivities = ["A", "F", "I", "S"];
 
-    private static readonly HashSet<string> InjuryOffenses =
+    internal static readonly HashSet<string> InjuryOffenses =
     [
         "100", "09A", "09B", "09C", "11A", "11B", "11C", "11D", "120", "13A", "13B", "210", "64A", "64B",
     ];
 
-    private static readonly HashSet<string> CircumstanceOffenses = ["09A", "09B", "09C", "13A"];
+    internal static readonly HashSet<string> CircumstanceOffenses = ["09A", "09B", "09C", "13A"];
 
-    private static readonly Dictionary<string, HashSet<string>> CircumstancesByOffense = new()
+    internal static readonly Dictionary<string, HashSet<string>> CircumstancesByOffense = new()
     {
         ["13A"] = ["01", "02", "03", "04", "05", "06", "08", "09", "10"],
         ["09A"] = ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"],
@@ -62,7 +62,7 @@ public static class NibrsIncidentCheck
         ["09C"] = ["20", "21"],
     };
 
-    private static readonly HashSet<string> OfficerOffenses = ["09A", "13A", "13B", "13C"];
+    internal static readonly HashSet<string> OfficerOffenses = ["09A", "13A", "13B", "13C"];
 
     /// <summary>Edit 478: offenses that cannot both happen to one victim (mutually exclusive or lesser included).</summary>
     private static readonly HashSet<(string, string)> ExclusiveOffensePairs = BuildExclusivePairs();
