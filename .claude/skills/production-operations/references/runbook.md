@@ -37,7 +37,7 @@ and so on.
 ## Deploy
 
 A merge to `master` deploys. The workflow restores with NuGet audit failing on high and
-critical advisories, builds, runs tests excluding `Category=Integration`, builds and
+critical advisories, builds, runs all tests (integration tests included), builds and
 pushes the image tagged with the commit SHA, copies the compose file, Caddyfile and `.env`
 to the host, then runs `docker compose pull` and `docker compose up -d`.
 

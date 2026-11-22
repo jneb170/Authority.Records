@@ -37,8 +37,10 @@ jobs:
         run: dotnet build --no-restore -c Release
 
       # No continue-on-error: a failing test must stop publish and deploy (issue #120).
-      - name: Run unit tests (exclude integration)
-        run: dotnet test --no-build -c Release --filter "Category!=Integration"
+      # Runs every test project, including Infrastructure.IntegrationTests: those use
+      # in-memory SQLite, need no external services, and add under 30 seconds.
+      - name: Run tests
+        run: dotnet test --no-build -c Release
 
   # ─────────────────────────────────────────────
   # Job 2 – Build the UI container image and push it to GHCR
