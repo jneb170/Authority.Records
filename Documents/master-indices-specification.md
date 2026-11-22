@@ -56,7 +56,8 @@ These apply to all five indices. Build them once as shared behaviour where possi
 6. **Merge, never delete.** A record with links is merged into a survivor or marked
    inactive. The loser's record number stays resolvable as a retired alias.
 7. **Merge is reversible.** The merge event stores which links and values came from which
-   side, the user, the reason and the evidence. Merging is a privileged action.
+   side, the user, the reason and the evidence. Merging is a privileged action, limited to
+   administrators, supervisors and records staff (section 11).
 8. **Relink is possible.** A report linked to the wrong index record can be unlinked and
    linked to the right one, with an audit entry.
 9. **Snapshots do not move.** A merge or a later edit to the index record never changes a
@@ -395,6 +396,6 @@ highest-value missing link, and NIBRS victim and offender reporting depends on i
 | Scope of the name index | Per agency (today) or per jurisdiction (as locations are) | Per jurisdiction, with linked reports filtered by agency. A person known to two agencies in one jurisdiction is otherwise two records |
 | Businesses | In the MNI (today) or in the MOI | Keep in the MNI |
 | Hidden linked reports | Count, locked row or nothing | Decide per deployment; default to nothing |
-| Who may merge | Any editor or records staff only | Records staff and administrators |
+| Who may merge | Any editor or records staff only | **Decided:** the name index reviewer group (`RoleGroups.NameIndexReviewers`: administrators, supervisors and records staff), the same group that works the duplicate review queue |
 | Automatic linking | Never, or on definitive identifiers only | On SID or FBI number only, logged and reversible |
 | Code table source | Hand-built or loaded from the NCIC Code Manual | Load from the agency's current manual; NCIC make and model tables are too large to maintain by hand |
