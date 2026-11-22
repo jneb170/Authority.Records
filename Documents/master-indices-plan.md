@@ -436,12 +436,14 @@ retired record as an ordinary name.
   filing defendants (`MoveDefendantLink`), current report involvements (`NameInvolvement.MoveToName`,
   keeping role and sequence number), photos (`MugshotLink.MoveToOwner`) and other names' employer
   rows naming a merged business (`Name.MoveEmployerLink`) move in every agency of the jurisdiction,
-  deleted reports included, in one save. An involvement whose report already lists the survivor in
-  the same role stays on the retired name and is counted. A report someone else has open for
-  editing stops the merge. Snapshots on reports (`ArrestNameSnapshot`, `CitationNameSnapshot`,
+  deleted reports and deleted employees included, in one save. An involvement whose report already
+  lists the survivor in the same role stays on the retired name and is counted. A report someone
+  else has open for editing stops the merge; a lock past its agency's timeout counts as free, and
+  another agency's report is not named in the message (issue #118). Snapshots on reports (`ArrestNameSnapshot`, `CitationNameSnapshot`,
   stored filing packets) are not touched. Each move raises `NameLinkMovedDomainEvent` from the
-  record that moved, so it is audited against that report; `NameLinkProjectionHandler` updates the
-  arrest, citation and involvement read models.
+  record that moved, so it is audited against that report; `NameLinkProjectionHandler` copies the
+  record's current link into the arrest, citation and involvement read models, so an event replayed
+  out of order cannot move one back.
 - **Unmerge** (`Name.Unmerge`, `Commands/UnmergeName`): fields go back unless changed since the
   merge, rows and links go back if they are still on the survivor, aliases and dates of birth the
   merge added are removed, and the queue pair returns to Open. Anything added to the survivor since
@@ -450,8 +452,9 @@ retired record as an ordinary name.
   reviewer's own agency moves to another name with a reason; an involvement is refused when the
   report already lists the target in that role.
 - **Retired numbers resolve**: `GetNameByRecordNumber`/`GetNameById` return a retired name with
-  the survivor's number; commands that link a report to a name follow a retired id to its survivor
-  (`Names/Merging/ActiveNames.cs`), so a form opened before the merge saves cleanly. Retired names
+  the survivor's number; commands that link a report to a name, prosecutor filings included, follow
+  a retired id to its survivor (`Names/Merging/ActiveNames.cs`), so a form opened before the merge
+  saves cleanly. Retired names
   are left out of name lists, search, matching and match keys; the scan closes their open pairs
   (closed reason `NameMerged`); the queue has a Merged status. The rebuild keeps the merge state.
 - **Queries**: `GetNameMergePreview` (two record numbers; fields that differ, the SSN masked;
