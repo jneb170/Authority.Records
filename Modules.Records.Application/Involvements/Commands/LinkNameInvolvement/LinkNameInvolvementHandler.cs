@@ -28,13 +28,8 @@ public sealed class LinkNameInvolvementHandler : IRequestHandler<LinkNameInvolve
 
         await InvolvementRules.EnsureRoleAsync(_dbContext, MasterIndexTypes.Name, agencyId, request.RoleId, cancellationToken);
 
-        var existing = await _dbContext.NameInvolvements
-            .Where(x => x.OwnerType == request.OwnerType
-                        && x.OwnerId == request.OwnerId
-                        && x.NameId == request.NameId
-                        && x.RoleId == request.RoleId)
-            .Select(x => (Guid?)x.Id)
-            .FirstOrDefaultAsync(cancellationToken);
+        var existing = await InvolvementRules.FindLinkedIdAsync(
+            _dbContext, MasterIndexTypes.Name, request.OwnerType, request.OwnerId, request.NameId, request.RoleId, cancellationToken);
         if (existing is { } existingId)
             return existingId;
 
@@ -52,8 +47,6 @@ public sealed class LinkNameInvolvementHandler : IRequestHandler<LinkNameInvolve
             sequenceNumber,
             _tenantProvider.GetUserId());
 
-        _dbContext.NameInvolvements.Add(involvement);
-        await _dbContext.SaveChangesAsync(cancellationToken);
-        return involvement.Id;
+        return await InvolvementRules.SaveNewLinkAsync(_dbContext, involvement, cancellationToken);
     }
 }

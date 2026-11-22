@@ -34,4 +34,7 @@ public sealed class LocationInvolvement : InvolvementLink
         LocationId = locationId;
         RaiseLinked();
     }
+
+    protected override InvolvementLink CreateInRole(Guid roleId, DateTime? involvedOn, int sequenceNumber, Guid userId) =>
+        new LocationInvolvement(JurisdictionId, AgencyId, OwnerType, OwnerId, LocationId, roleId, involvedOn, sequenceNumber, userId);
 }

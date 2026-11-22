@@ -8,7 +8,7 @@ internal sealed class LocationInvolvementConfiguration : IEntityTypeConfiguratio
 {
     public void Configure(EntityTypeBuilder<LocationInvolvement> builder)
     {
-        builder.ConfigureInvolvementLink("LocationInvolvements", x => x.LocationId);
+        builder.ConfigureInvolvementLink("LocationInvolvements", nameof(LocationInvolvement.LocationId));
 
         builder.HasOne<Location>()
                .WithMany()

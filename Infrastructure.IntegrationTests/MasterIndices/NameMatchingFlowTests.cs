@@ -99,6 +99,35 @@ public sealed class NameMatchingFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task ACommonSurnamePart_CannotCrowdTheExactNameOutOfTheCandidates()
+    {
+        // More "Garcia, Maria" records than the candidate cap; each matches a part of the probe.
+        for (var i = 0; i < 510; i++)
+            await CreateNameAsync("Garcia", "Maria");
+        var exact = await CreateNameAsync("García-López", "Maria", Dob);
+
+        var matches = await Find(new FindNameMatchesQuery(NameTypes.Person, "Garcia Lopez", "Maria", Dob));
+
+        Assert.Equal(exact, matches[0].NameId);
+        Assert.Equal("NAME_DOB", Assert.Single(matches[0].Evidence).Code);
+    }
+
+    [Fact]
+    public async Task LastNameOnly_FindsPeopleWithThatLastName()
+    {
+        var sameDob = await CreateNameAsync("Carter", "Marcus", Dob);
+        var noDob = await CreateNameAsync("Carter", "Ann");
+        await CreateNameAsync("Carter", "Lee", new DateTime(1962, 11, 30)); // a different person
+        await CreateNameAsync("Cartor", "Marcus", Dob); // sounds alike, but only the last name was entered
+
+        var matches = await Find(new FindNameMatchesQuery(NameTypes.Person, "Carter", DateOfBirth: Dob));
+
+        Assert.Equal([sameDob, noDob], matches.Select(m => m.NameId));
+        Assert.Equal("LAST_NAME_DOB", Assert.Single(matches[0].Evidence).Code);
+        Assert.Equal("LAST_NAME_ONLY", Assert.Single(matches[1].Evidence).Code);
+    }
+
+    [Fact]
     public async Task SwappedNames_AreFound()
     {
         var nameId = await CreateNameAsync("Van", "Nguyen");

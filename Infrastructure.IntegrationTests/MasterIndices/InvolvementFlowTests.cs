@@ -10,8 +10,11 @@ using Modules.Records.Application.Involvements.Commands.UnlinkInvolvement;
 using Modules.Records.Application.Involvements.Commands.UpdateInvolvement;
 using Modules.Records.Application.Involvements.Queries.GetInvolvementsByIndexEntry;
 using Modules.Records.Application.Involvements.Queries.GetInvolvementsByOwner;
+using Modules.Records.Application.Names.Commands.RestoreName;
+using Modules.Records.Application.Names.Commands.SoftDeleteName;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.Entities;
 
 namespace Infrastructure.IntegrationTests.MasterIndices;
 
@@ -115,9 +118,14 @@ public sealed class InvolvementFlowTests : MasterIndexHarness
         var id = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId, victim));
         var on = new DateTime(2026, 11, 2);
 
-        await Send(new UpdateInvolvementCommand(MasterIndexTypes.Name, id, suspect, on));
+        // A date-only change keeps the involvement.
+        Assert.Equal(id, await Send(new UpdateInvolvementCommand(MasterIndexTypes.Name, id, victim, on)));
 
+        var movedId = await Send(new UpdateInvolvementCommand(MasterIndexTypes.Name, id, suspect, on));
+
+        Assert.NotEqual(id, movedId);
         var updated = (await Send(new GetInvolvementsByIndexEntryQuery(MasterIndexTypes.Name, nameId))).Single();
+        Assert.Equal(movedId, updated.Id);
         Assert.Equal(suspect, updated.RoleId);
         Assert.Equal("Suspect", updated.RoleLabel);
         Assert.Equal(2, updated.SequenceNumber); // Suspect 1 is already on the report
@@ -126,6 +134,71 @@ public sealed class InvolvementFlowTests : MasterIndexHarness
         var otherVictim = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId, victim));
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Send(new UpdateInvolvementCommand(MasterIndexTypes.Name, otherVictim, suspect, null)));
+    }
+
+    [Fact]
+    public async Task RoleChange_NeverHandsTheOldNumberToSomeoneElse()
+    {
+        var incidentId = await CreateIncidentAsync();
+        var victim = await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim");
+        var witness = await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness");
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, await CreateNameAsync("Alpha", "Ann"), victim));
+        var v2 = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, await CreateNameAsync("Bravo", "Ben"), victim));
+
+        // Victim 2 turns out to be a witness; the next victim is Victim 3, not a second Victim 2.
+        await Send(new UpdateInvolvementCommand(MasterIndexTypes.Name, v2, witness, null));
+        var next = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, await CreateNameAsync("Charlie", "Cal"), victim));
+
+        var list = await Send(new GetInvolvementsByOwnerQuery(InvolvementOwnerTypes.Incident, incidentId));
+        Assert.Equal(3, list.Single(x => x.Id == next).SequenceNumber);
+        Assert.Equal(1, list.Single(x => x.RoleId == witness).SequenceNumber);
+    }
+
+    [Fact]
+    public async Task TheDatabase_RefusesADuplicateLink_AndADuplicateSequenceNumber()
+    {
+        // What two racing saves would write; the handlers' checks are bypassed on purpose.
+        var incidentId = await CreateIncidentAsync();
+        var nameId = await CreateNameAsync("Carter", "Marcus");
+        var victim = await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim");
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId, victim));
+
+        await using (var db = CreateDb())
+        {
+            db.NameInvolvements.Add(new NameInvolvement(
+                JurisdictionId, AgencyA, InvolvementOwnerTypes.Incident, incidentId, nameId, victim, null, 2, UserA));
+            await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        }
+
+        await using (var db = CreateDb())
+        {
+            db.NameInvolvements.Add(new NameInvolvement(
+                JurisdictionId, AgencyA, InvolvementOwnerTypes.Incident, incidentId, await CreateNameAsync("Diaz", "Rosa"),
+                victim, null, 1, UserA));
+            await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        }
+
+        // Once unlinked, the same name can be linked again in the same role, with a new number.
+        var id = Assert.Single(await Send(new GetInvolvementsByOwnerQuery(InvolvementOwnerTypes.Incident, incidentId))).Id;
+        await Send(new UnlinkInvolvementCommand(MasterIndexTypes.Name, id));
+        var relinked = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId, victim));
+        Assert.Equal(2, Assert.Single(await Send(new GetInvolvementsByOwnerQuery(InvolvementOwnerTypes.Incident, incidentId))).SequenceNumber);
+        Assert.NotEqual(id, relinked);
+    }
+
+    [Fact]
+    public async Task DeletedName_DropsOutOfTheReportsList_UntilRestored()
+    {
+        var incidentId = await CreateIncidentAsync();
+        var nameId = await CreateNameAsync("Carter", "Marcus");
+        var victim = await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim");
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId, victim));
+
+        await Send(new SoftDeleteNameCommand(nameId));
+        Assert.Empty(await Send(new GetInvolvementsByOwnerQuery(InvolvementOwnerTypes.Incident, incidentId)));
+
+        await Send(new RestoreNameCommand(nameId));
+        Assert.Single(await Send(new GetInvolvementsByOwnerQuery(InvolvementOwnerTypes.Incident, incidentId)));
     }
 
     [Fact]

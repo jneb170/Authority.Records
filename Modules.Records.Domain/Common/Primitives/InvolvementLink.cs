@@ -37,7 +37,8 @@ public abstract class InvolvementLink : AggregateRoot, IMultiTenant, IAgencyOwne
 
     /// <summary>
     /// 1-based position among the report's involvements of this index and role ("Victim 2").
-    /// Assigned once and not reused after an unlink, so numbers printed on paper stay valid.
+    /// Assigned once and not reused after an unlink or a role change, so numbers printed on
+    /// paper stay valid.
     /// </summary>
     public int SequenceNumber { get; private set; }
 
@@ -116,23 +117,27 @@ public abstract class InvolvementLink : AggregateRoot, IMultiTenant, IAgencyOwne
     }
 
     /// <summary>
-    /// Changes the role. The sequence number is per role, so the caller supplies the next
-    /// number for the new role.
+    /// Moves the entry to another role on the same report. The role is part of what an
+    /// involvement is, and its sequence number is per role, so this unlinks this involvement
+    /// and returns a new one in the new role: the old row keeps its number in the old role, and
+    /// that number ("Victim 2") is never handed to someone else. The caller adds the returned
+    /// involvement and supplies the next sequence number for the new role.
     /// </summary>
-    public void ChangeRole(Guid roleId, int sequenceNumber, Guid userId)
+    public InvolvementLink MoveToRole(Guid roleId, int sequenceNumber, DateTime? involvedOn, Guid userId)
     {
         EnsureLinked();
         if (roleId == Guid.Empty)
             throw new ArgumentException("Role is required.", nameof(roleId));
-        if (sequenceNumber < 1)
-            throw new ArgumentOutOfRangeException(nameof(sequenceNumber), sequenceNumber, "Sequence numbers start at 1.");
-        if (RoleId == roleId)
-            return;
+        if (roleId == RoleId)
+            throw new InvalidOperationException("The involvement already has that role.");
 
-        RoleId = roleId;
-        SequenceNumber = sequenceNumber;
-        RaiseUpdated(userId);
+        var moved = CreateInRole(roleId, involvedOn, sequenceNumber, userId);
+        Unlink(userId);
+        return moved;
     }
+
+    /// <summary>A new involvement of the same index entry on the same report, in another role.</summary>
+    protected abstract InvolvementLink CreateInRole(Guid roleId, DateTime? involvedOn, int sequenceNumber, Guid userId);
 
     public void ChangeInvolvedOn(DateTime? involvedOn, Guid userId)
     {

@@ -60,9 +60,15 @@ public static class NameMatcher
 
         var dlA = MatchNormalizer.Identifier(probe.DriversLicenseNumber);
         var dlB = MatchNormalizer.Identifier(candidate.DriversLicenseNumber);
-        if (dlA.Length > 0 && dlA == dlB
-            && probe.DriversLicenseStateId is { } stateA && stateA == candidate.DriversLicenseStateId)
-            evidence.Add(NameMatchEvidence.SameDriversLicense);
+        if (dlA.Length > 0 && dlA == dlB)
+        {
+            // The same number in two different states is two different licences. With the state
+            // missing on either record it may be the same one, which a person should look at.
+            if (probe.DriversLicenseStateId is not { } stateA || candidate.DriversLicenseStateId is not { } stateB)
+                evidence.Add(NameMatchEvidence.SameDriversLicenseStateUnknown);
+            else if (stateA == stateB)
+                evidence.Add(NameMatchEvidence.SameDriversLicense);
+        }
 
         var ssnA = MatchNormalizer.Digits(probe.SocialSecurityNumber);
         var ssnB = MatchNormalizer.Digits(candidate.SocialSecurityNumber);
@@ -88,6 +94,21 @@ public static class NameMatcher
             && lastA.Contains(firstB) && lastB.Contains(firstA);
 
         var dob = DateOfBirthComparer.Compare(probe.DateOfBirth, candidate.DateOfBirth);
+
+        // Only a last name was entered (an unknown or partly identified person): the same last
+        // name is weak on its own and counts for more with the same date of birth.
+        if (firstA.Length == 0)
+        {
+            if (!lastA.Intersect(lastB).Any())
+                return false;
+
+            evidence.Add(dob == DateOfBirthComparison.Exact
+                ? NameMatchEvidence.SameLastNameAndDateOfBirth
+                : NameMatchEvidence.SameLastNameOnly);
+            if (dob == DateOfBirthComparison.Different)
+                evidence.Add(NameMatchEvidence.DifferentDateOfBirth);
+            return true;
+        }
 
         if (sameName)
         {

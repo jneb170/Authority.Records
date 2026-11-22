@@ -91,19 +91,22 @@ source report); and the picklist types later phases need, with NCIC or NIBRS cod
 - Domain: `Modules.Records.Domain/Common/Primitives/InvolvementLink.cs` is the abstract base
   (an agency-owned aggregate: `JurisdictionId`, `AgencyId` copied from the report,
   `OwnerType`, `OwnerId`, `RoleId`, `InvolvedOn`, `SequenceNumber`, linked and unlinked
-  who and when; `ChangeRole`, `ChangeInvolvedOn`, `Unlink`). Subclasses
+  who and when; `MoveToRole`, `ChangeInvolvedOn`, `Unlink`). Subclasses
   `Entities/NameInvolvement.cs` and `Entities/LocationInvolvement.cs` each have their own
   table (`NameInvolvements`, `LocationInvolvements`) with a foreign key to their index.
   `Common/InvolvementOwnerTypes.cs` (Incident, Arrest, Citation) and
   `Common/MasterIndexTypes.cs` (Name, Location, plus the role picklist for each).
   Events: `InvolvementLinked/Updated/UnlinkedDomainEvent`, ids, role and dates only.
 - Rules: one row per (report, entry, role); linking the same again returns the existing
-  id. Sequence numbers count per report, index and role, start at 1 and are never reused.
-  Unlink is a soft delete that keeps who and when (`Restore` is refused: link again
+  id. Sequence numbers count per report, index and role, start at 1 and are never reused;
+  a role change unlinks the involvement and links the entry again in the new role, so the
+  old number stays with the old role. Unique indexes back both rules, so a double-click or
+  two users on one report cannot write a duplicate. Unlink is a soft delete that keeps who and when (`Restore` is refused: link again
   instead). Linking needs no lock, like the other report links. The report must be visible
   through the agency filter, and a voided incident refuses changes. The role must be an
   active item of the index's role picklist in the report's agency. An entry's list of
-  reports leaves out reports that are deleted, until they are restored.
+  reports leaves out reports that are deleted, and a report's list leaves out deleted names
+  and locations, until they are restored.
 - Application: `Modules.Records.Application/Involvements`. Commands
   `LinkNameInvolvement`, `LinkLocationInvolvement`, and the index-generic
   `UpdateInvolvement` and `UnlinkInvolvement` (`RoleGroups.RecordWriters`). Queries

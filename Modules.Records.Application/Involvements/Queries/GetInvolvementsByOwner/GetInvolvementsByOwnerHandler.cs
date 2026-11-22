@@ -4,7 +4,9 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Involvements.Queries.GetInvolvementsByOwner;
 
@@ -41,6 +43,7 @@ public sealed class GetInvolvementsByOwnerHandler
             query = query.Where(x => x.IndexType == request.IndexType);
 
         var rows = await query.ToListAsync(cancellationToken);
+        rows = await WithoutDeletedEntriesAsync(rows, cancellationToken);
         var dtos = await InvolvementDtoMapper.ToDtosAsync(_dbContext, rows, agencyId, cancellationToken);
 
         return dtos
@@ -49,4 +52,40 @@ public sealed class GetInvolvementsByOwnerHandler
             .ThenBy(x => x.SequenceNumber)
             .ToList();
     }
+
+    /// <summary>
+    /// A deleted name or location is out of the index until it is restored. Its involvements
+    /// are kept, so a restore brings them back, but the report does not list them meanwhile.
+    /// The index tables' soft-delete filter hides the deleted entries here.
+    /// </summary>
+    private async Task<List<InvolvementReadModel>> WithoutDeletedEntriesAsync(
+        List<InvolvementReadModel> rows,
+        CancellationToken cancellationToken)
+    {
+        var nameIds = EntryIds(rows, MasterIndexTypes.Name);
+        var locationIds = EntryIds(rows, MasterIndexTypes.Location);
+
+        HashSet<Guid> liveNames = nameIds.Count == 0
+            ? []
+            : (await _dbContext.Names.AsNoTracking()
+                .Where(n => nameIds.Contains(n.Id))
+                .Select(n => n.Id)
+                .ToListAsync(cancellationToken)).ToHashSet();
+        HashSet<Guid> liveLocations = locationIds.Count == 0
+            ? []
+            : (await _dbContext.Locations.AsNoTracking()
+                .Where(l => locationIds.Contains(l.Id))
+                .Select(l => l.Id)
+                .ToListAsync(cancellationToken)).ToHashSet();
+
+        return rows.Where(r => r.IndexType switch
+        {
+            MasterIndexTypes.Name => liveNames.Contains(r.IndexEntryId),
+            MasterIndexTypes.Location => liveLocations.Contains(r.IndexEntryId),
+            _ => true
+        }).ToList();
+    }
+
+    private static List<Guid> EntryIds(IEnumerable<InvolvementReadModel> rows, string indexType) =>
+        rows.Where(r => r.IndexType == indexType).Select(r => r.IndexEntryId).Distinct().ToList();
 }
