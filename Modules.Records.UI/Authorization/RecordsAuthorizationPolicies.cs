@@ -12,8 +12,13 @@ public static class RecordsAuthorizationPolicies
     public const string SuperOnly = "SuperOnly";
     public const string AdminOnly = "AdminOnly";
 
-    private static readonly string[] WriteRoles = [RoleNames.Admin, RoleNames.Supervisor, RoleNames.Officer, RoleNames.Dispatcher, RoleNames.Records];
-    private static readonly string[] ReadRoles  = [RoleNames.Admin, RoleNames.Supervisor, RoleNames.Officer, RoleNames.Dispatcher, RoleNames.Records];
+    // Same role groups as the commands' and queries' [RequiresRole], so a page guarded by a policy
+    // admits exactly the users the server will serve. Dispatcher reads but does not write.
+    private static readonly string[] WriteRoles = SplitRoles(RoleGroups.RecordWriters);
+    private static readonly string[] ReadRoles  = SplitRoles(RoleGroups.AgencyStaff);
+
+    private static string[] SplitRoles(string roleGroup) =>
+        roleGroup.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     public static void RegisterPolicies(IServiceCollection services)
     {
