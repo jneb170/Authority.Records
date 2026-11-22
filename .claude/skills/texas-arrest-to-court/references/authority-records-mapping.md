@@ -18,7 +18,7 @@ relying on them. The proposals are not built.
 
 | Area | Code | State |
 |---|---|---|
-| Charge catalog | `Charge` aggregate (`Modules.Records.Domain/Entities/Charge.cs`): `OffenseName`, `UcrCategory`, `NibrsGroup`, `CrimeAgainst`, `UcrCode`, `ChargeLevel`, `StateClass`, `IsCitationEligible`, `IsActive`. Seeded from `Documents/charges.json` | 29 generic offenses organised by UCR category. `ChargeLevel` is only Felony or Misdemeanor; `StateClass` is Class A, B, C or null (null for every felony, so no degree). No statute citation, no DPS offense code, no effective dates |
+| Charge catalog | `Charge` aggregate (`Modules.Records.Domain/Entities/Charge.cs`): legacy `OffenseName`, `UcrCategory`, `NibrsGroup`, `CrimeAgainst`, `UcrCode`, `ChargeLevel`, `StateClass`, plus (2026-11-22) `OffenseLevel` (capital to Class C, from the DPS L/D codes), `StatuteCode`, `StatuteCitation`, `DpsOffenseCode`, `EffectiveFrom`/`EffectiveTo`, `DpsListVersion`. Agency-defined rows seeded from `Documents/charges.json`; DPS rows imported from `Documents/dps/v20offensecodes.xls` by `ImportDpsOffenseCodesCommand` (Admin > Charges > Import DPS list; the demo imports it on startup) | Statute, degree, DPS code and effective dates done. DPS rows are read-only and versioned (closed, never edited). Pickers filter by the record's offense date. Still missing: NIBRS codes on DPS rows (DPS UCR mapping table not imported), a source attribute beyond "DPS or agency", fine-only flag separate from level, cite-and-release policy list |
 | Arrest | `Arrest`: `NameId`, `ArrestedAt`, `ArrestNum`, `ArrestTypeId`, `PrimaryIncidentId`, `LocationId`, `IsFinalized`; `ArrestNameSnapshot` with identifiers and descriptors as of arrest; `ArrestChargeLink` (arrest, charge, who linked, when) | No magistration, bail, custody, warrant, tracking number or state ID fields. The charge link carries no instance facts (offense date, counts, family violence, suffix) |
 | Citation | `Citation` with `CourtId`, `IssueDate`, `IsIssued`; `CitationOffenseDetails` (violation section, speed and zone, court appearance date and location, signatures, bond notes); `CitationTexasDetails`; `CitationVehicle`; `CitationViolationFlag`; a Texas citation PDF | The richest of the three. Printed legal notices have not been reconciled against a current statutory checklist |
 | Person | `Name.DateOfBirth`; snapshots copy it | No juvenile determination anywhere; nothing in the domain mentions juveniles |
@@ -120,7 +120,7 @@ State defaults belong in a Texas profile applied when a jurisdiction's state is 
 
 ## Build order
 
-1. **Charge catalog attributes and DPS import.** Unblocks everything else and improves
+1. **Charge catalog attributes and DPS import** (done 2026-11-22, except the NIBRS mapping). Unblocks everything else and improves
    the demo immediately: real statute citations and degrees.
 2. **Arrest charge instance facts,** then TRN, TRS and state ID with the reporting queue.
 3. **Custody section** on the arrest with elapsed-time display from settings.

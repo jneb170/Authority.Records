@@ -17,7 +17,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.14")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -1300,6 +1300,19 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<int?>("DpsListVersion")
+                        .HasColumnType("int");
+
+                    b.Property<string>("DpsOffenseCode")
+                        .HasMaxLength(8)
+                        .HasColumnType("nvarchar(8)");
+
+                    b.Property<DateOnly?>("EffectiveFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("EffectiveTo")
+                        .HasColumnType("date");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
 
@@ -1323,6 +1336,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<string>("OffenseLevel")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
                     b.Property<string>("OffenseName")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -1335,6 +1352,14 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<string>("StateClass")
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("StatuteCitation")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("StatuteCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
 
                     b.Property<string>("UcrCategory")
                         .IsRequired()
@@ -1353,8 +1378,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
 
                     b.HasIndex("IsActive");
 
+                    b.HasIndex("JurisdictionId", "AgencyId", "DpsOffenseCode", "EffectiveFrom")
+                        .IsUnique()
+                        .HasFilter("[DpsListVersion] IS NOT NULL");
+
+                    b.HasIndex("JurisdictionId", "AgencyId", "StatuteCode", "StatuteCitation");
+
                     b.HasIndex("JurisdictionId", "AgencyId", "UcrCode", "OffenseName")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("[DpsListVersion] IS NULL");
 
                     b.ToTable("Charges");
                 });

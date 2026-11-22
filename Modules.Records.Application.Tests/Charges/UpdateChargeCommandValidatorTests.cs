@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 using FluentValidation;
 using Modules.Records.Application.Charges.Commands.UpdateCharge;
 
@@ -17,8 +18,7 @@ public sealed class UpdateChargeCommandValidatorTests
             "Group B",
             "Society",
             "90C",
-            "Misdemeanor",
-            "Class C",
+            OffenseLevel.ClassCMisdemeanor,
             true,
             true);
 
@@ -37,8 +37,7 @@ public sealed class UpdateChargeCommandValidatorTests
             "Group B",
             "Society",
             "90C",
-            "Misdemeanor",
-            "Class C",
+            OffenseLevel.ClassCMisdemeanor,
             true,
             true);
 

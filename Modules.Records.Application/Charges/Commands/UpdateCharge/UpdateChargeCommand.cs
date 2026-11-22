@@ -1,7 +1,9 @@
 using MediatR;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Charges.Commands.UpdateCharge;
 
+/// <summary>Edits an agency-defined catalog row. Rows imported from the DPS list are read-only.</summary>
 public sealed record UpdateChargeCommand(
     Guid ChargeId,
     string OffenseName,
@@ -9,7 +11,9 @@ public sealed record UpdateChargeCommand(
     string NibrsGroup,
     string CrimeAgainst,
     string UcrCode,
-    string ChargeLevel,
-    string? StateClass,
+    OffenseLevel OffenseLevel,
     bool IsCitationEligible,
-    bool IsActive) : IRequest;
+    bool IsActive,
+    string? StatuteCode = null,
+    string? StatuteCitation = null,
+    string? DpsOffenseCode = null) : IRequest;

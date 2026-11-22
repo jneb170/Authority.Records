@@ -1,0 +1,21 @@
+@* One-line description of a catalog charge: level, statute, DPS and NIBRS codes. *@
+<span>@Level</span>
+@if (!string.IsNullOrWhiteSpace(Statute))
+{
+    <span> · @Statute</span>
+}
+@if (!string.IsNullOrWhiteSpace(DpsOffenseCode))
+{
+    <span> · DPS @DpsOffenseCode</span>
+}
+@if (!string.IsNullOrWhiteSpace(UcrCode))
+{
+    <span> · NIBRS @UcrCode</span>
+}
+
+@code {
+    [Parameter] public string Level { get; set; } = string.Empty;
+    [Parameter] public string? Statute { get; set; }
+    [Parameter] public string? DpsOffenseCode { get; set; }
+    [Parameter] public string? UcrCode { get; set; }
+}

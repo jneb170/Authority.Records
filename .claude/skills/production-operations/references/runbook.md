@@ -99,6 +99,12 @@ The provider is chosen by `DefaultDatabaseProvider`; `DependencyInjection.cs` sw
 migrations assembly service per provider. Look at how the most recent migration pair was
 generated (git log on those folders) and repeat it exactly; do not guess the `dotnet ef`
 arguments. `dotnet ef migrations add` does not need a database connection.
+Pitfall: the live SQL Server snapshot is the file in the old `Shared.Infrastructure/Migrations/SqlServer`
+folder (namespace `...Persistence.Migrations.SqlServer`). `dotnet ef` writes a new snapshot to the first
+`AppDbContextModelSnapshot.cs` it finds, so the SQLite run overwrites that file with the SQLite model. After
+the SQLite `migrations add`, copy that file over `Persistence/Migrations/Sqlite/AppDbContextModelSnapshot.cs`,
+`git checkout` the old-folder file, then run the SQL Server `migrations add`. Check both with
+`migrations has-pending-model-changes`.
 
 How they are applied:
 

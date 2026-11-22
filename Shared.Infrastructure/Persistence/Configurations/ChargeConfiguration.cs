@@ -38,9 +38,42 @@ internal sealed class ChargeConfiguration : IEntityTypeConfiguration<Charge>
                .HasMaxLength(50)
                .IsRequired(false);
 
+        builder.Property(x => x.OffenseLevel)
+               .HasConversion<string>()
+               .HasMaxLength(30)
+               .IsRequired(false);
+
+        builder.Property(x => x.StatuteCode)
+               .HasMaxLength(10)
+               .IsRequired(false);
+
+        builder.Property(x => x.StatuteCitation)
+               .HasMaxLength(50)
+               .IsRequired(false);
+
+        builder.Property(x => x.DpsOffenseCode)
+               .HasMaxLength(Charge.DpsOffenseCodeLength)
+               .IsRequired(false);
+
+        builder.Property(x => x.EffectiveFrom).IsRequired(false);
+        builder.Property(x => x.EffectiveTo).IsRequired(false);
+        builder.Property(x => x.DpsListVersion).IsRequired(false);
+
+        builder.Ignore(x => x.IsAgencyDefined);
+
         builder.HasIndex(x => x.IsActive);
 
+        // Agency-defined rows are unique on NIBRS code and name. DPS list rows repeat literals
+        // (and have no NIBRS code yet), so they are keyed on DPS code and effective date instead.
+        // Both providers support partial indexes; the filters use bracket quoting, which SQLite accepts.
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.UcrCode, x.OffenseName })
-               .IsUnique();
+               .IsUnique()
+               .HasFilter("[DpsListVersion] IS NULL");
+
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.DpsOffenseCode, x.EffectiveFrom })
+               .IsUnique()
+               .HasFilter("[DpsListVersion] IS NOT NULL");
+
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.StatuteCode, x.StatuteCitation });
     }
 }
