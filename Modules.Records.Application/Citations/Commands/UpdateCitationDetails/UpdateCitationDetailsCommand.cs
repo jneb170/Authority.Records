@@ -1,8 +1,10 @@
 using Modules.Records.Application.DTOs;
 using MediatR;
+using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Citations.Commands.UpdateCitationDetails;
 
+[RequiresRole(RoleGroups.RecordWriters)]
 public sealed record UpdateCitationDetailsCommand(
     Guid     CitationId,
     Guid?    DefendantNameId,

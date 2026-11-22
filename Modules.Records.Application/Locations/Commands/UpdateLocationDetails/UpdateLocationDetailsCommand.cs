@@ -1,7 +1,9 @@
 using MediatR;
+using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Locations.Commands.UpdateLocationDetails;
 
+[RequiresRole(RoleGroups.RecordWriters)]
 public sealed record UpdateLocationDetailsCommand(
     Guid LocationId,
     string StreetAddress,

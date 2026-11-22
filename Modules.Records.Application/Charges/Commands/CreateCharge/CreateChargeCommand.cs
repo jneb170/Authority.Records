@@ -1,7 +1,9 @@
 using MediatR;
+using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Charges.Commands.CreateCharge;
 
+[RequiresRole(RoleNames.Admin)]
 public sealed record CreateChargeCommand(
     string OffenseName,
     string UcrCategory,
