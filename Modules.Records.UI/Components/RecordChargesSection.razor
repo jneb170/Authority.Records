@@ -29,9 +29,9 @@
                 <thead>
                     <tr>
                         <th>Offense</th>
-                        <th>UCR</th>
+                        <th>Statute</th>
                         <th>Level</th>
-                        <th>State Class</th>
+                        <th>Codes</th>
                         <th>Linked</th>
                         <th></th>
                     </tr>
@@ -47,9 +47,18 @@
                                     <div class="small text-muted">Citation eligible</div>
                                 }
                             </td>
-                            <td><code>@charge.UcrCode</code></td>
-                            <td>@charge.ChargeLevel</td>
-                            <td>@(string.IsNullOrWhiteSpace(charge.StateClass) ? "—" : charge.StateClass)</td>
+                            <td class="text-nowrap">@(charge.StatuteLabel ?? "—")</td>
+                            <td>@charge.LevelLabel</td>
+                            <td class="small">
+                                @if (charge.DpsOffenseCode is not null)
+                                {
+                                    <div>DPS <code>@charge.DpsOffenseCode</code></div>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(charge.NibrsLabel))
+                                {
+                                    <div>NIBRS <code>@charge.NibrsLabel</code></div>
+                                }
+                            </td>
                             <td>@charge.LinkedAtUtc.ToShortDateString()</td>
                             <td class="text-end">
                                 @if (ModifyMode)
@@ -67,6 +76,7 @@
 
 <ChargeSearchModal Visible="_showSearchModal"
                    CitationEligibleOnly="CitationEligibleOnly"
+                   EffectiveOn="EffectiveOn"
                    OnSelected="OnSelectedAsync"
                    OnCancelled="() => _showSearchModal = false" />
 
@@ -77,6 +87,7 @@
     [Parameter] public IReadOnlyList<RecordChargeDto>? Charges { get; set; }
     [Parameter] public bool ModifyMode { get; set; }
     [Parameter] public bool CitationEligibleOnly { get; set; }
+    [Parameter] public DateOnly? EffectiveOn { get; set; }
     [Parameter] public EventCallback<ChargeDto> OnChargeSelected { get; set; }
     [Parameter] public EventCallback<Guid> OnChargeRemoved { get; set; }
 

@@ -9,4 +9,8 @@ public sealed record ChargeUpdatedDomainEvent(
     string UcrCode,
     string ChargeLevel,
     string? StateClass,
-    bool IsCitationEligible) : DomainEvent;
+    bool IsCitationEligible,
+    string? OffenseLevel = null,
+    string? StatuteCode = null,
+    string? StatuteCitation = null,
+    string? DpsOffenseCode = null) : DomainEvent;

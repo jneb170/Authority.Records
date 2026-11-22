@@ -54,6 +54,7 @@ public abstract class ProjectionHarness : IDisposable
         services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
         services.AddScoped<ITenantProvider>(_ => new FixedTenant(JurisdictionId, AgencyId, UserId));
         services.AddScoped<IModificationContext>(_ => new UserModificationContext(UserId));
+        services.AddScoped<ICurrentUserContext, TestCurrentUser>(); // every command requires a role
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddScoped<ArrestFactory>(); // CreateArrestHandler needs it; AddApplication() doesn't register domain factories
         services.AddApplication();

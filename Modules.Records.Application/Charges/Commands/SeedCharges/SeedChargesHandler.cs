@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Charges.Commands.SeedCharges;
@@ -33,6 +34,7 @@ public sealed class SeedChargesHandler : IRequestHandler<SeedChargesCommand, Cha
         var existing = await _dbContext.Charges
             .Where(c => c.JurisdictionId == jurisdictionId &&
                         c.AgencyId == agencyId &&
+                        c.DpsListVersion == null &&
                         offenseNames.Contains(c.OffenseName) &&
                         codes.Contains(c.UcrCode))
             .ToListAsync(cancellationToken);
@@ -47,8 +49,9 @@ public sealed class SeedChargesHandler : IRequestHandler<SeedChargesCommand, Cha
             var nibrsGroup = offense.NibrsGroup.Trim();
             var crimeAgainst = offense.CrimeAgainst.Trim();
             var ucrCode = offense.UcrCode.Trim();
-            var chargeLevel = offense.ChargeLevel.Trim();
-            var stateClass = offense.StateClass?.Trim();
+            var level = OffenseLevels.FromLegacy(offense.ChargeLevel, offense.StateClass)
+                ?? throw new InvalidOperationException(
+                    $"Charge seed '{offenseName}': level '{offense.ChargeLevel}' / class '{offense.StateClass}' is not a recognised level.");
 
             var existingCharge = existing.FirstOrDefault(c =>
                 c.OffenseName == offenseName &&
@@ -71,9 +74,11 @@ public sealed class SeedChargesHandler : IRequestHandler<SeedChargesCommand, Cha
                     nibrsGroup,
                     crimeAgainst,
                     ucrCode,
-                    chargeLevel,
-                    stateClass,
-                    offense.IsCitationEligible);
+                    level,
+                    offense.IsCitationEligible,
+                    offense.StatuteCode,
+                    offense.StatuteCitation,
+                    offense.DpsOffenseCode);
 
                 _dbContext.Charges.Add(charge);
                 inserted++;
@@ -86,9 +91,11 @@ public sealed class SeedChargesHandler : IRequestHandler<SeedChargesCommand, Cha
                 nibrsGroup,
                 crimeAgainst,
                 ucrCode,
-                chargeLevel,
-                stateClass,
-                offense.IsCitationEligible);
+                level,
+                offense.IsCitationEligible,
+                offense.StatuteCode,
+                offense.StatuteCitation,
+                offense.DpsOffenseCode);
             existingCharge.Activate();
             updated++;
         }

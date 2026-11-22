@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 using Infrastructure.IntegrationTests.Common;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.Data.Sqlite;
@@ -168,7 +169,7 @@ public sealed class ChargeCodeCorrectionTests : IDisposable
     {
         await using var db = NewDb();
         var group = code.StartsWith("90") ? "Group B" : "Group A";
-        var charge = new Charge(_jurisdictionId, _agencyId, name, category, group, crimeAgainst, code, "Misdemeanor", stateClass, false);
+        var charge = new Charge(_jurisdictionId, _agencyId, name, category, group, crimeAgainst, code, OffenseLevels.FromLegacy("Misdemeanor", stateClass)!.Value, false);
         if (!isActive) charge.Deactivate();
         db.Charges.Add(charge);
         await db.SaveChangesAsync();
