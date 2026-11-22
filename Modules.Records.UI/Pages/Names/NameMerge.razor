@@ -1,0 +1,329 @@
+@page "/names/merge"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = Modules.Records.Application.Abstractions.RoleGroups.NameIndexReviewers)]
+@using Modules.Records.Application.Names.Merging.Commands.MergeNames
+@using Modules.Records.Domain.Common
+@using Modules.Records.Domain.Matching
+@inject INameIndexReviewService ReviewService
+@inject NavigationManager Nav
+
+@*
+    Merges two Master Name Index entries (LEITSC section 2, phase 2c). The reviewer picks the
+    record that survives and, field by field, which value it keeps. Everything linked to the other
+    record moves to the survivor; the other record is kept read only and its number leads to the
+    survivor. The merge can be undone from either record's page.
+*@
+
+<AppPageTitle Title="Merge Names" />
+
+<nav aria-label="breadcrumb" class="record-breadcrumb">
+    <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="/names">Names</a></li>
+        <li class="breadcrumb-item"><a href="/names/duplicates">Possible duplicates</a></li>
+        <li class="breadcrumb-item active">Merge</li>
+    </ol>
+</nav>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-header-title"><i class="bi bi-intersect"></i> Merge Names</h1>
+        <div class="page-header-sub">
+            Combine two records of the same person or business. Reports keep what they recorded at the time; only their link moves.
+        </div>
+    </div>
+</div>
+
+<StatusMessage Kind="error" Message="@_error" OnDismiss="() => _error = null" />
+
+@if (_result is not null)
+{
+    <div class="alert alert-success" role="status">
+        <div class="fw-semibold mb-1">Names merged.</div>
+        <div>
+            No. @_result.RetiredRecordNumber is now kept read only and leads to No. @_result.SurvivorRecordNumber.
+            @_result.ReportLinksMoved report @(_result.ReportLinksMoved == 1 ? "link" : "links"),
+            @_result.DetailRowsMoved detail @(_result.DetailRowsMoved == 1 ? "row" : "rows") and
+            @_result.PhotosMoved @(_result.PhotosMoved == 1 ? "photo" : "photos") moved;
+            @_result.FieldsTaken @(_result.FieldsTaken == 1 ? "field was" : "fields were") taken from No. @_result.RetiredRecordNumber.
+        </div>
+        @if (_result.InvolvementsLeft > 0)
+        {
+            <div class="mt-1">
+                @_result.InvolvementsLeft report @(_result.InvolvementsLeft == 1 ? "involvement stays" : "involvements stay")
+                on No. @_result.RetiredRecordNumber because the same report already lists No. @_result.SurvivorRecordNumber in that role.
+            </div>
+        }
+        <div class="mt-2 d-flex gap-2">
+            <a class="btn btn-sm btn-primary" href="@($"/names/{_result.SurvivorRecordNumber}")">Open No. @_result.SurvivorRecordNumber</a>
+            <a class="btn btn-sm btn-outline-secondary" href="/names/duplicates">Back to possible duplicates</a>
+        </div>
+    </div>
+}
+else
+{
+    <form class="card record-content-card mb-3" @onsubmit="CompareAsync" @onsubmit:preventDefault>
+        <div class="card-body d-flex flex-wrap align-items-end gap-2">
+            <div>
+                <label class="form-label small mb-1" for="merge-first">Name record number</label>
+                <input id="merge-first" class="form-control form-control-sm" type="number" min="1" @bind="_firstInput" />
+            </div>
+            <div>
+                <label class="form-label small mb-1" for="merge-second">Other record number</label>
+                <input id="merge-second" class="form-control form-control-sm" type="number" min="1" @bind="_secondInput" />
+            </div>
+            <button type="submit" class="btn btn-sm btn-outline-primary">Compare</button>
+        </div>
+    </form>
+
+    @if (_loading)
+    {
+        <LoadingSpinner />
+    }
+    else if (_notFound)
+    {
+        <div class="alert alert-warning">One of those numbers is not a name record in your jurisdiction.</div>
+    }
+    else if (_preview is not null)
+    {
+        @foreach (var problem in _preview.Problems)
+        {
+            <div class="alert alert-warning py-2" role="alert">@problem</div>
+        }
+
+        <fieldset class="row g-3 mb-3">
+            <legend class="h6">Which record survives?</legend>
+            @foreach (var side in new[] { _preview.First, _preview.Second })
+            {
+                var chosen = side.NameId == _survivorId;
+                <div class="col-md-6">
+                    <label class="card h-100 @(chosen ? "border-primary" : null)" style="cursor:pointer">
+                        <div class="card-body">
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="survivor" checked="@chosen"
+                                       @onchange="() => ChooseSurvivor(side.NameId)" />
+                                <span class="form-check-label fw-semibold">
+                                    Keep No. @side.RecordNumber
+                                    @if (chosen) { <span class="badge text-bg-primary ms-1">Survives</span> }
+                                    else { <span class="badge text-bg-secondary ms-1">Retired</span> }
+                                </span>
+                            </div>
+                            <div class="mt-1">
+                                <a href="@($"/names/{side.RecordNumber}")" target="_blank" rel="noopener">@side.DisplayName</a>
+                                <span class="text-muted small">@(side.DateOfBirth is { } dob ? $" · born {dob:MM/dd/yyyy}" : "")</span>
+                            </div>
+                            <div class="text-muted small mt-1">
+                                In your agency: @side.Arrests arrests, @side.Citations citations, @side.Filings filings,
+                                @side.Involvements report involvements. @side.Photos photos, @side.DetailRows detail rows.
+                            </div>
+                        </div>
+                    </label>
+                </div>
+            }
+        </fieldset>
+
+        @if (_preview.Evidence.Count > 0)
+        {
+            <div class="card record-content-card mb-3">
+                <div class="card-body">
+                    <h2 class="h6">Why they may be the same@(_preview.Score is { } score ? $" (score {score})" : "")</h2>
+                    <ul class="name-match-evidence small mb-0">
+                        @foreach (var e in _preview.Evidence)
+                        {
+                            var conflict = e.Strength == MatchStrength.Conflict;
+                            <li class="@(conflict ? "text-danger" : null)">
+                                <i class="bi @(conflict ? "bi-x-circle" : e.Points == 0 ? "bi-info-circle" : "bi-check-circle")" aria-hidden="true"></i>
+                                <span class="visually-hidden">@(conflict ? "Against:" : "For:")</span>
+                                @e.Description
+                            </li>
+                        }
+                    </ul>
+                </div>
+            </div>
+        }
+
+        <div class="card record-content-card mb-3">
+            <div class="card-body">
+                <h2 class="h6">Fields that differ</h2>
+                @if (_preview.Fields.Count == 0)
+                {
+                    <p class="text-muted small mb-0">The two records hold the same values in every field.</p>
+                }
+                else
+                {
+                    <p class="text-muted small">
+                        Choose the value the surviving record keeps. A name or date of birth that is no longer primary is kept as an alias
+                        or another date of birth, and the retired record keeps all of its own values.
+                    </p>
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Field</th>
+                                    <th scope="col">No. @_preview.First.RecordNumber</th>
+                                    <th scope="col">No. @_preview.Second.RecordNumber</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var field in _preview.Fields)
+                                {
+                                    var takeSecond = _takeSecond.Contains(field.Key);
+                                    <tr>
+                                        <th scope="row" class="fw-normal">@field.Label</th>
+                                        <td>@ValueChoice(field.Key, field.FirstDisplay, !takeSecond, second: false)</td>
+                                        <td>@ValueChoice(field.Key, field.SecondDisplay, takeSecond, second: true)</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </div>
+
+        <div class="card record-content-card mb-3">
+            <div class="card-body">
+                <h2 class="h6">What happens</h2>
+                <ul class="small mb-3">
+                    <li>Every arrest, citation, filing, report involvement, photo and employer entry linked to No. @RetiredSide.RecordNumber moves to No. @SurvivorSide.RecordNumber, in every agency of the jurisdiction.</li>
+                    <li>Aliases, other dates of birth, identifiers, scars, marks and tattoos, addresses, emails and employers move too, unless No. @SurvivorSide.RecordNumber already has them.</li>
+                    <li>No. @RetiredSide.RecordNumber is kept read only. Its number still opens and leads to No. @SurvivorSide.RecordNumber.</li>
+                    <li>The merge can be undone from either record's page.</li>
+                </ul>
+                <label class="form-label small" for="merge-reason">Reason for merging <span class="text-danger">*</span></label>
+                <textarea id="merge-reason" class="form-control form-control-sm" rows="2" maxlength="500" @bind="_reason" @bind:event="oninput"
+                          placeholder="e.g. Same SID and date of birth; booking photo matches."></textarea>
+                <div class="mt-3">
+                    <button type="button" class="btn btn-danger btn-sm" disabled="@(!_preview.CanMerge || string.IsNullOrWhiteSpace(_reason))"
+                            @onclick="() => _confirm = true">
+                        <i class="bi bi-intersect me-1" aria-hidden="true"></i>Merge No. @RetiredSide.RecordNumber into No. @SurvivorSide.RecordNumber
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <ConfirmDialog Visible="_confirm"
+                       Title="Merge names"
+                       Message="@($"Merge No. {RetiredSide.RecordNumber} into No. {SurvivorSide.RecordNumber}? Everything linked to No. {RetiredSide.RecordNumber} moves to No. {SurvivorSide.RecordNumber}.")"
+                       OnConfirm="MergeAsync"
+                       OnCancel="() => _confirm = false" />
+    }
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "first")] public long? First { get; set; }
+    [SupplyParameterFromQuery(Name = "second")] public long? Second { get; set; }
+
+    private long? _firstInput;
+    private long? _secondInput;
+    private NameMergePreviewDto? _preview;
+    private Guid _survivorId;
+    private readonly HashSet<string> _takeSecond = new(StringComparer.Ordinal);
+    private string? _reason;
+    private bool _loading;
+    private bool _notFound;
+    private bool _confirm;
+    private string? _error;
+    private MergeNamesResult? _result;
+
+    private NameMergeSideDto SurvivorSide => _preview!.First.NameId == _survivorId ? _preview.First : _preview.Second;
+    private NameMergeSideDto RetiredSide => _preview!.First.NameId == _survivorId ? _preview.Second : _preview.First;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _firstInput = First;
+        _secondInput = Second;
+        if (First is { } first && Second is { } second)
+            await LoadAsync(first, second);
+    }
+
+    private Task CompareAsync()
+    {
+        if (_firstInput is not { } first || _secondInput is not { } second)
+        {
+            _error = "Enter both record numbers.";
+            return Task.CompletedTask;
+        }
+
+        Nav.NavigateTo($"/names/merge?first={first}&second={second}");
+        return Task.CompletedTask;
+    }
+
+    private async Task LoadAsync(long first, long second)
+    {
+        _loading = true;
+        _notFound = false;
+        _error = null;
+        _preview = null;
+        try
+        {
+            _preview = await ReviewService.GetMergePreviewAsync(first, second);
+            _notFound = _preview is null;
+            if (_preview is not null)
+            {
+                // The older record survives by default; its number is the one on the most paperwork.
+                ChooseSurvivor(_preview.First.RecordNumber <= _preview.Second.RecordNumber ? _preview.First.NameId : _preview.Second.NameId);
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    /// <summary>The survivor keeps its own values, except where it has none and the other record has one.</summary>
+    private void ChooseSurvivor(Guid nameId)
+    {
+        _survivorId = nameId;
+        _takeSecond.Clear();
+        var survivorIsFirst = _preview!.First.NameId == nameId;
+        foreach (var field in _preview.Fields)
+        {
+            var survivorEmpty = survivorIsFirst ? field.FirstIsEmpty : field.SecondIsEmpty;
+            var otherEmpty = survivorIsFirst ? field.SecondIsEmpty : field.FirstIsEmpty;
+            var takeOther = survivorEmpty && !otherEmpty;
+            if (survivorIsFirst == takeOther)
+                _takeSecond.Add(field.Key);
+        }
+    }
+
+    private void Choose(string key, bool second)
+    {
+        if (second) _takeSecond.Add(key);
+        else _takeSecond.Remove(key);
+    }
+
+    private RenderFragment ValueChoice(string key, string? display, bool chosen, bool second) => @<div class="form-check mb-0">
+        <input class="form-check-input" type="radio" id="@($"field-{key}-{(second ? 2 : 1)}")" name="@($"field-{key}")"
+               checked="@chosen" @onchange="() => Choose(key, second)" />
+        <label class="form-check-label @(display is null ? "text-muted fst-italic" : null)" for="@($"field-{key}-{(second ? 2 : 1)}")">
+            @(display ?? "(blank)")
+        </label>
+    </div>;
+
+    private async Task MergeAsync()
+    {
+        _confirm = false;
+        if (_preview is null)
+            return;
+
+        var survivorIsFirst = _preview.First.NameId == _survivorId;
+        var fromRetired = _preview.Fields
+            .Where(f => _takeSecond.Contains(f.Key) == survivorIsFirst)
+            .Select(f => f.Key)
+            .ToList();
+
+        try
+        {
+            // The preview finds the queue pair for these two names, whichever way the page was opened.
+            _result = await ReviewService.MergeAsync(SurvivorSide.NameId, RetiredSide.NameId, fromRetired, _reason!.Trim(),
+                _preview.DuplicateCandidateId);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+}

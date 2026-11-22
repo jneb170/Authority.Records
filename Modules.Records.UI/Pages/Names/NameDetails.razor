@@ -85,6 +85,26 @@ else if (_name is not null)
     <StatusMessage Kind="error" Message="@_actionError" OnDismiss="() => _actionError = null" />
     <StatusMessage Kind="success" Message="@_saveSuccessMessage" OnDismiss="() => _saveSuccessMessage = null" />
 
+    @if (_name.IsRetired)
+    {
+        <div class="alert alert-info d-flex flex-wrap align-items-center gap-2" role="status">
+            <i class="bi bi-intersect" aria-hidden="true"></i>
+            <span>
+                This record was merged into
+                @if (_name.MergedIntoRecordNumber is { } survivorNumber)
+                {
+                    <a class="fw-semibold" href="@($"/names/{survivorNumber}")">name No. @survivorNumber</a>
+                }
+                else
+                {
+                    <text>another name</text>
+                }
+                @(_name.MergedAtUtc is { } mergedAt ? $" on {Clock.ToAgencyTime(mergedAt):MM/dd/yyyy}" : "").
+                It is kept read only so its number still leads to the person; use the surviving record.
+            </span>
+        </div>
+    }
+
     <!-- Modify Mode Bar -->
     <div class="record-toolbar mb-3">
         @if (_modifyMode)
@@ -105,11 +125,18 @@ else if (_name is not null)
                 <i class="bi bi-lock-fill me-1"></i>Record is locked by @(_lockedByName ?? "another user") — read only
             </div>
         }
-        else
+        else if (!_name.IsRetired)
         {
-            <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="modifyAuth">
-                <button class="btn btn-outline-primary btn-sm" @onclick="EnterModifyModeAsync"><i class="bi bi-pencil-fill me-1"></i>Modify</button>
-            </AuthorizeView>
+            <div class="d-flex flex-wrap gap-2">
+                <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="modifyAuth">
+                    <button class="btn btn-outline-primary btn-sm" @onclick="EnterModifyModeAsync"><i class="bi bi-pencil-fill me-1"></i>Modify</button>
+                </AuthorizeView>
+                <AuthorizeView Roles="@RoleGroups.NameIndexReviewers" Context="mergeAuth">
+                    <a class="btn btn-outline-secondary btn-sm" href="@($"/names/merge?first={RecordNumber}")">
+                        <i class="bi bi-intersect me-1" aria-hidden="true"></i>Merge with another name
+                    </a>
+                </AuthorizeView>
+            </div>
         }
     </div>
 
@@ -628,6 +655,15 @@ else if (_name is not null)
 
     <MugshotGallery NameId="_name.Id" CanModify="_modifyMode" />
 
+    <NameMergeHistory NameId="_name.Id" OnChanged="() => LoadAsync(false)" />
+
+    @if (!_name.IsRetired)
+    {
+        <AuthorizeView Roles="@RoleGroups.NameIndexReviewers" Context="relinkAuth">
+            <NameLinksPanel NameId="_name.Id" />
+        </AuthorizeView>
+    }
+
     @if (_modifyMode)
     {
         <div class="record-save-row mb-4">
@@ -764,7 +800,7 @@ else if (_name is not null)
         await LoadLockTimeoutAsync();
         _canWrite = await AuthState.IsInRoleGroupAsync(RoleGroups.RecordWriters);
 
-        if (AutoModify && _canWrite)
+        if (AutoModify && _canWrite && _name?.IsRetired != true)
             await EnterModifyModeAsync();
         else
             RestoreModifyModeIfOwner();

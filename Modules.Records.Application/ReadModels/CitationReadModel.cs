@@ -61,6 +61,9 @@ public sealed class CitationReadModel
     }
     public void ApplyLocationChanged(Guid? locationId) { LocationId = locationId; UpdatedAtUtc = DateTime.UtcNow; }
 
+    /// <summary>The defendant link moved (a merge, an unmerge or a relink).</summary>
+    public void ApplyDefendantLink(Guid? defendantNameId) => DefendantNameId = defendantNameId;
+
     public CitationDto ToDto(
         string? defendantName = null,
         long? defendantNameRecordNumber = null,

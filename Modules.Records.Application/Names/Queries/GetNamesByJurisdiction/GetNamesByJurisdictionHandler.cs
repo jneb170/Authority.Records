@@ -24,7 +24,7 @@ public sealed class GetNamesByJurisdictionHandler
     {
         var results = await _dbContext.NameReadModels
             .AsNoTracking()
-            .Where(n => n.JurisdictionId == _tenantProvider.GetJurisdictionId())
+            .Where(n => n.JurisdictionId == _tenantProvider.GetJurisdictionId() && n.MergedIntoNameId == null)
             .OrderBy(n => n.LastOrBusinessName)
             .ThenBy(n => n.FirstName)
             .ToListAsync(cancellationToken);

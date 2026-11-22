@@ -59,6 +59,14 @@ internal sealed class NameConfiguration : IEntityTypeConfiguration<Name>
         builder.Ignore(x => x.CurrentDescriptors);
         builder.Ignore(x => x.DescriptorTimeline);
 
+        // A name retired by a merge points at the record it was merged into (2c). Names are
+        // never hard-deleted, so the reference cannot dangle. It has no foreign key: adding one to
+        // the existing Names table would make SQLite rebuild the table on upgrade.
+        builder.Property(x => x.MergedIntoNameId).IsRequired(false);
+        builder.Property(x => x.MergedAtUtc).IsRequired(false);
+        builder.Ignore(x => x.IsRetired);
+        builder.HasIndex(x => x.MergedIntoNameId);
+
         // Repeating detail and descriptor history are child rows reached through the name, which
         // carries the jurisdiction and soft-delete filters; they have none of their own.
         builder.HasMany(x => x.Aliases).WithOne().HasForeignKey(x => x.NameId).OnDelete(DeleteBehavior.Cascade);

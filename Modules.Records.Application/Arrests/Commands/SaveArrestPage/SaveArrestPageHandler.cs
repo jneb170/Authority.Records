@@ -1,3 +1,4 @@
+using Modules.Records.Application.Names.Merging;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -45,9 +46,8 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             .FirstOrDefaultAsync(a => a.Id == request.ArrestId && a.JurisdictionId == jurisdictionId, cancellationToken)
             ?? throw new InvalidOperationException("Arrest not found.");
 
-        var name = await _dbContext.Names
-            .AsNoTracking()
-            .FirstOrDefaultAsync(n => n.Id == request.NameId && n.JurisdictionId == jurisdictionId, cancellationToken)
+        // A retired name resolves to the record it was merged into.
+        var name = await ActiveNames.FindAsync(_dbContext, request.NameId, jurisdictionId, cancellationToken)
             ?? throw new InvalidOperationException("Linked name not found.");
 
         if (request.PrimaryIncidentId.HasValue)
@@ -61,9 +61,9 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
         }
 
         arrest.SetLocation(request.LocationId, _modificationContext);
-        var nameChanged = arrest.NameId != request.NameId;
+        var nameChanged = arrest.NameId != name.Id;
         arrest.UpdateDetails(
-            request.NameId,
+            name.Id,
             request.ArrestedAt,
             request.ArrestTypeId,
             request.ArrestNum,

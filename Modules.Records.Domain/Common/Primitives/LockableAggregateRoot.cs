@@ -101,6 +101,19 @@ public abstract class LockableAggregateRoot<TAggregate>
         }
     }
 
+    /// <summary>
+    /// Index upkeep that moves a link without changing what the record says (a name merge or
+    /// relink) does not need the record's lock, but it must not change a record someone else has
+    /// open for editing: their save would put the old link back.
+    /// </summary>
+    protected void EnsureNotLockedByAnother(Guid userId, string description)
+    {
+        if (IsLocked && LockedByUserId != userId)
+            throw new DomainException(
+                "record.locked",
+                $"{description} is being edited by another user. Try again when it is released.");
+    }
+
     protected virtual void EnsureCanLock(IModificationContext context)
     {
         EnsureNotArchived();

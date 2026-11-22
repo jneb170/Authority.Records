@@ -61,6 +61,16 @@ public abstract class NameProfileItem : Entity
         RemovedByUserId = userId;
     }
 
+    /// <summary>The row moves to another name, by a merge or an unmerge. Who recorded it and from where stay.</summary>
+    internal void MoveTo(Guid nameId) => NameId = nameId;
+
+    /// <summary>An unmerge puts back a row the merge had removed.</summary>
+    internal void Unremove()
+    {
+        RemovedAtUtc = null;
+        RemovedByUserId = null;
+    }
+
     /// <summary>
     /// Takes a newer source when one is given; an edit without a report keeps the original one.
     /// </summary>

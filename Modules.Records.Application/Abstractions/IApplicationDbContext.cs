@@ -59,6 +59,7 @@ public interface IApplicationDbContext
     DbSet<NameNickname> NameNicknames { get; }
     DbSet<NameDuplicateCandidate> NameDuplicateCandidates { get; }
     DbSet<NameDuplicateScanState> NameDuplicateScanStates { get; }
+    DbSet<NameMerge> NameMerges { get; }
 
     DbSet<AgencyConfiguration> AgencyConfigurations { get; }
     DbSet<AgencySequenceCounter> AgencySequenceCounters { get; }

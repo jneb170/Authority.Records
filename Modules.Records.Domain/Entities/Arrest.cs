@@ -106,6 +106,21 @@ namespace Modules.Records.Domain.Entities
                 context.UserId));
         }
 
+        /// <summary>
+        /// Moves the arrest's link to the Master Name Index from one name to another (a merge, an
+        /// unmerge or a relink of a wrongly chosen person). The arrest's snapshot of the person as
+        /// arrested is not changed, and the record's lifecycle does not block it, but a record
+        /// someone else has open for editing is refused.
+        /// </summary>
+        public void MoveNameLink(Guid fromNameId, Guid toNameId, Guid? mergeId, string? reason, Guid userId)
+        {
+            NameLinkRules.EnsureMove(NameId, fromNameId, toNameId, "arrest");
+            EnsureNotLockedByAnother(userId, $"Arrest {ArrestNum}");
+
+            NameId = toNameId;
+            AddDomainEvent(new NameLinkMovedDomainEvent(NameLinkRecordTypes.Arrest, Id, fromNameId, toNameId, mergeId, reason, userId));
+        }
+
         /// <summary>Sets or clears the linked Master Location Index record for this arrest.</summary>
         public void SetLocation(Guid? locationId, IModificationContext context)
         {

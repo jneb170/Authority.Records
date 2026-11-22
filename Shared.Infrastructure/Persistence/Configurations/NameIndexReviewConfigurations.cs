@@ -59,3 +59,47 @@ internal sealed class NameDuplicateScanStateConfiguration : IEntityTypeConfigura
         builder.HasIndex(x => x.JurisdictionId).IsUnique();
     }
 }
+
+internal sealed class NameMergeConfiguration : IEntityTypeConfiguration<NameMerge>
+{
+    public void Configure(EntityTypeBuilder<NameMerge> builder)
+    {
+        builder.ToTable("NameMerges");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+
+        builder.Property(x => x.Reason).HasMaxLength(NameMerge.ReasonMaxLength).IsRequired();
+        builder.Property(x => x.EvidenceCodes).HasMaxLength(NameMerge.EvidenceCodesMaxLength).IsRequired();
+        builder.Property(x => x.UnmergeReason).HasMaxLength(NameMerge.ReasonMaxLength).IsRequired(false);
+        builder.Ignore(x => x.IsUndone);
+
+        // Both names are kept (the retired one read only), so neither reference can dangle.
+        builder.HasOne<Name>().WithMany().HasForeignKey(x => x.SurvivorNameId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<Name>().WithMany().HasForeignKey(x => x.RetiredNameId).OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasMany(x => x.Entries).WithOne().HasForeignKey(x => x.MergeId).OnDelete(DeleteBehavior.Cascade);
+        builder.Navigation(x => x.Entries).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.HasIndex(x => new { x.JurisdictionId, x.SurvivorNameId });
+        builder.HasIndex(x => new { x.JurisdictionId, x.RetiredNameId });
+    }
+}
+
+internal sealed class NameMergeEntryConfiguration : IEntityTypeConfiguration<NameMergeEntry>
+{
+    public void Configure(EntityTypeBuilder<NameMergeEntry> builder)
+    {
+        builder.ToTable("NameMergeEntries");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+
+        builder.Property(x => x.Kind).HasMaxLength(30).IsRequired();
+        builder.Property(x => x.FieldKey).HasMaxLength(NameMergeEntry.FieldKeyMaxLength).IsRequired(false);
+        builder.Property(x => x.Detail).HasMaxLength(NameMergeEntry.DetailMaxLength).IsRequired(false);
+        // Field values from before and after the merge, kept only so an unmerge can put them back.
+        builder.Property(x => x.PreviousValue).HasMaxLength(NameMergeEntry.ValueMaxLength).IsRequired(false);
+        builder.Property(x => x.MergedValue).HasMaxLength(NameMergeEntry.ValueMaxLength).IsRequired(false);
+
+        builder.HasIndex(x => new { x.MergeId, x.Kind });
+    }
+}

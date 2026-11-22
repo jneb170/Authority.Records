@@ -175,6 +175,19 @@ public sealed class CaseFiling : AggregateRoot, IMultiTenant, IAgencyOwned
     }
 
     /// <summary>Changes the defendant, office, custody or charges of a draft.</summary>
+    /// <summary>
+    /// Moves the defendant link from one Master Name Index entry to another (a merge, an unmerge
+    /// or a relink), whatever the filing's status. A packet already stored keeps the defendant as
+    /// it was printed.
+    /// </summary>
+    public void MoveDefendantLink(Guid fromNameId, Guid toNameId, Guid? mergeId, string? reason, Guid userId)
+    {
+        NameLinkRules.EnsureMove(DefendantNameId, fromNameId, toNameId, "filing");
+
+        DefendantNameId = toNameId;
+        AddDomainEvent(new NameLinkMovedDomainEvent(NameLinkRecordTypes.CaseFiling, Id, fromNameId, toNameId, mergeId, reason, userId));
+    }
+
     public void UpdateDraft(CaseFilingDetails details, Guid byUserId, DateTime nowUtc)
     {
         EnsureDraft("changed");

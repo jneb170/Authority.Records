@@ -145,7 +145,7 @@ internal static class NameProfileRules
 
         var jurisdictionId = tenantProvider.GetJurisdictionId();
         if (!await db.Names.AnyAsync(
-                n => n.Id == id && n.JurisdictionId == jurisdictionId && n.NameType == NameTypes.Business,
+                n => n.Id == id && n.JurisdictionId == jurisdictionId && n.NameType == NameTypes.Business && n.MergedIntoNameId == null,
                 cancellationToken))
             throw new InvalidOperationException("The employer must be a business in the name index.");
     }

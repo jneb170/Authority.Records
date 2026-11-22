@@ -72,6 +72,34 @@ public sealed class MugshotLink : AggregateRoot, IMultiTenant
             DisplayOrder));
     }
 
+    /// <summary>
+    /// Moves the photo from one owner to another of the same type (a name merge or unmerge): to
+    /// the read side it is unlinked from the old owner and linked to the new one.
+    /// </summary>
+    public void MoveToOwner(Guid ownerId, bool isPrimary, int displayOrder, Guid userId)
+    {
+        if (ownerId == Guid.Empty)
+            throw new ArgumentException("Owner is required.", nameof(ownerId));
+        if (ownerId == OwnerId)
+            return;
+
+        Unlink(userId);
+        OwnerId = ownerId;
+        IsPrimary = isPrimary;
+        DisplayOrder = displayOrder;
+        LinkedByUserId = userId;
+        LinkedAtUtc = DateTime.UtcNow;
+
+        AddDomainEvent(new MugshotLinkedToOwnerDomainEvent(
+            Id,
+            MugshotId,
+            JurisdictionId,
+            OwnerType,
+            OwnerId,
+            IsPrimary,
+            DisplayOrder));
+    }
+
     public void Unlink(Guid userId)
     {
         AddDomainEvent(new MugshotUnlinkedFromOwnerDomainEvent(

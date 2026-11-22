@@ -44,4 +44,11 @@ public sealed record NameDto(
     Guid? SkinToneId = null,
     bool IsUnidentified = false,
     string? FingerprintClassification = null,
-    string? ModusOperandi = null);
+    string? ModusOperandi = null,
+    Guid? MergedIntoNameId = null,
+    DateTime? MergedAtUtc = null,
+    long? MergedIntoRecordNumber = null)
+{
+    /// <summary>True when this record was merged into another and is kept read only.</summary>
+    public bool IsRetired => MergedIntoNameId.HasValue;
+}

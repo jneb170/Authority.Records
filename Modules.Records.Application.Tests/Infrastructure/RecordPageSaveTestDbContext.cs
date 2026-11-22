@@ -68,6 +68,7 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<NameNickname> NameNicknames => throw new NotImplementedException();
     public DbSet<NameDuplicateCandidate> NameDuplicateCandidates => throw new NotImplementedException();
     public DbSet<NameDuplicateScanState> NameDuplicateScanStates => throw new NotImplementedException();
+    public DbSet<NameMerge> NameMerges => throw new NotImplementedException();
 
     public void Detach<TEntity>(TEntity entity) where TEntity : class
         => Entry(entity).State = EntityState.Detached;

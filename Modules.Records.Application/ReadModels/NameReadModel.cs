@@ -51,6 +51,10 @@ public sealed class NameReadModel
     public string? FingerprintClassification { get; private set; }
     public string? ModusOperandi { get; private set; }
 
+    /// <summary>Set while the name is retired into another by a merge. Retired names are left out of lists, searches and matching.</summary>
+    public Guid? MergedIntoNameId { get; private set; }
+    public DateTime? MergedAtUtc { get; private set; }
+
     private NameReadModel() { } // EF
 
     public static NameReadModel Create(
@@ -233,6 +237,13 @@ public sealed class NameReadModel
         SkinToneId   = skinToneId;
     }
 
+    /// <summary>The name was retired into <paramref name="survivorNameId"/>, or put back (null) by an unmerge.</summary>
+    public void ApplyMerge(Guid? survivorNameId, DateTime? mergedAtUtc)
+    {
+        MergedIntoNameId = survivorNameId;
+        MergedAtUtc = survivorNameId.HasValue ? mergedAtUtc : null;
+    }
+
     public void ApplyPrimaryMugshot(string? primaryMugshotUrl)
     {
         PrimaryMugshotUrl = primaryMugshotUrl;
@@ -249,5 +260,6 @@ public sealed class NameReadModel
         PrimaryPhone, PrimaryPhoneExtension, WorkPhone, WorkPhoneExtension, OtherPhone, OtherPhoneExtension,
         SocialSecurityNumber, IsCitizen, DeceasedDate,
         PrimaryLocationId, SecondaryLocationId, PrimaryMugshotUrl,
-        EthnicityId, SkinToneId, IsUnidentified, FingerprintClassification, ModusOperandi);
+        EthnicityId, SkinToneId, IsUnidentified, FingerprintClassification, ModusOperandi,
+        MergedIntoNameId, MergedAtUtc);
 }
