@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Data.Common;
 using Microsoft.AspNetCore.DataProtection;
@@ -265,7 +266,7 @@ static async Task SeedDevelopmentUsersAsync(IServiceProvider services)
     var userMgr = services.GetRequiredService<UserManager<ApplicationUser>>();
 
     // Ensure roles exist
-    foreach (var role in new[] { "Super", "Admin", "Supervisor", "Officer", "Dispatcher", "Records" })
+    foreach (var role in RoleNames.All)
     {
         if (!await roleMgr.RoleExistsAsync(role))
             await roleMgr.CreateAsync(new IdentityRole(role));
@@ -288,8 +289,8 @@ static async Task SeedDevelopmentUsersAsync(IServiceProvider services)
         await userMgr.CreateAsync(superUser, "Super@1234");
         superUser = await userMgr.FindByEmailAsync(superEmail);
     }
-    if (superUser is not null && !await userMgr.IsInRoleAsync(superUser, "Super"))
-        await userMgr.AddToRoleAsync(superUser, "Super");
+    if (superUser is not null && !await userMgr.IsInRoleAsync(superUser, RoleNames.Super))
+        await userMgr.AddToRoleAsync(superUser, RoleNames.Super);
 
     const string email = "admin@authority.local";
     var existing = await userMgr.FindByEmailAsync(email);
@@ -313,7 +314,7 @@ static async Task SeedDevelopmentUsersAsync(IServiceProvider services)
     }
 
     // Ensure dev user is in Admin role
-    if (existing is not null && !await userMgr.IsInRoleAsync(existing, "Admin"))
-        await userMgr.AddToRoleAsync(existing, "Admin");
+    if (existing is not null && !await userMgr.IsInRoleAsync(existing, RoleNames.Admin))
+        await userMgr.AddToRoleAsync(existing, RoleNames.Admin);
 }
 

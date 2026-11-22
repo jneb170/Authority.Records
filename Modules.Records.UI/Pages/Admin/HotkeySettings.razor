@@ -1,5 +1,5 @@
 @page "/admin/hotkeys"
-@attribute [Authorize(Roles = "Admin")]
+@attribute [Authorize(Roles = RoleNames.Admin)]
 @inject IMediator Mediator
 @inject IHotkeyConfigService HotkeyConfig
 @inject IJSRuntime JS

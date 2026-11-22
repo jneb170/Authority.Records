@@ -1,6 +1,6 @@
 @page "/super/jurisdictions"
 @inject IAgencyClock Clock
-@attribute [Authorize(Roles = "Super")]
+@attribute [Authorize(Roles = RoleNames.Super)]
 @using Microsoft.AspNetCore.Authorization
 @inject IJurisdictionManagementService JurisdictionService
 @inject NavigationManager Nav

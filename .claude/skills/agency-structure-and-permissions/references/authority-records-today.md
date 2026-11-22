@@ -58,9 +58,16 @@ attribute accepts comma-separated lists, and `RoleGroups` holds the shared ones:
 | `RoleNames.Super` | Super | The cross-jurisdiction audit log query only |
 
 `Dispatcher` is read-only. `Super` and users with no role are refused every command and
-every records query. Detail pages still show Modify, Delete and "+ Add" buttons to
-roles that will be refused; the server answers "You don't have permission to do this."
-in the page banner.
+every records query. The record pages hide what the server would refuse: Modify,
+"+ Add" and the New links (dashboard, list headers, the New shortcut) need `RecordWriters`;
+Delete, Delete draft, Void, Restore, "Show deleted", list-row actions and narrative Delete need
+`AdminOrSupervisor`. Empty-state hints that tell the user to enter modify mode (or upload a
+mugshot) are shown only to `RecordWriters`; a read-only user sees just the "No … linked/stored"
+title. Markup uses `<AuthorizeView Roles="@RoleGroups.X">`; code paths (shortcuts,
+`?autoModify`, the list actions column, `_canSupervise`) use `RoleGroupExtensions.IsInRoleGroup`
+in `Modules.Records.UI/Helpers`. Both read the same `RoleGroups` constant as the request's
+`[RequiresRole]`, so change the group in one place. Hiding is a convenience;
+`AuthorizationBehavior` remains the guard.
 
 **Aggregate policies (lifecycle, not identity).** `DefaultAuthorizationPolicy<T>` and its
 per-aggregate subclasses check lock ownership and record status. `IModificationContext`
@@ -79,7 +86,7 @@ log viewers. It records changes. It does not record views, searches, prints or e
 
 | Gap | Consequence |
 |---|---|
-| Requests are checked by coarse role group only | Any agency user can read every record in the agency; buttons for refused actions are still shown |
+| Requests are checked by coarse role group only | Any agency user can read every record in the agency; the UI hides refused actions by the same role groups |
 | Roles are hard-coded strings in attributes | An agency cannot tailor access; a new role means a code change in many files |
 | No scope: no "own", no unit | A supervisor is a supervisor of the whole agency |
 | No organisation structure | No routing of approvals, no unit queues |

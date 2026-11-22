@@ -11,4 +11,7 @@ public static class RoleNames
 
     /// <summary>Records unit staff: index maintenance, state reporting, records release.</summary>
     public const string Records = "Records";
+
+    /// <summary>Every role, in the order they are seeded and listed in the admin UI.</summary>
+    public static readonly IReadOnlyList<string> All = [Super, Admin, Supervisor, Officer, Dispatcher, Records];
 }

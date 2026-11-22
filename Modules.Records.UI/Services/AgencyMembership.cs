@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Shared.Infrastructure.Persistence;
 
@@ -12,7 +13,7 @@ namespace Modules.Records.UI.Services;
 /// </summary>
 internal static class AgencyMembership
 {
-    public const string SuperRole = "Super";
+    public const string SuperRole = RoleNames.Super;
 
     public static async Task<HashSet<Guid>> GetAgencyIdsAsync(AuthDbContext db, string userId)
     {

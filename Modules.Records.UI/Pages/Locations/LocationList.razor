@@ -13,7 +13,9 @@
 
 <PageHeader Icon="bi-geo-alt-fill" Title="Locations" Subtitle="Master Location Index (MLI)">
     <Actions>
-        <a class="btn btn-primary" href="/locations/create"><i class="bi bi-plus-lg me-1"></i>New Location</a>
+        <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="createAuth">
+            <a class="btn btn-primary" href="/locations/create"><i class="bi bi-plus-lg me-1"></i>New Location</a>
+        </AuthorizeView>
     </Actions>
 </PageHeader>
 
@@ -92,7 +94,10 @@ else if (_locations is not null)
             <caption class="visually-hidden">Locations, sortable by column. Use the search and filter controls above to narrow results.</caption>
             <thead>
                 <tr>
-                    <th style="width:3rem"></th>
+                    @if (_canDelete)
+                    {
+                        <th style="width:3rem"></th>
+                    }
                     <SortableColumnHeader ColumnKey="num"     Label="#"
                         CurrentSortColumn="@_sortColumn" SortAscending="@_sortAscending" OnSort="SortBy" />
                     <SortableColumnHeader ColumnKey="address" Label="Address"
@@ -110,17 +115,20 @@ else if (_locations is not null)
             <tbody>
                 @if (!SortedLocations.Any())
                 {
-                    <EmptyState Columns="7"
+                    <EmptyState Columns="@(_canDelete ? 7 : 6)"
                                 Message="@(ActiveFilterCount > 0 ? "No locations match your filters." : "No locations recorded.")"
                                 SubMessage="@(ActiveFilterCount > 0 ? "Adjust or clear the filters above to see more results." : "Create a location record to build your Master Location Index.")" />
                 }
                 @foreach (var loc in SortedLocations)
                 {
                     <tr>
-                        <td>
-                            <button class="btn btn-sm row-delete-button" title="Delete location" aria-label="Delete location"
-                                    @onclick="() => InitiateDelete(loc.Id, loc.StreetAddress)"><i class="bi bi-trash3"></i></button>
-                        </td>
+                        @if (_canDelete)
+                        {
+                            <td>
+                                <button class="btn btn-sm row-delete-button" title="Delete location" aria-label="Delete location"
+                                        @onclick="() => InitiateDelete(loc.Id, loc.StreetAddress)"><i class="bi bi-trash3"></i></button>
+                            </td>
+                        }
                         <td><a href="/locations/@loc.RecordNumber">@loc.RecordNumber</a></td>
                         <td><a href="/locations/@loc.RecordNumber">@FormatAddress(loc)</a></td>
                         <td>@loc.City</td>
@@ -202,8 +210,17 @@ else if (_locations is not null)
         (string.IsNullOrWhiteSpace(_filterZip) ? 0 : 1) +
         (string.IsNullOrWhiteSpace(_filterCommonPlaceName) ? 0 : 1);
 
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    // Mirror the commands' [RequiresRole]: the delete column is for AdminOrSupervisor (SoftDelete*),
+    // the New shortcut for RecordWriters (Create*). The header link uses <AuthorizeView>.
+    private bool _canDelete;
+    private bool _canWrite;
+
     protected override async Task OnInitializedAsync()
     {
+        _canDelete = await AuthState.IsInRoleGroupAsync(RoleGroups.AdminOrSupervisor);
+        _canWrite = await AuthState.IsInRoleGroupAsync(RoleGroups.RecordWriters);
         ShortcutService.OnNew += HandleShortcutNew;
         try
         {
@@ -220,7 +237,7 @@ else if (_locations is not null)
         }
     }
 
-    private void HandleShortcutNew() => InvokeAsync(() => Nav.NavigateTo("/locations/create"));
+    private void HandleShortcutNew() => InvokeAsync(() => { if (_canWrite) Nav.NavigateTo("/locations/create"); });
 
     public void Dispose() => ShortcutService.OnNew -= HandleShortcutNew;
 
