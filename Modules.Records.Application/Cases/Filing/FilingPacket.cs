@@ -1,0 +1,118 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Modules.Records.Application.Cases.Filing;
+
+/// <summary>
+/// A prosecutor's filing packet: the cover sheet, the charges, the people in the report, the report
+/// and supplements, the activity log, the agency's checklist and the disclosure statement. Built
+/// from the record, never typed by hand. When a case is filed (and at each later disclosure) the
+/// packet is stored exactly as built (<see cref="Domain.Entities.CaseFilingPacket"/>) and every PDF
+/// of it is drawn from that copy, so what the prosecutor received can always be shown.
+/// <para>
+/// Dates and times are already written out in the agency's time zone: the packet is a document,
+/// and a document says what it said on the day.
+/// </para>
+/// </summary>
+/// <param name="Title">e.g. "Filing 1 – Disclosure 2 (supplemental)" or "Filing 1 – Draft preview".</param>
+/// <param name="IsPreview">A draft's preview: not sent, not certified, stamped as such.</param>
+/// <param name="Narratives">The report and supplements in this disclosure, oldest first.</param>
+/// <param name="Activities">The activity-log entries in this disclosure, struck ones included and marked.</param>
+/// <param name="Notices">Handling notices printed on the cover: protected victim details, juveniles, items pending.</param>
+public sealed record FilingPacket(
+    int SchemaVersion,
+    string Title,
+    string AgencyName,
+    string CaseNumber,
+    long IncidentRecordNumber,
+    int FilingNumber,
+    int? DisclosureNumber,
+    bool IsPreview,
+    bool IsSupplemental,
+    string GeneratedAt,
+    string TimeZoneName,
+    string ProsecutorOffice,
+    string? ProsecutorCaseNumber,
+    string? FiledAt,
+    string? FiledBy,
+    string? FilingMethod,
+    int? RefilesFilingNumber,
+    FilingPacketPerson Defendant,
+    string CustodyStatus,
+    FilingPacketArrest? Arrest,
+    IReadOnlyList<FilingPacketCharge> Charges,
+    FilingPacketOffense Offense,
+    IReadOnlyList<FilingPacketOfficer> Officers,
+    IReadOnlyList<FilingPacketPerson> Persons,
+    IReadOnlyList<FilingPacketNarrative> Narratives,
+    IReadOnlyList<FilingPacketActivity> Activities,
+    IReadOnlyList<FilingPacketChecklistItem> Checklist,
+    FilingPacketStatement? Statement,
+    IReadOnlyList<string> Notices)
+{
+    public const int CurrentSchemaVersion = 1;
+
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        WriteIndented = false,
+    };
+
+    public string Serialize() => JsonSerializer.Serialize(this, Json);
+
+    public static FilingPacket Deserialize(string content)
+        => JsonSerializer.Deserialize<FilingPacket>(content, Json)
+           ?? throw new InvalidOperationException("The stored filing packet could not be read.");
+}
+
+/// <summary>The defendant, or a person listed on the report.</summary>
+/// <param name="Role">"Defendant", or the involvement role with its number, e.g. "Victim 1".</param>
+/// <param name="IsProtected">Victim contact details: for the prosecutor, not for release onward.</param>
+/// <param name="IsJuvenile">Under 17 on the offense date: juvenile information, handled under its own rules.</param>
+public sealed record FilingPacketPerson(
+    string Role,
+    string Name,
+    string? DateOfBirth,
+    string? Sex,
+    string? Race,
+    string? Height,
+    string? Weight,
+    string? DriversLicense,
+    string? Identifiers,
+    string? Address,
+    string? Phone,
+    bool IsProtected,
+    bool IsJuvenile);
+
+public sealed record FilingPacketArrest(string ArrestNumber, string ArrestedAt, string? Location, string? ArrestingOfficer);
+
+/// <param name="Stage">"As filed" or "As accepted".</param>
+public sealed record FilingPacketCharge(int Sequence, string Stage, string Offense, string? Statute, string? Level, string? DpsOffenseCode, int Counts);
+
+public sealed record FilingPacketOffense(string? OccurredOn, string? Location, string Summary);
+
+/// <param name="Role">"Reporting officer", "Investigator", "Filing officer".</param>
+public sealed record FilingPacketOfficer(string Role, string Name);
+
+/// <param name="ChangeNote">For a supplemental disclosure, "Changed since disclosure 1" when an earlier version was sent.</param>
+public sealed record FilingPacketNarrative(
+    long RecordNumber,
+    string Title,
+    string Author,
+    string WrittenAt,
+    string? LastChangedAt,
+    string Content,
+    string? ChangeNote);
+
+public sealed record FilingPacketActivity(
+    string PerformedAt,
+    string Type,
+    string PerformedBy,
+    string Summary,
+    string? Struck,
+    string? ChangeNote);
+
+public sealed record FilingPacketChecklistItem(string Item, string Answer, string? Note);
+
+/// <summary>The disclosure statement, as certified.</summary>
+public sealed record FilingPacketStatement(string Text, string CertifiedBy, string CertifiedAt, string Authority);

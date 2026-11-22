@@ -787,6 +787,12 @@ else
                            AllowDelete="false"
                            OnChanged="LoadAsync" />
 
+        <CaseFilingsSection @ref="_filings"
+                            CaseId="_case.Summary.Id"
+                            CanWork="IsManager || IsPrimary"
+                            OffenseDate="@(_case.Summary.IncidentOccurredOn is { } occurred ? DateOnly.FromDateTime(occurred) : null)"
+                            OnChanged="LoadAsync" />
+
         <div class="record-related-section">
             <div class="record-related-header">
                 <h4 class="record-related-title">History</h4>
@@ -828,6 +834,8 @@ else
     private enum CaseAction { Approve, ReturnRequest, Withdraw, ScreenIn, ScreenOut, LogActivity, AssignTask, Assign, Unassign, ChangeStatus, Suspend, Close, Reopen }
 
     private enum TaskForm { Complete, Change, Cancel }
+
+    private CaseFilingsSection? _filings;
 
     private IncidentDto? _incident;
     private CaseDetailDto? _case;
@@ -918,6 +926,9 @@ else
             await Clock.EnsureLoadedAsync();
             _incident = await IncidentService.GetByRecordNumberAsync(RecordNumber);
             _case = _incident is null ? null : await CaseService.GetByIncidentAsync(RecordNumber);
+            // A supplement written or an entry struck changes what the prosecutor has not received.
+            if (_filings is not null && _case is not null)
+                await _filings.LoadAsync();
         }
         catch (Exception ex)
         {

@@ -1,0 +1,72 @@
+using FluentValidation;
+using MediatR;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases.Filing;
+using Modules.Records.Application.Common;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Cases.Commands.FileCase;
+
+/// <summary>
+/// Sends a draft filing to the prosecutor. Everything the RMS holds on the case goes with it (the
+/// narratives on the incident and every activity-log entry, struck ones included), the packet is
+/// built and stored exactly as sent, and the case moves to "Pending: prosecution".
+/// <paramref name="Certified"/> is the filing officer's statement that everything required to be
+/// disclosed has been given to the prosecutor (Texas CCP art. 2A.209). For the case's primary
+/// investigator, or a supervisor or admin. Returns the disclosure number (1).
+/// </summary>
+/// <param name="Method">How it was delivered: one of <see cref="CaseFilings.Methods"/>.</param>
+/// <param name="ProsecutorCaseNumber">The prosecutor's intake or cause number, when given at filing.</param>
+[RequiresRole(RoleNames.Investigator, RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin)]
+public sealed record FileCaseCommand(
+    Guid FilingId,
+    string Method,
+    bool Certified,
+    string? ProsecutorCaseNumber = null) : IRequest<int>, IRateLimitedCommand;
+
+public sealed class FileCaseValidator : AbstractValidator<FileCaseCommand>
+{
+    public FileCaseValidator()
+    {
+        RuleFor(x => x.FilingId).NotEmpty();
+        RuleFor(x => x.Method).Must(CaseFilings.IsMethod).WithMessage("Say how the case was sent to the prosecutor.");
+        RuleFor(x => x.Certified).Equal(true)
+            .WithMessage("Confirm that everything required to be disclosed is being given to the prosecutor.");
+        RuleFor(x => x.ProsecutorCaseNumber).MaximumLength(CaseFiling.MaxCaseNumberLength);
+    }
+}
+
+public sealed class FileCaseHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenantProvider,
+    ICurrentUserContext currentUser,
+    ICaseAssigneeDirectory directory,
+    IUserLookupService users) : IRequestHandler<FileCaseCommand, int>
+{
+    public async Task<int> Handle(FileCaseCommand request, CancellationToken cancellationToken)
+    {
+        var (caseRecord, filing) = await CaseFilingSupport.LoadAsync(db, request.FilingId, cancellationToken);
+        var userId = tenantProvider.GetUserId();
+        CaseFilingSupport.EnsureCanFile(caseRecord, userId, currentUser, "file");
+
+        var items = await CaseDisclosableItems.ReadAsync(db, caseRecord, cancellationToken);
+        if (items.Narratives.Count == 0)
+            throw new InvalidOperationException("The incident has no report narrative to send. Write it before filing.");
+
+        var (checklistBlocks, _) = await CaseFilingSupport.GetSettingsAsync(db, caseRecord.AgencyId, cancellationToken);
+        var now = DateTime.UtcNow;
+
+        var disclosure = caseRecord.File(
+            filing, request.Method, request.ProsecutorCaseNumber, request.Certified,
+            items.Refs, checklistBlocks, userId, now);
+
+        var packet = await FilingPacketBuilder.BuildAsync(
+            db, directory, users, caseRecord, filing, disclosure, items, userId, now, cancellationToken);
+        db.CaseFilingPackets.Add(new CaseFilingPacket(filing, disclosure.Number, packet.Serialize(), now));
+
+        await CaseFilingSupport.SaveAsync(db, cancellationToken);
+        return disclosure.Number;
+    }
+}

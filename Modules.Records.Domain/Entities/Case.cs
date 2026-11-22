@@ -218,9 +218,10 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
     /// The agency lets an investigator approve their own suspension (<see cref="ConfigurationKeys.CaseClosureApproval"/>).
     /// Without it the case's own investigator has to use <see cref="RequestSuspension"/>.
     /// </param>
-    public void Suspend(string suspensionReason, string reason, Guid byUserId, DateTime nowUtc, int openTaskCount, bool selfApprovalAllowed = false)
+    /// <param name="openFilingCount">Filings still a draft or waiting for the prosecutor's decision (<see cref="CaseFiling.IsOpen"/>).</param>
+    public void Suspend(string suspensionReason, string reason, Guid byUserId, DateTime nowUtc, int openTaskCount, bool selfApprovalAllowed = false, int openFilingCount = 0)
     {
-        var text = ValidateSuspension(suspensionReason, reason, openTaskCount);
+        var text = ValidateSuspension(suspensionReason, reason, openTaskCount, openFilingCount);
         EnsureNoPendingRequest();
         EnsureMayApprove(requestedByUserId: null, approverUserId: byUserId, selfApprovalAllowed);
 
@@ -241,9 +242,10 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
     /// The agency lets an investigator approve their own closure. Without it the case's own
     /// investigator has to use <see cref="RequestClosure"/>.
     /// </param>
-    public void Close(string disposition, string reason, bool incidentHasLinkedArrest, Guid byUserId, DateTime nowUtc, int openTaskCount, bool selfApprovalAllowed = false)
+    /// <param name="openFilingCount">Filings still a draft or waiting for the prosecutor's decision (<see cref="CaseFiling.IsOpen"/>).</param>
+    public void Close(string disposition, string reason, bool incidentHasLinkedArrest, Guid byUserId, DateTime nowUtc, int openTaskCount, bool selfApprovalAllowed = false, int openFilingCount = 0)
     {
-        var text = ValidateClosure(disposition, reason, incidentHasLinkedArrest, openTaskCount);
+        var text = ValidateClosure(disposition, reason, incidentHasLinkedArrest, openTaskCount, openFilingCount);
         EnsureNoPendingRequest();
         EnsureMayApprove(requestedByUserId: null, approverUserId: byUserId, selfApprovalAllowed);
 
@@ -263,9 +265,9 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
     /// approves (<see cref="ApproveClosureRequest"/>); the case stays in their list meanwhile.
     /// Whether the user is the case's investigator is checked by the caller.
     /// </summary>
-    public CaseClosureRequest RequestSuspension(string suspensionReason, string reason, Guid byUserId, DateTime nowUtc, int openTaskCount)
+    public CaseClosureRequest RequestSuspension(string suspensionReason, string reason, Guid byUserId, DateTime nowUtc, int openTaskCount, int openFilingCount = 0)
     {
-        var text = ValidateSuspension(suspensionReason, reason, openTaskCount);
+        var text = ValidateSuspension(suspensionReason, reason, openTaskCount, openFilingCount);
         return AddRequest(CaseClosureRequests.Suspend, suspensionReason, text, byUserId, nowUtc);
     }
 
@@ -273,9 +275,9 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
     /// The investigator asks for the case to be closed with <paramref name="disposition"/>. The same
     /// rules as closing apply now, and again when the request is approved.
     /// </summary>
-    public CaseClosureRequest RequestClosure(string disposition, string reason, bool incidentHasLinkedArrest, Guid byUserId, DateTime nowUtc, int openTaskCount)
+    public CaseClosureRequest RequestClosure(string disposition, string reason, bool incidentHasLinkedArrest, Guid byUserId, DateTime nowUtc, int openTaskCount, int openFilingCount = 0)
     {
-        var text = ValidateClosure(disposition, reason, incidentHasLinkedArrest, openTaskCount);
+        var text = ValidateClosure(disposition, reason, incidentHasLinkedArrest, openTaskCount, openFilingCount);
         if (PrimaryInvestigatorUserId is null)
             throw new DomainException(
                 "case.request.no-investigator",
@@ -295,7 +297,8 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
         bool selfApprovalAllowed,
         bool incidentHasLinkedArrest,
         int openTaskCount,
-        DateTime nowUtc)
+        DateTime nowUtc,
+        int openFilingCount = 0)
     {
         var request = RequirePendingRequest();
         EnsureMayApprove(request.RequestedByUserId, approverUserId, selfApprovalAllowed);
@@ -303,13 +306,13 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
 
         if (request.Kind == CaseClosureRequests.Suspend)
         {
-            ValidateSuspension(request.Disposition, request.Reason, openTaskCount);
+            ValidateSuspension(request.Disposition, request.Reason, openTaskCount, openFilingCount);
             Decide(request, CaseClosureRequests.Approved, approverUserId, nowUtc, text);
             ApplySuspension(request.Disposition, request.Reason, approverUserId, nowUtc);
         }
         else
         {
-            ValidateClosure(request.Disposition, request.Reason, incidentHasLinkedArrest, openTaskCount);
+            ValidateClosure(request.Disposition, request.Reason, incidentHasLinkedArrest, openTaskCount, openFilingCount);
             Decide(request, CaseClosureRequests.Approved, approverUserId, nowUtc, text);
             CloseWith(request.Disposition, request.Reason, approverUserId, nowUtc);
         }
@@ -389,7 +392,7 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
                 "Someone other than whoever asked has to approve this request.");
     }
 
-    private string ValidateSuspension(string suspensionReason, string reason, int openTaskCount)
+    private string ValidateSuspension(string suspensionReason, string reason, int openTaskCount, int openFilingCount)
     {
         if (!CaseStatuses.IsWorking(Status))
             throw new DomainException(
@@ -397,6 +400,7 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
                 "Only an assigned, open case can be suspended.");
 
         EnsureNoOpenTasks(openTaskCount, "suspending");
+        EnsureNoOpenFilings(openFilingCount, "suspending");
 
         if (!CaseDispositions.IsSuspensionReason(suspensionReason))
             throw new DomainException("case.suspend.reason-code", "Choose a suspension reason.");
@@ -404,12 +408,13 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
         return RequireReason(reason, "Describe what was done before suspending the case.");
     }
 
-    private string ValidateClosure(string disposition, string reason, bool incidentHasLinkedArrest, int openTaskCount)
+    private string ValidateClosure(string disposition, string reason, bool incidentHasLinkedArrest, int openTaskCount, int openFilingCount)
     {
         if (Status == CaseStatus.Closed)
             throw new DomainException("case.close.already-closed", "The case is already closed.");
 
         EnsureNoOpenTasks(openTaskCount, "closing");
+        EnsureNoOpenFilings(openFilingCount, "closing");
 
         if (!CaseDispositions.IsClosingDisposition(disposition))
             throw new DomainException("case.close.disposition", "Choose a closing disposition.");
@@ -696,6 +701,151 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
         var entry = LogActivity(task.TypeCode, performedOnUtc, summary, narrativeId, byUserId, nowUtc);
         task.MarkDone(entry, byUserId, nowUtc);
         return entry;
+    }
+
+    // -------------------------------------------------------
+    // Filing with the prosecutor
+    // -------------------------------------------------------
+
+    /// <summary>
+    /// Starts a filing (a draft) for one defendant. The case must be assigned and open: a filing moves
+    /// the case to "Pending: prosecution", which needs an investigator. Whether the defendant, the
+    /// arrest, the office and the charges belong to this case and agency is checked by the caller,
+    /// which also gives the next <paramref name="number"/>. Returns the filing, which the caller adds
+    /// to the context.
+    /// </summary>
+    /// <param name="refiles">The returned filing this one sends again, when it is a refiling.</param>
+    public CaseFiling StartFiling(int number, CaseFilingDetails details, Guid byUserId, DateTime nowUtc, CaseFiling? refiles = null)
+    {
+        EnsureCanFile();
+
+        if (refiles is not null)
+        {
+            if (refiles.CaseId != Id)
+                throw new DomainException("case.filing.other-case", "That filing belongs to another case.");
+            if (refiles.Status != CaseFilings.Returned)
+                throw new DomainException("case.filing.refile-status", "Only a filing the prosecutor returned is refiled.");
+        }
+
+        return new CaseFiling(this, number, details, refiles?.Id, byUserId, nowUtc);
+    }
+
+    /// <summary>
+    /// Sends a draft filing to the prosecutor with its first disclosure: the narratives and activity
+    /// entries in <paramref name="items"/>, as they are now. <paramref name="certified"/> is the
+    /// filing officer's statement that everything required to be disclosed has been (Texas CCP art.
+    /// 2A.209). The case moves to "Pending: prosecution" unless it is already there.
+    /// </summary>
+    /// <param name="checklistBlocks">The agency's checklist mode is "Block": every item must be answered first.</param>
+    /// <returns>The disclosure, whose number the caller uses to store the packet as sent.</returns>
+    public CaseFilingDisclosure File(
+        CaseFiling filing,
+        string method,
+        string? prosecutorCaseNumber,
+        bool certified,
+        IReadOnlyCollection<CaseDisclosedItemRef> items,
+        bool checklistBlocks,
+        Guid byUserId,
+        DateTime nowUtc)
+    {
+        EnsureOwnFiling(filing);
+        EnsureCanFile();
+        EnsureCertified(certified);
+
+        var disclosure = filing.MarkFiled(method, prosecutorCaseNumber, items, checklistBlocks, byUserId, nowUtc);
+
+        if (Status != CaseStatus.PendingProsecution)
+            TransitionTo(CaseStatus.PendingProsecution, disposition: null, "Filed with the prosecutor.", byUserId, nowUtc);
+
+        return disclosure;
+    }
+
+    /// <summary>
+    /// Sends material found or written after filing to the prosecutor, with a new certification:
+    /// the continuing duty to disclose. The filing must be with the prosecutor (filed or accepted).
+    /// The case's status does not change, and a closed case can still disclose.
+    /// </summary>
+    public CaseFilingDisclosure DiscloseToProsecutor(
+        CaseFiling filing,
+        bool certified,
+        IReadOnlyCollection<CaseDisclosedItemRef> items,
+        Guid byUserId,
+        DateTime nowUtc)
+    {
+        EnsureOwnFiling(filing);
+        EnsureCertified(certified);
+        return filing.DiscloseMore(items, byUserId, nowUtc);
+    }
+
+    /// <summary>
+    /// Records the prosecutor's answer to a filing. Accepted leaves the case pending prosecution, with
+    /// the charges as accepted kept beside those filed. Returned (what to do is required) and declined
+    /// (a coded reason) put a case that was pending prosecution back to Active, so the investigator
+    /// works it or asks to close it, unless another filing is still with the prosecutor.
+    /// </summary>
+    /// <param name="otherFilingsWithProsecutor">Another filing on the case is filed or accepted.</param>
+    public void RecordFilingDecision(
+        CaseFiling filing,
+        string decision,
+        string? declineReason,
+        string? note,
+        string? prosecutorCaseNumber,
+        IReadOnlyList<CaseFilingChargeDetails>? acceptedCharges,
+        bool otherFilingsWithProsecutor,
+        Guid byUserId,
+        DateTime nowUtc)
+    {
+        EnsureOwnFiling(filing);
+        filing.Decide(decision, declineReason, note, prosecutorCaseNumber, acceptedCharges, byUserId, nowUtc);
+
+        if (decision is CaseFilings.Returned or CaseFilings.Declined &&
+            Status == CaseStatus.PendingProsecution &&
+            !otherFilingsWithProsecutor)
+        {
+            TransitionTo(
+                CaseStatus.Active,
+                disposition: null,
+                decision == CaseFilings.Returned
+                    ? "The prosecutor returned the filing for more work."
+                    : $"The prosecutor declined the filing ({CaseFilings.DeclineReasonLabel(declineReason)}).",
+                byUserId,
+                nowUtc);
+        }
+    }
+
+    private void EnsureCanFile()
+    {
+        if (CaseStatuses.IsWorking(Status))
+            return;
+
+        throw new DomainException(
+            "case.filing.not-working",
+            Status == CaseStatus.Unassigned
+                ? "Assign an investigator before filing the case."
+                : "Reopen the case before filing it.");
+    }
+
+    private void EnsureOwnFiling(CaseFiling filing)
+    {
+        ArgumentNullException.ThrowIfNull(filing);
+        if (filing.CaseId != Id)
+            throw new DomainException("case.filing.other-case", "That filing belongs to another case.");
+    }
+
+    private static void EnsureCertified(bool certified)
+    {
+        if (!certified)
+            throw new DomainException(
+                "case.filing.certify",
+                "Confirm that everything required to be disclosed is being given to the prosecutor.");
+    }
+
+    private static void EnsureNoOpenFilings(int openFilingCount, string action)
+    {
+        if (openFilingCount > 0)
+            throw new DomainException(
+                "case.open-filings",
+                $"Record the prosecutor's decision, or discard the draft filing, before {action} the case.");
     }
 
     // -------------------------------------------------------

@@ -47,6 +47,9 @@ internal static class CaseListMapper
         var quietSince = QuietSince(r);
         int? daysSinceActivity = quietSince is { } since ? Math.Max(0, (int)(nowUtc - since).TotalDays) : null;
         var supplementDue = clock.SupplementDueOn(r);
+        int? inCustodyDays = IsOpenStatus(r.Status) && r.FilingInCustodySinceUtc is { } custody
+            ? Math.Max(0, (int)(nowUtc - custody).TotalDays)
+            : null;
         return new CaseListItemDto(
             r.Id,
             r.IncidentId,
@@ -88,7 +91,15 @@ internal static class CaseListMapper
             r.PendingRequestedAtUtc,
             r.PendingRequestedByUserId,
             r.PendingRequestedByUserId is { } requester ? names.GetValueOrDefault(requester) : null,
-            r.RequestReturnedAtUtc);
+            r.RequestReturnedAtUtc,
+            r.FilingDraftCount,
+            r.FilingsAwaitingDecision,
+            r.FilingNeedsRefiling,
+            r.UnfiledArrestAtUtc,
+            r.FilingInCustodySinceUtc,
+            inCustodyDays,
+            IsInCustodyFilingOverdue: inCustodyDays is { } d && clock.InCustodyFilingDays > 0 && d > clock.InCustodyFilingDays,
+            r.LatestFilingStatus);
     }
 
     /// <summary>The most serious charge on an incident, for screening: seriousness decides as much as solvability.</summary>

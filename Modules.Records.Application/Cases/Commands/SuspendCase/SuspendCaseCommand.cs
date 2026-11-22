@@ -39,7 +39,8 @@ public sealed class SuspendCaseHandler(IApplicationDbContext db, ITenantProvider
         CaseCommandSupport.EnsureCanEndInOneStep(caseRecord, userId, currentUser, selfApproval, "suspend");
 
         var openTasks = await CaseCommandSupport.CountOpenTasksAsync(db, caseRecord.Id, cancellationToken);
-        caseRecord.Suspend(request.SuspensionReason, request.Reason, userId, DateTime.UtcNow, openTasks, selfApproval);
+        var openFilings = await Filing.CaseFilingSupport.CountOpenFilingsAsync(db, caseRecord.Id, cancellationToken);
+        caseRecord.Suspend(request.SuspensionReason, request.Reason, userId, DateTime.UtcNow, openTasks, selfApproval, openFilings);
         await db.SaveChangesAsync(cancellationToken);
     }
 }

@@ -1,7 +1,7 @@
 # Case management in Authority.Records: proposed design
 
-This started as a proposal. **Steps 1 to 5 of the build order are now built** (see "What is
-built" below). Filing (6) and clearance (7) are still a proposal. Check the repository before relying on any name in this file, and
+This started as a proposal. **Steps 1 to 6 of the build order are now built** (see "What is
+built" below). Clearance (7) is still a proposal. Check the repository before relying on any name in this file, and
 follow `Documents/records-module-blueprint.md` and `Documents/feature-template.md` when
 turning a slice of it into a feature.
 
@@ -127,8 +127,43 @@ turning a slice of it into a feature.
   the approval form listing factors still present, evidence disposition before closing (there is no
   evidence module), editable disposition labels (dispositions are fixed codes), and approval routing
   by unit or chain of command (any supervisor in the agency approves).
-- Not built: filings, clearance, restricted cases, assisting investigators, bulk reassignment,
-  notifications.
+- Filing with the prosecutor (step 6): `CaseFiling` (`Modules.Records.Domain/Entities/CaseFiling.cs`),
+  stored in its own `CaseFilings` table like tasks, one defendant per filing, numbered within the case.
+  Owned rows: `CaseFilingCharges` (copied from the charge catalog when chosen, with counts; the
+  charges as accepted are kept beside those filed), `CaseFilingChecklistAnswers`,
+  `CaseFilingDisclosures` and `CaseFilingDisclosedItems`. Status (`CaseFilings`): Draft, Filed,
+  Returned, Accepted, Declined, Discarded. Custody at filing, delivery method and decline reasons are
+  fixed codes; the receiving office (`ProsecutorOffice`) and the packet checklist
+  (`FilingChecklistItem`) are agency picklists.
+- `Case.StartFiling` (case assigned and open), `Case.File` (certification required; moves the case to
+  Pending: prosecution), `Case.DiscloseToProsecutor` (filed or accepted; certification required) and
+  `Case.RecordFilingDecision` (returned needs a note, declined a reason code; either puts a case that
+  was pending prosecution back to Active unless another filing is with the prosecutor). A returned
+  filing is refiled as a new filing that points to it. Suspending or closing refuses while a filing is
+  a draft or waiting for a decision (`case.open-filings`). Who: the primary investigator, or a
+  supervisor or admin.
+- Disclosure tracking: the disclosable items are every narrative on the incident and every activity
+  entry, struck ones included (`CaseDisclosableItems`). Each disclosed item stores a content
+  fingerprint (not the aggregate version, which locks also bump), so an edit or strike after sending
+  shows as "changed since disclosure N". A supplemental disclosure sends everything not yet received;
+  there is no picking.
+- The packet (`FilingPacket`) is built from the record (`FilingPacketBuilder`): cover sheet, defendant,
+  custody, arrest, charges, offense, officers, the people on the report (victims marked protected,
+  under-17s marked juvenile), the narratives, the activity log, the checklist and the disclosure
+  statement citing CCP art. 2A.209 and 39.14. It is stored as JSON with each disclosure
+  (`CaseFilingPackets`) and the PDF (`FilingPacketPdfDocument`, `/cases/filings/{id}/packet`) is drawn
+  from the stored copy; a draft's preview is built live and stamped. Every export writes a
+  `CaseFilingExports` row whose event is the audit entry.
+- Queue "To file" (`CaseQueue.Filing`): open cases with a draft, a returned filing not refiled, or an
+  arrest linked to the incident that no filing covers (by arrest or defendant). In-custody drafts come
+  first, by time since arrest (arrest times are agency wall-clock time and are converted). The agency
+  setting `CaseFilingInCustodyDays` (0 off) flags drafts past the prosecutor's intake deadline;
+  `CaseFilingChecklistMode` (`Warn` default, `Block`) decides whether unanswered checklist items stop
+  filing.
+- Not built for filing: a per-offense checklist, attachments and a document store (the checklist says
+  what goes separately), a structured (NIEM) export, court dispositions, co-defendant cross-references,
+  the statutory release-readiness clock (art. 17.151), juvenile routing, and redaction for onward release.
+- Not built: clearance, restricted cases, assisting investigators, bulk reassignment, notifications.
 
 ## Contents
 

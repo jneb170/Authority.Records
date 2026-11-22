@@ -211,6 +211,31 @@ internal static class AuditLogEntryFactory
             case CaseClosureRequestDecidedDomainEvent decided:
                 return new AuditLogMetadata("Information", "Case", "ClosureRequestDecided",
                     $"Case {CaseClosureRequests.KindLabel(decided.Kind)} request {CaseClosureRequests.OutcomeLabel(decided.Outcome).ToLowerInvariant()} ({CaseDispositions.Label(decided.Disposition)}).");
+            case CaseFilingDraftedDomainEvent drafted:
+                return new AuditLogMetadata("Information", "Case", "FilingDrafted",
+                    drafted.RefilesFilingId is null
+                        ? $"Case filing {drafted.Number} started."
+                        : $"Case filing {drafted.Number} started, refiling a returned filing.");
+            case CaseFilingChangedDomainEvent:
+                return new AuditLogMetadata("Information", "Case", "FilingChanged", "Case filing changed.");
+            case CaseFilingDiscardedDomainEvent:
+                return new AuditLogMetadata("Information", "Case", "FilingDiscarded", "Draft case filing discarded.");
+            case CaseFiledDomainEvent filed:
+                return new AuditLogMetadata("Information", "Case", "Filed",
+                    $"Case filing {filed.Number} sent to the prosecutor ({CaseFilings.MethodLabel(filed.Method).ToLowerInvariant()}, defendant {CaseFilings.CustodyLabel(filed.CustodyStatus).ToLowerInvariant()}, {filed.ChargeCount} charge(s), {filed.ItemCount} item(s) disclosed, disclosure certified).");
+            case CaseFilingDisclosedDomainEvent disclosed:
+                return new AuditLogMetadata("Information", "Case", "FilingDisclosed",
+                    $"Supplemental disclosure {disclosed.DisclosureNumber} sent to the prosecutor ({disclosed.ItemCount} item(s), certified).");
+            case CaseFilingDecidedDomainEvent decided:
+                return new AuditLogMetadata("Information", "Case", "FilingDecided",
+                    decided.Decision == CaseFilings.Declined
+                        ? $"Prosecutor's decision recorded: declined ({CaseFilings.DeclineReasonLabel(decided.DeclineReason)})."
+                        : $"Prosecutor's decision recorded: {CaseFilings.StatusLabel(decided.Decision).ToLowerInvariant()}.");
+            case CaseFilingPacketExportedDomainEvent exported:
+                return new AuditLogMetadata("Information", "Case", "FilingPacketExported",
+                    exported.DisclosureNumber is { } n
+                        ? $"Filing packet printed or downloaded (filing {exported.FilingNumber}, disclosure {n})."
+                        : $"Draft filing packet previewed (filing {exported.FilingNumber}).");
             case CaseStatusChangedDomainEvent changed:
                 var disposition = changed.Disposition is null ? "" : $" ({CaseDispositions.Label(changed.Disposition)})";
                 return new AuditLogMetadata("Information", "Case", "StatusChanged",

@@ -1,0 +1,372 @@
+using System.Runtime.CompilerServices;
+using Modules.Records.Application.Cases.Filing;
+using QuestPDF.Fluent;
+using QuestPDF.Helpers;
+using QuestPDF.Infrastructure;
+
+namespace Modules.Records.UI.Printing;
+
+/// <summary>
+/// Draws a <see cref="FilingPacket"/> as the PDF bundle a prosecutor's office receives: a cover sheet
+/// (case, defendant, custody, charges, offense, officers, handling notices), a table of contents, the
+/// people on the report, the report and supplements in date order, the activity log, the packet
+/// checklist and the signed disclosure statement. Pure layout: the packet holds every word, already
+/// formatted, so a stored packet always prints the same.
+/// </summary>
+public sealed class FilingPacketPdfDocument : IDocument
+{
+    // Arimo is embedded in this assembly and registered by the citation document's static
+    // constructor; running it here means the packet never depends on a system font.
+    private const string FontFamily = "Arimo";
+
+    static FilingPacketPdfDocument() => RuntimeHelpers.RunClassConstructor(typeof(CitationTexasPdfDocument).TypeHandle);
+
+    private const float BodySize = 9.5f;
+    private const float SmallSize = 8f;
+    private const string Rule = "#9CA3AF";
+    private const string Muted = "#4B5563";
+    private const string Shade = "#F3F4F6";
+
+    private readonly FilingPacket _p;
+
+    public FilingPacketPdfDocument(FilingPacket packet) => _p = packet;
+
+    public DocumentMetadata GetMetadata() => new()
+    {
+        Title = $"{_p.CaseNumber} {_p.Title}",
+        Author = _p.AgencyName,
+        Subject = "Prosecutor filing packet",
+    };
+
+    public void Compose(IDocumentContainer container)
+    {
+        container.Page(page =>
+        {
+            page.Size(PageSizes.Letter);
+            page.Margin(0.6f, Unit.Inch);
+            page.DefaultTextStyle(t => t.FontSize(BodySize).FontFamily(FontFamily).FontColor(Colors.Black));
+
+            page.Header().Element(Header);
+            page.Content().PaddingTop(8).Element(Content);
+            page.Footer().Element(Footer);
+
+            if (_p.IsPreview)
+            {
+                page.Foreground().AlignCenter().AlignMiddle().Rotate(-30)
+                    .Text("DRAFT PREVIEW – NOT SENT").FontSize(48).Bold().FontColor("#D1D5DB");
+            }
+        });
+    }
+
+    private void Header(IContainer c) => c.BorderBottom(1).BorderColor(Rule).PaddingBottom(4).Row(row =>
+    {
+        row.RelativeItem().Column(col =>
+        {
+            col.Item().Text(_p.AgencyName).Bold().FontSize(11);
+            col.Item().Text($"Prosecutor filing packet · Case {_p.CaseNumber}").FontSize(SmallSize).FontColor(Muted);
+        });
+        row.ConstantItem(200).AlignRight().Column(col =>
+        {
+            col.Item().AlignRight().Text(_p.Title).Bold();
+            col.Item().AlignRight().Text(_p.IsPreview ? $"Preview generated {_p.GeneratedAt}" : $"Sent {(_p.Statement?.CertifiedAt ?? _p.FiledAt)}")
+                .FontSize(SmallSize).FontColor(Muted);
+        });
+    });
+
+    private void Footer(IContainer c) => c.BorderTop(1).BorderColor(Rule).PaddingTop(4).Row(row =>
+    {
+        row.RelativeItem().Text("Contains criminal justice information. Victim and juvenile information is not for release.")
+            .FontSize(7).FontColor(Muted);
+        row.ConstantItem(90).AlignRight().Text(t =>
+        {
+            t.DefaultTextStyle(s => s.FontSize(SmallSize).FontColor(Muted));
+            t.Span("Page ");
+            t.CurrentPageNumber();
+            t.Span(" of ");
+            t.TotalPages();
+        });
+    });
+
+    private void Content(IContainer c) => c.Column(col =>
+    {
+        col.Spacing(10);
+        col.Item().Element(Cover);
+        col.Item().Element(Contents);
+        col.Item().Element(People);
+        col.Item().Element(Narratives);
+        col.Item().Element(Activities);
+        col.Item().Element(Checklist);
+        col.Item().Element(Statement);
+    });
+
+    // ---- Cover sheet ----
+
+    private void Cover(IContainer c) => c.Column(col =>
+    {
+        col.Spacing(8);
+        col.Item().Text(_p.IsSupplemental ? "Supplemental disclosure" : "Case filing cover sheet").FontSize(15).Bold();
+
+        if (_p.Notices.Count > 0)
+        {
+            col.Item().Border(1).BorderColor("#B45309").Background("#FFFBEB").Padding(6).Column(n =>
+            {
+                n.Item().Text("Handling").Bold().FontColor("#92400E");
+                foreach (var notice in _p.Notices)
+                    n.Item().Text($"• {notice}").FontSize(SmallSize);
+            });
+        }
+
+        col.Item().Element(x => Fields(x,
+        [
+            ("Case number", _p.CaseNumber),
+            ("RMS incident", $"#{_p.IncidentRecordNumber}"),
+            ("Filing", _p.RefilesFilingNumber is { } r ? $"{_p.FilingNumber} (refiles filing {r})" : _p.FilingNumber.ToString()),
+            ("Disclosure", _p.DisclosureNumber is { } d ? (_p.IsSupplemental ? $"{d} (supplemental)" : d.ToString()) : "Not sent"),
+            ("Receiving office", _p.ProsecutorOffice),
+            ("Prosecutor's case no.", _p.ProsecutorCaseNumber ?? "—"),
+            ("Filed", _p.FiledAt is null ? "—" : $"{_p.FiledAt} by {_p.FiledBy} ({_p.FilingMethod})"),
+            ("Times shown in", _p.TimeZoneName),
+        ]));
+
+        col.Item().Element(x => Section(x, "Defendant"));
+        col.Item().Element(x => PersonBlock(x, _p.Defendant));
+        col.Item().Element(x => Fields(x,
+        [
+            ("Custody at filing", _p.CustodyStatus),
+            ("Arrest", _p.Arrest is null ? "No arrest on this filing" : $"{_p.Arrest.ArrestNumber}, {_p.Arrest.ArrestedAt}"),
+            ("Arrest location", _p.Arrest?.Location ?? "—"),
+            ("Arresting officer", _p.Arrest?.ArrestingOfficer ?? "—"),
+        ]));
+
+        col.Item().Element(x => Section(x, "Charges"));
+        col.Item().Table(t =>
+        {
+            t.ColumnsDefinition(cd =>
+            {
+                cd.ConstantColumn(22);
+                cd.RelativeColumn(4);
+                cd.RelativeColumn(2);
+                cd.RelativeColumn(2);
+                cd.RelativeColumn(1.4f);
+                cd.ConstantColumn(40);
+            });
+            HeaderRow(t, "#", "Offense", "Statute", "Level", "DPS code", "Counts");
+            foreach (var charge in _p.Charges)
+            {
+                var label = charge.Stage == "As accepted" ? $"{charge.Offense} (as accepted)" : charge.Offense;
+                Cells(t, charge.Sequence.ToString(), label, charge.Statute ?? "—", charge.Level ?? "—", charge.DpsOffenseCode ?? "—", charge.Counts.ToString());
+            }
+        });
+
+        col.Item().Element(x => Section(x, "Offense"));
+        col.Item().Element(x => Fields(x,
+        [
+            ("Occurred", _p.Offense.OccurredOn ?? "—"),
+            ("Location", _p.Offense.Location ?? "—"),
+            ("Summary", _p.Offense.Summary),
+        ]));
+
+        col.Item().Element(x => Section(x, "Officers"));
+        col.Item().Element(x => Fields(x, _p.Officers.Select(o => (o.Role, o.Name)).ToArray()));
+    });
+
+    private void Contents(IContainer c) => c.Column(col =>
+    {
+        col.Item().Element(x => Section(x, "Contents"));
+        col.Item().Text($"1. People on the report ({_p.Persons.Count})");
+        col.Item().Text($"2. Report and supplements ({_p.Narratives.Count})");
+        col.Item().Text($"3. Activity log ({_p.Activities.Count})");
+        col.Item().Text($"4. Packet checklist ({_p.Checklist.Count})");
+        col.Item().Text("5. Disclosure statement");
+        col.Item().PaddingTop(2).Text("Media and physical evidence are held outside this packet; the checklist says what is attached separately or to follow.")
+            .FontSize(SmallSize).FontColor(Muted);
+    });
+
+    private void People(IContainer c) => c.Column(col =>
+    {
+        col.Item().Element(x => Section(x, "1. People on the report"));
+        if (_p.Persons.Count == 0)
+        {
+            col.Item().Text("No people are listed on the report.").FontColor(Muted);
+            return;
+        }
+
+        col.Spacing(6);
+        foreach (var person in _p.Persons)
+            col.Item().Element(x => PersonBlock(x, person));
+    });
+
+    private void Narratives(IContainer c) => c.Column(col =>
+    {
+        col.Item().Element(x => Section(x, "2. Report and supplements"));
+        if (_p.Narratives.Count == 0)
+            col.Item().Text(_p.IsSupplemental ? "No new or changed narratives in this disclosure." : "None.").FontColor(Muted);
+
+        foreach (var n in _p.Narratives)
+        {
+            col.Item().PaddingTop(6).Column(item =>
+            {
+                item.Item().Text($"{n.Title} (narrative #{n.RecordNumber})").Bold().FontSize(11);
+                var meta = $"Written {n.WrittenAt} by {n.Author}" + (n.LastChangedAt is { } changed ? $"; last changed {changed}" : "");
+                item.Item().Text(meta).FontSize(SmallSize).FontColor(Muted);
+                if (n.ChangeNote is not null)
+                    item.Item().Text(n.ChangeNote).FontSize(SmallSize).Bold().FontColor("#92400E");
+                item.Item().PaddingTop(3).Text(n.Content).LineHeight(1.3f);
+            });
+        }
+    });
+
+    private void Activities(IContainer c) => c.Column(col =>
+    {
+        col.Item().Element(x => Section(x, "3. Activity log"));
+        col.Item().Text("Every entry on the case, oldest first. Struck entries are included and marked.").FontSize(SmallSize).FontColor(Muted);
+        if (_p.Activities.Count == 0)
+        {
+            col.Item().Text(_p.IsSupplemental ? "No new or changed entries in this disclosure." : "No entries.").FontColor(Muted);
+            return;
+        }
+
+        col.Item().Table(t =>
+        {
+            t.ColumnsDefinition(cd =>
+            {
+                cd.ConstantColumn(80);
+                cd.RelativeColumn(1.4f);
+                cd.RelativeColumn(1.4f);
+                cd.RelativeColumn(4);
+            });
+            HeaderRow(t, "When", "Type", "By", "Summary");
+            foreach (var a in _p.Activities)
+            {
+                Cell(t).Text(a.PerformedAt).FontSize(SmallSize);
+                Cell(t).Text(a.Type).FontSize(SmallSize);
+                Cell(t).Text(a.PerformedBy).FontSize(SmallSize);
+                Cell(t).Column(s =>
+                {
+                    var text = s.Item().Text(a.Summary).FontSize(SmallSize);
+                    if (a.Struck is not null)
+                        text.Strikethrough();
+                    if (a.Struck is not null)
+                        s.Item().Text(a.Struck).FontSize(7).Italic().FontColor(Muted);
+                    if (a.ChangeNote is not null)
+                        s.Item().Text(a.ChangeNote).FontSize(7).Bold().FontColor("#92400E");
+                });
+            }
+        });
+    });
+
+    private void Checklist(IContainer c) => c.Column(col =>
+    {
+        col.Item().Element(x => Section(x, "4. Packet checklist"));
+        if (_p.Checklist.Count == 0)
+        {
+            col.Item().Text("The agency has no packet checklist.").FontColor(Muted);
+            return;
+        }
+
+        col.Item().Table(t =>
+        {
+            t.ColumnsDefinition(cd =>
+            {
+                cd.RelativeColumn(4);
+                cd.RelativeColumn(1.6f);
+                cd.RelativeColumn(3);
+            });
+            HeaderRow(t, "Item", "Answer", "Note");
+            foreach (var item in _p.Checklist)
+                Cells(t, item.Item, item.Answer, item.Note ?? "");
+        });
+    });
+
+    private void Statement(IContainer c) => c.Column(col =>
+    {
+        col.Item().Element(x => Section(x, "5. Disclosure statement"));
+        if (_p.Statement is null)
+        {
+            col.Item().Text("Not certified: this is a preview of a draft filing and has not been sent.").FontColor(Muted);
+            return;
+        }
+
+        col.Item().Text(_p.Statement.Text).LineHeight(1.3f);
+        col.Item().PaddingTop(4).Text(_p.Statement.Authority).FontSize(SmallSize).FontColor(Muted);
+        col.Item().PaddingTop(18).Row(row =>
+        {
+            row.RelativeItem().Column(s =>
+            {
+                s.Item().BorderBottom(1).BorderColor(Colors.Black).Height(16);
+                s.Item().Text($"{_p.Statement.CertifiedBy} (certified in the RMS {_p.Statement.CertifiedAt})").FontSize(SmallSize);
+            });
+            row.ConstantItem(30);
+            row.ConstantItem(140).Column(s =>
+            {
+                s.Item().BorderBottom(1).BorderColor(Colors.Black).Height(16);
+                s.Item().Text("Date").FontSize(SmallSize);
+            });
+        });
+    });
+
+    // ---- Building blocks ----
+
+    private static void Section(IContainer c, string title)
+        => c.PaddingTop(6).BorderBottom(1).BorderColor(Rule).PaddingBottom(2).Text(title).Bold().FontSize(11.5f);
+
+    private static void Fields(IContainer c, (string Label, string Value)[] fields) => c.Table(t =>
+    {
+        t.ColumnsDefinition(cd =>
+        {
+            cd.ConstantColumn(115);
+            cd.RelativeColumn();
+        });
+        foreach (var (label, value) in fields)
+        {
+            t.Cell().PaddingVertical(1.5f).Text(label).FontSize(SmallSize).FontColor(Muted);
+            t.Cell().PaddingVertical(1.5f).Text(value);
+        }
+    });
+
+    private static void PersonBlock(IContainer c, FilingPacketPerson person) => c.Border(1).BorderColor("#E5E7EB").Padding(5).Column(col =>
+    {
+        col.Item().Row(row =>
+        {
+            row.RelativeItem().Text(t =>
+            {
+                t.Span(person.Name).Bold();
+                t.Span($"  ·  {person.Role}").FontColor(Muted);
+            });
+            if (person.IsProtected)
+                row.AutoItem().PaddingLeft(4).Text("PROTECTED").FontSize(7).Bold().FontColor("#B91C1C");
+            if (person.IsJuvenile)
+                row.AutoItem().PaddingLeft(4).Text("JUVENILE").FontSize(7).Bold().FontColor("#B91C1C");
+        });
+
+        var details = new[]
+        {
+            person.DateOfBirth is null ? null : $"DOB {person.DateOfBirth}",
+            person.Sex, person.Race, person.Height, person.Weight,
+            person.DriversLicense is null ? null : $"DL {person.DriversLicense}",
+            person.Identifiers,
+        }.Where(x => !string.IsNullOrWhiteSpace(x));
+        col.Item().Text(string.Join("  ·  ", details)).FontSize(SmallSize);
+
+        var contact = string.Join("  ·  ", new[] { person.Address, person.Phone }.Where(x => !string.IsNullOrWhiteSpace(x)));
+        if (contact.Length > 0)
+            col.Item().Text(contact).FontSize(SmallSize).FontColor(Muted);
+    });
+
+    private static void HeaderRow(TableDescriptor t, params string[] headers)
+    {
+        t.Header(h =>
+        {
+            foreach (var header in headers)
+                h.Cell().Background(Shade).BorderBottom(1).BorderColor(Rule).Padding(3).Text(header).Bold().FontSize(SmallSize);
+        });
+    }
+
+    private static IContainer Cell(TableDescriptor t) => t.Cell().BorderBottom(0.5f).BorderColor("#E5E7EB").Padding(3);
+
+    private static void Cells(TableDescriptor t, params string[] values)
+    {
+        foreach (var value in values)
+            Cell(t).Text(value).FontSize(SmallSize);
+    }
+}

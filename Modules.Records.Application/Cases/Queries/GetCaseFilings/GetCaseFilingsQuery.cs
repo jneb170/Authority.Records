@@ -1,0 +1,193 @@
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases.Filing;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Cases.Queries.GetCaseFilings;
+
+/// <summary>
+/// The filings on a case, what each prosecutor has not received yet, and the choices the filing
+/// forms offer. Null when the case is not found or belongs to another agency.
+/// </summary>
+[RequiresRole(RoleGroups.AgencyStaff)]
+public sealed record GetCaseFilingsQuery(Guid CaseId) : IRequest<CaseFilingsDto?>;
+
+public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupService users)
+    : IRequestHandler<GetCaseFilingsQuery, CaseFilingsDto?>
+{
+    public async Task<CaseFilingsDto?> Handle(GetCaseFilingsQuery request, CancellationToken cancellationToken)
+    {
+        var caseRecord = await db.Cases.AsNoTracking().FirstOrDefaultAsync(c => c.Id == request.CaseId, cancellationToken);
+        if (caseRecord is null)
+            return null;
+
+        var filings = await db.CaseFilings.AsNoTracking()
+            .Where(f => f.CaseId == caseRecord.Id)
+            .OrderBy(f => f.Number)
+            .ToListAsync(cancellationToken);
+
+        var (checklistBlocks, inCustodyDays) = await CaseFilingSupport.GetSettingsAsync(db, caseRecord.AgencyId, cancellationToken);
+        var clock = await CaseCommandSupport.GetClockAsync(db, caseRecord.AgencyId, DateTime.UtcNow, cancellationToken);
+        var disclosable = await CaseDisclosableItems.ReadAsync(db, caseRecord, cancellationToken);
+
+        // People on the report, and arrests linked to it with their charges.
+        var involvements = await db.NameInvolvements.AsNoTracking()
+            .Where(i => i.OwnerType == InvolvementOwnerTypes.Incident && i.OwnerId == caseRecord.IncidentId && i.UnlinkedAtUtc == null)
+            .OrderBy(i => i.SequenceNumber)
+            .Select(i => new { i.NameId, i.RoleId, i.SequenceNumber })
+            .ToListAsync(cancellationToken);
+
+        var arrests = await (
+                from link in db.IncidentArrestLinks.AsNoTracking()
+                where link.IncidentId == caseRecord.IncidentId
+                join a in db.Arrests.AsNoTracking() on link.ArrestId equals a.Id
+                orderby a.ArrestedAt
+                select new { a.Id, a.RecordNumber, a.ArrestNum, a.ArrestedAt, a.NameId })
+            .ToListAsync(cancellationToken);
+        var arrestIds = arrests.Select(a => a.Id).ToList();
+
+        var arrestCharges = await (
+                from link in db.ArrestChargeLinks.AsNoTracking()
+                where arrestIds.Contains(link.ArrestId)
+                join c in db.Charges.AsNoTracking() on link.ChargeId equals c.Id
+                select new { link.ArrestId, c.Id, c.OffenseName, c.StatuteCode, c.StatuteCitation, c.OffenseLevel, c.ChargeLevel, c.StateClass, c.DpsOffenseCode })
+            .ToListAsync(cancellationToken);
+
+        var nameIds = involvements.Select(i => i.NameId)
+            .Concat(arrests.Where(a => a.NameId != null).Select(a => a.NameId!.Value))
+            .Concat(filings.Select(f => f.DefendantNameId))
+            .Distinct().ToList();
+        var names = await db.Names.AsNoTracking()
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(n => nameIds.Contains(n.Id))
+            .ToDictionaryAsync(n => n.Id, cancellationToken);
+
+        var roleIds = involvements.Select(i => i.RoleId).Distinct().ToList();
+        var officeIds = filings.Select(f => f.ProsecutorOfficeId).Distinct().ToList();
+        var picklists = await db.PicklistItems.AsNoTracking()
+            .Where(p => roleIds.Contains(p.Id) || officeIds.Contains(p.Id) ||
+                        (p.AgencyId == caseRecord.AgencyId && p.IsActive &&
+                         (p.PicklistType == PicklistTypes.ProsecutorOffice || p.PicklistType == PicklistTypes.FilingChecklistItem)))
+            .ToListAsync(cancellationToken);
+        string? Label(Guid id) => picklists.FirstOrDefault(p => p.Id == id)?.Label;
+
+        var userIds = filings.SelectMany(f => new[] { (Guid?)f.DraftedByUserId, f.FiledByUserId, f.DecidedByUserId })
+            .Concat(filings.SelectMany(f => f.Disclosures.Select(d => (Guid?)d.CertifiedByUserId)))
+            .Where(id => id is not null && id != Guid.Empty).Select(id => id!.Value).Distinct();
+        var userNames = await users.GetDisplayNamesAsync(userIds, cancellationToken);
+        string? UserName(Guid? id) => id is { } x ? userNames.GetValueOrDefault(x) : null;
+        string NameOf(Guid id) => names.TryGetValue(id, out var n) ? FilingPacketBuilder.FormatName(n) : "Unknown person";
+
+        // Defendant choices: suspects and arrestees first, then everyone else on the report.
+        var defendants = new List<FilingDefendantOptionDto>();
+        foreach (var group in involvements.GroupBy(i => i.NameId))
+        {
+            var roles = group.Select(i => (Value: picklists.FirstOrDefault(p => p.Id == i.RoleId)?.Value, Text: $"{Label(i.RoleId) ?? "Involved"} {i.SequenceNumber}")).ToList();
+            var likely = roles.Any(r => r.Value is "Suspect" or "Arrestee") || arrests.Any(a => a.NameId == group.Key);
+            defendants.Add(new FilingDefendantOptionDto(group.Key, NameOf(group.Key), DobOf(group.Key), string.Join(", ", roles.Select(r => r.Text)), likely));
+        }
+        foreach (var arrest in arrests.Where(a => a.NameId is { } id && defendants.All(d => d.NameId != id)))
+            defendants.Add(new FilingDefendantOptionDto(arrest.NameId!.Value, NameOf(arrest.NameId.Value), DobOf(arrest.NameId.Value), $"Arrest {arrest.ArrestNum}", true));
+
+        string? DobOf(Guid id) => names.TryGetValue(id, out var n) ? n.DateOfBirth?.ToString("MM/dd/yyyy") : null;
+
+        var arrestOptions = arrests
+            .Select(a => new FilingArrestOptionDto(
+                a.Id, a.RecordNumber, a.ArrestNum, clock.ArrestTimeToUtc(a.ArrestedAt), a.NameId,
+                a.NameId is { } id ? NameOf(id) : null,
+                arrestCharges.Where(c => c.ArrestId == a.Id)
+                    .Select(c => new FilingChargeOptionDto(
+                        c.Id, c.OffenseName,
+                        ChargeLabels.Statute(c.StatuteCode, c.StatuteCitation),
+                        ChargeLabels.Level(c.OffenseLevel, c.ChargeLevel, c.StateClass),
+                        c.DpsOffenseCode))
+                    .ToList()))
+            .ToList();
+
+        var nowUtc = DateTime.UtcNow;
+        var filingDtos = filings.Select(f =>
+        {
+            var arrest = arrests.FirstOrDefault(a => a.Id == f.ArrestId);
+            int? daysInCustody = f.IsDraft && f.CustodyStatus == CaseFilings.InCustody && arrest is not null
+                ? Math.Max(0, (int)(nowUtc - clock.ArrestTimeToUtc(arrest.ArrestedAt)).TotalDays)
+                : null;
+            var undisclosed = f.TakesDisclosures ? Undisclosed(disclosable.NotYetDisclosedTo(f), f) : [];
+
+            return new CaseFilingDto(
+                f.Id, f.Number, f.Status, CaseFilings.StatusLabel(f.Status),
+                f.DefendantNameId, NameOf(f.DefendantNameId),
+                f.ArrestId, arrest?.ArrestNum, arrest is null ? null : clock.ArrestTimeToUtc(arrest.ArrestedAt),
+                f.ProsecutorOfficeId, Label(f.ProsecutorOfficeId) ?? "Prosecutor",
+                f.CustodyStatus, CaseFilings.CustodyLabel(f.CustodyStatus),
+                daysInCustody,
+                daysInCustody is { } days && inCustodyDays > 0 && days > inCustodyDays,
+                f.RefilesFilingId is { } refId ? filings.FirstOrDefault(x => x.Id == refId)?.Number : null,
+                filings.FirstOrDefault(x => x.RefilesFilingId == f.Id && x.Status != CaseFilings.Discarded)?.Number,
+                f.DraftedAtUtc, UserName(f.DraftedByUserId),
+                f.FiledAtUtc, UserName(f.FiledByUserId),
+                f.FilingMethod is { } m ? CaseFilings.MethodLabel(m) : null,
+                f.ProsecutorCaseNumber,
+                f.DecidedAtUtc, UserName(f.DecidedByUserId),
+                f.DeclineReason, f.DeclineReason is { } r ? CaseFilings.DeclineReasonLabel(r) : null,
+                f.DecisionNote,
+                f.FiledCharges.Select(Charge).ToList(),
+                f.AcceptedCharges.Select(Charge).ToList(),
+                f.Checklist.OrderBy(c => c.Sequence)
+                    .Select(c => new CaseFilingChecklistDto(c.ItemCode, c.Label, c.Answer, CaseFilings.ChecklistAnswerLabel(c.Answer), c.Note))
+                    .ToList(),
+                f.Disclosures.OrderBy(d => d.Number)
+                    .Select(d => new CaseFilingDisclosureDto(d.Number, d.DisclosedAtUtc, UserName(d.CertifiedByUserId), d.ItemCount, d.IsSupplemental))
+                    .ToList(),
+                undisclosed);
+        }).ToList();
+
+        return new CaseFilingsDto(
+            caseRecord.Id,
+            CaseStatuses.IsWorking(caseRecord.Status),
+            checklistBlocks,
+            inCustodyDays,
+            disclosable.Count,
+            filingDtos,
+            defendants.OrderByDescending(d => d.IsLikelyDefendant).ThenBy(d => d.Name).ToList(),
+            arrestOptions,
+            Options(PicklistTypes.ProsecutorOffice),
+            Options(PicklistTypes.FilingChecklistItem));
+
+        IReadOnlyList<FilingOptionDto> Options(string type) => picklists
+            .Where(p => p.PicklistType == type && p.AgencyId == caseRecord.AgencyId && p.IsActive)
+            .OrderBy(p => p.SortOrder).ThenBy(p => p.Label)
+            .Select(p => new FilingOptionDto(p.Id, p.Value, p.Label))
+            .ToList();
+    }
+
+    private static CaseFilingChargeDto Charge(CaseFilingCharge c)
+        => new(c.Sequence, c.ChargeId, c.OffenseName, c.StatuteCitation, c.OffenseLevel, c.DpsOffenseCode, c.Counts);
+
+    private static IReadOnlyList<UndisclosedItemDto> Undisclosed(CaseDisclosableSet items, CaseFiling filing)
+    {
+        int? Earlier(string type, Guid id) => filing.DisclosedItems
+            .Where(i => i.ItemType == type && i.ItemId == id)
+            .Select(i => (int?)i.DisclosureNumber)
+            .Max();
+
+        return items.Narratives
+            .Select(n => new UndisclosedItemDto(
+                CaseFilings.NarrativeItem, n.Id,
+                $"Narrative #{n.RecordNumber}: {(string.IsNullOrWhiteSpace(n.Title) ? "untitled" : n.Title)}",
+                n.LastChangedAtUtc ?? n.WrittenAtUtc,
+                Earlier(CaseFilings.NarrativeItem, n.Id)))
+            .Concat(items.Activities.Select(a => new UndisclosedItemDto(
+                CaseFilings.ActivityItem, a.Entry.Id,
+                (a.Entry.IsStruck ? "Struck log entry: " : "Log entry: ") + Shorten(a.Entry.Summary),
+                a.Entry.StruckOnUtc ?? a.Entry.LoggedOnUtc,
+                Earlier(CaseFilings.ActivityItem, a.Entry.Id))))
+            .OrderBy(i => i.AtUtc)
+            .ToList();
+    }
+
+    private static string Shorten(string text) => text.Length <= 80 ? text : text[..79] + "…";
+}

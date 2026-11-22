@@ -127,7 +127,7 @@ State defaults belong in a Texas profile applied when a jurisdiction's state is 
 4. **Citation notice reconciliation** against the current checklist; versioned notice
    texts.
 5. **Juvenile determination and workflow,** together with the Juvenile restriction.
-6. **Filing fields,** with the case management work.
+6. **Filing fields,** with the case management work (built 2026-11-22: `CaseFiling`, the art. 2A.209 disclosure statement and the in-custody filing setting; see `investigations-case-management`).
 
 ## Tests
 

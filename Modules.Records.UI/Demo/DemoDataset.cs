@@ -226,6 +226,9 @@ internal static class DemoDataset
         (ConfigurationKeys.CaseSupplementIntervalDays, "7"),
         // Investigators ask; a sergeant approves. The demo agency has enough supervisors for that.
         (ConfigurationKeys.CaseClosureApproval, CaseClosureApprovalModes.Supervisor),
+        // The prosecutor's intake deadline for a defendant in custody; unanswered checklist items warn.
+        (ConfigurationKeys.CaseFilingInCustodyDays, "3"),
+        (ConfigurationKeys.CaseFilingChecklistMode, CaseFilingChecklistModes.Warn),
     ];
 
     /// <summary>

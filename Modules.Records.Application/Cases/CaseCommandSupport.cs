@@ -75,7 +75,7 @@ internal static class CaseCommandSupport
     public static async Task<CaseClock> GetClockAsync(
         IApplicationDbContext db, Guid agencyId, DateTime nowUtc, CancellationToken cancellationToken)
     {
-        string[] keys = [ConfigurationKeys.CaseStalledAfterDays, ConfigurationKeys.CaseSupplementIntervalDays, ConfigurationKeys.TimeZoneId];
+        string[] keys = [ConfigurationKeys.CaseStalledAfterDays, ConfigurationKeys.CaseSupplementIntervalDays, ConfigurationKeys.TimeZoneId, ConfigurationKeys.CaseFilingInCustodyDays];
         var values = await db.AgencyConfigurations
             .AsNoTracking()
             .Where(c => c.AgencyId == agencyId && keys.Contains(c.Key))
@@ -90,7 +90,9 @@ internal static class CaseCommandSupport
             ? d
             : ConfigurationKeys.DefaultCaseSupplementIntervalDays;
 
-        return new CaseClock(nowUtc, AgencyTimeZone.FromConfigValue(Value(ConfigurationKeys.TimeZoneId)), stalled, supplement);
+        var custody = int.TryParse(Value(ConfigurationKeys.CaseFilingInCustodyDays), out var c) && c is >= 0 and <= 30 ? c : 0;
+
+        return new CaseClock(nowUtc, AgencyTimeZone.FromConfigValue(Value(ConfigurationKeys.TimeZoneId)), stalled, supplement, custody);
     }
 
     /// <summary>

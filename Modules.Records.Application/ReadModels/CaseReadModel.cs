@@ -1,4 +1,5 @@
 using Modules.Records.Application.Cases;
+using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
@@ -83,6 +84,27 @@ public sealed class CaseReadModel
     /// </summary>
     public DateTime? RequestReturnedAtUtc { get; private set; }
 
+    /// <summary>Draft filings not yet sent to the prosecutor.</summary>
+    public int FilingDraftCount { get; private set; }
+
+    /// <summary>Filings sent and waiting for the prosecutor's decision.</summary>
+    public int FilingsAwaitingDecision { get; private set; }
+
+    /// <summary>A filing the prosecutor returned for more work has not been refiled.</summary>
+    public bool FilingNeedsRefiling { get; private set; }
+
+    /// <summary>The earliest arrest linked to the incident that no filing covers (by arrest or by defendant).</summary>
+    public DateTime? UnfiledArrestAtUtc { get; private set; }
+
+    /// <summary>The earliest arrest of a draft filing whose defendant is in custody: the in-custody filing clock.</summary>
+    public DateTime? FilingInCustodySinceUtc { get; private set; }
+
+    /// <summary>Status of the most recent filing, discarded drafts aside; null when never filed.</summary>
+    public string? LatestFilingStatus { get; private set; }
+
+    /// <summary>Open, and a draft to send, a returned filing to refile, or an arrest with no filing: the "To file" queue.</summary>
+    public bool ToFile => FilingDraftCount > 0 || FilingNeedsRefiling || UnfiledArrestAtUtc != null;
+
     private CaseReadModel() { } // EF
 
     public static CaseReadModel From(Case source, CaseIncident? incident, CaseProgress progress)
@@ -123,6 +145,14 @@ public sealed class CaseReadModel
         PendingRequestedAtUtc     = pending?.RequestedAtUtc;
         PendingRequestedByUserId  = pending?.RequestedByUserId;
         RequestReturnedAtUtc      = source.ReturnedClosureRequest?.DecidedAtUtc;
+
+        var filing = progress.Filing ?? CaseFilingState.None;
+        FilingDraftCount          = filing.DraftCount;
+        FilingsAwaitingDecision   = filing.AwaitingDecisionCount;
+        FilingNeedsRefiling       = filing.NeedsRefiling;
+        UnfiledArrestAtUtc        = filing.UnfiledArrestAtUtc;
+        FilingInCustodySinceUtc   = filing.InCustodySinceUtc;
+        LatestFilingStatus        = filing.LatestStatus;
 
         if (incident is null)
             return;

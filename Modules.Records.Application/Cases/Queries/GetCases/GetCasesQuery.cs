@@ -38,6 +38,13 @@ public enum CaseQueue
     Screening,
     /// <summary>Suspension and closure requests waiting for a supervisor, oldest request first.</summary>
     Approvals,
+    /// <summary>
+    /// Open cases with something to send the prosecutor: a draft filing, a returned filing not yet
+    /// refiled, or an arrest on the incident with no filing. A defendant in custody comes first,
+    /// longest in custody first, because the prosecutor's intake deadline and the release clock run
+    /// from the arrest.
+    /// </summary>
+    Filing,
 }
 
 /// <param name="InvestigatorUserId">With <see cref="CaseQueue.Open"/>, limits the list to one investigator's caseload.</param>
@@ -108,6 +115,18 @@ public sealed class GetCasesHandler(
                 .Take(MaxRows)
                 .ToList();
         }
+        else if (request.Queue == CaseQueue.Filing)
+        {
+            // In custody first, longest first; then arrests with no filing, oldest first; then the rest.
+            rows = await query
+                .OrderBy(c => c.FilingInCustodySinceUtc == null ? 1 : 0)
+                .ThenBy(c => c.FilingInCustodySinceUtc)
+                .ThenBy(c => c.UnfiledArrestAtUtc == null ? 1 : 0)
+                .ThenBy(c => c.UnfiledArrestAtUtc)
+                .ThenBy(c => c.OpenedAtUtc)
+                .Take(MaxRows)
+                .ToListAsync(cancellationToken);
+        }
         else if (request.Queue == CaseQueue.Approvals)
         {
             rows = await query.OrderBy(c => c.PendingRequestedAtUtc).Take(MaxRows).ToListAsync(cancellationToken);
@@ -157,6 +176,11 @@ public sealed class GetCaseQueueCountsHandler(IApplicationDbContext db, ITenantP
         var overdue     = await CountAsync(CaseQueue.Overdue);
         var toScreen    = await CountAsync(CaseQueue.Screening);
         var approvals   = await CountAsync(CaseQueue.Approvals);
+        var toFile      = await CountAsync(CaseQueue.Filing);
+        var custodyOverdue = clock.InCustodyFilingCutoffUtc is { } custodyCutoff
+            ? await CaseQueues.Filter(cases, CaseQueue.Filing, userId, clock)
+                .CountAsync(c => c.FilingInCustodySinceUtc != null && c.FilingInCustodySinceUtc < custodyCutoff, cancellationToken)
+            : 0;
         var myReturned  = await cases
             .CountAsync(c => c.RequestReturnedAtUtc != null && c.PrimaryInvestigatorUserId == userId, cancellationToken);
 
@@ -179,7 +203,10 @@ public sealed class GetCaseQueueCountsHandler(IApplicationDbContext db, ITenantP
             ToScreen:   toScreen,
             SolvabilityWeighted: screening.Weights.IsWeighted,
             AwaitingApproval: approvals,
-            MyReturnedRequests: myReturned);
+            MyReturnedRequests: myReturned,
+            ToFile:     toFile,
+            ToFileInCustodyOverdue: custodyOverdue,
+            InCustodyFilingDays: clock.InCustodyFilingDays);
     }
 }
 
@@ -207,6 +234,9 @@ internal static class CaseQueues
             CaseQueue.Closed     => query.Where(c => c.Status == Closed),
             CaseQueue.Screening  => query.Where(c => c.AwaitingScreening),
             CaseQueue.Approvals  => query.Where(c => c.PendingRequestKind != null),
+            CaseQueue.Filing     => query.Where(c =>
+                                        c.Status != Suspended && c.Status != Closed &&
+                                        (c.FilingDraftCount > 0 || c.FilingNeedsRefiling || c.UnfiledArrestAtUtc != null)),
             _                    => query,
         };
     }

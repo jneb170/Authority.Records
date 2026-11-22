@@ -40,8 +40,9 @@ public sealed class CloseCaseHandler(IApplicationDbContext db, ITenantProvider t
 
         var hasArrest = await CaseCommandSupport.HasLinkedArrestAsync(db, caseRecord, cancellationToken);
         var openTasks = await CaseCommandSupport.CountOpenTasksAsync(db, caseRecord.Id, cancellationToken);
+        var openFilings = await Filing.CaseFilingSupport.CountOpenFilingsAsync(db, caseRecord.Id, cancellationToken);
 
-        caseRecord.Close(request.Disposition, request.Reason, hasArrest, userId, DateTime.UtcNow, openTasks, selfApproval);
+        caseRecord.Close(request.Disposition, request.Reason, hasArrest, userId, DateTime.UtcNow, openTasks, selfApproval, openFilings);
         await db.SaveChangesAsync(cancellationToken);
     }
 }

@@ -14,6 +14,10 @@ namespace Modules.Records.Application.DTOs;
 /// <param name="PendingRequestKind">"Suspend" or "Close" while a request waits for a supervisor.</param>
 /// <param name="PendingRequestDisposition">The suspension reason or disposition asked for.</param>
 /// <param name="RequestReturnedAtUtc">The latest request was returned to the investigator (and the case is still open).</param>
+/// <param name="UnfiledArrestAtUtc">The earliest arrest on the incident that no filing covers.</param>
+/// <param name="FilingInCustodySinceUtc">The arrest of a draft filing whose defendant is in custody.</param>
+/// <param name="DaysInCustodyUnfiled">Whole days since that arrest.</param>
+/// <param name="IsInCustodyFilingOverdue">Past the agency's in-custody filing deadline.</param>
 public sealed record CaseListItemDto(
     Guid Id,
     Guid IncidentId,
@@ -55,8 +59,19 @@ public sealed record CaseListItemDto(
     DateTime? PendingRequestedAtUtc = null,
     Guid? PendingRequestedByUserId = null,
     string? PendingRequestedByName = null,
-    DateTime? RequestReturnedAtUtc = null)
+    DateTime? RequestReturnedAtUtc = null,
+    int FilingDraftCount = 0,
+    int FilingsAwaitingDecision = 0,
+    bool FilingNeedsRefiling = false,
+    DateTime? UnfiledArrestAtUtc = null,
+    DateTime? FilingInCustodySinceUtc = null,
+    int? DaysInCustodyUnfiled = null,
+    bool IsInCustodyFilingOverdue = false,
+    string? LatestFilingStatus = null)
 {
+    /// <summary>A draft to send, a returned filing to refile or an arrest with no filing: the case is in the "To file" queue.</summary>
+    public bool ToFile => FilingDraftCount > 0 || FilingNeedsRefiling || UnfiledArrestAtUtc is not null;
+
     /// <summary>A suspension or closure request is waiting: the case is in the "Awaiting approval" queue.</summary>
     public bool AwaitingApproval => PendingRequestKind is not null;
 
@@ -247,4 +262,7 @@ public sealed record CaseQueueCountsDto(
     int ToScreen = 0,
     bool SolvabilityWeighted = false,
     int AwaitingApproval = 0,
-    int MyReturnedRequests = 0);
+    int MyReturnedRequests = 0,
+    int ToFile = 0,
+    int ToFileInCustodyOverdue = 0,
+    int InCustodyFilingDays = 0);
