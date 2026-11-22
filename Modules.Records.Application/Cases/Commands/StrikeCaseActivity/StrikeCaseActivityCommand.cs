@@ -1,0 +1,54 @@
+using FluentValidation;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Cases.Commands.StrikeCaseActivity;
+
+/// <summary>
+/// Strikes a mistaken activity-log entry. The entry stays visible, struck through, with who struck
+/// it and why. Its author can strike it; so can a supervisor or admin.
+/// </summary>
+[RequiresRole(RoleNames.Investigator, RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin)]
+public sealed record StrikeCaseActivityCommand(Guid ActivityId, string Reason) : IRequest;
+
+public sealed class StrikeCaseActivityValidator : AbstractValidator<StrikeCaseActivityCommand>
+{
+    public StrikeCaseActivityValidator()
+    {
+        RuleFor(x => x.ActivityId).NotEmpty();
+        RuleFor(x => x.Reason).NotEmpty().WithMessage("Say why the entry is being struck.")
+            .MaximumLength(CaseActivity.MaxStrikeReasonLength);
+    }
+}
+
+public sealed class StrikeCaseActivityHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenantProvider,
+    ICurrentUserContext currentUser) : IRequestHandler<StrikeCaseActivityCommand>
+{
+    public async Task Handle(StrikeCaseActivityCommand request, CancellationToken cancellationToken)
+    {
+        // The agency filter hides another agency's entries, so "not found" also covers "not yours".
+        var entry = await db.CaseActivities.FirstOrDefaultAsync(a => a.Id == request.ActivityId, cancellationToken)
+                    ?? throw new InvalidOperationException("Activity entry not found.");
+        var userId = tenantProvider.GetUserId();
+
+        var isManager = RoleNames.CaseManagers.Any(currentUser.IsInRole);
+        if (!isManager && entry.PerformedByUserId != userId)
+            throw new UnauthorizedAccessException("Only the entry's author or a supervisor can strike it.");
+
+        entry.Strike(request.Reason, userId, DateTime.UtcNow);
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new InvalidOperationException("Someone else changed this entry at the same time. Reload the case and try again.");
+        }
+    }
+}

@@ -164,7 +164,11 @@ internal static class DemoDataset
         }
 
         if (await db.Names.IgnoreQueryFilters().AnyAsync(n => n.JurisdictionId == jurisdictionId))
+        {
+            // Databases seeded before case management get their cases here.
+            await EnsureCasesSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             return;
+        }
 
         var seeder = new Seeder(sp, db, logger);
         await seeder.RunAsync();
@@ -179,10 +183,24 @@ internal static class DemoDataset
             logger.LogWarning(ex, "Demo dataset: could not continue the incident number sequence.");
         }
 
+        await EnsureCasesSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
+
         logger.LogInformation(
             "Demo dataset seeded for agency {AgencyId}: {Locations} locations, {Names} names, {Incidents} incidents, {Arrests} arrests, {Citations} citations ({Failures} step(s) failed).",
             agencyId, seeder.Locations.Count, seeder.Names.Count, seeder.Incidents.Count,
             seeder.Arrests.Count, seeder.Citations.Count, seeder.Failures);
+    }
+
+    private static async Task EnsureCasesSafelyAsync(IServiceProvider sp, AppDbContext db, Guid jurisdictionId, Guid agencyId, ILogger logger)
+    {
+        try
+        {
+            await DemoCases.EnsureCasesAsync(sp, db, jurisdictionId, agencyId, logger);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Demo dataset: could not open the demo cases.");
+        }
     }
 
     // ------------------------------------------------------------------
@@ -201,6 +219,13 @@ internal static class DemoDataset
         (ConfigurationKeys.LockTimeoutSeconds, "600"),
         (ConfigurationKeys.NarrativeLockTimeoutSeconds, "3600"),
         (ConfigurationKeys.MapStartCoordinates, "33.0200,-96.6990"),
+        (ConfigurationKeys.CaseIntakeMode, CaseIntakeModes.Queue),
+        // Far shorter than a real agency's month, so the demo dataset (two weeks deep) has a quiet case to show.
+        (ConfigurationKeys.CaseStalledAfterDays, "4"),
+        // A week rather than a month, for the same reason: the active case owes a progress supplement.
+        (ConfigurationKeys.CaseSupplementIntervalDays, "7"),
+        // Investigators ask; a sergeant approves. The demo agency has enough supervisors for that.
+        (ConfigurationKeys.CaseClosureApproval, CaseClosureApprovalModes.Supervisor),
     ];
 
     /// <summary>
@@ -463,6 +488,7 @@ internal static class DemoDataset
     private const string AssaultBodilyInjury = "dps:13990001|Assault Causing Bodily Injury"; // PC 22.01(a)(1), Class A
     private const string Harassment = "dps:13160012|Harassment";                // PC 42.07(c), Class B
     private const string MarijuanaUnder2Oz = "dps:35620008|Possession of Marijuana < 2 oz"; // HSC 481.121(b)(1), Class B
+    private const string Theft750To2500 = "dps:23990193|Larceny-Theft";                     // PC 31.03(e)(3), Class A
 
     private static readonly IncidentSeed[] IncidentSeeds =
     [
@@ -549,6 +575,24 @@ internal static class DemoDataset
             "The driver, Tyler Simmons, admitted to having marijuana. A search revealed a plastic bag of a green leafy substance (field weight 0.6 oz) and a glass pipe. " +
             "Simmons was arrested (see linked arrest). The evidence was tagged and submitted to the property room.",
             RecordStatus.Closed),
+
+        // Two thefts with little to go on, so the "To screen" queue has a real choice to sort: a
+        // car break-in where only the laptop's serial number is a lead, and a parcel taken from a
+        // doorway with nothing at all.
+        new("car-break-in", "26-004583", "CFS-26-019088",
+            "Theft from a vehicle at @15th Apartments: passenger window broken overnight and a laptop bag taken from the floorboard.",
+            "pecan610", Days(2) + Hours(5), [Theft750To2500],
+            "The owner reported that the front passenger window of her 2017 Honda Civic was broken while it was parked in the resident lot overnight, and a black laptop bag was taken from the floorboard. " +
+            "The bag held a Dell Latitude laptop (about $900); the owner provided the serial number from the purchase receipt.\n\n" +
+            "No one in the neighboring units heard or saw anything, and the lot has no cameras. No suspect information. The serial number was entered as stolen property.",
+            RecordStatus.Open),
+
+        new("porch", "26-004579", "CFS-26-019061",
+            "Package theft: a delivered parcel (clothing, about $45) was taken from an apartment doorway at @15th Apartments.",
+            "lakeview88", Days(3) + Hours(1), ["Theft Under $100"],
+            "The resident reported that a parcel the carrier's app showed as delivered at 1:12 PM was gone when she returned at 5:30 PM. The parcel held clothing worth about $45.\n\n" +
+            "There are no cameras covering the breezeway and no neighbors were home. No suspect information. The resident was advised to report the loss to the seller.",
+            RecordStatus.Open),
     ];
 
     private static readonly ArrestSeed[] ArrestSeeds =

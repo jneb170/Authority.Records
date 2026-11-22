@@ -1,9 +1,134 @@
 # Case management in Authority.Records: proposed design
 
-This is a proposal, not a description of existing code. Nothing here is built. Check the
-repository before relying on any name in this file, and follow
-`Documents/records-module-blueprint.md` and `Documents/feature-template.md` when turning a
-slice of it into a feature.
+This started as a proposal. **Steps 1 to 5 of the build order are now built** (see "What is
+built" below). Filing (6) and clearance (7) are still a proposal. Check the repository before relying on any name in this file, and
+follow `Documents/records-module-blueprint.md` and `Documents/feature-template.md` when
+turning a slice of it into a feature.
+
+## What is built
+
+- `Case` aggregate (`Modules.Records.Domain/Entities/Case.cs`) with `CaseStatus`,
+  `CaseDispositions` (fixed codes, not yet a picklist), owned `CaseAssignments` and
+  `CaseStatusChanges`, events `CaseOpened`, `CaseAssigned`, `CaseUnassigned`,
+  `CaseStatusChanged`. It inherits `AggregateRoot`, not `LockableAggregateRoot`.
+- Intake: `OpenIncidentHandler` opens the case in the same save, per the agency setting
+  `CaseIntakeMode` (`Queue` default, `ReportingOfficer` for small agencies, `Manual`).
+  `OpenCaseCommand` opens one by hand (incidents opened before this existed).
+- Commands in `Modules.Records.Application/Cases`: assign/reassign, return to queue,
+  change status (primary investigator or supervisor), suspend, close, reopen.
+  Suspend and close go through the approval workflow below; reopen is a supervisor action.
+- `CaseReadModel`, projection, read-model rebuild, queues (`GetCasesQuery` with
+  `CaseQueue`), counts, caseload, assignees (`ICaseAssigneeDirectory`).
+- `Investigator` role; `InvestigativeUnit` picklist; pages `/cases` and
+  `/incidents/{n}/case`, and a case panel on the incident page.
+- Activity log (step 2): `CaseActivity` (`Modules.Records.Domain/Entities/CaseActivity.cs`),
+  created by `Case.LogActivity` but stored in its own `CaseActivities` table with its own
+  `RowVersion` rather than as an owned collection, so logging never modifies the case row
+  and never conflicts with another entry or a reassignment. Type from the
+  `CaseActivityType` picklist; performed time separate from logged time; optional link to a
+  narrative on the incident. Strike keeps the entry with who, when and why. Events
+  `CaseActivityLogged`, `CaseActivityStruck` carry ids and the type code only.
+  `LogCaseActivityCommand` (primary investigator or supervisor; not on a closed case) and
+  `StrikeCaseActivityCommand` (author or supervisor).
+- Supplements are the existing `Narrative` on the incident: the case page lists the report
+  and supplements and lets the investigator write one without taking the incident lock
+  (they may edit only their own there; deleting stays a supervisor action on the incident).
+  Narratives have no supplement type or review state yet.
+- `CaseReadModel.LastActivityAtUtc`: latest non-struck entry or narrative written on the
+  incident since the case opened (`CaseActivityClock`, used by the projection and the
+  rebuild). The "No recent activity" queue (`CaseQueue.Stalled`) holds assigned, open cases
+  with nothing logged, written or assigned in the agency's `CaseStalledAfterDays` (default
+  30); a reassignment restarts the clock. Counts and the caseload carry the number too.
+- Activity is always recorded as performed by the signed-in user; logging on someone
+  else's behalf, persons involved and time spent are not built.
+- Tasks and due dates (step 5): `CaseTask` (`Modules.Records.Domain/Entities/CaseTask.cs`),
+  created by `Case.AssignTask` and stored in its own `CaseTasks` table like activities. Type
+  from `CaseActivityType`, short instructions, an assignee who can hold cases (the primary
+  investigator hands work to a patrol officer or colleague without giving up the case) and a
+  `DateOnly` due date in the agency's calendar, overdue from the day after. `Case.CompleteTask`
+  logs the activity of the task's type and links it; cancel needs a reason and keeps the task.
+  Assign: primary investigator or supervisor; complete: assignee, primary investigator or
+  supervisor; change (assignee, due date) and cancel: whoever assigned it, the primary
+  investigator or a supervisor. Suspend and close refuse while tasks are open (`case.open-tasks`;
+  the design only required it for closing, but a suspended case is not being worked either).
+  Reassigning a case moves the previous investigator's open tasks to the new one.
+  Events `CaseTaskAssigned`, `CaseTaskChanged`, `CaseTaskCompleted`, `CaseTaskCancelled` carry
+  ids, the type code and dates, never the instructions.
+- `CaseReadModel` gains `OpenTaskCount`, `NextTaskDueOn`, `LastSupplementAtUtc`. Queues:
+  "Overdue" (`CaseQueue.Overdue`: an open task past due, or an active case whose progress
+  supplement is past due) and "My tasks" (`GetMyCaseTasksQuery`, the signed-in user's open tasks
+  on any case). The progress-supplement interval is the agency setting
+  `CaseSupplementIntervalDays` (default 30, 0 for off): the clock starts at the latest of the move
+  to Active, the assignment and the last supplement, so a pending status stops it and a return to
+  Active starts it again. `CaseClock` holds now, the agency time zone and both intervals.
+- Not built for tasks: notifications (assignees see tasks in "My tasks" and on the case only),
+  recurring tasks, an automatic first-victim-contact task on assignment, supervisor review
+  tasks, tasks on cases the assignee may not otherwise see (restricted cases do not exist yet).
+- Screening and solvability (step 4): `SolvabilityFactors` is a fixed list of ten codes with
+  labels and hints (the table in `case-lifecycle.md`), not a picklist, because agencies use the
+  research list as is and the codes are stored. `CaseSolvabilityAssessment`
+  (`Modules.Records.Domain/Entities/CaseSolvabilityAssessment.cs`) records which are present, in
+  its own append-only table like activities: the latest row is current and earlier rows show that
+  the reporting officer answered one way and the screener changed it. Created by
+  `Case.AssessSolvability` (not on a closed case); the reporting officer (incident `CreatedBy`),
+  the primary investigator or a supervisor may answer. The case page pre-fills the checklist
+  from the report; today that is only "suspect named" and "suspect located" when an arrest or
+  citation is linked, because the incident has no involved persons, vehicles or property yet.
+- The screening decision lives on the `Case` row (`ScreeningDecision`, `ScreeningDeclineReason`,
+  `ScreenedAtUtc`, `ScreenedByUserId`). `AwaitingScreening` = unassigned, never assigned, not
+  screened, so `ReportingOfficer` intake and any direct assignment skip screening without a
+  separate step (rule 4 of the working method). `ScreenInCaseCommand` (supervisor) accepts it,
+  optionally routes it to a unit and assigns an investigator in the same save; without one it
+  waits in "Unassigned". `ScreenOutCaseCommand` (supervisor) takes a coded reason
+  (`CaseScreening.DeclineReasons`: no workable factors, victim declines, non-criminal, handled by
+  patrol, referred) and an explanation, optionally logs a victim-contact activity saying how the
+  victim was told, and closes the case with "Closed at intake". `Case.Close` refuses that
+  disposition now, so "closed at intake" always has a screening decision behind it. Reopening a
+  screened-out case clears the decision and returns it to "To screen".
+- Queue "To screen" (`CaseQueue.Screening`, the supervisor's default tab when it has cases):
+  felonies first (most serious linked charge, by `OffenseLevel`), then the solvability score,
+  then age; cases never assessed come after scored ones. Score = number of factors present, or
+  the weighted sum under the agency setting `CaseSolvabilityWeights`
+  ("SuspectNamed=5; WitnessExists=3", unset by default); `CaseSolvabilityThreshold` (0, off, by
+  default) marks cases under it as "Below threshold". The score sorts and advises; nothing closes
+  a case automatically.
+- Events `CaseSolvabilityAssessed` (factor codes and count) and `CaseScreened` (decision, reason
+  code, unit) carry codes only; the explanation stays in the status history.
+- Not built for screening: a per-offense "always assign" rule (felonies are only sorted first
+  and flagged on the screen-out form), screening intervals and an overdue-screening queue,
+  factors derived from involved persons or property (they don't exist yet), the officer
+  answering the checklist inside the incident report form (they answer it on the case page,
+  linked from the incident's case panel), and a victim letter template.
+- Suspension and closure approval (rest of step 3): `CaseClosureRequest`
+  (`Modules.Records.Domain/Entities/CaseClosureRequest.cs`), owned by `Case` like the assignment and
+  status history (`CaseClosureRequests` table), because asking changes what may happen to the case
+  and must conflict with a concurrent reassignment. Kind `Suspend` or `Close`, the disposition and
+  explanation asked for, requester and time, outcome (`Pending`, `Approved`, `Returned`,
+  `Withdrawn`) with decider, time and note. At most one pending.
+- The investigator asks (`RequestCaseSuspensionCommand`, `RequestCaseClosureCommand`: primary
+  investigator only; the same rules as suspending or closing, including open tasks and "cleared by
+  arrest" needing an arrest). A supervisor approves (`ApproveCaseClosureCommand`, optional note; the
+  rules are checked again, so a task added since stops it) or returns it (`ReturnCaseClosureCommand`,
+  note required). The requester or investigator withdraws (`WithdrawCaseClosureRequestCommand`).
+  Reassigning, returning to the queue or reopening a suspended case withdraws a pending request.
+- Separation of duties in the aggregate: the approver is neither the case's primary investigator
+  nor whoever asked (`case.approve.own-case`, `case.approve.own-request`), so a sergeant working a
+  case needs another supervisor. `SuspendCaseCommand` and `CloseCaseCommand` stay as the one-step form
+  for an approver (a supervisor not on the case, or an unassigned case) and record the request already
+  approved by them. The agency setting `CaseClosureApproval` (`Supervisor` default, `SelfApproval`)
+  lets the investigator suspend or close their own case in one step (rule 4 of the working method).
+- Queue "Awaiting approval" (`CaseQueue.Approvals`, oldest request first; a supervisor's default tab
+  while it has requests); "Returned" badge in the investigator's list and a banner with the note on
+  the case page; asking again pre-fills the returned request. History shows "Asked to suspend",
+  "Suspension approved" or "Request ... returned/withdrawn"; one-step decisions show as the status
+  change only. Events `CaseClosureRequested` and `CaseClosureRequestDecided` carry codes, not text.
+- Not built for approval: notifications (the queue is the notice), a victim-notification field on the
+  request (the investigator logs the contact as activity), the solvability prompt beyond a note on
+  the approval form listing factors still present, evidence disposition before closing (there is no
+  evidence module), editable disposition labels (dispositions are fixed codes), and approval routing
+  by unit or chain of command (any supervisor in the agency approves).
+- Not built: filings, clearance, restricted cases, assisting investigators, bulk reassignment,
+  notifications.
 
 ## Contents
 

@@ -162,6 +162,32 @@ public static partial class PicklistDefaults
                 ("four_lane_undivided", "4 lane undivided"),
                 ("four_lane_divided", "4 lane divided")
             ],
+            PicklistTypes.InvestigativeUnit =>
+            [
+                ("CrimesAgainstPersons", "Crimes Against Persons"),
+                ("PropertyCrimes",       "Property Crimes"),
+                ("Juvenile",             "Juvenile"),
+                ("Narcotics",            "Narcotics"),
+                ("TrafficInvestigations","Traffic Investigations"),
+                ("PatrolFollowUp",       "Patrol Follow-up"),
+            ],
+            PicklistTypes.CaseActivityType =>
+            [
+                ("VictimContact",        "Victim contact"),
+                ("WitnessInterview",     "Witness interview"),
+                ("SuspectInterview",     "Suspect interview"),
+                ("Canvass",              "Neighborhood canvass"),
+                ("VideoReview",          "Video review"),
+                ("RecordsRequest",       "Records request or subpoena"),
+                ("PawnCheck",            "Pawn check"),
+                ("LabSubmission",        "Lab submission"),
+                ("PhotoLineup",          "Photo lineup"),
+                ("SearchWarrant",        "Search warrant"),
+                ("ArrestWarrant",        "Arrest warrant"),
+                ("Surveillance",         "Surveillance"),
+                ("ProsecutorConference", "Prosecutor conference"),
+                ("Other",                "Other"),
+            ],
             _ => MasterIndexDefaults(picklistType)
         };
 }

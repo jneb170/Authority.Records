@@ -31,6 +31,10 @@ public interface IApplicationDbContext
     DbSet<ArrestChargeLink> ArrestChargeLinks { get; }
     DbSet<CitationChargeLink> CitationChargeLinks { get; }
     DbSet<IncidentChargeLink> IncidentChargeLinks { get; }
+    DbSet<Case> Cases { get; }
+    DbSet<CaseActivity> CaseActivities { get; }
+    DbSet<CaseTask> CaseTasks { get; }
+    DbSet<CaseSolvabilityAssessment> CaseSolvabilityAssessments { get; }
     DbSet<NameInvolvement> NameInvolvements { get; }
     DbSet<LocationInvolvement> LocationInvolvements { get; }
 
@@ -45,6 +49,7 @@ public interface IApplicationDbContext
     DbSet<NarrativeLinkReadModel> NarrativeLinkReadModels { get; }
     DbSet<IncidentArrestLinkReadModel> IncidentArrestLinkReadModels { get; }
     DbSet<IncidentCitationLinkReadModel> IncidentCitationLinkReadModels { get; }
+    DbSet<CaseReadModel> CaseReadModels { get; }
     DbSet<AuditLogReadModel> AuditLogReadModels { get; }
     DbSet<InvolvementReadModel> InvolvementReadModels { get; }
     DbSet<NameMatchKeyReadModel> NameMatchKeyReadModels { get; }

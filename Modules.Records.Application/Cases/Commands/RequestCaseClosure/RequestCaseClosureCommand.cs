@@ -1,0 +1,44 @@
+using FluentValidation;
+using MediatR;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Cases.Commands.RequestCaseClosure;
+
+/// <summary>
+/// The case's investigator asks for it to be closed with a disposition. The closing rules apply
+/// now and again on approval. Returns the request id.
+/// </summary>
+[RequiresRole(RoleNames.Investigator, RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin)]
+public sealed record RequestCaseClosureCommand(Guid CaseId, string Disposition, string Reason) : IRequest<Guid>;
+
+public sealed class RequestCaseClosureValidator : AbstractValidator<RequestCaseClosureCommand>
+{
+    public RequestCaseClosureValidator()
+    {
+        RuleFor(x => x.CaseId).NotEmpty();
+        RuleFor(x => x.Disposition).Must(CaseDispositions.IsClosingDisposition)
+            .WithMessage("Choose a closing disposition.");
+        RuleFor(x => x.Reason).NotEmpty().WithMessage("Describe the outcome before closing the case.")
+            .MaximumLength(Case.MaxReasonLength);
+    }
+}
+
+public sealed class RequestCaseClosureHandler(IApplicationDbContext db, ITenantProvider tenantProvider)
+    : IRequestHandler<RequestCaseClosureCommand, Guid>
+{
+    public async Task<Guid> Handle(RequestCaseClosureCommand request, CancellationToken cancellationToken)
+    {
+        var caseRecord = await CaseCommandSupport.LoadAsync(db, request.CaseId, cancellationToken);
+        var userId = tenantProvider.GetUserId();
+        CaseCommandSupport.EnsureIsInvestigator(caseRecord, userId, "close");
+
+        var hasArrest = await CaseCommandSupport.HasLinkedArrestAsync(db, caseRecord, cancellationToken);
+        var openTasks = await CaseCommandSupport.CountOpenTasksAsync(db, caseRecord.Id, cancellationToken);
+        var created = caseRecord.RequestClosure(request.Disposition, request.Reason, hasArrest, userId, DateTime.UtcNow, openTasks);
+        await db.SaveChangesAsync(cancellationToken);
+        return created.Id;
+    }
+}

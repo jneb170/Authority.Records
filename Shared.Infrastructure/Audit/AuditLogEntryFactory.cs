@@ -166,6 +166,57 @@ internal static class AuditLogEntryFactory
                 $"Configuration {deleted.Key} deleted (was \"{deleted.PreviousValue}\"); the default now applies.");
         }
 
+        // Case events: say what changed without the free-text reason, which stays in the case history.
+        switch (domainEvent)
+        {
+            case CaseOpenedDomainEvent:
+                return new AuditLogMetadata("Information", "Case", "Created", "Case opened.");
+            case CaseAssignedDomainEvent assigned:
+                return new AuditLogMetadata("Information", "Case", "Assigned",
+                    assigned.PreviousInvestigatorUserId is null ? "Case assigned." : "Case reassigned.");
+            case CaseUnassignedDomainEvent:
+                return new AuditLogMetadata("Information", "Case", "Unassigned", "Case returned to the unassigned queue.");
+            case CaseActivityLoggedDomainEvent logged:
+                return new AuditLogMetadata("Information", "Case", "ActivityLogged",
+                    $"Case activity logged ({logged.TypeCode}).");
+            case CaseActivityStruckDomainEvent:
+                return new AuditLogMetadata("Information", "Case", "ActivityStruck", "Case activity entry struck.");
+            case CaseTaskAssignedDomainEvent task:
+                return new AuditLogMetadata("Information", "Case", "TaskAssigned",
+                    $"Case task assigned ({task.TypeCode}, due {task.DueOn:yyyy-MM-dd}).");
+            case CaseTaskChangedDomainEvent taskChanged:
+                return new AuditLogMetadata("Information", "Case", "TaskChanged",
+                    taskChanged.PreviousAssigneeUserId != taskChanged.AssigneeUserId
+                        ? (taskChanged.PreviousDueOn != taskChanged.DueOn
+                            ? $"Case task reassigned and due date moved to {taskChanged.DueOn:yyyy-MM-dd}."
+                            : "Case task reassigned.")
+                        : $"Case task due date moved from {taskChanged.PreviousDueOn:yyyy-MM-dd} to {taskChanged.DueOn:yyyy-MM-dd}.");
+            case CaseTaskCompletedDomainEvent:
+                return new AuditLogMetadata("Information", "Case", "TaskCompleted", "Case task completed.");
+            case CaseTaskCancelledDomainEvent:
+                return new AuditLogMetadata("Information", "Case", "TaskCancelled", "Case task cancelled.");
+            case CaseSolvabilityAssessedDomainEvent assessed:
+                return new AuditLogMetadata("Information", "Case", "SolvabilityAssessed",
+                    assessed.FactorCount == 0
+                        ? "Case solvability factors recorded (none present)."
+                        : $"Case solvability factors recorded ({assessed.Factors.Replace(",", ", ")}).");
+            case CaseScreenedDomainEvent screened:
+                return new AuditLogMetadata("Information", "Case", "Screened",
+                    screened.Decision == CaseScreening.Declined
+                        ? $"Case screened out ({CaseScreening.DeclineReasonLabel(screened.DeclineReason)})."
+                        : "Case screened in for follow-up.");
+            case CaseClosureRequestedDomainEvent requested:
+                return new AuditLogMetadata("Information", "Case", "ClosureRequested",
+                    $"Case {CaseClosureRequests.KindLabel(requested.Kind)} requested ({CaseDispositions.Label(requested.Disposition)}).");
+            case CaseClosureRequestDecidedDomainEvent decided:
+                return new AuditLogMetadata("Information", "Case", "ClosureRequestDecided",
+                    $"Case {CaseClosureRequests.KindLabel(decided.Kind)} request {CaseClosureRequests.OutcomeLabel(decided.Outcome).ToLowerInvariant()} ({CaseDispositions.Label(decided.Disposition)}).");
+            case CaseStatusChangedDomainEvent changed:
+                var disposition = changed.Disposition is null ? "" : $" ({CaseDispositions.Label(changed.Disposition)})";
+                return new AuditLogMetadata("Information", "Case", "StatusChanged",
+                    $"Case status changed from {CaseStatuses.Label(changed.PreviousStatus)} to {CaseStatuses.Label(changed.NewStatus)}{disposition}.");
+        }
+
         var eventName = type.Name.EndsWith("DomainEvent", StringComparison.Ordinal)
             ? type.Name[..^"DomainEvent".Length]
             : type.Name;

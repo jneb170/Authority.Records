@@ -1,0 +1,609 @@
+@page "/cases"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Modules.Records.UI.Authorization.RecordsAuthorizationPolicies.RecordsRead)]
+@using Modules.Records.Application.Cases.Queries.GetCases
+@inject ICaseService CaseService
+@inject IAgencyClock Clock
+@inject ICurrentUserContext CurrentUser
+@inject ITenantProvider TenantProvider
+@inject NavigationManager Nav
+
+<AppPageTitle Title="Cases" />
+
+<PageHeader Icon="bi-folder2-open" Title="Cases" Subtitle="Investigative follow-up: who has each case and where it stands" />
+
+<StatusMessage Kind="error" Message="@_error" OnDismiss="() => _error = null" />
+
+@if (_counts is not null)
+{
+    <ul class="nav nav-tabs case-queue-tabs mb-3" role="tablist">
+        @foreach (var tab in Tabs)
+        {
+            <li class="nav-item" role="presentation">
+                <a class="nav-link @(IsCurrent(tab) ? "active" : "")"
+                   role="tab"
+                   aria-selected="@(IsCurrent(tab) ? "true" : "false")"
+                   href="/cases?queue=@tab.Key">
+                    @tab.Label
+                    <span class="badge rounded-pill @TabBadgeClass(tab) ms-1">@tab.Count</span>
+                </a>
+            </li>
+        }
+    </ul>
+}
+
+<div>
+    <div>
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <div class="small text-muted me-auto">@QueueDescription</div>
+            <input class="form-control form-control-sm case-queue-search" placeholder="Case # or summary…"
+                   aria-label="Search cases" @bind="_search" @bind:event="oninput" @onkeyup="OnSearchKey" />
+        </div>
+
+        @if (_loading)
+        {
+            <LoadingSpinner />
+        }
+        else if (_showTasks)
+        {
+            <div class="table-responsive list-table-shell">
+                <table class="table table-hover list-page-table case-queue-table">
+                    <caption class="visually-hidden">My tasks</caption>
+                    <thead>
+                        <tr>
+                            <th>Due</th>
+                            <th>Task</th>
+                            <th>Case #</th>
+                            <th class="d-none d-md-table-cell">Summary</th>
+                            <th class="d-none d-lg-table-cell">Investigator</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (VisibleTasks.Count == 0)
+                        {
+                            <EmptyState Columns="6" Message="You have no open tasks."
+                                        SubMessage="Tasks you are given on any case show here, overdue first." />
+                        }
+                        @foreach (var item in VisibleTasks)
+                        {
+                            var t = item.Task;
+                            <tr>
+                                <td class="text-nowrap">
+                                    <span class="@(t.IsOverdue ? "case-queue-due-overdue" : "")">@t.DueOn.ToString("MM/dd/yyyy")</span>
+                                    @if (t.IsOverdue)
+                                    {
+                                        <div class="small text-danger">@CasePanel.AgeText(t.DaysOverdue) overdue</div>
+                                    }
+                                </td>
+                                <td>
+                                    <div class="fw-semibold">@t.TypeLabel</div>
+                                    <div class="small case-queue-summary" title="@t.Instructions">@t.Instructions</div>
+                                </td>
+                                <td class="text-nowrap">
+                                    <a href="/incidents/@item.IncidentRecordNumber/case" class="fw-semibold">
+                                        @(string.IsNullOrWhiteSpace(item.IncidentNum) ? $"#{item.IncidentRecordNumber}" : item.IncidentNum)
+                                    </a>
+                                </td>
+                                <td class="case-queue-summary d-none d-md-table-cell" title="@item.IncidentSummary">@item.IncidentSummary</td>
+                                <td class="d-none d-lg-table-cell">@(item.PrimaryInvestigatorName ?? "Unassigned")</td>
+                                <td class="text-end">
+                                    <a class="btn btn-sm btn-outline-primary" href="/incidents/@item.IncidentRecordNumber/case">Open</a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        else if (_rows is not null && _queue == CaseQueue.Approvals)
+        {
+            <div class="table-responsive list-table-shell">
+                <table class="table table-hover list-page-table case-queue-table case-approval-table">
+                    <caption class="visually-hidden">Suspension and closure requests awaiting approval</caption>
+                    <thead>
+                        <tr>
+                            <th>Case #</th>
+                            <th class="d-none d-md-table-cell">Summary</th>
+                            <th>Asked for</th>
+                            <th>Asked by</th>
+                            <th>Waiting</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (_rows.Count == 0)
+                        {
+                            <EmptyState Columns="6" Message="@EmptyMessage" SubMessage="@EmptySubMessage" />
+                        }
+                        @foreach (var c in _rows)
+                        {
+                            var own = c.PendingRequestedByUserId == _currentUserId || c.PrimaryInvestigatorUserId == _currentUserId;
+                            <tr>
+                                <td class="text-nowrap">
+                                    <a href="/incidents/@c.IncidentRecordNumber/case" class="fw-semibold">
+                                        @(string.IsNullOrWhiteSpace(c.IncidentNum) ? $"#{c.IncidentRecordNumber}" : c.IncidentNum)
+                                    </a>
+                                </td>
+                                <td class="case-queue-summary d-none d-md-table-cell" title="@c.IncidentSummary">@c.IncidentSummary</td>
+                                <td>
+                                    <div class="fw-semibold">@(c.PendingRequestKind == CaseClosureRequests.Suspend ? "Suspend" : "Close")</div>
+                                    <div class="small text-muted">@CaseDispositions.Label(c.PendingRequestDisposition)</div>
+                                </td>
+                                <td>
+                                    <div>@(c.PendingRequestedByName ?? "Unknown user")</div>
+                                    @if (c.PendingRequestedByUserId != c.PrimaryInvestigatorUserId && c.PrimaryInvestigatorName is not null)
+                                    {
+                                        <div class="small text-muted">Investigator: @c.PrimaryInvestigatorName</div>
+                                    }
+                                </td>
+                                <td class="text-nowrap">
+                                    @if (c.PendingRequestedAtUtc is { } asked)
+                                    {
+                                        var waited = Math.Max(0, (int)(DateTime.UtcNow - asked).TotalDays);
+                                        <span class="@WaitClass(waited)" title="Asked @Clock.Format(asked, "MM/dd/yyyy HH:mm")">@CasePanel.AgeText(waited)</span>
+                                    }
+                                </td>
+                                <td class="text-end">
+                                    @if (IsManager && !own)
+                                    {
+                                        <a class="btn btn-sm btn-primary" href="/incidents/@c.IncidentRecordNumber/case">Review</a>
+                                    }
+                                    else
+                                    {
+                                        <a class="btn btn-sm btn-outline-primary" href="/incidents/@c.IncidentRecordNumber/case">Open</a>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        else if (_rows is not null && _queue == CaseQueue.Screening)
+        {
+            <div class="table-responsive list-table-shell">
+                <table class="table table-hover list-page-table case-queue-table case-screen-table">
+                    <caption class="visually-hidden">Cases to screen</caption>
+                    <thead>
+                        <tr>
+                            <th>Case #</th>
+                            <th class="d-none d-md-table-cell">Summary</th>
+                            <th>Offense</th>
+                            <th>Solvability</th>
+                            <th>Waiting</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (_rows.Count == 0)
+                        {
+                            <EmptyState Columns="6" Message="@EmptyMessage" SubMessage="@EmptySubMessage" />
+                        }
+                        @foreach (var c in _rows)
+                        {
+                            <tr>
+                                <td class="text-nowrap">
+                                    <a href="/incidents/@c.IncidentRecordNumber/case" class="fw-semibold">
+                                        @(string.IsNullOrWhiteSpace(c.IncidentNum) ? $"#{c.IncidentRecordNumber}" : c.IncidentNum)
+                                    </a>
+                                </td>
+                                <td class="case-queue-summary d-none d-md-table-cell" title="@c.IncidentSummary">@c.IncidentSummary</td>
+                                <td>
+                                    @if (c.TopOffense is not null)
+                                    {
+                                        <div>@c.TopOffense</div>
+                                        @if (c.IsFelony)
+                                        {
+                                            <span class="badge text-bg-danger">Felony</span>
+                                        }
+                                        else if (c.TopOffenseLevel is not null)
+                                        {
+                                            <div class="small text-muted">@c.TopOffenseLevel</div>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">No charge linked</span>
+                                    }
+                                </td>
+                                <td>
+                                    @if (c.SolvabilityScore is { } score)
+                                    {
+                                        <div class="fw-semibold @(c.BelowScreeningThreshold ? "text-danger" : "")">
+                                            @ScoreText(score)
+                                            @if (c.BelowScreeningThreshold)
+                                            {
+                                                <span class="badge text-bg-light border ms-1" title="Under the agency's solvability threshold. Advice only.">Below threshold</span>
+                                            }
+                                        </div>
+                                        @if (c.SolvabilityFactors is { Count: > 0 } factors)
+                                        {
+                                            <div class="small text-muted case-screen-factors-text">@string.Join(", ", factors.Select(SolvabilityFactors.Label))</div>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        <span class="text-warning-emphasis">Not recorded</span>
+                                    }
+                                </td>
+                                <td class="text-nowrap"><span class="@AgeClass(c.AgeDays)">@CasePanel.AgeText(c.AgeDays)</span></td>
+                                <td class="text-end">
+                                    <a class="btn btn-sm @(IsManager ? "btn-primary" : "btn-outline-primary")" href="/incidents/@c.IncidentRecordNumber/case">
+                                        @(IsManager ? "Screen" : "Open")
+                                    </a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        else if (_rows is not null)
+        {
+            <div class="table-responsive list-table-shell">
+                <table class="table table-hover list-page-table case-queue-table">
+                    <caption class="visually-hidden">@CurrentTabLabel cases</caption>
+                    <thead>
+                        <tr>
+                            <th>Case #</th>
+                            <th class="d-none d-md-table-cell">Summary</th>
+                            <th>Status</th>
+                            <th>Investigator</th>
+                            <th>@(_queue is CaseQueue.Closed or CaseQueue.Suspended ? "Ended" : "Age")</th>
+                            <th>@(_queue switch { CaseQueue.Stalled => "Quiet for", CaseQueue.Overdue => "Overdue", _ => "In status" })</th>
+                            <th class="d-none d-lg-table-cell">Last activity</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (_rows.Count == 0)
+                        {
+                            <EmptyState Columns="8" Message="@EmptyMessage" SubMessage="@EmptySubMessage" />
+                        }
+                        @foreach (var c in _rows)
+                        {
+                            <tr>
+                                <td class="text-nowrap">
+                                    <a href="/incidents/@c.IncidentRecordNumber/case" class="fw-semibold">
+                                        @(string.IsNullOrWhiteSpace(c.IncidentNum) ? $"#{c.IncidentRecordNumber}" : c.IncidentNum)
+                                    </a>
+                                    @if (c.IsOverdue && _queue != CaseQueue.Overdue)
+                                    {
+                                        <span class="badge text-bg-danger ms-1" title="An overdue task or progress supplement">Overdue</span>
+                                    }
+                                    @if (c.AwaitingApproval)
+                                    {
+                                        <span class="badge text-bg-info ms-1" title="Asked to @(c.PendingRequestKind == CaseClosureRequests.Suspend ? "suspend" : "close"); waiting for a supervisor">Awaiting approval</span>
+                                    }
+                                    else if (c.RequestReturnedAtUtc is not null)
+                                    {
+                                        <span class="badge text-bg-warning ms-1" title="A supervisor returned the request to suspend or close. Open the case to see why.">Returned</span>
+                                    }
+                                </td>
+                                <td class="case-queue-summary d-none d-md-table-cell" title="@c.IncidentSummary">@c.IncidentSummary</td>
+                                <td>
+                                    <CaseStatusBadge Status="@c.Status" Compact="true" />
+                                    @if (c.Disposition is not null)
+                                    {
+                                        <div class="small text-muted">@CaseDispositions.Label(c.Disposition)</div>
+                                    }
+                                </td>
+                                <td>
+                                    @if (c.PrimaryInvestigatorName is not null)
+                                    {
+                                        <div>@c.PrimaryInvestigatorName</div>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-danger fw-semibold">Unassigned</span>
+                                    }
+                                    @if (c.AssignedUnitName is not null)
+                                    {
+                                        <div class="small text-muted">@c.AssignedUnitName</div>
+                                    }
+                                </td>
+                                <td class="text-nowrap">
+                                    @if (_queue is CaseQueue.Closed or CaseQueue.Suspended)
+                                    {
+                                        @Clock.Format(c.StatusChangedAtUtc, "MM/dd/yyyy")
+                                    }
+                                    else
+                                    {
+                                        <span class="@AgeClass(c.AgeDays)">@CasePanel.AgeText(c.AgeDays)</span>
+                                    }
+                                </td>
+                                <td class="text-nowrap">
+                                    @if (_queue == CaseQueue.Stalled && c.DaysSinceActivity is { } quiet)
+                                    {
+                                        <span class="text-danger fw-semibold">@CasePanel.AgeText(quiet)</span>
+                                    }
+                                    else if (_queue == CaseQueue.Overdue)
+                                    {
+                                        @if (c.HasOverdueTask)
+                                        {
+                                            <div class="case-queue-due-overdue">Task due @c.NextTaskDueOn?.ToString("MM/dd")</div>
+                                        }
+                                        @if (c.IsSupplementOverdue)
+                                        {
+                                            <div class="case-queue-due-overdue">Supplement due @c.SupplementDueOn?.ToString("MM/dd")</div>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        @CasePanel.AgeText(c.DaysInStatus)
+                                    }
+                                </td>
+                                <td class="text-nowrap d-none d-lg-table-cell">
+                                    @if (c.LastActivityAtUtc is { } last)
+                                    {
+                                        <span class="@(c.IsStalled ? "text-danger" : "")">@Clock.Format(last, "MM/dd/yyyy")</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">None</span>
+                                    }
+                                </td>
+                                <td class="text-end">
+                                    <a class="btn btn-sm @(IsManager && c.Status == nameof(CaseStatus.Unassigned) ? "btn-primary" : "btn-outline-primary")"
+                                       href="/incidents/@c.IncidentRecordNumber/case">
+                                        @(IsManager && c.Status == nameof(CaseStatus.Unassigned) ? "Assign" : "Open")
+                                    </a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+
+    @if (IsManager)
+    {
+        <div class="mt-4">
+            <div class="card record-content-card case-caseload-card">
+                <div class="card-body">
+                    <h6 class="card-title mb-1">Open caseload</h6>
+                    <p class="small text-muted mb-2">Open cases per person who can hold them. Counts, not a ranking: case mix differs between units.</p>
+                    @if (_caseload is null)
+                    {
+                        <LoadingSpinner Message="Loading caseload..." />
+                    }
+                    else if (_caseload.Count == 0)
+                    {
+                        <div class="small text-muted">Nobody in this agency can hold cases yet. Give users the Investigator, Officer or Supervisor role.</div>
+                    }
+                    else
+                    {
+                        <table class="table table-sm mb-0 case-caseload-table">
+                            <thead>
+                                <tr>
+                                    <th>Person</th><th class="text-end">Active</th><th class="text-end">Pending</th>
+                                    <th class="text-end" title="Assigned, open cases with no activity in @(_counts?.StalledAfterDays ?? 30) days">Quiet</th>
+                                    <th class="text-end" title="Cases with an overdue task or progress supplement">Overdue</th>
+                                    <th class="text-end">Oldest</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var r in _caseload)
+                                {
+                                    <tr>
+                                        <td>@r.InvestigatorName</td>
+                                        <td class="text-end">@r.Active</td>
+                                        <td class="text-end">@r.Pending</td>
+                                        <td class="text-end @(r.Stalled > 0 ? "text-danger fw-semibold" : "")">@r.Stalled</td>
+                                        <td class="text-end @(r.Overdue > 0 ? "text-danger fw-semibold" : "")">@r.Overdue</td>
+                                        <td class="text-end text-nowrap">@(r.Total == 0 ? "—" : $"{r.OldestDays}d")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "queue")] public string? QueueParam { get; set; }
+
+    private const string TasksKey = "tasks";
+
+    private CaseQueue _queue;
+    private bool _showTasks;
+    private IReadOnlyList<CaseTaskListItemDto>? _tasks;
+    private CaseQueueCountsDto? _counts;
+    private IReadOnlyList<CaseListItemDto>? _rows;
+    private IReadOnlyList<CaseloadRowDto>? _caseload;
+    private bool _loading = true;
+    private string? _error;
+    private string? _search;
+    private string? _lastSearch;
+
+    private bool IsManager => RoleNames.CaseManagers.Any(CurrentUser.IsInRole);
+    private Guid _currentUserId;
+
+    /// <summary>A queue tab; <see cref="Queue"/> is null for "My tasks", which lists tasks rather than cases.</summary>
+    private sealed record Tab(CaseQueue? Queue, string Label, int Count, bool Alert = false)
+    {
+        public string Key => Queue?.ToString().ToLowerInvariant() ?? TasksKey;
+    }
+
+    private IEnumerable<Tab> Tabs => _counts is null ? [] :
+    [
+        new(CaseQueue.Mine, "My cases", _counts.Mine),
+        new(null, "My tasks", _counts.MyTasks, Alert: _counts.MyOverdueTasks > 0),
+        new(CaseQueue.Screening, "To screen", _counts.ToScreen),
+        new(CaseQueue.Approvals, "Awaiting approval", _counts.AwaitingApproval),
+        new(CaseQueue.Unassigned, "Unassigned", _counts.Unassigned),
+        new(CaseQueue.Open, "All open", _counts.Open),
+        new(CaseQueue.Overdue, "Overdue", _counts.Overdue),
+        new(CaseQueue.Stalled, "No recent activity", _counts.Stalled),
+        new(CaseQueue.Suspended, "Suspended", _counts.Suspended),
+        new(CaseQueue.Closed, "Closed", _counts.Closed),
+    ];
+
+    private bool IsCurrent(Tab tab) => _showTasks ? tab.Queue is null : tab.Queue == _queue;
+
+    private static string TabBadgeClass(Tab tab) => tab.Count == 0
+        ? "text-bg-secondary"
+        : tab.Queue switch
+        {
+            null when tab.Alert  => "text-bg-danger",
+            CaseQueue.Unassigned => "text-bg-danger",
+            CaseQueue.Screening  => "text-bg-danger",
+            CaseQueue.Approvals  => "text-bg-danger",
+            CaseQueue.Overdue    => "text-bg-danger",
+            CaseQueue.Stalled    => "text-bg-warning",
+            _                    => "text-bg-secondary",
+        };
+
+    private string CurrentTabLabel => Tabs.FirstOrDefault(IsCurrent)?.Label ?? _queue.ToString();
+
+    /// <summary>My tasks, narrowed by the search box (case number, summary, task or instructions).</summary>
+    private IReadOnlyList<CaseTaskListItemDto> VisibleTasks
+    {
+        get
+        {
+            var all = _tasks ?? [];
+            if (string.IsNullOrWhiteSpace(_search))
+                return all;
+            var term = _search.Trim();
+            return all.Where(t =>
+                    t.IncidentNum.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    t.IncidentSummary.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    t.Task.TypeLabel.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    t.Task.Instructions.Contains(term, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        try { _currentUserId = TenantProvider.GetUserId(); } catch { _currentUserId = Guid.Empty; }
+        await Clock.EnsureLoadedAsync();
+        try
+        {
+            _counts = await CaseService.GetCountsAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = UiErrors.Describe(ex);
+        }
+
+        _showTasks = string.Equals(QueueParam, TasksKey, StringComparison.OrdinalIgnoreCase) ||
+                     (string.IsNullOrEmpty(QueueParam) && _counts?.Mine == 0 && _counts.MyTasks > 0);
+        _queue = Enum.TryParse<CaseQueue>(QueueParam, ignoreCase: true, out var q) && q != CaseQueue.All
+            ? q
+            : DefaultQueue();
+
+        await LoadRowsAsync();
+
+        if (IsManager && _caseload is null)
+        {
+            try { _caseload = await CaseService.GetCaseloadAsync(); }
+            catch (Exception ex) { _error = UiErrors.Describe(ex); }
+        }
+    }
+
+    /// <summary>
+    /// Your own cases if you have any (or your tasks, when those are all you have); a supervisor
+    /// otherwise starts at their own backlog: requests to approve, then cases to screen.
+    /// </summary>
+    private CaseQueue DefaultQueue()
+    {
+        if (_counts?.Mine > 0) return CaseQueue.Mine;
+        if (IsManager)
+            return _counts?.AwaitingApproval > 0 ? CaseQueue.Approvals
+                 : _counts?.ToScreen > 0 ? CaseQueue.Screening
+                 : CaseQueue.Unassigned;
+        return CaseQueue.Open;
+    }
+
+    private async Task LoadRowsAsync()
+    {
+        _loading = _showTasks ? _tasks is null : _rows is null;
+        try
+        {
+            if (_showTasks)
+                _tasks = await CaseService.GetMyTasksAsync();
+            else
+                _rows = await CaseService.GetQueueAsync(_queue, search: string.IsNullOrWhiteSpace(_search) ? null : _search);
+            _lastSearch = _search;
+        }
+        catch (Exception ex)
+        {
+            _error = UiErrors.Describe(ex);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task OnSearchKey(KeyboardEventArgs e)
+    {
+        if (_search != _lastSearch && !_showTasks)
+            await LoadRowsAsync();
+    }
+
+    private string QueueDescription => _showTasks
+        ? "Open tasks given to you on any case, overdue and soonest due first. Mark one done on its case page."
+        : _queue switch
+    {
+        CaseQueue.Mine       => "Open cases where you are the primary investigator, oldest first.",
+        CaseQueue.Approvals  => "Investigators' requests to suspend or close a case, oldest first. Approve one, or return it with what still has to be done. A request on a case you work yourself is for another supervisor.",
+        CaseQueue.Screening  => "New cases waiting for the decision to assign them for follow-up or not: felonies first, then the strongest solvability, then the oldest. The score sorts; you decide.",
+        CaseQueue.Unassigned => "Every case without an investigator: new ones waiting to be screened, and ones screened in or returned to the queue, oldest first.",
+        CaseQueue.Open       => "Every case still being worked or waiting on someone, oldest first.",
+        CaseQueue.Stalled    => $"Assigned, open cases with no logged activity or new supplement in {_counts?.StalledAfterDays ?? 30} days, quietest first.",
+        CaseQueue.Overdue    => _counts?.SupplementIntervalDays > 0
+            ? $"Open cases with a task past its due date, or active cases without a progress supplement in {_counts.SupplementIntervalDays} days. Longest overdue first."
+            : "Open cases with a task past its due date, longest overdue first.",
+        CaseQueue.Suspended  => "No workable leads. These can be reopened.",
+        CaseQueue.Closed     => "Finished cases, latest first.",
+        _                    => string.Empty,
+    };
+
+    private string EmptyMessage => _queue switch
+    {
+        CaseQueue.Mine       => "No open cases are assigned to you.",
+        CaseQueue.Unassigned => "Nothing is waiting for assignment.",
+        CaseQueue.Screening  => "Nothing is waiting to be screened.",
+        CaseQueue.Approvals  => "No requests are waiting for approval.",
+        CaseQueue.Stalled    => "Every assigned case has had recent activity.",
+        CaseQueue.Overdue    => "Nothing is overdue.",
+        _                    => "No cases here.",
+    };
+
+    private string? EmptySubMessage => _queue switch
+    {
+        CaseQueue.Unassigned => "A case opens here when an incident report is opened.",
+        CaseQueue.Screening  => "A case comes here when an incident report is opened. Agencies where the reporting officer keeps the case skip this step.",
+        CaseQueue.Approvals  => "A request comes here when an investigator asks to suspend or close their case.",
+        CaseQueue.Mine       => "A supervisor assigns cases from the Unassigned tab.",
+        CaseQueue.Stalled    => "Log activity or write a supplement on a case to keep it off this list.",
+        CaseQueue.Overdue    => "Tasks go overdue the day after they are due; progress supplements when the agency's interval passes.",
+        _                    => null,
+    };
+
+    private string ScoreText(int score) => _counts?.SolvabilityWeighted == true
+        ? $"{score} {(score == 1 ? "point" : "points")}"
+        : $"{score} {(score == 1 ? "factor" : "factors")}";
+
+    /// <summary>A request is the supervisor's own backlog; it should not wait days.</summary>
+    private static string WaitClass(int days) => days switch
+    {
+        >= 7 => "text-danger fw-semibold",
+        >= 3 => "text-warning-emphasis fw-semibold",
+        _ => string.Empty,
+    };
+
+    /// <summary>Visual cue for aging, not a rule: agencies set their own follow-up intervals.</summary>
+    private static string AgeClass(int days) => days switch
+    {
+        >= 30 => "text-danger fw-semibold",
+        >= 14 => "text-warning-emphasis fw-semibold",
+        _ => string.Empty,
+    };
+}

@@ -25,6 +25,8 @@ public static class PicklistAdminMetadata
         PicklistTypes.ScarMarkTattooType => "Scar, Mark or Tattoo Type",
         PicklistTypes.ScarMarkTattooLocation => "Scar, Mark or Tattoo Location",
         PicklistTypes.VehiclePersonRole => "Vehicle Person Role",
+        PicklistTypes.InvestigativeUnit => "Investigative Unit",
+        PicklistTypes.CaseActivityType => "Case Activity Type",
         _ => SplitPascalCase(type)
     };
 
@@ -79,6 +81,8 @@ public static class PicklistAdminMetadata
         PicklistTypes.GunMake => "NCIC gun make codes. Load from the NCIC Code Manual.",
         PicklistTypes.ArticleType => "NCIC article type codes. Load from the NCIC Code Manual.",
         PicklistTypes.OrganizationType => "Kinds of organization: gang, club, school, government body, other agency.",
+        PicklistTypes.InvestigativeUnit => "Investigative units a case can be routed to, such as property crimes or crimes against persons.",
+        PicklistTypes.CaseActivityType => "Kinds of logged case work and tasks: victim contact, canvass, lab submission and so on.",
         _ => "Additional configurable dropdown values used across records."
     };
 
@@ -106,6 +110,7 @@ public static class PicklistAdminMetadata
             or PicklistTypes.SpeedBand or PicklistTypes.MovementViolation or PicklistTypes.ParkingViolation
             or PicklistTypes.EnvironmentFactor or PicklistTypes.CollisionConfiguration or PicklistTypes.IncidentSeverity
             or PicklistTypes.AreaType or PicklistTypes.HighwayType
+            or PicklistTypes.InvestigativeUnit or PicklistTypes.CaseActivityType
             => "records",
         _ => "other"
     };

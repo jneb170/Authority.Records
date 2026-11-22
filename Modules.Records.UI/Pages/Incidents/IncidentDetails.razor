@@ -256,6 +256,11 @@ else if (_incident is not null)
                          OnCleared="OnLocationCleared"
                          OnCancelled="() => _showLocationModal = false" />
 
+    @if (!_incident.IsDeleted)
+    {
+        <CasePanel IncidentId="_incident.Id" IncidentRecordNumber="RecordNumber" IncidentStatus="@_incident.Status" />
+    }
+
     <!-- Arrests -->
     <div class="record-related-section">
         <div class="record-related-header">
