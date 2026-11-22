@@ -49,8 +49,8 @@ Ordered roughly by how early an agency evaluation would stop on them.
 
 | Today | Agency needs |
 |---|---|
-| Password sign-in only. No multi-factor flow in the UI (Identity's two-factor columns exist unused) | MFA for every account |
-| `PasswordSignInAsync(..., lockoutOnFailure: false)` in `Pages/Account/Login.cshtml.cs`: failed attempts never lock an account | Lockout after consecutive failures, administrator release |
+| Done: authenticator-app (TOTP) MFA with recovery codes (`Pages/Account/Mfa`, `LoginMfa`). `Authentication:RequireMfa` (default true) confines a session without a second factor to enrollment (`MfaEnforcementMiddleware`); demo accounts are exempt. Admins reset a lost authenticator in Admin, Users. No phishing-resistant factor (FIDO2/WebAuthn, PIV) yet | MFA for every account (IA-2(1), IA-2(2)); PIV acceptance (IA-2(12)) only where the CSA asks |
+| Done: five consecutive failed password or code attempts lock the account until an admin unlocks it in Admin, Users (`Authentication:MaxFailedAccessAttempts`, `Authentication:LockoutMinutes`, 0 = admin release). The shared public demo account has lockout off | Lockout after consecutive failures, administrator release (AC-7) |
 | Minimum length 8, digit required (`AddRecordsIdentity`); no check against breached-password lists | Banned-password check on set and change |
 | Cookie expires after 8 hours, sliding. No idle timeout shorter than that; no forced re-authentication | Idle re-authentication and an absolute session limit enforced server-side |
 | No system-use notification before sign-in | A logon banner the user acknowledges |

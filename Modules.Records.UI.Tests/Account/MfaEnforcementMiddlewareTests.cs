@@ -1,0 +1,148 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
+using Modules.Records.Application.Common;
+using Modules.Records.UI.Middleware;
+using Shared.Infrastructure.Identity;
+
+namespace Modules.Records.UI.Tests.Account;
+
+public sealed class MfaEnforcementMiddlewareTests
+{
+    private const string DemoEmail = "demo@example.test";
+
+    [Fact]
+    public async Task PasswordOnlySession_PageRequest_IsSentToEnrollment()
+    {
+        var (context, reachedNext) = await RunAsync(PasswordOnly("officer@example.test"), "GET", "/incidents/42", "?tab=people");
+
+        Assert.False(reachedNext);
+        Assert.Equal(StatusCodes.Status302Found, context.Response.StatusCode);
+        Assert.Equal("/account/mfa?returnUrl=%2Fincidents%2F42%3Ftab%3Dpeople", context.Response.Headers.Location.ToString());
+    }
+
+    [Theory]
+    [InlineData("POST", "/mugshots/upload")]
+    [InlineData("GET", "/_blazor")]
+    [InlineData("POST", "/_blazor/negotiate")]
+    public async Task PasswordOnlySession_NonPageRequest_IsForbidden(string method, string path)
+    {
+        var (context, reachedNext) = await RunAsync(PasswordOnly("officer@example.test"), method, path);
+
+        Assert.False(reachedNext);
+        Assert.Equal(StatusCodes.Status403Forbidden, context.Response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("/account/mfa")]
+    [InlineData("/Account/Login")]
+    [InlineData("/account/login-mfa")]
+    [InlineData("/account/logout")]
+    [InlineData("/Error/403")]
+    public async Task PasswordOnlySession_CanReachSignInAndEnrollmentPages(string path)
+    {
+        var (_, reachedNext) = await RunAsync(PasswordOnly("officer@example.test"), "GET", path);
+
+        Assert.True(reachedNext);
+    }
+
+    [Fact]
+    public async Task PasswordOnlySession_CanLoadStaticAssets()
+    {
+        var asset = new Microsoft.AspNetCore.Http.Endpoint(_ => Task.CompletedTask,
+            new EndpointMetadataCollection(new Microsoft.AspNetCore.StaticAssets.StaticAssetDescriptor
+            {
+                Route = "css/app.css", AssetPath = "css/app.css", Selectors = [], Properties = [], ResponseHeaders = [],
+            }), "css/app.css");
+
+        var (_, reachedNext) = await RunAsync(PasswordOnly("officer@example.test"), "GET", "/css/app.css", endpoint: asset);
+
+        Assert.True(reachedNext);
+    }
+
+    [Fact]
+    public async Task PasswordOnlySession_CannotReachOtherAccountPages()
+    {
+        var (_, reachedNext) = await RunAsync(PasswordOnly("officer@example.test"), "GET", "/account/change-password");
+
+        Assert.False(reachedNext);
+    }
+
+    [Fact]
+    public async Task MultiFactorSession_PassesThrough()
+    {
+        var principal = PasswordOnly("officer@example.test");
+        principal.Identities.First().AddClaim(new Claim(SignInSecurityOptions.AmrClaimType, SignInSecurityOptions.MfaAmrValue));
+
+        var (_, reachedNext) = await RunAsync(principal, "GET", "/incidents");
+
+        Assert.True(reachedNext);
+    }
+
+    [Fact]
+    public async Task SharedDemoAccount_IsExempt()
+    {
+        var (_, reachedNext) = await RunAsync(PasswordOnly(DemoEmail), "GET", "/incidents");
+
+        Assert.True(reachedNext);
+    }
+
+    [Fact]
+    public async Task DemoVisitorAccount_IsExempt()
+    {
+        var principal = PasswordOnly("visitor-7@visitors.example.test");
+        principal.Identities.First().AddClaim(new Claim(DemoUserMatching.DemoVisitorClaimType, "true"));
+
+        var (_, reachedNext) = await RunAsync(principal, "GET", "/incidents");
+
+        Assert.True(reachedNext);
+    }
+
+    [Fact]
+    public async Task AnonymousRequest_PassesThrough_ForAuthorizationToHandle()
+    {
+        var (_, reachedNext) = await RunAsync(new ClaimsPrincipal(new ClaimsIdentity()), "GET", "/incidents");
+
+        Assert.True(reachedNext);
+    }
+
+    [Fact]
+    public async Task EnforcementOff_PassesThrough()
+    {
+        var (_, reachedNext) = await RunAsync(PasswordOnly("officer@example.test"), "GET", "/incidents", requireMfa: false);
+
+        Assert.True(reachedNext);
+    }
+
+    private static ClaimsPrincipal PasswordOnly(string email) => new(new ClaimsIdentity(
+    [
+        new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
+        new Claim(ClaimTypes.Name, email),
+        new Claim(ClaimTypes.Email, email),
+        new Claim(SignInSecurityOptions.AmrClaimType, "pwd"),
+    ], "Identity.Application"));
+
+    private static async Task<(HttpContext Context, bool ReachedNext)> RunAsync(
+        ClaimsPrincipal user, string method, string path, string query = "", bool requireMfa = true, Endpoint? endpoint = null)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { [DemoUserMatching.LoginEmailConfigKey] = DemoEmail })
+            .Build();
+        var reachedNext = false;
+        var middleware = new MfaEnforcementMiddleware(
+            _ => { reachedNext = true; return Task.CompletedTask; },
+            Options.Create(new SignInSecurityOptions { RequireMfa = requireMfa }),
+            configuration);
+
+        var context = new DefaultHttpContext { User = user };
+        context.Request.Method = method;
+        context.Request.Path = path;
+        context.Request.QueryString = new QueryString(string.IsNullOrEmpty(query) ? null : query);
+        if (endpoint is not null)
+            context.SetEndpoint(endpoint);
+
+        await middleware.InvokeAsync(context);
+        return (context, reachedNext);
+    }
+}

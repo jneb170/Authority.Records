@@ -136,6 +136,7 @@ app.UseStaticFiles();
 app.MapStaticAssets();
 
 app.UseAuthentication();
+app.UseMiddleware<MfaEnforcementMiddleware>();
 app.UseMiddleware<ApplicationMaintenanceMiddleware>();
 app.UseAuthorization();
 app.UseAntiforgery();
