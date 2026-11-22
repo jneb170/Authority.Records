@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions;
 namespace Modules.Records.UI.Demo;
 
 /// <summary>
@@ -20,7 +21,7 @@ public static class DemoUserDefaults
     /// found with no roles at all). Supervisor shows the full records workflow
     /// plus the agency tools, without user/agency management.
     /// </summary>
-    public const string Role = "Supervisor";
+    public const string Role = RoleNames.Supervisor;
 
     /// <summary>
     /// Admin account scoped to the Demo Police Department. Use this to fix

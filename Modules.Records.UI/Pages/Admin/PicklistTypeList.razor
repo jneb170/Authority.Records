@@ -1,5 +1,5 @@
 @page "/admin/picklists"
-@attribute [Authorize(Roles = "Admin,Supervisor")]
+@attribute [Authorize(Roles = RoleGroups.AdminOrSupervisor)]
 @inject IPicklistService PicklistService
 @using Microsoft.AspNetCore.Authorization
 @using Modules.Records.UI.Helpers

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -28,7 +29,7 @@ public static class DemoSeeder
             var userMgr = sp.GetRequiredService<UserManager<ApplicationUser>>();
             var configuration = sp.GetRequiredService<IConfiguration>();
 
-            await EnsureRoleAsync(roleMgr, "Admin");
+            await EnsureRoleAsync(roleMgr, RoleNames.Admin);
             await EnsureRoleAsync(roleMgr, DemoUserDefaults.Role);
 
             // One-time cleanup: the demo user used to carry a read-only "Demo"
@@ -73,7 +74,7 @@ public static class DemoSeeder
                 password: adminPassword,
                 firstName: DemoUserDefaults.AdminFirstName,
                 lastName: DemoUserDefaults.AdminLastName,
-                role: "Admin",
+                role: RoleNames.Admin,
                 roleOnlyIfNone: false,
                 jurisdictionId: jurisdiction.Id,
                 agencyId: agency.Id);

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
@@ -348,7 +349,7 @@ public sealed class UserManagementService(
 
     public async Task<List<string>> GetAvailableRolesAsync()
     {
-        var excluded = new[] { "Super" };
+        var excluded = new[] { RoleNames.Super };
         using var scope = serviceScopeFactory.CreateScope();
         var readDb = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
 

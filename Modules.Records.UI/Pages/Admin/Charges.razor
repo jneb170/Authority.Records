@@ -1,5 +1,5 @@
 @page "/admin/charges"
-@attribute [Authorize(Roles = "Admin,Supervisor")]
+@attribute [Authorize(Roles = RoleGroups.AdminOrSupervisor)]
 @inject IChargeService ChargeService
 @using Microsoft.AspNetCore.Authorization
 @using Modules.Records.Application.Charges.Commands.CreateCharge

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions;
 using System.Globalization;
 using System.Security.Claims;
 using System.Security.Cryptography;
@@ -118,7 +119,7 @@ public sealed class DemoVisitorAccounts(
             if (roles.Count == 0)
                 roles = [DemoUserDefaults.Role];
             // Never hand a visitor more than the demo account has, and never platform-wide rights.
-            var grant = roles.Where(r => !string.Equals(r, "Super", StringComparison.OrdinalIgnoreCase)).ToList();
+            var grant = roles.Where(r => !string.Equals(r, RoleNames.Super, StringComparison.OrdinalIgnoreCase)).ToList();
             if (grant.Count > 0)
             {
                 var added = await userManager.AddToRolesAsync(visitor, grant);

@@ -1,5 +1,5 @@
 @page "/admin/picklists/{PicklistType}"
-@attribute [Authorize(Roles = "Admin,Supervisor")]
+@attribute [Authorize(Roles = RoleGroups.AdminOrSupervisor)]
 @implements IDisposable
 @inject IPicklistService PicklistService
 @inject NavigationManager Nav

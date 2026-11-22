@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions;
 using Microsoft.AspNetCore.Identity;
 using Shared.Infrastructure.Identity;
 
@@ -20,8 +21,7 @@ public static class SuperUserBootstrapper
     public const string PasswordConfigKey = "Bootstrap:SuperUserPassword";
 
     /// <summary>Roles the admin UI can assign; it lists whatever roles exist in the database.</summary>
-    public static readonly IReadOnlyList<string> StandardRoles =
-        ["Super", "Admin", "Supervisor", "Officer", "Dispatcher", "Records"];
+    public static readonly IReadOnlyList<string> StandardRoles = RoleNames.All;
 
     /// <summary>Best-effort: failures are logged and never block startup.</summary>
     public static async Task RunAsync(IServiceProvider services, IConfiguration configuration, ILogger logger)
@@ -56,7 +56,7 @@ public static class SuperUserBootstrapper
 
         var userMgr = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
 
-        if ((await userMgr.GetUsersInRoleAsync("Super")).Count > 0)
+        if ((await userMgr.GetUsersInRoleAsync(RoleNames.Super)).Count > 0)
         {
             logger.LogInformation(
                 "A Super user already exists; skipping bootstrap. The Bootstrap__* settings can be removed.");
@@ -86,7 +86,7 @@ public static class SuperUserBootstrapper
             }
         }
 
-        var added = await userMgr.AddToRoleAsync(user, "Super");
+        var added = await userMgr.AddToRoleAsync(user, RoleNames.Super);
         if (!added.Succeeded)
         {
             logger.LogError(

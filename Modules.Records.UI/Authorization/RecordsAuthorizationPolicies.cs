@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -11,8 +12,8 @@ public static class RecordsAuthorizationPolicies
     public const string SuperOnly = "SuperOnly";
     public const string AdminOnly = "AdminOnly";
 
-    private static readonly string[] WriteRoles = ["Admin", "Supervisor", "Officer", "Dispatcher", "Records"];
-    private static readonly string[] ReadRoles  = ["Admin", "Supervisor", "Officer", "Dispatcher", "Records"];
+    private static readonly string[] WriteRoles = [RoleNames.Admin, RoleNames.Supervisor, RoleNames.Officer, RoleNames.Dispatcher, RoleNames.Records];
+    private static readonly string[] ReadRoles  = [RoleNames.Admin, RoleNames.Supervisor, RoleNames.Officer, RoleNames.Dispatcher, RoleNames.Records];
 
     public static void RegisterPolicies(IServiceCollection services)
     {
@@ -25,13 +26,13 @@ public static class RecordsAuthorizationPolicies
                 policy.RequireRole(WriteRoles));
 
             options.AddPolicy(RecordsAdmin, policy =>
-                policy.RequireRole("Admin", "Supervisor"));
+                policy.RequireRole(RoleNames.Admin, RoleNames.Supervisor));
 
             options.AddPolicy(SuperOnly, policy =>
-                policy.RequireRole("Super"));
+                policy.RequireRole(RoleNames.Super));
 
             options.AddPolicy(AdminOnly, policy =>
-                policy.RequireRole("Admin"));
+                policy.RequireRole(RoleNames.Admin));
         });
     }
 }

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
+using Modules.Records.Application.Abstractions;
 using System.Reflection;
 using System.Text.RegularExpressions;
 
@@ -66,7 +67,7 @@ public sealed partial class NavMenuAuthorizationTests
             if (m.Groups["open"].Success)
             {
                 var roles = m.Groups["roles"].Success
-                    ? m.Groups["roles"].Value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                    ? ResolveRoles(m.Groups["roles"].Value).Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
                         .ToHashSet(StringComparer.OrdinalIgnoreCase)
                     : null;
                 var parent = stack.Count > 0 ? stack.Peek() : null;
@@ -79,6 +80,27 @@ public sealed partial class NavMenuAuthorizationTests
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Turns a <c>Roles</c> attribute value into its comma-separated role list: a literal is returned as is,
+    /// and <c>@RoleNames.X</c> or <c>@RoleGroups.X</c> is read from that constant.
+    /// </summary>
+    private static string ResolveRoles(string value)
+    {
+        if (!value.StartsWith('@')) return value;
+
+        var parts = value[1..].Trim('(', ')').Split('.');
+        Assert.True(parts.Length == 2, $"Unsupported Roles expression '{value}' in NavMenu.razor.");
+        var type = parts[0] switch
+        {
+            nameof(RoleNames) => typeof(RoleNames),
+            nameof(RoleGroups) => typeof(RoleGroups),
+            _ => null,
+        };
+        var field = type?.GetField(parts[1], BindingFlags.Public | BindingFlags.Static);
+        Assert.True(field is { IsLiteral: true }, $"Unsupported Roles expression '{value}' in NavMenu.razor.");
+        return (string)field!.GetRawConstantValue()!;
     }
 
     private static HashSet<string>? Intersect(HashSet<string>? a, HashSet<string>? b)
