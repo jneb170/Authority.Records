@@ -2,21 +2,25 @@
 
 Who Authority Records is built for, and what each of them is trying to get done. Use this to decide what to build next and to settle design arguments ("who is this screen for?").
 
+## Purpose of the product
+
+Authority Records is first a portfolio piece: the live demo has to show a complete, well-built RMS to a technical or hiring audience. It is also meant to be good enough to run at a real police department. Where the two pull apart, build the thing a department would need, then make sure the demo shows it.
+
 ## Target agency
 
-**Design reference: Plano Police Department.** Workflows, unit structure and report standards are modelled on a large Texas suburban department with specialised units.
+**Reference agency: a large Texas suburban police department.** About 400 sworn officers, its own dispatch centre, a city jail, a records unit, crime analysts, national accreditation, and cases filed with the district attorneys of two counties. The owner has confirmed this profile from first-hand knowledge. Workflows, unit structure and report standards are modelled on it.
 
-**Realistic first adopter: a small Texas agency** (roughly 5-50 sworn: small-city PDs, ISD and campus police, constables, marshals). A department Plano's size buys through a formal bid and expects data migration, integrations and a vendor support staff from day one.
+**No real agency is named anywhere in the product, its seed data, its documentation or its skills.** The reference agency is a model, not a customer. Its structure is configuration (units, shifts, beats, roles, picklists), never code, so that a different agency can use the product without a fork.
 
-The working rule that reconciles the two: **design to Plano's workflow, but stay deployable without Plano's integrations.** A feature that only works when a CAD, jail or court system is connected must degrade to manual entry.
+**Realistic first adopter: a small Texas agency** (roughly 5-50 sworn: small-city PDs, ISD and campus police, constables, marshals). A department the size of the reference agency buys through a formal bid and expects data migration, integrations and a vendor support staff from day one.
 
-> **Unverified assumptions.** The Plano figures in this document (about 400 sworn, its own dispatch centre, city jail, records unit, crime analysts, CALEA accreditation, cases filed with the Collin and Denton County DAs) are from general knowledge and have not been checked against a source. Correct them from first-hand knowledge before relying on them.
+The working rule that reconciles the two: **design to the reference agency's workflow, but stay deployable without its integrations.** A feature that only works when a CAD, jail or court system is connected must degrade to manual entry.
 
 ## Primary personas
 
 ### Patrol officer (report writer)
 
-- **Context.** Writes incident, arrest and citation reports from an in-car computer between calls. High volume. At a Plano-sized agency the call details arrive from CAD; at a small agency everything is typed by hand.
+- **Context.** Writes incident, arrest and citation reports from an in-car computer between calls. High volume. At a large agency the call details arrive from CAD; at a small agency everything is typed by hand.
 - **Objectives.**
   - Finish a report quickly and get back on the road.
   - Never re-type a person, vehicle or address the system already knows.
@@ -36,18 +40,18 @@ The working rule that reconciles the two: **design to Plano's workflow, but stay
 
 ### Records unit
 
-- **Context.** One clerk at a small agency (often the officer). At Plano, a full unit with split duties.
+- **Context.** One clerk at a small agency (often the officer). At the reference agency, a full unit with split duties.
 - **Objectives.**
   - Keep the master indexes clean: find and merge duplicate people and places.
   - Get state crime reporting (NIBRS through Texas DPS) accepted without rejections.
   - Answer open records requests, with the right redactions, inside the statutory deadline.
   - Carry out expunctions, sealing and retention correctly.
 - **Needs from the product.** Index maintenance and merge tools, NIBRS validation and export, redaction and release workflow, broad search.
-- **App role today.** No dedicated role; closest is `Admin` or `Supervisor`.
+- **App role today.** `Records`. The role exists and can reach the records pages; what it may do beyond an `Officer` (merge, release, seal) is not yet enforced. See the `agency-structure-and-permissions` skill.
 
 ### Investigator
 
-- **Context.** Picks up cases after patrol. Primary at a Plano-sized agency; at a small agency the same officer follows up their own reports.
+- **Context.** Picks up cases after patrol. Primary at a large agency; at a small agency the same officer follows up their own reports.
 - **Objectives.**
   - See a person's or location's full history across every record.
   - Be assigned cases, add supplements and track case status.
@@ -64,13 +68,13 @@ The working rule that reconciles the two: **design to Plano's workflow, but stay
 
 ### Crime analyst
 
-- **Context.** Exists at Plano; not at a small agency.
+- **Context.** Exists at the reference agency; not at a small agency.
 - **Objectives.** Reliable counts, trends and patterns by offense, time and geography.
 - **Needs from the product.** Consistently coded data, beats and sectors on locations, exports, CompStat-style comparisons.
 
 ### Agency admin, city IT and procurement
 
-- **Objectives.** Simple user and role management; picklists and the charge catalog; hosting that passes a CJIS audit. At Plano's scale this group is the real gatekeeper: single sign-on, SQL Server, uptime commitments and migration from the incumbent system.
+- **Objectives.** Simple user and role management; picklists and the charge catalog; hosting that passes a CJIS audit. At the reference agency's scale this group is the real gatekeeper: single sign-on, SQL Server, uptime commitments and migration from the incumbent system.
 - **App role today.** `Admin`, `Super`.
 
 ## Not users, but systems to exchange data with
@@ -91,12 +95,16 @@ The `Dispatcher` role exists in the app but, without CAD, covers lookup only.
 1. **Report entry speed for the officer comes first.** It decides whether an RMS is adopted or hated, and clean entry reduces every downstream persona's work.
 2. **Supervisor review workflow** is the next most valuable workflow to deepen.
 3. **Investigator case management** is the largest missing capability for the design-reference agency.
-4. **Internal structure over tenancy.** Divisions, units, shifts and beats drive routing and permissions at a large agency; the five flat roles will not be enough.
+4. **Internal structure over tenancy.** Divisions, units, shifts and beats drive routing and permissions at a large agency; the flat roles will not be enough.
 5. **Compliance is the entry ticket for a real sale.** State-accepted NIBRS submission, the racial profiling report and CJIS controls come before usability in any agency's evaluation.
 6. **Integrations are expected at scale but must stay optional.**
 
+## Decisions made
+
+- **Product or portfolio?** Portfolio first, but built to the standard of a system a department could run. Compliance work (item 5) is therefore designed and demonstrated, not certified; the investigator and supervisor workflows carry the demo.
+- **Records gets its own role.** `Records` was added alongside `Super`, `Admin`, `Supervisor`, `Officer` and `Dispatcher`.
+- **The reference agency profile is confirmed** by the owner, and stays unnamed.
+
 ## Open questions
 
-- **Product or portfolio?** If the live demo is mainly a showcase, the audience is hiring managers and technical evaluators, compliance certification matters less, and the investigator and supervisor workflows make the strongest story. If real agencies are the goal, items 5 and 6 above move to the top.
-- **Should records work get its own role** rather than borrowing `Admin` or `Supervisor`?
-- **Are the Plano assumptions correct?** See the note under "Target agency".
+- Which of the further roles proposed in the `agency-structure-and-permissions` skill (`Investigator`, `Evidence custodian`, `Analyst`, `Command`) are worth adding before permissions replace flat roles?

@@ -16,10 +16,10 @@
 ## How far to trust this file
 
 Every department names and nests its parts differently. What follows is the common shape
-of a United States municipal department, not any agency's organisation chart. The Plano
-figures in `Documents/personas.md` are flagged there as unverified; do not copy unit
-names from memory into seed data as if they were Plano's. Model the shape as configurable
-data and let each agency enter its own names.
+of a United States municipal department, not any agency's organisation chart. The
+reference agency in `Documents/personas.md` is deliberately unnamed: never put a real
+agency's name or its unit names into code, seed data, documentation or skills. Model the
+shape as configurable data and let each agency enter its own names.
 
 ## Two structures, not one
 

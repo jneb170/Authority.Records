@@ -29,14 +29,17 @@ The user's jurisdiction and primary agency are claims added by
 `ActiveAgencyContext` holds the one in use. `BlazorTenantProvider` supplies tenant ids
 inside circuits where `HttpContext` is unavailable.
 
-**Roles (coarse).** Five ASP.NET Identity roles, constants in
+**Roles (coarse).** Six ASP.NET Identity roles, constants in
 `Modules.Records.Application/Abstractions/RoleNames.cs`: `Super`, `Admin`, `Supervisor`,
-`Officer`, `Dispatcher`. Created at startup in `Modules.Records.UI/Program.cs`. Users get
-them through `UserManagementService` and the Admin Users page.
+`Officer`, `Dispatcher`, `Records`. Ensured on every start by `SuperUserBootstrapper`
+(and by the development seeding in `Modules.Records.UI/Program.cs`). Users get them
+through `UserManagementService` and the Admin Users page. `Records` was added for records
+unit staff; today it can reach exactly what `Officer` and `Dispatcher` can, and nothing
+gives it the merge, release or sealing duties the permission model assigns to it.
 
 **Page guards.** `Pages/_Imports.razor` applies `[Authorize]` to every page, so any
 signed-in user can reach any page that does not narrow it. Admin pages narrow to `Admin`
-or `Admin,Supervisor`; Super pages to `Super`; a few print pages list the four agency
+or `Admin,Supervisor`; Super pages to `Super`; a few print pages list the five agency
 roles. The incident, arrest, citation, name and location pages do not narrow by role.
 `NavMenu.razor` hides sections with `AuthorizeView Roles=...`.
 
@@ -89,7 +92,7 @@ Each step leaves the app working and the demo unchanged in behaviour.
    `[AllowAnyRole]` marker. This is the cheapest large improvement and needs no schema
    change.
 2. **Introduce permissions behind the roles.** Add a `Permissions` constants class and a
-   `[RequiresPermission]` attribute; map the five roles to permission sets in code.
+   `[RequiresPermission]` attribute; map the six roles to permission sets in code.
    `ICurrentUserContext` gains `HasPermission(permission)`. Convert attributes from roles
    to permissions. Behaviour is identical; names are now right.
 3. **Wire the override flags.** Build `UserModificationContext` from the current user's

@@ -97,7 +97,7 @@ Seeded bundles, editable per agency. They map the personas in `Documents/persona
 | Command | Read at agency scope, `report.run`, `audit.read`, `release.approve`, `evidence.authorise-disposal` |
 | Agency admin | `admin.*`; no `restricted.*`, no `emergency.access` by default |
 
-The existing five role names stay valid as seeded roles; see
+The existing six role names (`Records` among them) stay valid as seeded roles; see
 `authority-records-today.md` for the migration.
 
 ## Record-level restrictions
