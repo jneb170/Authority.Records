@@ -9,4 +9,5 @@ public sealed record RebuildReadModelsResult(
     int      CitationLinksRebuilt,
     int      MugshotsRebuilt,
     int      MugshotLinksRebuilt,
+    int      CasesRebuilt,
     TimeSpan Elapsed);

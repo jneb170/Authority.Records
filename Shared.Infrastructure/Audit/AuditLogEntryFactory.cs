@@ -159,6 +159,22 @@ internal static class AuditLogEntryFactory
                 $"Configuration {deleted.Key} deleted (was \"{deleted.PreviousValue}\"); the default now applies.");
         }
 
+        // Case events: say what changed without the free-text reason, which stays in the case history.
+        switch (domainEvent)
+        {
+            case CaseOpenedDomainEvent:
+                return new AuditLogMetadata("Information", "Case", "Created", "Case opened.");
+            case CaseAssignedDomainEvent assigned:
+                return new AuditLogMetadata("Information", "Case", "Assigned",
+                    assigned.PreviousInvestigatorUserId is null ? "Case assigned." : "Case reassigned.");
+            case CaseUnassignedDomainEvent:
+                return new AuditLogMetadata("Information", "Case", "Unassigned", "Case returned to the unassigned queue.");
+            case CaseStatusChangedDomainEvent changed:
+                var disposition = changed.Disposition is null ? "" : $" ({CaseDispositions.Label(changed.Disposition)})";
+                return new AuditLogMetadata("Information", "Case", "StatusChanged",
+                    $"Case status changed from {CaseStatuses.Label(changed.PreviousStatus)} to {CaseStatuses.Label(changed.NewStatus)}{disposition}.");
+        }
+
         var eventName = type.Name.EndsWith("DomainEvent", StringComparison.Ordinal)
             ? type.Name[..^"DomainEvent".Length]
             : type.Name;

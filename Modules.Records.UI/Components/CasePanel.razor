@@ -1,0 +1,144 @@
+@inject ICaseService CaseService
+@inject IAgencyClock Clock
+@inject NavigationManager Nav
+
+@* The investigative case on an incident: who has it and where it stands, with a way in. *@
+<div class="record-related-section case-panel">
+    <div class="record-related-header">
+        <h4 class="record-related-title"><i class="bi bi-folder2-open me-1" aria-hidden="true"></i>Case</h4>
+        @if (_case is not null)
+        {
+            <a class="btn btn-sm btn-outline-primary" href="/incidents/@IncidentRecordNumber/case">Open case file</a>
+        }
+    </div>
+    <div class="record-related-body">
+        @if (_loading)
+        {
+            <LoadingSpinner Message="Loading case..." />
+        }
+        else if (_error is not null)
+        {
+            <div class="alert alert-danger py-2 mb-0">@_error</div>
+        }
+        else if (_case is null)
+        {
+            <div class="record-related-empty-state">
+                <div class="empty-state">
+                    <i class="bi bi-folder-x"></i>
+                    @if (IncidentStatus == nameof(RecordStatus.Draft))
+                    {
+                        <div class="fw-medium">No case yet.</div>
+                        <div class="small mt-1">A case opens for follow-up when the report is opened.</div>
+                    }
+                    else
+                    {
+                        <div class="fw-medium">No case is open on this incident.</div>
+                        <AuthorizeView Roles="Supervisor,Admin">
+                            <Authorized>
+                                <div class="small mt-1 mb-2">Open one to screen it and assign follow-up.</div>
+                                <BusyButton Class="btn btn-sm btn-primary" OnClick="OpenCaseAsync" BusyText="Opening…">
+                                    <i class="bi bi-folder-plus me-1"></i>Open case
+                                </BusyButton>
+                            </Authorized>
+                            <NotAuthorized>
+                                <div class="small mt-1">A supervisor can open one for follow-up.</div>
+                            </NotAuthorized>
+                        </AuthorizeView>
+                    }
+                </div>
+            </div>
+        }
+        else
+        {
+            var s = _case.Summary;
+            <div class="case-panel-grid">
+                <div>
+                    <div class="case-field-label">Status</div>
+                    <CaseStatusBadge Status="@s.Status" />
+                    @if (s.Disposition is not null)
+                    {
+                        <div class="small text-muted mt-1">@CaseDispositions.Label(s.Disposition)</div>
+                    }
+                </div>
+                <div>
+                    <div class="case-field-label">Primary investigator</div>
+                    <div class="fw-semibold">@(s.PrimaryInvestigatorName ?? "Unassigned")</div>
+                    @if (s.AssignedUnitName is not null)
+                    {
+                        <div class="small text-muted">@s.AssignedUnitName</div>
+                    }
+                </div>
+                <div>
+                    <div class="case-field-label">Opened</div>
+                    <div>@Clock.Format(s.OpenedAtUtc, "MM/dd/yyyy")</div>
+                    <div class="small text-muted">@AgeText(s.AgeDays) old</div>
+                </div>
+                <div>
+                    <div class="case-field-label">In this status</div>
+                    <div>@AgeText(s.DaysInStatus)</div>
+                    <div class="small text-muted">since @Clock.Format(s.StatusChangedAtUtc, "MM/dd/yyyy")</div>
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Guid IncidentId { get; set; }
+    [Parameter, EditorRequired] public long IncidentRecordNumber { get; set; }
+    [Parameter, EditorRequired] public string IncidentStatus { get; set; } = string.Empty;
+
+    private CaseDetailDto? _case;
+    private bool _loading = true;
+    private string? _error;
+    private string? _loadedFor;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Reload when the incident changes status (e.g. Open creates the case in the same save).
+        var key = $"{IncidentRecordNumber}:{IncidentStatus}";
+        if (key == _loadedFor)
+            return;
+        _loadedFor = key;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            await Clock.EnsureLoadedAsync();
+            _case = await CaseService.GetByIncidentAsync(IncidentRecordNumber);
+        }
+        catch (Exception ex)
+        {
+            _error = UiErrors.Describe(ex);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task OpenCaseAsync()
+    {
+        try
+        {
+            await CaseService.OpenAsync(IncidentId);
+            Nav.NavigateTo($"/incidents/{IncidentRecordNumber}/case");
+        }
+        catch (Exception ex)
+        {
+            _error = UiErrors.Describe(ex);
+        }
+    }
+
+    internal static string AgeText(int days) => days switch
+    {
+        0 => "under a day",
+        1 => "1 day",
+        _ => $"{days} days",
+    };
+}

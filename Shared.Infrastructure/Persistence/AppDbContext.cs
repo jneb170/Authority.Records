@@ -70,6 +70,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<NarrativeLinkReadModel> NarrativeLinkReadModels => Set<NarrativeLinkReadModel>();
     public DbSet<IncidentArrestLinkReadModel> IncidentArrestLinkReadModels => Set<IncidentArrestLinkReadModel>();
     public DbSet<IncidentCitationLinkReadModel> IncidentCitationLinkReadModels => Set<IncidentCitationLinkReadModel>();
+    public DbSet<CaseReadModel> CaseReadModels => Set<CaseReadModel>();
 
     // Records module
     public DbSet<Incident> Incidents => Set<Incident>();
@@ -95,6 +96,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<ArrestChargeLink> ArrestChargeLinks => Set<ArrestChargeLink>();
     public DbSet<CitationChargeLink> CitationChargeLinks => Set<CitationChargeLink>();
     public DbSet<IncidentChargeLink> IncidentChargeLinks => Set<IncidentChargeLink>();
+    public DbSet<Case> Cases => Set<Case>();
 
     public DbSet<JurisdictionConfiguration> JurisdictionConfigurations => Set<JurisdictionConfiguration>();
     public DbSet<AgencyConfiguration> AgencyConfigurations => Set<AgencyConfiguration>();

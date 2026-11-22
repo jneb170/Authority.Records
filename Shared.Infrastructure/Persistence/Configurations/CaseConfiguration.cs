@@ -1,0 +1,73 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Modules.Records.Application.ReadModels;
+using Modules.Records.Domain.Entities;
+
+namespace Shared.Infrastructure.Persistence.Configurations;
+
+public sealed class CaseConfiguration : IEntityTypeConfiguration<Case>
+{
+    public void Configure(EntityTypeBuilder<Case> builder)
+    {
+        builder.ToTable("Cases");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+
+        // One case per incident.
+        builder.HasIndex(x => x.IncidentId).IsUnique();
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.Status });
+        builder.HasIndex(x => x.PrimaryInvestigatorUserId);
+
+        builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(30).IsRequired();
+        builder.Property(x => x.Disposition).HasMaxLength(50);
+        builder.Property(x => x.DispositionReason).HasMaxLength(Case.MaxReasonLength);
+
+        builder.Property(x => x.RowVersion)
+               .IsConcurrencyToken()
+               .ValueGeneratedNever();
+
+        builder.OwnsMany(x => x.Assignments, a =>
+        {
+            a.ToTable("CaseAssignments");
+            a.WithOwner().HasForeignKey(x => x.CaseId);
+            a.HasKey(x => x.Id);
+            a.Property(x => x.Id).ValueGeneratedNever();
+            a.Property(x => x.Reason).HasMaxLength(Case.MaxReasonLength);
+            a.HasIndex(x => x.ToUserId);
+        });
+        builder.Navigation(x => x.Assignments).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.OwnsMany(x => x.StatusChanges, s =>
+        {
+            s.ToTable("CaseStatusChanges");
+            s.WithOwner().HasForeignKey(x => x.CaseId);
+            s.HasKey(x => x.Id);
+            s.Property(x => x.Id).ValueGeneratedNever();
+            s.Property(x => x.FromStatus).HasConversion<string>().HasMaxLength(30);
+            s.Property(x => x.ToStatus).HasConversion<string>().HasMaxLength(30).IsRequired();
+            s.Property(x => x.Disposition).HasMaxLength(50);
+            s.Property(x => x.Reason).HasMaxLength(Case.MaxReasonLength);
+        });
+        builder.Navigation(x => x.StatusChanges).UsePropertyAccessMode(PropertyAccessMode.Field);
+    }
+}
+
+public sealed class CaseReadModelConfiguration : IEntityTypeConfiguration<CaseReadModel>
+{
+    public void Configure(EntityTypeBuilder<CaseReadModel> builder)
+    {
+        builder.ToTable("CaseReadModels");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+
+        builder.HasIndex(x => x.IncidentId).IsUnique();
+        builder.HasIndex(x => x.IncidentRecordNumber);
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.Status });
+        builder.HasIndex(x => x.PrimaryInvestigatorUserId);
+
+        builder.Property(x => x.IncidentNum).IsRequired();
+        builder.Property(x => x.IncidentSummary).HasMaxLength(CaseReadModel.MaxSummaryLength).IsRequired();
+        builder.Property(x => x.Status).HasMaxLength(30).IsRequired();
+        builder.Property(x => x.Disposition).HasMaxLength(50);
+    }
+}

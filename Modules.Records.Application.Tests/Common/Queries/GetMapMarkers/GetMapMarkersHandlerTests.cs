@@ -235,6 +235,8 @@ public sealed class GetMapMarkersHandlerTests
         public DbSet<ArrestChargeLink>              ArrestChargeLinks              => throw new NotImplementedException();
         public DbSet<CitationChargeLink>            CitationChargeLinks            => throw new NotImplementedException();
         public DbSet<IncidentChargeLink>            IncidentChargeLinks            => throw new NotImplementedException();
+        public DbSet<Case> Cases => throw new NotImplementedException();
+        public DbSet<CaseReadModel> CaseReadModels => throw new NotImplementedException();
         public DbSet<NameReadModel>                 NameReadModels                 => throw new NotImplementedException();
         public DbSet<MugshotReadModel>              MugshotReadModels              => throw new NotImplementedException();
         public DbSet<MugshotLinkReadModel>          MugshotLinkReadModels          => throw new NotImplementedException();

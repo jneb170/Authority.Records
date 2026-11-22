@@ -88,6 +88,7 @@ builder.Services.AddScoped<
 builder.Services.AddScoped<Modules.Records.Application.Abstractions.ICurrentUserContext, BlazorCurrentUserContext>();
 
 builder.Services.AddScoped<IIncidentService, IncidentService>();
+builder.Services.AddScoped<ICaseService, CaseService>();
 builder.Services.AddScoped<IArrestService, ArrestService>();
 builder.Services.AddScoped<ICitationService, CitationService>();
 builder.Services.AddScoped<IActiveAgencyContext, ActiveAgencyContext>();
@@ -265,7 +266,7 @@ static async Task SeedDevelopmentUsersAsync(IServiceProvider services)
     var userMgr = services.GetRequiredService<UserManager<ApplicationUser>>();
 
     // Ensure roles exist
-    foreach (var role in new[] { "Super", "Admin", "Supervisor", "Officer", "Dispatcher", "Records" })
+    foreach (var role in new[] { "Super", "Admin", "Supervisor", "Officer", "Investigator", "Dispatcher", "Records" })
     {
         if (!await roleMgr.RoleExistsAsync(role))
             await roleMgr.CreateAsync(new IdentityRole(role));

@@ -1,0 +1,275 @@
+@page "/cases"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Modules.Records.UI.Authorization.RecordsAuthorizationPolicies.RecordsRead)]
+@using Modules.Records.Application.Cases.Queries.GetCases
+@inject ICaseService CaseService
+@inject IAgencyClock Clock
+@inject ICurrentUserContext CurrentUser
+@inject NavigationManager Nav
+
+<AppPageTitle Title="Cases" />
+
+<PageHeader Icon="bi-folder2-open" Title="Cases" Subtitle="Investigative follow-up: who has each case and where it stands" />
+
+<StatusMessage Kind="error" Message="@_error" OnDismiss="() => _error = null" />
+
+@if (_counts is not null)
+{
+    <ul class="nav nav-tabs case-queue-tabs mb-3" role="tablist">
+        @foreach (var tab in Tabs)
+        {
+            <li class="nav-item" role="presentation">
+                <a class="nav-link @(tab.Queue == _queue ? "active" : "")"
+                   role="tab"
+                   aria-selected="@(tab.Queue == _queue ? "true" : "false")"
+                   href="/cases?queue=@tab.Queue.ToString().ToLowerInvariant()">
+                    @tab.Label
+                    <span class="badge rounded-pill @(tab.Queue == CaseQueue.Unassigned && tab.Count > 0 ? "text-bg-danger" : "text-bg-secondary") ms-1">@tab.Count</span>
+                </a>
+            </li>
+        }
+    </ul>
+}
+
+<div>
+    <div>
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <div class="small text-muted me-auto">@QueueDescription</div>
+            <input class="form-control form-control-sm case-queue-search" placeholder="Case # or summary…"
+                   aria-label="Search cases" @bind="_search" @bind:event="oninput" @onkeyup="OnSearchKey" />
+        </div>
+
+        @if (_loading)
+        {
+            <LoadingSpinner />
+        }
+        else if (_rows is not null)
+        {
+            <div class="table-responsive list-table-shell">
+                <table class="table table-hover list-page-table case-queue-table">
+                    <caption class="visually-hidden">@CurrentTabLabel cases</caption>
+                    <thead>
+                        <tr>
+                            <th>Case #</th>
+                            <th class="d-none d-md-table-cell">Summary</th>
+                            <th>Status</th>
+                            <th>Investigator</th>
+                            <th>@(_queue is CaseQueue.Closed or CaseQueue.Suspended ? "Ended" : "Age")</th>
+                            <th>In status</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (_rows.Count == 0)
+                        {
+                            <EmptyState Columns="7" Message="@EmptyMessage" SubMessage="@EmptySubMessage" />
+                        }
+                        @foreach (var c in _rows)
+                        {
+                            <tr>
+                                <td class="text-nowrap">
+                                    <a href="/incidents/@c.IncidentRecordNumber/case" class="fw-semibold">
+                                        @(string.IsNullOrWhiteSpace(c.IncidentNum) ? $"#{c.IncidentRecordNumber}" : c.IncidentNum)
+                                    </a>
+                                </td>
+                                <td class="case-queue-summary d-none d-md-table-cell" title="@c.IncidentSummary">@c.IncidentSummary</td>
+                                <td>
+                                    <CaseStatusBadge Status="@c.Status" Compact="true" />
+                                    @if (c.Disposition is not null)
+                                    {
+                                        <div class="small text-muted">@CaseDispositions.Label(c.Disposition)</div>
+                                    }
+                                </td>
+                                <td>
+                                    @if (c.PrimaryInvestigatorName is not null)
+                                    {
+                                        <div>@c.PrimaryInvestigatorName</div>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-danger fw-semibold">Unassigned</span>
+                                    }
+                                    @if (c.AssignedUnitName is not null)
+                                    {
+                                        <div class="small text-muted">@c.AssignedUnitName</div>
+                                    }
+                                </td>
+                                <td class="text-nowrap">
+                                    @if (_queue is CaseQueue.Closed or CaseQueue.Suspended)
+                                    {
+                                        @Clock.Format(c.StatusChangedAtUtc, "MM/dd/yyyy")
+                                    }
+                                    else
+                                    {
+                                        <span class="@AgeClass(c.AgeDays)">@CasePanel.AgeText(c.AgeDays)</span>
+                                    }
+                                </td>
+                                <td class="text-nowrap">@CasePanel.AgeText(c.DaysInStatus)</td>
+                                <td class="text-end">
+                                    <a class="btn btn-sm @(IsManager && c.Status == nameof(CaseStatus.Unassigned) ? "btn-primary" : "btn-outline-primary")"
+                                       href="/incidents/@c.IncidentRecordNumber/case">
+                                        @(IsManager && c.Status == nameof(CaseStatus.Unassigned) ? "Assign" : "Open")
+                                    </a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+
+    @if (IsManager)
+    {
+        <div class="mt-4">
+            <div class="card record-content-card case-caseload-card">
+                <div class="card-body">
+                    <h6 class="card-title mb-1">Open caseload</h6>
+                    <p class="small text-muted mb-2">Open cases per person who can hold them. Counts, not a ranking: case mix differs between units.</p>
+                    @if (_caseload is null)
+                    {
+                        <LoadingSpinner Message="Loading caseload..." />
+                    }
+                    else if (_caseload.Count == 0)
+                    {
+                        <div class="small text-muted">Nobody in this agency can hold cases yet. Give users the Investigator, Officer or Supervisor role.</div>
+                    }
+                    else
+                    {
+                        <table class="table table-sm mb-0 case-caseload-table">
+                            <thead>
+                                <tr><th>Person</th><th class="text-end">Active</th><th class="text-end">Pending</th><th class="text-end">Oldest</th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var r in _caseload)
+                                {
+                                    <tr>
+                                        <td>@r.InvestigatorName</td>
+                                        <td class="text-end">@r.Active</td>
+                                        <td class="text-end">@r.Pending</td>
+                                        <td class="text-end text-nowrap">@(r.Total == 0 ? "—" : $"{r.OldestDays}d")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "queue")] public string? QueueParam { get; set; }
+
+    private CaseQueue _queue;
+    private CaseQueueCountsDto? _counts;
+    private IReadOnlyList<CaseListItemDto>? _rows;
+    private IReadOnlyList<CaseloadRowDto>? _caseload;
+    private bool _loading = true;
+    private string? _error;
+    private string? _search;
+    private string? _lastSearch;
+
+    private bool IsManager => RoleNames.CaseManagers.Any(CurrentUser.IsInRole);
+
+    private sealed record Tab(CaseQueue Queue, string Label, int Count);
+
+    private IEnumerable<Tab> Tabs => _counts is null ? [] :
+    [
+        new(CaseQueue.Mine, "My cases", _counts.Mine),
+        new(CaseQueue.Unassigned, "Unassigned", _counts.Unassigned),
+        new(CaseQueue.Open, "All open", _counts.Open),
+        new(CaseQueue.Suspended, "Suspended", _counts.Suspended),
+        new(CaseQueue.Closed, "Closed", _counts.Closed),
+    ];
+
+    private string CurrentTabLabel => Tabs.FirstOrDefault(t => t.Queue == _queue)?.Label ?? _queue.ToString();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await Clock.EnsureLoadedAsync();
+        try
+        {
+            _counts = await CaseService.GetCountsAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = UiErrors.Describe(ex);
+        }
+
+        _queue = Enum.TryParse<CaseQueue>(QueueParam, ignoreCase: true, out var q) && q != CaseQueue.All
+            ? q
+            : DefaultQueue();
+
+        await LoadRowsAsync();
+
+        if (IsManager && _caseload is null)
+        {
+            try { _caseload = await CaseService.GetCaseloadAsync(); }
+            catch (Exception ex) { _error = UiErrors.Describe(ex); }
+        }
+    }
+
+    /// <summary>Your own cases if you have any; a supervisor otherwise starts at the intake queue.</summary>
+    private CaseQueue DefaultQueue()
+    {
+        if (_counts?.Mine > 0) return CaseQueue.Mine;
+        return IsManager ? CaseQueue.Unassigned : CaseQueue.Open;
+    }
+
+    private async Task LoadRowsAsync()
+    {
+        _loading = _rows is null;
+        try
+        {
+            _rows = await CaseService.GetQueueAsync(_queue, search: string.IsNullOrWhiteSpace(_search) ? null : _search);
+            _lastSearch = _search;
+        }
+        catch (Exception ex)
+        {
+            _error = UiErrors.Describe(ex);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task OnSearchKey(KeyboardEventArgs e)
+    {
+        if (_search != _lastSearch)
+            await LoadRowsAsync();
+    }
+
+    private string QueueDescription => _queue switch
+    {
+        CaseQueue.Mine       => "Open cases where you are the primary investigator, oldest first.",
+        CaseQueue.Unassigned => "Opened reports waiting to be screened and assigned, oldest first.",
+        CaseQueue.Open       => "Every case still being worked or waiting on someone, oldest first.",
+        CaseQueue.Suspended  => "No workable leads. These can be reopened.",
+        CaseQueue.Closed     => "Finished cases, latest first.",
+        _                    => string.Empty,
+    };
+
+    private string EmptyMessage => _queue switch
+    {
+        CaseQueue.Mine       => "No open cases are assigned to you.",
+        CaseQueue.Unassigned => "Nothing is waiting for assignment.",
+        _                    => "No cases here.",
+    };
+
+    private string? EmptySubMessage => _queue switch
+    {
+        CaseQueue.Unassigned => "A case opens here when an incident report is opened.",
+        CaseQueue.Mine       => "A supervisor assigns cases from the Unassigned tab.",
+        _                    => null,
+    };
+
+    /// <summary>Visual cue for aging, not a rule: agencies set their own follow-up intervals.</summary>
+    private static string AgeClass(int days) => days switch
+    {
+        >= 30 => "text-danger fw-semibold",
+        >= 14 => "text-warning-emphasis fw-semibold",
+        _ => string.Empty,
+    };
+}

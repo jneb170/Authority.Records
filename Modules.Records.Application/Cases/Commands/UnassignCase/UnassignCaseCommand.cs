@@ -1,0 +1,32 @@
+using FluentValidation;
+using MediatR;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Cases.Commands.UnassignCase;
+
+/// <summary>Returns a case to the unassigned queue. Supervisors and admins only.</summary>
+[RequiresRole(RoleNames.Supervisor, RoleNames.Admin)]
+public sealed record UnassignCaseCommand(Guid CaseId, string Reason) : IRequest;
+
+public sealed class UnassignCaseValidator : AbstractValidator<UnassignCaseCommand>
+{
+    public UnassignCaseValidator()
+    {
+        RuleFor(x => x.CaseId).NotEmpty();
+        RuleFor(x => x.Reason).NotEmpty().WithMessage("Say why the case is being returned to the queue.")
+            .MaximumLength(Case.MaxReasonLength);
+    }
+}
+
+public sealed class UnassignCaseHandler(IApplicationDbContext db, ITenantProvider tenantProvider)
+    : IRequestHandler<UnassignCaseCommand>
+{
+    public async Task Handle(UnassignCaseCommand request, CancellationToken cancellationToken)
+    {
+        var caseRecord = await CaseCommandSupport.LoadAsync(db, request.CaseId, cancellationToken);
+        caseRecord.Unassign(request.Reason, tenantProvider.GetUserId(), DateTime.UtcNow);
+        await db.SaveChangesAsync(cancellationToken);
+    }
+}

@@ -6,6 +6,9 @@ public static class PicklistTypes
     public const string ArrestType = "ArrestType";
     public const string Court      = "Court";
 
+    /// <summary>Investigative unit a case is routed to: burglary, crimes against persons, juvenile and so on.</summary>
+    public const string InvestigativeUnit = "InvestigativeUnit";
+
     // Master Name Index (MNI) picklist types
     public const string Race      = "Race";
     public const string Sex       = "Sex";
@@ -54,6 +57,7 @@ public static class PicklistTypes
         CollisionConfiguration,
         IncidentSeverity,
         AreaType,
-        HighwayType
+        HighwayType,
+        InvestigativeUnit
     ];
 }

@@ -130,6 +130,13 @@ Entity
 - Charges are intentionally queried directly from the write model today; there is no dedicated `ChargeReadModel`.
 - This is a deliberate trade-off because charges currently behave more like shared catalog/master data than workflow-heavy record aggregates.
 
+#### `Case`
+- The investigative file opened on one incident (unique `IncidentId`): primary investigator, unit, status, disposition, and append-only assignment and status history (owned tables `CaseAssignments`, `CaseStatusChanges`).
+- Own lifecycle `CaseStatus` (`Unassigned → Active ⇄ Pending lab/warrant/prosecution → Suspended / Closed`, reopen back to Active or Unassigned), deliberately not the report's `RecordStatus`.
+- Inherits `AggregateRoot` (not `LockableAggregateRoot`): assignment and status changes are single-step commands guarded by `RowVersion`, so a supervisor never waits on an edit lock.
+- Agency-owned (`IAgencyOwned`), so the Agency query filter applies. Created by `CaseFactory.Open`; `OpenIncidentHandler` opens it in the same save as the incident, according to the agency's `CaseIntakeMode` setting (`Queue`, `ReportingOfficer`, `Manual`).
+- Disposition is the agency's record, not a NIBRS clearance. See `.claude/skills/investigations-case-management`.
+
 ### Association Aggregates
 
 - `IncidentArrestLink` models the association between an `Incident` and an `Arrest`.
@@ -415,6 +422,9 @@ Shows incident fields, status badge, lock badge, and linked arrest/citation list
 - **Release** — calls `ReleaseIncidentLock`, stops the timer, exits modify mode
 - **Lock timer** — a `System.Threading.Timer` ticks every second; when it reaches zero it auto-releases the lock and navigates appropriately
 - `DisposeAsync` stops the timer only — does **not** release the lock (intentional: navigating away does not release the lock)
+
+#### `Cases/CaseList.razor` (`/cases`) and `Cases/CaseDetails.razor` (`/incidents/{n}/case`)
+Case queues (My cases, Unassigned, All open, Suspended, Closed) from `CaseReadModel`, with an open-caseload table for supervisors; the case file shows the case, role-dependent actions (assign, change status, return to queue, suspend, close, reopen) and the history timeline. `CasePanel` shows the case on the incident page.
 
 #### `IncidentCreate.razor`
 Simple form. Uses a `_submitting` guard to prevent double-submit. On success, navigates to the new incident's detail page.

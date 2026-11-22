@@ -1,0 +1,73 @@
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.ReadModels;
+
+/// <summary>
+/// One row per case, flattened with the incident fields every case queue shows. Rebuilt in full
+/// from the <see cref="Case"/> aggregate and the incident read model on every case event, so the
+/// projection is idempotent and the read-model rebuild produces exactly the same row.
+/// </summary>
+public sealed class CaseReadModel
+{
+    public const int MaxSummaryLength = 500;
+
+    public Guid Id { get; private set; }
+    public Guid JurisdictionId { get; private set; }
+    public Guid AgencyId { get; private set; }
+
+    public Guid IncidentId { get; private set; }
+    public long IncidentRecordNumber { get; private set; }
+    public string IncidentNum { get; private set; } = string.Empty;
+    public string IncidentSummary { get; private set; } = string.Empty;
+    public DateTime? IncidentOccurredOn { get; private set; }
+
+    public string Status { get; private set; } = string.Empty;
+    public Guid? PrimaryInvestigatorUserId { get; private set; }
+    public Guid? AssignedUnitId { get; private set; }
+    public string? Disposition { get; private set; }
+
+    public DateTime OpenedAtUtc { get; private set; }
+    public DateTime? AssignedAtUtc { get; private set; }
+    public DateTime StatusChangedAtUtc { get; private set; }
+    public DateTime? ClosedAtUtc { get; private set; }
+    public DateTime UpdatedAtUtc { get; private set; }
+
+    private CaseReadModel() { } // EF
+
+    public static CaseReadModel From(Case source, IncidentReadModel? incident)
+    {
+        var rm = new CaseReadModel { Id = source.Id };
+        rm.Apply(source, incident);
+        return rm;
+    }
+
+    /// <summary>Overwrites every field from the aggregate. Safe to call repeatedly.</summary>
+    public void Apply(Case source, IncidentReadModel? incident)
+    {
+        JurisdictionId            = source.JurisdictionId;
+        AgencyId                  = source.AgencyId;
+        IncidentId                = source.IncidentId;
+        Status                    = source.Status.ToString();
+        PrimaryInvestigatorUserId = source.PrimaryInvestigatorUserId;
+        AssignedUnitId            = source.AssignedUnitId;
+        Disposition               = source.Disposition;
+        OpenedAtUtc               = source.OpenedAtUtc;
+        AssignedAtUtc             = source.AssignedAtUtc;
+        StatusChangedAtUtc        = source.StatusChangedAtUtc;
+        ClosedAtUtc               = source.ClosedAtUtc;
+        UpdatedAtUtc              = source.ModifiedAt ?? source.StatusChangedAtUtc;
+
+        if (incident is not null)
+            ApplyIncident(incident);
+    }
+
+    public void ApplyIncident(IncidentReadModel incident)
+    {
+        IncidentRecordNumber = incident.RecordNumber;
+        IncidentNum          = incident.IncidentNum;
+        IncidentSummary      = incident.Description.Length > MaxSummaryLength
+            ? incident.Description[..MaxSummaryLength]
+            : incident.Description;
+        IncidentOccurredOn   = incident.OccurredOn;
+    }
+}

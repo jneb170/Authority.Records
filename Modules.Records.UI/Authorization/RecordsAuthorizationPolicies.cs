@@ -11,8 +11,8 @@ public static class RecordsAuthorizationPolicies
     public const string SuperOnly = "SuperOnly";
     public const string AdminOnly = "AdminOnly";
 
-    private static readonly string[] WriteRoles = ["Admin", "Supervisor", "Officer", "Dispatcher", "Records"];
-    private static readonly string[] ReadRoles  = ["Admin", "Supervisor", "Officer", "Dispatcher", "Records"];
+    private static readonly string[] WriteRoles = ["Admin", "Supervisor", "Officer", "Investigator", "Dispatcher", "Records"];
+    private static readonly string[] ReadRoles  = ["Admin", "Supervisor", "Officer", "Investigator", "Dispatcher", "Records"];
 
     public static void RegisterPolicies(IServiceCollection services)
     {

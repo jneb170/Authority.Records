@@ -1,9 +1,30 @@
 # Case management in Authority.Records: proposed design
 
-This is a proposal, not a description of existing code. Nothing here is built. Check the
-repository before relying on any name in this file, and follow
-`Documents/records-module-blueprint.md` and `Documents/feature-template.md` when turning a
-slice of it into a feature.
+This started as a proposal. **Step 1 of the build order is now built, with the status,
+suspension, closure and reopen parts of step 3** (see "What is built" below). Everything
+else is still a proposal. Check the repository before relying on any name in this file, and
+follow `Documents/records-module-blueprint.md` and `Documents/feature-template.md` when
+turning a slice of it into a feature.
+
+## What is built
+
+- `Case` aggregate (`Modules.Records.Domain/Entities/Case.cs`) with `CaseStatus`,
+  `CaseDispositions` (fixed codes, not yet a picklist), owned `CaseAssignments` and
+  `CaseStatusChanges`, events `CaseOpened`, `CaseAssigned`, `CaseUnassigned`,
+  `CaseStatusChanged`. It inherits `AggregateRoot`, not `LockableAggregateRoot`.
+- Intake: `OpenIncidentHandler` opens the case in the same save, per the agency setting
+  `CaseIntakeMode` (`Queue` default, `ReportingOfficer` for small agencies, `Manual`).
+  `OpenCaseCommand` opens one by hand (incidents opened before this existed).
+- Commands in `Modules.Records.Application/Cases`: assign/reassign, return to queue,
+  change status (primary investigator or supervisor), suspend, close, reopen.
+  Suspend, close and reopen are single-step supervisor actions; the request-and-approve
+  workflow and self-approval setting are not built.
+- `CaseReadModel`, projection, read-model rebuild, queues (`GetCasesQuery` with
+  `CaseQueue`), counts, caseload, assignees (`ICaseAssigneeDirectory`).
+- `Investigator` role; `InvestigativeUnit` picklist; pages `/cases` and
+  `/incidents/{n}/case`, and a case panel on the incident page.
+- Not built: activities, tasks, screening and solvability, filings, clearance, restricted
+  cases, bulk reassignment, notifications.
 
 ## Contents
 

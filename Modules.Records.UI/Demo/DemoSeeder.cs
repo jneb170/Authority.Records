@@ -80,6 +80,15 @@ public static class DemoSeeder
             await EnsureUserAgencyAsync(authDb, adminUser.Id, agency.Id);
             await SyncAdminPasswordAsync(userMgr, adminUser, configuredAdminPassword, logger);
 
+            try
+            {
+                await DemoCases.EnsureInvestigatorsAsync(userMgr, roleMgr, authDb, jurisdiction.Id, agency.Id);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Demo investigators could not be created; cases can still be assigned to the demo users.");
+            }
+
             // Sample data is best-effort and isolated from identity setup —
             // failures here must not block sign-in.
             try

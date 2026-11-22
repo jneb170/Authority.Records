@@ -60,6 +60,10 @@ public sealed class RebuildReadModelsHandler
             .Where(r => r.JurisdictionId == jid)
             .ExecuteDeleteAsync(cancellationToken);
 
+        await _db.CaseReadModels
+            .Where(r => r.JurisdictionId == jid)
+            .ExecuteDeleteAsync(cancellationToken);
+
         // ── 2. Rebuild Names (global filter excludes soft-deleted) ───────────
         var names = await _db.Names
             .AsNoTracking()
@@ -230,6 +234,21 @@ public sealed class RebuildReadModelsHandler
         _db.IncidentReadModels.AddRange(incidentReadModels);
         await _db.SaveChangesAsync(cancellationToken);
 
+        // ── 5b. Rebuild Cases (every agency's, like the incidents they hang off) ──
+        var cases = await _db.Cases
+            .IgnoreQueryFilters([QueryFilterNames.Agency])
+            .AsNoTracking()
+            
+            .Where(c => c.JurisdictionId == jid)
+            .ToListAsync(cancellationToken);
+        var incidentReadModelById = incidentReadModels.ToDictionary(r => r.Id);
+        var caseReadModels = cases
+            .Select(c => CaseReadModel.From(c, incidentReadModelById.GetValueOrDefault(c.IncidentId)))
+            .ToList();
+
+        _db.CaseReadModels.AddRange(caseReadModels);
+        await _db.SaveChangesAsync(cancellationToken);
+
         // ── 6. Rebuild Arrest Links ──────────────────────────────────────────
         var arrestLinks = await _db.IncidentArrestLinks
             .AsNoTracking()
@@ -371,6 +390,7 @@ public sealed class RebuildReadModelsHandler
             CitationLinksRebuilt:  citationLinkReadModels.Count,
             MugshotsRebuilt:       mugshotReadModels.Count,
             MugshotLinksRebuilt:   mugshotLinkReadModels.Count,
+            CasesRebuilt:          caseReadModels.Count,
             Elapsed:               sw.Elapsed);
     }
 }

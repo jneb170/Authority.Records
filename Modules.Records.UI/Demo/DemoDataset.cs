@@ -123,7 +123,11 @@ internal static class DemoDataset
         }
 
         if (await db.Names.IgnoreQueryFilters().AnyAsync(n => n.JurisdictionId == jurisdictionId))
+        {
+            // Databases seeded before case management get their cases here.
+            await EnsureCasesSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             return;
+        }
 
         var seeder = new Seeder(sp, db, logger);
         await seeder.RunAsync();
@@ -138,10 +142,24 @@ internal static class DemoDataset
             logger.LogWarning(ex, "Demo dataset: could not continue the incident number sequence.");
         }
 
+        await EnsureCasesSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
+
         logger.LogInformation(
             "Demo dataset seeded for agency {AgencyId}: {Locations} locations, {Names} names, {Incidents} incidents, {Arrests} arrests, {Citations} citations ({Failures} step(s) failed).",
             agencyId, seeder.Locations.Count, seeder.Names.Count, seeder.Incidents.Count,
             seeder.Arrests.Count, seeder.Citations.Count, seeder.Failures);
+    }
+
+    private static async Task EnsureCasesSafelyAsync(IServiceProvider sp, AppDbContext db, Guid jurisdictionId, Guid agencyId, ILogger logger)
+    {
+        try
+        {
+            await DemoCases.EnsureCasesAsync(sp, db, jurisdictionId, agencyId, logger);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Demo dataset: could not open the demo cases.");
+        }
     }
 
     // ------------------------------------------------------------------
@@ -160,6 +178,7 @@ internal static class DemoDataset
         (ConfigurationKeys.LockTimeoutSeconds, "600"),
         (ConfigurationKeys.NarrativeLockTimeoutSeconds, "3600"),
         (ConfigurationKeys.MapStartCoordinates, "33.0200,-96.6990"),
+        (ConfigurationKeys.CaseIntakeMode, CaseIntakeModes.Queue),
     ];
 
     /// <summary>

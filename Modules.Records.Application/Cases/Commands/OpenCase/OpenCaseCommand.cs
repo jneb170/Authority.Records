@@ -1,0 +1,60 @@
+using FluentValidation;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Abstractions;
+
+namespace Modules.Records.Application.Cases.Commands.OpenCase;
+
+/// <summary>
+/// Opens the case on an incident, for an incident opened before case management existed or in an
+/// agency whose intake mode is "Manual". Idempotent: returns the existing case's id when there is one.
+/// </summary>
+[RequiresRole(RoleNames.Supervisor, RoleNames.Admin)]
+public sealed record OpenCaseCommand(Guid IncidentId) : IRequest<Guid>;
+
+public sealed class OpenCaseValidator : AbstractValidator<OpenCaseCommand>
+{
+    public OpenCaseValidator() => RuleFor(x => x.IncidentId).NotEmpty();
+}
+
+public sealed class OpenCaseHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenantProvider,
+    ICaseAssigneeDirectory directory) : IRequestHandler<OpenCaseCommand, Guid>
+{
+    public async Task<Guid> Handle(OpenCaseCommand request, CancellationToken cancellationToken)
+    {
+        var existing = await db.Cases.AsNoTracking()
+            .Where(c => c.IncidentId == request.IncidentId)
+            .Select(c => (Guid?)c.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (existing is { } id)
+            return id;
+
+        var incident = await db.Incidents.AsNoTracking()
+            .FirstOrDefaultAsync(i => i.Id == request.IncidentId, cancellationToken)
+            ?? throw new InvalidOperationException("Incident not found.");
+
+        // A supervisor opening a case by hand is screening it; it waits in the queue for assignment.
+        var opened = await CaseCommandSupport.OpenAsync(
+            db, directory, incident, tenantProvider.GetUserId(), Domain.Common.CaseIntakeModes.Queue,
+            DateTime.UtcNow, cancellationToken);
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // Another request opened the case first (unique index on IncidentId).
+            db.Detach(opened);
+            return await db.Cases.AsNoTracking()
+                .Where(c => c.IncidentId == request.IncidentId)
+                .Select(c => c.Id)
+                .FirstAsync(cancellationToken);
+        }
+
+        return opened.Id;
+    }
+}

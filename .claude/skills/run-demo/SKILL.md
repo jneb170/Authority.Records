@@ -58,6 +58,13 @@ key; 15 lines of Node `crypto`), submit it, then click "I've saved my codes". La
 `Authentication__RequireMfa=false` exported. Five wrong passwords lock the admin until another admin
 unlocks it (or `--fresh`); the shared `demo@…` account has lockout off.
 
+**Cases:** every opened incident has a case. Two demo investigators (Dana Whitfield, Samuel Okafor;
+accounts with no password, assignable but not sign-in-able) hold the scripted ones; `26-004571` and
+`26-004466` wait in the Unassigned queue for a visitor to assign. Case pages: `/cases`, `/incidents/{n}/case`
+(burglary `10000` is pending prosecution, robbery is pending lab, trespass is suspended). Visitors are
+Supervisors, so they can assign, suspend, close and reopen. Demo visitor accounts are left out of the
+assignee list and caseload except as "You".
+
 Seeded record numbers on a fresh DB: incidents `10000-10009` (incident #s like `26-004102`),
 arrests `10000-10003`, citations `10000-10005`, names `10000-10013`, locations `20000-20013`.
 Routes: `/incidents/{n}`, `/arrests/{n}`, `/citations/{n}`, `/names/{n}`, `/locations/{n}`, plus

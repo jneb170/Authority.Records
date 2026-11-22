@@ -11,4 +11,17 @@ public static class RoleNames
 
     /// <summary>Records unit staff: index maintenance, state reporting, records release.</summary>
     public const string Records = "Records";
+
+    /// <summary>Follow-up investigators (detectives). Hold cases; otherwise the same record access as officers.</summary>
+    public const string Investigator = "Investigator";
+
+    /// <summary>
+    /// Roles whose members can be made primary investigator on a case. Officers are included
+    /// because a sergeant can assign follow-up back to the reporting officer, and at a small
+    /// agency that is the normal path; supervisors are included because they work cases too.
+    /// </summary>
+    public static readonly IReadOnlyList<string> CaseHolders = [Investigator, Officer, Supervisor];
+
+    /// <summary>Roles that screen, assign, suspend, close and reopen cases.</summary>
+    public static readonly IReadOnlyList<string> CaseManagers = [Supervisor, Admin];
 }

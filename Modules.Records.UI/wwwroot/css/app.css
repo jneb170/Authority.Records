@@ -2526,3 +2526,144 @@ kbd.shortcut-hint {
     border-radius: 6px;
     background: rgba(247,248,251,.8);
 }
+
+/* ============================================================
+   Case management
+   ============================================================ */
+.case-field-label {
+    color: #6a7b90;
+    font-size: var(--ar-font-xs);
+    font-weight: 600;
+    letter-spacing: .02em;
+    text-transform: uppercase;
+    margin-bottom: var(--ar-space-1);
+}
+
+.case-panel-grid,
+.case-summary-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+    gap: var(--ar-space-4);
+}
+
+.case-summary-wide {
+    grid-column: 1 / -1;
+    padding-top: var(--ar-space-3);
+    border-top: 1px solid var(--ar-border);
+}
+
+.case-incident-summary {
+    font-weight: 600;
+    color: #1f3047;
+    margin-bottom: var(--ar-space-4);
+}
+
+.case-caseload-card {
+    max-width: 44rem;
+}
+
+.case-reason {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: var(--ar-font-sm);
+    color: #34465e;
+    margin-top: var(--ar-space-1);
+}
+
+.case-action-card {
+    border-left: 3px solid var(--ar-gold);
+}
+
+.case-queue-tabs .nav-link {
+    color: #34465e;
+}
+
+.case-queue-tabs .nav-link.active {
+    color: var(--ar-navy);
+    font-weight: 600;
+}
+
+.case-queue-search {
+    max-width: 16rem;
+}
+
+.case-queue-summary {
+    max-width: 24rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.case-caseload-table td,
+.case-caseload-table th {
+    font-size: var(--ar-font-sm);
+}
+
+.case-timeline {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.case-timeline-item {
+    display: flex;
+    gap: var(--ar-space-3);
+    position: relative;
+    padding-bottom: var(--ar-space-4);
+}
+
+.case-timeline-item:not(:last-child)::before {
+    content: "";
+    position: absolute;
+    left: 0.85rem;
+    top: 1.9rem;
+    bottom: 0;
+    width: 2px;
+    background: var(--ar-border);
+}
+
+.case-timeline-marker {
+    flex: 0 0 1.75rem;
+    height: 1.75rem;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: var(--ar-font-xs);
+    color: #fff;
+    background: var(--ar-navy);
+}
+
+.case-timeline-assignment .case-timeline-marker {
+    background: var(--ar-gold);
+    color: var(--ar-navy-dark);
+}
+
+.case-timeline-content {
+    min-width: 0;
+}
+
+.case-timeline-title {
+    font-weight: 600;
+    color: #1f3047;
+}
+
+@media (max-width: 575.98px) {
+    .case-queue-search {
+        max-width: none;
+        width: 100%;
+    }
+
+    .case-queue-summary {
+        max-width: 12rem;
+    }
+
+    .case-queue-tabs {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+    }
+
+    .case-queue-tabs .nav-link {
+        white-space: nowrap;
+    }
+}

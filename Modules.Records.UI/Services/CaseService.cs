@@ -1,0 +1,79 @@
+using FluentValidation;
+using MediatR;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases.Commands.AssignCase;
+using Modules.Records.Application.Cases.Commands.ChangeCaseStatus;
+using Modules.Records.Application.Cases.Commands.CloseCase;
+using Modules.Records.Application.Cases.Commands.OpenCase;
+using Modules.Records.Application.Cases.Commands.ReopenCase;
+using Modules.Records.Application.Cases.Commands.SuspendCase;
+using Modules.Records.Application.Cases.Commands.UnassignCase;
+using Modules.Records.Application.Cases.Queries.GetCaseAssignees;
+using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
+using Modules.Records.Application.Cases.Queries.GetCaseload;
+using Modules.Records.Application.Cases.Queries.GetCases;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.UI.Services;
+
+public interface ICaseService
+{
+    Task<CaseDetailDto?> GetByIncidentAsync(long incidentRecordNumber);
+    Task<IReadOnlyList<CaseListItemDto>> GetQueueAsync(CaseQueue queue, Guid? investigatorUserId = null, string? search = null);
+    Task<CaseQueueCountsDto> GetCountsAsync();
+    Task<IReadOnlyList<CaseloadRowDto>> GetCaseloadAsync();
+    Task<IReadOnlyList<CaseAssigneeDto>> GetAssigneesAsync();
+
+    Task<Guid> OpenAsync(Guid incidentId);
+    Task AssignAsync(Guid caseId, Guid investigatorUserId, Guid? unitId, string? reason);
+    Task UnassignAsync(Guid caseId, string reason);
+    Task ChangeStatusAsync(Guid caseId, CaseStatus status, string? reason);
+    Task SuspendAsync(Guid caseId, string suspensionReason, string reason);
+    Task CloseAsync(Guid caseId, string disposition, string reason);
+    Task ReopenAsync(Guid caseId, string reason);
+}
+
+/// <summary>Thin wrapper over the case commands and queries.</summary>
+public sealed class CaseService(ISender sender) : ICaseService
+{
+    public Task<CaseDetailDto?> GetByIncidentAsync(long incidentRecordNumber) =>
+        sender.Send(new GetCaseByIncidentQuery(incidentRecordNumber));
+
+    public Task<IReadOnlyList<CaseListItemDto>> GetQueueAsync(CaseQueue queue, Guid? investigatorUserId = null, string? search = null) =>
+        sender.Send(new GetCasesQuery(queue, investigatorUserId, search));
+
+    public Task<CaseQueueCountsDto> GetCountsAsync() => sender.Send(new GetCaseQueueCountsQuery());
+
+    public Task<IReadOnlyList<CaseloadRowDto>> GetCaseloadAsync() => sender.Send(new GetCaseloadQuery());
+
+    public Task<IReadOnlyList<CaseAssigneeDto>> GetAssigneesAsync() => sender.Send(new GetCaseAssigneesQuery());
+
+    public Task<Guid> OpenAsync(Guid incidentId) => sender.Send(new OpenCaseCommand(incidentId));
+
+    public Task AssignAsync(Guid caseId, Guid investigatorUserId, Guid? unitId, string? reason) =>
+        sender.Send(new AssignCaseCommand(caseId, investigatorUserId, unitId, reason));
+
+    public Task UnassignAsync(Guid caseId, string reason) => sender.Send(new UnassignCaseCommand(caseId, reason));
+
+    public Task ChangeStatusAsync(Guid caseId, CaseStatus status, string? reason) =>
+        sender.Send(new ChangeCaseStatusCommand(caseId, status, reason));
+
+    public Task SuspendAsync(Guid caseId, string suspensionReason, string reason) =>
+        sender.Send(new SuspendCaseCommand(caseId, suspensionReason, reason));
+
+    public Task CloseAsync(Guid caseId, string disposition, string reason) =>
+        sender.Send(new CloseCaseCommand(caseId, disposition, reason));
+
+    public Task ReopenAsync(Guid caseId, string reason) => sender.Send(new ReopenCaseCommand(caseId, reason));
+}
+
+public static class UiErrors
+{
+    /// <summary>A message fit for the page: validation failures as plain sentences, otherwise the exception's message.</summary>
+    public static string Describe(Exception ex) => ex switch
+    {
+        ValidationException v when v.Errors.Any() => string.Join(" ", v.Errors.Select(e => e.ErrorMessage).Distinct()),
+        _ => ex.Message,
+    };
+}

@@ -12,7 +12,7 @@ namespace Modules.Records.UI.Pages.Citations;
 /// browser's PDF viewer provides the native Save-as-PDF + printer-selection dialog); appending
 /// <c>?download=1</c> returns it as a file attachment instead.
 /// </summary>
-[Authorize(Roles = "Admin,Supervisor,Dispatcher,Officer,Records")]
+[Authorize(Roles = "Admin,Supervisor,Dispatcher,Officer,Investigator,Records")]
 public class TexasCitationPdfModel : PageModel
 {
     private readonly ICitationTexasPrintModelBuilder _builder;

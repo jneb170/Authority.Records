@@ -21,7 +21,7 @@ public static class SuperUserBootstrapper
 
     /// <summary>Roles the admin UI can assign; it lists whatever roles exist in the database.</summary>
     public static readonly IReadOnlyList<string> StandardRoles =
-        ["Super", "Admin", "Supervisor", "Officer", "Dispatcher", "Records"];
+        ["Super", "Admin", "Supervisor", "Officer", "Investigator", "Dispatcher", "Records"];
 
     /// <summary>Best-effort: failures are logged and never block startup.</summary>
     public static async Task RunAsync(IServiceProvider services, IConfiguration configuration, ILogger logger)

@@ -1,0 +1,88 @@
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
+using Shared.Infrastructure.Persistence;
+
+namespace Shared.Infrastructure.Identity;
+
+/// <summary>
+/// Case assignees from Identity: active users who belong to the agency (as their primary agency
+/// or through an agency membership) and hold Investigator, Officer or Supervisor.
+/// <para>
+/// The temporary per-visitor accounts of the public demo (marked with the demo-visitor claim)
+/// can hold cases but are left out of listings, which would otherwise fill with hundreds of
+/// "Demo Visitor" supervisors.
+/// </para>
+/// </summary>
+public sealed class CaseAssigneeDirectory(AuthDbContext authDb) : ICaseAssigneeDirectory
+{
+    public async Task<IReadOnlyList<CaseAssigneeDto>> GetAssigneesAsync(Guid agencyId, CancellationToken cancellationToken = default)
+    {
+        if (agencyId == Guid.Empty)
+            return [];
+
+        var rows = await QueryAsync(agencyId, userId: null, cancellationToken);
+
+        var visitorIds = await authDb.UserClaims
+            .Where(c => c.ClaimType == DemoUserMatching.DemoVisitorClaimType)
+            .Select(c => c.UserId)
+            .ToListAsync(cancellationToken);
+        var hidden = visitorIds.ToHashSet(StringComparer.Ordinal);
+
+        return rows
+            .Where(r => !hidden.Contains(r.User.Id))
+            .GroupBy(r => r.User.Id)
+            .Select(g =>
+            {
+                var user = g.First().User;
+                var roles = g.Select(r => r.Role).ToHashSet(StringComparer.Ordinal);
+                var role = RoleNames.CaseHolders.First(roles.Contains);
+                var name = string.IsNullOrWhiteSpace(user.FullName) ? (user.Email ?? user.UserName ?? user.Id) : user.FullName;
+                return new CaseAssigneeDto(Guid.Parse(user.Id), name, role);
+            })
+            .OrderBy(a => RoleOrder(a.Role))
+            .ThenBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    public async Task<bool> CanHoldCasesAsync(Guid userId, Guid agencyId, CancellationToken cancellationToken = default)
+    {
+        if (userId == Guid.Empty || agencyId == Guid.Empty)
+            return false;
+
+        return (await QueryAsync(agencyId, userId.ToString(), cancellationToken)).Count > 0;
+    }
+
+    private async Task<List<(ApplicationUser User, string Role)>> QueryAsync(
+        Guid agencyId, string? userId, CancellationToken cancellationToken)
+    {
+        var roleNames = RoleNames.CaseHolders.ToList();
+
+        var memberIds = authDb.UserAgencies
+            .Where(m => m.AgencyId == agencyId)
+            .Select(m => m.UserId);
+
+        var query =
+            from user in authDb.Users
+            join userRole in authDb.UserRoles on user.Id equals userRole.UserId
+            join role in authDb.Roles on userRole.RoleId equals role.Id
+            where user.IsActive
+                  && roleNames.Contains(role.Name!)
+                  && (user.AgencyId == agencyId || memberIds.Contains(user.Id))
+            select new { user, RoleName = role.Name! };
+
+        if (userId is not null)
+            query = query.Where(x => x.user.Id == userId);
+
+        var rows = await query.AsNoTracking().ToListAsync(cancellationToken);
+        return rows.Select(r => (r.user, r.RoleName)).ToList();
+    }
+
+    private static int RoleOrder(string role) => role switch
+    {
+        RoleNames.Investigator => 0,
+        RoleNames.Officer      => 1,
+        _                      => 2,
+    };
+}

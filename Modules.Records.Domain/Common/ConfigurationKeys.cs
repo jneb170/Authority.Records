@@ -104,4 +104,24 @@ public static class ConfigurationKeys
     /// Central time, the zone of the Texas UTC citation form this defaults for.
     /// </summary>
     public const string DefaultTimeZoneId = "America/Chicago";
+
+    /// <summary>
+    /// What happens when an incident report is opened. One of <see cref="CaseIntakeModes"/>:
+    /// "Queue" (default) opens an unassigned case for a supervisor to screen and assign;
+    /// "ReportingOfficer" opens it already assigned to the officer who wrote the report, which
+    /// is how a small agency works; "Manual" opens no case until a supervisor does so from the
+    /// incident page.
+    /// </summary>
+    public const string CaseIntakeMode = "CaseIntakeMode";
+}
+
+/// <summary>Values for <see cref="ConfigurationKeys.CaseIntakeMode"/>.</summary>
+public static class CaseIntakeModes
+{
+    public const string Queue = "Queue";
+    public const string ReportingOfficer = "ReportingOfficer";
+    public const string Manual = "Manual";
+    public const string Default = Queue;
+
+    public static readonly IReadOnlyList<string> All = [Queue, ReportingOfficer, Manual];
 }

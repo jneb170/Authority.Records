@@ -1,0 +1,507 @@
+@page "/incidents/{RecordNumber:long}/case"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Modules.Records.UI.Authorization.RecordsAuthorizationPolicies.RecordsRead)]
+@using Modules.Records.UI.Authorization
+@inject ICaseService CaseService
+@inject IIncidentService IncidentService
+@inject IAgencyClock Clock
+@inject ITenantProvider TenantProvider
+@inject ICurrentUserContext CurrentUser
+
+<AppPageTitle Title="Case File" />
+
+@if (_loading)
+{
+    <LoadingSpinner />
+}
+else if (_error is not null)
+{
+    <div class="alert alert-danger">@_error</div>
+}
+else if (_incident is null)
+{
+    <div class="alert alert-warning">Incident #@RecordNumber was not found.</div>
+}
+else
+{
+    <nav aria-label="breadcrumb" class="record-breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a href="/cases">Cases</a></li>
+            <li class="breadcrumb-item"><a href="/incidents/@RecordNumber">Incident #@RecordNumber</a></li>
+            <li class="breadcrumb-item active">Case file</li>
+        </ol>
+    </nav>
+
+    <div class="page-header record-page-header">
+        <div>
+            <h1 class="page-header-title"><i class="bi bi-folder2-open"></i> Case File</h1>
+            <div class="page-header-sub">
+                Case @(string.IsNullOrWhiteSpace(_incident.Details.IncidentNum) ? $"#{RecordNumber}" : _incident.Details.IncidentNum)
+            </div>
+        </div>
+        @if (_case is not null)
+        {
+            <div class="d-flex gap-2 record-header-meta">
+                <CaseStatusBadge Status="@_case.Summary.Status" />
+            </div>
+        }
+    </div>
+
+    <StatusMessage Kind="error" Message="@_actionError" OnDismiss="() => _actionError = null" />
+    <StatusMessage Kind="success" Message="@_successMessage" OnDismiss="() => _successMessage = null" />
+
+    @if (_case is null)
+    {
+        <div class="card record-content-card mb-4">
+            <div class="card-body">
+                <div class="empty-state">
+                    <i class="bi bi-folder-x"></i>
+                    <div class="fw-medium">No case is open on this incident.</div>
+                    @if (IsManager && _incident.Status != nameof(RecordStatus.Draft))
+                    {
+                        <BusyButton Class="btn btn-sm btn-primary mt-2" OnClick="OpenCaseAsync" BusyText="Opening…">
+                            <i class="bi bi-folder-plus me-1"></i>Open case
+                        </BusyButton>
+                    }
+                    else if (_incident.Status == nameof(RecordStatus.Draft))
+                    {
+                        <div class="small mt-1">A case opens when the incident report is opened.</div>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+    else
+    {
+        var s = _case.Summary;
+
+        <div class="card record-content-card mb-3">
+            <div class="card-body">
+                <p class="case-incident-summary">@(_incident.Details.Description is { Length: > 0 } d ? d : "Incident")</p>
+                <div class="case-summary-grid">
+                    <div>
+                        <div class="case-field-label">Status</div>
+                        <CaseStatusBadge Status="@s.Status" />
+                        <div class="small text-muted mt-1">@CasePanel.AgeText(s.DaysInStatus) in this status</div>
+                    </div>
+                    <div>
+                        <div class="case-field-label">Primary investigator</div>
+                        <div class="fw-semibold">@(s.PrimaryInvestigatorName ?? "Unassigned")</div>
+                        @if (s.AssignedAtUtc.HasValue)
+                        {
+                            <div class="small text-muted">since @Clock.Format(s.AssignedAtUtc.Value, "MM/dd/yyyy")</div>
+                        }
+                    </div>
+                    <div>
+                        <div class="case-field-label">Unit</div>
+                        <div>@(s.AssignedUnitName ?? "—")</div>
+                    </div>
+                    <div>
+                        <div class="case-field-label">Opened</div>
+                        <div>@Clock.Format(s.OpenedAtUtc, "MM/dd/yyyy HH:mm")</div>
+                        <div class="small text-muted">@CasePanel.AgeText(s.AgeDays) @(s.ClosedAtUtc.HasValue ? "open" : "old")</div>
+                    </div>
+                    <div>
+                        <div class="case-field-label">Report</div>
+                        <div><a href="/incidents/@RecordNumber">Incident #@RecordNumber</a></div>
+                        <div class="small text-muted">Report status: @_incident.Status</div>
+                    </div>
+                    @if (s.Disposition is not null)
+                    {
+                        <div class="case-summary-wide">
+                            <div class="case-field-label">@(s.Status == nameof(CaseStatus.Suspended) ? "Suspension reason" : "Disposition")</div>
+                            <div class="fw-semibold">@CaseDispositions.Label(s.Disposition)</div>
+                            @if (!string.IsNullOrWhiteSpace(_case.DispositionReason))
+                            {
+                                <div class="case-reason">@_case.DispositionReason</div>
+                            }
+                        </div>
+                    }
+                </div>
+                @if (s.Status == nameof(CaseStatus.Closed) && s.Disposition == CaseDispositions.ClearedByArrest)
+                {
+                    <div class="small text-muted mt-2">
+                        <i class="bi bi-info-circle me-1"></i>The disposition is the agency's record. It does not report a NIBRS clearance.
+                    </div>
+                }
+            </div>
+        </div>
+
+        @if (AvailableActions.Count > 0)
+        {
+            <div class="action-bar record-action-bar mb-3 d-flex flex-wrap gap-2" role="toolbar" aria-label="Case actions">
+                @foreach (var a in AvailableActions)
+                {
+                    <button type="button"
+                            class="btn btn-sm @(a == _action ? "btn-primary" : ActionButtonClass(a))"
+                            aria-pressed="@(a == _action ? "true" : "false")"
+                            @onclick="() => StartAction(a)">
+                        <i class="bi @ActionIcon(a) me-1" aria-hidden="true"></i>@ActionLabel(a)
+                    </button>
+                }
+            </div>
+        }
+
+        @if (_action is not null)
+        {
+            <div class="card record-content-card mb-4 case-action-card">
+                <div class="card-body">
+                    <h6 class="card-title">@ActionLabel(_action.Value)</h6>
+                    <p class="small text-muted mb-3">@ActionHelp(_action.Value)</p>
+
+                    <div class="record-grid-3">
+                        @if (_action == CaseAction.Assign)
+                        {
+                            <FormField Label="Investigator" For="case-assignee" Required="true">
+                                <select id="case-assignee" class="form-select" @bind="_assigneeRaw">
+                                    <option value="">— Select —</option>
+                                    @foreach (var group in _assignees.GroupBy(x => x.Role))
+                                    {
+                                        <optgroup label="@(group.Key == "You" ? "You" : group.Key + "s")">
+                                            @foreach (var person in group)
+                                            {
+                                                <option value="@person.UserId">@person.DisplayName (@OpenCount(person.UserId) open)</option>
+                                            }
+                                        </optgroup>
+                                    }
+                                </select>
+                            </FormField>
+                            <FormField Label="Unit" For="case-unit">
+                                <PicklistSelect PicklistType="@PicklistTypes.InvestigativeUnit" @bind-Value="_unitId" />
+                            </FormField>
+                        }
+                        @if (_action == CaseAction.ChangeStatus)
+                        {
+                            <FormField Label="New status" For="case-status" Required="true">
+                                <select id="case-status" class="form-select" @bind="_newStatus">
+                                    @foreach (var st in CaseStatuses.Working.Where(x => x.ToString() != s.Status))
+                                    {
+                                        <option value="@st">@CaseStatuses.Label(st)</option>
+                                    }
+                                </select>
+                            </FormField>
+                        }
+                        @if (_action == CaseAction.Suspend)
+                        {
+                            <FormField Label="Suspension reason" For="case-suspend-code" Required="true">
+                                <select id="case-suspend-code" class="form-select" @bind="_dispositionCode">
+                                    <option value="">— Select —</option>
+                                    @foreach (var choice in CaseDispositions.Suspension)
+                                    {
+                                        <option value="@choice.Code">@choice.Label</option>
+                                    }
+                                </select>
+                            </FormField>
+                        }
+                        @if (_action == CaseAction.Close)
+                        {
+                            <FormField Label="Disposition" For="case-disposition" Required="true">
+                                <select id="case-disposition" class="form-select" @bind="_dispositionCode">
+                                    <option value="">— Select —</option>
+                                    @foreach (var choice in ClosingChoices(s.Status))
+                                    {
+                                        <option value="@choice.Code">@choice.Label</option>
+                                    }
+                                </select>
+                            </FormField>
+                        }
+                        <div class="record-field-span-full">
+                            <FormField Label="@ReasonLabel(_action.Value)" For="case-reason" Required="@ReasonRequired(_action.Value)">
+                                <textarea id="case-reason" class="form-control" rows="3" maxlength="1000"
+                                          @bind="_reason" placeholder="@ReasonPlaceholder(_action.Value)"></textarea>
+                            </FormField>
+                        </div>
+                    </div>
+
+                    <div class="d-flex gap-2 mt-3">
+                        <BusyButton Class="btn btn-sm btn-primary" OnClick="SubmitActionAsync" BusyText="Saving…">
+                            @ActionSubmitLabel(_action.Value)
+                        </BusyButton>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="CancelAction">Cancel</button>
+                    </div>
+                </div>
+            </div>
+        }
+
+        <div class="record-related-section">
+            <div class="record-related-header">
+                <h4 class="record-related-title">History</h4>
+                <span class="small text-muted">Every assignment and status change, newest first. Entries are never edited.</span>
+            </div>
+            <div class="record-related-body">
+                <ol class="case-timeline">
+                    @foreach (var h in _case.History)
+                    {
+                        <li class="case-timeline-item case-timeline-@h.Kind.ToLowerInvariant()">
+                            <div class="case-timeline-marker" aria-hidden="true">
+                                <i class="bi @(h.Kind == "Assignment" ? "bi-person-fill" : "bi-flag-fill")"></i>
+                            </div>
+                            <div class="case-timeline-content">
+                                <div class="case-timeline-title">@h.Title</div>
+                                @if (h.Detail is not null)
+                                {
+                                    <div class="small fw-semibold">@h.Detail</div>
+                                }
+                                @if (h.Reason is not null)
+                                {
+                                    <div class="case-reason">@h.Reason</div>
+                                }
+                                <div class="small text-muted">
+                                    @Clock.Format(h.OnUtc, "MM/dd/yyyy HH:mm", withZone: true) · @(h.ByName ?? "Unknown user")
+                                </div>
+                            </div>
+                        </li>
+                    }
+                </ol>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public long RecordNumber { get; set; }
+
+    private enum CaseAction { Assign, Unassign, ChangeStatus, Suspend, Close, Reopen }
+
+    private IncidentDto? _incident;
+    private CaseDetailDto? _case;
+    private IReadOnlyList<CaseAssigneeDto> _assignees = [];
+    private Dictionary<Guid, int> _openByInvestigator = [];
+    private bool _loading = true;
+    private string? _error;
+    private string? _actionError;
+    private string? _successMessage;
+
+    private CaseAction? _action;
+    private string _assigneeRaw = string.Empty;
+    private Guid? _assigneeId => Guid.TryParse(_assigneeRaw, out var g) ? g : null;
+    private Guid? _unitId;
+    private CaseStatus _newStatus = CaseStatus.Active;
+    private string? _dispositionCode;
+    private string? _reason;
+
+    private Guid _currentUserId;
+
+    private bool IsManager => RoleNames.CaseManagers.Any(CurrentUser.IsInRole);
+    private bool IsPrimary => _case?.Summary.PrimaryInvestigatorUserId == _currentUserId;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        try { _currentUserId = TenantProvider.GetUserId(); } catch { _currentUserId = Guid.Empty; }
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = _incident is null;
+        _error = null;
+        try
+        {
+            await Clock.EnsureLoadedAsync();
+            _incident = await IncidentService.GetByRecordNumberAsync(RecordNumber);
+            _case = _incident is null ? null : await CaseService.GetByIncidentAsync(RecordNumber);
+        }
+        catch (Exception ex)
+        {
+            _error = UiErrors.Describe(ex);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private List<CaseAction> AvailableActions
+    {
+        get
+        {
+            var list = new List<CaseAction>();
+            if (_case is null)
+                return list;
+
+            var status = Enum.TryParse<CaseStatus>(_case.Summary.Status, out var parsed) ? parsed : CaseStatus.Unassigned;
+            var working = CaseStatuses.IsWorking(status);
+
+            if (IsManager && CaseStatuses.IsOpen(status)) list.Add(CaseAction.Assign);
+            if (working && (IsManager || IsPrimary)) list.Add(CaseAction.ChangeStatus);
+            if (IsManager && working) list.Add(CaseAction.Unassign);
+            if (IsManager && working) list.Add(CaseAction.Suspend);
+            if (IsManager && status != CaseStatus.Closed) list.Add(CaseAction.Close);
+            if (IsManager && !CaseStatuses.IsOpen(status)) list.Add(CaseAction.Reopen);
+            return list;
+        }
+    }
+
+    private async Task StartAction(CaseAction action)
+    {
+        _actionError = null;
+        _successMessage = null;
+        _action = action;
+        _reason = null;
+        _dispositionCode = null;
+        _unitId = _case?.Summary.AssignedUnitId;
+        _assigneeRaw = string.Empty;
+        _newStatus = CaseStatuses.Working.FirstOrDefault(x => x.ToString() != _case?.Summary.Status);
+
+        if (action == CaseAction.Assign)
+        {
+            try
+            {
+                _assignees = await CaseService.GetAssigneesAsync();
+                _openByInvestigator = (await CaseService.GetCaseloadAsync())
+                    .ToDictionary(r => r.InvestigatorUserId, r => r.Total);
+            }
+            catch (Exception ex)
+            {
+                _actionError = UiErrors.Describe(ex);
+            }
+        }
+    }
+
+    private void CancelAction() => _action = null;
+
+    private int OpenCount(Guid userId) => _openByInvestigator.GetValueOrDefault(userId);
+
+    private async Task SubmitActionAsync()
+    {
+        if (_case is null || _action is null)
+            return;
+
+        var id = _case.Summary.Id;
+        _actionError = null;
+        try
+        {
+            string done;
+            switch (_action.Value)
+            {
+                case CaseAction.Assign:
+                    if (_assigneeId is null)
+                    {
+                        _actionError = "Choose the investigator to assign.";
+                        return;
+                    }
+                    await CaseService.AssignAsync(id, _assigneeId.Value, _unitId, _reason);
+                    done = _case.Summary.PrimaryInvestigatorUserId is null ? "Case assigned." : "Case reassigned.";
+                    break;
+                case CaseAction.Unassign:
+                    await CaseService.UnassignAsync(id, _reason ?? string.Empty);
+                    done = "Case returned to the unassigned queue.";
+                    break;
+                case CaseAction.ChangeStatus:
+                    await CaseService.ChangeStatusAsync(id, _newStatus, _reason);
+                    done = $"Status changed to {CaseStatuses.Label(_newStatus)}.";
+                    break;
+                case CaseAction.Suspend:
+                    await CaseService.SuspendAsync(id, _dispositionCode ?? string.Empty, _reason ?? string.Empty);
+                    done = "Case suspended.";
+                    break;
+                case CaseAction.Close:
+                    await CaseService.CloseAsync(id, _dispositionCode ?? string.Empty, _reason ?? string.Empty);
+                    done = "Case closed.";
+                    break;
+                case CaseAction.Reopen:
+                    await CaseService.ReopenAsync(id, _reason ?? string.Empty);
+                    done = "Case reopened.";
+                    break;
+                default:
+                    return;
+            }
+
+            _action = null;
+            await LoadAsync();
+            _successMessage = done;
+        }
+        catch (Exception ex)
+        {
+            _actionError = UiErrors.Describe(ex);
+        }
+    }
+
+    private async Task OpenCaseAsync()
+    {
+        try
+        {
+            await CaseService.OpenAsync(_incident!.Id);
+            await LoadAsync();
+            _successMessage = "Case opened. It is in the unassigned queue.";
+        }
+        catch (Exception ex)
+        {
+            _actionError = UiErrors.Describe(ex);
+        }
+    }
+
+    private IEnumerable<(string Code, string Label)> ClosingChoices(string status)
+    {
+        var assigned = status != nameof(CaseStatus.Unassigned);
+        return CaseDispositions.Closing.Where(d =>
+            (d.Code != CaseDispositions.ClosedAtIntake || !assigned) &&
+            (d.Code != CaseDispositions.ClearedByArrest || _case?.IncidentHasLinkedArrest == true));
+    }
+
+    private string ActionLabel(CaseAction a) => a switch
+    {
+        CaseAction.Assign       => _case?.Summary.PrimaryInvestigatorUserId is null ? "Assign" : "Reassign",
+        CaseAction.Unassign     => "Return to queue",
+        CaseAction.ChangeStatus => "Change status",
+        CaseAction.Suspend      => "Suspend",
+        CaseAction.Close        => "Close case",
+        CaseAction.Reopen       => "Reopen",
+        _                       => a.ToString(),
+    };
+
+    private string ActionSubmitLabel(CaseAction a) => a switch
+    {
+        CaseAction.Assign => ActionLabel(a),
+        CaseAction.ChangeStatus => "Save status",
+        _ => ActionLabel(a),
+    };
+
+    private static string ActionIcon(CaseAction a) => a switch
+    {
+        CaseAction.Assign       => "bi-person-check-fill",
+        CaseAction.Unassign     => "bi-inbox",
+        CaseAction.ChangeStatus => "bi-flag",
+        CaseAction.Suspend      => "bi-pause-circle",
+        CaseAction.Close        => "bi-check2-circle",
+        CaseAction.Reopen       => "bi-arrow-counterclockwise",
+        _                       => "bi-circle",
+    };
+
+    private static string ActionButtonClass(CaseAction a) => a switch
+    {
+        CaseAction.Close or CaseAction.Suspend => "btn-outline-warning",
+        CaseAction.Unassign => "btn-outline-secondary",
+        _ => "btn-outline-primary",
+    };
+
+    private string ActionHelp(CaseAction a) => a switch
+    {
+        CaseAction.Assign       => "The primary investigator is the one person accountable for the case. The previous assignment stays in the history.",
+        CaseAction.Unassign     => "For a transfer, leave or a mistaken assignment. The case goes back to the unassigned queue with its unit.",
+        CaseAction.ChangeStatus => "Pending statuses keep the case on the investigator's list while they wait on someone else.",
+        CaseAction.Suspend      => "Stops work on a case with no workable leads. It leaves the caseload and returns to the same investigator if reopened. Record the victim notification in the explanation.",
+        CaseAction.Close        => _case?.IncidentHasLinkedArrest == true
+            ? "Ends the case. The disposition is the agency's record; it does not report a NIBRS clearance."
+            : "Ends the case. \"Cleared by arrest\" is available once an arrest is linked to the incident.",
+        CaseAction.Reopen       => "Returns the case to its last investigator, or to the unassigned queue if they can no longer hold cases.",
+        _                       => string.Empty,
+    };
+
+    private static string ReasonLabel(CaseAction a) => a switch
+    {
+        CaseAction.Suspend or CaseAction.Close => "Explanation",
+        CaseAction.Assign or CaseAction.ChangeStatus => "Note (optional)",
+        _ => "Reason",
+    };
+
+    private static bool ReasonRequired(CaseAction a) => a is not (CaseAction.Assign or CaseAction.ChangeStatus);
+
+    private static string ReasonPlaceholder(CaseAction a) => a switch
+    {
+        CaseAction.Suspend => "What was done, and how the victim was told",
+        CaseAction.Close   => "How the case ended",
+        CaseAction.Reopen  => "What new information came in",
+        CaseAction.Assign  => "e.g. Property crimes rotation, or why it is moving",
+        _                  => string.Empty,
+    };
+}
