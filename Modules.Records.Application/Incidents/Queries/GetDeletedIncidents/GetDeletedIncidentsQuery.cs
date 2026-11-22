@@ -1,0 +1,12 @@
+using MediatR;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.DTOs;
+
+namespace Modules.Records.Application.Incidents.Queries.GetDeletedIncidents;
+
+/// <summary>
+/// The agency's soft-deleted incidents, so a supervisor can find one to restore (issue #122).
+/// Limited to the roles that can restore.
+/// </summary>
+[RequiresRole(RoleGroups.AdminOrSupervisor)]
+public sealed record GetDeletedIncidentsQuery(Guid JurisdictionId) : IRequest<IReadOnlyList<IncidentDto>>;

@@ -1,0 +1,141 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
+using Shared.Infrastructure;
+using Shared.Infrastructure.Identity;
+using Shared.Infrastructure.Persistence;
+
+namespace Infrastructure.IntegrationTests.Identity;
+
+/// <summary>Who can hold a case, read from the real Identity tables.</summary>
+public sealed class CaseAssigneeDirectoryTests : IDisposable
+{
+    private static readonly Guid AgencyA = Guid.NewGuid();
+    private static readonly Guid AgencyB = Guid.NewGuid();
+
+    private readonly SqliteConnection _connection;
+    private readonly ServiceProvider _provider;
+
+    public CaseAssigneeDirectoryTests()
+    {
+        _connection = new SqliteConnection("DataSource=:memory:");
+        _connection.Open();
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddHttpContextAccessor();
+        services.AddDbContext<AuthDbContext>(o => o.UseSqlite(_connection));
+        services.AddRecordsIdentity();
+        services.AddScoped<ICaseAssigneeDirectory, CaseAssigneeDirectory>();
+        _provider = services.BuildServiceProvider();
+
+        using var scope = _provider.CreateScope();
+        scope.ServiceProvider.GetRequiredService<AuthDbContext>().Database.EnsureCreated();
+    }
+
+    [Fact]
+    public async Task Lists_active_case_holders_of_the_agency_investigators_first()
+    {
+        var detective = await CreateUserAsync("Dana", "Whitfield", AgencyA, RoleNames.Investigator);
+        var officer   = await CreateUserAsync("Alex", "Moreno", AgencyA, RoleNames.Officer);
+        var sergeant  = await CreateUserAsync("Pat", "Lee", AgencyA, RoleNames.Supervisor);
+        await CreateUserAsync("Dee", "Dispatch", AgencyA, RoleNames.Dispatcher);
+        await CreateUserAsync("Ann", "Admin", AgencyA, RoleNames.Admin);
+        await CreateUserAsync("Ina", "Active", AgencyA, RoleNames.Investigator, isActive: false);
+        await CreateUserAsync("Bob", "Other", AgencyB, RoleNames.Investigator);
+
+        using var scope = _provider.CreateScope();
+        var directory = scope.ServiceProvider.GetRequiredService<ICaseAssigneeDirectory>();
+
+        var list = await directory.GetAssigneesAsync(AgencyA);
+
+        Assert.Equal([detective, officer, sergeant], list.Select(a => a.UserId));
+        Assert.Equal("Dana Whitfield", list[0].DisplayName);
+        Assert.Equal(RoleNames.Investigator, list[0].Role);
+    }
+
+    [Fact]
+    public async Task Membership_through_another_agency_counts()
+    {
+        var detective = await CreateUserAsync("Dana", "Whitfield", AgencyB, RoleNames.Investigator);
+        using (var scope = _provider.CreateScope())
+        {
+            var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+            auth.UserAgencies.Add(ApplicationUserAgency.Create(detective.ToString(), AgencyA));
+            await auth.SaveChangesAsync();
+        }
+
+        using var s = _provider.CreateScope();
+        var directory = s.ServiceProvider.GetRequiredService<ICaseAssigneeDirectory>();
+        Assert.True(await directory.CanHoldCasesAsync(detective, AgencyA));
+        Assert.Contains(await directory.GetAssigneesAsync(AgencyA), a => a.UserId == detective);
+    }
+
+    [Fact]
+    public async Task Inactive_wrong_role_or_other_agency_cannot_hold_cases()
+    {
+        var inactive   = await CreateUserAsync("Ina", "Active", AgencyA, RoleNames.Investigator, isActive: false);
+        var dispatcher = await CreateUserAsync("Dee", "Dispatch", AgencyA, RoleNames.Dispatcher);
+        var other      = await CreateUserAsync("Bob", "Other", AgencyB, RoleNames.Investigator);
+
+        using var scope = _provider.CreateScope();
+        var directory = scope.ServiceProvider.GetRequiredService<ICaseAssigneeDirectory>();
+
+        Assert.False(await directory.CanHoldCasesAsync(inactive, AgencyA));
+        Assert.False(await directory.CanHoldCasesAsync(dispatcher, AgencyA));
+        Assert.False(await directory.CanHoldCasesAsync(other, AgencyA));
+        Assert.False(await directory.CanHoldCasesAsync(Guid.NewGuid(), AgencyA));
+    }
+
+    [Fact]
+    public async Task Demo_visitors_can_hold_cases_but_are_not_listed()
+    {
+        var visitor = await CreateUserAsync("Demo", "Visitor 0001", AgencyA, RoleNames.Supervisor);
+        using (var scope = _provider.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = await users.FindByIdAsync(visitor.ToString());
+            await users.AddClaimAsync(user!, new Claim(DemoUserMatching.DemoVisitorClaimType, "2026-11-22T00:00:00Z"));
+        }
+
+        using var s = _provider.CreateScope();
+        var directory = s.ServiceProvider.GetRequiredService<ICaseAssigneeDirectory>();
+        Assert.True(await directory.CanHoldCasesAsync(visitor, AgencyA));
+        Assert.DoesNotContain(await directory.GetAssigneesAsync(AgencyA), a => a.UserId == visitor);
+    }
+
+    private async Task<Guid> CreateUserAsync(string first, string last, Guid agencyId, string role, bool isActive = true)
+    {
+        using var scope = _provider.CreateScope();
+        var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+
+        if (!await roles.RoleExistsAsync(role))
+            await roles.CreateAsync(new IdentityRole(role));
+
+        var email = $"{first}.{last.Replace(" ", "")}.{Guid.NewGuid():N}@example.com".ToLowerInvariant();
+        var user = new ApplicationUser
+        {
+            UserName = email,
+            Email = email,
+            FirstName = first,
+            LastName = last,
+            IsActive = isActive,
+            AgencyId = agencyId,
+        };
+        var created = await users.CreateAsync(user);
+        Assert.True(created.Succeeded, string.Join("; ", created.Errors.Select(e => e.Description)));
+        await users.AddToRoleAsync(user, role);
+        return Guid.Parse(user.Id);
+    }
+
+    public void Dispose()
+    {
+        _provider.Dispose();
+        _connection.Dispose();
+    }
+}

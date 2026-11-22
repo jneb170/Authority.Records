@@ -10,7 +10,9 @@
 
 <PageHeader Icon="bi-person-badge-fill" Title="Arrests" Subtitle="Arrest Records">
     <Actions>
-        <a class="btn btn-primary" href="/arrests/create"><i class="bi bi-plus-lg me-1"></i>New Arrest</a>
+        <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="createAuth">
+            <a class="btn btn-primary" href="/arrests/create"><i class="bi bi-plus-lg me-1"></i>New Arrest</a>
+        </AuthorizeView>
     </Actions>
 </PageHeader>
 
@@ -89,7 +91,10 @@ else if (_arrests is not null)
             <caption class="visually-hidden">Arrests, sortable by column. Use the search and filter controls above to narrow results.</caption>
             <thead>
                 <tr>
-                    <th style="width:3rem"></th>
+                    @if (_canDelete)
+                    {
+                        <th style="width:3rem"></th>
+                    }
                     <th style="width:5rem">Photo</th>
                     <SortableColumnHeader ColumnKey="num"       Label="#"
                         CurrentSortColumn="@_sortColumn" SortAscending="@_sortAscending" OnSort="SortBy" />
@@ -109,17 +114,20 @@ else if (_arrests is not null)
             <tbody>
                 @if (!SortedArrests.Any())
                 {
-                    <EmptyState Columns="8"
+                    <EmptyState Columns="@(_canDelete ? 8 : 7)"
                                 Message="@(ActiveFilterCount > 0 ? "No arrests match your filters." : "No arrests recorded.")"
                                 SubMessage="@(ActiveFilterCount > 0 ? "Adjust or clear the filters above to see more results." : "Create an arrest record to begin tracking custodial actions.")" />
                 }
                 @foreach (var a in SortedArrests)
                 {
                     <tr>
-                        <td>
-                            <button class="btn btn-sm row-delete-button" title="Delete arrest" aria-label="Delete arrest"
-                                    @onclick="() => InitiateDelete(a.Id, a.ArrestNum)"><i class="bi bi-trash3"></i></button>
-                        </td>
+                        @if (_canDelete)
+                        {
+                            <td>
+                                <button class="btn btn-sm row-delete-button" title="Delete arrest" aria-label="Delete arrest"
+                                        @onclick="() => InitiateDelete(a.Id, a.ArrestNum)"><i class="bi bi-trash3"></i></button>
+                            </td>
+                        }
                         <td class="mugshot-table-cell">
                             <MugshotThumbnail ImageUrl="@a.PrimaryMugshotUrl"
                                               Alt="@($"Preview for arrest record {a.RecordNumber}")"
@@ -209,8 +217,17 @@ else if (_arrests is not null)
             _filterExpanded = !_filterExpanded;
     }
 
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    // Mirror the commands' [RequiresRole]: the delete column is for AdminOrSupervisor (SoftDelete*),
+    // the New shortcut for RecordWriters (Create*). The header link uses <AuthorizeView>.
+    private bool _canDelete;
+    private bool _canWrite;
+
     protected override async Task OnInitializedAsync()
     {
+        _canDelete = await AuthState.IsInRoleGroupAsync(RoleGroups.AdminOrSupervisor);
+        _canWrite = await AuthState.IsInRoleGroupAsync(RoleGroups.RecordWriters);
         ShortcutService.OnNew += HandleShortcutNew;
         try
         {
@@ -227,7 +244,7 @@ else if (_arrests is not null)
         }
     }
 
-    private void HandleShortcutNew() => InvokeAsync(() => Nav.NavigateTo("/arrests/create"));
+    private void HandleShortcutNew() => InvokeAsync(() => { if (_canWrite) Nav.NavigateTo("/arrests/create"); });
 
     public void Dispose() => ShortcutService.OnNew -= HandleShortcutNew;
 

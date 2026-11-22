@@ -2,8 +2,15 @@ using System.Diagnostics;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases;
+using Modules.Records.Application.Cases.Filing;
+using Modules.Records.Application.Names.Duplicates;
+using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Application.Involvements.DomainEventHandlers;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.ValueObjects;
 
 namespace Modules.Records.Application.Admin.Commands.RebuildReadModels;
@@ -60,10 +67,24 @@ public sealed class RebuildReadModelsHandler
             .Where(r => r.JurisdictionId == jid)
             .ExecuteDeleteAsync(cancellationToken);
 
+        await _db.CaseReadModels
+            .Where(r => r.JurisdictionId == jid)
+            .ExecuteDeleteAsync(cancellationToken);
+
+        await _db.NameMatchKeyReadModels
+            .Where(r => r.JurisdictionId == jid)
+            .ExecuteDeleteAsync(cancellationToken);
+
+        await _db.InvolvementReadModels
+            .Where(r => r.JurisdictionId == jid)
+            .ExecuteDeleteAsync(cancellationToken);
+
         // ── 2. Rebuild Names (global filter excludes soft-deleted) ───────────
+        // With the aliases, dates of birth and identifiers the match keys are built from.
         var names = await _db.Names
             .AsNoTracking()
             .Where(n => n.JurisdictionId == jid)
+            .WithMatchDetail()
             .ToListAsync(cancellationToken);
         var nameById = names.ToDictionary(n => n.Id);
 
@@ -102,12 +123,22 @@ public sealed class RebuildReadModelsHandler
                   deceasedDate:          n.DeceasedDate,
                  createdAtUtc:          n.CreatedAt,
                  createdBy:             n.CreatedBy);
+            rm.ApplyIndexDetail(n.EthnicityId, n.SkinToneId, n.IsUnidentified, n.FingerprintClassification, n.ModusOperandi);
             rm.ApplyLocationChanged(n.PrimaryLocationId, n.SecondaryLocationId);
             rm.ApplyModifiedAudit(n.ModifiedBy, n.ModifiedAt, n.CreatedAt);
             return rm;
         }).ToList();
 
         _db.NameReadModels.AddRange(nameReadModels);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        // ── 2a. Rebuild name match keys (search before create) ───────────────
+        var stateIdTypeIds = await NameMatchKeyLoader.StateIdTypeIdsAsync(_db, jid, cancellationToken);
+        var nameMatchKeys = names.SelectMany(n => NameMatchKeyReadModel.KeysFor(n, stateIdTypeIds)).ToList();
+        _db.NameMatchKeyReadModels.AddRange(nameMatchKeys);
+        // The keys were cleared and rebuilt (new kinds of key included after an upgrade), and a
+        // scan running meanwhile saw them part-built, so the next duplicate scan looks at every name.
+        await NameDuplicateScanRequests.RequestFullScanAsync(_db, jid, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
 
         // ── 3. Rebuild Arrests ───────────────────────────────────────────────
@@ -214,6 +245,8 @@ public sealed class RebuildReadModelsHandler
             rm.ApplyLocationChanged(i.LocationId);
             rm.ApplyOccurredOnChanged(i.OccurredOn);
             if (i.IsDeleted) rm.ApplyDeleted();
+            if (i.Status == RecordStatus.Voided)
+                rm.ApplyVoided(i.VoidReason ?? string.Empty, i.VoidedAtUtc ?? i.ModifiedAt ?? i.CreatedAt, i.VoidedByUserId ?? Guid.Empty);
             rm.ApplyModifiedAudit(i.ModifiedBy, i.ModifiedAt);
 
             // Set denormalised counts directly via multiple increments would be slow;
@@ -228,6 +261,28 @@ public sealed class RebuildReadModelsHandler
         }).ToList();
 
         _db.IncidentReadModels.AddRange(incidentReadModels);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        // ── 5b. Rebuild Cases (every agency's, like the incidents they hang off) ──
+        var cases = await _db.Cases
+            .IgnoreQueryFilters([QueryFilterNames.Agency])
+            .AsNoTracking()
+            .Where(c => c.JurisdictionId == jid)
+            .ToListAsync(cancellationToken);
+        var incidentById = await CaseIncident.ReadForCasesAsync(_db, jid, cancellationToken);
+        var progressByCase = await CaseActivityClock.ReadAsync(_db, cases, jid, cancellationToken);
+        var filingByCase = await CaseFilingClock.ReadAsync(_db, cases, jid, cancellationToken);
+        var caseReadModels = cases
+            .Select(c => CaseReadModel.From(
+                c,
+                incidentById.GetValueOrDefault(c.IncidentId),
+                (progressByCase.GetValueOrDefault(c.Id) ?? CaseProgress.None) with
+                {
+                    Filing = filingByCase.GetValueOrDefault(c.Id) ?? CaseFilingState.None,
+                }))
+            .ToList();
+
+        _db.CaseReadModels.AddRange(caseReadModels);
         await _db.SaveChangesAsync(cancellationToken);
 
         // ── 6. Rebuild Arrest Links ──────────────────────────────────────────
@@ -361,6 +416,27 @@ public sealed class RebuildReadModelsHandler
 
         await _db.SaveChangesAsync(cancellationToken);
 
+        // ── 10. Rebuild involvements (every index, every agency) ─────────────
+        // Unlinked involvements are soft-deleted and stay out of the read model.
+        var nameInvolvements = await _db.NameInvolvements
+            .IgnoreQueryFilters([QueryFilterNames.Agency])
+            .AsNoTracking()
+            .Where(x => x.JurisdictionId == jid)
+            .ToListAsync(cancellationToken);
+        var locationInvolvements = await _db.LocationInvolvements
+            .IgnoreQueryFilters([QueryFilterNames.Agency])
+            .AsNoTracking()
+            .Where(x => x.JurisdictionId == jid)
+            .ToListAsync(cancellationToken);
+
+        var involvementReadModels = nameInvolvements.Cast<InvolvementLink>()
+            .Concat(locationInvolvements)
+            .Select(InvolvementProjectionHandler.ToReadModel)
+            .ToList();
+
+        _db.InvolvementReadModels.AddRange(involvementReadModels);
+        await _db.SaveChangesAsync(cancellationToken);
+
         sw.Stop();
         return new RebuildReadModelsResult(
             NamesRebuilt:          nameReadModels.Count,
@@ -371,6 +447,9 @@ public sealed class RebuildReadModelsHandler
             CitationLinksRebuilt:  citationLinkReadModels.Count,
             MugshotsRebuilt:       mugshotReadModels.Count,
             MugshotLinksRebuilt:   mugshotLinkReadModels.Count,
+            CasesRebuilt:          caseReadModels.Count,
+            InvolvementsRebuilt:   involvementReadModels.Count,
+            NameMatchKeysRebuilt:  nameMatchKeys.Count,
             Elapsed:               sw.Elapsed);
     }
 }

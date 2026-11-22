@@ -104,4 +104,84 @@ public static class ConfigurationKeys
     /// Central time, the zone of the Texas UTC citation form this defaults for.
     /// </summary>
     public const string DefaultTimeZoneId = "America/Chicago";
+
+    /// <summary>
+    /// What happens when an incident report is opened. One of <see cref="CaseIntakeModes"/>:
+    /// "Queue" (default) opens an unassigned case for a supervisor to screen and assign;
+    /// "ReportingOfficer" opens it already assigned to the officer who wrote the report, which
+    /// is how a small agency works; "Manual" opens no case until a supervisor does so from the
+    /// incident page.
+    /// </summary>
+    public const string CaseIntakeMode = "CaseIntakeMode";
+
+    /// <summary>
+    /// Days without logged activity or a new supplement after which an assigned, open case shows
+    /// in the "No recent activity" queue. A whole number from 1 to 365; defaults to
+    /// <see cref="DefaultCaseStalledAfterDays"/> when unset or unparsable.
+    /// </summary>
+    public const string CaseStalledAfterDays = "CaseStalledAfterDays";
+
+    /// <summary>Fallback for <see cref="CaseStalledAfterDays"/>: a month, the usual progress-report interval.</summary>
+    public const int DefaultCaseStalledAfterDays = 30;
+
+    /// <summary>
+    /// Days an active case may go without a new supplement before its progress supplement is
+    /// overdue. The clock starts when the case becomes active or is assigned to a new
+    /// investigator; pending statuses (lab, warrant, prosecution) stop it. A whole number from
+    /// 0 to 365, where 0 turns the requirement off; defaults to
+    /// <see cref="DefaultCaseSupplementIntervalDays"/> when unset or unparsable.
+    /// </summary>
+    public const string CaseSupplementIntervalDays = "CaseSupplementIntervalDays";
+
+    /// <summary>Fallback for <see cref="CaseSupplementIntervalDays"/>: a progress supplement every 30 days, a common policy.</summary>
+    public const int DefaultCaseSupplementIntervalDays = 30;
+
+    /// <summary>
+    /// Optional weights for the solvability score that sorts the screening queue, as
+    /// "FactorCode=weight" pairs separated by commas or semicolons (see
+    /// <see cref="SolvabilityWeights"/>). Unset means not used: every factor present counts one.
+    /// </summary>
+    public const string CaseSolvabilityWeights = "CaseSolvabilityWeights";
+
+    /// <summary>
+    /// Score under which the screening queue marks a case as below the agency's threshold. A whole
+    /// number from 0 to 1000, where 0 (the default) turns it off. The mark is advice for the
+    /// screener; it never closes a case.
+    /// </summary>
+    public const string CaseSolvabilityThreshold = "CaseSolvabilityThreshold";
+
+    /// <summary>
+    /// Who approves suspending or closing a case. One of <see cref="CaseClosureApprovalModes"/>:
+    /// "Supervisor" (default) means the investigator asks and a supervisor who is not working the
+    /// case approves or returns the request; "SelfApproval" lets the investigator suspend or close
+    /// their own case in one step, for an agency with nobody else to approve.
+    /// </summary>
+    public const string CaseClosureApproval = "CaseClosureApproval";
+
+    /// <summary>
+    /// What the packet checklist does with an item nobody answered when a case is filed with the
+    /// prosecutor. One of <see cref="CaseFilingChecklistModes"/>: "Warn" (default) files anyway and
+    /// lists the item as not answered; "Block" refuses until every item is included, pending or not
+    /// applicable. The items themselves are the agency's <c>FilingChecklistItem</c> picklist.
+    /// </summary>
+    public const string CaseFilingChecklistMode = "CaseFilingChecklistMode";
+
+    /// <summary>
+    /// The prosecutor's intake deadline for a defendant in custody, in days from the arrest: a case
+    /// still not filed after this many days is flagged in the "To file" queue. A whole number from
+    /// 0 to 30, where 0 (the default) shows the days in custody without flagging any. This is the
+    /// receiving office's own rule, not the statutory release periods, so the agency sets it.
+    /// </summary>
+    public const string CaseFilingInCustodyDays = "CaseFilingInCustodyDays";
+}
+
+/// <summary>Values for <see cref="ConfigurationKeys.CaseIntakeMode"/>.</summary>
+public static class CaseIntakeModes
+{
+    public const string Queue = "Queue";
+    public const string ReportingOfficer = "ReportingOfficer";
+    public const string Manual = "Manual";
+    public const string Default = Queue;
+
+    public static readonly IReadOnlyList<string> All = [Queue, ReportingOfficer, Manual];
 }

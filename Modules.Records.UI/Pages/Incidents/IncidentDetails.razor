@@ -67,15 +67,31 @@ else if (_incident is not null)
         @* A deleted record opened by URL must not look like a live one (#122). *@
         <div class="alert alert-danger d-flex align-items-center gap-3 py-2 mb-3" role="alert">
             <span><i class="bi bi-trash3-fill me-1"></i><strong>Deleted incident</strong> — this record has been deleted and is read only.</span>
-            <BusyButton Class="btn btn-sm btn-outline-success ms-auto" OnClick="RestoreAsync" BusyText="Restoring…">Restore</BusyButton>
+            @if (_canSupervise)
+            {
+                <BusyButton Class="btn btn-sm btn-outline-success ms-auto" OnClick="RestoreAsync" BusyText="Restoring…">Restore</BusyButton>
+            }
         </div>
+        <div class="record-print-watermark" aria-hidden="true">DELETED</div>
+    }
+    else if (_incident.IsVoided)
+    {
+        @* A voided record stays visible, read only, with who voided it, when and why (#122). *@
+        <div class="alert alert-danger py-2 mb-3 record-void-banner" role="alert">
+            <div><i class="bi bi-slash-circle-fill me-1"></i><strong>Voided incident</strong> — this record is void and read only.</div>
+            <div class="small mt-1">
+                Voided@(_voidedByName is null ? "" : $" by {_voidedByName}")@(_incident.VoidedAtUtc.HasValue ? $" on {Clock.Format(_incident.VoidedAtUtc.Value, "MM/dd/yyyy HH:mm")}" : "").
+                Reason: <span class="record-void-reason">@_incident.VoidReason</span>
+            </div>
+        </div>
+        <div class="record-print-watermark" aria-hidden="true">VOID</div>
     }
 
     <!-- Modify Mode Bar -->
     <div class="record-toolbar mb-3">
-        @if (_incident.IsDeleted)
+        @if (_incident.IsDeleted || _incident.IsVoided)
         {
-            @* Deleted records are read only; Restore is in the banner above. *@
+            @* Deleted and voided records are read only; Restore is in the deleted banner above. *@
         }
         else if (_modifyMode)
         {
@@ -97,7 +113,18 @@ else if (_incident is not null)
         }
         else
         {
-            <button class="btn btn-outline-primary btn-sm" @onclick="EnterModifyModeAsync"><i class="bi bi-pencil-fill me-1"></i>Modify</button>
+            <div class="d-flex flex-wrap gap-2">
+                <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="modifyAuth">
+                    <button class="btn btn-outline-primary btn-sm" @onclick="EnterModifyModeAsync"><i class="bi bi-pencil-fill me-1"></i>Modify</button>
+                </AuthorizeView>
+                @if (CanVoid)
+                {
+                    @* Opened incidents are part of the record: they are voided, not deleted (#122). *@
+                    <button class="btn btn-outline-danger btn-sm ms-auto" @onclick="() => _showVoidDialog = true">
+                        <i class="bi bi-slash-circle me-1"></i>Void
+                    </button>
+                }
+            </div>
         }
     </div>
 
@@ -117,7 +144,7 @@ else if (_incident is not null)
             {
                 <BusyButton Class="btn btn-secondary btn-sm" OnClick="ArchiveAsync" BusyText="Archiving…">Archive</BusyButton>
             }
-            @if (!_incident.IsDeleted && _incident.Status == "Draft")
+            @if (!_incident.IsDeleted && _incident.Status == "Draft" && _canSupervise)
             {
                 @* Only drafts can be deleted (#122). *@
                 <button class="btn btn-outline-danger btn-sm" @onclick="() => _showDeleteConfirm = true">Delete draft</button>
@@ -130,6 +157,14 @@ else if (_incident is not null)
                    Message="Delete this draft incident? It can be restored afterwards."
                    OnConfirm="SoftDeleteAsync"
                    OnCancel="() => _showDeleteConfirm = false" />
+
+    <VoidReasonDialog Visible="_showVoidDialog"
+                      Title="Void Incident"
+                      Message="@($"Void incident {(string.IsNullOrWhiteSpace(_incident.Details.IncidentNum) ? $"#{RecordNumber}" : _incident.Details.IncidentNum)}? Voiding can't be undone.")"
+                      ConfirmLabel="Void incident"
+                      MaxLength="Modules.Records.Domain.Entities.Incident.VoidReasonMaxLength"
+                      OnConfirm="VoidAsync"
+                      OnCancel="() => _showVoidDialog = false" />
 
     <UnsavedChangesDialog Visible="_showReleaseConfirm"
                           SaveLabel="@(_pendingNewRecord ? "Save & New" : "Save & Release")"
@@ -221,13 +256,20 @@ else if (_incident is not null)
                          OnCleared="OnLocationCleared"
                          OnCancelled="() => _showLocationModal = false" />
 
+    @if (!_incident.IsDeleted)
+    {
+        <CasePanel IncidentId="_incident.Id" IncidentRecordNumber="RecordNumber" IncidentStatus="@_incident.Status" />
+    }
+
     <!-- Arrests -->
     <div class="record-related-section">
         <div class="record-related-header">
             <h4 class="record-related-title">Arrests</h4>
             @if (_modifyMode)
             {
-                <a class="btn btn-sm btn-outline-primary" href="/incidents/@RecordNumber/arrests/create">+ Add Arrest</a>
+                <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="addArrestAuth">
+                    <a class="btn btn-sm btn-outline-primary" href="/incidents/@RecordNumber/arrests/create">+ Add Arrest</a>
+                </AuthorizeView>
             }
         </div>
         <div class="record-related-body">
@@ -241,7 +283,10 @@ else if (_incident is not null)
                 <div class="empty-state">
                     <i class="bi bi-person-x"></i>
                     <div class="fw-medium">No arrests recorded.</div>
-                    <div class="small mt-1">Add an arrest from modify mode when this incident results in a custodial action.</div>
+                    @if (_canWrite)
+                    {
+                        <div class="small mt-1">Add an arrest from modify mode when this incident results in a custodial action.</div>
+                    }
                 </div>
             </div>
         }
@@ -280,7 +325,9 @@ else if (_incident is not null)
             <h4 class="record-related-title">Citations</h4>
             @if (_modifyMode)
             {
-                <a class="btn btn-sm btn-outline-primary" href="/incidents/@RecordNumber/citations/create">+ Add Citation</a>
+                <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="addCitationAuth">
+                    <a class="btn btn-sm btn-outline-primary" href="/incidents/@RecordNumber/citations/create">+ Add Citation</a>
+                </AuthorizeView>
             }
         </div>
         <div class="record-related-body">
@@ -294,7 +341,10 @@ else if (_incident is not null)
                 <div class="empty-state">
                     <i class="bi bi-file-earmark-minus"></i>
                     <div class="fw-medium">No citations recorded.</div>
-                    <div class="small mt-1">Add a citation from modify mode when an enforcement action is issued for this incident.</div>
+                    @if (_canWrite)
+                    {
+                        <div class="small mt-1">Add a citation from modify mode when an enforcement action is issued for this incident.</div>
+                    }
                 </div>
             </div>
         }
@@ -334,8 +384,9 @@ else if (_incident is not null)
 
     <RecordChargesSection Title="Charges"
                           EmptyTitle="No charges linked."
-                          EmptyHint="Add one or more charges in modify mode when the incident needs offense tracking."
+                          EmptyHint='@(_canWrite ? "Add one or more charges in modify mode when the incident needs offense tracking." : null)'
                           Charges="VisibleCharges"
+                          EffectiveOn="OffenseDate"
                           ModifyMode="_modifyMode"
                           OnChargeSelected="LinkChargeAsync"
                           OnChargeRemoved="UnlinkChargeAsync" />
@@ -373,6 +424,14 @@ else if (_incident is not null)
     private string? _error;
     private string? _actionError;
     private bool _showDeleteConfirm;
+    private bool _showVoidDialog;
+    private bool _canSupervise;
+    private string? _voidedByName;
+
+    /// <summary>Delete, restore and void are supervisory acts (RoleGroups.AdminOrSupervisor).</summary>
+    private bool CanVoid =>
+        _canSupervise && _incident is { IsDeleted: false, IsVoided: false } &&
+        _incident.Status is "Open" or "Closed" or "Archived";
 
     private bool _modifyMode;
     private bool _showReleaseConfirm;
@@ -393,6 +452,10 @@ else if (_incident is not null)
     private long?  _editLocationRecordNumber;
     private bool   _showLocationModal;
     private DateTime? _editOccurredOn;
+
+    /// <summary>Agency-local offense date, used to offer only charges in effect that day.</summary>
+    private DateOnly? OffenseDate =>
+        _editOccurredOn is { } occurredOn ? DateOnly.FromDateTime(Clock.ToAgencyTime(occurredOn)) : null;
     private string? _successMessage;
     private string? _pendingNavUri;
     private string? _createdByName;
@@ -407,6 +470,12 @@ else if (_incident is not null)
     [SupplyParameterFromQuery(Name = "autoModify")]
     public bool AutoModify { get; set; }
 
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    // Mirrors [RequiresRole(RoleGroups.RecordWriters)] on Acquire*Lock, so the Modify shortcut and
+    // ?autoModify don't send a command the server will refuse. The buttons use <AuthorizeView>.
+    private bool _canWrite;
+
     protected override async Task OnInitializedAsync()
     {
         _editContext = new EditContext(_editVm);
@@ -415,10 +484,12 @@ else if (_incident is not null)
 
         await ActiveAgencyContext.EnsureLoadedAsync();
         _currentUserId = TenantProvider.GetUserId();
+        _canSupervise = await AuthState.IsInRoleGroupAsync(RoleGroups.AdminOrSupervisor);
         await LoadAsync();
         await LoadLockTimeoutAsync();
+        _canWrite = await AuthState.IsInRoleGroupAsync(RoleGroups.RecordWriters);
 
-        if (AutoModify)
+        if (AutoModify && _canWrite)
             await EnterModifyModeAsync();
         else
             RestoreModifyModeIfOwner();
@@ -430,10 +501,10 @@ else if (_incident is not null)
     }
 
     private void HandleShortcutNew()
-        => InvokeAsync(async () => { await RequestNewAsync(); StateHasChanged(); });
+        => InvokeAsync(async () => { if (_canWrite) { await RequestNewAsync(); StateHasChanged(); } });
 
     private void HandleShortcutModify()
-        => InvokeAsync(async () => { if (!_modifyMode) { await EnterModifyModeAsync(); StateHasChanged(); } });
+        => InvokeAsync(async () => { if (_canWrite && !_modifyMode) { await EnterModifyModeAsync(); StateHasChanged(); } });
 
     private void HandleShortcutRelease()
         => InvokeAsync(async () => { if (_modifyMode) { await RequestReleaseAsync(); StateHasChanged(); } });
@@ -498,6 +569,9 @@ else if (_incident is not null)
                     : null;
                 _lockedByName = _incident.IsLocked && _incident.LockedByUserId.HasValue
                     ? await UserLookupService.GetDisplayNameAsync(_incident.LockedByUserId.Value)
+                    : null;
+                _voidedByName = _incident.VoidedByUserId.HasValue
+                    ? await UserLookupService.GetDisplayNameAsync(_incident.VoidedByUserId.Value)
                     : null;
 
                 // Bulk-resolve lock names for linked arrests and citations
@@ -847,15 +921,7 @@ else if (_incident is not null)
                 .ToList();
 
     private static RecordChargeDto MapCharge(ChargeDto charge, DateTime linkedAtUtc) =>
-        new(
-            charge.Id,
-            charge.OffenseName,
-            charge.UcrCode,
-            charge.ChargeLevel,
-            charge.StateClass,
-            charge.IsCitationEligible,
-            charge.IsActive,
-            linkedAtUtc);
+        RecordChargeDto.FromCharge(charge, linkedAtUtc);
 
     private async Task SoftDeleteAsync()
     {
@@ -869,6 +935,20 @@ else if (_incident is not null)
             ReleaseAgencySelectionLock();
             ClearPendingChanges();
         }, "Incident deleted.");
+    }
+
+    private async Task VoidAsync(string reason)
+    {
+        _showVoidDialog = false;
+        await RunActionAsync(async () =>
+        {
+            await IncidentService.VoidAsync(_incidentId, reason);
+            // Voiding clears any lock, this user's included; make sure modify mode is gone too.
+            StopLockTimer();
+            _modifyMode = false;
+            ReleaseAgencySelectionLock();
+            ClearPendingChanges();
+        }, "Incident voided.");
     }
 
     private Task RestoreAsync() => RunActionAsync(() => IncidentService.RestoreAsync(_incidentId), "Incident restored.");

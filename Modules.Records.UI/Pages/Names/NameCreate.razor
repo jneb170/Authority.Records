@@ -1,4 +1,5 @@
 @page "/names/create"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = Modules.Records.Application.Abstractions.RoleGroups.RecordWriters)]
 @inject IAgencyClock Clock
 @implements IAsyncDisposable
 @inject INameService NameService
@@ -81,10 +82,28 @@
                             <label class="form-check-label" for="cbCitizenCreate">US Citizen</label>
                         </div>
                     </div>
+                    <div class="col-sm-6 col-md-3 d-flex align-items-end pb-1">
+                        <div class="form-check" title="An unidentified person entered on purpose (John or Jane Doe). Such entries are not treated as the same person because they share a placeholder name.">
+                            <InputCheckbox class="form-check-input" @bind-Value="_vm.IsUnidentified" id="cbUnidentifiedCreate" />
+                            <label class="form-check-label" for="cbUnidentifiedCreate">Unidentified person</label>
+                        </div>
+                    </div>
                 }
             </div>
         </div>
     </div>
+
+    <NameMatchPanel NameType="@_vm.NameType"
+                    LastOrBusinessName="@_vm.LastOrBusinessName"
+                    FirstName="@_vm.FirstName"
+                    DateOfBirth="@_vm.DateOfBirth"
+                    SexId="@_vm.SexId"
+                    DriversLicenseNumber="@_vm.DriversLicenseNumber"
+                    DriversLicenseStateId="@_vm.DriversLicenseStateId"
+                    FbiNumber="@_vm.FbiNumber"
+                    SocialSecurityNumber="@_vm.SocialSecurityNumber"
+                    Phone="@_vm.PrimaryPhone"
+                    IsUnidentified="@_vm.IsUnidentified" />
 
     <div class="card record-form-card mb-3">
         <div class="card-body">
@@ -133,6 +152,10 @@
                         <PicklistSelect PicklistType="@PicklistTypes.Race" @bind-Value="_vm.RaceId" />
                     </div>
                     <div class="col-sm-6 col-md-3">
+                        <label class="form-label">Ethnicity</label>
+                        <PicklistSelect PicklistType="@PicklistTypes.Ethnicity" @bind-Value="_vm.EthnicityId" />
+                    </div>
+                    <div class="col-sm-6 col-md-3">
                         <label class="form-label">Date of Birth</label>
                         <input type="date" class="form-control"
                                value="@(_vm.DateOfBirth.HasValue ? _vm.DateOfBirth.Value.ToString("yyyy-MM-dd") : "")"
@@ -163,6 +186,10 @@
                     <div class="col-sm-6 col-md-3">
                         <label class="form-label">Eye Color</label>
                         <PicklistSelect PicklistType="@PicklistTypes.EyeColor" @bind-Value="_vm.EyeColorId" />
+                    </div>
+                    <div class="col-sm-6 col-md-3">
+                        <label class="form-label">Skin Tone</label>
+                        <PicklistSelect PicklistType="@PicklistTypes.SkinTone" @bind-Value="_vm.SkinToneId" />
                     </div>
                 </div>
             </div>
@@ -298,7 +325,10 @@
                 _vm.WorkPhone,
                 _vm.WorkPhoneExtension,
                 _vm.OtherPhone,
-                _vm.OtherPhoneExtension);
+                _vm.OtherPhoneExtension,
+                _vm.IsPerson ? _vm.EthnicityId : null,
+                _vm.IsPerson ? _vm.SkinToneId : null,
+                _vm.IsPerson && _vm.IsUnidentified);
 
             Nav.NavigateTo($"/names/{recordNumber}?autoModify=true");
         }

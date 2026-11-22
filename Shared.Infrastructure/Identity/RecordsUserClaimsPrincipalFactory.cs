@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
@@ -27,7 +28,7 @@ public sealed class RecordsUserClaimsPrincipalFactory
 
         // Super users manage jurisdictions/admins only — no tenant context needed
         var roles = await UserManager.GetRolesAsync(user);
-        if (roles.Contains("Super"))
+        if (roles.Contains(RoleNames.Super))
             return identity;
 
         identity.AddClaim(new Claim("jurisdiction", user.JurisdictionId.ToString()));

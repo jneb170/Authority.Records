@@ -1,0 +1,41 @@
+using FluentValidation;
+using MediatR;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Cases.Commands.ApproveCaseClosure;
+
+/// <summary>
+/// Approves the suspension or closure request waiting on a case, which then suspends or closes
+/// with what the investigator asked for. A supervisor who is neither the case's investigator nor
+/// whoever asked, unless the agency allows self-approval.
+/// </summary>
+/// <param name="Note">An optional comment for the investigator.</param>
+[RequiresRole(RoleNames.Supervisor, RoleNames.Admin)]
+public sealed record ApproveCaseClosureCommand(Guid CaseId, string? Note = null) : IRequest;
+
+public sealed class ApproveCaseClosureValidator : AbstractValidator<ApproveCaseClosureCommand>
+{
+    public ApproveCaseClosureValidator()
+    {
+        RuleFor(x => x.CaseId).NotEmpty();
+        RuleFor(x => x.Note).MaximumLength(Case.MaxReasonLength);
+    }
+}
+
+public sealed class ApproveCaseClosureHandler(IApplicationDbContext db, ITenantProvider tenantProvider)
+    : IRequestHandler<ApproveCaseClosureCommand>
+{
+    public async Task Handle(ApproveCaseClosureCommand request, CancellationToken cancellationToken)
+    {
+        var caseRecord = await CaseCommandSupport.LoadAsync(db, request.CaseId, cancellationToken);
+        var selfApproval = await CaseCommandSupport.AllowsSelfApprovalAsync(db, caseRecord.AgencyId, cancellationToken);
+        var hasArrest = await CaseCommandSupport.HasLinkedArrestAsync(db, caseRecord, cancellationToken);
+        var openTasks = await CaseCommandSupport.CountOpenTasksAsync(db, caseRecord.Id, cancellationToken);
+        var openFilings = await Filing.CaseFilingSupport.CountOpenFilingsAsync(db, caseRecord.Id, cancellationToken);
+
+        caseRecord.ApproveClosureRequest(request.Note, tenantProvider.GetUserId(), selfApproval, hasArrest, openTasks, DateTime.UtcNow, openFilings);
+        await db.SaveChangesAsync(cancellationToken);
+    }
+}

@@ -1,0 +1,20 @@
+using MediatR;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Names.Profile;
+
+namespace Modules.Records.Application.Names.Commands.SaveNameScarMarkTattoo;
+
+/// <summary>
+/// Adds or corrects a scar, mark, tattoo or other physical characteristic, with its coded type and body location.
+/// Without <see cref="ItemId"/> it adds a row (the same value already on the name is
+/// returned instead); with it, it corrects that row. Returns the row's id.
+/// </summary>
+[RequiresRole(RoleGroups.RecordWriters)]
+public sealed record SaveNameScarMarkTattooCommand(
+    Guid NameId,
+    Guid? ItemId,
+    Guid? TypeId,
+    Guid? BodyLocationId,
+    string Description,
+    string? SourceOwnerType = null,
+    Guid? SourceOwnerId = null) : IRequest<Guid>, INameProfileCommand;

@@ -6,11 +6,11 @@
 <div class="card mb-3">
     <div class="card-body">
         <div class="d-flex justify-content-between align-items-center mb-2">
-            <h6 class="card-title mb-0"><i class="bi bi-journal-text me-1"></i>Narratives</h6>
+            <h6 class="card-title mb-0"><i class="bi bi-journal-text me-1"></i>@Title</h6>
             @if (CanModify && !_adding && _editingId is null)
             {
                 <button type="button" class="btn btn-sm btn-outline-primary" @onclick="StartAdd">
-                    <i class="bi bi-plus-lg me-1"></i>Add Narrative
+                    <i class="bi bi-plus-lg me-1"></i>@AddLabel
                 </button>
             }
         </div>
@@ -18,6 +18,11 @@
         @if (_error is not null)
         {
             <div class="alert alert-danger py-2">@_error</div>
+        }
+
+        @if (Help is not null)
+        {
+            <p class="small text-muted mb-2">@Help</p>
         }
 
         @if (_loading)
@@ -40,7 +45,7 @@
 
             @if (_narratives.Count == 0 && !_adding)
             {
-                <div class="text-muted small">No narratives yet.</div>
+                <div class="text-muted small">@EmptyText</div>
             }
 
             @foreach (var n in _narratives)
@@ -63,11 +68,17 @@
                                 <div class="small text-muted" style="white-space: pre-wrap;">@n.Content</div>
                                 <div class="small text-muted mt-1">#@n.RecordNumber · updated @Clock.Format(n.UpdatedAtUtc, "g")</div>
                             </div>
-                            @if (CanModify && _editingId is null && !_adding)
+                            @if (CanModify && _editingId is null && !_adding && (CanEditItem?.Invoke(n) ?? true))
                             {
                                 <div class="d-flex gap-1 ms-2">
                                     <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => StartEditAsync(n)">Edit</button>
-                                    <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => DeleteAsync(n.Id)">Delete</button>
+                                    @if (AllowDelete)
+                                    {
+                                        @* CanModify already implies RecordWriters (modify mode needs the lock); deleting is supervisory. *@
+                                        <AuthorizeView Roles="@RoleGroups.AdminOrSupervisor" Context="deleteAuth">
+                                            <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => DeleteAsync(n.Id)">Delete</button>
+                                        </AuthorizeView>
+                                    }
                                 </div>
                             }
                         </div>
@@ -82,6 +93,22 @@
     [Parameter] public string OwnerType { get; set; } = string.Empty;
     [Parameter] public Guid OwnerId { get; set; }
     [Parameter] public bool CanModify { get; set; }
+
+    [Parameter] public string Title { get; set; } = "Narratives";
+    [Parameter] public string AddLabel { get; set; } = "Add Narrative";
+    [Parameter] public string EmptyText { get; set; } = "No narratives yet.";
+    [Parameter] public string? Help { get; set; }
+
+    /// <summary>Title pre-filled when adding, e.g. "Follow-up supplement".</summary>
+    [Parameter] public string DefaultTitle { get; set; } = string.Empty;
+
+    /// <summary>Which narratives may be edited here (with <see cref="CanModify"/>); all when null.</summary>
+    [Parameter] public Func<NarrativeDto, bool>? CanEditItem { get; set; }
+
+    [Parameter] public bool AllowDelete { get; set; } = true;
+
+    /// <summary>Raised after a narrative is added, edited or deleted.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
 
     private IReadOnlyList<NarrativeDto> _narratives = [];
     private bool _loading = true;
@@ -98,10 +125,20 @@
         {
             _narratives = [];
             _loading = false;
+            _loadedFor = null;
             return;
         }
+
+        // The parent re-renders often (and passes callbacks, which count as changed parameters), so
+        // reload only when the owner changes or the parent moves in or out of modify mode. Entering
+        // modify mode shows narratives others wrote meanwhile; leaving it shows the saved state.
+        if (_loadedFor == (OwnerType, OwnerId, CanModify))
+            return;
+        _loadedFor = (OwnerType, OwnerId, CanModify);
         await LoadAsync();
     }
+
+    private (string, Guid, bool)? _loadedFor;
 
     private async Task LoadAsync()
     {
@@ -124,7 +161,7 @@
     private void StartAdd()
     {
         _adding = true;
-        _draftTitle = string.Empty;
+        _draftTitle = DefaultTitle;
         _draftContent = string.Empty;
         _error = null;
     }
@@ -140,6 +177,7 @@
             await NarrativeService.CreateAsync(OwnerType, OwnerId, _draftTitle, _draftContent);
             _adding = false;
             await LoadAsync();
+            await OnChanged.InvokeAsync();
         }
         catch (Exception ex)
         {
@@ -177,6 +215,7 @@
             await NarrativeService.ReleaseLockAsync(id);
             _editingId = null;
             await LoadAsync();
+            await OnChanged.InvokeAsync();
         }
         catch (Exception ex)
         {
@@ -204,6 +243,7 @@
         {
             await NarrativeService.SoftDeleteAsync(id);
             await LoadAsync();
+            await OnChanged.InvokeAsync();
         }
         catch (Exception ex)
         {

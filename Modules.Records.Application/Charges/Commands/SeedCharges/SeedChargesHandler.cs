@@ -1,8 +1,8 @@
-using System.Text.Json;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Charges.Commands.SeedCharges;
@@ -20,23 +20,21 @@ public sealed class SeedChargesHandler : IRequestHandler<SeedChargesCommand, Cha
 
     public async Task<ChargeSeedResult> Handle(SeedChargesCommand request, CancellationToken cancellationToken)
     {
-        var document = JsonSerializer.Deserialize<ChargeSeedDocument>(
-            request.JsonContent,
-            new JsonSerializerOptions
-            {
-                PropertyNameCaseInsensitive = true,
-                ReadCommentHandling = JsonCommentHandling.Skip,
-                AllowTrailingCommas = true
-            }) ?? throw new InvalidOperationException("Charge seed file is empty or invalid.");
+        var document = ChargeSeedDocument.Parse(request.JsonContent);
 
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var agencyId = _tenantProvider.GetAgencyId();
-        var offenseNames = document.Offenses.Select(x => x.OffenseName.Trim()).Distinct().ToList();
-        var codes = document.Offenses.Select(x => x.UcrCode.Trim()).Distinct().ToList();
+        var offenseNames = document.Offenses.Select(x => x.OffenseName.Trim())
+            .Concat(ChargeCodeCorrections.All.Select(c => c.OldOffenseName))
+            .Distinct().ToList();
+        var codes = document.Offenses.Select(x => x.UcrCode.Trim())
+            .Concat(ChargeCodeCorrections.All.Select(c => c.OldUcrCode))
+            .Distinct().ToList();
 
         var existing = await _dbContext.Charges
             .Where(c => c.JurisdictionId == jurisdictionId &&
                         c.AgencyId == agencyId &&
+                        c.DpsListVersion == null &&
                         offenseNames.Contains(c.OffenseName) &&
                         codes.Contains(c.UcrCode))
             .ToListAsync(cancellationToken);
@@ -51,12 +49,20 @@ public sealed class SeedChargesHandler : IRequestHandler<SeedChargesCommand, Cha
             var nibrsGroup = offense.NibrsGroup.Trim();
             var crimeAgainst = offense.CrimeAgainst.Trim();
             var ucrCode = offense.UcrCode.Trim();
-            var chargeLevel = offense.ChargeLevel.Trim();
-            var stateClass = offense.StateClass?.Trim();
+            var level = OffenseLevels.FromLegacy(offense.ChargeLevel, offense.StateClass)
+                ?? throw new InvalidOperationException(
+                    $"Charge seed '{offenseName}': level '{offense.ChargeLevel}' / class '{offense.StateClass}' is not a recognised level.");
 
             var existingCharge = existing.FirstOrDefault(c =>
                 c.OffenseName == offenseName &&
                 c.UcrCode == ucrCode);
+
+            // A row seeded before this entry was corrected: update it in place rather than
+            // inserting the corrected entry beside it, so linked records follow the fix.
+            existingCharge ??= ChargeCodeCorrections.All
+                .Where(c => c.OffenseName == offenseName && c.UcrCode == ucrCode)
+                .Select(c => existing.FirstOrDefault(e => e.OffenseName == c.OldOffenseName && e.UcrCode == c.OldUcrCode))
+                .FirstOrDefault(e => e is not null);
 
             if (existingCharge is null)
             {
@@ -68,9 +74,11 @@ public sealed class SeedChargesHandler : IRequestHandler<SeedChargesCommand, Cha
                     nibrsGroup,
                     crimeAgainst,
                     ucrCode,
-                    chargeLevel,
-                    stateClass,
-                    offense.IsCitationEligible);
+                    level,
+                    offense.IsCitationEligible,
+                    offense.StatuteCode,
+                    offense.StatuteCitation,
+                    offense.DpsOffenseCode);
 
                 _dbContext.Charges.Add(charge);
                 inserted++;
@@ -83,9 +91,11 @@ public sealed class SeedChargesHandler : IRequestHandler<SeedChargesCommand, Cha
                 nibrsGroup,
                 crimeAgainst,
                 ucrCode,
-                chargeLevel,
-                stateClass,
-                offense.IsCitationEligible);
+                level,
+                offense.IsCitationEligible,
+                offense.StatuteCode,
+                offense.StatuteCitation,
+                offense.DpsOffenseCode);
             existingCharge.Activate();
             updated++;
         }
@@ -93,16 +103,4 @@ public sealed class SeedChargesHandler : IRequestHandler<SeedChargesCommand, Cha
         await _dbContext.SaveChangesAsync(cancellationToken);
         return new ChargeSeedResult(inserted, updated);
     }
-
-    private sealed record ChargeSeedDocument(IReadOnlyList<ChargeSeedItem> Offenses);
-
-    private sealed record ChargeSeedItem(
-        string OffenseName,
-        string UcrCategory,
-        string NibrsGroup,
-        string CrimeAgainst,
-        string UcrCode,
-        string ChargeLevel,
-        string? StateClass,
-        bool IsCitationEligible);
 }

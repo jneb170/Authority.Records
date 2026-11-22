@@ -1,0 +1,89 @@
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Application.ReadModels;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Matching;
+
+namespace Modules.Records.Application.Names.Duplicates.Queries.GetNameDuplicateCandidates;
+
+public sealed class GetNameDuplicateCandidatesHandler : IRequestHandler<GetNameDuplicateCandidatesQuery, NameDuplicatePageDto>
+{
+    private static readonly Dictionary<string, MatchEvidence> EvidenceByCode =
+        NameMatchEvidence.All.ToDictionary(e => e.Code, StringComparer.Ordinal);
+
+    private readonly IApplicationDbContext _db;
+    private readonly ITenantProvider _tenantProvider;
+    public GetNameDuplicateCandidatesHandler(IApplicationDbContext db, ITenantProvider tenantProvider)
+    {
+        _db = db;
+        _tenantProvider = tenantProvider;
+    }
+
+    public async Task<NameDuplicatePageDto> Handle(GetNameDuplicateCandidatesQuery request, CancellationToken cancellationToken)
+    {
+        var jurisdictionId = _tenantProvider.GetJurisdictionId();
+        var pairs = _db.NameDuplicateCandidates.AsNoTracking().Where(c => c.JurisdictionId == jurisdictionId);
+
+        var openCount = await pairs.CountAsync(c => c.Status == NameDuplicateStatuses.Open, cancellationToken);
+        var inStatus = pairs.Where(c => c.Status == request.Status);
+        var total = await inStatus.CountAsync(cancellationToken);
+
+        var ordered = request.Status == NameDuplicateStatuses.Open
+            ? inStatus.OrderByDescending(c => c.Score).ThenByDescending(c => c.LastFoundAtUtc)
+            : inStatus.OrderByDescending(c => c.ReviewedAtUtc ?? c.LastFoundAtUtc);
+        var page = await ordered
+            .ThenBy(c => c.Id)
+            .Skip(request.Skip)
+            .Take(request.Take)
+            .ToListAsync(cancellationToken);
+
+        var nameIds = page.SelectMany(p => new[] { p.FirstNameId, p.SecondNameId }).Distinct().ToList();
+        var names = await _db.NameReadModels
+            .AsNoTracking()
+            .Where(n => n.JurisdictionId == jurisdictionId && nameIds.Contains(n.Id))
+            .ToDictionaryAsync(n => n.Id, cancellationToken);
+
+        var state = await _db.NameDuplicateScanStates
+            .AsNoTracking()
+            .FirstOrDefaultAsync(s => s.JurisdictionId == jurisdictionId, cancellationToken);
+
+        var items = page.Select(p => new NameDuplicateCandidateDto(
+                p.Id,
+                p.Status,
+                p.Status == NameDuplicateStatuses.Closed ? NameDuplicateClosedReasons.Describe(p.ClosedReason) : null,
+                p.Score,
+                p.Strength,
+                Evidence(p.EvidenceCodes),
+                Side(p.FirstNameId, names),
+                Side(p.SecondNameId, names),
+                p.FirstFoundAtUtc,
+                p.LastFoundAtUtc,
+                p.ReviewedAtUtc,
+                p.ReviewedByUserId))
+            .ToList();
+
+        return new NameDuplicatePageDto(
+            items,
+            total,
+            openCount,
+            state?.LastScanCompletedAtUtc,
+            state?.LastNamesScanned ?? 0,
+            state?.LastPairsFound ?? 0,
+            state?.LastPairsClosed ?? 0);
+    }
+
+    /// <summary>Evidence from its stored codes; a code no longer in the catalogue is left out.</summary>
+    private static IReadOnlyList<MatchEvidenceDto> Evidence(string codes) =>
+        codes.Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(code => EvidenceByCode.TryGetValue(code, out var e) ? MatchEvidenceDto.From(e) : null)
+            .OfType<MatchEvidenceDto>()
+            .ToList();
+
+    private static NameDuplicateSideDto Side(Guid nameId, IReadOnlyDictionary<Guid, NameReadModel> names) =>
+        names.TryGetValue(nameId, out var n)
+            ? new NameDuplicateSideDto(n.Id, n.RecordNumber, n.NameType, n.LastOrBusinessName, n.FirstName, n.MiddleName, n.DateOfBirth, true)
+            : new NameDuplicateSideDto(nameId, null, null, null, null, null, null, false);
+}

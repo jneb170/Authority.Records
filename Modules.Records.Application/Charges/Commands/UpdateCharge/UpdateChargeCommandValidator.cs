@@ -12,7 +12,9 @@ public sealed class UpdateChargeCommandValidator : AbstractValidator<UpdateCharg
         RuleFor(x => x.NibrsGroup).NotEmpty().MaximumLength(50);
         RuleFor(x => x.CrimeAgainst).NotEmpty().MaximumLength(50);
         RuleFor(x => x.UcrCode).NotEmpty().MaximumLength(50);
-        RuleFor(x => x.ChargeLevel).NotEmpty().MaximumLength(50);
-        RuleFor(x => x.StateClass).MaximumLength(50);
+        RuleFor(x => x.OffenseLevel).IsInEnum();
+        RuleFor(x => x.StatuteCode).StatuteCode();
+        RuleFor(x => x.StatuteCitation).StatuteCitation();
+        RuleFor(x => x.DpsOffenseCode).DpsOffenseCode();
     }
 }

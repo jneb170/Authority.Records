@@ -1,5 +1,6 @@
 @page "/citations/create"
 @page "/incidents/{IncidentRecordNumber:long}/citations/create"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = Modules.Records.Application.Abstractions.RoleGroups.RecordWriters)]
 @inject IAgencyClock Clock
 @implements IAsyncDisposable
 @inject ICitationService CitationService
@@ -90,7 +91,7 @@
                                 <div class="list-group-item py-2 d-flex justify-content-between align-items-center">
                                     <div>
                                         <div class="fw-semibold">@charge.OffenseName</div>
-                                        <div class="small text-muted">UCR @charge.UcrCode · @charge.ChargeLevel</div>
+                                        <div class="small text-muted"><ChargeSummary Level="@charge.LevelLabel" Statute="@charge.StatuteLabel" DpsOffenseCode="@charge.DpsOffenseCode" Nibrs="@charge.NibrsLabel" /></div>
                                     </div>
                                     <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => RemoveCharge(charge.Id)">Remove</button>
                                 </div>
@@ -126,6 +127,7 @@
                       OnCancel="() => _showCancelConfirm = false" />
 
 <ChargeSearchModal Visible="_showChargeModal"
+                   EffectiveOn="DateOnly.FromDateTime(_vm.IssueDate)"
                    CitationEligibleOnly="true"
                    OnSelected="OnChargeSelected"
                    OnCancelled="() => _showChargeModal = false" />

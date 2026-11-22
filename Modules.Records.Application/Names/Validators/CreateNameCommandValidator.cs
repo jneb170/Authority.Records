@@ -1,4 +1,6 @@
 using FluentValidation;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
 using Modules.Records.Application.Names.Commands.CreateName;
 
 namespace Modules.Records.Application.Names.Validators;
@@ -56,5 +58,22 @@ public sealed class CreateNameCommandValidator : AbstractValidator<CreateNameCom
         RuleFor(x => x.WeightLbs)
             .InclusiveBetween(1, 1000).WithMessage("Weight must be between 1 and 1000 lbs.")
             .When(x => x.WeightLbs.HasValue);
+
+        // Checked as it will be saved: surrounding spaces are trimmed.
+        RuleFor(x => x.FingerprintClassification!.Trim())
+            .MaximumLength(Name.FingerprintClassificationMaxLength)
+                .WithMessage($"Fingerprint classification must not exceed {Name.FingerprintClassificationMaxLength} characters.")
+            .Matches("^[A-Za-z0-9]*$").WithMessage("Fingerprint classification may contain only letters and digits.")
+            .OverridePropertyName(nameof(CreateNameCommand.FingerprintClassification))
+            .When(x => !string.IsNullOrWhiteSpace(x.FingerprintClassification));
+
+        RuleFor(x => x.ModusOperandi)
+            .MaximumLength(Name.ModusOperandiMaxLength)
+                .WithMessage($"Modus operandi must not exceed {Name.ModusOperandiMaxLength} characters.")
+            .When(x => x.ModusOperandi != null);
+
+        RuleFor(x => x.IsUnidentified)
+            .Equal(false).WithMessage("Only a person can be marked unidentified.")
+            .When(x => x.NameType != NameTypes.Person);
     }
 }

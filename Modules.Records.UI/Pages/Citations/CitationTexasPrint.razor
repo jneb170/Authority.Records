@@ -1,6 +1,6 @@
 @page "/citations/{RecordNumber:long}/texas-print"
 @layout PrintLayout
-@attribute [Authorize(Roles = "Admin,Supervisor,Dispatcher,Officer")]
+@attribute [Authorize(Roles = RoleGroups.AgencyStaff)]
 @inject IJSRuntime JS
 @implements IAsyncDisposable
 @using Microsoft.AspNetCore.Authorization

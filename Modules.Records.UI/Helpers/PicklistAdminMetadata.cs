@@ -20,6 +20,15 @@ public static class PicklistAdminMetadata
         PicklistTypes.IncidentSeverity => "Incident Severity",
         PicklistTypes.AreaType => "Area Type",
         PicklistTypes.HighwayType => "Highway Type",
+        PicklistTypes.NameIdentifierType => "Identifier Type",
+        PicklistTypes.NameAddressType => "Address Type",
+        PicklistTypes.ScarMarkTattooType => "Scar, Mark or Tattoo Type",
+        PicklistTypes.ScarMarkTattooLocation => "Scar, Mark or Tattoo Location",
+        PicklistTypes.VehiclePersonRole => "Vehicle Person Role",
+        PicklistTypes.InvestigativeUnit => "Investigative Unit",
+        PicklistTypes.CaseActivityType => "Case Activity Type",
+        PicklistTypes.ProsecutorOffice => "Prosecutor Office",
+        PicklistTypes.FilingChecklistItem => "Filing Checklist Item",
         _ => SplitPascalCase(type)
     };
 
@@ -46,19 +55,67 @@ public static class PicklistAdminMetadata
         PicklistTypes.IncidentSeverity => "Texas citation incident severity values such as PD, PI, and Fatal.",
         PicklistTypes.AreaType => "Texas citation area-context values such as business, school, and rural.",
         PicklistTypes.HighwayType => "Texas citation roadway type values used for roadway description.",
+        PicklistTypes.NameInvolvementRole => "The role a person or business plays on a report: victim, suspect, witness and so on.",
+        PicklistTypes.LocationInvolvementRole => "The role a location plays on a report: occurred at, arrest location, recovery location, residence of.",
+        PicklistTypes.VehicleInvolvementRole => "The role a vehicle plays on a report: suspect vehicle, stolen, towed and so on.",
+        PicklistTypes.OrganizationInvolvementRole => "The role an organization plays on a report: victim business, suspect group, employer.",
+        PicklistTypes.Ethnicity => "NCIC and NIBRS ethnicity codes (H, N, U).",
+        PicklistTypes.SkinTone => "NCIC skin tone codes (SKN).",
+        PicklistTypes.NameIdentifierType => "Identifier types for a person: NCIC OLN, SOC, SID, FBI and miscellaneous-number (MNU) prefixes.",
+        PicklistTypes.AliasType => "Kinds of alternate name: alias, maiden or prior name, moniker, misspelling.",
+        PicklistTypes.NameAddressType => "Kinds of address for a person: home, mailing, work, temporary, transient.",
+        PicklistTypes.ScarMarkTattooType => "NCIC scar, mark and tattoo type codes. Load from the NCIC Code Manual.",
+        PicklistTypes.ScarMarkTattooLocation => "NCIC scar, mark and tattoo body location codes. Load from the NCIC Code Manual.",
+        PicklistTypes.PremiseType => "NIBRS location type codes (data element 9).",
+        PicklistTypes.CoordinateSource => "Where a location's coordinates came from: geocoder, GPS or a manual pin.",
+        PicklistTypes.VehicleColor => "NCIC vehicle colour codes (VCO).",
+        PicklistTypes.VehicleMake => "NCIC vehicle make codes (VMA). Load from the NCIC Code Manual.",
+        PicklistTypes.VehicleStyle => "NCIC vehicle style codes (VST). Load from the NCIC Code Manual.",
+        PicklistTypes.PlateType => "NCIC licence plate type codes (LIT). Load from the NCIC Code Manual.",
+        PicklistTypes.VehicleType => "Kinds of vehicle: automobile, truck, motorcycle, trailer, boat and so on.",
+        PicklistTypes.VehicleStatus => "Vehicle status history values: stolen, recovered, towed, impounded, evidence, released.",
+        PicklistTypes.VehiclePersonRole => "How a person is linked to a vehicle: registered owner, lienholder, driver, passenger.",
+        PicklistTypes.PropertyDescription => "NIBRS property description codes (data element 15).",
+        PicklistTypes.PropertyLossType => "NIBRS type of property loss codes (data element 14).",
+        PicklistTypes.DrugType => "NIBRS suspected drug type codes (data element 20).",
+        PicklistTypes.DrugMeasurement => "NIBRS drug measurement codes (data element 22).",
+        PicklistTypes.GunType => "NCIC gun type codes. Load from the NCIC Code Manual.",
+        PicklistTypes.GunMake => "NCIC gun make codes. Load from the NCIC Code Manual.",
+        PicklistTypes.ArticleType => "NCIC article type codes. Load from the NCIC Code Manual.",
+        PicklistTypes.OrganizationType => "Kinds of organization: gang, club, school, government body, other agency.",
+        PicklistTypes.InvestigativeUnit => "Investigative units a case can be routed to, such as property crimes or crimes against persons.",
+        PicklistTypes.CaseActivityType => "Kinds of logged case work and tasks: victim contact, canvass, lab submission and so on.",
+        PicklistTypes.ProsecutorOffice => "Prosecutor's offices the agency files cases with, such as the county or district attorney.",
+        PicklistTypes.FilingChecklistItem => "What a prosecutor's filing packet must include beyond what the RMS generates: probable cause affidavit, lab results, media index and so on.",
         _ => "Additional configurable dropdown values used across records."
     };
 
     public static string GetGroupKey(string type) => type switch
     {
         PicklistTypes.Race or PicklistTypes.Sex or PicklistTypes.Suffix or PicklistTypes.HairColor or PicklistTypes.EyeColor or PicklistTypes.State
+            or PicklistTypes.Ethnicity or PicklistTypes.SkinTone or PicklistTypes.NameIdentifierType or PicklistTypes.AliasType
+            or PicklistTypes.NameAddressType or PicklistTypes.ScarMarkTattooType or PicklistTypes.ScarMarkTattooLocation
             => "mni",
         PicklistTypes.Direction or PicklistTypes.StreetType or PicklistTypes.Country
+            or PicklistTypes.PremiseType or PicklistTypes.CoordinateSource
             => "mli",
+        PicklistTypes.NameInvolvementRole or PicklistTypes.LocationInvolvementRole
+            or PicklistTypes.VehicleInvolvementRole or PicklistTypes.OrganizationInvolvementRole
+            => "involvement",
+        PicklistTypes.VehicleColor or PicklistTypes.VehicleMake or PicklistTypes.VehicleStyle or PicklistTypes.PlateType
+            or PicklistTypes.VehicleType or PicklistTypes.VehicleStatus or PicklistTypes.VehiclePersonRole
+            => "mvi",
+        PicklistTypes.PropertyDescription or PicklistTypes.PropertyLossType or PicklistTypes.DrugType
+            or PicklistTypes.DrugMeasurement or PicklistTypes.GunType or PicklistTypes.GunMake or PicklistTypes.ArticleType
+            => "mpi",
+        PicklistTypes.OrganizationType
+            => "moi",
         PicklistTypes.ArrestType or PicklistTypes.Court or PicklistTypes.ViolationSourceType or PicklistTypes.ViolationGroup
             or PicklistTypes.SpeedBand or PicklistTypes.MovementViolation or PicklistTypes.ParkingViolation
             or PicklistTypes.EnvironmentFactor or PicklistTypes.CollisionConfiguration or PicklistTypes.IncidentSeverity
             or PicklistTypes.AreaType or PicklistTypes.HighwayType
+            or PicklistTypes.InvestigativeUnit or PicklistTypes.CaseActivityType
+            or PicklistTypes.ProsecutorOffice or PicklistTypes.FilingChecklistItem
             => "records",
         _ => "other"
     };
@@ -68,6 +125,10 @@ public static class PicklistAdminMetadata
         "records" => "Records and Case Processing",
         "mni" => "Master Name Index",
         "mli" => "Master Location Index",
+        "involvement" => "Report Involvements",
+        "mvi" => "Master Vehicle Index",
+        "mpi" => "Master Property Index",
+        "moi" => "Master Organization Index",
         _ => "Other Picklists"
     };
 
@@ -76,6 +137,10 @@ public static class PicklistAdminMetadata
         "records" => "Picklists tied directly to arrest, citation, and case workflow.",
         "mni" => "Person-description values reused across names, identifiers, and demographic entry.",
         "mli" => "Address and location values used for street formatting and jurisdictional data.",
+        "involvement" => "Roles an index entry can play on a report.",
+        "mvi" => "Vehicle descriptors and statuses, using NCIC codes where they exist.",
+        "mpi" => "Property, drug and firearm descriptors, using NIBRS and NCIC codes.",
+        "moi" => "Organization types such as gangs, clubs and schools.",
         _ => "Additional dropdown sets that do not fit the main operational buckets yet."
     };
 
@@ -84,6 +149,10 @@ public static class PicklistAdminMetadata
         "records" => "bi bi-briefcase",
         "mni" => "bi bi-person-badge",
         "mli" => "bi bi-geo-alt",
+        "involvement" => "bi bi-diagram-3",
+        "mvi" => "bi bi-car-front",
+        "mpi" => "bi bi-box-seam",
+        "moi" => "bi bi-building",
         _ => "bi bi-sliders"
     };
 
@@ -92,6 +161,10 @@ public static class PicklistAdminMetadata
         "records" => "Workflow",
         "mni" => "MNI",
         "mli" => "MLI",
+        "involvement" => "Roles",
+        "mvi" => "MVI",
+        "mpi" => "MPI",
+        "moi" => "MOI",
         _ => "Other"
     };
 
@@ -100,7 +173,11 @@ public static class PicklistAdminMetadata
         "records" => 0,
         "mni" => 1,
         "mli" => 2,
-        _ => 3
+        "involvement" => 3,
+        "mvi" => 4,
+        "mpi" => 5,
+        "moi" => 6,
+        _ => 7
     };
 
     private static string SplitPascalCase(string value)

@@ -1,0 +1,106 @@
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.Domain.Tests.Common;
+
+public sealed class PicklistDefaultsTests
+{
+    public static TheoryData<string> AllTypes()
+    {
+        var data = new TheoryData<string>();
+        foreach (var type in PicklistTypes.All)
+            data.Add(type);
+        return data;
+    }
+
+    [Fact]
+    public void All_ListsEveryTypeConstantOnce()
+    {
+        var constants = typeof(PicklistTypes)
+            .GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+            .Where(f => f.IsLiteral && f.FieldType == typeof(string))
+            .Select(f => (string)f.GetRawConstantValue()!)
+            .ToList();
+
+        Assert.Equal(constants.Count, PicklistTypes.All.Distinct().Count());
+        Assert.Equal(constants.OrderBy(x => x), PicklistTypes.All.OrderBy(x => x));
+    }
+
+    [Theory]
+    [MemberData(nameof(AllTypes))]
+    public void Defaults_FitThePicklistColumns_AndHaveUniqueValues(string type)
+    {
+        var defaults = PicklistDefaults.For(type);
+
+        Assert.All(defaults, d =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(d.Value));
+            Assert.False(string.IsNullOrWhiteSpace(d.Label));
+            Assert.True(d.Value.Length <= 100, $"{type} value '{d.Value}' is longer than 100.");
+            Assert.True(d.Label.Length <= 200, $"{type} label for '{d.Value}' is longer than 200.");
+        });
+        Assert.Equal(defaults.Count, defaults.Select(d => d.Value).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+    }
+
+    // Lists defined by NCIC or NIBRS use the standard's code as the value.
+    [Theory]
+    [InlineData(PicklistTypes.Ethnicity, 3, "H", "Hispanic or Latino")]
+    [InlineData(PicklistTypes.SkinTone, 13, "OLV", "Olive")]
+    [InlineData(PicklistTypes.VehicleColor, 32, "MUL", "Multicolored")]
+    [InlineData(PicklistTypes.PremiseType, 45, "20", "Residence/Home")]
+    [InlineData(PicklistTypes.PropertyDescription, 67, "13", "Firearms")]
+    [InlineData(PicklistTypes.PropertyLossType, 8, "7", "Stolen/Etc.")]
+    [InlineData(PicklistTypes.DrugType, 18, "E", "Marijuana")]
+    [InlineData(PicklistTypes.DrugMeasurement, 11, "GM", "Gram")]
+    [InlineData(PicklistTypes.NameIdentifierType, 16, "PP", "Passport number")]
+    [InlineData(PicklistTypes.Sex, 3, "U", "Unknown")]
+    [InlineData(PicklistTypes.Race, 6, "P", "Native Hawaiian or Other Pacific Islander")]
+    [InlineData(PicklistTypes.HairColor, 13, "BLN", "Blond or strawberry")]
+    [InlineData(PicklistTypes.HairColor, 13, "BRO", "Brown")]
+    [InlineData(PicklistTypes.EyeColor, 10, "BRO", "Brown")]
+    [InlineData(PicklistTypes.EyeColor, 10, "XXX", "Unknown")]
+    public void CodedLists_UseTheStandardCodeAsTheValue(string type, int count, string value, string label)
+    {
+        var defaults = PicklistDefaults.For(type);
+
+        Assert.Equal(count, defaults.Count);
+        Assert.Contains((value, label), defaults);
+    }
+
+    [Theory]
+    [InlineData(PicklistTypes.NameInvolvementRole, "Victim")]
+    [InlineData(PicklistTypes.NameInvolvementRole, "ReportingParty")]
+    [InlineData(PicklistTypes.LocationInvolvementRole, "OccurredAt")]
+    [InlineData(PicklistTypes.VehicleInvolvementRole, "SuspectVehicle")]
+    [InlineData(PicklistTypes.OrganizationInvolvementRole, "VictimBusiness")]
+    [InlineData(PicklistTypes.AliasType, "Moniker")]
+    [InlineData(PicklistTypes.NameAddressType, "Transient")]
+    [InlineData(PicklistTypes.CoordinateSource, "Gps")]
+    [InlineData(PicklistTypes.VehicleType, "Boat")]
+    [InlineData(PicklistTypes.VehicleStatus, "Impounded")]
+    [InlineData(PicklistTypes.VehiclePersonRole, "Lienholder")]
+    [InlineData(PicklistTypes.OrganizationType, "Gang")]
+    public void LocalLists_HaveTheirDefaults(string type, string value) =>
+        Assert.Contains(PicklistDefaults.For(type), d => d.Value == value);
+
+    // NCIC tables the skills only sample: an agency loads them from the Code Manual.
+    [Theory]
+    [InlineData(PicklistTypes.VehicleMake)]
+    [InlineData(PicklistTypes.VehicleStyle)]
+    [InlineData(PicklistTypes.PlateType)]
+    [InlineData(PicklistTypes.ScarMarkTattooType)]
+    [InlineData(PicklistTypes.ScarMarkTattooLocation)]
+    [InlineData(PicklistTypes.GunType)]
+    [InlineData(PicklistTypes.GunMake)]
+    [InlineData(PicklistTypes.ArticleType)]
+    [InlineData(PicklistTypes.Court)]
+    public void PartialOrAgencyDefinedTables_HaveNoDefaults(string type) =>
+        Assert.Empty(PicklistDefaults.For(type));
+
+    // Neither NCIC nor NIBRS has a Hispanic race; Hispanic origin is ethnicity.
+    [Fact]
+    public void Race_HasNoHispanicValue()
+    {
+        Assert.DoesNotContain(PicklistDefaults.For(PicklistTypes.Race), d => d.Value == "H" || d.Label.Contains("Hispanic"));
+        Assert.Contains(PicklistDefaults.For(PicklistTypes.Ethnicity), d => d.Value == "H");
+    }
+}

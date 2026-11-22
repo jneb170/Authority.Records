@@ -1,4 +1,5 @@
 using MediatR;
+using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Common.Queries.GetRecentActivity;
 
@@ -8,6 +9,7 @@ namespace Modules.Records.Application.Common.Queries.GetRecentActivity;
 /// <see cref="IncludeAllUsers"/> it returns the most recent records in the
 /// user's agency regardless of who touched them.
 /// </summary>
+[RequiresRole(RoleGroups.AgencyStaff)]
 public sealed record GetRecentActivityQuery(
     Guid UserId,
     Guid JurisdictionId,

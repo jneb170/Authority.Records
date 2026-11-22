@@ -70,6 +70,12 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<NarrativeLinkReadModel> NarrativeLinkReadModels => Set<NarrativeLinkReadModel>();
     public DbSet<IncidentArrestLinkReadModel> IncidentArrestLinkReadModels => Set<IncidentArrestLinkReadModel>();
     public DbSet<IncidentCitationLinkReadModel> IncidentCitationLinkReadModels => Set<IncidentCitationLinkReadModel>();
+    public DbSet<CaseReadModel> CaseReadModels => Set<CaseReadModel>();
+    public DbSet<InvolvementReadModel> InvolvementReadModels => Set<InvolvementReadModel>();
+    public DbSet<NameMatchKeyReadModel> NameMatchKeyReadModels => Set<NameMatchKeyReadModel>();
+    public DbSet<NameNickname> NameNicknames => Set<NameNickname>();
+    public DbSet<NameDuplicateCandidate> NameDuplicateCandidates => Set<NameDuplicateCandidate>();
+    public DbSet<NameDuplicateScanState> NameDuplicateScanStates => Set<NameDuplicateScanState>();
 
     // Records module
     public DbSet<Incident> Incidents => Set<Incident>();
@@ -95,6 +101,15 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<ArrestChargeLink> ArrestChargeLinks => Set<ArrestChargeLink>();
     public DbSet<CitationChargeLink> CitationChargeLinks => Set<CitationChargeLink>();
     public DbSet<IncidentChargeLink> IncidentChargeLinks => Set<IncidentChargeLink>();
+    public DbSet<Case> Cases => Set<Case>();
+    public DbSet<CaseActivity> CaseActivities => Set<CaseActivity>();
+    public DbSet<CaseTask> CaseTasks => Set<CaseTask>();
+    public DbSet<CaseSolvabilityAssessment> CaseSolvabilityAssessments => Set<CaseSolvabilityAssessment>();
+    public DbSet<CaseFiling> CaseFilings => Set<CaseFiling>();
+    public DbSet<CaseFilingPacket> CaseFilingPackets => Set<CaseFilingPacket>();
+    public DbSet<CaseFilingExport> CaseFilingExports => Set<CaseFilingExport>();
+    public DbSet<NameInvolvement> NameInvolvements => Set<NameInvolvement>();
+    public DbSet<LocationInvolvement> LocationInvolvements => Set<LocationInvolvement>();
 
     public DbSet<JurisdictionConfiguration> JurisdictionConfigurations => Set<JurisdictionConfiguration>();
     public DbSet<AgencyConfiguration> AgencyConfigurations => Set<AgencyConfiguration>();
@@ -548,6 +563,10 @@ public class AppDbContext : DbContext, IApplicationDbContext
 
         // AgencySequenceCounter is not an AggregateRoot so the global filter doesn't apply; add tenant filter manually
         modelBuilder.Entity<AgencySequenceCounter>()
+            .HasQueryFilter(c => c.JurisdictionId == CurrentTenantId);
+
+        // Not an AggregateRoot either.
+        modelBuilder.Entity<NameDuplicateScanState>()
             .HasQueryFilter(c => c.JurisdictionId == CurrentTenantId);
     }
 

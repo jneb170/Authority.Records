@@ -6,6 +6,18 @@ public static class PicklistTypes
     public const string ArrestType = "ArrestType";
     public const string Court      = "Court";
 
+    /// <summary>Investigative unit a case is routed to: burglary, crimes against persons, juvenile and so on.</summary>
+    public const string InvestigativeUnit = "InvestigativeUnit";
+
+    /// <summary>Kind of work logged on a case: victim contact, canvass, lab submission and so on.</summary>
+    public const string CaseActivityType = "CaseActivityType";
+
+    /// <summary>Prosecutor's offices the agency files cases with: county attorney, district attorney and so on.</summary>
+    public const string ProsecutorOffice = "ProsecutorOffice";
+
+    /// <summary>What a filing packet has to include beyond what the RMS generates: probable cause affidavit, lab results and so on.</summary>
+    public const string FilingChecklistItem = "FilingChecklistItem";
+
     // Master Name Index (MNI) picklist types
     public const string Race      = "Race";
     public const string Sex       = "Sex";
@@ -31,6 +43,50 @@ public static class PicklistTypes
     public const string AreaType = "AreaType";
     public const string HighwayType = "HighwayType";
 
+    // Master indices (Documents/master-indices-plan.md). Types are added in phase 1 so every
+    // later phase finds its picklist ready; the screens that use them arrive with each phase.
+    // Where NCIC or NIBRS defines the values, the item Value is the code and the Label its text.
+
+    // Report involvements: the role an index entry plays on a report.
+    public const string NameInvolvementRole         = "NameInvolvementRole";         // Victim, Suspect, Witness, ...
+    public const string LocationInvolvementRole     = "LocationInvolvementRole";     // Occurred at, arrest location, ...
+    public const string VehicleInvolvementRole      = "VehicleInvolvementRole";      // Suspect vehicle, stolen, towed, ...
+    public const string OrganizationInvolvementRole = "OrganizationInvolvementRole"; // Victim business, suspect group, ...
+
+    // Master Name Index (phase 2)
+    public const string Ethnicity              = "Ethnicity";              // NCIC ETN (same values as NIBRS)
+    public const string SkinTone               = "SkinTone";               // NCIC SKN
+    public const string NameIdentifierType     = "NameIdentifierType";     // NCIC OLN, SOC, SID, FBI and MNU prefixes
+    public const string AliasType              = "AliasType";              // Alias, prior name, moniker, misspelling
+    public const string NameAddressType        = "NameAddressType";        // Home, mailing, work, temporary, transient
+    public const string ScarMarkTattooType     = "ScarMarkTattooType";     // NCIC SMT type codes: load from the NCIC Code Manual
+    public const string ScarMarkTattooLocation = "ScarMarkTattooLocation"; // NCIC SMT body locations: load from the NCIC Code Manual
+
+    // Master Location Index (phase 3)
+    public const string PremiseType      = "PremiseType";      // NIBRS DE 9 Location Type
+    public const string CoordinateSource = "CoordinateSource"; // Geocoder, GPS, manual pin
+
+    // Master Vehicle Index (phase 4)
+    public const string VehicleColor      = "VehicleColor";      // NCIC VCO
+    public const string VehicleMake       = "VehicleMake";       // NCIC VMA: load from the NCIC Code Manual
+    public const string VehicleStyle      = "VehicleStyle";      // NCIC VST: load from the NCIC Code Manual
+    public const string PlateType         = "PlateType";         // NCIC LIT: load from the NCIC Code Manual
+    public const string VehicleType       = "VehicleType";       // Automobile, truck, motorcycle, ...
+    public const string VehicleStatus     = "VehicleStatus";     // Stolen, recovered, towed, impounded, ...
+    public const string VehiclePersonRole = "VehiclePersonRole"; // Registered owner, lienholder, driver, passenger
+
+    // Master Property Index (phase 5)
+    public const string PropertyDescription = "PropertyDescription"; // NIBRS DE 15
+    public const string PropertyLossType    = "PropertyLossType";    // NIBRS DE 14
+    public const string DrugType            = "DrugType";            // NIBRS DE 20
+    public const string DrugMeasurement     = "DrugMeasurement";     // NIBRS DE 22
+    public const string GunType             = "GunType";             // NCIC gun type: load from the NCIC Code Manual
+    public const string GunMake             = "GunMake";             // NCIC gun make: load from the NCIC Code Manual
+    public const string ArticleType         = "ArticleType";         // NCIC article type: load from the NCIC Code Manual
+
+    // Master Organization Index (phase 6)
+    public const string OrganizationType = "OrganizationType"; // Gang, club, school, government body, other agency
+
     /// <summary>All known picklist types in a consistent order for admin UIs.</summary>
     public static readonly IReadOnlyList<string> All =
     [
@@ -54,6 +110,38 @@ public static class PicklistTypes
         CollisionConfiguration,
         IncidentSeverity,
         AreaType,
-        HighwayType
+        HighwayType,
+        InvestigativeUnit,
+        CaseActivityType,
+        ProsecutorOffice,
+        FilingChecklistItem,
+        NameInvolvementRole,
+        LocationInvolvementRole,
+        VehicleInvolvementRole,
+        OrganizationInvolvementRole,
+        Ethnicity,
+        SkinTone,
+        NameIdentifierType,
+        AliasType,
+        NameAddressType,
+        ScarMarkTattooType,
+        ScarMarkTattooLocation,
+        PremiseType,
+        CoordinateSource,
+        VehicleColor,
+        VehicleMake,
+        VehicleStyle,
+        PlateType,
+        VehicleType,
+        VehicleStatus,
+        VehiclePersonRole,
+        PropertyDescription,
+        PropertyLossType,
+        DrugType,
+        DrugMeasurement,
+        GunType,
+        GunMake,
+        ArticleType,
+        OrganizationType
     ];
 }

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -11,8 +12,13 @@ public static class RecordsAuthorizationPolicies
     public const string SuperOnly = "SuperOnly";
     public const string AdminOnly = "AdminOnly";
 
-    private static readonly string[] WriteRoles = ["Admin", "Supervisor", "Officer", "Dispatcher"];
-    private static readonly string[] ReadRoles  = ["Admin", "Supervisor", "Officer", "Dispatcher"];
+    // Same role groups as the commands' and queries' [RequiresRole], so a page guarded by a policy
+    // admits exactly the users the server will serve. Dispatcher reads but does not write.
+    private static readonly string[] WriteRoles = SplitRoles(RoleGroups.RecordWriters);
+    private static readonly string[] ReadRoles  = SplitRoles(RoleGroups.AgencyStaff);
+
+    private static string[] SplitRoles(string roleGroup) =>
+        roleGroup.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     public static void RegisterPolicies(IServiceCollection services)
     {
@@ -25,13 +31,13 @@ public static class RecordsAuthorizationPolicies
                 policy.RequireRole(WriteRoles));
 
             options.AddPolicy(RecordsAdmin, policy =>
-                policy.RequireRole("Admin", "Supervisor"));
+                policy.RequireRole(RoleNames.Admin, RoleNames.Supervisor));
 
             options.AddPolicy(SuperOnly, policy =>
-                policy.RequireRole("Super"));
+                policy.RequireRole(RoleNames.Super));
 
             options.AddPolicy(AdminOnly, policy =>
-                policy.RequireRole("Admin"));
+                policy.RequireRole(RoleNames.Admin));
         });
     }
 }

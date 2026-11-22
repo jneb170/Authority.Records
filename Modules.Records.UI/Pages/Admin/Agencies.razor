@@ -1,6 +1,6 @@
 @page "/admin/agencies"
 @inject IAgencyClock Clock
-@attribute [Authorize(Roles = "Admin")]
+@attribute [Authorize(Roles = RoleNames.Admin)]
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
 @inject IAgencyManagementService AgencyService

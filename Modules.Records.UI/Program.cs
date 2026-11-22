@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Data.Common;
 using Microsoft.AspNetCore.DataProtection;
@@ -72,6 +73,12 @@ builder.Services.AddScoped<DemoVisitorAccounts>();
 if (builder.Configuration.GetValue("Demo:Enabled", true))
     builder.Services.AddHostedService<DemoVisitorCleanupService>();
 
+// Background duplicate scan of the Master Name Index. Registered here, in the one deployed host,
+// so the API host never scans at the same time.
+builder.Services.Configure<Shared.Infrastructure.Names.NameDuplicateScanOptions>(
+    builder.Configuration.GetSection(Shared.Infrastructure.Names.NameDuplicateScanOptions.SectionName));
+builder.Services.AddHostedService<Shared.Infrastructure.Names.NameDuplicateScanService>();
+
 // Test-data generation is refused outside demo mode (issue #125). Same default as above.
 builder.Services.Configure<Modules.Records.Application.Abstractions.DemoModeOptions>(
     o => o.Enabled = builder.Configuration.GetValue("Demo:Enabled", true));
@@ -88,6 +95,7 @@ builder.Services.AddScoped<
 builder.Services.AddScoped<Modules.Records.Application.Abstractions.ICurrentUserContext, BlazorCurrentUserContext>();
 
 builder.Services.AddScoped<IIncidentService, IncidentService>();
+builder.Services.AddScoped<ICaseService, CaseService>();
 builder.Services.AddScoped<IArrestService, ArrestService>();
 builder.Services.AddScoped<ICitationService, CitationService>();
 builder.Services.AddScoped<IActiveAgencyContext, ActiveAgencyContext>();
@@ -96,6 +104,8 @@ builder.Services.AddScoped<IAgencyConfigurationService, AgencyConfigurationServi
 builder.Services.AddScoped<IPicklistService, PicklistService>();
 builder.Services.AddScoped<IChargeService, ChargeService>();
 builder.Services.AddScoped<INameService, NameService>();
+builder.Services.AddScoped<INameProfileService, NameProfileService>();
+builder.Services.AddScoped<INameIndexReviewService, NameIndexReviewService>();
 builder.Services.AddScoped<ILocationService, LocationService>();
 builder.Services.AddScoped<IHomeService, HomeService>();
 builder.Services.AddScoped<IMugshotService, MugshotService>();
@@ -136,6 +146,7 @@ app.UseStaticFiles();
 app.MapStaticAssets();
 
 app.UseAuthentication();
+app.UseMiddleware<MfaEnforcementMiddleware>();
 app.UseMiddleware<ApplicationMaintenanceMiddleware>();
 app.UseAuthorization();
 app.UseAntiforgery();
@@ -264,7 +275,7 @@ static async Task SeedDevelopmentUsersAsync(IServiceProvider services)
     var userMgr = services.GetRequiredService<UserManager<ApplicationUser>>();
 
     // Ensure roles exist
-    foreach (var role in new[] { "Super", "Admin", "Supervisor", "Officer", "Dispatcher" })
+    foreach (var role in RoleNames.All)
     {
         if (!await roleMgr.RoleExistsAsync(role))
             await roleMgr.CreateAsync(new IdentityRole(role));
@@ -287,8 +298,8 @@ static async Task SeedDevelopmentUsersAsync(IServiceProvider services)
         await userMgr.CreateAsync(superUser, "Super@1234");
         superUser = await userMgr.FindByEmailAsync(superEmail);
     }
-    if (superUser is not null && !await userMgr.IsInRoleAsync(superUser, "Super"))
-        await userMgr.AddToRoleAsync(superUser, "Super");
+    if (superUser is not null && !await userMgr.IsInRoleAsync(superUser, RoleNames.Super))
+        await userMgr.AddToRoleAsync(superUser, RoleNames.Super);
 
     const string email = "admin@authority.local";
     var existing = await userMgr.FindByEmailAsync(email);
@@ -312,7 +323,7 @@ static async Task SeedDevelopmentUsersAsync(IServiceProvider services)
     }
 
     // Ensure dev user is in Admin role
-    if (existing is not null && !await userMgr.IsInRoleAsync(existing, "Admin"))
-        await userMgr.AddToRoleAsync(existing, "Admin");
+    if (existing is not null && !await userMgr.IsInRoleAsync(existing, RoleNames.Admin))
+        await userMgr.AddToRoleAsync(existing, RoleNames.Admin);
 }
 

@@ -10,7 +10,7 @@ A records management system (RMS) for law-enforcement agencies: incident reports
 - **Master Name and Location indexes.** A person or address is entered once and linked from every record it appears in, so a subject's history is one click away.
 - **Pessimistic record locking.** Only one person can edit a record at a time. Locks renew while you work and expire when you leave, so a record is never stuck.
 - **Multi-agency tenancy.** Jurisdictions and agencies are isolated with EF Core global query filters. Users can belong to several agencies and switch between them.
-- **Role-based access.** Super, Admin, Supervisor, Officer and Dispatcher roles, each with a full audit trail.
+- **Role-based access.** Super, Admin, Supervisor, Officer, Dispatcher and Records roles, each with a full audit trail.
 - **Texas citation printing.** The official citation form is rendered as a server-generated PDF (QuestPDF) that matches the State layout.
 - **Admin tooling.** Charge catalog (UCR/NIBRS), configurable picklists, hotkeys, read-model rebuilds, logs, and a fake-data generator.
 

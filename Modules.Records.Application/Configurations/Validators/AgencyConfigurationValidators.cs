@@ -34,6 +34,49 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .Must(v => int.TryParse(v, out var seconds) && seconds is >= 60 and <= 86_400)
             .When(x => x.Key is ConfigurationKeys.LockTimeoutSeconds or ConfigurationKeys.NarrativeLockTimeoutSeconds)
             .WithMessage("Lock timeouts must be a whole number of seconds between 60 and 86400.");
+
+        RuleFor(x => x.Value)
+            .Must(v => CaseIntakeModes.All.Contains(v?.Trim()))
+            .When(x => x.Key == ConfigurationKeys.CaseIntakeMode)
+            .WithMessage($"CaseIntakeMode must be one of: {string.Join(", ", CaseIntakeModes.All)}.");
+
+        RuleFor(x => x.Value)
+            .Must(v => int.TryParse(v?.Trim(), out var days) && days is >= 1 and <= 365)
+            .When(x => x.Key == ConfigurationKeys.CaseStalledAfterDays)
+            .WithMessage("CaseStalledAfterDays must be a whole number of days between 1 and 365.");
+
+        RuleFor(x => x.Value)
+            .Must(v => int.TryParse(v?.Trim(), out var days) && days is >= 0 and <= 365)
+            .When(x => x.Key == ConfigurationKeys.CaseSupplementIntervalDays)
+            .WithMessage("CaseSupplementIntervalDays must be a whole number of days between 0 (off) and 365.");
+
+        RuleFor(x => x.Value)
+            .Custom((v, context) =>
+            {
+                if (!SolvabilityWeights.TryParse(v, out _, out var error))
+                    context.AddFailure($"CaseSolvabilityWeights: {error}");
+            })
+            .When(x => x.Key == ConfigurationKeys.CaseSolvabilityWeights);
+
+        RuleFor(x => x.Value)
+            .Must(v => int.TryParse(v?.Trim(), out var score) && score is >= 0 and <= 1000)
+            .When(x => x.Key == ConfigurationKeys.CaseSolvabilityThreshold)
+            .WithMessage("CaseSolvabilityThreshold must be a whole number between 0 (off) and 1000.");
+
+        RuleFor(x => x.Value)
+            .Must(v => CaseClosureApprovalModes.All.Contains(v?.Trim()))
+            .When(x => x.Key == ConfigurationKeys.CaseClosureApproval)
+            .WithMessage($"CaseClosureApproval must be one of: {string.Join(", ", CaseClosureApprovalModes.All)}.");
+
+        RuleFor(x => x.Value)
+            .Must(v => CaseFilingChecklistModes.All.Contains(v?.Trim()))
+            .When(x => x.Key == ConfigurationKeys.CaseFilingChecklistMode)
+            .WithMessage($"CaseFilingChecklistMode must be one of: {string.Join(", ", CaseFilingChecklistModes.All)}.");
+
+        RuleFor(x => x.Value)
+            .Must(v => int.TryParse(v?.Trim(), out var days) && days is >= 0 and <= 30)
+            .When(x => x.Key == ConfigurationKeys.CaseFilingInCustodyDays)
+            .WithMessage("CaseFilingInCustodyDays must be a whole number of days between 0 (off) and 30.");
     }
 
     private static bool BeAKnownTimeZone(string? value)

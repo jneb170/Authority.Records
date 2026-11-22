@@ -27,7 +27,7 @@ Run a single test using `FullyQualifiedName` filtering (more reliable than categ
 dotnet test ./Modules.Records.Domain.Tests/Modules.Records.Domain.Tests.csproj --filter "FullyQualifiedName~Modules.Records.Domain.Tests.Entities.NameTests.Constructor_CreatesPerson_WithAllRequiredFields"
 ```
 
-CI skips integration tests with `--filter "Category!=Integration"`. Check `.github/workflows/deploy.yml` before changing build, migration, publish, or deployment behavior.
+CI runs every test project, `Infrastructure.IntegrationTests` included (in-memory SQLite, no external services), and a failing test blocks publish and deploy. No tests carry a `Category` trait, so don't rely on category filters to select them. Check `.github/workflows/deploy.yml` before changing build, migration, publish, or deployment behavior.
 
 ## Running the demo locally (manual QA, screenshots, UI verification)
 
@@ -37,7 +37,7 @@ node scripts/demo-browser/smoke.js      # Playwright crawl: errors + screenshots
 scripts/run-local-demo.sh --stop
 ```
 
-In Claude Code cloud sessions the live site and the GHCR image are unreachable, `dotnet` isn't preinstalled (unless the session runs in the owner's `Authority.Records` cloud environment, whose setup script installs the .NET 10 SDK), and the Bootstrap CDN is blocked. The script and `scripts/demo-browser/lib.js` work around all of these. Read `.claude/skills/run-demo/SKILL.md` (the `run-demo` skill) before driving the app. It covers accounts, seeded record numbers, the shared demo create quota, Playwright gotchas, and the already-filed demo-review issues (#90-#102).
+In Claude Code cloud sessions the live site and the GHCR image are unreachable, `dotnet` isn't preinstalled (unless the session runs in the owner's `Authority.Records` cloud environment, whose setup script installs the .NET 10 SDK), and the Bootstrap CDN is blocked. The script and `scripts/demo-browser/lib.js` work around all of these. Read `.claude/skills/run-demo/SKILL.md` (the `run-demo` skill) before driving the app. It covers accounts, seeded record numbers, the per-visitor demo create quota, and Playwright gotchas.
 
 ## Deployment
 

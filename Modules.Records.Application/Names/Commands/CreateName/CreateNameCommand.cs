@@ -1,8 +1,10 @@
 using MediatR;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Names.Commands.CreateName;
 
+[RequiresRole(RoleGroups.RecordWriters)]
 public sealed record CreateNameCommand(
     string NameType,
     string LastOrBusinessName,
@@ -29,4 +31,9 @@ public sealed record CreateNameCommand(
     string? WorkPhone = null,
     string? WorkPhoneExtension = null,
     string? OtherPhone = null,
-    string? OtherPhoneExtension = null) : IRequest<long>, IRateLimitedCommand;
+    string? OtherPhoneExtension = null,
+    Guid? EthnicityId = null,
+    Guid? SkinToneId = null,
+    bool IsUnidentified = false,
+    string? FingerprintClassification = null,
+    string? ModusOperandi = null) : IRequest<long>, IRateLimitedCommand;

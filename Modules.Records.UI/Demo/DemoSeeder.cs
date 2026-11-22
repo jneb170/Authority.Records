@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -28,7 +29,7 @@ public static class DemoSeeder
             var userMgr = sp.GetRequiredService<UserManager<ApplicationUser>>();
             var configuration = sp.GetRequiredService<IConfiguration>();
 
-            await EnsureRoleAsync(roleMgr, "Admin");
+            await EnsureRoleAsync(roleMgr, RoleNames.Admin);
             await EnsureRoleAsync(roleMgr, DemoUserDefaults.Role);
 
             // One-time cleanup: the demo user used to carry a read-only "Demo"
@@ -56,6 +57,12 @@ public static class DemoSeeder
                 agencyId: agency.Id);
             await EnsureUserAgencyAsync(authDb, demoUser.Id, agency.Id);
 
+            // The shared demo account's password is published, so lockout protects nothing and would
+            // only let a stranger break the documented sign-in for everyone else. Real accounts,
+            // including the demo admin, keep lockout.
+            if (await userMgr.GetLockoutEnabledAsync(demoUser))
+                await userMgr.SetLockoutEnabledAsync(demoUser, false);
+
             var configuredAdminPassword = configuration[DemoUserDefaults.AdminPasswordConfigKey];
             var adminPassword = string.IsNullOrWhiteSpace(configuredAdminPassword)
                 ? GenerateUnguessablePassword()
@@ -67,12 +74,21 @@ public static class DemoSeeder
                 password: adminPassword,
                 firstName: DemoUserDefaults.AdminFirstName,
                 lastName: DemoUserDefaults.AdminLastName,
-                role: "Admin",
+                role: RoleNames.Admin,
                 roleOnlyIfNone: false,
                 jurisdictionId: jurisdiction.Id,
                 agencyId: agency.Id);
             await EnsureUserAgencyAsync(authDb, adminUser.Id, agency.Id);
             await SyncAdminPasswordAsync(userMgr, adminUser, configuredAdminPassword, logger);
+
+            try
+            {
+                await DemoCases.EnsureInvestigatorsAsync(userMgr, roleMgr, authDb, jurisdiction.Id, agency.Id);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Demo investigators could not be created; cases can still be assigned to the demo users.");
+            }
 
             // Sample data is best-effort and isolated from identity setup —
             // failures here must not block sign-in.

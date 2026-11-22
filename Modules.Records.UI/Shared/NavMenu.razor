@@ -10,7 +10,7 @@
 </a>
 
 <nav class="nav flex-column px-0 pb-2 sidebar-nav">
-    <AuthorizeView Roles="Admin,Supervisor,Officer,Dispatcher">
+    <AuthorizeView Roles="@RoleGroups.AgencyStaff">
         <div class="sidebar-section">
             <button type="button"
                     class="sidebar-section-toggle"
@@ -35,6 +35,13 @@
                         <span class="nav-label-short">Incidents</span>
                     </span>
                 </NavLink>
+                <NavLink class="nav-link" href="cases" @onclick="OnNavClicked" title="Cases">
+                    <i class="bi bi-folder2-open"></i>
+                    <span class="nav-link-label">
+                        <span class="nav-label-full">Cases</span>
+                        <span class="nav-label-short">Cases</span>
+                    </span>
+                </NavLink>
                 <NavLink class="nav-link" href="arrests" @onclick="OnNavClicked" title="Arrests">
                     <i class="bi bi-person-badge-fill"></i>
                     <span class="nav-link-label">
@@ -56,6 +63,15 @@
                         <span class="nav-label-short">Names</span>
                     </span>
                 </NavLink>
+                <AuthorizeView Roles="@RoleGroups.NameIndexReviewers" Context="nameReviewContext">
+                    <NavLink class="nav-link" href="names/duplicates" @onclick="OnNavClicked" title="Possible Duplicate Names">
+                        <i class="bi bi-people"></i>
+                        <span class="nav-link-label">
+                            <span class="nav-label-full">Possible Duplicates</span>
+                            <span class="nav-label-short">Duplicates</span>
+                        </span>
+                    </NavLink>
+                </AuthorizeView>
                 <NavLink class="nav-link" href="locations" @onclick="OnNavClicked" title="Locations (MLI)">
                     <i class="bi bi-geo-alt-fill"></i>
                     <span class="nav-link-label">
@@ -67,7 +83,7 @@
         </div>
     </AuthorizeView>
 
-    <AuthorizeView Roles="Admin,Supervisor" Context="supervisorContext">
+    <AuthorizeView Roles="@RoleGroups.AdminOrSupervisor" Context="supervisorContext">
         <div class="sidebar-section">
             <button type="button"
                     class="sidebar-section-toggle"
@@ -105,7 +121,7 @@
                 }
 
                 @* Settings and the read-model rebuild are Admin-only (#125). *@
-                <AuthorizeView Roles="Admin">
+                <AuthorizeView Roles="@RoleNames.Admin">
                     <NavLink class="nav-link" href="admin/configurations" @onclick="OnNavClicked" title="Configurations">
                         <i class="bi bi-gear-fill"></i>
                         <span class="nav-link-label">
@@ -141,6 +157,13 @@
                             <span class="nav-label-short">Hotkeys</span>
                         </span>
                     </NavLink>
+                    <NavLink class="nav-link" href="admin/nicknames" @onclick="OnNavClicked" title="Nicknames">
+                        <i class="bi bi-person-vcard"></i>
+                        <span class="nav-link-label">
+                            <span class="nav-label-full">Nicknames</span>
+                            <span class="nav-label-short">Nicknames</span>
+                        </span>
+                    </NavLink>
                     <NavLink class="nav-link" href="admin/location-settings" @onclick="OnNavClicked" title="Location Settings">
                         <i class="bi bi-geo-alt-fill"></i>
                         <span class="nav-link-label">
@@ -160,7 +183,7 @@
         </div>
     </AuthorizeView>
 
-    <AuthorizeView Roles="Super">
+    <AuthorizeView Roles="@RoleNames.Super">
         <div class="sidebar-section">
             <button type="button"
                     class="sidebar-section-toggle"

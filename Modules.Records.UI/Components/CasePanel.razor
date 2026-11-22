@@ -1,0 +1,228 @@
+@inject ICaseService CaseService
+@inject IAgencyClock Clock
+@inject NavigationManager Nav
+@inject ITenantProvider TenantProvider
+
+@* The investigative case on an incident: who has it and where it stands, with a way in. *@
+<div class="record-related-section case-panel">
+    <div class="record-related-header">
+        <h4 class="record-related-title"><i class="bi bi-folder2-open me-1" aria-hidden="true"></i>Case</h4>
+        @if (_case is not null)
+        {
+            <a class="btn btn-sm btn-outline-primary" href="/incidents/@IncidentRecordNumber/case">Open case file</a>
+        }
+    </div>
+    <div class="record-related-body">
+        @if (_loading)
+        {
+            <LoadingSpinner Message="Loading case..." />
+        }
+        else if (_error is not null)
+        {
+            <div class="alert alert-danger py-2 mb-0">@_error</div>
+        }
+        else if (_case is null)
+        {
+            <div class="record-related-empty-state">
+                <div class="empty-state">
+                    <i class="bi bi-folder-x"></i>
+                    @if (IncidentStatus == nameof(RecordStatus.Draft))
+                    {
+                        <div class="fw-medium">No case yet.</div>
+                        <div class="small mt-1">A case opens for follow-up when the report is opened.</div>
+                    }
+                    else
+                    {
+                        <div class="fw-medium">No case is open on this incident.</div>
+                        <AuthorizeView Roles="Supervisor,Admin">
+                            <Authorized>
+                                <div class="small mt-1 mb-2">Open one to screen it and assign follow-up.</div>
+                                <BusyButton Class="btn btn-sm btn-primary" OnClick="OpenCaseAsync" BusyText="Opening…">
+                                    <i class="bi bi-folder-plus me-1"></i>Open case
+                                </BusyButton>
+                            </Authorized>
+                            <NotAuthorized>
+                                <div class="small mt-1">A supervisor can open one for follow-up.</div>
+                            </NotAuthorized>
+                        </AuthorizeView>
+                    }
+                </div>
+            </div>
+        }
+        else
+        {
+            var s = _case.Summary;
+            <div class="case-panel-grid">
+                <div>
+                    <div class="case-field-label">Status</div>
+                    <CaseStatusBadge Status="@s.Status" />
+                    @if (s.Disposition is not null)
+                    {
+                        <div class="small text-muted mt-1">@CaseDispositions.Label(s.Disposition)</div>
+                    }
+                </div>
+                <div>
+                    <div class="case-field-label">Primary investigator</div>
+                    <div class="fw-semibold">@(s.PrimaryInvestigatorName ?? "Unassigned")</div>
+                    @if (s.AssignedUnitName is not null)
+                    {
+                        <div class="small text-muted">@s.AssignedUnitName</div>
+                    }
+                </div>
+                <div>
+                    <div class="case-field-label">Opened</div>
+                    <div>@Clock.Format(s.OpenedAtUtc, "MM/dd/yyyy")</div>
+                    <div class="small text-muted">@AgeText(s.AgeDays) old</div>
+                </div>
+                <div>
+                    <div class="case-field-label">Last activity</div>
+                    @if (s.LastActivityAtUtc is { } last)
+                    {
+                        <div class="@(s.IsStalled ? "text-danger fw-semibold" : "")">@Clock.Format(last, "MM/dd/yyyy")</div>
+                    }
+                    else
+                    {
+                        <div class="text-muted">None logged</div>
+                    }
+                    @if (s.IsStalled && s.DaysSinceActivity is { } quiet)
+                    {
+                        <div class="small text-danger">Quiet for @AgeText(quiet)</div>
+                    }
+                    else
+                    {
+                        <div class="small text-muted">@AgeText(s.DaysInStatus) in this status</div>
+                    }
+                    @if (s.OpenTaskCount > 0)
+                    {
+                        <div class="small @(s.HasOverdueTask ? "text-danger fw-semibold" : "text-muted")">
+                            @s.OpenTaskCount open @(s.OpenTaskCount == 1 ? "task" : "tasks")@(s.HasOverdueTask ? ", overdue" : "")
+                        </div>
+                    }
+                    @if (s.IsSupplementOverdue)
+                    {
+                        <div class="small text-danger fw-semibold">Progress supplement overdue</div>
+                    }
+                    @if (s.FilingsAwaitingDecision > 0)
+                    {
+                        <div class="small text-muted">Filed with the prosecutor, awaiting decision</div>
+                    }
+                    else if (s.LatestFilingStatus == CaseFilings.Accepted)
+                    {
+                        <div class="small text-muted">Accepted by the prosecutor</div>
+                    }
+                    @if (s.FilingInCustodySinceUtc is not null || s.UnfiledArrestAtUtc is not null || s.FilingNeedsRefiling)
+                    {
+                        <div class="small fw-semibold @(s.IsInCustodyFilingOverdue ? "text-danger" : "text-warning-emphasis")">
+                            @(s.FilingNeedsRefiling ? "Returned by the prosecutor: refile"
+                              : s.DaysInCustodyUnfiled is { } custody ? $"Defendant in custody {AgeText(custody)}, not filed"
+                              : s.UnfiledArrestAtUtc is not null ? "Arrest not filed with the prosecutor"
+                              : "Draft filing")
+                        </div>
+                    }
+                    @if (s.AwaitingApproval)
+                    {
+                        <div class="small fw-semibold text-info-emphasis">
+                            Asked to @(s.PendingRequestKind == CaseClosureRequests.Suspend ? "suspend" : "close"); awaiting approval
+                        </div>
+                    }
+                    else if (s.RequestReturnedAtUtc is not null)
+                    {
+                        <div class="small fw-semibold text-warning-emphasis">Request to suspend or close returned</div>
+                    }
+                </div>
+            </div>
+            @if (s.AwaitingScreening || (s.SolvabilityFactors is null && IsReportingOfficer))
+            {
+                <div class="small mt-2 case-panel-screening">
+                    <i class="bi bi-funnel me-1" aria-hidden="true"></i>
+                    @if (s.AwaitingScreening)
+                    {
+                        <span>Waiting to be screened for follow-up.</span>@(" ")
+                    }
+                    @if (s.SolvabilityFactors is null)
+                    {
+                        <span>
+                            Solvability factors not recorded.
+                            @if (IsReportingOfficer)
+                            {
+                                <a href="/incidents/@IncidentRecordNumber/case">Record what your report shows</a>
+                            }
+                        </span>
+                    }
+                    else
+                    {
+                        <span>@s.SolvabilityFactors.Count of @SolvabilityFactors.All.Count solvability factors present.</span>
+                    }
+                </div>
+            }
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Guid IncidentId { get; set; }
+    [Parameter, EditorRequired] public long IncidentRecordNumber { get; set; }
+    [Parameter, EditorRequired] public string IncidentStatus { get; set; } = string.Empty;
+
+    private CaseDetailDto? _case;
+    private bool _loading = true;
+    private string? _error;
+    private string? _loadedFor;
+
+    private bool IsReportingOfficer =>
+        _case?.Solvability?.ReportedByUserId is { } author && author != Guid.Empty && author == CurrentUserId();
+
+    private Guid CurrentUserId()
+    {
+        try { return TenantProvider.GetUserId(); } catch { return Guid.Empty; }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Reload when the incident changes status (e.g. Open creates the case in the same save).
+        var key = $"{IncidentRecordNumber}:{IncidentStatus}";
+        if (key == _loadedFor)
+            return;
+        _loadedFor = key;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            await Clock.EnsureLoadedAsync();
+            _case = await CaseService.GetByIncidentAsync(IncidentRecordNumber);
+        }
+        catch (Exception ex)
+        {
+            _error = UiErrors.Describe(ex);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task OpenCaseAsync()
+    {
+        try
+        {
+            await CaseService.OpenAsync(IncidentId);
+            Nav.NavigateTo($"/incidents/{IncidentRecordNumber}/case");
+        }
+        catch (Exception ex)
+        {
+            _error = UiErrors.Describe(ex);
+        }
+    }
+
+    internal static string AgeText(int days) => days switch
+    {
+        0 => "under a day",
+        1 => "1 day",
+        _ => $"{days} days",
+    };
+}

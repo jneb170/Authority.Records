@@ -1,5 +1,5 @@
 @page "/admin/users"
-@attribute [Authorize(Roles = "Admin")]
+@attribute [Authorize(Roles = RoleNames.Admin)]
 @implements IDisposable
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
@@ -142,6 +142,8 @@ else
                 <th>Roles</th>
                 <th>Primary Agency</th>
                 <th>Active</th>
+                <th>Sign-in</th>
+                <th>Two-step</th>
             </tr>
         </thead>
         <tbody>
@@ -158,6 +160,28 @@ else
                     <td>@string.Join(", ", u.Roles)</td>
                     <td>@(_allAgencies.FirstOrDefault(a => a.Id == u.PrimaryAgencyId)?.Name ?? "—")</td>
                     <td>@(u.IsActive ? "✅" : "❌")</td>
+                    <td>
+                        @if (u.IsLockedOut)
+                        {
+                            <span class="badge text-bg-danger me-1"><i class="bi bi-lock-fill me-1"></i>Locked</span>
+                            <button class="btn btn-sm btn-outline-secondary" title="Unlock this account" @onclick="() => UnlockAsync(u)">Unlock</button>
+                        }
+                        else
+                        {
+                            <span class="text-muted small">OK</span>
+                        }
+                    </td>
+                    <td>
+                        @if (u.MfaEnabled)
+                        {
+                            <span class="badge text-bg-success me-1">On</span>
+                            <button class="btn btn-sm btn-outline-secondary" title="Lost or replaced phone: turn off the authenticator app so the user sets up a new one" @onclick="() => InitiateMfaReset(u)">Reset</button>
+                        }
+                        else
+                        {
+                            <span class="badge text-bg-warning">Not set up</span>
+                        }
+                    </td>
                 </tr>
             }
         </tbody>
@@ -178,6 +202,12 @@ else
                Message="@($"Permanently delete user \"{_deleteTargetName}\"? This cannot be undone.")"
                OnConfirm="ExecuteDeleteAsync"
                OnCancel="() => _showDeleteConfirm = false" />
+
+<ConfirmDialog Visible="_showMfaResetConfirm"
+               Title="Reset two-step sign-in"
+               Message="@($"Turn off the authenticator app for \"{_mfaResetTargetName}\"? Their old app and recovery codes stop working, they are signed out everywhere, and they set up a new app at their next sign-in. Confirm who is asking before you do this.")"
+               OnConfirm="ExecuteMfaResetAsync"
+               OnCancel="() => _showMfaResetConfirm = false" />
 
 @code {
     private List<UserDto>? _users;
@@ -378,6 +408,43 @@ else
         else
         {
             _successMessage = "User deleted.";
+            await LoadAsync();
+        }
+    }
+
+    // Two-step reset state
+    private bool _showMfaResetConfirm;
+    private string _mfaResetTargetId = string.Empty;
+    private string _mfaResetTargetName = string.Empty;
+
+    private async Task UnlockAsync(UserDto u)
+    {
+        var result = await UserService.UnlockAsync(u.Id);
+        if (!result.Succeeded)
+            _error = string.Join(" ", result.Errors.Select(e => e.Description));
+        else
+        {
+            _successMessage = $"{u.FullName} is unlocked and can sign in again.";
+            await LoadAsync();
+        }
+    }
+
+    private void InitiateMfaReset(UserDto u)
+    {
+        _mfaResetTargetId = u.Id;
+        _mfaResetTargetName = u.FullName;
+        _showMfaResetConfirm = true;
+    }
+
+    private async Task ExecuteMfaResetAsync()
+    {
+        _showMfaResetConfirm = false;
+        var result = await UserService.ResetMfaAsync(_mfaResetTargetId);
+        if (!result.Succeeded)
+            _error = string.Join(" ", result.Errors.Select(e => e.Description));
+        else
+        {
+            _successMessage = $"Two-step sign-in reset for {_mfaResetTargetName}. They will set up a new authenticator app at their next sign-in.";
             await LoadAsync();
         }
     }

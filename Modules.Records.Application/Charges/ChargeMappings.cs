@@ -17,5 +17,14 @@ internal static class ChargeMappings
         charge.ChargeLevel,
         charge.StateClass,
         charge.IsCitationEligible,
-        charge.IsActive);
+        charge.IsActive,
+        charge.OffenseLevel,
+        charge.StatuteCode,
+        charge.StatuteCitation,
+        charge.DpsOffenseCode,
+        charge.EffectiveFrom,
+        charge.EffectiveTo,
+        charge.DpsListVersion,
+        charge.NibrsMappingKind,
+        charge.NibrsCandidateCodes);
 }

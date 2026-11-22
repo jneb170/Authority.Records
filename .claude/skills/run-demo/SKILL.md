@@ -48,9 +48,39 @@ Use two `start()` calls for two independent visitors (separate browsers and cook
 |---|---|---|
 | Demo visitor | "Explore the live demo" button (posts `?handler=Demo`; no password needed) | Supervisor, Demo Police Department |
 | `demo@authorityrecords.dev` / `Demo@1234` | Sign-in form (password is a public constant in `Demo/DemoUserDefaults.cs`) | same account |
-| `admin@demo.authorityrecords.dev` | Password = `DEMO_ADMIN_PASSWORD` (default `Local-Admin-1!`) | Admin, so you can see Charges, Logs, Users, Agencies, Hotkeys, Location Settings |
+| `admin@demo.authorityrecords.dev` | Password = `DEMO_ADMIN_PASSWORD` (default `Local-Admin-1!`), then two-step sign-in (below) | Admin, so you can see Charges, Logs, Users, Agencies, Hotkeys, Location Settings |
 
-Seeded record numbers on a fresh DB: incidents `10000-10009` (incident #s like `26-004102`),
+**Two-step sign-in is enforced for every account except the demo ones** (`Authentication:RequireMfa`,
+default true). After the admin's password, a fresh database sends you to `/account/mfa`: read the key
+from `code[aria-label="Setup key"]`, compute the RFC 6238 code yourself (HMAC-SHA1, 30 s step, base32
+key; 15 lines of Node `crypto`), submit it, then click "I've saved my codes". Later sign-ins go to
+`/account/login-mfa` for a code. To skip all this for unrelated QA, start the app with
+`Authentication__RequireMfa=false` exported. Five wrong passwords lock the admin until another admin
+unlocks it (or `--fresh`); the shared `demo@…` account has lockout off.
+
+**Cases:** every opened incident has a case. Two demo investigators (Dana Whitfield, Samuel Okafor;
+accounts with no password, assignable but not sign-in-able) hold the scripted ones, with seeded
+activity-log entries and the reporting officer's solvability answers. Three new cases wait in the
+"To screen" queue (`/cases?queue=screening`) for a visitor to screen in or
+out: the shoplift `26-004571` (`10006`, four factors and a citation already issued), the car break-in
+`26-004583` (`10010`, a traceable laptop only) and the parcel theft `26-004579` (`10011`, nothing).
+The collision `10001` and the welfare check `10003` were screened out at intake. The
+harassment case `26-004466` (`/incidents/10008/case`) is the one in "No recent activity" (the demo
+agency's `CaseStalledAfterDays` is 4) and in "Overdue", with a task two days past due
+(`CaseSupplementIntervalDays` is 7). Case pages: `/cases`, `/incidents/{n}/case`, `/cases?queue=tasks`
+(burglary `10000` is pending prosecution with two open tasks, one handed to Okafor; robbery `10004` is
+pending lab with one; trespass `10002` was suspended at Whitfield's request with a sergeant's approval,
+so its history shows the ask and the approval). The assault `26-004530` (`/incidents/10005/case`) waits in
+"Awaiting approval" (`/cases?queue=approvals`, a supervisor's default tab while it has requests): Okafor
+asked to close it as cleared by arrest, for the visitor to approve or return. The demo agency's
+`CaseClosureApproval` is `Supervisor`. Visitors are Supervisors, so they can record solvability factors, screen cases in or out, log and
+strike activity, assign, complete, change and cancel tasks, write supplements, assign, approve or return
+requests, suspend, close and reopen (in one step, as the approver; the investigators' "Ask to suspend" side
+can't be driven in the browser because the demo investigators can't sign in, so it is covered by tests). A visitor's "My tasks" tab starts empty: assign a task to "You" to fill it. Demo visitor accounts are left out of the
+assignee list and caseload except as "You".
+
+Seeded record numbers on a fresh DB: incidents `10000-10011` (incident #s like `26-004102`; `10007`
+is the draft vehicle theft, `10010` and `10011` the two thefts added for screening),
 arrests `10000-10003`, citations `10000-10005`, names `10000-10013`, locations `20000-20013`.
 Routes: `/incidents/{n}`, `/arrests/{n}`, `/citations/{n}`, `/names/{n}`, `/locations/{n}`, plus
 `/relationships` on each; `/citations/{n}/texas-pdf`, `/citations/{n}/texas-print`, `/names/{n}/print`.
@@ -91,19 +121,9 @@ For create-heavy testing start with `DEMO_CREATE_LIMIT=1000 scripts/run-local-de
     `pgrep -f '^dotnet Modules\.Records\.UI\.dll'`.
 11. **Docker** is installed but the daemon isn't running. Start it with `dockerd &>/tmp/dockerd.log &` if needed.
     `docker build` of the repo's `Dockerfile` is an alternative to step 2, but it is slower.
-12. **Timestamps show in UTC** in the UI (issue #95), which is expected in this container. Don't misread
-   this as a seeding bug.
-13. The app log is noisy with `OutboxProcessor` "Unknown type …DomainEvent`1" warnings and dead-letter
-    errors. That is a known bug (issue #93), not something your change caused.
-14. Data persists in `/tmp/authority-demo/data` between runs. Use `--fresh` when a test needs pristine
-    seed data, for example to reproduce the demo-quota problem or to get record numbers starting at 10000.
+12. Data persists in `/tmp/authority-demo/data` between runs. Use `--fresh` when a test needs pristine
+    seed data, for example to get record numbers starting at 10000.
 
-## Known issues already filed (don't re-file; reference them)
+## Filing issues
 
-From the 2026-11-02 demo review, jneb170/Authority.Records issues #90-#102:
-#90 shared demo create quota · #91 demo password changeable / logs everyone out · #92 locking not
-demonstrable with a shared account · #93 outbox can't resolve generic events · #94 blank 404 and missing
-`/Error` page · #95 UI times in server time zone · #96 `h1` focus outline after navigation · #97 Charges and Logs
-shown to Supervisors but Admin-only · #98 Texas citation PDF layout and data · #99 synthetic-looking demo data
-· #100 dashboard metrics and greeting · #101 UI polish checklist · #102 vulnerable NuGet packages.
-Check the issue list for current state before filing new ones.
+Check the repository's issue list for an existing report before filing a new one.

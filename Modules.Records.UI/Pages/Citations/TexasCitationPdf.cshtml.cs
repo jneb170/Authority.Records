@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -12,7 +13,7 @@ namespace Modules.Records.UI.Pages.Citations;
 /// browser's PDF viewer provides the native Save-as-PDF + printer-selection dialog); appending
 /// <c>?download=1</c> returns it as a file attachment instead.
 /// </summary>
-[Authorize(Roles = "Admin,Supervisor,Dispatcher,Officer")]
+[Authorize(Roles = RoleGroups.AgencyStaff)]
 public class TexasCitationPdfModel : PageModel
 {
     private readonly ICitationTexasPrintModelBuilder _builder;

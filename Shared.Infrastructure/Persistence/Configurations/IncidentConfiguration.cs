@@ -40,6 +40,10 @@ public sealed class IncidentConfiguration : IEntityTypeConfiguration<Incident>
 
         builder.Property(x => x.LocationId).IsRequired(false);
 
+        builder.Property(x => x.VoidReason)
+               .HasMaxLength(Incident.VoidReasonMaxLength)
+               .IsRequired(false);
+
         builder.Property(x => x.OccurredOn)
                .HasColumnType("datetime2")
                .IsRequired(false);

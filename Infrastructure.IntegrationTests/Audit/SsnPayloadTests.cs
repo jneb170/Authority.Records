@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Domain.Abstractions;
@@ -68,11 +69,36 @@ public sealed class SsnPayloadTests : IDisposable
         {
             Assert.DoesNotContain(originalSsn, stored);
             Assert.DoesNotContain(newSsn, stored);
-            Assert.DoesNotContain("9876", stored);
+            AssertNoSsnFragment(stored, "212559876", "9876");
         }
 
         Assert.Contains(auditPayloads, p => p.Contains("\"SocialSecurityNumberChanged\":true"));
         Assert.Equal(newSsn, (await read.Names.SingleAsync(n => n.Id == name.Id)).SocialSecurityNumber);
+    }
+
+    /// <summary>
+    /// Fails if the payload carries the SSN digits-only or its last four in an SSN-like shape
+    /// (masked "***-**-9876", "*****9876", or "9876" alone as a JSON string or number).
+    /// A bare substring check on the last four is not used: payloads hold random GUIDs and
+    /// timestamps, which contain any given four digits by chance.
+    /// </summary>
+    private static void AssertNoSsnFragment(string stored, string digitsOnly, string lastFour)
+    {
+        Assert.DoesNotContain(digitsOnly, stored);
+
+        var last4 = Regex.Escape(lastFour);
+        var patterns = new[]
+        {
+            $@"-{last4}""",                 // ends a dashed/masked string: "***-**-9876" (a GUID's last group is 12 chars)
+            $@"[*Xx#]{last4}",              // masked without dashes: "*****9876"
+            $@"""{last4}""",                // the last four alone as a JSON string
+            $@"[:\[,]\s*{last4}\s*[,}}\]]", // the last four alone as a JSON number
+        };
+
+        foreach (var pattern in patterns)
+        {
+            Assert.False(Regex.IsMatch(stored, pattern), $"Payload matched SSN fragment pattern {pattern}: {stored}");
+        }
     }
 
     private SqliteTestAppDbContext CreateContext() =>

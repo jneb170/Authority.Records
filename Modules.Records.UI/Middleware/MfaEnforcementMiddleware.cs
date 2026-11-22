@@ -1,0 +1,72 @@
+using Microsoft.AspNetCore.StaticAssets;
+using Microsoft.Extensions.Options;
+using Modules.Records.Application.Common;
+using Shared.Infrastructure.Identity;
+
+namespace Modules.Records.UI.Middleware;
+
+/// <summary>
+/// Enforces <see cref="SignInSecurityOptions.RequireMfa"/> (CJIS IA-2(1) and IA-2(2)): a signed-in
+/// session that did not pass a second factor can reach only the sign-in, sign-out and MFA enrollment
+/// pages. Page requests are redirected to enrollment; anything else (the Blazor hub, mugshot
+/// uploads, POSTs) gets 403, so an old tab cannot keep working through an existing circuit.
+/// </summary>
+/// <remarks>
+/// Demo accounts are exempt: their sign-in is public by design, and a second factor on a shared
+/// account would lock every other visitor out. Runs after authentication, before authorization.
+/// </remarks>
+public sealed class MfaEnforcementMiddleware(RequestDelegate next, IOptions<SignInSecurityOptions> options, IConfiguration configuration)
+{
+    public const string EnrollmentPath = "/account/mfa";
+
+    /// <summary>Razor Pages that work without a second factor. Everything else is the workspace.</summary>
+    private static readonly string[] AllowedPaths =
+    [
+        EnrollmentPath,
+        "/account/login",
+        "/account/login-mfa",
+        "/account/logout",
+        "/account/access-denied",
+        "/error",
+    ];
+
+    private readonly string _demoEmail = DemoUserMatching.ResolveDemoEmail(configuration[DemoUserMatching.LoginEmailConfigKey]);
+
+    public Task InvokeAsync(HttpContext context)
+    {
+        if (!MustEnroll(context))
+            return next(context);
+
+        if (HttpMethods.IsGet(context.Request.Method) && !context.Request.Path.StartsWithSegments("/_blazor"))
+        {
+            var returnUrl = context.Request.PathBase + context.Request.Path + context.Request.QueryString;
+            context.Response.Redirect($"{EnrollmentPath}?returnUrl={Uri.EscapeDataString(returnUrl)}");
+        }
+        else
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private bool MustEnroll(HttpContext context)
+    {
+        if (!options.Value.RequireMfa)
+            return false;
+
+        var user = context.User;
+        if (user.Identity?.IsAuthenticated != true
+            || SignInSecurityOptions.IsMultiFactorSession(user)
+            || DemoUserMatching.IsDemoPrincipal(user, _demoEmail))
+            return false;
+
+        // Stylesheets, scripts and images are public (anonymous visitors get them too) and the
+        // enrollment page needs them. MapStaticAssets serves them as endpoints, after this middleware.
+        if (context.GetEndpoint()?.Metadata.GetMetadata<StaticAssetDescriptor>() is not null)
+            return false;
+
+        var path = context.Request.Path;
+        return !AllowedPaths.Any(p => path.StartsWithSegments(p, StringComparison.OrdinalIgnoreCase));
+    }
+}

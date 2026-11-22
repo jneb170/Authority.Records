@@ -17,7 +17,7 @@
                             <input class="form-control form-control-sm"
                                    @bind="_term"
                                    @bind:event="oninput"
-                                   placeholder="Search by offense name, UCR code, level, or crime against..."
+                                   placeholder="Offense words, statute (PC 22.01), DPS code or NIBRS code..."
                                    @onkeydown="HandleKeyDown" />
                         </div>
                         <div class="col-sm-3">
@@ -30,6 +30,10 @@
                         <div class="alert alert-info py-2 small">
                             Showing only charges eligible for citation use.
                         </div>
+                    }
+                    @if (EffectiveOn is { } effectiveOn)
+                    {
+                        <div class="small text-muted mb-2">Charges in effect on the offense date, @effectiveOn.ToString("MM/dd/yyyy").</div>
                     }
 
                     @if (_loading)
@@ -58,11 +62,10 @@
                                             <div>
                                                 <div class="fw-semibold">@charge.OffenseName</div>
                                                 <div class="small text-muted">
-                                                    UCR @charge.UcrCode · @charge.ChargeLevel · @charge.CrimeAgainst
-                                                    @if (!string.IsNullOrWhiteSpace(charge.StateClass))
-                                                    {
-                                                        <span>· @charge.StateClass</span>
-                                                    }
+                                                    <ChargeSummary Level="@charge.LevelLabel"
+                                                                   Statute="@charge.StatuteLabel"
+                                                                   DpsOffenseCode="@charge.DpsOffenseCode"
+                                                                   Nibrs="@charge.NibrsLabel" />
                                                 </div>
                                             </div>
                                             <div class="text-end small text-muted">
@@ -97,6 +100,9 @@
 @code {
     [Parameter] public bool Visible { get; set; }
     [Parameter] public bool CitationEligibleOnly { get; set; }
+
+    /// <summary>Offense date of the record: only catalog rows in effect that day are offered.</summary>
+    [Parameter] public DateOnly? EffectiveOn { get; set; }
     [Parameter] public EventCallback<ChargeDto> OnSelected { get; set; }
     [Parameter] public EventCallback OnCancelled { get; set; }
 
@@ -118,7 +124,7 @@
 
         try
         {
-            _results = await ChargeService.SearchAsync(_term, includeInactive: false, citationEligibleOnly: CitationEligibleOnly);
+            _results = await ChargeService.SearchAsync(_term, includeInactive: false, citationEligibleOnly: CitationEligibleOnly, effectiveOn: EffectiveOn);
         }
         catch (Exception ex)
         {

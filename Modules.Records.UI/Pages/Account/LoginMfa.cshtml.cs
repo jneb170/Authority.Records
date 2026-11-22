@@ -1,0 +1,99 @@
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using Shared.Infrastructure.Identity;
+using System.ComponentModel.DataAnnotations;
+
+namespace Modules.Records.UI.Pages.Account;
+
+/// <summary>
+/// Second sign-in step for accounts with an authenticator app enrolled: the password was accepted
+/// by <see cref="LoginModel"/>, which left Identity's short-lived two-factor cookie. A code from the
+/// app or a one-time recovery code completes the sign-in. Failed codes count toward lockout.
+/// </summary>
+[AllowAnonymous]
+public class LoginMfaModel : PageModel
+{
+    private readonly SignInManager<ApplicationUser> _signInManager;
+    private readonly ILogger<LoginMfaModel> _logger;
+
+    public LoginMfaModel(SignInManager<ApplicationUser> signInManager, ILogger<LoginMfaModel> logger)
+    {
+        _signInManager = signInManager;
+        _logger = logger;
+    }
+
+    [BindProperty]
+    public InputModel Input { get; set; } = new();
+
+    /// <summary>True when the form asks for a recovery code instead of an authenticator code.</summary>
+    [BindProperty(SupportsGet = true)]
+    public bool UseRecoveryCode { get; set; }
+
+    public string? ReturnUrl { get; set; }
+
+    public async Task<IActionResult> OnGetAsync(string? returnUrl = null)
+    {
+        // The two-factor cookie lasts a few minutes; without it the password step must be repeated.
+        if (await _signInManager.GetTwoFactorAuthenticationUserAsync() is null)
+            return RedirectToPage("./Login", new { returnUrl });
+
+        ReturnUrl = returnUrl ?? Url.Content("~/");
+        return Page();
+    }
+
+    public async Task<IActionResult> OnPostAsync(string? returnUrl = null)
+    {
+        ReturnUrl = returnUrl ?? Url.Content("~/");
+
+        if (!ModelState.IsValid)
+            return Page();
+
+        var user = await _signInManager.GetTwoFactorAuthenticationUserAsync();
+        if (user is null)
+            return RedirectToPage("./Login", new { returnUrl = ReturnUrl });
+
+        var result = UseRecoveryCode
+            ? await _signInManager.TwoFactorRecoveryCodeSignInAsync(NormalizeRecoveryCode(Input.Code))
+            : await _signInManager.TwoFactorAuthenticatorSignInAsync(
+                NormalizeAuthenticatorCode(Input.Code), isPersistent: false, rememberClient: false);
+
+        if (result.Succeeded)
+        {
+            if (UseRecoveryCode)
+                _logger.LogWarning("User {UserId} signed in with a recovery code.", user.Id);
+            return LocalRedirect(ReturnUrl);
+        }
+
+        if (result.IsLockedOut)
+        {
+            _logger.LogWarning("User {UserId} locked out after failed second-factor attempts.", user.Id);
+            // The two-factor cookie is useless now; send the user back to the start.
+            await HttpContext.SignOutAsync(IdentityConstants.TwoFactorUserIdScheme);
+            TempData["LoginError"] = LoginModel.FailedSignInMessage;
+            return RedirectToPage("./Login", new { returnUrl = ReturnUrl });
+        }
+
+        ModelState.AddModelError(string.Empty, UseRecoveryCode ? "That recovery code is not valid." : "That code is not valid. Codes change every 30 seconds.");
+        Input.Code = string.Empty;
+        return Page();
+    }
+
+    /// <summary>Authenticator apps often show the six digits as "123 456".</summary>
+    public static string NormalizeAuthenticatorCode(string code)
+        => code.Replace(" ", string.Empty).Replace("-", string.Empty).Trim();
+
+    /// <summary>Identity stores recovery codes as upper-case "XXXXX-XXXXX" and compares them exactly.</summary>
+    public static string NormalizeRecoveryCode(string code)
+        => code.Replace(" ", string.Empty).Trim().ToUpperInvariant();
+
+    public class InputModel
+    {
+        [Required(ErrorMessage = "Enter the code.")]
+        [StringLength(32)]
+        [Display(Name = "Code")]
+        public string Code { get; set; } = string.Empty;
+    }
+}

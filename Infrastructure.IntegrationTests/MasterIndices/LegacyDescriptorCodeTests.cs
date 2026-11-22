@@ -1,0 +1,85 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Names.Commands.CreateName;
+using Modules.Records.Application.Names.Commands.RecordNameDescriptors;
+using Modules.Records.Application.Picklists.Commands.ConvertLegacyDescriptorCodes;
+using Modules.Records.Application.Picklists.Commands.CreatePicklistItem;
+using Modules.Records.Application.Picklists.Queries.GetPicklistItems;
+using Modules.Records.Domain.Common;
+
+namespace Infrastructure.IntegrationTests.MasterIndices;
+
+/// <summary>
+/// Databases seeded before the NCIC descriptor defaults hold the Test Data page's race, hair and
+/// eye codes; the conversion moves names to the NCIC codes and retires the old items.
+/// </summary>
+public sealed class LegacyDescriptorCodeTests : MasterIndexHarness
+{
+    [Fact]
+    public async Task LegacyCodes_AreReplaced_OnNamesReadModelsAndHistory_AndRetired()
+    {
+        var white = await Legacy(PicklistTypes.Race, "W", "White");
+        var hispanic = await Legacy(PicklistTypes.Race, "H", "Hispanic or Latino");
+        var unknownRace = await Legacy(PicklistTypes.Race, "U", "Unknown");
+        var brownHair = await Legacy(PicklistTypes.HairColor, "BRN", "Brown");
+        var blackHair = await Legacy(PicklistTypes.HairColor, "BLK", "Black");
+        var unknownEyes = await Legacy(PicklistTypes.EyeColor, "UNK", "Unknown");
+        var edited = await Legacy(PicklistTypes.EyeColor, "OTH", "Other (see notes)"); // not the legacy label
+
+        var recordNumber = await Send(new CreateNameCommand(NameTypes.Person, "Reyes", "Anthony", null, null, hispanic,
+            null, null, null, 69, 175, brownHair, unknownEyes, null, null, null, null, null, false, null));
+        await using (var db = CreateDb())
+        {
+            var id = await db.Names.Where(n => n.RecordNumber == recordNumber).Select(n => n.Id).SingleAsync();
+            await Send(new RecordNameDescriptorsCommand(id, DateTime.UtcNow.Date, null, 180, null, null, null));
+        }
+        var other = await Send(new CreateNameCommand(NameTypes.Person, "Brooks", "Hannah", null, null, white,
+            null, null, null, null, null, blackHair, null, null, null, null, null, null, false, null));
+
+        var changed = await Send(new ConvertLegacyDescriptorCodesCommand());
+
+        Assert.Equal(1, changed);
+        await using var check = CreateDb();
+        var items = await check.PicklistItems.AsNoTracking().ToListAsync();
+        Guid Item(string type, string value) => items.Single(i => i.PicklistType == type && i.Value == value).Id;
+
+        var name = await check.Names.AsNoTracking().Include(n => n.DescriptorHistory).SingleAsync(n => n.RecordNumber == recordNumber);
+        Assert.Equal(unknownRace, name.RaceId);
+        Assert.Equal(Item(PicklistTypes.Ethnicity, "H"), name.EthnicityId);
+        Assert.Equal(Item(PicklistTypes.HairColor, "BRO"), name.HairColorId);
+        Assert.Equal(Item(PicklistTypes.EyeColor, "XXX"), name.EyeColorId);
+        Assert.All(name.DescriptorHistory, e => Assert.Equal(Item(PicklistTypes.HairColor, "BRO"), e.HairColorId));
+
+        var readModel = await check.NameReadModels.AsNoTracking().SingleAsync(n => n.Id == name.Id);
+        Assert.Equal((unknownRace, Item(PicklistTypes.HairColor, "BRO"), Item(PicklistTypes.EyeColor, "XXX"), name.EthnicityId),
+            (readModel.RaceId, readModel.HairColorId, readModel.EyeColorId, readModel.EthnicityId));
+
+        // A shared code keeps its item and takes the NCIC label; names on it are untouched.
+        var brooks = await check.Names.AsNoTracking().SingleAsync(n => n.RecordNumber == other);
+        Assert.Equal((white, blackHair), (brooks.RaceId!.Value, brooks.HairColorId!.Value));
+        Assert.Equal("Black", items.Single(i => i.Id == Item(PicklistTypes.Race, "B")).Label);
+
+        // The lists show each NCIC value once, and none of the retired ones.
+        var hair = await Send(new GetPicklistItemsQuery(PicklistTypes.HairColor));
+        Assert.DoesNotContain(hair, i => i.Value is "BRN" or "UNK");
+        Assert.Single(hair, i => i.Label.StartsWith("Brown"));
+        var race = await Send(new GetPicklistItemsQuery(PicklistTypes.Race));
+        Assert.DoesNotContain(race, i => i.Value == "H");
+
+        // An item an admin edited is left alone.
+        Assert.True(items.Single(i => i.Id == edited).IsActive);
+
+        Assert.Equal(0, await Send(new ConvertLegacyDescriptorCodesCommand()));
+    }
+
+    [Fact]
+    public async Task DatabaseWithOnlyNcicCodes_IsLeftAlone()
+    {
+        await RoleAsync(PicklistTypes.HairColor, "BRO");
+        Assert.Equal(0, await Send(new ConvertLegacyDescriptorCodesCommand()));
+        await using var db = CreateDb();
+        Assert.All(await db.PicklistItems.ToListAsync(), i => Assert.True(i.IsActive));
+    }
+
+    private Task<Guid> Legacy(string type, string value, string label) =>
+        Send(new CreatePicklistItemCommand(type, value, label, 1));
+}

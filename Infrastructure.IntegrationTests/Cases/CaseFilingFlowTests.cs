@@ -1,0 +1,409 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.Arrests.Commands.RestoreArrest;
+using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Cases.Commands.CloseCase;
+using Modules.Records.Application.Cases.Commands.DiscardCaseFiling;
+using Modules.Records.Application.Cases.Commands.DiscloseToProsecutor;
+using Modules.Records.Application.Cases.Commands.ExportFilingPacket;
+using Modules.Records.Application.Cases.Commands.FileCase;
+using Modules.Records.Application.Cases.Commands.LogCaseActivity;
+using Modules.Records.Application.Cases.Commands.RecordFilingDecision;
+using Modules.Records.Application.Cases.Commands.StartCaseFiling;
+using Modules.Records.Application.Cases.Commands.StrikeCaseActivity;
+using Modules.Records.Application.Cases.Commands.UpdateCaseFiling;
+using Modules.Records.Application.Cases.Filing;
+using Modules.Records.Application.Cases.Queries.GetCaseFilings;
+using Modules.Records.Application.Cases.Queries.GetCases;
+using Modules.Records.Application.Cases.Queries.GetMyCaseTasks;
+using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
+
+namespace Infrastructure.IntegrationTests.Cases;
+
+/// <summary>Filing a case with the prosecutor: the draft, the packet as sent, later disclosures and the decision.</summary>
+public sealed partial class CaseManagementFlowTests
+{
+    private sealed record FilingSetup(Incident Incident, Guid CaseId, Guid DefendantId, Guid ArrestId, Guid ChargeId, Guid OfficeId, Guid ActivityId);
+
+    /// <summary>
+    /// A case assigned to Detective A on a burglary with a suspect on the report, his arrest two days
+    /// ago linked to the incident with a catalog charge, the report narrative and one log entry.
+    /// </summary>
+    private async Task<FilingSetup> FilingSetupAsync()
+    {
+        var (incident, caseId) = await AssignedCaseAsync(DetectiveA);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.ProsecutorOffice));
+        await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.FilingChecklistItem));
+        await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.NameInvolvementRole));
+
+        Guid defendantId, arrestId, chargeId, officeId;
+        await using (var db = CreateDb())
+        {
+            var suspectRole = await db.PicklistItems.SingleAsync(p => p.AgencyId == AgencyA && p.PicklistType == PicklistTypes.NameInvolvementRole && p.Value == "Suspect");
+            officeId = await db.PicklistItems.Where(p => p.AgencyId == AgencyA && p.PicklistType == PicklistTypes.ProsecutorOffice && p.Value == "DistrictAttorney").Select(p => p.Id).SingleAsync();
+
+            var defendant = new Name(JurisdictionId, AgencyA, NameTypes.Person, "DOYLE", "MARTIN", "J", null, null,
+                new DateTime(1990, 4, 2), "12345678", null, 70, 180, null, null, null, null, null, null, null, true, null);
+            db.Names.Add(defendant);
+            db.NameInvolvements.Add(new NameInvolvement(JurisdictionId, AgencyA, InvolvementOwnerTypes.Incident, incident.Id,
+                defendant.Id, suspectRole.Id, incident.OccurredOn, 1, ReportingOfficer));
+
+            // Arrest times are the agency's wall-clock time (Central by default).
+            var arrestedAt = DateTime.SpecifyKind(
+                TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow.AddDays(-2).AddMinutes(-5), AgencyTimeZone.FromConfigValue(null)),
+                DateTimeKind.Unspecified);
+            var arrest = new Arrest(JurisdictionId, AgencyA, defendant.Id, arrestedAt, "A26-0099", incident.Id);
+            db.Arrests.Add(arrest);
+            db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, incident.Id, arrest.Id, ReportingOfficer));
+
+            var charge = new Charge(JurisdictionId, AgencyA, "BURGLARY OF BUILDING", "Burglary", "A", "Property", "220",
+                OffenseLevel.StateJailFelony, false, "PC", "30.02(c)(1)", "22990004");
+            db.Charges.Add(charge);
+            await db.SaveChangesAsync();
+            (defendantId, arrestId, chargeId) = (defendant.Id, arrest.Id, charge.Id);
+        }
+
+        ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Original report", "Rear door pried; Doyle seen leaving."));
+
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var activityId = await Send(new LogCaseActivityCommand(caseId, "WitnessInterview", DateTime.UtcNow.AddHours(-3), "Interviewed the bartender.", null));
+
+        return new FilingSetup(incident, caseId, defendantId, arrestId, chargeId, officeId, activityId);
+    }
+
+    private Task<Guid> StartFilingAsync(FilingSetup s, Guid? refiles = null) =>
+        Send(new StartCaseFilingCommand(s.CaseId, s.DefendantId, s.ArrestId, s.OfficeId, CaseFilings.InCustody,
+            [new FilingChargeInput(s.ChargeId, 2)], refiles));
+
+    private async Task<CaseFilingsDto> FilingsAsync(Guid caseId) => (await Send(new GetCaseFilingsQuery(caseId)))!;
+
+    [Fact]
+    public async Task An_arrest_puts_the_case_in_To_file_and_filing_sends_the_packet_and_moves_the_case()
+    {
+        var s = await FilingSetupAsync();
+
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        var waiting = Assert.Single(await Send(new GetCasesQuery(CaseQueue.Filing)));
+        Assert.NotNull(waiting.UnfiledArrestAtUtc);
+        Assert.Equal(1, (await Send(new GetCaseQueueCountsQuery())).ToFile);
+
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var filingId = await StartFilingAsync(s);
+
+        var draft = Assert.Single((await FilingsAsync(s.CaseId)).Filings);
+        Assert.Equal((1, CaseFilings.Draft, "DOYLE, MARTIN J"), (draft.Number, draft.Status, draft.DefendantName));
+        Assert.Equal(("BURGLARY OF BUILDING", "PC 30.02(c)(1)", "State jail felony", 2),
+            (draft.Charges[0].OffenseName, draft.Charges[0].Statute, draft.Charges[0].Level, draft.Charges[0].Counts));
+        Assert.Equal(PicklistDefaults.For(PicklistTypes.FilingChecklistItem).Count, draft.UnansweredChecklistCount);
+        Assert.Equal(2, draft.DaysInCustody);
+
+        // Still in "To file": now as an in-custody draft, the custody clock running from the arrest.
+        var row = Assert.Single(await Send(new GetCasesQuery(CaseQueue.Filing)));
+        Assert.Equal((1, (DateTime?)null), (row.FilingDraftCount, row.UnfiledArrestAtUtc));
+        Assert.Equal(2, row.DaysInCustodyUnfiled);
+
+        var disclosure = await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0412"));
+        Assert.Equal(1, disclosure);
+
+        var filed = Assert.Single((await FilingsAsync(s.CaseId)).Filings);
+        Assert.Equal((CaseFilings.Filed, "CR-26-0412", "Email"), (filed.Status, filed.ProsecutorCaseNumber, filed.MethodLabel));
+        Assert.Equal(2, Assert.Single(filed.Disclosures).ItemCount);
+        Assert.Empty(filed.Undisclosed);
+
+        Assert.Empty(await Send(new GetCasesQuery(CaseQueue.Filing)));
+        var mine = Assert.Single(await Send(new GetCasesQuery(CaseQueue.Mine)));
+        Assert.Equal((nameof(CaseStatus.PendingProsecution), 1), (mine.Status, mine.FilingsAwaitingDecision));
+
+        // The packet is the stored copy: the report, the log entry, the charges and the certification.
+        var packet = await Send(new ExportFilingPacketCommand(filingId, 1));
+        Assert.False(packet.IsPreview);
+        Assert.Equal("District Attorney", packet.ProsecutorOffice);
+        Assert.Equal("DOYLE, MARTIN J", packet.Defendant.Name);
+        Assert.Equal("In custody", packet.CustodyStatus);
+        Assert.Equal("A26-0099", packet.Arrest!.ArrestNumber);
+        Assert.Equal("Rear door pried; Doyle seen leaving.", Assert.Single(packet.Narratives).Content);
+        Assert.Equal("Interviewed the bartender.", Assert.Single(packet.Activities).Summary);
+        Assert.Contains("Article 39.14", packet.Statement!.Text);
+        Assert.Contains(packet.Notices, n => n.StartsWith("Checklist items not answered"));
+
+        await using var db = CreateDb();
+        var audit = await db.AuditLogReadModels.IgnoreQueryFilters().Where(a => a.RecordType == "Case").ToListAsync();
+        Assert.Contains(audit, a => a.ActionType == "Filed" && a.AgencyId == AgencyA);
+        Assert.Contains(audit, a => a.ActionType == "FilingPacketExported");
+        Assert.DoesNotContain(audit, a => a.Payload.Contains("DOYLE") || a.Payload.Contains("bartender"));
+        Assert.Single(await db.CaseFilingPackets.IgnoreQueryFilters().ToListAsync());
+    }
+
+    [Fact]
+    public async Task Later_supplements_and_struck_entries_are_listed_until_disclosed()
+    {
+        var s = await FilingSetupAsync();
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var filingId = await StartFilingAsync(s);
+        await Send(new FileCaseCommand(filingId, CaseFilings.Portal, true));
+
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, s.Incident.Id, "Lab supplement", "Prints on the door match Doyle."));
+        await Send(new StrikeCaseActivityCommand(s.ActivityId, "Wrong witness name."));
+
+        var filing = Assert.Single((await FilingsAsync(s.CaseId)).Filings);
+        Assert.Collection(filing.Undisclosed.OrderBy(u => u.ItemType),
+            activity => Assert.Equal((CaseFilings.ActivityItem, true, (int?)1), (activity.ItemType, activity.IsChanged, activity.LastDisclosureNumber)),
+            narrative => Assert.Equal((CaseFilings.NarrativeItem, false), (narrative.ItemType, narrative.IsChanged)));
+
+        Assert.Equal(2, await Send(new DiscloseToProsecutorCommand(filingId, Certified: true)));
+        Assert.Empty(Assert.Single((await FilingsAsync(s.CaseId)).Filings).Undisclosed);
+
+        var supplemental = await Send(new ExportFilingPacketCommand(filingId, 2));
+        Assert.True(supplemental.IsSupplemental);
+        Assert.Equal("Lab supplement", Assert.Single(supplemental.Narratives).Title);
+        var struck = Assert.Single(supplemental.Activities);
+        Assert.Equal("Changed since disclosure 1", struck.ChangeNote);
+        Assert.Contains("Wrong witness name.", struck.Struck);
+
+        // Nothing new: nothing to send.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new DiscloseToProsecutorCommand(filingId, true)));
+    }
+
+    [Fact]
+    public async Task A_returned_filing_reactivates_the_case_becomes_a_task_and_is_refiled_as_a_new_filing()
+    {
+        var s = await FilingSetupAsync();
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var filingId = await StartFilingAsync(s);
+        await Send(new UpdateCaseFilingCommand(filingId, s.DefendantId, s.ArrestId, s.OfficeId, CaseFilings.InCustody,
+            [new FilingChargeInput(s.ChargeId)], [new FilingChecklistInput("LabResults", CaseFilings.ChecklistPending, "Prints at DPS")]));
+        await Send(new FileCaseCommand(filingId, CaseFilings.Portal, true));
+
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        await Send(new RecordFilingDecisionCommand(filingId, CaseFilings.Returned, Note: "Need the print comparison report.",
+            TaskTypeCode: "LabSubmission", TaskDueOn: AgencyToday().AddDays(7)));
+
+        var row = Assert.Single(await Send(new GetCasesQuery(CaseQueue.Filing)));
+        Assert.Equal((nameof(CaseStatus.Active), true), (row.Status, row.FilingNeedsRefiling));
+
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var task = Assert.Single(await Send(new GetMyCaseTasksQuery()));
+        Assert.Equal("Prosecutor returned filing 1: Need the print comparison report.", task.Task.Instructions);
+
+        var refiledId = await StartFilingAsync(s, refiles: filingId);
+        var filings = (await FilingsAsync(s.CaseId)).Filings;
+        Assert.Equal((1, (int?)2), (filings[0].Number, filings[0].RefiledByNumber));
+        var refiled = filings.Single(f => f.Id == refiledId);
+        Assert.Equal((2, (int?)1), (refiled.Number, refiled.RefilesNumber));
+        Assert.Equal(CaseFilings.ChecklistPending, refiled.Checklist.Single(c => c.ItemCode == "LabResults").Answer);
+
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        Assert.False(Assert.Single(await Send(new GetCasesQuery(CaseQueue.Filing))).FilingNeedsRefiling);
+    }
+
+    [Fact]
+    public async Task A_declined_filing_returns_the_case_to_Active_and_open_filings_block_closing()
+    {
+        var s = await FilingSetupAsync();
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var filingId = await StartFilingAsync(s);
+        await Send(new FileCaseCommand(filingId, CaseFilings.HandDelivery, true));
+
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        var ex = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new CloseCaseCommand(s.CaseId, CaseDispositions.ClearedByArrest, "Arrested and filed.")));
+        Assert.Equal("case.open-filings", ex.Code);
+
+        await Send(new RecordFilingDecisionCommand(filingId, CaseFilings.Declined, CaseFilings.InsufficientEvidence, "No ID on video."));
+        var filing = Assert.Single((await FilingsAsync(s.CaseId)).Filings);
+        Assert.Equal(("Insufficient evidence", "No ID on video."), (filing.DeclineReasonLabel, filing.DecisionNote));
+
+        await Send(new CloseCaseCommand(s.CaseId, CaseDispositions.ProsecutionDeclined, "DA declined: insufficient evidence."));
+        Assert.Single(await Send(new GetCasesQuery(CaseQueue.Closed)));
+    }
+
+    [Fact]
+    public async Task Accepting_on_different_charges_keeps_both_lists()
+    {
+        var s = await FilingSetupAsync();
+        Guid reduced;
+        await using (var db = CreateDb())
+        {
+            var charge = new Charge(JurisdictionId, AgencyA, "CRIMINAL TRESPASS", "Trespass", "B", "Society", "90J",
+                OffenseLevel.ClassBMisdemeanor, false, "PC", "30.05(d)", "57070001");
+            db.Charges.Add(charge);
+            await db.SaveChangesAsync();
+            reduced = charge.Id;
+        }
+
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var filingId = await StartFilingAsync(s);
+        await Send(new FileCaseCommand(filingId, CaseFilings.Portal, true));
+        await Send(new RecordFilingDecisionCommand(filingId, CaseFilings.Accepted, ProsecutorCaseNumber: "M-26-1182",
+            AcceptedCharges: [new FilingChargeInput(reduced)]));
+
+        var filing = Assert.Single((await FilingsAsync(s.CaseId)).Filings);
+        Assert.Equal("BURGLARY OF BUILDING", Assert.Single(filing.Charges).OffenseName);
+        Assert.Equal("CRIMINAL TRESPASS", Assert.Single(filing.AcceptedCharges).OffenseName);
+        Assert.Equal("M-26-1182", filing.ProsecutorCaseNumber);
+        Assert.Equal(nameof(CaseStatus.PendingProsecution), Assert.Single(await Send(new GetCasesQuery(CaseQueue.Mine))).Status);
+    }
+
+    [Fact]
+    public async Task Block_mode_needs_every_checklist_item_answered()
+    {
+        var s = await FilingSetupAsync();
+        await using (var db = CreateDb())
+        {
+            db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.CaseFilingChecklistMode, CaseFilingChecklistModes.Block));
+            await db.SaveChangesAsync();
+        }
+
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var filingId = await StartFilingAsync(s);
+        var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new FileCaseCommand(filingId, CaseFilings.Portal, true)));
+        Assert.Equal("case.filing.checklist", ex.Code);
+
+        var answers = PicklistDefaults.For(PicklistTypes.FilingChecklistItem)
+            .Select(d => new FilingChecklistInput(d.Value, CaseFilings.ChecklistNotApplicable))
+            .ToList();
+        await Send(new UpdateCaseFilingCommand(filingId, s.DefendantId, s.ArrestId, s.OfficeId, CaseFilings.InCustody,
+            [new FilingChargeInput(s.ChargeId)], answers));
+        await Send(new FileCaseCommand(filingId, CaseFilings.Portal, true));
+        Assert.Equal(CaseFilings.Filed, Assert.Single((await FilingsAsync(s.CaseId)).Filings).Status);
+    }
+
+    [Fact]
+    public async Task Block_mode_stops_on_a_checklist_item_added_after_the_draft()
+    {
+        var s = await FilingSetupAsync();
+        await using (var db = CreateDb())
+        {
+            db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.CaseFilingChecklistMode, CaseFilingChecklistModes.Block));
+            await db.SaveChangesAsync();
+        }
+
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var filingId = await StartFilingAsync(s);
+        var answers = PicklistDefaults.For(PicklistTypes.FilingChecklistItem)
+            .Select(d => new FilingChecklistInput(d.Value, CaseFilings.ChecklistNotApplicable))
+            .ToList();
+        await Send(new UpdateCaseFilingCommand(filingId, s.DefendantId, s.ArrestId, s.OfficeId, CaseFilings.InCustody,
+            [new FilingChargeInput(s.ChargeId)], answers));
+
+        await using (var db = CreateDb())
+        {
+            db.PicklistItems.Add(new PicklistItem(JurisdictionId, AgencyA, PicklistTypes.FilingChecklistItem, "JailCall", "Jail call recordings", 999));
+            await db.SaveChangesAsync();
+        }
+
+        var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new FileCaseCommand(filingId, CaseFilings.Portal, true)));
+        Assert.Equal("case.filing.checklist", ex.Code);
+    }
+
+    [Fact]
+    public async Task Accepting_as_filed_works_after_the_charge_is_deactivated()
+    {
+        var s = await FilingSetupAsync();
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var filingId = await StartFilingAsync(s);
+        await Send(new FileCaseCommand(filingId, CaseFilings.Portal, true));
+
+        // Unticking every charge is not an acceptance of the charges as filed.
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            Send(new RecordFilingDecisionCommand(filingId, CaseFilings.Accepted, AcceptedCharges: [])));
+
+        await using (var db = CreateDb())
+        {
+            var charge = await db.Charges.SingleAsync(c => c.Id == s.ChargeId);
+            charge.Deactivate();
+            await db.SaveChangesAsync();
+        }
+
+        await Send(new RecordFilingDecisionCommand(filingId, CaseFilings.Accepted,
+            AcceptedCharges: [new FilingChargeInput(s.ChargeId, 2)]));
+
+        var filing = Assert.Single((await FilingsAsync(s.CaseId)).Filings);
+        Assert.Equal(CaseFilings.Accepted, filing.Status);
+        var accepted = Assert.Single(filing.AcceptedCharges);
+        Assert.Equal(("BURGLARY OF BUILDING", 2), (accepted.OffenseName, accepted.Counts));
+    }
+
+    [Fact]
+    public async Task Deleting_the_arrest_takes_the_case_out_of_To_file()
+    {
+        var s = await FilingSetupAsync();
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        Assert.Single(await Send(new GetCasesQuery(CaseQueue.Filing)));
+
+        await Send(new SoftDeleteArrestCommand(s.ArrestId));
+        Assert.Empty(await Send(new GetCasesQuery(CaseQueue.Filing)));
+
+        await Send(new RestoreArrestCommand(s.ArrestId));
+        Assert.Single(await Send(new GetCasesQuery(CaseQueue.Filing)));
+    }
+
+    [Fact]
+    public async Task Filing_checks_who_files_and_what_the_filing_names()
+    {
+        var s = await FilingSetupAsync();
+
+        // Another detective in the agency doesn't work this case; another agency can't see it.
+        ActAs(DetectiveB, AgencyA, RoleNames.Investigator);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => StartFilingAsync(s));
+
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var stranger = Guid.NewGuid();
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new StartCaseFilingCommand(s.CaseId, stranger, null, s.OfficeId, CaseFilings.AtLargeNoWarrant, [new FilingChargeInput(s.ChargeId)])));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new StartCaseFilingCommand(s.CaseId, s.DefendantId, null, Guid.NewGuid(), CaseFilings.OnBond, [new FilingChargeInput(s.ChargeId)])));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new StartCaseFilingCommand(s.CaseId, s.DefendantId, null, s.OfficeId, CaseFilings.OnBond, [new FilingChargeInput(Guid.NewGuid())])));
+
+        var filingId = await StartFilingAsync(s);
+        ActAs(OtherAgencySergeant, AgencyB, RoleNames.Supervisor);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new DiscardCaseFilingCommand(filingId)));
+        Assert.Null(await Send(new GetCaseFilingsQuery(s.CaseId)));
+
+        // The investigator's own discard keeps the draft, marked.
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        await Send(new DiscardCaseFilingCommand(filingId));
+        Assert.Equal(CaseFilings.Discarded, Assert.Single((await FilingsAsync(s.CaseId)).Filings).Status);
+        await Assert.ThrowsAsync<DomainException>(() => Send(new ExportFilingPacketCommand(filingId, null)));
+    }
+
+    [Fact]
+    public async Task The_in_custody_deadline_flags_drafts_and_the_rebuild_reproduces_the_filing_columns()
+    {
+        var s = await FilingSetupAsync();
+        await using (var db = CreateDb())
+        {
+            db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.CaseFilingInCustodyDays, "1"));
+            await db.SaveChangesAsync();
+        }
+
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var filingId = await StartFilingAsync(s);
+        var preview = await Send(new ExportFilingPacketCommand(filingId, null));
+        Assert.True(preview.IsPreview);
+        Assert.Null(preview.Statement);
+
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        var counts = await Send(new GetCaseQueueCountsQuery());
+        Assert.Equal((1, 1, 1), (counts.ToFile, counts.ToFileInCustodyOverdue, counts.InCustodyFilingDays));
+        var before = Assert.Single(await Send(new GetCasesQuery(CaseQueue.Filing)));
+        Assert.True(before.IsInCustodyFilingOverdue);
+
+        ActAs(Sergeant, AgencyA, RoleNames.Admin);
+        await Send(new RebuildReadModelsCommand());
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        var after = Assert.Single(await Send(new GetCasesQuery(CaseQueue.Filing)));
+        Assert.Equal(
+            (before.FilingDraftCount, before.FilingInCustodySinceUtc, before.UnfiledArrestAtUtc, before.IsInCustodyFilingOverdue),
+            (after.FilingDraftCount, after.FilingInCustodySinceUtc, after.UnfiledArrestAtUtc, after.IsInCustodyFilingOverdue));
+    }
+}

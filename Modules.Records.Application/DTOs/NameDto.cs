@@ -39,4 +39,9 @@ public sealed record NameDto(
     DateTime? DeceasedDate = null,
     Guid? PrimaryLocationId = null,
     Guid? SecondaryLocationId = null,
-    string? PrimaryMugshotUrl = null);
+    string? PrimaryMugshotUrl = null,
+    Guid? EthnicityId = null,
+    Guid? SkinToneId = null,
+    bool IsUnidentified = false,
+    string? FingerprintClassification = null,
+    string? ModusOperandi = null);

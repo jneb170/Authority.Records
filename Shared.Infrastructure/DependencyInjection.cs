@@ -120,6 +120,9 @@ public static class DependencyInjection
         // -------------------------------------------------------
         // Domain Services / Repositories
         // -------------------------------------------------------
+        services.AddSingleton<Modules.Records.Application.Charges.Commands.ImportDpsOffenseCodes.IDpsOffenseCodeFileReader, Charges.DpsOffenseCodeWorkbookReader>();
+        services.AddSingleton<Modules.Records.Application.Charges.Commands.ImportDpsNibrsMapping.IDpsNibrsMappingFileReader, Charges.DpsNibrsMappingWorkbookReader>();
+
         services.AddScoped<IJurisdictionRulesService, JurisdictionRulesService>();
         services.AddScoped<IJurisdictionConfigurationRepository, JurisdictionConfigurationRepository>();
 
@@ -195,6 +198,7 @@ public static class DependencyInjection
         // Identity / Modification Context
         // -------------------------------------------------------
         services.AddRecordsIdentity();
+        services.Configure<SignInSecurityOptions>(configuration.GetSection(SignInSecurityOptions.SectionName));
 
         services.AddScoped<IModificationContext>(sp =>
         {
@@ -209,6 +213,7 @@ public static class DependencyInjection
         // User Lookup (display names for audit info)
         // -------------------------------------------------------
         services.AddScoped<IUserLookupService, UserLookupService>();
+        services.AddScoped<ICaseAssigneeDirectory, CaseAssigneeDirectory>();
         services.Configure<MugshotStorageOptions>(configuration.GetSection(MugshotStorageOptions.SectionName));
         services.AddScoped<IMugshotStorageService, LocalMugshotStorageService>();
 
@@ -265,6 +270,10 @@ public static class DependencyInjection
                 // Routes sign-in through ActiveUserConfirmation so deactivated users
                 // (ApplicationUser.IsActive == false) are refused.
                 options.SignIn.RequireConfirmedAccount = true;
+
+                // Lockout (CJIS AC-7). Applies to password and second-factor attempts alike.
+                // The limit and duration come from SignInSecurityOptions, applied below.
+                options.Lockout.AllowedForNewUsers = true;
             })
             .AddRoles<IdentityRole>()
             .AddEntityFrameworkStores<AuthDbContext>()
@@ -273,11 +282,36 @@ public static class DependencyInjection
             .AddClaimsPrincipalFactory<RecordsUserClaimsPrincipalFactory>()
             .AddUserConfirmation<ActiveUserConfirmation>();
 
+        services.AddOptions<SignInSecurityOptions>();
+        services.AddOptions<IdentityOptions>()
+            .Configure<Microsoft.Extensions.Options.IOptions<SignInSecurityOptions>>((options, security) =>
+            {
+                options.Lockout.MaxFailedAccessAttempts = security.Value.MaxFailedAccessAttempts;
+                options.Lockout.DefaultLockoutTimeSpan = security.Value.LockoutDuration;
+            });
+
         // Re-check authenticated cookies against the user store so deactivation (which
         // rotates the security stamp) ends existing sessions within ValidationInterval.
         services.Replace(ServiceDescriptor.Scoped<ISecurityStampValidator, ActiveUserSecurityStampValidator>());
         services.Configure<SecurityStampValidatorOptions>(options =>
-            options.ValidationInterval = ActiveUserSecurityStampValidator.ValidationInterval);
+        {
+            options.ValidationInterval = ActiveUserSecurityStampValidator.ValidationInterval;
+
+            // The validator rebuilds the principal from the user store, which drops the "amr"
+            // claim SignInManager added when the user passed a second factor. Carry it over, or
+            // MFA-enforced sessions would be sent back to enrollment after the first re-check.
+            options.OnRefreshingPrincipal = context =>
+            {
+                var identity = context.NewPrincipal?.Identities.FirstOrDefault();
+                if (identity is not null && SignInSecurityOptions.IsMultiFactorSession(context.CurrentPrincipal)
+                    && !SignInSecurityOptions.IsMultiFactorSession(context.NewPrincipal))
+                {
+                    identity.AddClaim(new System.Security.Claims.Claim(
+                        SignInSecurityOptions.AmrClaimType, SignInSecurityOptions.MfaAmrValue));
+                }
+                return Task.CompletedTask;
+            };
+        });
 
         services.AddAuthentication(options =>
             {

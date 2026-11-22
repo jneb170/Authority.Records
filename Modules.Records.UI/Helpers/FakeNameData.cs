@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 namespace Modules.Records.UI.Helpers;
 
 /// <summary>
@@ -92,49 +93,14 @@ public static class FakeNameData
 
     // ── Picklist seed data ──────────────────────────────────────────────────────
 
-    public static readonly (string Value, string Label, int SortOrder)[] SexDefaults =
-    [
-        ("M", "Male",    1),
-        ("F", "Female",  2),
-        ("U", "Unknown", 3),
-    ];
+    // Sex, race, hair and eye colour use the NCIC system defaults, numbered for the Test Data page.
+    public static readonly (string Value, string Label, int SortOrder)[] SexDefaults = Numbered(PicklistTypes.Sex);
+    public static readonly (string Value, string Label, int SortOrder)[] RaceDefaults = Numbered(PicklistTypes.Race);
+    public static readonly (string Value, string Label, int SortOrder)[] HairColorDefaults = Numbered(PicklistTypes.HairColor);
+    public static readonly (string Value, string Label, int SortOrder)[] EyeColorDefaults = Numbered(PicklistTypes.EyeColor);
 
-    public static readonly (string Value, string Label, int SortOrder)[] RaceDefaults =
-    [
-        ("W", "White",                                    1),
-        ("H", "Hispanic or Latino",                       2),
-        ("B", "Black or African American",                3),
-        ("A", "Asian",                                    4),
-        ("I", "American Indian or Alaska Native",         5),
-        ("P", "Native Hawaiian or Pacific Islander",      6),
-        ("M", "Multiracial",                              7),
-        ("U", "Unknown",                                  8),
-    ];
-
-    public static readonly (string Value, string Label, int SortOrder)[] HairColorDefaults =
-    [
-        ("BRN", "Brown",   1),
-        ("BLK", "Black",   2),
-        ("BLD", "Blonde",  3),
-        ("GRY", "Gray",    4),
-        ("RED", "Red",     5),
-        ("WHT", "White",   6),
-        ("SND", "Sandy",   7),
-        ("BAL", "Bald",    8),
-        ("UNK", "Unknown", 9),
-    ];
-
-    public static readonly (string Value, string Label, int SortOrder)[] EyeColorDefaults =
-    [
-        ("BRN", "Brown",   1),
-        ("BLU", "Blue",    2),
-        ("GRN", "Green",   3),
-        ("HAZ", "Hazel",   4),
-        ("GRY", "Gray",    5),
-        ("BLK", "Black",   6),
-        ("OTH", "Other",   7),
-        ("UNK", "Unknown", 8),
-    ];
+    private static (string Value, string Label, int SortOrder)[] Numbered(string picklistType) =>
+        PicklistDefaults.For(picklistType).Select((d, i) => (d.Value, d.Label, i + 1)).ToArray();
 
     /// <summary>All US states, DC, and inhabited territories. Value = abbreviation, Label = full name.</summary>
     public static readonly (string Value, string Label)[] States =

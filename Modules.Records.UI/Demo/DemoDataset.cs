@@ -9,6 +9,9 @@ using Modules.Records.Application.Arrests.Commands.FinalizeArrest;
 using Modules.Records.Application.Arrests.Commands.OpenArrest;
 using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
+using Modules.Records.Application.Charges.Commands.CorrectChargeCodes;
+using Modules.Records.Application.Charges.Commands.ImportDpsNibrsMapping;
+using Modules.Records.Application.Charges.Commands.ImportDpsOffenseCodes;
 using Modules.Records.Application.Charges.Commands.SeedCharges;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Citations.Commands.IssueCitation;
@@ -31,6 +34,7 @@ using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Commands.ReleaseNameLock;
 using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Picklists.Commands.ConvertLegacyDescriptorCodes;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.ValueObjects;
@@ -103,8 +107,83 @@ internal static class DemoDataset
             logger.LogWarning(ex, "Demo dataset: could not move the seeded locations to their current coordinates.");
         }
 
+        // Charges are seeded once, so databases seeded before the NIBRS code corrections
+        // still hold the old codes. Fix those rows in place on every start (idempotent).
+        try
+        {
+            var path = ChargeSeedFile.Locate(sp.GetRequiredService<IWebHostEnvironment>());
+            if (path is not null)
+            {
+                var corrected = await sp.GetRequiredService<ISender>()
+                    .Send(new CorrectChargeCodesCommand(await File.ReadAllTextAsync(path)));
+                if (corrected > 0)
+                    logger.LogInformation("Demo dataset: corrected NIBRS codes on {Count} seeded charge(s).", corrected);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Demo dataset: could not correct the seeded charge codes.");
+        }
+
+        // Databases seeded before the NCIC descriptor defaults hold the Test Data page's race,
+        // hair and eye codes. Move names to the NCIC codes and retire the old items, so the
+        // lists do not show both (idempotent, on every start).
+        try
+        {
+            var converted = await sp.GetRequiredService<ISender>().Send(new ConvertLegacyDescriptorCodesCommand());
+            if (converted > 0)
+                logger.LogInformation("Demo dataset: moved {Count} name(s) to the NCIC race, hair and eye codes.", converted);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Demo dataset: could not convert the legacy race, hair and eye codes.");
+        }
+
+        // Real Texas charges: import the DPS offense code list once (existing demo databases too).
+        // The generic charges.json rows stay for Class C citations the DPS list does not itemise.
+        try
+        {
+            var path = DpsOffenseCodeSeedFile.Locate(sp.GetRequiredService<IWebHostEnvironment>(), DpsOffenseCodeSeedFile.FileName);
+            if (path is not null && !await db.Charges.AnyAsync(c => c.DpsListVersion != null))
+            {
+                var result = await sp.GetRequiredService<ISender>()
+                    .Send(new ImportDpsOffenseCodesCommand(await File.ReadAllBytesAsync(path)));
+                logger.LogInformation(
+                    "Demo dataset: imported DPS offense code list version {Version} ({Added} charges, effective {EffectiveFrom:yyyy-MM-dd}).",
+                    result.Version, result.Added, result.EffectiveFrom);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Demo dataset: could not import the DPS offense code list.");
+        }
+
+        // NIBRS codes for the DPS rows: apply the Texas UCR Offense Code Table once.
+        try
+        {
+            var path = DpsOffenseCodeSeedFile.Locate(sp.GetRequiredService<IWebHostEnvironment>(), DpsOffenseCodeSeedFile.NibrsMappingFileName);
+            if (path is not null &&
+                await db.Charges.AnyAsync(c => c.DpsListVersion != null) &&
+                !await db.Charges.AnyAsync(c => c.DpsListVersion != null && c.NibrsMappingKind != null))
+            {
+                var result = await sp.GetRequiredService<ISender>()
+                    .Send(new ImportDpsNibrsMappingCommand(await File.ReadAllBytesAsync(path)));
+                logger.LogInformation(
+                    "Demo dataset: applied the Texas UCR Offense Code Table ({Sheet}): {Mapped} charges mapped to NIBRS, {Conflicts} not applied.",
+                    result.SheetName, result.Mapped, result.Conflicts.Count);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Demo dataset: could not import the Texas UCR Offense Code Table.");
+        }
+
         if (await db.Names.IgnoreQueryFilters().AnyAsync(n => n.JurisdictionId == jurisdictionId))
+        {
+            // Databases seeded before case management get their cases here.
+            await EnsureCasesSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             return;
+        }
 
         var seeder = new Seeder(sp, db, logger);
         await seeder.RunAsync();
@@ -119,10 +198,24 @@ internal static class DemoDataset
             logger.LogWarning(ex, "Demo dataset: could not continue the incident number sequence.");
         }
 
+        await EnsureCasesSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
+
         logger.LogInformation(
             "Demo dataset seeded for agency {AgencyId}: {Locations} locations, {Names} names, {Incidents} incidents, {Arrests} arrests, {Citations} citations ({Failures} step(s) failed).",
             agencyId, seeder.Locations.Count, seeder.Names.Count, seeder.Incidents.Count,
             seeder.Arrests.Count, seeder.Citations.Count, seeder.Failures);
+    }
+
+    private static async Task EnsureCasesSafelyAsync(IServiceProvider sp, AppDbContext db, Guid jurisdictionId, Guid agencyId, ILogger logger)
+    {
+        try
+        {
+            await DemoCases.EnsureCasesAsync(sp, db, jurisdictionId, agencyId, logger);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Demo dataset: could not open the demo cases.");
+        }
     }
 
     // ------------------------------------------------------------------
@@ -141,6 +234,16 @@ internal static class DemoDataset
         (ConfigurationKeys.LockTimeoutSeconds, "600"),
         (ConfigurationKeys.NarrativeLockTimeoutSeconds, "3600"),
         (ConfigurationKeys.MapStartCoordinates, "33.0200,-96.6990"),
+        (ConfigurationKeys.CaseIntakeMode, CaseIntakeModes.Queue),
+        // Far shorter than a real agency's month, so the demo dataset (two weeks deep) has a quiet case to show.
+        (ConfigurationKeys.CaseStalledAfterDays, "4"),
+        // A week rather than a month, for the same reason: the active case owes a progress supplement.
+        (ConfigurationKeys.CaseSupplementIntervalDays, "7"),
+        // Investigators ask; a sergeant approves. The demo agency has enough supervisors for that.
+        (ConfigurationKeys.CaseClosureApproval, CaseClosureApprovalModes.Supervisor),
+        // The prosecutor's intake deadline for a defendant in custody; unanswered checklist items warn.
+        (ConfigurationKeys.CaseFilingInCustodyDays, "3"),
+        (ConfigurationKeys.CaseFilingChecklistMode, CaseFilingChecklistModes.Warn),
     ];
 
     /// <summary>
@@ -221,7 +324,7 @@ internal static class DemoDataset
         double Lat, double Lng, string? Apt = null, string? PreDirection = null);
 
     private sealed record PersonSeed(
-        string Key, string Last, string First, string? Middle, string Sex, string Race,
+        string Key, string Last, string First, string? Middle, string Sex, string Race, string Ethnicity,
         DateTime Dob, int Height, int Weight, string Hair, string Eyes, string? Dl,
         string? HomeKey, string? Phone);
 
@@ -375,27 +478,41 @@ internal static class DemoDataset
 
     private static readonly PersonSeed[] People =
     [
-        new("carter",   "Carter",   "Marcus",  "James",   "M", "B", new(1994, 3, 12),  71, 185, "BLK", "BRN", "41872256", "willow1450", "972-555-0142"),
-        new("alvarez",  "Alvarez",  "Sofia",   "Isabel",  "F", "H", new(1988, 7, 22),  64, 135, "BRN", "BRN", "30219874", "pecan610",   "972-555-0178"),
-        new("nguyen",   "Nguyen",   "Daniel",  "Minh",    "M", "A", new(1979, 11, 2),  68, 160, "BLK", "BRN", "27736410", "lakeview88", "972-555-0115"),
-        new("brooks",   "Brooks",   "Hannah",  "Lee",     "F", "W", new(2001, 5, 30),  66, 140, "BLD", "BLU", "45590123", "elm415",     "972-555-0193"),
-        new("hollis",   "Hollis",   "Raymond", "Earl",    "M", "W", new(1967, 1, 18),  70, 210, "GRY", "BLU", null,       null,         null),
-        new("whitaker", "Whitaker", "Eleanor", "Mae",     "F", "W", new(1941, 9, 9),   62, 120, "WHT", "HAZ", null,       "oak22",      "972-555-0107"),
-        new("reyes",    "Reyes",    "Anthony", "Michael", "M", "H", new(1998, 12, 4),  69, 175, "BLK", "BRN", "48812037", "elm415",     null),
-        new("patel",    "Patel",    "Priya",   null,      "F", "A", new(1990, 2, 14),  63, 125, "BLK", "BRN", "39904418", null,         "972-555-0166"),
-        new("doyle",    "Doyle",    "Kevin",   "Patrick", "M", "W", new(1985, 6, 27),  73, 230, "RED", "GRN", "33671205", null,         "972-555-0121"),
-        new("simmons",  "Simmons",  "Tyler",   "Ray",     "M", "B", new(1996, 8, 19),  72, 190, "BLK", "BRN", "46120987", null,         "972-555-0154"),
-        new("foster",   "Foster",   "Jessica", "Lynn",    "F", "W", new(2004, 10, 11), 65, 130, "BRN", "GRN", "50017733", null,         null),
-        new("kim",      "Kim",      "Jason",   "Ho",      "M", "A", new(1975, 4, 3),   67, 165, "BLK", "BRN", "25548861", null,         "972-555-0139"),
-        new("morales",  "Morales",  "Luis",    "Antonio", "M", "H", new(2003, 1, 25),  68, 155, "BLK", "BRN", null,       null,         null),
-        new("bennett",  "Bennett",  "Chloe",   "Anne",    "F", "W", new(2006, 3, 8),   64, 120, "BLD", "BLU", "52230419", null,         null),
+        new("carter",   "Carter",   "Marcus",  "James",   "M", "B", "N", new(1994, 3, 12),  71, 185, "BLK", "BRO", "41872256", "willow1450", "972-555-0142"),
+        new("alvarez",  "Alvarez",  "Sofia",   "Isabel",  "F", "W", "H", new(1988, 7, 22),  64, 135, "BRO", "BRO", "30219874", "pecan610",   "972-555-0178"),
+        new("nguyen",   "Nguyen",   "Daniel",  "Minh",    "M", "A", "N", new(1979, 11, 2),  68, 160, "BLK", "BRO", "27736410", "lakeview88", "972-555-0115"),
+        new("brooks",   "Brooks",   "Hannah",  "Lee",     "F", "W", "N", new(2001, 5, 30),  66, 140, "BLN", "BLU", "45590123", "elm415",     "972-555-0193"),
+        new("hollis",   "Hollis",   "Raymond", "Earl",    "M", "W", "N", new(1967, 1, 18),  70, 210, "GRY", "BLU", null,       null,         null),
+        new("whitaker", "Whitaker", "Eleanor", "Mae",     "F", "W", "N", new(1941, 9, 9),   62, 120, "WHI", "HAZ", null,       "oak22",      "972-555-0107"),
+        new("reyes",    "Reyes",    "Anthony", "Michael", "M", "W", "H", new(1998, 12, 4),  69, 175, "BLK", "BRO", "48812037", "elm415",     null),
+        new("patel",    "Patel",    "Priya",   null,      "F", "A", "N", new(1990, 2, 14),  63, 125, "BLK", "BRO", "39904418", null,         "972-555-0166"),
+        new("doyle",    "Doyle",    "Kevin",   "Patrick", "M", "W", "N", new(1985, 6, 27),  73, 230, "RED", "GRN", "33671205", null,         "972-555-0121"),
+        new("simmons",  "Simmons",  "Tyler",   "Ray",     "M", "B", "N", new(1996, 8, 19),  72, 190, "BLK", "BRO", "46120987", null,         "972-555-0154"),
+        new("foster",   "Foster",   "Jessica", "Lynn",    "F", "W", "N", new(2004, 10, 11), 65, 130, "BRO", "GRN", "50017733", null,         null),
+        new("kim",      "Kim",      "Jason",   "Ho",      "M", "A", "N", new(1975, 4, 3),   67, 165, "BLK", "BRO", "25548861", null,         "972-555-0139"),
+        new("morales",  "Morales",  "Luis",    "Antonio", "M", "W", "H", new(2003, 1, 25),  68, 155, "BLK", "BRO", null,       null,         null),
+        new("bennett",  "Bennett",  "Chloe",   "Anne",    "F", "W", "N", new(2006, 3, 8),   64, 120, "BLN", "BLU", "52230419", null,         null),
     ];
+
+    private const string DpsPrefix = "dps:";
+
+    // DPS offense codes (list version 20) used by the seeded incidents and arrests, with the generic
+    // charges.json row to fall back on. Class C offenses (public intoxication, theft under $100,
+    // paraphernalia) are not itemised in the DPS list and keep the generic rows.
+    private const string BurglaryOfBuilding = "dps:22990001|Burglary";          // PC 30.02(c)(1), state jail felony
+    private const string CriminalTrespass = "dps:57070020|Criminal Trespass";   // PC 30.05(d)(1), Class B
+    private const string Robbery = "dps:12990003|Robbery";                      // PC 29.02(b), 2nd degree felony
+    private const string EvadingArrest = "dps:48010017|Evading Arrest on Foot"; // PC 38.04(b), Class A
+    private const string AssaultBodilyInjury = "dps:13990001|Assault Causing Bodily Injury"; // PC 22.01(a)(1), Class A
+    private const string Harassment = "dps:13160012|Harassment";                // PC 42.07(c), Class B
+    private const string MarijuanaUnder2Oz = "dps:35620008|Possession of Marijuana < 2 oz"; // HSC 481.121(b)(1), Class B
+    private const string Theft750To2500 = "dps:23990193|Larceny-Theft";                     // PC 31.03(e)(3), Class A
 
     private static readonly IncidentSeed[] IncidentSeeds =
     [
         new("burglary", "26-004512", "CFS-26-018834",
             "Burglary of a business: rear door forced overnight at Walgreens; register drawer and OTC merchandise taken.",
-            "pharmacy", Days(6) + Hours(3), ["Burglary"],
+            "pharmacy", Days(6) + Hours(3), [BurglaryOfBuilding],
             "On the listed date at approximately 0640 hrs, I (Ofc. J. Ramirez #214) responded to Walgreens, 2300 E Park Blvd, regarding a burglary discovered at opening. " +
             "Store manager Sofia Alvarez met me at the front entrance and advised the rear service door had been forced open overnight.\n\n" +
             "I observed pry marks on the door frame consistent with a flat-bladed tool. The cash register drawer (approx. $240) and several boxes of OTC medication were missing. " +
@@ -415,7 +532,7 @@ internal static class DemoDataset
 
         new("trespass", "26-004421", "CFS-26-018502",
             "Trespass complaint at Harrington Library. Subject identified and issued a criminal trespass warning.",
-            "library", Days(9) + Hours(5), ["Criminal Trespass"],
+            "library", Days(9) + Hours(5), [CriminalTrespass],
             "Library staff requested assistance with a male who had been asked to leave at closing and refused. " +
             "I (Ofc. J. Ramirez #214) contacted the subject, identified as Raymond Hollis, in the reading room.\n\n" +
             "Hollis was cooperative once contacted. At the request of the branch manager I issued a written criminal trespass warning for the property, valid for one year, " +
@@ -432,7 +549,7 @@ internal static class DemoDataset
 
         new("robbery", "26-004588", "CFS-26-019127",
             "Robbery at 7-Eleven: suspect implied a weapon and demanded cash, fled on foot, and was apprehended nearby.",
-            "quickstop", Hours(7), ["Robbery", "Evading Arrest on Foot"],
+            "quickstop", Hours(7), [Robbery, EvadingArrest],
             "Dispatched to a robbery just occurred at 7-Eleven, 3601 E 14th St. " +
             "Clerk Priya Patel reported that a male approached the counter with his hand in his jacket pocket, said he had a gun, and demanded the money from the register. She complied and handed over approximately $180.\n\n" +
             "The suspect fled westbound on foot. Responding units located a male matching the description two blocks west. He ran when ordered to stop and was detained after a short foot pursuit.\n\n" +
@@ -441,7 +558,7 @@ internal static class DemoDataset
 
         new("taproom", "26-004530", "CFS-26-018911",
             "Disturbance at The Fillmore Pub: fight between two patrons. One arrested for assault; the other cited for public intoxication.",
-            "taproom", Days(4) + Hours(1), ["Assault Causing Bodily Injury", "Public Intoxication"],
+            "taproom", Days(4) + Hours(1), [AssaultBodilyInjury, "Public Intoxication"],
             "Responded with two other units to a fight in progress at The Fillmore Pub, 1004 E 15th St. On arrival, staff had separated two male patrons.\n\n" +
             "Witnesses and bar staff stated Kevin Doyle struck Tyler Simmons in the face after an argument at the bar, causing a laceration above his left eye. Simmons declined EMS transport.\n\n" +
             "Doyle was arrested for assault (see linked arrest). Simmons was unsteady, had slurred speech and a strong odor of alcohol, and was cited for public intoxication and released to a sober friend.",
@@ -464,32 +581,50 @@ internal static class DemoDataset
 
         new("harassment", "26-004466", "CFS-26-018677",
             "Harassment complaint: resident at Junction 15 Apartments reports repeated unwanted messages from a former acquaintance.",
-            "elm415", Days(7) + Hours(4), ["Harassment"],
+            "elm415", Days(7) + Hours(4), [Harassment],
             "The complainant, a resident of Junction 15 Apartments, unit 312, reports receiving more than 40 unwanted text messages and calls over the past week from a former acquaintance after asking them to stop.\n\n" +
             "Screenshots were collected and attached to the case file. The complainant was advised of the protective order process. The case has been forwarded to investigations for follow-up.",
             RecordStatus.Open),
 
         new("park", "26-004102", "CFS-26-017201",
             "Narcotics: subject found in possession of marijuana and paraphernalia in Haggard Park after hours.",
-            "park", Days(20) + Hours(6), ["Possession of Marijuana < 2 oz", "Possession of Drug Paraphernalia"],
+            "park", Days(20) + Hours(6), [MarijuanaUnder2Oz, "Possession of Drug Paraphernalia"],
             "While on patrol in Haggard Park after posted closing hours, I (Ofc. J. Ramirez #214) contacted a male seated in a parked vehicle near the pavilion. A strong odor of marijuana was coming from the vehicle.\n\n" +
             "The driver, Tyler Simmons, admitted to having marijuana. A search revealed a plastic bag of a green leafy substance (field weight 0.6 oz) and a glass pipe. " +
             "Simmons was arrested (see linked arrest). The evidence was tagged and submitted to the property room.",
             RecordStatus.Closed),
+
+        // Two thefts with little to go on, so the "To screen" queue has a real choice to sort: a
+        // car break-in where only the laptop's serial number is a lead, and a parcel taken from a
+        // doorway with nothing at all.
+        new("car-break-in", "26-004583", "CFS-26-019088",
+            "Theft from a vehicle at @15th Apartments: passenger window broken overnight and a laptop bag taken from the floorboard.",
+            "pecan610", Days(2) + Hours(5), [Theft750To2500],
+            "The owner reported that the front passenger window of her 2017 Honda Civic was broken while it was parked in the resident lot overnight, and a black laptop bag was taken from the floorboard. " +
+            "The bag held a Dell Latitude laptop (about $900); the owner provided the serial number from the purchase receipt.\n\n" +
+            "No one in the neighboring units heard or saw anything, and the lot has no cameras. No suspect information. The serial number was entered as stolen property.",
+            RecordStatus.Open),
+
+        new("porch", "26-004579", "CFS-26-019061",
+            "Package theft: a delivered parcel (clothing, about $45) was taken from an apartment doorway at @15th Apartments.",
+            "lakeview88", Days(3) + Hours(1), ["Theft Under $100"],
+            "The resident reported that a parcel the carrier's app showed as delivered at 1:12 PM was gone when she returned at 5:30 PM. The parcel held clothing worth about $45.\n\n" +
+            "There are no cameras covering the breezeway and no neighbors were home. No suspect information. The resident was advised to report the loss to the seller.",
+            RecordStatus.Open),
     ];
 
     private static readonly ArrestSeed[] ArrestSeeds =
     [
-        new("carter-warrant", "carter", "burglary", "willow1450", "Warrant", Days(5) + Hours(2), ["Burglary"],
+        new("carter-warrant", "carter", "burglary", "willow1450", "Warrant", Days(5) + Hours(2), [BurglaryOfBuilding],
             "Served the burglary warrant at the arrestee's residence, Link at Plano Apartments, 1045 15th Pl #208. Marcus Carter answered the door and was taken into custody without incident. " +
             "A black duffel bag matching the one in the store footage was in plain view in the living room and was seized as evidence.",
             Close: false),
-        new("reyes-robbery", "reyes", "robbery", "quickstop", "OnView", Hours(6), ["Robbery", "Evading Arrest on Foot"],
+        new("reyes-robbery", "reyes", "robbery", "quickstop", "OnView", Hours(6), [Robbery, EvadingArrest],
             "Arrestee fled on foot when ordered to stop and was detained after a two-block foot pursuit. He was positively identified by the victim in a field show-up. " +
             "$180 in mixed bills was recovered from his jacket pocket. He was transported to the county jail.",
             Close: false),
-        new("doyle-assault", "doyle", "taproom", "taproom", "ProbableCause", Days(4), ["Assault Causing Bodily Injury"], null, Close: true),
-        new("simmons-park", "simmons", "park", "park", "OnView", Days(20) + Hours(5), ["Possession of Marijuana < 2 oz", "Possession of Drug Paraphernalia"], null, Close: true),
+        new("doyle-assault", "doyle", "taproom", "taproom", "ProbableCause", Days(4), [AssaultBodilyInjury], null, Close: true),
+        new("simmons-park", "simmons", "park", "park", "OnView", Days(20) + Hours(5), [MarijuanaUnder2Oz, "Possession of Drug Paraphernalia"], null, Close: true),
     ];
 
     private static readonly CitationSeed[] CitationSeeds =
@@ -519,6 +654,7 @@ internal static class DemoDataset
         private readonly DateTime _now = DateTime.UtcNow;
         private readonly Dictionary<string, Dictionary<string, Guid>> _picklistIds = new();
         private Dictionary<string, Guid> _chargeIds = new(StringComparer.OrdinalIgnoreCase);
+        private Dictionary<string, Guid> _dpsChargeIds = new(StringComparer.Ordinal);
 
         public Dictionary<string, Guid> Locations { get; } = new();
         public Dictionary<string, Guid> Names { get; } = new();
@@ -575,11 +711,8 @@ internal static class DemoDataset
             foreach (var type in types)
                 await _sender.Send(new SeedDefaultPicklistItemsCommand(type));
 
-            // Person descriptors and states, which the Test Data page seeds manually.
-            await EnsurePicklistAsync(PicklistTypes.Sex, FakeNameData.SexDefaults);
-            await EnsurePicklistAsync(PicklistTypes.Race, FakeNameData.RaceDefaults);
-            await EnsurePicklistAsync(PicklistTypes.HairColor, FakeNameData.HairColorDefaults);
-            await EnsurePicklistAsync(PicklistTypes.EyeColor, FakeNameData.EyeColorDefaults);
+            // Sex, race, hair and eye colour now have NCIC system defaults, seeded above.
+            // Suffixes and states, which the Test Data page seeds manually.
             await EnsurePicklistAsync(PicklistTypes.Suffix, FakeNameData.SuffixDefaults);
             await EnsurePicklistAsync(PicklistTypes.State,
                 FakeNameData.States.Select((s, i) => (s.Value, s.Label, i + 1)).ToArray());
@@ -597,7 +730,8 @@ internal static class DemoDataset
 
         private async Task SeedChargesAsync()
         {
-            if (await db.Charges.AnyAsync()) return;
+            // DPS rows may already be imported; this seeds the generic agency-defined rows.
+            if (await db.Charges.AnyAsync(c => c.DpsListVersion == null)) return;
 
             var path = ChargeSeedFile.Locate(sp.GetRequiredService<IWebHostEnvironment>())
                 ?? throw new FileNotFoundException("charges.json seed file not found.");
@@ -611,6 +745,7 @@ internal static class DemoDataset
                          PicklistTypes.Sex, PicklistTypes.Race, PicklistTypes.HairColor, PicklistTypes.EyeColor,
                          PicklistTypes.State, PicklistTypes.StreetType, PicklistTypes.Direction,
                          PicklistTypes.Country, PicklistTypes.ArrestType,
+                         PicklistTypes.Ethnicity,
                      })
             {
                 _picklistIds[type] = (await _picklists.GetItemsAsync(type, activeOnly: false))
@@ -618,9 +753,16 @@ internal static class DemoDataset
                     .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.OrdinalIgnoreCase);
             }
 
-            _chargeIds = (await db.Charges.AsNoTracking().Select(c => new { c.Id, c.OffenseName }).ToListAsync())
+            _chargeIds = (await db.Charges.AsNoTracking()
+                    .Where(c => c.DpsListVersion == null)
+                    .Select(c => new { c.Id, c.OffenseName }).ToListAsync())
                 .GroupBy(c => c.OffenseName, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.OrdinalIgnoreCase);
+
+            _dpsChargeIds = (await db.Charges.AsNoTracking()
+                    .Where(c => c.DpsListVersion != null && c.EffectiveTo == null)
+                    .Select(c => new { c.Id, c.DpsOffenseCode }).ToListAsync())
+                .ToDictionary(c => c.DpsOffenseCode!, c => c.Id, StringComparer.Ordinal);
         }
 
         private Guid? Pick(string type, string? value)
@@ -628,13 +770,29 @@ internal static class DemoDataset
                 ? id
                 : null;
 
+        /// <summary>
+        /// Resolves seed charge references: a generic catalog name, or <c>dps:CODE|Fallback name</c> for a
+        /// DPS offense code, falling back to the generic row when the DPS list was not imported.
+        /// </summary>
         private List<Guid> ChargeIds(IEnumerable<string> names)
         {
             var ids = new List<Guid>();
-            foreach (var name in names)
+            foreach (var reference in names)
             {
+                var name = reference;
+                if (reference.StartsWith(DpsPrefix, StringComparison.Ordinal))
+                {
+                    var parts = reference[DpsPrefix.Length..].Split('|', 2);
+                    if (_dpsChargeIds.TryGetValue(parts[0], out var dpsId))
+                    {
+                        ids.Add(dpsId);
+                        continue;
+                    }
+                    name = parts.Length > 1 ? parts[1] : parts[0];
+                }
+
                 if (_chargeIds.TryGetValue(name, out var id)) ids.Add(id);
-                else logger.LogWarning("Demo dataset: charge '{Charge}' not found in the catalog.", name);
+                else logger.LogWarning("Demo dataset: charge '{Charge}' not found in the catalog.", reference);
             }
             return ids;
         }
@@ -694,7 +852,8 @@ internal static class DemoDataset
                 SocialSecurityNumber: null,
                 IsCitizen: true,
                 DeceasedDate: null,
-                PrimaryPhone: p.Phone));
+                PrimaryPhone: p.Phone,
+                EthnicityId: Pick(PicklistTypes.Ethnicity, p.Ethnicity)));
 
             var nameId = await db.Names.AsNoTracking()
                 .Where(n => n.RecordNumber == recordNumber).Select(n => n.Id).SingleAsync();
@@ -714,7 +873,8 @@ internal static class DemoDataset
                         Pick(PicklistTypes.HairColor, p.Hair), Pick(PicklistTypes.EyeColor, p.Eyes),
                         SuffixId: null, PlaceOfBirth: null, FbiNumber: null, LocalNumber: null,
                         SocialSecurityNumber: null, IsCitizen: true, DeceasedDate: null,
-                        PrimaryLocationId: homeId, PrimaryPhone: p.Phone));
+                        PrimaryLocationId: homeId, PrimaryPhone: p.Phone,
+                        EthnicityId: Pick(PicklistTypes.Ethnicity, p.Ethnicity)));
                 }
                 finally
                 {
@@ -937,6 +1097,23 @@ internal static class DemoDataset
             foreach (var id in citations)
                 await _sender.Send(new SoftDeleteCitationCommand(id));
         }
+    }
+}
+
+/// <summary>Finds the Texas DPS files shipped with the app (see Documents/dps/README.md).</summary>
+internal static class DpsOffenseCodeSeedFile
+{
+    public const string FileName = "v20offensecodes.xls";
+    public const string NibrsMappingFileName = "txucroffensecodetable.xlsx";
+
+    public static string? Locate(IWebHostEnvironment env, string fileName)
+    {
+        string[] candidates =
+        [
+            Path.Combine(AppContext.BaseDirectory, "SeedData", "dps", fileName),
+            Path.GetFullPath(Path.Combine(env.ContentRootPath, "..", "Documents", "dps", fileName)),
+        ];
+        return candidates.FirstOrDefault(File.Exists);
     }
 }
 

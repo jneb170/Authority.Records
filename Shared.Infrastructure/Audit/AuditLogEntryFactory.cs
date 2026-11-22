@@ -145,6 +145,13 @@ internal static class AuditLogEntryFactory
                 $"{recordType} status changed from {previous} to {next}.");
         }
 
+        // A void names the status it left and the reason, so the audit log alone shows why (#122).
+        if (domainEvent is IncidentVoidedDomainEvent voided)
+        {
+            return new AuditLogMetadata("Warning", "Incident", "Voided",
+                $"Incident voided (was {voided.PreviousStatus}). Reason: {voided.Reason}");
+        }
+
         // Settings changes name the key and both values, e.g. TimeZoneId (#125).
         if (domainEvent is AgencyConfigurationSetDomainEvent set)
         {
@@ -157,6 +164,116 @@ internal static class AuditLogEntryFactory
         {
             return new AuditLogMetadata("Warning", "Configuration", "Deleted",
                 $"Configuration {deleted.Key} deleted (was \"{deleted.PreviousValue}\"); the default now applies.");
+        }
+
+        // Name detail rows: the event carries the kind and ids only, so the message names the kind (LEITSC section 2).
+        switch (domainEvent)
+        {
+            case NameProfileItemAddedDomainEvent added:
+                return new AuditLogMetadata("Information", "Name", "DetailAdded",
+                    $"Name {NameProfileItemKinds.Describe(added.Kind)} added.");
+            case NameProfileItemChangedDomainEvent changed:
+                return new AuditLogMetadata("Information", "Name", "DetailUpdated",
+                    $"Name {NameProfileItemKinds.Describe(changed.Kind)} corrected.");
+            case NameProfileItemRemovedDomainEvent removed:
+                return new AuditLogMetadata("Warning", "Name", "DetailRemoved",
+                    $"Name {NameProfileItemKinds.Describe(removed.Kind)} removed.");
+            case NameDescriptorsRecordedDomainEvent recorded:
+                return new AuditLogMetadata("Information", "Name", "DescriptorsRecorded", recorded.BecameCurrent
+                    ? "Name description recorded."
+                    : $"Earlier name description recorded, as of {recorded.EffectiveDate:yyyy-MM-dd}.");
+            case NameDuplicateDismissedDomainEvent:
+                return new AuditLogMetadata("Information", "Name", "DuplicateDismissed",
+                    "Possible duplicate names marked as not the same.");
+            case NameDuplicateReopenedDomainEvent:
+                return new AuditLogMetadata("Information", "Name", "DuplicateReopened",
+                    "Possible duplicate names put back on the review queue.");
+            case NameNicknameAddedDomainEvent nicknameAdded:
+                return new AuditLogMetadata("Information", "Nickname", "Created",
+                    $"Nickname pair added: {nicknameAdded.Nickname} for {nicknameAdded.GivenName}.");
+            case NameNicknameDeactivatedDomainEvent:
+                return new AuditLogMetadata("Information", "Nickname", "Deactivated", "Nickname pair switched off.");
+            case NameNicknameActivatedDomainEvent:
+                return new AuditLogMetadata("Information", "Nickname", "Activated", "Nickname pair switched on.");
+            case NameNicknamesLoadedDomainEvent loaded:
+                return new AuditLogMetadata("Information", "Nickname", "Loaded",
+                    $"Standard nickname list loaded: {loaded.Added} pairs added.");
+        }
+
+        // Case events: say what changed without the free-text reason, which stays in the case history.
+        switch (domainEvent)
+        {
+            case CaseOpenedDomainEvent:
+                return new AuditLogMetadata("Information", "Case", "Created", "Case opened.");
+            case CaseAssignedDomainEvent assigned:
+                return new AuditLogMetadata("Information", "Case", "Assigned",
+                    assigned.PreviousInvestigatorUserId is null ? "Case assigned." : "Case reassigned.");
+            case CaseUnassignedDomainEvent:
+                return new AuditLogMetadata("Information", "Case", "Unassigned", "Case returned to the unassigned queue.");
+            case CaseActivityLoggedDomainEvent logged:
+                return new AuditLogMetadata("Information", "Case", "ActivityLogged",
+                    $"Case activity logged ({logged.TypeCode}).");
+            case CaseActivityStruckDomainEvent:
+                return new AuditLogMetadata("Information", "Case", "ActivityStruck", "Case activity entry struck.");
+            case CaseTaskAssignedDomainEvent task:
+                return new AuditLogMetadata("Information", "Case", "TaskAssigned",
+                    $"Case task assigned ({task.TypeCode}, due {task.DueOn:yyyy-MM-dd}).");
+            case CaseTaskChangedDomainEvent taskChanged:
+                return new AuditLogMetadata("Information", "Case", "TaskChanged",
+                    taskChanged.PreviousAssigneeUserId != taskChanged.AssigneeUserId
+                        ? (taskChanged.PreviousDueOn != taskChanged.DueOn
+                            ? $"Case task reassigned and due date moved to {taskChanged.DueOn:yyyy-MM-dd}."
+                            : "Case task reassigned.")
+                        : $"Case task due date moved from {taskChanged.PreviousDueOn:yyyy-MM-dd} to {taskChanged.DueOn:yyyy-MM-dd}.");
+            case CaseTaskCompletedDomainEvent:
+                return new AuditLogMetadata("Information", "Case", "TaskCompleted", "Case task completed.");
+            case CaseTaskCancelledDomainEvent:
+                return new AuditLogMetadata("Information", "Case", "TaskCancelled", "Case task cancelled.");
+            case CaseSolvabilityAssessedDomainEvent assessed:
+                return new AuditLogMetadata("Information", "Case", "SolvabilityAssessed",
+                    assessed.FactorCount == 0
+                        ? "Case solvability factors recorded (none present)."
+                        : $"Case solvability factors recorded ({assessed.Factors.Replace(",", ", ")}).");
+            case CaseScreenedDomainEvent screened:
+                return new AuditLogMetadata("Information", "Case", "Screened",
+                    screened.Decision == CaseScreening.Declined
+                        ? $"Case screened out ({CaseScreening.DeclineReasonLabel(screened.DeclineReason)})."
+                        : "Case screened in for follow-up.");
+            case CaseClosureRequestedDomainEvent requested:
+                return new AuditLogMetadata("Information", "Case", "ClosureRequested",
+                    $"Case {CaseClosureRequests.KindLabel(requested.Kind)} requested ({CaseDispositions.Label(requested.Disposition)}).");
+            case CaseClosureRequestDecidedDomainEvent decided:
+                return new AuditLogMetadata("Information", "Case", "ClosureRequestDecided",
+                    $"Case {CaseClosureRequests.KindLabel(decided.Kind)} request {CaseClosureRequests.OutcomeLabel(decided.Outcome).ToLowerInvariant()} ({CaseDispositions.Label(decided.Disposition)}).");
+            case CaseFilingDraftedDomainEvent drafted:
+                return new AuditLogMetadata("Information", "Case", "FilingDrafted",
+                    drafted.RefilesFilingId is null
+                        ? $"Case filing {drafted.Number} started."
+                        : $"Case filing {drafted.Number} started, refiling a returned filing.");
+            case CaseFilingChangedDomainEvent:
+                return new AuditLogMetadata("Information", "Case", "FilingChanged", "Case filing changed.");
+            case CaseFilingDiscardedDomainEvent:
+                return new AuditLogMetadata("Information", "Case", "FilingDiscarded", "Draft case filing discarded.");
+            case CaseFiledDomainEvent filed:
+                return new AuditLogMetadata("Information", "Case", "Filed",
+                    $"Case filing {filed.Number} sent to the prosecutor ({CaseFilings.MethodLabel(filed.Method).ToLowerInvariant()}, defendant {CaseFilings.CustodyLabel(filed.CustodyStatus).ToLowerInvariant()}, {filed.ChargeCount} charge(s), {filed.ItemCount} item(s) disclosed, disclosure certified).");
+            case CaseFilingDisclosedDomainEvent disclosed:
+                return new AuditLogMetadata("Information", "Case", "FilingDisclosed",
+                    $"Supplemental disclosure {disclosed.DisclosureNumber} sent to the prosecutor ({disclosed.ItemCount} item(s), certified).");
+            case CaseFilingDecidedDomainEvent decided:
+                return new AuditLogMetadata("Information", "Case", "FilingDecided",
+                    decided.Decision == CaseFilings.Declined
+                        ? $"Prosecutor's decision recorded: declined ({CaseFilings.DeclineReasonLabel(decided.DeclineReason)})."
+                        : $"Prosecutor's decision recorded: {CaseFilings.StatusLabel(decided.Decision).ToLowerInvariant()}.");
+            case CaseFilingPacketExportedDomainEvent exported:
+                return new AuditLogMetadata("Information", "Case", "FilingPacketExported",
+                    exported.DisclosureNumber is { } n
+                        ? $"Filing packet printed or downloaded (filing {exported.FilingNumber}, disclosure {n})."
+                        : $"Draft filing packet previewed (filing {exported.FilingNumber}).");
+            case CaseStatusChangedDomainEvent changed:
+                var disposition = changed.Disposition is null ? "" : $" ({CaseDispositions.Label(changed.Disposition)})";
+                return new AuditLogMetadata("Information", "Case", "StatusChanged",
+                    $"Case status changed from {CaseStatuses.Label(changed.PreviousStatus)} to {CaseStatuses.Label(changed.NewStatus)}{disposition}.");
         }
 
         var eventName = type.Name.EndsWith("DomainEvent", StringComparison.Ordinal)

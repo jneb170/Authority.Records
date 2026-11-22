@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 using FluentValidation;
 using Modules.Records.Application.Charges.Commands.CreateCharge;
 
@@ -15,9 +16,8 @@ public sealed class CreateChargeCommandValidatorTests
             "Part II",
             "Group B",
             "Society",
-            "90E",
-            "Misdemeanor",
-            "Class C",
+            "90Z",
+            OffenseLevel.ClassCMisdemeanor,
             true);
 
         var result = _validator.Validate(command);
@@ -33,14 +33,54 @@ public sealed class CreateChargeCommandValidatorTests
             "Part II",
             "Group B",
             "Society",
-            "90E",
-            "Misdemeanor",
-            "Class C",
+            "90Z",
+            OffenseLevel.ClassCMisdemeanor,
             true);
 
         var result = _validator.Validate(command);
 
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, e => e.PropertyName == nameof(command.OffenseName));
+    }
+
+    [Theory]
+    [InlineData("1234567", "PC")]
+    [InlineData("1234567A", "PC")]
+    [InlineData("12345678", "P.C.")]
+    public void Validate_WithMalformedDpsCodeOrStatute_IsInvalid(string dpsCode, string statute)
+    {
+        var command = new CreateChargeCommand(
+            "Local Ordinance",
+            "Part II",
+            "Group B",
+            "Society",
+            "90Z",
+            OffenseLevel.ClassCMisdemeanor,
+            true,
+            StatuteCode: statute,
+            StatuteCitation: "1.01",
+            DpsOffenseCode: dpsCode);
+
+        var result = _validator.Validate(command);
+
+        Assert.False(result.IsValid);
+    }
+
+    [Fact]
+    public void Validate_WithStatuteAndDpsCode_IsValid()
+    {
+        var command = new CreateChargeCommand(
+            "Burglary of Habitation",
+            "Part I",
+            "Group A",
+            "Property",
+            "220",
+            OffenseLevel.SecondDegreeFelony,
+            false,
+            StatuteCode: "PC",
+            StatuteCitation: "30.02(c)(2)",
+            DpsOffenseCode: "22990002");
+
+        Assert.True(_validator.Validate(command).IsValid);
     }
 }

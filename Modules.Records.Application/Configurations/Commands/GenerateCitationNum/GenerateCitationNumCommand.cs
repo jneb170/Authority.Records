@@ -1,4 +1,5 @@
 using MediatR;
+using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Configurations.Commands.GenerateCitationNum;
 
@@ -6,4 +7,5 @@ namespace Modules.Records.Application.Configurations.Commands.GenerateCitationNu
 /// Atomically reserves the next CitationNum for the current agency using the configured CitationFormat.
 /// The sequence slot is permanently consumed even if the citation is not saved (gaps are acceptable).
 /// </summary>
+[RequiresRole(RoleGroups.RecordWriters)]
 public sealed record GenerateCitationNumCommand : IRequest<string>;

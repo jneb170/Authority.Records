@@ -1,10 +1,17 @@
 namespace Modules.Records.Domain.Common;
 
 /// <summary>
-/// System-provided default item labels seeded when an agency first uses a picklist type.
-/// The Value is derived from the label (stripped of spaces and special chars) for stability.
+/// System-provided default items seeded when an agency first uses a picklist type.
+/// <para>
+/// Where NCIC or NIBRS defines the values (ethnicity, skin tone, vehicle colour, premise type,
+/// property description and so on), the Value is the code as the standard defines it and the
+/// Label is the standard's text, so records can be reported without translation. For local
+/// lists the Value is a stable key derived from the label (stripped of spaces and special
+/// characters). Code tables the skills only sample (vehicle make, NCIC SMT, gun codes) have no
+/// defaults: an agency loads them from the NCIC Code Manual rather than relying on a partial list.
+/// </para>
 /// </summary>
-public static class PicklistDefaults
+public static partial class PicklistDefaults
 {
     /// <summary>
     /// Returns default (value, label) pairs for a given picklist type.
@@ -155,6 +162,49 @@ public static class PicklistDefaults
                 ("four_lane_undivided", "4 lane undivided"),
                 ("four_lane_divided", "4 lane divided")
             ],
-            _ => []
+            PicklistTypes.InvestigativeUnit =>
+            [
+                ("CrimesAgainstPersons", "Crimes Against Persons"),
+                ("PropertyCrimes",       "Property Crimes"),
+                ("Juvenile",             "Juvenile"),
+                ("Narcotics",            "Narcotics"),
+                ("TrafficInvestigations","Traffic Investigations"),
+                ("PatrolFollowUp",       "Patrol Follow-up"),
+            ],
+            PicklistTypes.CaseActivityType =>
+            [
+                ("VictimContact",        "Victim contact"),
+                ("WitnessInterview",     "Witness interview"),
+                ("SuspectInterview",     "Suspect interview"),
+                ("Canvass",              "Neighborhood canvass"),
+                ("VideoReview",          "Video review"),
+                ("RecordsRequest",       "Records request or subpoena"),
+                ("PawnCheck",            "Pawn check"),
+                ("LabSubmission",        "Lab submission"),
+                ("PhotoLineup",          "Photo lineup"),
+                ("SearchWarrant",        "Search warrant"),
+                ("ArrestWarrant",        "Arrest warrant"),
+                ("Surveillance",         "Surveillance"),
+                ("ProsecutorConference", "Prosecutor conference"),
+                ("Other",                "Other"),
+            ],
+            PicklistTypes.ProsecutorOffice =>
+            [
+                ("CountyAttorney",   "County Attorney"),
+                ("DistrictAttorney", "District Attorney"),
+            ],
+            PicklistTypes.FilingChecklistItem =>
+            [
+                ("ProbableCauseAffidavit", "Probable cause affidavit"),
+                ("Warrants",               "Arrest or search warrants, with affidavits and returns"),
+                ("WrittenStatements",      "Written statements"),
+                ("RecordedStatements",     "Index of recorded statements and interviews"),
+                ("EvidenceList",           "Evidence list with storage location and chain of custody"),
+                ("LabResults",             "Lab submissions and results"),
+                ("MediaIndex",             "Media index: body-worn and in-car video, 911 audio, photos"),
+                ("VictimImpact",           "Victim impact, restitution and protective order information"),
+                ("OffenseForms",           "Offense-specific forms: DWI, family violence, lineup"),
+            ],
+            _ => MasterIndexDefaults(picklistType)
         };
 }

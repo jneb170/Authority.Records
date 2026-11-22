@@ -1,0 +1,130 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Cases.Filing;
+
+/// <summary>What the case read model needs from a case's filings and the arrests on its incident.</summary>
+/// <param name="DraftCount">Filings not yet sent.</param>
+/// <param name="AwaitingDecisionCount">Filings sent and waiting for the prosecutor's answer.</param>
+/// <param name="NeedsRefiling">A filing the prosecutor returned has not been refiled.</param>
+/// <param name="UnfiledArrestAtUtc">The earliest arrest linked to the incident with no filing for it or its person.</param>
+/// <param name="InCustodySinceUtc">The earliest arrest of a draft filing whose defendant is in custody.</param>
+/// <param name="LatestStatus">The status of the most recent filing, discarded drafts aside.</param>
+public sealed record CaseFilingState(
+    int DraftCount,
+    int AwaitingDecisionCount,
+    bool NeedsRefiling,
+    DateTime? UnfiledArrestAtUtc,
+    DateTime? InCustodySinceUtc,
+    string? LatestStatus)
+{
+    public static readonly CaseFilingState None = new(0, 0, false, null, null, null);
+}
+
+/// <summary>
+/// The case's place in the "To file" queue: drafts, returned filings not refiled, and arrests with no
+/// filing at all, with the time in custody that makes them urgent. Shared by the projection and the
+/// rebuild, which must agree.
+/// </summary>
+internal static class CaseFilingClock
+{
+    private sealed record FilingRow(Guid Id, Guid CaseId, int Number, string Status, Guid DefendantNameId, Guid? ArrestId, string CustodyStatus, Guid? RefilesFilingId);
+
+    /// <param name="ArrestedAt">The agency's wall-clock time, as arrests store it.</param>
+    private sealed record ArrestRow(Guid IncidentId, Guid ArrestId, Guid? NameId, DateTime ArrestedAt);
+
+    public static async Task<CaseFilingState> ReadAsync(IApplicationDbContext db, Case source, CancellationToken cancellationToken)
+    {
+        var filings = await db.CaseFilings.AsNoTracking()
+            .IgnoreQueryFilters([QueryFilterNames.Agency])
+            .Where(f => f.CaseId == source.Id)
+            .Select(f => new FilingRow(f.Id, f.CaseId, f.Number, f.Status, f.DefendantNameId, f.ArrestId, f.CustodyStatus, f.RefilesFilingId))
+            .ToListAsync(cancellationToken);
+
+        var arrests = await ArrestsAsync(db, db.IncidentArrestLinks.AsNoTracking().Where(l => l.IncidentId == source.IncidentId), cancellationToken);
+        var zone = arrests.Count == 0 ? TimeZoneInfo.Utc : (await CaseCommandSupport.GetClockAsync(db, source.AgencyId, DateTime.UtcNow, cancellationToken)).TimeZone;
+
+        return Compute(filings, arrests, zone);
+    }
+
+    /// <summary>Filing state for every case in the jurisdiction, in two queries (for the rebuild).</summary>
+    public static async Task<IReadOnlyDictionary<Guid, CaseFilingState>> ReadAsync(
+        IApplicationDbContext db, IReadOnlyCollection<Case> cases, Guid jurisdictionId, CancellationToken cancellationToken)
+    {
+        var filings = (await db.CaseFilings.AsNoTracking()
+                .IgnoreQueryFilters([QueryFilterNames.Agency])
+                .Where(f => f.JurisdictionId == jurisdictionId)
+                .Select(f => new FilingRow(f.Id, f.CaseId, f.Number, f.Status, f.DefendantNameId, f.ArrestId, f.CustodyStatus, f.RefilesFilingId))
+                .ToListAsync(cancellationToken))
+            .ToLookup(f => f.CaseId);
+
+        var incidentIds = cases.Select(c => c.IncidentId).ToHashSet();
+        var arrests = (await ArrestsAsync(db, db.IncidentArrestLinks.AsNoTracking().Where(l => l.JurisdictionId == jurisdictionId), cancellationToken))
+            .Where(a => incidentIds.Contains(a.IncidentId))
+            .ToLookup(a => a.IncidentId);
+
+        var agencyIds = cases.Select(c => c.AgencyId).Distinct().ToList();
+        var zones = (await db.AgencyConfigurations.AsNoTracking()
+                .IgnoreQueryFilters([QueryFilterNames.Agency])
+                .Where(c => agencyIds.Contains(c.AgencyId) && c.Key == ConfigurationKeys.TimeZoneId)
+                .Select(c => new { c.AgencyId, c.Value })
+                .ToListAsync(cancellationToken))
+            .GroupBy(c => c.AgencyId)
+            .ToDictionary(g => g.Key, g => AgencyTimeZone.FromConfigValue(g.First().Value));
+        TimeZoneInfo ZoneOf(Guid agencyId) => zones.TryGetValue(agencyId, out var z) ? z : AgencyTimeZone.FromConfigValue(null);
+
+        return cases.ToDictionary(c => c.Id, c => Compute(filings[c.Id].ToList(), arrests[c.IncidentId].ToList(), ZoneOf(c.AgencyId)));
+    }
+
+    /// <summary>The live arrests behind <paramref name="links"/>, of any agency in the jurisdiction (an arrest by another agency still needs filing).</summary>
+    private static async Task<List<ArrestRow>> ArrestsAsync(
+        IApplicationDbContext db, IQueryable<IncidentArrestLink> links, CancellationToken cancellationToken)
+    {
+        var pairs = await links.Select(l => new { l.IncidentId, l.ArrestId }).ToListAsync(cancellationToken);
+        if (pairs.Count == 0)
+            return [];
+
+        var ids = pairs.Select(p => p.ArrestId).Distinct().ToList();
+        var arrests = await db.Arrests.AsNoTracking()
+            .IgnoreQueryFilters([QueryFilterNames.Agency])
+            .Where(a => ids.Contains(a.Id))
+            .Select(a => new { a.Id, a.NameId, a.ArrestedAt })
+            .ToDictionaryAsync(a => a.Id, cancellationToken);
+
+        return pairs
+            .Where(p => arrests.ContainsKey(p.ArrestId))
+            .Select(p => new ArrestRow(p.IncidentId, p.ArrestId, arrests[p.ArrestId].NameId, arrests[p.ArrestId].ArrestedAt))
+            .ToList();
+    }
+
+    private static CaseFilingState Compute(IReadOnlyList<FilingRow> filings, IReadOnlyList<ArrestRow> arrests, TimeZoneInfo zone)
+    {
+        DateTime Utc(DateTime arrestedAt) => CaseClock.AgencyLocalToUtc(arrestedAt, zone);
+
+        var live = filings.Where(f => f.Status != CaseFilings.Discarded).ToList();
+        if (live.Count == 0 && arrests.Count == 0)
+            return CaseFilingState.None;
+
+        var unfiled = arrests
+            .Where(a => !live.Any(f => f.ArrestId == a.ArrestId || (a.NameId is { } n && f.DefendantNameId == n)))
+            .Select(a => (DateTime?)Utc(a.ArrestedAt))
+            .Min();
+
+        var inCustody = live
+            .Where(f => f.Status == CaseFilings.Draft && f.CustodyStatus == CaseFilings.InCustody && f.ArrestId is not null)
+            .Select(f => arrests.FirstOrDefault(a => a.ArrestId == f.ArrestId))
+            .Where(a => a is not null)
+            .Select(a => (DateTime?)Utc(a!.ArrestedAt))
+            .Min();
+
+        return new CaseFilingState(
+            live.Count(f => f.Status == CaseFilings.Draft),
+            live.Count(f => f.Status == CaseFilings.Filed),
+            live.Any(f => f.Status == CaseFilings.Returned && !live.Any(x => x.RefilesFilingId == f.Id)),
+            unfiled,
+            inCustody,
+            live.MaxBy(f => f.Number)?.Status);
+    }
+}

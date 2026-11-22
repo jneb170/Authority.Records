@@ -1,5 +1,5 @@
 @page "/super/jurisdictions/{JurisdictionId:guid}/admins"
-@attribute [Authorize(Roles = "Super")]
+@attribute [Authorize(Roles = RoleNames.Super)]
 @using Microsoft.AspNetCore.Authorization
 @inject IJurisdictionManagementService JurisdictionService
 @inject IUserManagementService UserService
@@ -133,7 +133,7 @@ else
     {
         _error = null;
         var allUsers = await UserService.GetByJurisdictionAsync(JurisdictionId);
-        _admins = allUsers.Where(u => u.Roles.Contains("Admin")).ToList();
+        _admins = allUsers.Where(u => u.Roles.Contains(RoleNames.Admin)).ToList();
     }
 
     private void CancelCreate()
@@ -154,7 +154,7 @@ else
 
         var (result, _) = await UserService.CreateAsync(
             _newFirstName.Trim(), _newLastName.Trim(), _newEmail.Trim(), _newPassword,
-            JurisdictionId, Guid.Empty, ["Admin"], []);
+            JurisdictionId, Guid.Empty, [RoleNames.Admin], []);
 
         if (!result.Succeeded)
         {
@@ -181,7 +181,7 @@ else
         var result = await UserService.UpdateAsync(
             _removeTarget.Id, _removeTarget.FirstName, _removeTarget.LastName,
             _removeTarget.Email, _removeTarget.IsActive, _removeTarget.PrimaryAgencyId,
-            _removeTarget.Roles.Where(r => r != "Admin"), _removeTarget.AgencyIds);
+            _removeTarget.Roles.Where(r => r != RoleNames.Admin), _removeTarget.AgencyIds);
 
         if (!result.Succeeded)
             _error = string.Join(" ", result.Errors.Select(e => e.Description));

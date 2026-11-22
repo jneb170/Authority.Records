@@ -1,0 +1,257 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
+
+namespace Modules.Records.Application.Cases;
+
+internal static class CaseCommandSupport
+{
+    /// <summary>
+    /// Loads a case for change. The Agency and Jurisdiction query filters hide another agency's
+    /// cases, so "not found" also covers "not yours".
+    /// </summary>
+    public static async Task<Case> LoadAsync(IApplicationDbContext db, Guid caseId, CancellationToken cancellationToken)
+        => await db.Cases.FirstOrDefaultAsync(c => c.Id == caseId, cancellationToken)
+           ?? throw new InvalidOperationException("Case not found.");
+
+    /// <summary>
+    /// Working a case (logging activity) is for its primary investigator, or a supervisor or
+    /// admin on any case in the agency.
+    /// </summary>
+    public static void EnsureCanWork(Case caseRecord, Guid userId, ICurrentUserContext currentUser, string action)
+    {
+        if (RoleNames.CaseManagers.Any(currentUser.IsInRole))
+            return;
+        if (caseRecord.PrimaryInvestigatorUserId != userId)
+            throw new UnauthorizedAccessException($"Only the case's investigator or a supervisor can {action} this case.");
+    }
+
+    public static async Task EnsureAssigneeAsync(
+        ICaseAssigneeDirectory directory, Guid userId, Guid agencyId, CancellationToken cancellationToken)
+    {
+        if (!await directory.CanHoldCasesAsync(userId, agencyId, cancellationToken))
+            throw new InvalidOperationException(
+                "That user can't hold cases. Choose an active investigator, officer or supervisor in this agency.");
+    }
+
+    public static async Task EnsureUnitAsync(
+        IApplicationDbContext db, Guid? unitId, Guid agencyId, CancellationToken cancellationToken)
+    {
+        if (unitId is null)
+            return;
+
+        var ok = await db.PicklistItems.AnyAsync(p =>
+            p.Id == unitId &&
+            p.AgencyId == agencyId &&
+            p.PicklistType == PicklistTypes.InvestigativeUnit &&
+            p.IsActive, cancellationToken);
+        if (!ok)
+            throw new InvalidOperationException("Choose an active investigative unit.");
+    }
+
+    /// <summary>The agency's <see cref="ConfigurationKeys.CaseIntakeMode"/>, or the default when unset or unknown.</summary>
+    public static async Task<string> GetIntakeModeAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
+    {
+        var value = await db.AgencyConfigurations
+            .AsNoTracking()
+            .Where(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.CaseIntakeMode)
+            .Select(c => c.Value)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        value = value?.Trim();
+        return value is not null && CaseIntakeModes.All.Contains(value) ? value : CaseIntakeModes.Default;
+    }
+
+    /// <summary>The agency's <see cref="ConfigurationKeys.CaseStalledAfterDays"/> (1 to 365), or the default.</summary>
+    public static async Task<int> GetStalledAfterDaysAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
+        => (await GetClockAsync(db, agencyId, DateTime.UtcNow, cancellationToken)).StalledAfterDays;
+
+    /// <summary>
+    /// The agency settings every case queue measures against (no-activity threshold, progress-
+    /// supplement interval, time zone for due dates), read in one query.
+    /// </summary>
+    public static async Task<CaseClock> GetClockAsync(
+        IApplicationDbContext db, Guid agencyId, DateTime nowUtc, CancellationToken cancellationToken)
+    {
+        string[] keys = [ConfigurationKeys.CaseStalledAfterDays, ConfigurationKeys.CaseSupplementIntervalDays, ConfigurationKeys.TimeZoneId, ConfigurationKeys.CaseFilingInCustodyDays];
+        var values = await db.AgencyConfigurations
+            .AsNoTracking()
+            .Where(c => c.AgencyId == agencyId && keys.Contains(c.Key))
+            .Select(c => new { c.Key, c.Value })
+            .ToListAsync(cancellationToken);
+        string? Value(string key) => values.FirstOrDefault(v => v.Key == key)?.Value?.Trim();
+
+        var stalled = int.TryParse(Value(ConfigurationKeys.CaseStalledAfterDays), out var s) && s is >= 1 and <= 365
+            ? s
+            : ConfigurationKeys.DefaultCaseStalledAfterDays;
+        var supplement = int.TryParse(Value(ConfigurationKeys.CaseSupplementIntervalDays), out var d) && d is >= 0 and <= 365
+            ? d
+            : ConfigurationKeys.DefaultCaseSupplementIntervalDays;
+
+        var custody = int.TryParse(Value(ConfigurationKeys.CaseFilingInCustodyDays), out var c) && c is >= 0 and <= 30 ? c : 0;
+
+        return new CaseClock(nowUtc, AgencyTimeZone.FromConfigValue(Value(ConfigurationKeys.TimeZoneId)), stalled, supplement, custody);
+    }
+
+    /// <summary>
+    /// Doing a task is for its assignee, the case's primary investigator, or a supervisor or admin.
+    /// </summary>
+    public static void EnsureCanDoTask(Case caseRecord, CaseTask task, Guid userId, ICurrentUserContext currentUser)
+    {
+        if (task.AssigneeUserId == userId || caseRecord.PrimaryInvestigatorUserId == userId ||
+            RoleNames.CaseManagers.Any(currentUser.IsInRole))
+            return;
+        throw new UnauthorizedAccessException("Only the person the task is for, the case's investigator or a supervisor can complete this task.");
+    }
+
+    /// <summary>
+    /// Changing or cancelling a task is for whoever assigned it, the case's primary investigator,
+    /// or a supervisor or admin. The assignee alone can't drop work they were given.
+    /// </summary>
+    public static void EnsureCanManageTask(Case caseRecord, CaseTask task, Guid userId, ICurrentUserContext currentUser, string action)
+    {
+        if (task.AssignedByUserId == userId || caseRecord.PrimaryInvestigatorUserId == userId ||
+            RoleNames.CaseManagers.Any(currentUser.IsInRole))
+            return;
+        throw new UnauthorizedAccessException($"Only whoever assigned the task, the case's investigator or a supervisor can {action} it.");
+    }
+
+    /// <summary>Checks <paramref name="typeCode"/> is an active <c>CaseActivityType</c> of the agency.</summary>
+    public static async Task EnsureActivityTypeAsync(
+        IApplicationDbContext db, Guid agencyId, string typeCode, string message, CancellationToken cancellationToken)
+    {
+        var known = await db.PicklistItems.AnyAsync(p =>
+            p.AgencyId == agencyId &&
+            p.PicklistType == PicklistTypes.CaseActivityType &&
+            p.Value == typeCode &&
+            p.IsActive, cancellationToken);
+        if (!known)
+            throw new InvalidOperationException(message);
+    }
+
+    /// <summary>Checks <paramref name="narrativeId"/>, when given, is a live narrative on the case's incident.</summary>
+    public static async Task EnsureNarrativeOnIncidentAsync(
+        IApplicationDbContext db, Case caseRecord, Guid? narrativeId, CancellationToken cancellationToken)
+    {
+        if (narrativeId is not { } id || id == Guid.Empty)
+            return;
+
+        var onIncident = await db.NarrativeLinks.AnyAsync(l =>
+            l.NarrativeId == id &&
+            l.OwnerType == NarrativeOwnerTypes.Incident &&
+            l.OwnerId == caseRecord.IncidentId, cancellationToken)
+            && await db.Narratives.AnyAsync(n => n.Id == id, cancellationToken);
+        if (!onIncident)
+            throw new InvalidOperationException("Link a supplement written on this case's incident.");
+    }
+
+    public static DateTime AsUtc(DateTime value) => value.Kind == DateTimeKind.Unspecified
+        ? DateTime.SpecifyKind(value, DateTimeKind.Utc)
+        : value.ToUniversalTime();
+
+    /// <summary>
+    /// Recording solvability factors is for the officer who wrote the report (who knows what the
+    /// report holds), the case's primary investigator, or a supervisor or admin.
+    /// </summary>
+    public static async Task EnsureCanAssessSolvabilityAsync(
+        IApplicationDbContext db, Case caseRecord, Guid userId, ICurrentUserContext currentUser, CancellationToken cancellationToken)
+    {
+        if (caseRecord.PrimaryInvestigatorUserId == userId || RoleNames.CaseManagers.Any(currentUser.IsInRole))
+            return;
+
+        var reportedBy = await db.Incidents.AsNoTracking()
+            .Where(i => i.Id == caseRecord.IncidentId)
+            .Select(i => (Guid?)i.CreatedBy)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (reportedBy == userId)
+            return;
+
+        throw new UnauthorizedAccessException(
+            "Only the reporting officer, the case's investigator or a supervisor can record the solvability factors.");
+    }
+
+    /// <summary>The agency's solvability weights and threshold, read in one query.</summary>
+    public static async Task<CaseScreeningSettings> GetScreeningSettingsAsync(
+        IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
+    {
+        string[] keys = [ConfigurationKeys.CaseSolvabilityWeights, ConfigurationKeys.CaseSolvabilityThreshold];
+        var values = await db.AgencyConfigurations
+            .AsNoTracking()
+            .Where(c => c.AgencyId == agencyId && keys.Contains(c.Key))
+            .Select(c => new { c.Key, c.Value })
+            .ToListAsync(cancellationToken);
+        string? Value(string key) => values.FirstOrDefault(v => v.Key == key)?.Value?.Trim();
+
+        var threshold = int.TryParse(Value(ConfigurationKeys.CaseSolvabilityThreshold), out var t) && t is >= 0 and <= 1000 ? t : 0;
+        return new CaseScreeningSettings(SolvabilityWeights.FromConfigValue(Value(ConfigurationKeys.CaseSolvabilityWeights)), threshold);
+    }
+
+    /// <summary>Whether the agency lets an investigator approve their own suspension or closure (<see cref="ConfigurationKeys.CaseClosureApproval"/>).</summary>
+    public static async Task<bool> AllowsSelfApprovalAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
+    {
+        var value = await db.AgencyConfigurations
+            .AsNoTracking()
+            .Where(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.CaseClosureApproval)
+            .Select(c => c.Value)
+            .FirstOrDefaultAsync(cancellationToken);
+        return CaseClosureApprovalModes.AllowsSelfApproval(value);
+    }
+
+    public static Task<bool> HasLinkedArrestAsync(IApplicationDbContext db, Case caseRecord, CancellationToken cancellationToken)
+        => db.IncidentArrestLinks.AnyAsync(l => l.IncidentId == caseRecord.IncidentId, cancellationToken);
+
+    /// <summary>
+    /// Suspending or closing in one step is for a supervisor or admin (who is then the approver), or
+    /// for the case's own investigator where the agency allows self-approval. Anyone else working
+    /// the case asks for approval instead. Whether a supervisor holding the case may approve their
+    /// own is left to the aggregate.
+    /// </summary>
+    public static void EnsureCanEndInOneStep(Case caseRecord, Guid userId, ICurrentUserContext currentUser, bool selfApprovalAllowed, string action)
+    {
+        if (RoleNames.CaseManagers.Any(currentUser.IsInRole))
+            return;
+        if (caseRecord.PrimaryInvestigatorUserId != userId)
+            throw new UnauthorizedAccessException($"Only the case's investigator or a supervisor can {action} this case.");
+        if (!selfApprovalAllowed)
+            throw new UnauthorizedAccessException($"A supervisor approves this. Ask for approval to {action} the case instead.");
+    }
+
+    /// <summary>Asking to suspend or close is for the case's primary investigator.</summary>
+    public static void EnsureIsInvestigator(Case caseRecord, Guid userId, string action)
+    {
+        if (caseRecord.PrimaryInvestigatorUserId != userId)
+            throw new UnauthorizedAccessException($"Only the case's investigator can ask to {action} it.");
+    }
+
+    public static Task<int> CountOpenTasksAsync(IApplicationDbContext db, Guid caseId, CancellationToken cancellationToken)
+        => db.CaseTasks.CountAsync(t => t.CaseId == caseId && t.Status == CaseTaskStatus.Open, cancellationToken);
+
+    /// <summary>
+    /// Opens a case on <paramref name="incident"/> and adds it to the context (not saved). In
+    /// "ReportingOfficer" intake the case starts assigned to the report's author when that user
+    /// can hold cases, so a small agency needs no second person; otherwise it waits in the queue.
+    /// </summary>
+    public static async Task<Case> OpenAsync(
+        IApplicationDbContext db,
+        ICaseAssigneeDirectory directory,
+        Incident incident,
+        Guid byUserId,
+        string intakeMode,
+        DateTime nowUtc,
+        CancellationToken cancellationToken)
+    {
+        var opened = CaseFactory.Open(incident, byUserId, nowUtc);
+
+        if (intakeMode == CaseIntakeModes.ReportingOfficer &&
+            incident.CreatedBy != Guid.Empty &&
+            await directory.CanHoldCasesAsync(incident.CreatedBy, incident.AgencyId, cancellationToken))
+        {
+            opened.Assign(incident.CreatedBy, unitId: null, "Reporting officer keeps the case.", byUserId, nowUtc);
+        }
+
+        db.Cases.Add(opened);
+        return opened;
+    }
+}

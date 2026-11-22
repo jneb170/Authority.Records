@@ -401,6 +401,14 @@ internal sealed class ProjectionUpdateTestDbContext(DbContextOptions<ProjectionU
     public DbSet<ArrestChargeLink> ArrestChargeLinks => throw new NotImplementedException();
     public DbSet<CitationChargeLink> CitationChargeLinks => throw new NotImplementedException();
     public DbSet<IncidentChargeLink> IncidentChargeLinks => throw new NotImplementedException();
+    public DbSet<Case> Cases => throw new NotImplementedException();
+    public DbSet<CaseActivity> CaseActivities => throw new NotImplementedException();
+    public DbSet<CaseTask> CaseTasks => throw new NotImplementedException();
+    public DbSet<CaseSolvabilityAssessment> CaseSolvabilityAssessments => throw new NotImplementedException();
+    public DbSet<CaseFiling> CaseFilings => throw new NotImplementedException();
+    public DbSet<CaseFilingPacket> CaseFilingPackets => throw new NotImplementedException();
+    public DbSet<CaseFilingExport> CaseFilingExports => throw new NotImplementedException();
+    public DbSet<CaseReadModel> CaseReadModels => throw new NotImplementedException();
     public DbSet<LocationReadModel> LocationReadModels => throw new NotImplementedException();
     public DbSet<MugshotReadModel> MugshotReadModels => throw new NotImplementedException();
     public DbSet<MugshotLinkReadModel> MugshotLinkReadModels => throw new NotImplementedException();
@@ -411,6 +419,13 @@ internal sealed class ProjectionUpdateTestDbContext(DbContextOptions<ProjectionU
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => throw new NotImplementedException();
     public DbSet<PicklistItem> PicklistItems => throw new NotImplementedException();
     public DbSet<PicklistSetting> PicklistSettings => throw new NotImplementedException();
+    public DbSet<NameInvolvement> NameInvolvements => throw new NotImplementedException();
+    public DbSet<LocationInvolvement> LocationInvolvements => throw new NotImplementedException();
+    public DbSet<InvolvementReadModel> InvolvementReadModels => throw new NotImplementedException();
+    public DbSet<NameMatchKeyReadModel> NameMatchKeyReadModels => throw new NotImplementedException();
+    public DbSet<NameNickname> NameNicknames => throw new NotImplementedException();
+    public DbSet<NameDuplicateCandidate> NameDuplicateCandidates => throw new NotImplementedException();
+    public DbSet<NameDuplicateScanState> NameDuplicateScanStates => throw new NotImplementedException();
 
     public void Detach<TEntity>(TEntity entity) where TEntity : class
         => Entry(entity).State = EntityState.Detached;
