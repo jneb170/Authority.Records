@@ -807,6 +807,7 @@ else if (_citation is not null)
                           EmptyTitle="No charges linked."
                           EmptyHint="Add citation-eligible charges in modify mode for this citation."
                           Charges="VisibleCharges"
+                          EffectiveOn="DateOnly.FromDateTime(_editVm.IssueDate)"
                           ModifyMode="_modifyMode"
                           CitationEligibleOnly="true"
                           OnChargeSelected="LinkChargeAsync"
@@ -2255,15 +2256,7 @@ else if (_citation is not null)
                 .ToList();
 
     private static RecordChargeDto MapCharge(ChargeDto charge, DateTime linkedAtUtc) =>
-        new(
-            charge.Id,
-            charge.OffenseName,
-            charge.UcrCode,
-            charge.ChargeLevel,
-            charge.StateClass,
-            charge.IsCitationEligible,
-            charge.IsActive,
-            linkedAtUtc);
+        RecordChargeDto.FromCharge(charge, linkedAtUtc);
 
     private static IncidentCitationLinkDto MapIncidentLink(IncidentDto incident, DateTime linkedAtUtc) =>
         new(

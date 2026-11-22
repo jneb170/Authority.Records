@@ -26,4 +26,6 @@ public interface IIncidentService
     Task ReleaseLockAsync(Guid id);
     Task SoftDeleteAsync(Guid id);
     Task RestoreAsync(Guid id);
+    Task VoidAsync(Guid id, string reason);
+    Task<IReadOnlyList<IncidentDto>> GetDeletedAsync();
 }

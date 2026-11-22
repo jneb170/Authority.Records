@@ -31,7 +31,7 @@ public sealed class CorrectChargeCodesHandler : IRequestHandler<CorrectChargeCod
             .ToList();
 
         var charges = await _dbContext.Charges
-            .Where(c => c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId && names.Contains(c.OffenseName))
+            .Where(c => c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId && c.DpsListVersion == null && names.Contains(c.OffenseName))
             .ToListAsync(cancellationToken);
 
         var changed = 0;
@@ -62,15 +62,12 @@ public sealed class CorrectChargeCodesHandler : IRequestHandler<CorrectChargeCod
                     continue;
                 }
 
-                charge.Update(
+                charge.CorrectUcrClassification(
                     item.OffenseName.Trim(),
                     item.UcrCategory.Trim(),
                     item.NibrsGroup.Trim(),
                     item.CrimeAgainst.Trim(),
-                    item.UcrCode.Trim(),
-                    charge.ChargeLevel,
-                    charge.StateClass,
-                    charge.IsCitationEligible);
+                    item.UcrCode.Trim());
                 changed++;
             }
         }

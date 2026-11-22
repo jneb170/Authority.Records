@@ -52,8 +52,8 @@ attribute accepts comma-separated lists, and `RoleGroups` holds the shared ones:
 | Group | Roles | Requests |
 |---|---|---|
 | `RoleGroups.RecordWriters` | Admin, Supervisor, Officer, Records | Create and edit: locks, open, close, archive, links, narratives, mugshots, record numbers. The five create pages carry the same group in `[Authorize(Roles = ...)]` |
-| `RoleGroups.AdminOrSupervisor` | Admin, Supervisor | Every `SoftDelete*` and `Restore*` command; picklist item and setting changes, charge seeding, test-data generators |
-| `RoleGroups.AgencyStaff` | Admin, Supervisor, Officer, Dispatcher, Records | Every records query (records, dashboard, map, picklists, charges, configuration reads, mugshot content), plus picklist default seeding, which `GetPicklistItemsQuery` sends while any reader views a form. The `/mugshots/{id}` endpoint requires the same group |
+| `RoleGroups.AdminOrSupervisor` | Admin, Supervisor | Every `SoftDelete*` and `Restore*` command, `VoidIncidentCommand` and `GetDeletedIncidentsQuery`; picklist item and setting changes, charge seeding, test-data generators |
+| `RoleGroups.AgencyStaff` | Admin, Supervisor, Officer, Dispatcher, Records | Every other records query (records, dashboard, map, picklists, charges, configuration reads, mugshot content), plus picklist default seeding, which `GetPicklistItemsQuery` sends while any reader views a form. The `/mugshots/{id}` endpoint requires the same group |
 | `RoleNames.Admin` | Admin | Charge catalog changes, agency configuration, jurisdiction hotkeys and maps key, read-model rebuild, the jurisdiction audit log query |
 | `RoleNames.Super` | Super | The cross-jurisdiction audit log query only |
 

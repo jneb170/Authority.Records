@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.ValueObjects;
 
 namespace Modules.Records.Application.Admin.Commands.RebuildReadModels;
@@ -214,6 +215,8 @@ public sealed class RebuildReadModelsHandler
             rm.ApplyLocationChanged(i.LocationId);
             rm.ApplyOccurredOnChanged(i.OccurredOn);
             if (i.IsDeleted) rm.ApplyDeleted();
+            if (i.Status == RecordStatus.Voided)
+                rm.ApplyVoided(i.VoidReason ?? string.Empty, i.VoidedAtUtc ?? i.ModifiedAt ?? i.CreatedAt, i.VoidedByUserId ?? Guid.Empty);
             rm.ApplyModifiedAudit(i.ModifiedBy, i.ModifiedAt);
 
             // Set denormalised counts directly via multiple increments would be slow;
