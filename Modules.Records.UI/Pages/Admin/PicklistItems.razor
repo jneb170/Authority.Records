@@ -5,6 +5,8 @@
 @inject NavigationManager Nav
 @inject IKeyboardShortcutService ShortcutService
 @using Microsoft.AspNetCore.Authorization
+@using Modules.Records.Application.Picklists.Commands.ImportNcicCodeTable
+@using Modules.Records.Application.Picklists.Ncic
 @using Modules.Records.Domain.Common
 @using Modules.Records.UI.Helpers
 @using Modules.Records.UI.Services
@@ -75,12 +77,101 @@ else
         </div>
     }
 
+    @if (_ncicTable is not null)
+    {
+        <div class="card mb-3" id="ncicCodeTable">
+            <div class="card-header"><strong><i class="bi bi-journal-code me-1"></i>NCIC code table</strong></div>
+            <div class="card-body">
+                <p class="small mb-2">
+                    The NCIC <strong>@_ncicTable.NcicField</strong> table (@_ncicTable.Title) holds
+                    <strong>@_ncicTable.Codes.Count.ToString("N0")</strong> codes, from the FBI's codes as
+                    @NcicCodeTables.SourceSummary published them.
+                    Loading adds the codes this list does not have yet. It never removes, relabels or switches on
+                    an item that is already here.
+                </p>
+                <p class="small text-muted mb-0">
+                    NIEM is a public copy of the FBI's codes and can lag its technical updates. Your agency's current
+                    NCIC Code Manual, from your CJIS Systems Agency, is the authority: check new or changed codes against it.
+                </p>
+
+                @if (_importResult is not null)
+                {
+                    <div class="alert alert-info mt-3 mb-0" id="ncicImportResult">
+                        <button type="button" class="btn-close float-end" aria-label="Dismiss message" @onclick="() => _importResult = null"></button>
+                        <div>
+                            @(_importResult.Added == 0
+                                ? "No codes added: this list already has every code in the table."
+                                : $"{_importResult.Added:N0} codes added.")
+                            @if (_importResult.Added > 0 && _importResult.AlreadyPresent > 0)
+                            {
+                                <span> @_importResult.AlreadyPresent.ToString("N0") were already in the list and were left as they are.</span>
+                            }
+                        </div>
+                        @if (_importResult.NotInTable.Count > 0)
+                        {
+                            <div class="mt-2">
+                                @_importResult.NotInTable.Count.ToString("N0") @(_importResult.NotInTable.Count == 1 ? "item in this list has a code" : "items in this list have codes")
+                                that the NCIC table does not:
+                                <ul class="mb-1 mt-1" id="ncicNotInTable">
+                                    @foreach (var item in _importResult.NotInTable.Take(NotInTableShown))
+                                    {
+                                        <li class="@(item.IsActive ? "" : "text-muted")"><code>@item.Value</code> @item.Label@(item.IsActive ? "" : " (inactive)")</li>
+                                    }
+                                    @if (_importResult.NotInTable.Count > NotInTableShown)
+                                    {
+                                        <li>and @(_importResult.NotInTable.Count - NotInTableShown) more</li>
+                                    }
+                                </ul>
+                                <div class="small">
+                                    Nothing was changed. NIBRS codes NCIC lacks, such as race P and ethnicity U, are needed
+                                    for crime reporting and should stay; deactivate any other code that should not be used.
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+            <AuthorizeView Roles="@RoleNames.Admin" Context="ncicAuth">
+                <div class="card-footer d-flex justify-content-end">
+                    <button class="btn btn-sm btn-primary" id="loadNcicCodes" @onclick="ImportNcicAsync" disabled="@_importing">
+                        @if (_importing)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1"></span>
+                        }
+                        else
+                        {
+                            <i class="bi bi-cloud-download me-1"></i>
+                        }
+                        Load NCIC codes
+                    </button>
+                </div>
+            </AuthorizeView>
+        </div>
+    }
+
     @if (!_items.Any())
     {
         <p class="text-muted">No items yet. Add the first one above.</p>
     }
     else
     {
+        @if (_items.Count > FilterThreshold)
+        {
+            <div class="row g-2 align-items-end mb-2">
+                <div class="col-md-6">
+                    <label class="form-label" for="picklistFilter">Find an item</label>
+                    <input id="picklistFilter" class="form-control form-control-sm" placeholder="Code or label"
+                           value="@_filter" @oninput="e => _filter = e.Value?.ToString() ?? string.Empty" />
+                </div>
+                <div class="col-md-6 small text-muted" id="picklistShownCount">
+                    @{ var matching = MatchingItems.Count(); }
+                    @(matching > MaxRows
+                        ? $"Showing the first {MaxRows:N0} of {matching:N0} items. Type a code or part of a label to narrow the list."
+                        : $"{matching:N0} of {_items.Count:N0} items.")
+                </div>
+            </div>
+        }
+
         <table class="table table-sm align-middle">
             <thead>
                 <tr>
@@ -93,7 +184,7 @@ else
                 </tr>
             </thead>
             <tbody>
-                @foreach (var item in _items.OrderBy(i => i.SortOrder))
+                @foreach (var item in MatchingItems.Take(MaxRows))
                 {
                     <tr class="@(item.IsActive ? "" : "text-muted")">
                         <td>
@@ -160,6 +251,30 @@ else
     private string _newLabel = string.Empty;
     private int _newSortOrder;
 
+    // Long NCIC tables (vehicle makes run past ten thousand) are filtered and capped, so the
+    // page does not render every row.
+    private const int FilterThreshold = 25;
+    private const int MaxRows = 200;
+    private const int NotInTableShown = 20;
+    private string _filter = string.Empty;
+
+    private NcicCodeTable? _ncicTable;
+    private NcicCodeTableImportResult? _importResult;
+    private bool _importing;
+
+    private IEnumerable<PicklistItemDto> MatchingItems
+    {
+        get
+        {
+            var filter = _filter.Trim();
+            var items = _items.OrderBy(i => i.SortOrder).AsEnumerable();
+            return filter.Length == 0
+                ? items
+                : items.Where(i => i.Value.Contains(filter, StringComparison.OrdinalIgnoreCase)
+                                || i.Label.Contains(filter, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
     private Guid? _editingId;
     private string _editLabel = string.Empty;
     private int _editSortOrder;
@@ -167,6 +282,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         ShortcutService.OnNew += HandleShortcutNew;
+        _ncicTable = NcicCodeTables.For(PicklistType);
         await LoadAsync();
     }
 
@@ -222,6 +338,26 @@ else
 
     private Task ActivateAsync(Guid id) =>
         RunAsync(() => PicklistService.ActivateItemAsync(id), "Item activated.");
+
+    private async Task ImportNcicAsync()
+    {
+        _importing = true;
+        _importResult = null;
+        _error = null;
+        try
+        {
+            _importResult = await PicklistService.ImportNcicCodeTableAsync(PicklistType);
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _importing = false;
+        }
+    }
 
     private async Task ToggleRequiredAsync(ChangeEventArgs e)
     {

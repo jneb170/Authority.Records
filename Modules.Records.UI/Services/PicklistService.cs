@@ -3,6 +3,7 @@ using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Picklists.Commands.ActivatePicklistItem;
 using Modules.Records.Application.Picklists.Commands.CreatePicklistItem;
 using Modules.Records.Application.Picklists.Commands.DeactivatePicklistItem;
+using Modules.Records.Application.Picklists.Commands.ImportNcicCodeTable;
 using Modules.Records.Application.Picklists.Commands.SetPicklistSetting;
 using Modules.Records.Application.Picklists.Commands.UpdatePicklistItem;
 using Modules.Records.Application.Picklists.Queries.GetPicklistItems;
@@ -44,4 +45,7 @@ public sealed class PicklistService : IPicklistService
 
     public Task ActivateItemAsync(Guid itemId) =>
         _sender.Send(new ActivatePicklistItemCommand(itemId));
+
+    public Task<NcicCodeTableImportResult> ImportNcicCodeTableAsync(string picklistType) =>
+        _sender.Send(new ImportNcicCodeTableCommand(picklistType));
 }

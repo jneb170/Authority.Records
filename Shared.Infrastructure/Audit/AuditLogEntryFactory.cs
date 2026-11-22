@@ -160,6 +160,12 @@ internal static class AuditLogEntryFactory
                 : new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} changed from \"{set.PreviousValue}\" to \"{set.Value}\".");
         }
 
+        if (domainEvent is PicklistCodeTableImportedDomainEvent imported)
+        {
+            return new AuditLogMetadata("Information", "Picklist", "Imported",
+                $"{imported.Added} codes loaded into the {imported.PicklistType} picklist from {imported.Source}.");
+        }
+
         if (domainEvent is AgencyConfigurationDeletedDomainEvent deleted)
         {
             return new AuditLogMetadata("Warning", "Configuration", "Deleted",

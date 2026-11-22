@@ -244,4 +244,33 @@ public sealed class PicklistItemTests
     }
 
     #endregion
+
+    [Fact]
+    public void ImportCodeTable_AddsOnlyNewCodes_InOrder_WithOneEventForTheBatch()
+    {
+        var items = PicklistItem.ImportCodeTable(
+            TestJurisdictionId, TestAgencyId, "VehicleMake", "the NCIC VMA table",
+            [("FORD", "FORD"), ("CHEV", "CHEVROLET"), ("toyt", "TOYOTA"), ("CHEV", "DUPLICATE"), ("", "BLANK")],
+            existingValues: ["TOYT"],
+            firstSortOrder: 7);
+
+        Assert.Equal(["FORD", "CHEV"], items.Select(i => i.Value));
+        Assert.Equal([7, 8], items.Select(i => i.SortOrder));
+        Assert.All(items, i => Assert.True(i.IsActive && i.IsSystemDefault));
+        Assert.All(items, i => Assert.Equal((TestJurisdictionId, TestAgencyId, "VehicleMake"), (i.JurisdictionId, i.AgencyId, i.PicklistType)));
+
+        var imported = Assert.IsType<PicklistCodeTableImportedDomainEvent>(Assert.Single(items[0].DomainEvents));
+        Assert.Equal(("VehicleMake", "the NCIC VMA table", 2), (imported.PicklistType, imported.Source, imported.Added));
+        Assert.Empty(items[1].DomainEvents);
+    }
+
+    [Fact]
+    public void ImportCodeTable_WhenEveryCodeIsHeld_AddsNothing()
+    {
+        var items = PicklistItem.ImportCodeTable(
+            TestJurisdictionId, TestAgencyId, "Sex", "the NCIC SEX table",
+            [("M", "MALE"), ("F", "FEMALE")], existingValues: ["m", "F"], firstSortOrder: 0);
+
+        Assert.Empty(items);
+    }
 }
