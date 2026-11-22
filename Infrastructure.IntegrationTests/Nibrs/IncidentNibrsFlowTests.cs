@@ -142,6 +142,73 @@ public sealed class IncidentNibrsFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task The_prefilled_age_is_measured_on_the_agency_local_date()
+    {
+        // 2026-03-15 01:00 UTC is 14 March, 8 pm in Central time (the default agency zone): the
+        // day before the 26th birthday.
+        var nameId = await CreatePersonAsync("BELL", "AVA", new DateTime(2000, 3, 15), "F", "W");
+        var incidentId = await CreateIncidentAsync(open: false);
+        await SetOccurredOnAsync(incidentId, new DateTime(2026, 3, 15, 1, 0, 0, DateTimeKind.Utc));
+        await Send(new SaveIncidentOffenseCommand(incidentId, null, "13B", KnifeAssault with { Weapons = [new NibrsWeapon("40")] }));
+
+        await Send(new SaveIncidentVictimCommand(incidentId, null, new IncidentVictimDetails { VictimType = "I", NameId = nameId, OffenseCodes = ["13B"] }));
+
+        Assert.Equal("25", Assert.Single((await NibrsAsync(incidentId)).Victims).Details.Age);
+    }
+
+    [Fact]
+    public async Task Relinking_to_a_different_name_replaces_the_previous_persons_descriptors()
+    {
+        var father = await CreatePersonAsync("SMITH", "JOHN", new DateTime(1980, 1, 1), "M", "W");
+        var son = await CreatePersonAsync("SMITH", "JOHN JR", new DateTime(2007, 1, 1), "M", "B");
+        var incidentId = await CreateIncidentAsync(open: false);
+        await SetOccurredOnAsync(incidentId, new DateTime(2026, 6, 15, 17, 0, 0, DateTimeKind.Utc));
+        await Send(new SaveIncidentOffenseCommand(incidentId, null, "13B", KnifeAssault with { Weapons = [new NibrsWeapon("40")] }));
+        var offenderId = await Send(new SaveIncidentOffenderCommand(incidentId, null, new IncidentOffenderDetails { NameId = father }));
+
+        // The caller sends back what it showed: the father's age and race, now with the son's name.
+        var stored = Assert.Single((await NibrsAsync(incidentId)).Offenders).Details;
+        Assert.Equal(("46", "W"), (stored.Age, stored.Race));
+        await Send(new SaveIncidentOffenderCommand(incidentId, offenderId, stored with { NameId = son }));
+
+        var relinked = Assert.Single((await NibrsAsync(incidentId)).Offenders).Details;
+        Assert.Equal(("19", "M", "B"), (relinked.Age, relinked.Sex, relinked.Race));
+
+        // A value the officer changed by hand is still kept.
+        await Send(new SaveIncidentOffenderCommand(incidentId, offenderId, relinked with { NameId = father, Race = "U" }));
+        var changed = Assert.Single((await NibrsAsync(incidentId)).Offenders).Details;
+        Assert.Equal(("46", "U"), (changed.Age, changed.Race));
+    }
+
+    [Fact]
+    public async Task Only_a_person_victim_can_be_linked_to_a_name()
+    {
+        var nameId = await CreatePersonAsync("OWENS", "DANA", new DateTime(1985, 5, 5), "F", "W");
+        var incidentId = await CreateIncidentAsync(open: false);
+        await Send(new SaveIncidentOffenseCommand(incidentId, null, "220", new IncidentOffenseDetails
+        {
+            AttemptedCompleted = "C", OffenderSuspectedOfUsing = ["N"], BiasMotivations = ["88"], LocationType = "20", MethodOfEntry = "F",
+        }));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SaveIncidentVictimCommand(incidentId, null,
+            new IncidentVictimDetails { VictimType = "B", NameId = nameId, OffenseCodes = ["220"] })));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SaveIncidentVictimCommand(incidentId, null,
+            new IncidentVictimDetails { VictimType = "B", NameId = Guid.NewGuid(), OffenseCodes = ["220"] })));
+        Assert.Empty((await NibrsAsync(incidentId)).Victims);
+    }
+
+    private async Task<Guid> CreatePersonAsync(string last, string first, DateTime dob, string sex, string race)
+    {
+        var sexId = await RoleAsync(PicklistTypes.Sex, sex);
+        var raceId = await RoleAsync(PicklistTypes.Race, race);
+        var record = await Send(new Modules.Records.Application.Names.Commands.CreateName.CreateNameCommand(
+            "Person", last, first, null, sexId, raceId, dob, null, null, null, null, null, null,
+            null, null, null, null, null, true, null));
+        await using var db = CreateDb();
+        return await db.Names.Where(n => n.RecordNumber == record).Select(n => n.Id).SingleAsync();
+    }
+
+    [Fact]
     public async Task An_opened_incident_needs_the_editors_lock()
     {
         var incidentId = await CreateIncidentAsync(open: true);

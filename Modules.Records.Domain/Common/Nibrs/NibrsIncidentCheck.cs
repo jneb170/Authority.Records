@@ -304,6 +304,8 @@ public static class NibrsIncidentCheck
             Report("483", "Officer activity, assignment and other-agency ORI apply only to a law enforcement officer victim. Clear them.");
         }
 
+        // The DE 26 guidance says the only valid range for an officer is within 17-98, so both ends
+        // of a range are tested here, not the stored average used by 450 and 550.
         if (type == NibrsCodes.VictimLawEnforcement && age is { IsUnknown: false } && (age.IsInfant || age.Low < 17 || age.High > 98))
             Report("452", "An officer victim's age is 17 to 98, or 00 if unknown.");
 
@@ -410,10 +412,12 @@ public static class NibrsIncidentCheck
 
             if (relationship.Code == NibrsCodes.RelationshipSpouse)
             {
-                if (victim.ParsedAge is { IsUnknown: false } victimAge && victimAge.High < 13)
+                // DE 26 and DE 37 store a range as its truncated average, which is the age these
+                // edits read: "1015" is stored as 12 and is rejected.
+                if (victim.ParsedAge is { IsUnknown: false } victimAge && victimAge.Years < 13)
                     report("450", "A victim under 13 can't be reported as the offender's spouse.");
 
-                if (offender.ParsedAge is { IsUnknown: false } offenderAge && offenderAge.High < 13)
+                if (offender.ParsedAge is { IsUnknown: false } offenderAge && offenderAge.Years < 13)
                     report("550", $"Offender {offender.SequenceLabel} is under 13 and can't be reported as the victim's spouse.");
             }
         }

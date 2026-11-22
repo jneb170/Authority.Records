@@ -27,10 +27,15 @@ public sealed record IncidentNibrsDto(
     /// <summary>Linked charges point to a Group A offense, but none is reported yet.</summary>
     public bool ChargesSuggestGroupA => Offenses.Count == 0 && Charges.Any(c => c.GroupACandidates.Count > 0);
 
-    /// <summary>Codes of linked charges that map to one Group A offense not reported yet.</summary>
+    /// <summary>
+    /// Codes of linked charges that map to one Group A offense not reported yet, as many as still fit
+    /// under the limit of <see cref="IncidentOffense.MaxPerIncident"/> offenses (none once it is reached).
+    /// </summary>
     public IReadOnlyList<string> UnreportedChargeCodes =>
         Charges.Select(c => c.SingleGroupACode).OfType<string>().Distinct()
-            .Where(code => Offenses.All(o => o.OffenseCode != code)).ToList();
+            .Where(code => Offenses.All(o => o.OffenseCode != code))
+            .Take(Math.Max(0, IncidentOffense.MaxPerIncident - Offenses.Count))
+            .ToList();
 }
 
 public sealed record IncidentOffenseDto(Guid Id, string OffenseCode, string OffenseName, string CrimeAgainst, IncidentOffenseDetails Details);

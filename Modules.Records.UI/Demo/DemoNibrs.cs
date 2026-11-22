@@ -14,7 +14,7 @@ namespace Modules.Records.UI.Demo;
 /// what a reported incident looks like. Four are complete and pass the NIBRS check; the robbery is
 /// left half-finished (no weapon, no injury) so the check has something to list.
 /// <para>
-/// Runs on every start and is idempotent: an incident that already has an offense is left alone,
+/// Runs on every start and is idempotent: an incident that already has an offense, victim or offender is left alone,
 /// so a visitor's changes are kept. Several seeded incidents are closed, which no user can edit, so
 /// this works on the aggregate with a seeding context that may lock and change closed records, then
 /// releases the lock.
@@ -107,7 +107,9 @@ internal static class DemoNibrs
     private static async Task ApplyAsync(AppDbContext db, Guid jurisdictionId, Guid userId, Script script)
     {
         var incident = await db.Incidents.FirstOrDefaultAsync(i => i.JurisdictionId == jurisdictionId && i.IncidentNum == script.IncidentNum);
-        if (incident is null || incident.IsDeleted || incident.Status == RecordStatus.Voided || incident.Offenses.Count > 0)
+        // Anything already entered, even only a victim or an offender, is the visitor's: leave it.
+        if (incident is null || incident.IsDeleted || incident.Status == RecordStatus.Voided
+            || incident.Offenses.Count > 0 || incident.Victims.Count > 0 || incident.Offenders.Count > 0)
             return;
 
         // Someone is editing it: try again on the next start.

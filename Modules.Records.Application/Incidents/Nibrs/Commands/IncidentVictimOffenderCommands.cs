@@ -39,7 +39,8 @@ public sealed class SaveIncidentVictimHandler(
     {
         var incident = await IncidentNibrsSupport.LoadAsync(db, tenant, request.IncidentId, cancellationToken);
         var details = request.Details.NameId == Guid.Empty ? request.Details with { NameId = null } : request.Details;
-        details = await IncidentNibrsSupport.PrefillAsync(db, incident, details, cancellationToken);
+        var stored = request.VictimId is { } existingId ? incident.Victims.FirstOrDefault(v => v.Id == existingId)?.Details : null;
+        details = await IncidentNibrsSupport.PrefillAsync(db, incident, details, cancellationToken, stored);
 
         Guid id;
         if (request.VictimId is { } victimId && victimId != Guid.Empty)
@@ -110,7 +111,8 @@ public sealed class SaveIncidentOffenderHandler(
     {
         var incident = await IncidentNibrsSupport.LoadAsync(db, tenant, request.IncidentId, cancellationToken);
         var details = request.Details.NameId == Guid.Empty ? request.Details with { NameId = null } : request.Details;
-        details = await IncidentNibrsSupport.PrefillAsync(db, incident, details, cancellationToken);
+        var stored = request.OffenderId is { } existingId ? incident.Offenders.FirstOrDefault(o => o.Id == existingId)?.Details : null;
+        details = await IncidentNibrsSupport.PrefillAsync(db, incident, details, cancellationToken, stored);
 
         Guid id;
         if (request.OffenderId is { } offenderId && offenderId != Guid.Empty)

@@ -55,38 +55,86 @@ public static class IncidentNibrsSupport
         return new NameDescriptors(age, Code(name.SexId, NibrsCodes.Sex), Code(name.RaceId, NibrsCodes.Race), Code(name.EthnicityId, NibrsCodes.Ethnicity));
     }
 
-    /// <summary>Fills blank victim descriptors from the linked name; what the officer entered wins.</summary>
-    public static async Task<IncidentVictimDetails> PrefillAsync(
-        IApplicationDbContext db, Incident incident, IncidentVictimDetails details, CancellationToken cancellationToken)
+    /// <summary>
+    /// The calendar date of the incident in the agency's time zone, which is the date NIBRS ages
+    /// are measured on. <see cref="Incident.OccurredOn"/> is stored in UTC, so an evening incident
+    /// in a US agency is already the next day in UTC.
+    /// </summary>
+    public static async Task<DateTime?> IncidentLocalDateAsync(IApplicationDbContext db, Incident incident, CancellationToken cancellationToken)
     {
-        if (details.NameId is not { } nameId || details.VictimType is not (NibrsCodes.VictimIndividual or NibrsCodes.VictimLawEnforcement))
-            return details;
+        if (incident.OccurredOn is not { } occurredUtc)
+            return null;
 
-        var name = await ReadNameAsync(db, nameId, incident.OccurredOn, allowInfantCodes: true, cancellationToken);
-        return details with
-        {
-            Age = Blank(details.Age) ? name.Age : details.Age,
-            Sex = Blank(details.Sex) ? name.Sex : details.Sex,
-            Race = Blank(details.Race) ? name.Race : details.Race,
-            Ethnicity = Blank(details.Ethnicity) ? name.Ethnicity : details.Ethnicity,
-        };
+        var zoneId = await db.AgencyConfigurations.AsNoTracking()
+            .Where(c => c.AgencyId == incident.AgencyId && c.Key == ConfigurationKeys.TimeZoneId)
+            .Select(c => c.Value)
+            .FirstOrDefaultAsync(cancellationToken);
+        return ToAgencyDate(occurredUtc, AgencyTimeZone.FromConfigValue(zoneId));
     }
 
-    /// <summary>Fills blank offender descriptors from the linked name; what the officer entered wins.</summary>
-    public static async Task<IncidentOffenderDetails> PrefillAsync(
-        IApplicationDbContext db, Incident incident, IncidentOffenderDetails details, CancellationToken cancellationToken)
+    /// <summary>The agency-local calendar date of a UTC instant.</summary>
+    public static DateTime ToAgencyDate(DateTime utc, TimeZoneInfo zone) =>
+        TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), zone).Date;
+
+    /// <summary>
+    /// Fills blank victim descriptors from the linked name; what the officer entered wins. When the
+    /// victim is relinked to a different name, descriptors still equal to the ones stored for the
+    /// previous name came from that person and are replaced by the new name's.
+    /// </summary>
+    public static async Task<IncidentVictimDetails> PrefillAsync(
+        IApplicationDbContext db, Incident incident, IncidentVictimDetails details, CancellationToken cancellationToken,
+        IncidentVictimDetails? stored = null)
     {
         if (details.NameId is not { } nameId)
             return details;
 
-        var name = await ReadNameAsync(db, nameId, incident.OccurredOn, allowInfantCodes: false, cancellationToken);
+        if (details.VictimType is not (NibrsCodes.VictimIndividual or NibrsCodes.VictimLawEnforcement))
+            throw new InvalidOperationException("Only an individual or law enforcement officer victim can be linked to a name.");
+
+        var name = await ReadNameAsync(db, nameId, await IncidentLocalDateAsync(db, incident, cancellationToken), allowInfantCodes: true, cancellationToken);
+        var relinked = stored?.NameId is { } previous && previous != nameId;
         return details with
         {
-            Age = Blank(details.Age) ? name.Age : details.Age,
-            Sex = Blank(details.Sex) ? name.Sex : details.Sex,
-            Race = Blank(details.Race) ? name.Race : details.Race,
-            Ethnicity = Blank(details.Ethnicity) ? name.Ethnicity : details.Ethnicity,
+            Age = Fill(details.Age, stored?.Age, relinked, name.Age),
+            Sex = Fill(details.Sex, stored?.Sex, relinked, name.Sex),
+            Race = Fill(details.Race, stored?.Race, relinked, name.Race),
+            Ethnicity = Fill(details.Ethnicity, stored?.Ethnicity, relinked, name.Ethnicity),
         };
+    }
+
+    /// <summary>
+    /// Fills blank offender descriptors from the linked name; what the officer entered wins. A
+    /// relinked offender is handled as for a victim.
+    /// </summary>
+    public static async Task<IncidentOffenderDetails> PrefillAsync(
+        IApplicationDbContext db, Incident incident, IncidentOffenderDetails details, CancellationToken cancellationToken,
+        IncidentOffenderDetails? stored = null)
+    {
+        if (details.NameId is not { } nameId)
+            return details;
+
+        var name = await ReadNameAsync(db, nameId, await IncidentLocalDateAsync(db, incident, cancellationToken), allowInfantCodes: false, cancellationToken);
+        var relinked = stored?.NameId is { } previous && previous != nameId;
+        return details with
+        {
+            Age = Fill(details.Age, stored?.Age, relinked, name.Age),
+            Sex = Fill(details.Sex, stored?.Sex, relinked, name.Sex),
+            Race = Fill(details.Race, stored?.Race, relinked, name.Race),
+            Ethnicity = Fill(details.Ethnicity, stored?.Ethnicity, relinked, name.Ethnicity),
+        };
+    }
+
+    /// <summary>
+    /// The name's value when the entered one is blank, or when the record was relinked and the
+    /// entered value is just the previous person's carried over.
+    /// </summary>
+    private static string? Fill(string? entered, string? stored, bool relinked, string? fromName)
+    {
+        if (Blank(entered))
+            return fromName;
+        if (relinked && string.Equals(entered!.Trim(), stored?.Trim(), StringComparison.OrdinalIgnoreCase))
+            return fromName;
+        return entered;
     }
 
     private static bool Blank(string? value) => string.IsNullOrWhiteSpace(value);

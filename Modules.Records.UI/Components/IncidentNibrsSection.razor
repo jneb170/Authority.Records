@@ -295,7 +295,7 @@
                     @for (var i = 0; i < 5; i++)
                     {
                         var index = i;
-                        if (index > 0 && (string.IsNullOrEmpty(_offense.Bias[index - 1]) || _offense.Bias[index - 1] is "88" or "99"))
+                        if (!ShowsSlot(_offense.Bias, index, EndsBiasList))
                             break;
                         <select id="nibrs-bias-@index" class="form-select form-select-sm mb-1" value="@_offense.Bias[index]"
                                 @onchange="e => _offense.Bias[index] = e.Value?.ToString()">
@@ -315,7 +315,7 @@
                         @for (var i = 0; i < 3; i++)
                         {
                             var index = i;
-                            if (index > 0 && (string.IsNullOrEmpty(_offense.Weapons[index - 1]) || _offense.Weapons[index - 1] == "99"))
+                            if (!ShowsSlot(_offense.Weapons, index, EndsWeaponList))
                                 break;
                             <div class="d-flex gap-2 align-items-center mb-1">
                                 <select id="nibrs-weapon-@index" class="form-select form-select-sm" value="@_offense.Weapons[index]"
@@ -347,7 +347,7 @@
                         @for (var i = 0; i < 3; i++)
                         {
                             var index = i;
-                            if (index > 0 && string.IsNullOrEmpty(_offense.Activities[index - 1]))
+                            if (!ShowsSlot(_offense.Activities, index, EndsNoList))
                                 break;
                             <select id="nibrs-activity-@index" class="form-select form-select-sm mb-1" value="@_offense.Activities[index]"
                                     @onchange="e => _offense.Activities[index] = e.Value?.ToString()">
@@ -574,7 +574,7 @@
                         @for (var i = 0; i < 2; i++)
                         {
                             var index = i;
-                            if (index > 0 && (string.IsNullOrEmpty(_victim.Circumstances[0]) || NibrsCodeRules.NibrsCircumstanceCategory(_victim.Circumstances[0]!) != "assault" || _victim.Circumstances[0] == "10"))
+                            if (!ShowsSlot(_victim.Circumstances, index, EndsCircumstanceList))
                                 break;
                             <select id="nibrs-circ-@index" class="form-select form-select-sm mb-1" value="@_victim.Circumstances[index]"
                                     @onchange="e => _victim.Circumstances[index] = e.Value?.ToString()">
@@ -905,10 +905,15 @@
     private void OnNameSelected(NameDto name)
     {
         var display = string.IsNullOrWhiteSpace(name.FirstName) ? name.LastOrBusinessName : $"{name.LastOrBusinessName}, {name.FirstName}";
-        if (_editing == "victim")
-            (_victim.NameId, _victim.NameDisplay) = (name.Id, display);
-        else if (_editing == "offender")
-            (_offender.NameId, _offender.NameDisplay) = (name.Id, display);
+        PersonForm? form = _editing == "victim" ? _victim : _editing == "offender" ? _offender : null;
+        if (form is not null)
+        {
+            // A different person: the age, sex, race and ethnicity on the form were the previous
+            // person's. Clear them so the save fills them in from the new name.
+            if (form.NameId is { } previous && previous != name.Id)
+                (form.Age, form.Sex, form.Race, form.Ethnicity) = (null, null, null, null);
+            (form.NameId, form.NameDisplay) = (name.Id, display);
+        }
         _showNameModal = false;
     }
 
@@ -922,6 +927,21 @@
     }
 
     private static string? Value(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    // A multi-value field is a column of selects: the next one appears once the one above is filled
+    // and is not a value that must stand alone. The form and ToDetails use the same test, so a value
+    // left in a slot that is no longer shown is never saved.
+    private static bool EndsBiasList(string code) => code is "88" or "99";
+    private static bool EndsWeaponList(string code) => code == "99";
+    private static bool EndsCircumstanceList(string code) => NibrsCodeRules.NibrsCircumstanceCategory(code) != "assault" || code == "10";
+    private static bool EndsNoList(string code) => false;
+
+    private static bool ShowsSlot(string?[] slots, int index, Func<string, bool> endsList) =>
+        index == 0 || (Value(slots[index - 1]) is { } above && !endsList(above) && ShowsSlot(slots, index - 1, endsList));
+
+    /// <summary>The indexes of the slots the form shows.</summary>
+    private static IEnumerable<int> ShownSlots(string?[] slots, Func<string, bool> endsList) =>
+        Enumerable.Range(0, slots.Length).TakeWhile(i => ShowsSlot(slots, i, endsList));
 
     private sealed class OffenseForm
     {
@@ -963,7 +983,7 @@
         public IncidentOffenseDetails ToDetails()
         {
             var weapons = NibrsOffenseFields.UsesWeapons(Code)
-                ? Weapons.Select((w, i) => (w, i)).Where(x => Value(x.w) is not null)
+                ? ShownSlots(Weapons, EndsWeaponList).Select(i => (w: Value(Weapons[i]), i)).Where(x => x.w is not null)
                     .Select(x => new NibrsWeapon(x.w!, Automatic[x.i] && NibrsCodes.FirearmWeapons.Contains(x.w!))).ToList()
                 : [];
             var allowedActivities = NibrsOffenseFields.CriminalActivities(Code).Select(c => c.Code).ToHashSet();
@@ -972,11 +992,12 @@
             {
                 AttemptedCompleted = Value(AttemptedCompleted),
                 OffenderSuspectedOfUsing = NibrsCodes.OffenderSuspectedOfUsing.Codes.Select(c => c.Code).Where(Using.Contains).ToList(),
-                BiasMotivations = Bias.Select(Value).OfType<string>().Distinct().ToList(),
-                LocationType = Value(LocationType),
+                BiasMotivations = ShownSlots(Bias, EndsBiasList).Select(i => Value(Bias[i])).OfType<string>().Distinct().ToList(),
+                // 58 = Cyberspace drops out of the list for an offense that does not allow it (edit 205).
+                LocationType = Value(LocationType) is "58" && !NibrsOffenseFields.AllowsCyberspace(Code) ? null : Value(LocationType),
                 PremisesEntered = NibrsOffenseFields.UsesPremisesEntered(Code, LocationType) ? PremisesEntered : null,
                 MethodOfEntry = NibrsOffenseFields.UsesMethodOfEntry(Code) ? Value(MethodOfEntry) : null,
-                CriminalActivities = Activities.Select(Value).OfType<string>().Where(allowedActivities.Contains).Distinct().ToList(),
+                CriminalActivities = ShownSlots(Activities, EndsNoList).Select(i => Value(Activities[i])).OfType<string>().Where(allowedActivities.Contains).Distinct().ToList(),
                 Weapons = weapons.DistinctBy(w => w.Code).ToList(),
             };
         }
@@ -1040,7 +1061,8 @@
             var codes = Offenses.ToList();
             var officer = Type == NibrsCodes.VictimLawEnforcement;
             var allowedCircumstances = NibrsOffenseFields.Circumstances(codes).Select(c => c.Code).ToHashSet();
-            var circumstances = Circumstances.Select(Value).OfType<string>().Where(allowedCircumstances.Contains).Distinct().ToList();
+            var circumstances = ShownSlots(Circumstances, EndsCircumstanceList).Select(i => Value(Circumstances[i])).OfType<string>()
+                .Where(allowedCircumstances.Contains).Distinct().ToList();
 
             return new IncidentVictimDetails
             {

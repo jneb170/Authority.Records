@@ -611,23 +611,38 @@ public sealed class NibrsIncidentCheckTests
         AssertOnly(incident, "476");
     }
 
-    [Fact]
-    public void Error450_SpouseVictimUnder13()
+    [Theory]
+    [InlineData("12")]
+    [InlineData("1015")] // stored as the average, 12
+    public void Error450_SpouseVictimUnder13(string age)
     {
         var (incident, _, victim, _) = Assault();
-        incident.UpdateVictim(victim.Id, victim.Details with { Age = "12", Relationships = [new NibrsRelationship(1, "SE")] }, Context);
+        incident.UpdateVictim(victim.Id, victim.Details with { Age = age, Relationships = [new NibrsRelationship(1, "SE")] }, Context);
 
         AssertOnly(incident, "450");
     }
 
-    [Fact]
-    public void Error550_SpouseOffenderUnder13()
+    [Theory]
+    [InlineData("12")]
+    [InlineData("1015")]
+    public void Error550_SpouseOffenderUnder13(string age)
     {
         var (incident, _, victim, offender) = Assault();
-        incident.UpdateOffender(offender.Id, Offender(age: "12"), Context);
+        incident.UpdateOffender(offender.Id, Offender(age: age), Context);
         incident.UpdateVictim(victim.Id, victim.Details with { Relationships = [new NibrsRelationship(1, "SE")] }, Context);
 
         AssertOnly(incident, "550");
+    }
+
+    [Fact]
+    public void Error450And550_ReadTheAverageOfARange()
+    {
+        // "1216" reaches down to 12 but is stored as 14, so neither edit applies.
+        var (incident, _, victim, offender) = Assault();
+        incident.UpdateOffender(offender.Id, Offender(age: "1216"), Context);
+        incident.UpdateVictim(victim.Id, victim.Details with { Age = "1216", Relationships = [new NibrsRelationship(1, "SE")] }, Context);
+
+        Assert.DoesNotContain(NibrsIncidentCheck.Run(incident), f => f.ErrorNumber is "450" or "550");
     }
 
     // ---------------------------------------------------------------------
