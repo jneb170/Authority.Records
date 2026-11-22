@@ -21,6 +21,9 @@ public sealed class CaseConfiguration : IEntityTypeConfiguration<Case>
         builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(30).IsRequired();
         builder.Property(x => x.Disposition).HasMaxLength(50);
         builder.Property(x => x.DispositionReason).HasMaxLength(Case.MaxReasonLength);
+        builder.Property(x => x.ScreeningDecision).HasMaxLength(20);
+        builder.Property(x => x.ScreeningDeclineReason).HasMaxLength(50);
+        builder.Ignore(x => x.AwaitingScreening);
 
         builder.Property(x => x.RowVersion)
                .IsConcurrencyToken()
@@ -77,6 +80,28 @@ public sealed class CaseActivityConfiguration : IEntityTypeConfiguration<CaseAct
     }
 }
 
+public sealed class CaseSolvabilityAssessmentConfiguration : IEntityTypeConfiguration<CaseSolvabilityAssessment>
+{
+    public void Configure(EntityTypeBuilder<CaseSolvabilityAssessment> builder)
+    {
+        builder.ToTable("CaseSolvabilityAssessments");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+
+        // Append-only rows beside the case, like activities: the latest per case is the current answer.
+        builder.HasOne<Case>().WithMany().HasForeignKey(x => x.CaseId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(x => new { x.CaseId, x.AssessedOnUtc });
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId });
+
+        builder.Property(x => x.Factors).HasMaxLength(CaseSolvabilityAssessment.MaxFactorsLength).IsRequired();
+        builder.Ignore(x => x.FactorCodes);
+
+        builder.Property(x => x.RowVersion)
+               .IsConcurrencyToken()
+               .ValueGeneratedNever();
+    }
+}
+
 public sealed class CaseTaskConfiguration : IEntityTypeConfiguration<CaseTask>
 {
     public void Configure(EntityTypeBuilder<CaseTask> builder)
@@ -120,5 +145,7 @@ public sealed class CaseReadModelConfiguration : IEntityTypeConfiguration<CaseRe
         builder.Property(x => x.IncidentSummary).HasMaxLength(CaseReadModel.MaxSummaryLength).IsRequired();
         builder.Property(x => x.Status).HasMaxLength(30).IsRequired();
         builder.Property(x => x.Disposition).HasMaxLength(50);
+        builder.Property(x => x.ScreeningDecision).HasMaxLength(20);
+        builder.Property(x => x.SolvabilityFactors).HasMaxLength(CaseSolvabilityAssessment.MaxFactorsLength);
     }
 }

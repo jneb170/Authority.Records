@@ -187,6 +187,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<Guid?>("AssignedUnitId")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("AwaitingScreening")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTime?>("ClosedAtUtc")
                         .HasColumnType("TEXT");
 
@@ -231,6 +234,20 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT");
 
                     b.Property<Guid?>("PrimaryInvestigatorUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ScreenedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ScreeningDecision")
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("SolvabilityAssessedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SolvabilityFactors")
+                        .HasMaxLength(400)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Status")
@@ -1424,6 +1441,20 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .IsRequired()
                         .HasColumnType("BLOB");
 
+                    b.Property<DateTime?>("ScreenedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ScreenedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ScreeningDecision")
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ScreeningDeclineReason")
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -1529,6 +1560,66 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.HasIndex("JurisdictionId", "AgencyId");
 
                     b.ToTable("CaseActivities", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.CaseSolvabilityAssessment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("AssessedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("AssessedOnUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("CaseId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Factors")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("IncidentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("BLOB");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CaseId", "AssessedOnUtc");
+
+                    b.HasIndex("JurisdictionId", "AgencyId");
+
+                    b.ToTable("CaseSolvabilityAssessments", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.CaseTask", b =>
@@ -3479,6 +3570,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.CaseActivity", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Case", null)
+                        .WithMany()
+                        .HasForeignKey("CaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.CaseSolvabilityAssessment", b =>
                 {
                     b.HasOne("Modules.Records.Domain.Entities.Case", null)
                         .WithMany()

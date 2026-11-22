@@ -99,6 +99,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<Case> Cases => Set<Case>();
     public DbSet<CaseActivity> CaseActivities => Set<CaseActivity>();
     public DbSet<CaseTask> CaseTasks => Set<CaseTask>();
+    public DbSet<CaseSolvabilityAssessment> CaseSolvabilityAssessments => Set<CaseSolvabilityAssessment>();
 
     public DbSet<JurisdictionConfiguration> JurisdictionConfigurations => Set<JurisdictionConfiguration>();
     public DbSet<AgencyConfiguration> AgencyConfigurations => Set<AgencyConfiguration>();

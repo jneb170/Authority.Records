@@ -1,6 +1,6 @@
 # Case management in Authority.Records: proposed design
 
-This started as a proposal. **Steps 1, 2 and 5 of the build order are now built, with the
+This started as a proposal. **Steps 1, 2, 4 and 5 of the build order are now built, with the
 status, suspension, closure and reopen parts of step 3** (see "What is built" below). Everything
 else is still a proposal. Check the repository before relying on any name in this file, and
 follow `Documents/records-module-blueprint.md` and `Documents/feature-template.md` when
@@ -66,8 +66,43 @@ turning a slice of it into a feature.
 - Not built for tasks: notifications (assignees see tasks in "My tasks" and on the case only),
   recurring tasks, an automatic first-victim-contact task on assignment, supervisor review
   tasks, tasks on cases the assignee may not otherwise see (restricted cases do not exist yet).
-- Not built: screening and solvability, filings, clearance, restricted cases,
-  assisting investigators, bulk reassignment, notifications.
+- Screening and solvability (step 4): `SolvabilityFactors` is a fixed list of ten codes with
+  labels and hints (the table in `case-lifecycle.md`), not a picklist, because agencies use the
+  research list as is and the codes are stored. `CaseSolvabilityAssessment`
+  (`Modules.Records.Domain/Entities/CaseSolvabilityAssessment.cs`) records which are present, in
+  its own append-only table like activities: the latest row is current and earlier rows show that
+  the reporting officer answered one way and the screener changed it. Created by
+  `Case.AssessSolvability` (not on a closed case); the reporting officer (incident `CreatedBy`),
+  the primary investigator or a supervisor may answer. The case page pre-fills the checklist
+  from the report; today that is only "suspect named" and "suspect located" when an arrest or
+  citation is linked, because the incident has no involved persons, vehicles or property yet.
+- The screening decision lives on the `Case` row (`ScreeningDecision`, `ScreeningDeclineReason`,
+  `ScreenedAtUtc`, `ScreenedByUserId`). `AwaitingScreening` = unassigned, never assigned, not
+  screened, so `ReportingOfficer` intake and any direct assignment skip screening without a
+  separate step (rule 4 of the working method). `ScreenInCaseCommand` (supervisor) accepts it,
+  optionally routes it to a unit and assigns an investigator in the same save; without one it
+  waits in "Unassigned". `ScreenOutCaseCommand` (supervisor) takes a coded reason
+  (`CaseScreening.DeclineReasons`: no workable factors, victim declines, non-criminal, handled by
+  patrol, referred) and an explanation, optionally logs a victim-contact activity saying how the
+  victim was told, and closes the case with "Closed at intake". `Case.Close` refuses that
+  disposition now, so "closed at intake" always has a screening decision behind it. Reopening a
+  screened-out case clears the decision and returns it to "To screen".
+- Queue "To screen" (`CaseQueue.Screening`, the supervisor's default tab when it has cases):
+  felonies first (most serious linked charge, by `OffenseLevel`), then the solvability score,
+  then age; cases never assessed come after scored ones. Score = number of factors present, or
+  the weighted sum under the agency setting `CaseSolvabilityWeights`
+  ("SuspectNamed=5; WitnessExists=3", unset by default); `CaseSolvabilityThreshold` (0, off, by
+  default) marks cases under it as "Below threshold". The score sorts and advises; nothing closes
+  a case automatically.
+- Events `CaseSolvabilityAssessed` (factor codes and count) and `CaseScreened` (decision, reason
+  code, unit) carry codes only; the explanation stays in the status history.
+- Not built for screening: a per-offense "always assign" rule (felonies are only sorted first
+  and flagged on the screen-out form), screening intervals and an overdue-screening queue,
+  factors derived from involved persons or property (they don't exist yet), the officer
+  answering the checklist inside the incident report form (they answer it on the case page,
+  linked from the incident's case panel), and a victim letter template.
+- Not built: filings, clearance, restricted cases, assisting investigators, bulk reassignment,
+  notifications, the suspension and closure approval workflow.
 
 ## Contents
 

@@ -14,6 +14,7 @@ internal static class CaseListMapper
         IUserLookupService users,
         IReadOnlyCollection<CaseReadModel> rows,
         CaseClock clock,
+        CaseScreeningSettings screening,
         CancellationToken cancellationToken)
     {
         if (rows.Count == 0)
@@ -23,16 +24,20 @@ internal static class CaseListMapper
             rows.Where(r => r.PrimaryInvestigatorUserId.HasValue).Select(r => r.PrimaryInvestigatorUserId!.Value),
             cancellationToken);
         var units = await UnitLabelsAsync(db, rows.Select(r => r.AssignedUnitId), cancellationToken);
+        var offenses = await TopOffensesAsync(db, rows.Select(r => r.IncidentId), cancellationToken);
 
-        return rows.Select(r => Map(r, names, units, clock)).ToList();
+        return rows.Select(r => Map(r, names, units, clock, screening, offenses.GetValueOrDefault(r.IncidentId))).ToList();
     }
 
     public static CaseListItemDto Map(
         CaseReadModel r,
         IReadOnlyDictionary<Guid, string> names,
         IReadOnlyDictionary<Guid, string> units,
-        CaseClock clock)
+        CaseClock clock,
+        CaseScreeningSettings screening,
+        IncidentOffense? offense)
     {
+        var score = screening.Score(r.SolvabilityFactors);
         var nowUtc = clock.NowUtc;
         // Age stops at closure: a case closed in a week is a week old forever.
         var ageEnd = r.ClosedAtUtc ?? nowUtc;
@@ -66,7 +71,56 @@ internal static class CaseListMapper
             r.NextTaskDueOn,
             HasOverdueTask: IsOpenStatus(r.Status) && r.NextTaskDueOn is { } due && due < clock.Today,
             supplementDue,
-            IsSupplementOverdue: supplementDue is { } sd && sd < clock.Today);
+            IsSupplementOverdue: supplementDue is { } sd && sd < clock.Today,
+            r.AwaitingScreening,
+            r.ScreeningDecision,
+            r.SolvabilityFactors is null ? null : SolvabilityFactors.Split(r.SolvabilityFactors),
+            score,
+            screening.IsBelowThreshold(score),
+            offense?.Name,
+            offense?.LevelLabel,
+            offense?.IsFelony ?? false);
+    }
+
+    /// <summary>The most serious charge on an incident, for screening: seriousness decides as much as solvability.</summary>
+    public sealed record IncidentOffense(string Name, string? LevelLabel, bool IsFelony);
+
+    /// <summary>
+    /// The most serious charge linked to each incident: the highest offense level, a felony
+    /// recorded only as "Felony" next, then any other charge.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<Guid, IncidentOffense>> TopOffensesAsync(
+        IApplicationDbContext db, IEnumerable<Guid> incidentIds, CancellationToken cancellationToken)
+    {
+        var ids = incidentIds.Distinct().ToList();
+        if (ids.Count == 0)
+            return new Dictionary<Guid, IncidentOffense>();
+
+        var charges = await (
+                from link in db.IncidentChargeLinks.AsNoTracking()
+                where ids.Contains(link.IncidentId)
+                join charge in db.Charges.AsNoTracking() on link.ChargeId equals charge.Id
+                select new { link.IncidentId, charge.OffenseName, charge.OffenseLevel, charge.ChargeLevel, charge.StateClass })
+            .ToListAsync(cancellationToken);
+
+        return charges
+            .Select(c => new
+            {
+                c.IncidentId,
+                c.OffenseName,
+                Level = c.OffenseLevel ?? OffenseLevels.FromLegacy(c.ChargeLevel, c.StateClass),
+            })
+            .GroupBy(c => c.IncidentId)
+            .ToDictionary(
+                g => g.Key,
+                g =>
+                {
+                    var top = g.OrderBy(c => c.Level is { } l ? (int)l : int.MaxValue).ThenBy(c => c.OffenseName).First();
+                    return new IncidentOffense(
+                        top.OffenseName,
+                        top.Level?.Label(),
+                        g.Any(c => c.Level?.IsFelony() == true));
+                });
     }
 
     /// <summary>

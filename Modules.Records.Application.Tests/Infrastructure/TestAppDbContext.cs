@@ -46,6 +46,7 @@ internal sealed class TestAppDbContext : DbContext, IApplicationDbContext
     public DbSet<Case> Cases => throw new NotImplementedException();
     public DbSet<CaseActivity> CaseActivities => throw new NotImplementedException();
     public DbSet<CaseTask> CaseTasks => throw new NotImplementedException();
+    public DbSet<CaseSolvabilityAssessment> CaseSolvabilityAssessments => throw new NotImplementedException();
     public DbSet<CaseReadModel> CaseReadModels => throw new NotImplementedException();
     public DbSet<IncidentReadModel>             IncidentReadModels             => throw new NotImplementedException();
     public DbSet<ArrestReadModel>               ArrestReadModels               => throw new NotImplementedException();

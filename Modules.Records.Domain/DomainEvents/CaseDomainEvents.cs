@@ -103,3 +103,30 @@ public sealed record CaseTaskCancelledDomainEvent(
     Guid TaskId,
     Guid ChangedByUserId)
     : DomainEvent;
+
+/// <summary>
+/// The solvability factors on a case were recorded or changed. <paramref name="Factors"/> holds
+/// the codes of the factors present, comma-separated (empty for none): codes, not report text.
+/// </summary>
+public sealed record CaseSolvabilityAssessedDomainEvent(
+    Guid CaseId,
+    Guid IncidentId,
+    Guid AssessmentId,
+    string Factors,
+    int FactorCount,
+    Guid ChangedByUserId)
+    : DomainEvent;
+
+/// <summary>
+/// A case was screened: <paramref name="Decision"/> is <c>Accepted</c> (assigned for follow-up)
+/// or <c>Declined</c> (not assigned, closed at intake with <paramref name="DeclineReason"/>). The
+/// written explanation stays in the case's status history.
+/// </summary>
+public sealed record CaseScreenedDomainEvent(
+    Guid CaseId,
+    Guid IncidentId,
+    string Decision,
+    string? DeclineReason,
+    Guid? UnitId,
+    Guid ChangedByUserId)
+    : DomainEvent;

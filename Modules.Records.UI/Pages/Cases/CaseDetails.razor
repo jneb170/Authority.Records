@@ -98,6 +98,27 @@ else
                         <div>@(s.AssignedUnitName ?? "—")</div>
                     </div>
                     <div>
+                        <div class="case-field-label">Screening</div>
+                        @if (s.AwaitingScreening)
+                        {
+                            <div class="fw-semibold text-warning-emphasis">Waiting for a decision</div>
+                            <div class="small text-muted">@CasePanel.AgeText(s.AgeDays) since the report opened</div>
+                        }
+                        else if (_case.Screening is { } screening)
+                        {
+                            <div class="@(screening.Decision == CaseScreening.Declined ? "fw-semibold" : "")">
+                                @(screening.Decision == CaseScreening.Declined ? "Screened out" : "Screened in")
+                            </div>
+                            <div class="small text-muted">
+                                @Clock.Format(screening.ScreenedAtUtc, "MM/dd/yyyy") by @(screening.ScreenedByName ?? "Unknown user")
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="text-muted">@(_case.History.Any(h => h.Kind == "Assignment") ? "Assigned without screening" : "Not screened")</div>
+                        }
+                    </div>
+                    <div>
                         <div class="case-field-label">Opened</div>
                         <div>@Clock.Format(s.OpenedAtUtc, "MM/dd/yyyy HH:mm")</div>
                         <div class="small text-muted">@CasePanel.AgeText(s.AgeDays) @(s.ClosedAtUtc.HasValue ? "open" : "old")</div>
@@ -277,6 +298,63 @@ else
                                 </select>
                             </FormField>
                         }
+                        @if (_action == CaseAction.ScreenIn)
+                        {
+                            <FormField Label="Investigator (optional)" For="case-screen-assignee">
+                                <select id="case-screen-assignee" class="form-select" @bind="_assigneeRaw">
+                                    <option value="">— Leave in the unassigned queue —</option>
+                                    @foreach (var group in _assignees.GroupBy(x => x.Role))
+                                    {
+                                        <optgroup label="@(group.Key == "You" ? "You" : group.Key + "s")">
+                                            @foreach (var person in group)
+                                            {
+                                                <option value="@person.UserId">@person.DisplayName (@OpenCount(person.UserId) open)</option>
+                                            }
+                                        </optgroup>
+                                    }
+                                </select>
+                            </FormField>
+                            <FormField Label="Unit" For="case-unit">
+                                <PicklistSelect PicklistType="@PicklistTypes.InvestigativeUnit" @bind-Value="_unitId" />
+                            </FormField>
+                        }
+                        @if (_action == CaseAction.ScreenOut)
+                        {
+                            <FormField Label="Why not" For="case-screen-reason" Required="true">
+                                <select id="case-screen-reason" class="form-select" @bind="_dispositionCode">
+                                    <option value="">— Select —</option>
+                                    @foreach (var choice in CaseScreening.DeclineReasons)
+                                    {
+                                        <option value="@choice.Code">@choice.Label</option>
+                                    }
+                                </select>
+                            </FormField>
+                            <FormField Label="Victim told" For="case-screen-victim">
+                                <select id="case-screen-victim" class="form-select" @bind="_victimNotifiedBy">
+                                    <option value="">Not yet</option>
+                                    @foreach (var m in CaseScreening.VictimNotificationMethods)
+                                    {
+                                        <option value="@m.Code">By @m.Label.ToLowerInvariant()</option>
+                                    }
+                                </select>
+                            </FormField>
+                            @if (s.IsFelony)
+                            {
+                                <div class="record-field-span-full alert alert-warning small mb-0" role="status">
+                                    <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
+                                    The report includes a felony (@s.TopOffense). Most agencies assign every felony for follow-up whatever its leads.
+                                </div>
+                            }
+                        }
+                        @if (_action is CaseAction.Suspend or CaseAction.ScreenOut && PresentFactors.Count > 0)
+                        {
+                            <div class="record-field-span-full alert alert-info small mb-0" role="status">
+                                <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
+                                The solvability checklist still lists @PresentFactors.Count @(PresentFactors.Count == 1 ? "factor" : "factors"):
+                                @string.Join(", ", PresentFactors.Select(c => SolvabilityFactors.Label(c).ToLowerInvariant())).
+                                Say in the explanation what was done about @(PresentFactors.Count == 1 ? "it" : "them"), or update the checklist.
+                            </div>
+                        }
                         @if (_action == CaseAction.Suspend)
                         {
                             <FormField Label="Suspension reason" For="case-suspend-code" Required="true">
@@ -301,7 +379,7 @@ else
                                 </select>
                             </FormField>
                         }
-                        @if (_action is CaseAction.Suspend or CaseAction.Close && s.OpenTaskCount > 0)
+                        @if (_action is CaseAction.Suspend or CaseAction.Close or CaseAction.ScreenOut && s.OpenTaskCount > 0)
                         {
                             <div class="record-field-span-full alert alert-warning small mb-0" role="status">
                                 <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
@@ -328,6 +406,115 @@ else
                 </div>
             </div>
         }
+
+        <div class="record-related-section case-solvability-section">
+            <div class="record-related-header">
+                <h4 class="record-related-title">Solvability</h4>
+                <span class="small text-muted">Facts in the report that predict whether follow-up can identify an offender. The screener decides; the score only sorts the queue.</span>
+            </div>
+            <div class="record-related-body">
+                @{
+                    var sol = _case.Solvability;
+                    var current = sol?.Current;
+                }
+                @if (_editingSolvability && sol is not null)
+                {
+                    @if (current is null && sol.SuggestionReasons.Count > 0)
+                    {
+                        <div class="small text-muted mb-2">
+                            <i class="bi bi-lightbulb me-1" aria-hidden="true"></i>Pre-filled from the report. @string.Join(" ", sol.SuggestionReasons)
+                        </div>
+                    }
+                    <fieldset>
+                        <legend class="visually-hidden">Solvability factors present in the report</legend>
+                        <ul class="case-solvability-checklist">
+                            @foreach (var f in SolvabilityFactors.All)
+                            {
+                                var id = $"solv-{f.Code}";
+                                <li>
+                                    <input type="checkbox" class="form-check-input" id="@id"
+                                           checked="@_factorDraft.Contains(f.Code)"
+                                           @onchange="e => ToggleFactor(f.Code, e.Value is true)" />
+                                    <label class="form-check-label" for="@id">
+                                        <span class="fw-medium">@f.Label</span>
+                                        @if (sol.IsWeighted)
+                                        {
+                                            <span class="badge text-bg-light ms-1">@sol.Weights.GetValueOrDefault(f.Code) pt</span>
+                                        }
+                                        <span class="d-block small text-muted">@f.Hint</span>
+                                    </label>
+                                </li>
+                            }
+                        </ul>
+                    </fieldset>
+                    <div class="small text-muted mb-2">Anything not ticked is recorded as "no". Score: @sol.Weights.Where(w => _factorDraft.Contains(w.Key)).Sum(w => w.Value) of @sol.MaxScore.</div>
+                    <div class="d-flex gap-2">
+                        <BusyButton Class="btn btn-sm btn-primary" OnClick="SaveSolvabilityAsync" BusyText="Saving…">Save factors</BusyButton>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _editingSolvability = false">Cancel</button>
+                    </div>
+                }
+                else
+                {
+                    @if (current is null)
+                    {
+                        <div class="small text-muted mb-2">
+                            Not recorded yet.
+                            @if (CanAssessSolvability)
+                            {
+                                <span>@(sol?.ReportedByUserId == _currentUserId ? "You wrote the report: tick what it shows so the screener can decide." : "Record what the report shows so the case can be screened.")</span>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="d-flex flex-wrap align-items-baseline gap-2 mb-2">
+                            <span class="case-solvability-score @(s.BelowScreeningThreshold ? "text-danger" : "")">
+                                @current.Score <span class="small text-muted fw-normal">of @sol!.MaxScore@(sol.IsWeighted ? " points" : "")</span>
+                            </span>
+                            @if (sol.Threshold > 0)
+                            {
+                                <span class="small @(s.BelowScreeningThreshold ? "text-danger" : "text-muted")">
+                                    @(s.BelowScreeningThreshold ? "Below" : "At or above") the agency's threshold of @sol.Threshold
+                                </span>
+                            }
+                            <span class="small text-muted ms-auto">Recorded @Clock.Format(current.AssessedOnUtc, "MM/dd/yyyy") by @(current.AssessedByName ?? "Unknown user")</span>
+                        </div>
+                        <ul class="case-solvability-list">
+                            @foreach (var f in SolvabilityFactors.All)
+                            {
+                                var present = current.Factors.Contains(f.Code);
+                                <li class="@(present ? "is-present" : "is-absent")">
+                                    <i class="bi @(present ? "bi-check-circle-fill text-success" : "bi-dash-circle text-muted") me-1" aria-hidden="true"></i>
+                                    <span class="visually-hidden">@(present ? "Yes:" : "No:")</span>
+                                    @f.Label
+                                </li>
+                            }
+                        </ul>
+                        @if (sol.Earlier.Count > 0)
+                        {
+                            <details class="mt-2">
+                                <summary class="small">@sol.Earlier.Count earlier @(sol.Earlier.Count == 1 ? "answer" : "answers")</summary>
+                                <ul class="small mt-1 mb-0">
+                                    @foreach (var e in sol.Earlier)
+                                    {
+                                        <li>
+                                            @Clock.Format(e.AssessedOnUtc, "MM/dd/yyyy HH:mm"), @(e.AssessedByName ?? "Unknown user"):
+                                            @(e.Factors.Count == 0 ? "none" : string.Join(", ", e.Factors.Select(SolvabilityFactors.Label)))
+                                        </li>
+                                    }
+                                </ul>
+                            </details>
+                        }
+                    }
+                    @if (CanAssessSolvability)
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-primary mt-2" @onclick="StartSolvability">
+                            <i class="bi bi-ui-checks me-1" aria-hidden="true"></i>@(current is null ? "Record factors" : "Change factors")
+                        </button>
+                    }
+                }
+            </div>
+        </div>
 
         <div class="record-related-section case-task-section">
             <div class="record-related-header">
@@ -568,7 +755,7 @@ else
         <div class="record-related-section">
             <div class="record-related-header">
                 <h4 class="record-related-title">History</h4>
-                <span class="small text-muted">Every assignment and status change, newest first. Entries are never edited.</span>
+                <span class="small text-muted">Every assignment, status change, screening decision and solvability answer, newest first. Entries are never edited.</span>
             </div>
             <div class="record-related-body">
                 <ol class="case-timeline">
@@ -576,7 +763,7 @@ else
                     {
                         <li class="case-timeline-item case-timeline-@h.Kind.ToLowerInvariant()">
                             <div class="case-timeline-marker" aria-hidden="true">
-                                <i class="bi @(h.Kind == "Assignment" ? "bi-person-fill" : "bi-flag-fill")"></i>
+                                <i class="bi @(h.Kind switch { "Assignment" => "bi-person-fill", "Screening" => "bi-funnel-fill", "Solvability" => "bi-ui-checks", _ => "bi-flag-fill" })"></i>
                             </div>
                             <div class="case-timeline-content">
                                 <div class="case-timeline-title">@h.Title</div>
@@ -603,7 +790,7 @@ else
 @code {
     [Parameter] public long RecordNumber { get; set; }
 
-    private enum CaseAction { LogActivity, AssignTask, Assign, Unassign, ChangeStatus, Suspend, Close, Reopen }
+    private enum CaseAction { ScreenIn, ScreenOut, LogActivity, AssignTask, Assign, Unassign, ChangeStatus, Suspend, Close, Reopen }
 
     private enum TaskForm { Complete, Change, Cancel }
 
@@ -639,6 +826,17 @@ else
     private string? _taskText;
 
     private Guid _currentUserId;
+
+    private string? _victimNotifiedBy;
+    private bool _editingSolvability;
+    private HashSet<string> _factorDraft = [];
+
+    private IReadOnlyList<string> PresentFactors => _case?.Solvability?.Current?.Factors ?? [];
+
+    /// <summary>The reporting officer, the case's investigator or a supervisor, on a case that isn't closed.</summary>
+    private bool CanAssessSolvability => _case is not null &&
+        _case.Summary.Status != nameof(CaseStatus.Closed) &&
+        (IsManager || IsPrimary || (_case.Solvability?.ReportedByUserId is { } author && author == _currentUserId));
 
     private bool IsManager => RoleNames.CaseManagers.Any(CurrentUser.IsInRole);
     private bool IsPrimary => _case?.Summary.PrimaryInvestigatorUserId == _currentUserId;
@@ -696,9 +894,13 @@ else
             var status = Enum.TryParse<CaseStatus>(_case.Summary.Status, out var parsed) ? parsed : CaseStatus.Unassigned;
             var working = CaseStatuses.IsWorking(status);
 
+            var screening = _case.Summary.AwaitingScreening;
+            if (IsManager && screening) list.Add(CaseAction.ScreenIn);
+            if (IsManager && screening) list.Add(CaseAction.ScreenOut);
             if (CanLog) list.Add(CaseAction.LogActivity);
             if (CanAssignTask) list.Add(CaseAction.AssignTask);
-            if (IsManager && CaseStatuses.IsOpen(status)) list.Add(CaseAction.Assign);
+            // While the case waits for screening, "Screen in" does the assigning.
+            if (IsManager && CaseStatuses.IsOpen(status) && !screening) list.Add(CaseAction.Assign);
             if (working && (IsManager || IsPrimary)) list.Add(CaseAction.ChangeStatus);
             if (IsManager && working) list.Add(CaseAction.Unassign);
             if (IsManager && working) list.Add(CaseAction.Suspend);
@@ -720,6 +922,8 @@ else
         _newStatus = CaseStatuses.Working.FirstOrDefault(x => x.ToString() != _case?.Summary.Status);
         _strikingId = null;
         _taskFormId = null;
+        _victimNotifiedBy = null;
+        _editingSolvability = false;
 
         if (action == CaseAction.AssignTask)
         {
@@ -755,7 +959,7 @@ else
             }
         }
 
-        if (action == CaseAction.Assign)
+        if (action is CaseAction.Assign or CaseAction.ScreenIn)
         {
             try
             {
@@ -819,6 +1023,23 @@ else
                     }
                     await CaseService.AssignAsync(id, _assigneeId.Value, _unitId, _reason);
                     done = _case.Summary.PrimaryInvestigatorUserId is null ? "Case assigned." : "Case reassigned.";
+                    break;
+                case CaseAction.ScreenIn:
+                    await CaseService.ScreenInAsync(id, _unitId, _assigneeId, _reason);
+                    done = _assigneeId is null
+                        ? "Screened in. The case waits in the unassigned queue for an investigator."
+                        : "Screened in and assigned.";
+                    break;
+                case CaseAction.ScreenOut:
+                    if (string.IsNullOrEmpty(_dispositionCode))
+                    {
+                        _actionError = "Choose why the case is not being assigned.";
+                        return;
+                    }
+                    await CaseService.ScreenOutAsync(id, _dispositionCode, _reason ?? string.Empty, _victimNotifiedBy);
+                    done = string.IsNullOrEmpty(_victimNotifiedBy)
+                        ? "Screened out and closed at intake. Remember to tell the victim and log the contact."
+                        : "Screened out and closed at intake. The victim notification is in the activity log.";
                     break;
                 case CaseAction.Unassign:
                     await CaseService.UnassignAsync(id, _reason ?? string.Empty);
@@ -965,16 +1186,54 @@ else
         }
     }
 
-    private IEnumerable<(string Code, string Label)> ClosingChoices(string status)
-    {
-        var assigned = status != nameof(CaseStatus.Unassigned);
-        return CaseDispositions.Closing.Where(d =>
-            (d.Code != CaseDispositions.ClosedAtIntake || !assigned) &&
+    // "Closed at intake" is recorded by screening a case out, not chosen here.
+    private IEnumerable<(string Code, string Label)> ClosingChoices(string status) =>
+        CaseDispositions.Closing.Where(d =>
+            d.Code != CaseDispositions.ClosedAtIntake &&
             (d.Code != CaseDispositions.ClearedByArrest || _case?.IncidentHasLinkedArrest == true));
+
+    private void StartSolvability()
+    {
+        _action = null;
+        _actionError = null;
+        _successMessage = null;
+        var sol = _case?.Solvability;
+        _factorDraft = (sol?.Current?.Factors ?? sol?.Suggested ?? []).ToHashSet();
+        _editingSolvability = true;
+    }
+
+    private void ToggleFactor(string code, bool present)
+    {
+        if (present) _factorDraft.Add(code);
+        else _factorDraft.Remove(code);
+    }
+
+    private async Task SaveSolvabilityAsync()
+    {
+        if (_case is null)
+            return;
+
+        _actionError = null;
+        try
+        {
+            var codes = SolvabilityFactors.All.Select(f => f.Code).Where(_factorDraft.Contains).ToList();
+            await CaseService.AssessSolvabilityAsync(_case.Summary.Id, codes);
+            _editingSolvability = false;
+            await LoadAsync();
+            _successMessage = codes.Count == 0
+                ? "Solvability recorded: none of the factors."
+                : $"Solvability recorded: {codes.Count} {(codes.Count == 1 ? "factor" : "factors")}.";
+        }
+        catch (Exception ex)
+        {
+            _actionError = UiErrors.Describe(ex);
+        }
     }
 
     private string ActionLabel(CaseAction a) => a switch
     {
+        CaseAction.ScreenIn     => "Screen in",
+        CaseAction.ScreenOut    => "Don't assign",
         CaseAction.LogActivity  => "Log activity",
         CaseAction.AssignTask   => "Assign task",
         CaseAction.Assign       => _case?.Summary.PrimaryInvestigatorUserId is null ? "Assign" : "Reassign",
@@ -992,11 +1251,15 @@ else
         CaseAction.ChangeStatus => "Save status",
         CaseAction.LogActivity  => "Save entry",
         CaseAction.AssignTask   => "Assign task",
+        CaseAction.ScreenIn     => "Screen in",
+        CaseAction.ScreenOut    => "Close at intake",
         _ => ActionLabel(a),
     };
 
     private static string ActionIcon(CaseAction a) => a switch
     {
+        CaseAction.ScreenIn     => "bi-box-arrow-in-right",
+        CaseAction.ScreenOut    => "bi-x-circle",
         CaseAction.LogActivity  => "bi-journal-plus",
         CaseAction.AssignTask   => "bi-list-check",
         CaseAction.Assign       => "bi-person-check-fill",
@@ -1010,7 +1273,7 @@ else
 
     private static string ActionButtonClass(CaseAction a) => a switch
     {
-        CaseAction.Close or CaseAction.Suspend => "btn-outline-warning",
+        CaseAction.Close or CaseAction.Suspend or CaseAction.ScreenOut => "btn-outline-warning",
         CaseAction.LogActivity => "btn-outline-success",
         CaseAction.Unassign => "btn-outline-secondary",
         _ => "btn-outline-primary",
@@ -1018,6 +1281,8 @@ else
 
     private string ActionHelp(CaseAction a) => a switch
     {
+        CaseAction.ScreenIn     => "The case is worth follow-up. Name an investigator to assign it now, or leave it in the unassigned queue (with its unit) for whoever hands out the unit's cases.",
+        CaseAction.ScreenOut    => "The case will not be assigned. It closes at intake with your reason, counts as closed at intake rather than forgotten, and comes back here to be screened again if it is reopened.",
         CaseAction.AssignTask   => "Work still to be done, for you or a colleague, with the last day to do it. It shows in their task list and goes overdue the day after. You keep the case.",
         CaseAction.LogActivity  => "One entry per piece of work: an interview, a canvass, a records request, a lab submission. It is recorded as done by you. Entries can be struck but not edited.",
         CaseAction.Assign       => "The primary investigator is the one person accountable for the case. The previous assignment stays in the history.",
@@ -1033,12 +1298,12 @@ else
 
     private static string ReasonLabel(CaseAction a) => a switch
     {
-        CaseAction.Suspend or CaseAction.Close => "Explanation",
-        CaseAction.Assign or CaseAction.ChangeStatus => "Note (optional)",
+        CaseAction.Suspend or CaseAction.Close or CaseAction.ScreenOut => "Explanation",
+        CaseAction.Assign or CaseAction.ChangeStatus or CaseAction.ScreenIn => "Note (optional)",
         _ => "Reason",
     };
 
-    private static bool ReasonRequired(CaseAction a) => a is not (CaseAction.Assign or CaseAction.ChangeStatus);
+    private static bool ReasonRequired(CaseAction a) => a is not (CaseAction.Assign or CaseAction.ChangeStatus or CaseAction.ScreenIn);
 
     private static string ReasonPlaceholder(CaseAction a) => a switch
     {
@@ -1046,6 +1311,8 @@ else
         CaseAction.Close   => "How the case ended",
         CaseAction.Reopen  => "What new information came in",
         CaseAction.Assign  => "e.g. Property crimes rotation, or why it is moving",
+        CaseAction.ScreenIn  => "e.g. Witness and video; assign to property crimes",
+        CaseAction.ScreenOut => "What the report lacks, and anything the victim was told",
         _                  => string.Empty,
     };
 }

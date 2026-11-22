@@ -150,6 +150,12 @@ Entity
 - `CaseReadModel` carries `OpenTaskCount`, `NextTaskDueOn` and `LastSupplementAtUtc`. The "Overdue" queue holds open cases with a task past due, or active cases whose progress supplement is past due under the agency's `CaseSupplementIntervalDays` (default 30, 0 for off; pending statuses stop the clock). Dates are compared in the agency's time zone (`CaseClock`).
 - Events carry ids, the type code and due dates, never the instructions.
 
+#### `CaseSolvabilityAssessment` and screening
+- Solvability factors are a fixed list of ten codes (`SolvabilityFactors`: witness, suspect named, located, described, identifiable, suspect vehicle, traceable property, method of operation, physical evidence, limited opportunity). An assessment records which are present; the rest are "no".
+- Created by `Case.AssessSolvability` (not on a closed case) and stored like `CaseActivity`: its own append-only table (`CaseSolvabilityAssessments`), so the latest row is the current answer and earlier rows show who answered what. The reporting officer (the incident's `CreatedBy`), the primary investigator or a supervisor may record it. The event carries the factor codes only.
+- Screening is on the `Case` row (`ScreeningDecision`, `ScreeningDeclineReason`, `ScreenedAtUtc`, `ScreenedByUserId`). `Case.AwaitingScreening` is unassigned, never assigned and not screened. `Case.ScreenIn` accepts the case (optionally routing it to a unit; the command can assign an investigator in the same save); `Case.ScreenOut` records a coded reason (`CaseScreening.DeclineReasons`) and closes the case with the disposition "Closed at intake", which `Case.Close` no longer accepts. A screened-out case that is reopened comes back to be screened. Assigning straight from intake skips screening, so small agencies never see the step.
+- The "To screen" queue (`CaseQueue.Screening`) sorts felonies first (the incident's most serious linked charge), then the solvability score, then age. The score is a count of factors present, or a weighted sum from the agency's `CaseSolvabilityWeights`; `CaseSolvabilityThreshold` marks cases under it. The score never decides a case.
+
 ### Association Aggregates
 
 - `IncidentArrestLink` models the association between an `Incident` and an `Arrest`.
@@ -437,7 +443,7 @@ Shows incident fields, status badge, lock badge, and linked arrest/citation list
 - `DisposeAsync` stops the timer only — does **not** release the lock (intentional: navigating away does not release the lock)
 
 #### `Cases/CaseList.razor` (`/cases`) and `Cases/CaseDetails.razor` (`/incidents/{n}/case`)
-Case queues (My cases, Unassigned, All open, Overdue, No recent activity, Suspended, Closed) from `CaseReadModel`, a "My tasks" list of the signed-in user's open tasks on any case, and an open-caseload table for supervisors; the case file shows the case, role-dependent actions (log activity, assign task, assign, change status, return to queue, suspend, close, reopen), the tasks with done, change and cancel, the activity log with strike, the report and supplements (`NarrativesSection`, where the investigator writes supplements without the incident lock) and the history timeline. `CasePanel` shows the case on the incident page.
+Case queues (My cases, To screen, Unassigned, All open, Overdue, No recent activity, Suspended, Closed) from `CaseReadModel`, a "My tasks" list of the signed-in user's open tasks on any case, and an open-caseload table for supervisors; the case file shows the case, role-dependent actions (screen in, don't assign, log activity, assign task, assign, change status, return to queue, suspend, close, reopen), the solvability checklist, the tasks with done, change and cancel, the activity log with strike, the report and supplements (`NarrativesSection`, where the investigator writes supplements without the incident lock) and the history timeline. `CasePanel` shows the case on the incident page.
 
 #### `IncidentCreate.razor`
 Simple form. Uses a `_submitting` guard to prevent double-submit. On success, navigates to the new incident's detail page.

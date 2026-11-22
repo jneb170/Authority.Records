@@ -214,6 +214,15 @@ public sealed class AuthorizationBehaviorTests
         Assert.False(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.TimeZoneId, "Mars/Olympus")).IsValid);
         Assert.False(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.LockTimeoutSeconds, "5")).IsValid);
         Assert.True(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.LockTimeoutSeconds, "600")).IsValid);
+
+        // Solvability scoring: weights must name known factors; the threshold is 0 (off) to 1000.
+        Assert.True(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.CaseSolvabilityWeights, "SuspectNamed=5; WitnessExists=2")).IsValid);
+        Assert.True(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.CaseSolvabilityWeights, "")).IsValid);
+        var badWeights = set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.CaseSolvabilityWeights, "Hunch=5"));
+        Assert.False(badWeights.IsValid);
+        Assert.Contains("Hunch=5", badWeights.Errors[0].ErrorMessage);
+        Assert.True(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.CaseSolvabilityThreshold, "0")).IsValid);
+        Assert.False(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.CaseSolvabilityThreshold, "-1")).IsValid);
     }
 
     private static async Task<bool> Run(IRequest request, string role, bool demo = true)

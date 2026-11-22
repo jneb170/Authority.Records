@@ -2688,6 +2688,61 @@ kbd.shortcut-hint {
     max-width: 32rem;
 }
 
+.case-timeline-screening .case-timeline-marker {
+    background: #6b4fa0;
+}
+
+.case-timeline-solvability .case-timeline-marker {
+    background: #3b82c4;
+}
+
+/* Case solvability */
+.case-solvability-score {
+    font-size: 1.5rem;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.case-solvability-list,
+.case-solvability-checklist {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+    gap: 0.35rem 1rem;
+}
+
+.case-solvability-list .is-absent {
+    color: #6a7b90;
+}
+
+.case-solvability-checklist {
+    gap: 0.6rem 1rem;
+    margin-bottom: 0.75rem;
+}
+
+.case-solvability-checklist li {
+    display: flex;
+    gap: 0.5rem;
+    align-items: flex-start;
+}
+
+.case-solvability-checklist .form-check-input {
+    margin-top: 0.2rem;
+    flex: 0 0 auto;
+}
+
+/* The screening queue: factor lists wrap instead of widening the table past its card. */
+.case-screen-table .case-queue-summary {
+    max-width: 18rem;
+}
+
+.case-screen-factors-text {
+    white-space: normal;
+    max-width: 18rem;
+}
+
 /* Case tasks */
 .case-task-list {
     list-style: none;

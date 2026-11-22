@@ -94,6 +94,85 @@
                 </table>
             </div>
         }
+        else if (_rows is not null && _queue == CaseQueue.Screening)
+        {
+            <div class="table-responsive list-table-shell">
+                <table class="table table-hover list-page-table case-queue-table case-screen-table">
+                    <caption class="visually-hidden">Cases to screen</caption>
+                    <thead>
+                        <tr>
+                            <th>Case #</th>
+                            <th class="d-none d-md-table-cell">Summary</th>
+                            <th>Offense</th>
+                            <th>Solvability</th>
+                            <th>Waiting</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (_rows.Count == 0)
+                        {
+                            <EmptyState Columns="6" Message="@EmptyMessage" SubMessage="@EmptySubMessage" />
+                        }
+                        @foreach (var c in _rows)
+                        {
+                            <tr>
+                                <td class="text-nowrap">
+                                    <a href="/incidents/@c.IncidentRecordNumber/case" class="fw-semibold">
+                                        @(string.IsNullOrWhiteSpace(c.IncidentNum) ? $"#{c.IncidentRecordNumber}" : c.IncidentNum)
+                                    </a>
+                                </td>
+                                <td class="case-queue-summary d-none d-md-table-cell" title="@c.IncidentSummary">@c.IncidentSummary</td>
+                                <td>
+                                    @if (c.TopOffense is not null)
+                                    {
+                                        <div>@c.TopOffense</div>
+                                        @if (c.IsFelony)
+                                        {
+                                            <span class="badge text-bg-danger">Felony</span>
+                                        }
+                                        else if (c.TopOffenseLevel is not null)
+                                        {
+                                            <div class="small text-muted">@c.TopOffenseLevel</div>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">No charge linked</span>
+                                    }
+                                </td>
+                                <td>
+                                    @if (c.SolvabilityScore is { } score)
+                                    {
+                                        <div class="fw-semibold @(c.BelowScreeningThreshold ? "text-danger" : "")">
+                                            @ScoreText(score)
+                                            @if (c.BelowScreeningThreshold)
+                                            {
+                                                <span class="badge text-bg-light border ms-1" title="Under the agency's solvability threshold. Advice only.">Below threshold</span>
+                                            }
+                                        </div>
+                                        @if (c.SolvabilityFactors is { Count: > 0 } factors)
+                                        {
+                                            <div class="small text-muted case-screen-factors-text">@string.Join(", ", factors.Select(SolvabilityFactors.Label))</div>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        <span class="text-warning-emphasis">Not recorded</span>
+                                    }
+                                </td>
+                                <td class="text-nowrap"><span class="@AgeClass(c.AgeDays)">@CasePanel.AgeText(c.AgeDays)</span></td>
+                                <td class="text-end">
+                                    <a class="btn btn-sm @(IsManager ? "btn-primary" : "btn-outline-primary")" href="/incidents/@c.IncidentRecordNumber/case">
+                                        @(IsManager ? "Screen" : "Open")
+                                    </a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
         else if (_rows is not null)
         {
             <div class="table-responsive list-table-shell">
@@ -280,6 +359,7 @@
     [
         new(CaseQueue.Mine, "My cases", _counts.Mine),
         new(null, "My tasks", _counts.MyTasks, Alert: _counts.MyOverdueTasks > 0),
+        new(CaseQueue.Screening, "To screen", _counts.ToScreen),
         new(CaseQueue.Unassigned, "Unassigned", _counts.Unassigned),
         new(CaseQueue.Open, "All open", _counts.Open),
         new(CaseQueue.Overdue, "Overdue", _counts.Overdue),
@@ -296,6 +376,7 @@
         {
             null when tab.Alert  => "text-bg-danger",
             CaseQueue.Unassigned => "text-bg-danger",
+            CaseQueue.Screening  => "text-bg-danger",
             CaseQueue.Overdue    => "text-bg-danger",
             CaseQueue.Stalled    => "text-bg-warning",
             _                    => "text-bg-secondary",
@@ -355,7 +436,8 @@
     private CaseQueue DefaultQueue()
     {
         if (_counts?.Mine > 0) return CaseQueue.Mine;
-        return IsManager ? CaseQueue.Unassigned : CaseQueue.Open;
+        if (IsManager) return _counts?.ToScreen > 0 ? CaseQueue.Screening : CaseQueue.Unassigned;
+        return CaseQueue.Open;
     }
 
     private async Task LoadRowsAsync()
@@ -390,7 +472,8 @@
         : _queue switch
     {
         CaseQueue.Mine       => "Open cases where you are the primary investigator, oldest first.",
-        CaseQueue.Unassigned => "Opened reports waiting to be screened and assigned, oldest first.",
+        CaseQueue.Screening  => "New cases waiting for the decision to assign them for follow-up or not: felonies first, then the strongest solvability, then the oldest. The score sorts; you decide.",
+        CaseQueue.Unassigned => "Every case without an investigator: new ones waiting to be screened, and ones screened in or returned to the queue, oldest first.",
         CaseQueue.Open       => "Every case still being worked or waiting on someone, oldest first.",
         CaseQueue.Stalled    => $"Assigned, open cases with no logged activity or new supplement in {_counts?.StalledAfterDays ?? 30} days, quietest first.",
         CaseQueue.Overdue    => _counts?.SupplementIntervalDays > 0
@@ -405,6 +488,7 @@
     {
         CaseQueue.Mine       => "No open cases are assigned to you.",
         CaseQueue.Unassigned => "Nothing is waiting for assignment.",
+        CaseQueue.Screening  => "Nothing is waiting to be screened.",
         CaseQueue.Stalled    => "Every assigned case has had recent activity.",
         CaseQueue.Overdue    => "Nothing is overdue.",
         _                    => "No cases here.",
@@ -413,11 +497,16 @@
     private string? EmptySubMessage => _queue switch
     {
         CaseQueue.Unassigned => "A case opens here when an incident report is opened.",
+        CaseQueue.Screening  => "A case comes here when an incident report is opened. Agencies where the reporting officer keeps the case skip this step.",
         CaseQueue.Mine       => "A supervisor assigns cases from the Unassigned tab.",
         CaseQueue.Stalled    => "Log activity or write a supplement on a case to keep it off this list.",
         CaseQueue.Overdue    => "Tasks go overdue the day after they are due; progress supplements when the agency's interval passes.",
         _                    => null,
     };
+
+    private string ScoreText(int score) => _counts?.SolvabilityWeighted == true
+        ? $"{score} {(score == 1 ? "point" : "points")}"
+        : $"{score} {(score == 1 ? "factor" : "factors")}";
 
     /// <summary>Visual cue for aging, not a rule: agencies set their own follow-up intervals.</summary>
     private static string AgeClass(int days) => days switch

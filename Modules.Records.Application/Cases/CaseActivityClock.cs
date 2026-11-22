@@ -10,11 +10,15 @@ namespace Modules.Records.Application.Cases;
 /// <param name="LastSupplementAtUtc">Latest supplement written on the incident since the case opened.</param>
 /// <param name="OpenTaskCount">Tasks still open.</param>
 /// <param name="NextTaskDueOn">Earliest due date among the open tasks.</param>
+/// <param name="SolvabilityFactors">Factor codes of the latest solvability assessment; null when there is none.</param>
+/// <param name="SolvabilityAssessedAtUtc">When the latest assessment was recorded.</param>
 public sealed record CaseProgress(
     DateTime? LastActivityAtUtc,
     DateTime? LastSupplementAtUtc,
     int OpenTaskCount,
-    DateOnly? NextTaskDueOn)
+    DateOnly? NextTaskDueOn,
+    string? SolvabilityFactors = null,
+    DateTime? SolvabilityAssessedAtUtc = null)
 {
     public static readonly CaseProgress None = new(null, null, 0, null);
 }
@@ -47,14 +51,23 @@ internal static class CaseActivityClock
             .Select(t => t.DueOn)
             .ToListAsync(cancellationToken);
 
+        var assessment = await db.CaseSolvabilityAssessments.AsNoTracking()
+            .IgnoreQueryFilters([QueryFilterNames.Agency])
+            .Where(a => a.CaseId == source.Id)
+            .OrderByDescending(a => a.AssessedOnUtc)
+            .Select(a => new { a.Factors, a.AssessedOnUtc })
+            .FirstOrDefaultAsync(cancellationToken);
+
         return new CaseProgress(
             Latest(activity, supplement),
             supplement,
             dueDates.Count,
-            dueDates.Count == 0 ? null : dueDates.Min());
+            dueDates.Count == 0 ? null : dueDates.Min(),
+            assessment?.Factors,
+            assessment?.AssessedOnUtc);
     }
 
-    /// <summary>Progress for every case in <paramref name="cases"/>, in three queries (for the rebuild).</summary>
+    /// <summary>Progress for every case in <paramref name="cases"/>, in four queries (for the rebuild).</summary>
     public static async Task<IReadOnlyDictionary<Guid, CaseProgress>> ReadAsync(
         IApplicationDbContext db, IReadOnlyCollection<Case> cases, Guid jurisdictionId, CancellationToken cancellationToken)
     {
@@ -82,6 +95,15 @@ internal static class CaseActivityClock
             .ToListAsync(cancellationToken);
         var tasksByCase = openTasks.ToLookup(t => t.CaseId, t => t.DueOn);
 
+        var assessments = await db.CaseSolvabilityAssessments.AsNoTracking()
+            .IgnoreQueryFilters([QueryFilterNames.Agency])
+            .Where(a => a.JurisdictionId == jurisdictionId)
+            .Select(a => new { a.CaseId, a.Factors, a.AssessedOnUtc })
+            .ToListAsync(cancellationToken);
+        var latestAssessment = assessments
+            .GroupBy(a => a.CaseId)
+            .ToDictionary(g => g.Key, g => g.MaxBy(a => a.AssessedOnUtc)!);
+
         return cases.ToDictionary(
             c => c.Id,
             c =>
@@ -90,11 +112,14 @@ internal static class CaseActivityClock
                 var supplements = narrativesByIncident[c.IncidentId].Where(t => t >= c.OpenedAtUtc).ToList();
                 DateTime? supplement = supplements.Count > 0 ? supplements.Max() : null;
                 var due = tasksByCase[c.Id].ToList();
+                var assessment = latestAssessment.GetValueOrDefault(c.Id);
                 return new CaseProgress(
                     Latest(activity, supplement),
                     supplement,
                     due.Count,
-                    due.Count == 0 ? null : due.Min());
+                    due.Count == 0 ? null : due.Min(),
+                    assessment?.Factors,
+                    assessment?.AssessedOnUtc);
             });
     }
 

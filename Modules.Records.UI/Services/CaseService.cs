@@ -1,6 +1,7 @@
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases.Commands.AssessCaseSolvability;
 using Modules.Records.Application.Cases.Commands.AssignCase;
 using Modules.Records.Application.Cases.Commands.AssignCaseTask;
 using Modules.Records.Application.Cases.Commands.CancelCaseTask;
@@ -11,6 +12,8 @@ using Modules.Records.Application.Cases.Commands.CloseCase;
 using Modules.Records.Application.Cases.Commands.LogCaseActivity;
 using Modules.Records.Application.Cases.Commands.OpenCase;
 using Modules.Records.Application.Cases.Commands.ReopenCase;
+using Modules.Records.Application.Cases.Commands.ScreenInCase;
+using Modules.Records.Application.Cases.Commands.ScreenOutCase;
 using Modules.Records.Application.Cases.Commands.StrikeCaseActivity;
 using Modules.Records.Application.Cases.Commands.SuspendCase;
 using Modules.Records.Application.Cases.Commands.UnassignCase;
@@ -48,6 +51,10 @@ public interface ICaseService
     Task ChangeTaskAsync(Guid taskId, Guid assigneeUserId, DateOnly dueOn);
     Task<Guid> CompleteTaskAsync(Guid taskId, DateTime performedOnUtc, string summary, Guid? narrativeId);
     Task CancelTaskAsync(Guid taskId, string reason);
+
+    Task<Guid> AssessSolvabilityAsync(Guid caseId, IReadOnlyList<string> presentFactors);
+    Task ScreenInAsync(Guid caseId, Guid? unitId, Guid? investigatorUserId, string? reason);
+    Task ScreenOutAsync(Guid caseId, string declineReason, string explanation, string? victimNotifiedBy);
 }
 
 /// <summary>Thin wrapper over the case commands and queries.</summary>
@@ -101,6 +108,15 @@ public sealed class CaseService(ISender sender) : ICaseService
         sender.Send(new CompleteCaseTaskCommand(taskId, performedOnUtc, summary, narrativeId));
 
     public Task CancelTaskAsync(Guid taskId, string reason) => sender.Send(new CancelCaseTaskCommand(taskId, reason));
+
+    public Task<Guid> AssessSolvabilityAsync(Guid caseId, IReadOnlyList<string> presentFactors) =>
+        sender.Send(new AssessCaseSolvabilityCommand(caseId, presentFactors));
+
+    public Task ScreenInAsync(Guid caseId, Guid? unitId, Guid? investigatorUserId, string? reason) =>
+        sender.Send(new ScreenInCaseCommand(caseId, unitId, investigatorUserId, reason));
+
+    public Task ScreenOutAsync(Guid caseId, string declineReason, string explanation, string? victimNotifiedBy) =>
+        sender.Send(new ScreenOutCaseCommand(caseId, declineReason, explanation, string.IsNullOrEmpty(victimNotifiedBy) ? null : victimNotifiedBy));
 }
 
 public static class UiErrors

@@ -48,6 +48,20 @@ public sealed class CaseReadModel
     /// <summary>Earliest due date among the open tasks; null when there are none. Agency calendar date.</summary>
     public DateOnly? NextTaskDueOn { get; private set; }
 
+    /// <summary>New, unassigned, never assigned and not yet screened: the "To screen" queue.</summary>
+    public bool AwaitingScreening { get; private set; }
+
+    /// <summary>Accepted or Declined when a screening decision was recorded.</summary>
+    public string? ScreeningDecision { get; private set; }
+    public DateTime? ScreenedAtUtc { get; private set; }
+
+    /// <summary>
+    /// Codes of the solvability factors present in the latest assessment, comma-separated; empty
+    /// when it found none and null when the factors were never recorded.
+    /// </summary>
+    public string? SolvabilityFactors { get; private set; }
+    public DateTime? SolvabilityAssessedAtUtc { get; private set; }
+
     private CaseReadModel() { } // EF
 
     public static CaseReadModel From(Case source, IncidentReadModel? incident, CaseProgress progress)
@@ -76,6 +90,11 @@ public sealed class CaseReadModel
         LastSupplementAtUtc       = progress.LastSupplementAtUtc;
         OpenTaskCount             = progress.OpenTaskCount;
         NextTaskDueOn             = progress.NextTaskDueOn;
+        AwaitingScreening         = source.AwaitingScreening;
+        ScreeningDecision         = source.ScreeningDecision;
+        ScreenedAtUtc             = source.ScreenedAtUtc;
+        SolvabilityFactors        = progress.SolvabilityFactors;
+        SolvabilityAssessedAtUtc  = progress.SolvabilityAssessedAtUtc;
 
         if (incident is not null)
             ApplyIncident(incident);

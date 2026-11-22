@@ -4,6 +4,13 @@ namespace Modules.Records.Application.DTOs;
 /// <param name="NextTaskDueOn">Earliest due date among the open tasks (agency date).</param>
 /// <param name="HasOverdueTask">An open task is past its due date.</param>
 /// <param name="SupplementDueOn">When the next progress supplement is due; null unless the case is active and the agency requires them.</param>
+/// <param name="AwaitingScreening">New and not yet screened: in the "To screen" queue.</param>
+/// <param name="SolvabilityFactors">Codes of the factors present in the latest assessment; null when never recorded.</param>
+/// <param name="SolvabilityScore">The factors' score under the agency's weights (a count when unweighted); null when never recorded.</param>
+/// <param name="BelowScreeningThreshold">Recorded, and under the agency's threshold. Advice only.</param>
+/// <param name="TopOffense">The most serious charge on the incident, when it has any.</param>
+/// <param name="TopOffenseLevel">Its level label, e.g. "Felony, 2nd degree".</param>
+/// <param name="IsFelony">Any charge on the incident is a felony.</param>
 public sealed record CaseListItemDto(
     Guid Id,
     Guid IncidentId,
@@ -31,7 +38,15 @@ public sealed record CaseListItemDto(
     DateOnly? NextTaskDueOn,
     bool HasOverdueTask,
     DateOnly? SupplementDueOn,
-    bool IsSupplementOverdue)
+    bool IsSupplementOverdue,
+    bool AwaitingScreening = false,
+    string? ScreeningDecision = null,
+    IReadOnlyList<string>? SolvabilityFactors = null,
+    int? SolvabilityScore = null,
+    bool BelowScreeningThreshold = false,
+    string? TopOffense = null,
+    string? TopOffenseLevel = null,
+    bool IsFelony = false)
 {
     /// <summary>An overdue task or an overdue progress supplement: the case is in the "Overdue" queue.</summary>
     public bool IsOverdue => HasOverdueTask || IsSupplementOverdue;
@@ -47,7 +62,48 @@ public sealed record CaseDetailDto(
     int StalledAfterDays,
     IReadOnlyList<CaseTaskDto> Tasks,
     int SupplementIntervalDays,
-    DateOnly Today);
+    DateOnly Today,
+    CaseScreeningDto? Screening = null,
+    CaseSolvabilityDto? Solvability = null);
+
+/// <summary>The screening decision recorded on a case.</summary>
+/// <param name="Decision">Accepted or Declined.</param>
+public sealed record CaseScreeningDto(
+    string Decision,
+    string? DeclineReason,
+    string? DeclineReasonLabel,
+    DateTime ScreenedAtUtc,
+    string? ScreenedByName);
+
+/// <summary>
+/// The solvability checklist on a case: the current answer, the earlier ones, what the report
+/// suggests, and how the agency scores it.
+/// </summary>
+/// <param name="Current">Latest assessment; null when the factors were never recorded.</param>
+/// <param name="Suggested">Factors the report itself shows (a linked arrest or citation names the suspect), to pre-fill the checklist.</param>
+/// <param name="SuggestionReasons">Why each suggested factor was suggested, for the form.</param>
+/// <param name="Weights">Weight of each factor, by code; every factor 1 when the agency sets none.</param>
+/// <param name="Threshold">The agency's threshold; 0 when not used.</param>
+/// <param name="ReportedByUserId">The officer who wrote the report, who may record the factors.</param>
+public sealed record CaseSolvabilityDto(
+    CaseSolvabilityAssessmentDto? Current,
+    IReadOnlyList<CaseSolvabilityAssessmentDto> Earlier,
+    IReadOnlyList<string> Suggested,
+    IReadOnlyList<string> SuggestionReasons,
+    IReadOnlyDictionary<string, int> Weights,
+    bool IsWeighted,
+    int MaxScore,
+    int Threshold,
+    Guid? ReportedByUserId);
+
+/// <summary>One answer to the solvability checklist.</summary>
+public sealed record CaseSolvabilityAssessmentDto(
+    Guid Id,
+    IReadOnlyList<string> Factors,
+    int Score,
+    DateTime AssessedOnUtc,
+    Guid AssessedByUserId,
+    string? AssessedByName);
 
 /// <summary>A task on a case. Open tasks first by due date, then done and cancelled ones, latest first.</summary>
 public sealed record CaseTaskDto(
@@ -102,7 +158,7 @@ public sealed record CaseActivityDto(
     string? StruckByName,
     string? StrikeReason);
 
-/// <summary>One entry in the case timeline, newest first. Kind is "Status" or "Assignment".</summary>
+/// <summary>One entry in the case timeline, newest first. Kind is "Status", "Assignment", "Screening" or "Solvability".</summary>
 public sealed record CaseHistoryEntryDto(
     DateTime OnUtc,
     string Kind,
@@ -129,6 +185,8 @@ public sealed record CaseloadRowDto(
 /// <param name="MyTasks">Open tasks assigned to the signed-in user, on any case.</param>
 /// <param name="MyOverdueTasks">Of those, the ones past their due date.</param>
 /// <param name="SupplementIntervalDays">The agency's progress-supplement interval; 0 when not required.</param>
+/// <param name="ToScreen">New cases waiting for the screening decision.</param>
+/// <param name="SolvabilityWeighted">The agency weights solvability factors, so scores are points rather than a count.</param>
 public sealed record CaseQueueCountsDto(
     int Mine,
     int Unassigned,
@@ -140,4 +198,6 @@ public sealed record CaseQueueCountsDto(
     int Overdue = 0,
     int MyTasks = 0,
     int MyOverdueTasks = 0,
-    int SupplementIntervalDays = 0);
+    int SupplementIntervalDays = 0,
+    int ToScreen = 0,
+    bool SolvabilityWeighted = false);

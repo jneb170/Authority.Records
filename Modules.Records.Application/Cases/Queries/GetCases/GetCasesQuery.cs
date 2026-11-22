@@ -30,6 +30,12 @@ public enum CaseQueue
     Suspended,
     Closed,
     All,
+    /// <summary>
+    /// New cases waiting for the screening decision (unassigned, never assigned, not screened):
+    /// felonies first, then the highest solvability score, then the oldest. Cases whose factors
+    /// were never recorded come after scored ones.
+    /// </summary>
+    Screening,
 }
 
 /// <param name="InvestigatorUserId">With <see cref="CaseQueue.Open"/>, limits the list to one investigator's caseload.</param>
@@ -47,6 +53,7 @@ public sealed class GetCasesHandler(
     public async Task<IReadOnlyList<CaseListItemDto>> Handle(GetCasesQuery request, CancellationToken cancellationToken)
     {
         var clock = await CaseCommandSupport.GetClockAsync(db, tenantProvider.GetAgencyId(), DateTime.UtcNow, cancellationToken);
+        var screening = await CaseCommandSupport.GetScreeningSettingsAsync(db, tenantProvider.GetAgencyId(), cancellationToken);
 
         var query = CaseQueues.Filter(
             db.CaseReadModels.AsNoTracking()
@@ -84,6 +91,20 @@ public sealed class GetCasesHandler(
                 .Take(MaxRows)
                 .ToList();
         }
+        else if (request.Queue == CaseQueue.Screening)
+        {
+            // The score depends on the agency's weights, so sort after loading; seriousness first,
+            // because most agencies assign every felony whatever its leads.
+            var loaded = await query.ToListAsync(cancellationToken);
+            var mapped = await CaseListMapper.MapAsync(db, users, loaded, clock, screening, cancellationToken);
+            return mapped
+                .OrderByDescending(c => c.IsFelony)
+                .ThenBy(c => c.SolvabilityScore is null ? 1 : 0)
+                .ThenByDescending(c => c.SolvabilityScore ?? 0)
+                .ThenBy(c => c.OpenedAtUtc)
+                .Take(MaxRows)
+                .ToList();
+        }
         else
         {
             // Working queues show the oldest first so nothing ages unnoticed; finished ones, the latest first.
@@ -93,7 +114,7 @@ public sealed class GetCasesHandler(
             rows = await query.Take(MaxRows).ToListAsync(cancellationToken);
         }
 
-        return await CaseListMapper.MapAsync(db, users, rows, clock, cancellationToken);
+        return await CaseListMapper.MapAsync(db, users, rows, clock, screening, cancellationToken);
     }
 }
 
@@ -109,6 +130,7 @@ public sealed class GetCaseQueueCountsHandler(IApplicationDbContext db, ITenantP
         var userId = tenantProvider.GetUserId();
         var clock = await CaseCommandSupport.GetClockAsync(db, tenantProvider.GetAgencyId(), DateTime.UtcNow, cancellationToken);
         var cutoff = clock.StalledCutoffUtc;
+        var screening = await CaseCommandSupport.GetScreeningSettingsAsync(db, tenantProvider.GetAgencyId(), cancellationToken);
 
         var rows = await db.CaseReadModels.AsNoTracking()
             .Where(c => c.JurisdictionId == tenantProvider.GetJurisdictionId())
@@ -135,7 +157,9 @@ public sealed class GetCaseQueueCountsHandler(IApplicationDbContext db, ITenantP
             Overdue:    rows.Count(c => CaseListMapper.OverdueSince(c, clock) is not null),
             MyTasks:    myTaskDueDates.Count,
             MyOverdueTasks: myTaskDueDates.Count(d => d < clock.Today),
-            SupplementIntervalDays: clock.SupplementIntervalDays);
+            SupplementIntervalDays: clock.SupplementIntervalDays,
+            ToScreen:   rows.Count(c => c.AwaitingScreening),
+            SolvabilityWeighted: screening.Weights.IsWeighted);
     }
 }
 
@@ -161,6 +185,7 @@ internal static class CaseQueues
             CaseQueue.Overdue    => Overdue(query, clock),
             CaseQueue.Suspended  => query.Where(c => c.Status == Suspended),
             CaseQueue.Closed     => query.Where(c => c.Status == Closed),
+            CaseQueue.Screening  => query.Where(c => c.AwaitingScreening),
             _                    => query,
         };
     }

@@ -49,6 +49,19 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .Must(v => int.TryParse(v?.Trim(), out var days) && days is >= 0 and <= 365)
             .When(x => x.Key == ConfigurationKeys.CaseSupplementIntervalDays)
             .WithMessage("CaseSupplementIntervalDays must be a whole number of days between 0 (off) and 365.");
+
+        RuleFor(x => x.Value)
+            .Custom((v, context) =>
+            {
+                if (!SolvabilityWeights.TryParse(v, out _, out var error))
+                    context.AddFailure($"CaseSolvabilityWeights: {error}");
+            })
+            .When(x => x.Key == ConfigurationKeys.CaseSolvabilityWeights);
+
+        RuleFor(x => x.Value)
+            .Must(v => int.TryParse(v?.Trim(), out var score) && score is >= 0 and <= 1000)
+            .When(x => x.Key == ConfigurationKeys.CaseSolvabilityThreshold)
+            .WithMessage("CaseSolvabilityThreshold must be a whole number between 0 (off) and 1000.");
     }
 
     private static bool BeAKnownTimeZone(string? value)

@@ -46,11 +46,23 @@ public sealed class GetCaseByIncidentHandler(
             .ThenBy(t => t.AssignedOnUtc)
             .ToList();
 
+        var assessments = await db.CaseSolvabilityAssessments.AsNoTracking()
+            .Where(a => a.CaseId == source.Id)
+            .OrderByDescending(a => a.AssessedOnUtc)
+            .ToListAsync(cancellationToken);
+
+        var reportedBy = await db.Incidents.AsNoTracking()
+            .Where(i => i.Id == source.IncidentId)
+            .Select(i => (Guid?)i.CreatedBy)
+            .FirstOrDefaultAsync(cancellationToken);
+
         var userIds = source.Assignments
             .SelectMany(a => new[] { a.FromUserId, a.ToUserId, (Guid?)a.ByUserId })
             .Concat(source.StatusChanges.Select(s => (Guid?)s.ByUserId))
             .Concat(activities.SelectMany(a => new[] { (Guid?)a.PerformedByUserId, a.StruckByUserId }))
             .Concat(tasks.SelectMany(t => new[] { (Guid?)t.AssigneeUserId, t.AssignedByUserId, t.CompletedByUserId, t.CancelledByUserId }))
+            .Concat(assessments.Select(a => (Guid?)a.AssessedByUserId))
+            .Append(source.ScreenedByUserId)
             .Append(source.PrimaryInvestigatorUserId)
             .Where(id => id.HasValue)
             .Select(id => id!.Value);
@@ -84,7 +96,27 @@ public sealed class GetCaseByIncidentHandler(
             history.Add((s.OnUtc, 1, new CaseHistoryEntryDto(s.OnUtc, "Status", title, detail, s.Reason, s.ByUserId, names.GetValueOrDefault(s.ByUserId))));
         }
 
+        if (source.ScreeningDecision is { } decision && source.ScreenedAtUtc is { } screenedAt && source.ScreenedByUserId is { } screenedBy)
+        {
+            var (title, detail) = decision == CaseScreening.Declined
+                ? ("Screened out: not assigned for follow-up", CaseScreening.DeclineReasonLabel(source.ScreeningDeclineReason))
+                : ("Screened in for follow-up", (string?)null);
+            // Ordered below the assignment and status change it led to (the timeline is newest first).
+            history.Add((screenedAt, -1, new CaseHistoryEntryDto(screenedAt, "Screening", title, detail, null, screenedBy, names.GetValueOrDefault(screenedBy))));
+        }
+
+        foreach (var a in assessments)
+        {
+            var codes = a.FactorCodes;
+            var detail = codes.Count == 0 ? "None of the factors" : string.Join(", ", codes.Select(SolvabilityFactors.Label));
+            history.Add((a.AssessedOnUtc, 3, new CaseHistoryEntryDto(
+                a.AssessedOnUtc, "Solvability", $"Solvability factors recorded ({codes.Count})", detail, null,
+                a.AssessedByUserId, names.GetValueOrDefault(a.AssessedByUserId))));
+        }
+
         var hasArrest = await db.IncidentArrestLinks.AsNoTracking()
+            .AnyAsync(l => l.IncidentId == source.IncidentId, cancellationToken);
+        var hasCitation = await db.IncidentCitationLinks.AsNoTracking()
             .AnyAsync(l => l.IncidentId == source.IncidentId, cancellationToken);
 
         var typeLabels = await CaseTaskQueries.TypeLabelsAsync(
@@ -122,9 +154,35 @@ public sealed class GetCaseByIncidentHandler(
         }).ToList();
 
         var clock = await CaseCommandSupport.GetClockAsync(db, source.AgencyId, DateTime.UtcNow, cancellationToken);
+        var screening = await CaseCommandSupport.GetScreeningSettingsAsync(db, source.AgencyId, cancellationToken);
+        var offenses = await CaseListMapper.TopOffensesAsync(db, [source.IncidentId], cancellationToken);
+
+        var (suggested, suggestionReasons) = Suggestions(hasArrest, hasCitation);
+        CaseSolvabilityAssessmentDto ToAssessmentDto(Domain.Entities.CaseSolvabilityAssessment a) => new(
+            a.Id, a.FactorCodes, screening.Weights.Score(a.FactorCodes), a.AssessedOnUtc, a.AssessedByUserId,
+            names.GetValueOrDefault(a.AssessedByUserId));
+        var solvability = new CaseSolvabilityDto(
+            assessments.Count > 0 ? ToAssessmentDto(assessments[0]) : null,
+            assessments.Skip(1).Select(ToAssessmentDto).ToList(),
+            suggested,
+            suggestionReasons,
+            SolvabilityFactors.All.ToDictionary(f => f.Code, f => screening.Weights.WeightOf(f.Code)),
+            screening.Weights.IsWeighted,
+            screening.Weights.MaxScore,
+            screening.Threshold,
+            reportedBy);
+
+        CaseScreeningDto? screeningDto = source.ScreeningDecision is { } d && source.ScreenedAtUtc is { } at
+            ? new CaseScreeningDto(
+                d,
+                source.ScreeningDeclineReason,
+                source.ScreeningDeclineReason is null ? null : CaseScreening.DeclineReasonLabel(source.ScreeningDeclineReason),
+                at,
+                source.ScreenedByUserId is { } by ? names.GetValueOrDefault(by) : null)
+            : null;
 
         return new CaseDetailDto(
-            CaseListMapper.Map(row, names, units, clock),
+            CaseListMapper.Map(row, names, units, clock, screening, offenses.GetValueOrDefault(source.IncidentId)),
             source.DispositionReason,
             hasArrest,
             history.OrderByDescending(h => h.On).ThenByDescending(h => h.Order).Select(h => h.Entry).ToList(),
@@ -132,6 +190,24 @@ public sealed class GetCaseByIncidentHandler(
             clock.StalledAfterDays,
             tasks.Select(t => CaseTaskQueries.ToDto(t, typeLabels, names, clock)).ToList(),
             clock.SupplementIntervalDays,
-            clock.Today);
+            clock.Today,
+            screeningDto,
+            solvability);
+    }
+
+    /// <summary>
+    /// What the report itself shows, to pre-fill the checklist. The incident has no involved
+    /// persons, vehicles or property yet, so a linked arrest or citation is the only evidence: it
+    /// names a suspect and says where they were found.
+    /// </summary>
+    private static (IReadOnlyList<string> Codes, IReadOnlyList<string> Reasons) Suggestions(bool hasArrest, bool hasCitation)
+    {
+        if (!hasArrest && !hasCitation)
+            return ([], []);
+
+        var reason = hasArrest
+            ? "An arrest is linked to the report: the suspect is named and was located."
+            : "A citation is linked to the report: the person cited is named and was located.";
+        return ([SolvabilityFactors.SuspectNamed, SolvabilityFactors.SuspectLocated], [reason]);
     }
 }

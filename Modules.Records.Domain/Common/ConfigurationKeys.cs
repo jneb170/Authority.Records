@@ -135,6 +135,20 @@ public static class ConfigurationKeys
 
     /// <summary>Fallback for <see cref="CaseSupplementIntervalDays"/>: a progress supplement every 30 days, a common policy.</summary>
     public const int DefaultCaseSupplementIntervalDays = 30;
+
+    /// <summary>
+    /// Optional weights for the solvability score that sorts the screening queue, as
+    /// "FactorCode=weight" pairs separated by commas or semicolons (see
+    /// <see cref="SolvabilityWeights"/>). Unset means not used: every factor present counts one.
+    /// </summary>
+    public const string CaseSolvabilityWeights = "CaseSolvabilityWeights";
+
+    /// <summary>
+    /// Score under which the screening queue marks a case as below the agency's threshold. A whole
+    /// number from 0 to 1000, where 0 (the default) turns it off. The mark is advice for the
+    /// screener; it never closes a case.
+    /// </summary>
+    public const string CaseSolvabilityThreshold = "CaseSolvabilityThreshold";
 }
 
 /// <summary>Values for <see cref="ConfigurationKeys.CaseIntakeMode"/>.</summary>

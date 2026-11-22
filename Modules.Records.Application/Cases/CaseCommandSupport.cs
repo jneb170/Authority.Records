@@ -149,6 +149,43 @@ internal static class CaseCommandSupport
         ? DateTime.SpecifyKind(value, DateTimeKind.Utc)
         : value.ToUniversalTime();
 
+    /// <summary>
+    /// Recording solvability factors is for the officer who wrote the report (who knows what the
+    /// report holds), the case's primary investigator, or a supervisor or admin.
+    /// </summary>
+    public static async Task EnsureCanAssessSolvabilityAsync(
+        IApplicationDbContext db, Case caseRecord, Guid userId, ICurrentUserContext currentUser, CancellationToken cancellationToken)
+    {
+        if (caseRecord.PrimaryInvestigatorUserId == userId || RoleNames.CaseManagers.Any(currentUser.IsInRole))
+            return;
+
+        var reportedBy = await db.Incidents.AsNoTracking()
+            .Where(i => i.Id == caseRecord.IncidentId)
+            .Select(i => (Guid?)i.CreatedBy)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (reportedBy == userId)
+            return;
+
+        throw new UnauthorizedAccessException(
+            "Only the reporting officer, the case's investigator or a supervisor can record the solvability factors.");
+    }
+
+    /// <summary>The agency's solvability weights and threshold, read in one query.</summary>
+    public static async Task<CaseScreeningSettings> GetScreeningSettingsAsync(
+        IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
+    {
+        string[] keys = [ConfigurationKeys.CaseSolvabilityWeights, ConfigurationKeys.CaseSolvabilityThreshold];
+        var values = await db.AgencyConfigurations
+            .AsNoTracking()
+            .Where(c => c.AgencyId == agencyId && keys.Contains(c.Key))
+            .Select(c => new { c.Key, c.Value })
+            .ToListAsync(cancellationToken);
+        string? Value(string key) => values.FirstOrDefault(v => v.Key == key)?.Value?.Trim();
+
+        var threshold = int.TryParse(Value(ConfigurationKeys.CaseSolvabilityThreshold), out var t) && t is >= 0 and <= 1000 ? t : 0;
+        return new CaseScreeningSettings(SolvabilityWeights.FromConfigValue(Value(ConfigurationKeys.CaseSolvabilityWeights)), threshold);
+    }
+
     public static Task<int> CountOpenTasksAsync(IApplicationDbContext db, Guid caseId, CancellationToken cancellationToken)
         => db.CaseTasks.CountAsync(t => t.CaseId == caseId && t.Status == CaseTaskStatus.Open, cancellationToken);
 

@@ -24,6 +24,8 @@ public sealed class CaseProjectionHandler(IApplicationDbContext db) :
     INotificationHandler<CaseTaskChangedDomainEvent>,
     INotificationHandler<CaseTaskCompletedDomainEvent>,
     INotificationHandler<CaseTaskCancelledDomainEvent>,
+    INotificationHandler<CaseSolvabilityAssessedDomainEvent>,
+    INotificationHandler<CaseScreenedDomainEvent>,
     INotificationHandler<IncidentDetailsUpdatedDomainEvent>,
     INotificationHandler<NarrativeLinkedToOwnerDomainEvent>,
     INotificationHandler<NarrativeUnlinkedFromOwnerDomainEvent>,
@@ -58,6 +60,12 @@ public sealed class CaseProjectionHandler(IApplicationDbContext db) :
         => ProjectAsync(notification.CaseId, cancellationToken);
 
     public Task Handle(CaseTaskCancelledDomainEvent notification, CancellationToken cancellationToken)
+        => ProjectAsync(notification.CaseId, cancellationToken);
+
+    public Task Handle(CaseSolvabilityAssessedDomainEvent notification, CancellationToken cancellationToken)
+        => ProjectAsync(notification.CaseId, cancellationToken);
+
+    public Task Handle(CaseScreenedDomainEvent notification, CancellationToken cancellationToken)
         => ProjectAsync(notification.CaseId, cancellationToken);
 
     // A supplement written, removed or restored on the incident moves the case's last activity.

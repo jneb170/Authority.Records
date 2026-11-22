@@ -52,6 +52,25 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
     /// <summary>The written explanation recorded with the suspension or closure.</summary>
     public string? DispositionReason { get; private set; }
 
+    /// <summary>
+    /// The screening decision (<see cref="CaseScreening.Accepted"/> or <see cref="CaseScreening.Declined"/>),
+    /// when one was recorded. A case assigned straight from intake skips screening and has none.
+    /// </summary>
+    public string? ScreeningDecision { get; private set; }
+
+    /// <summary>Why a declined case was not assigned (<see cref="CaseScreening.DeclineReasons"/>).</summary>
+    public string? ScreeningDeclineReason { get; private set; }
+
+    public DateTime? ScreenedAtUtc { get; private set; }
+    public Guid? ScreenedByUserId { get; private set; }
+
+    /// <summary>
+    /// Waiting for the screening decision: unassigned, never assigned and not yet screened. A
+    /// small agency that assigns straight from intake never sees a case here.
+    /// </summary>
+    public bool AwaitingScreening =>
+        Status == CaseStatus.Unassigned && ScreeningDecision is null && _assignments.Count == 0;
+
     private readonly List<CaseAssignment> _assignments = [];
     public IReadOnlyList<CaseAssignment> Assignments => _assignments.AsReadOnly();
 
@@ -187,8 +206,8 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
     }
 
     /// <summary>
-    /// Ends the case with a disposition. "Closed at intake" is only for a case that was never
-    /// assigned; "Cleared by arrest" needs an arrest linked to the incident.
+    /// Ends the case with a disposition. "Closed at intake" is not one of them here: it is what
+    /// <see cref="ScreenOut"/> records. "Cleared by arrest" needs an arrest linked to the incident.
     /// </summary>
     /// <param name="openTaskCount">Tasks on the case still open. Each must be done or cancelled first.</param>
     public void Close(string disposition, string reason, bool incidentHasLinkedArrest, Guid byUserId, DateTime nowUtc, int openTaskCount)
@@ -201,10 +220,10 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
         if (!CaseDispositions.IsClosingDisposition(disposition))
             throw new DomainException("case.close.disposition", "Choose a closing disposition.");
 
-        if (disposition == CaseDispositions.ClosedAtIntake && Status != CaseStatus.Unassigned)
+        if (disposition == CaseDispositions.ClosedAtIntake)
             throw new DomainException(
-                "case.close.intake-assigned",
-                "\"Closed at intake\" is only for a case that was never assigned.");
+                "case.close.intake-screen",
+                "\"Closed at intake\" is recorded by screening: choose \"Don't assign\" with a reason.");
 
         if (disposition == CaseDispositions.ClearedByArrest && !incidentHasLinkedArrest)
             throw new DomainException(
@@ -212,7 +231,11 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
                 "\"Cleared by arrest\" needs an arrest linked to the incident.");
 
         var text = RequireReason(reason, "Describe the outcome before closing the case.");
+        CloseWith(disposition, text, byUserId, nowUtc);
+    }
 
+    private void CloseWith(string disposition, string text, Guid byUserId, DateTime nowUtc)
+    {
         Disposition       = disposition;
         DispositionReason = text;
         ClosedAtUtc       = nowUtc;
@@ -234,6 +257,17 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
         DispositionReason = null;
         ClosedAtUtc       = null;
 
+        // A case screened out at intake comes back to be screened again: whatever reopened it
+        // (a lead, recovered property) is what the screener now has to weigh. The earlier
+        // decision stays in the status history.
+        if (ScreeningDecision == CaseScreening.Declined)
+        {
+            ScreeningDecision      = null;
+            ScreeningDeclineReason = null;
+            ScreenedAtUtc          = null;
+            ScreenedByUserId       = null;
+        }
+
         if (PrimaryInvestigatorUserId is not null && previousInvestigatorCanHoldCases)
         {
             TransitionTo(CaseStatus.Active, disposition: null, text, byUserId, nowUtc);
@@ -252,6 +286,87 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
         }
 
         TransitionTo(CaseStatus.Unassigned, disposition: null, text, byUserId, nowUtc);
+    }
+
+    // -------------------------------------------------------
+    // Screening and solvability
+    // -------------------------------------------------------
+
+    /// <summary>
+    /// Records which solvability factors are present (every other factor is "no"). The case
+    /// itself is not changed: the answer is its own row (see <see cref="CaseSolvabilityAssessment"/>),
+    /// which the caller adds to the context. Who may answer (the reporting officer, the
+    /// investigator, a supervisor) is checked by the caller. A closed case is not reassessed;
+    /// reopen it first.
+    /// </summary>
+    public CaseSolvabilityAssessment AssessSolvability(IEnumerable<string> presentFactorCodes, Guid byUserId, DateTime nowUtc)
+    {
+        if (Status == CaseStatus.Closed)
+            throw new DomainException(
+                "case.solvability.closed",
+                "A closed case's solvability factors can't be changed. Reopen it first.");
+
+        if (!SolvabilityFactors.TryNormalize(presentFactorCodes, out var codes, out var unknown))
+            throw new DomainException("case.solvability.unknown", $"\"{unknown}\" is not a solvability factor.");
+
+        return new CaseSolvabilityAssessment(this, codes, byUserId, nowUtc);
+    }
+
+    /// <summary>
+    /// Screens the case in: it is worth follow-up. It stays unassigned (optionally routed to
+    /// <paramref name="unitId"/>) until someone is given it; the caller assigns an investigator in
+    /// the same step when the screener names one.
+    /// </summary>
+    public void ScreenIn(Guid? unitId, Guid byUserId, DateTime nowUtc)
+    {
+        EnsureAwaitingScreening();
+
+        ScreeningDecision = CaseScreening.Accepted;
+        ScreenedAtUtc     = nowUtc;
+        ScreenedByUserId  = byUserId;
+        if (unitId is not null)
+            AssignedUnitId = unitId;
+
+        AddDomainEvent(new CaseScreenedDomainEvent(Id, IncidentId, CaseScreening.Accepted, null, AssignedUnitId, byUserId));
+    }
+
+    /// <summary>
+    /// Screens the case out: it will not be assigned. It closes at intake with the coded reason and
+    /// the written explanation, so the decision is part of the record and the case counts as
+    /// "closed at intake", not as forgotten.
+    /// </summary>
+    /// <param name="openTaskCount">Tasks on the case still open. Each must be done or cancelled first.</param>
+    public void ScreenOut(string declineReason, string explanation, Guid byUserId, DateTime nowUtc, int openTaskCount)
+    {
+        EnsureAwaitingScreening();
+
+        if (!CaseScreening.IsDeclineReason(declineReason))
+            throw new DomainException("case.screen.reason-code", "Choose why the case is not being assigned.");
+
+        var text = RequireReason(explanation, "Explain why the case is not being assigned.");
+        EnsureNoOpenTasks(openTaskCount, "closing");
+
+        ScreeningDecision      = CaseScreening.Declined;
+        ScreeningDeclineReason = declineReason;
+        ScreenedAtUtc          = nowUtc;
+        ScreenedByUserId       = byUserId;
+
+        AddDomainEvent(new CaseScreenedDomainEvent(Id, IncidentId, CaseScreening.Declined, declineReason, AssignedUnitId, byUserId));
+        CloseWith(CaseDispositions.ClosedAtIntake, text, byUserId, nowUtc);
+    }
+
+    private void EnsureAwaitingScreening()
+    {
+        if (AwaitingScreening)
+            return;
+
+        throw new DomainException(
+            "case.screen.not-awaiting",
+            ScreeningDecision is not null && Status == CaseStatus.Unassigned
+                ? "This case has already been screened in. Assign it to an investigator."
+                : Status == CaseStatus.Unassigned
+                    ? "This case was assigned before; assign it again or close it."
+                    : "Only a new, unassigned case can be screened.");
     }
 
     // -------------------------------------------------------

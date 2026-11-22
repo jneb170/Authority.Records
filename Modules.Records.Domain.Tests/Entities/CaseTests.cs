@@ -9,7 +9,7 @@ using Modules.Records.Domain.ValueObjects;
 
 namespace Modules.Records.Domain.Tests.Entities;
 
-public sealed class CaseTests
+public sealed partial class CaseTests
 {
     private static readonly Guid JurisdictionId = Guid.NewGuid();
     private static readonly Guid AgencyId = Guid.NewGuid();
@@ -254,17 +254,11 @@ public sealed class CaseTests
     }
 
     [Fact]
-    public void Close_AtIntake_OnlyForUnassignedCase()
+    public void Close_AtIntake_IsLeftToScreening()
     {
-        var assigned = AssignedCase();
         var ex = Assert.Throws<DomainException>(() =>
-            assigned.Close(CaseDispositions.ClosedAtIntake, "No solvability factors.", false, Sergeant, Now, openTaskCount: 0));
-        Assert.Equal("case.close.intake-assigned", ex.Code);
-
-        var unassigned = OpenCase();
-        unassigned.Close(CaseDispositions.ClosedAtIntake, "No solvability factors; victim notified by letter.", false, Sergeant, Now, openTaskCount: 0);
-        Assert.Equal(CaseStatus.Closed, unassigned.Status);
-        Assert.Null(unassigned.PrimaryInvestigatorUserId);
+            OpenCase().Close(CaseDispositions.ClosedAtIntake, "No solvability factors.", false, Sergeant, Now, openTaskCount: 0));
+        Assert.Equal("case.close.intake-screen", ex.Code);
     }
 
     [Fact]

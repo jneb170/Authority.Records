@@ -60,17 +60,22 @@ unlocks it (or `--fresh`); the shared `demo@…` account has lockout off.
 
 **Cases:** every opened incident has a case. Two demo investigators (Dana Whitfield, Samuel Okafor;
 accounts with no password, assignable but not sign-in-able) hold the scripted ones, with seeded
-activity-log entries; `26-004571` waits in the Unassigned queue for a visitor to assign, and the
+activity-log entries and the reporting officer's solvability answers. Three new cases wait in the
+"To screen" queue (`/cases?queue=screening`, a supervisor's default tab) for a visitor to screen in or
+out: the shoplift `26-004571` (`10006`, four factors and a citation already issued), the car break-in
+`26-004583` (`10010`, a traceable laptop only) and the parcel theft `26-004579` (`10011`, nothing).
+The collision `10001` and the welfare check `10003` were screened out at intake. The
 harassment case `26-004466` (`/incidents/10008/case`) is the one in "No recent activity" (the demo
 agency's `CaseStalledAfterDays` is 4) and in "Overdue", with a task two days past due
 (`CaseSupplementIntervalDays` is 7). Case pages: `/cases`, `/incidents/{n}/case`, `/cases?queue=tasks`
 (burglary `10000` is pending prosecution with two open tasks, one handed to Okafor; robbery `10004` is
-pending lab with one; trespass `10002` is suspended). Visitors are Supervisors, so they can log and
+pending lab with one; trespass `10002` is suspended). Visitors are Supervisors, so they can record solvability factors, screen cases in or out, log and
 strike activity, assign, complete, change and cancel tasks, write supplements, assign, suspend, close
 and reopen. A visitor's "My tasks" tab starts empty: assign a task to "You" to fill it. Demo visitor accounts are left out of the
 assignee list and caseload except as "You".
 
-Seeded record numbers on a fresh DB: incidents `10000-10009` (incident #s like `26-004102`),
+Seeded record numbers on a fresh DB: incidents `10000-10011` (incident #s like `26-004102`; `10007`
+is the draft vehicle theft, `10010` and `10011` the two thefts added for screening),
 arrests `10000-10003`, citations `10000-10005`, names `10000-10013`, locations `20000-20013`.
 Routes: `/incidents/{n}`, `/arrests/{n}`, `/citations/{n}`, `/names/{n}`, `/locations/{n}`, plus
 `/relationships` on each; `/citations/{n}/texas-pdf`, `/citations/{n}/texas-print`, `/names/{n}/print`.

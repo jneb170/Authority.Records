@@ -195,6 +195,16 @@ internal static class AuditLogEntryFactory
                 return new AuditLogMetadata("Information", "Case", "TaskCompleted", "Case task completed.");
             case CaseTaskCancelledDomainEvent:
                 return new AuditLogMetadata("Information", "Case", "TaskCancelled", "Case task cancelled.");
+            case CaseSolvabilityAssessedDomainEvent assessed:
+                return new AuditLogMetadata("Information", "Case", "SolvabilityAssessed",
+                    assessed.FactorCount == 0
+                        ? "Case solvability factors recorded (none present)."
+                        : $"Case solvability factors recorded ({assessed.Factors.Replace(",", ", ")}).");
+            case CaseScreenedDomainEvent screened:
+                return new AuditLogMetadata("Information", "Case", "Screened",
+                    screened.Decision == CaseScreening.Declined
+                        ? $"Case screened out ({CaseScreening.DeclineReasonLabel(screened.DeclineReason)})."
+                        : "Case screened in for follow-up.");
             case CaseStatusChangedDomainEvent changed:
                 var disposition = changed.Disposition is null ? "" : $" ({CaseDispositions.Label(changed.Disposition)})";
                 return new AuditLogMetadata("Information", "Case", "StatusChanged",

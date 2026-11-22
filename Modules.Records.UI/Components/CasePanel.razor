@@ -1,6 +1,7 @@
 @inject ICaseService CaseService
 @inject IAgencyClock Clock
 @inject NavigationManager Nav
+@inject ITenantProvider TenantProvider
 
 @* The investigative case on an incident: who has it and where it stands, with a way in. *@
 <div class="record-related-section case-panel">
@@ -103,6 +104,30 @@
                     }
                 </div>
             </div>
+            @if (s.AwaitingScreening || (s.SolvabilityFactors is null && IsReportingOfficer))
+            {
+                <div class="small mt-2 case-panel-screening">
+                    <i class="bi bi-funnel me-1" aria-hidden="true"></i>
+                    @if (s.AwaitingScreening)
+                    {
+                        <span>Waiting to be screened for follow-up.</span>@(" ")
+                    }
+                    @if (s.SolvabilityFactors is null)
+                    {
+                        <span>
+                            Solvability factors not recorded.
+                            @if (IsReportingOfficer)
+                            {
+                                <a href="/incidents/@IncidentRecordNumber/case">Record what your report shows</a>
+                            }
+                        </span>
+                    }
+                    else
+                    {
+                        <span>@s.SolvabilityFactors.Count of @SolvabilityFactors.All.Count solvability factors present.</span>
+                    }
+                </div>
+            }
         }
     </div>
 </div>
@@ -116,6 +141,14 @@
     private bool _loading = true;
     private string? _error;
     private string? _loadedFor;
+
+    private bool IsReportingOfficer =>
+        _case?.Solvability?.ReportedByUserId is { } author && author != Guid.Empty && author == CurrentUserId();
+
+    private Guid CurrentUserId()
+    {
+        try { return TenantProvider.GetUserId(); } catch { return Guid.Empty; }
+    }
 
     protected override async Task OnParametersSetAsync()
     {

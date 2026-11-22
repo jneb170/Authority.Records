@@ -3,10 +3,11 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
-using Modules.Records.Application.Cases.Commands.AssignCase;
 using Modules.Records.Application.Cases.Commands.ChangeCaseStatus;
 using Modules.Records.Application.Cases.Commands.CloseCase;
 using Modules.Records.Application.Cases.Commands.OpenCase;
+using Modules.Records.Application.Cases.Commands.ScreenInCase;
+using Modules.Records.Application.Cases.Commands.ScreenOutCase;
 using Modules.Records.Application.Cases.Commands.SuspendCase;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Domain.Common;
@@ -43,7 +44,10 @@ internal static class DemoCases
         string? CloseCode,
         string? Explanation,
         Work[]? Activities = null,
-        Chore[]? Tasks = null);
+        Chore[]? Tasks = null,
+        string[]? Factors = null,
+        string? ScreenOutCode = null,
+        string? VictimNotifiedBy = null);
 
     /// <summary>
     /// An activity-log entry, done by the case's investigator. <paramref name="At"/> places it
@@ -60,9 +64,12 @@ internal static class DemoCases
     private sealed record Chore(string Type, string Instructions, int DueInDays, int AssignedDaysAgo, Who? For = null);
 
     /// <summary>
-    /// What happened to each seeded incident's case. The shoplift is left in the unassigned queue
-    /// on purpose, so a visitor (a supervisor) has something to assign; the harassment case goes
-    /// quiet after one call, so the "No recent activity" queue has something to show.
+    /// What happened to each seeded incident's case. The shoplift, the car break-in and the parcel
+    /// theft are left in the "To screen" queue on purpose, with the reporting officer's solvability
+    /// answers, so a visitor (a supervisor) has a real screening decision to make; the harassment
+    /// case goes quiet after one call, so the "No recent activity" queue has something to show.
+    /// Cases given to a detective were screened in; the collision and the welfare check were
+    /// screened out at intake.
     /// </summary>
     private static readonly Story[] Stories =
     [
@@ -80,7 +87,8 @@ internal static class DemoCases
             [
                 new("VictimContact", "Get the store's written loss statement and a restitution figure for the ADA.", 5, 1),
                 new("PawnCheck", "Run Marcus Carter through the pawn database for the OTC medication and anything else from the store.", 1, 2, Who.Persons),
-            ]),
+            ],
+            Factors: [SolvabilityFactors.SuspectDescribed, SolvabilityFactors.ModusOperandi, SolvabilityFactors.PhysicalEvidence]),
         new("26-004588", Who.Persons, "CrimesAgainstPersons", "Robbery with an arrest near the scene; follow-up for the filing packet.",
             CaseStatus.PendingLab, "Store video sent to the lab for comparison with the booking photo.",
             null, null, null,
@@ -92,7 +100,9 @@ internal static class DemoCases
             ],
             [
                 new("LabSubmission", "Call the lab for the still-image comparison result; the ADA wants it before filing.", 3, 2),
-            ]),
+            ],
+            Factors: [SolvabilityFactors.WitnessExists, SolvabilityFactors.SuspectNamed, SolvabilityFactors.SuspectLocated,
+                      SolvabilityFactors.SuspectIdentifiable, SolvabilityFactors.PhysicalEvidence]),
         new("26-004421", Who.Property, "PropertyCrimes", null,
             null, null,
             CaseDispositions.VictimUncooperative,
@@ -101,7 +111,8 @@ internal static class DemoCases
             [
                 new("VictimContact", 0.4, "Branch manager confirmed the library wants the warning only, no charges."),
                 new("RecordsRequest", 0.7, "Checked for earlier trespass warnings or reports involving Raymond Hollis: none."),
-            ]),
+            ],
+            Factors: [SolvabilityFactors.WitnessExists, SolvabilityFactors.SuspectNamed, SolvabilityFactors.SuspectLocated]),
         new("26-004530", Who.Persons, "CrimesAgainstPersons", null,
             null, null, null,
             CaseDispositions.ClearedByArrest,
@@ -109,12 +120,12 @@ internal static class DemoCases
         new("26-004102", null, null, null, null, null, null,
             CaseDispositions.ClearedByArrest,
             "On-view possession arrest by patrol; no follow-up needed."),
-        new("26-004377", null, null, null, null, null, null,
-            CaseDispositions.ClosedAtIntake,
-            "Minor collision, crash report filed, no criminal offense. Not assigned for follow-up."),
-        new("26-004298", null, null, null, null, null, null,
-            CaseDispositions.NonCriminal,
-            "Welfare check; resident safe, referred to adult protective services."),
+        new("26-004377", null, null, null, null, null, null, null,
+            "Minor collision; crash report filed and the uninsured driver cited at the scene. Nothing for investigations to follow up.",
+            ScreenOutCode: CaseScreening.HandledByPatrol),
+        new("26-004298", null, null, null, null, null, null, null,
+            "Welfare check; resident safe, referred to adult protective services. No offense.",
+            ScreenOutCode: CaseScreening.NonCriminal),
         // Assigned, one call to the victim, then nothing: the "No recent activity" queue's example.
         new("26-004466", Who.Persons, "CrimesAgainstPersons", "Harassment by a former acquaintance; the complainant asked about a protective order.",
             null, null, null, null, null,
@@ -123,9 +134,16 @@ internal static class DemoCases
             ],
             [
                 new("VictimContact", "Collect the copies of the messages from the complainant and screenshot the sender's profile.", -2, 6),
-            ]),
-        // Left waiting for a supervisor; only its opening time is moved back.
-        new("26-004571", null, null, null, null, null, null, null, null),
+            ],
+            Factors: [SolvabilityFactors.SuspectNamed, SolvabilityFactors.SuspectLocated, SolvabilityFactors.PhysicalEvidence]),
+        // Left waiting for a supervisor to screen; only their opening times are moved back. The
+        // shoplift has everything (and a citation already issued); the parcel theft has nothing.
+        new("26-004571", null, null, null, null, null, null, null, null,
+            Factors: [SolvabilityFactors.WitnessExists, SolvabilityFactors.SuspectNamed, SolvabilityFactors.SuspectLocated, SolvabilityFactors.PhysicalEvidence]),
+        new("26-004583", null, null, null, null, null, null, null, null,
+            Factors: [SolvabilityFactors.TraceableProperty]),
+        new("26-004579", null, null, null, null, null, null, null, null,
+            Factors: []),
     ];
 
     /// <summary>Creates the demo investigators (idempotent). They have no password and cannot sign in.</summary>
@@ -207,7 +225,7 @@ internal static class DemoCases
         {
             var incident = await db.Incidents.AsNoTracking()
                 .Where(i => i.AgencyId == agencyId && i.IncidentNum == story.IncidentNum)
-                .Select(i => new { i.Id, i.CreatedAt })
+                .Select(i => new { i.Id, i.CreatedAt, i.CreatedBy })
                 .FirstOrDefaultAsync();
             if (incident is null)
                 continue;
@@ -219,6 +237,14 @@ internal static class DemoCases
 
             try
             {
+                // The reporting officer answers the checklist when the report is opened, before screening.
+                if (story.Factors is { } factors && incident.CreatedBy != Guid.Empty &&
+                    !await db.CaseSolvabilityAssessments.AnyAsync(a => a.CaseId == caseRecord.Id))
+                {
+                    db.CaseSolvabilityAssessments.Add(caseRecord.AssessSolvability(factors, incident.CreatedBy, DateTime.UtcNow));
+                    await db.SaveChangesAsync();
+                }
+
                 var played = await PlayAsync(sender, caseRecord.Id, story, detectives, units);
                 var moved = await SpreadHistoryAsync(db, caseRecord.Id, incident.CreatedAt);
                 if (played || moved)
@@ -382,7 +408,14 @@ internal static class DemoCases
         if (story.AssignTo is { } who && detectives.TryGetValue(who, out var detective))
         {
             Guid? unit = story.UnitValue is not null && units.TryGetValue(story.UnitValue, out var u) ? u : null;
-            await sender.Send(new AssignCaseCommand(caseId, detective, unit, story.AssignNote));
+            // A new case goes through screening: screened in and assigned in one step.
+            await sender.Send(new ScreenInCaseCommand(caseId, unit, detective, story.AssignNote));
+            played = true;
+        }
+
+        if (story.ScreenOutCode is not null)
+        {
+            await sender.Send(new ScreenOutCaseCommand(caseId, story.ScreenOutCode, story.Explanation!, story.VictimNotifiedBy));
             played = true;
         }
 
@@ -446,6 +479,16 @@ internal static class DemoCases
                 if (entry is CaseStatusChange) statusAt = when;
             }
         }
+
+        // The reporting officer's checklist answer: shortly after the case opened, before screening.
+        var answeredAt = opened + (gap > TimeSpan.Zero ? TimeSpan.FromTicks(Math.Min(gap.Ticks / 3, TimeSpan.FromHours(1).Ticks)) : TimeSpan.FromMinutes(40));
+        if (answeredAt > now) answeredAt = now;
+        foreach (var assessment in await db.CaseSolvabilityAssessments.Where(a => a.CaseId == caseId).ToListAsync())
+            db.Entry(assessment).Property(nameof(CaseSolvabilityAssessment.AssessedOnUtc)).CurrentValue = answeredAt;
+
+        // A screening decision belongs with the step that recorded it: the first one after opening.
+        if (caseRecord.ScreenedAtUtc is not null)
+            db.Entry(caseRecord).Property(nameof(Case.ScreenedAtUtc)).CurrentValue = steps.Count > 1 ? opened + gap : opened;
 
         var entryCase = db.Entry(caseRecord);
         entryCase.Property(nameof(Case.OpenedAtUtc)).CurrentValue = opened;
