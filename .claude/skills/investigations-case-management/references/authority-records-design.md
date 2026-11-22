@@ -1,0 +1,194 @@
+# Case management in Authority.Records: proposed design
+
+This is a proposal, not a description of existing code. Nothing here is built. Check the
+repository before relying on any name in this file, and follow
+`Documents/records-module-blueprint.md` and `Documents/feature-template.md` when turning a
+slice of it into a feature.
+
+## Contents
+
+- [Starting point](#starting-point)
+- [Decisions](#decisions)
+- [The Case aggregate](#the-case-aggregate)
+- [Domain events](#domain-events)
+- [Commands and queries](#commands-and-queries)
+- [Read models](#read-models)
+- [Who can do what](#who-can-do-what)
+- [Build order](#build-order)
+- [Tests to write](#tests-to-write)
+
+## Starting point
+
+What the code has at the time of writing:
+
+- `Incident` (`Modules.Records.Domain/Entities/Incident.cs`): a lockable aggregate with
+  `RecordStatus` Draft, Open, Closed, Archived. No assignee, no review state, no
+  disposition, no clearance fields.
+- `Narrative` with `NarrativeLink` and `NarrativeOwnerTypes`: narratives attached to
+  records.
+- `IncidentArrestLink`, `IncidentCitationLink`, `IncidentChargeLink`.
+- Roles `Admin`, `Supervisor`, `Officer`, `Dispatcher`, `Super`. No investigator role, no
+  units.
+- The audit trail records domain events per aggregate.
+
+## Decisions
+
+| Question | Recommendation | Why |
+|---|---|---|
+| Field on `Incident` or a new aggregate? | New `Case` aggregate, one per incident to start, referencing `IncidentId` | Different owner, lifecycle and lock holder from the report. An investigator editing case notes must not hold the pessimistic lock on the incident |
+| Reuse `RecordStatus`? | No. `Case` has its own `CaseStatus`. It can still inherit `LockableAggregateRoot<Case>` for locking, soft delete and concurrency if record status is kept to Open and Closed | `RecordStatus` is the report lifecycle and has close policies tied to it |
+| Where do activities live? | Child entities of `Case`, append-only, saved with small commands that do not need the case lock | Two people log activity on the same case at once; a whole-record lock would block that |
+| Where does clearance live? | On the incident's offenses, where state reporting reads it. `Case` holds the disposition and a command that sets clearance through the incident | Clearance is per offense and feeds NIBRS |
+| Case number | Reuse the incident number, displayed as the case number | What agencies do; avoids a second number for one event |
+| Units | Depend on the organisation structure in `agency-structure-and-permissions`. Until it exists, `AssignedUnit` is an agency picklist value | Lets case management ship first |
+
+## The Case aggregate
+
+```
+Case : LockableAggregateRoot<Case>, IMultiTenant
+  Id, JurisdictionId, AgencyId
+  IncidentId                      // required
+  Status            : CaseStatus  // Unassigned, Active, PendingLab, PendingWarrant,
+                                  // PendingProsecution, Suspended, Closed
+  PrimaryInvestigatorUserId?      // null only while Unassigned
+  AssignedUnit?                   // picklist reference
+  OpenedOnUtc, AssignedOnUtc?, ClosedOnUtc?
+  Disposition?                    // picklist reference; required when Closed or Suspended
+  DispositionReason?
+  NextReviewOn?
+  IsRestricted                    // see agency-structure-and-permissions
+  Solvability       : owned collection of (FactorCode, Value, SetByUserId)
+  Assignments       : history of (FromUserId?, ToUserId?, Unit, ByUserId, OnUtc, Reason)
+  StatusHistory     : history of (From, To, ByUserId, OnUtc, Reason)
+  Activities        : (Id, TypeCode, PerformedOnUtc, PerformedByUserId, Summary,
+                       NarrativeId?, StruckOnUtc?, StruckByUserId?, StrikeReason?)
+  Tasks             : (Id, TypeCode, AssigneeUserId, DueOn, Status, CompletedActivityId?)
+  Filings           : see case-filing.md
+```
+
+Invariants for the aggregate to enforce, not the handlers:
+
+- Status Active or any Pending requires a primary investigator.
+- Suspended and Closed require a disposition and a reason, and a different user from the
+  primary investigator as approver unless the agency setting allows self-approval (small
+  agencies).
+- Closed requires no open tasks.
+- Activities and history rows are never removed; striking an activity keeps it.
+- Reopen from Suspended or Closed goes to Active when the previous investigator is still
+  an active user, otherwise to Unassigned.
+- A case cannot be created for a Draft incident. Whether the incident must be approved
+  first depends on the review workflow in `rms-data-entry`; today that means `Open`.
+
+Create through a `CaseFactory`, as the other aggregates do.
+
+## Domain events
+
+`CaseOpened`, `CaseScreened`, `CaseAssigned`, `CaseStatusChanged`, `CaseActivityLogged`,
+`CaseActivityStruck`, `CaseTaskAssigned`, `CaseTaskCompleted`, `CaseSuspended`,
+`CaseReopened`, `CaseClosed`, `CaseFiled`, `CaseFilingDecided`.
+
+- Follow the existing naming (`...DomainEvent`) and register each in the domain event type
+  registry so the outbox can deserialise it.
+- Keep victim and suspect personal details out of event payloads. Carry ids and codes.
+  SSNs were scrubbed from payloads once already; do not repeat that.
+- Activity summaries are free text that can contain sensitive detail. Put the activity id
+  in the event and leave the text in the table, so the audit trail does not become a
+  second copy of case notes.
+
+## Commands and queries
+
+Feature folders under `Modules.Records.Application/Cases`:
+
+| Command | Notes |
+|---|---|
+| `OpenCase(IncidentId)` | Run automatically when an incident moves to Open if the agency setting says so; idempotent per incident |
+| `ScreenCase(CaseId, Assign or Decline, Reason, Factors)` | |
+| `AssignCase(CaseId, UserId, Unit, Reason)` and `ReassignCases(FromUserId, ToUserId, Reason)` | The bulk form is what a sergeant needs on a transfer |
+| `ChangeCaseStatus(CaseId, Status, Reason)` | Not for Suspended or Closed |
+| `LogCaseActivity`, `StrikeCaseActivity`, `AssignCaseTask`, `CompleteCaseTask` | No case lock needed; use optimistic concurrency on the child |
+| `RequestCaseSuspension` / `RequestCaseClosure`, `ApproveCaseClosure`, `ReturnCaseClosure` | Two-step, with the single-step variant when self-approval is allowed |
+| `ReopenCase(CaseId, Reason)` | |
+| `CreateCaseFiling`, `MarkCaseFiled`, `RecordFilingDecision` | |
+
+Each is a `record` implementing `IRequest<T>` with a sealed handler and a FluentValidation
+validator beside it. Commands that only supervisors may run carry `[RequiresRole]` until a
+permission model replaces roles.
+
+Queries: `GetCaseByIncident`, `GetMyCases`, `GetUnassignedCases`, `GetUnitCaseload`,
+`GetStalledCases(days)`, `GetOverdueTasks`, `GetPendingApprovals`,
+`GetInCustodyNotFiled`.
+
+## Read models
+
+| Read model | Serves |
+|---|---|
+| `CaseListReadModel` (one row per case: incident number, offense summary, status, investigator, unit, opened, assigned, last activity, next due, age in days) | Every queue |
+| `CaseloadReadModel` (investigator, counts by status) | Supervisor dashboard |
+| `CaseHistoryReadModel` or direct query on history tables | Open caseload on a past date, time-in-status measures |
+
+Projection handlers must be idempotent and included in the read-model rebuild, like the
+existing ones. "Last activity" is the most recent non-struck activity or supplement.
+
+Show the case on the incident page as a panel (status, investigator, last activity, a link
+to the case), and show a person's cases on the name record only to users who may open
+them.
+
+## Who can do what
+
+Until permissions replace roles (see `agency-structure-and-permissions`):
+
+| Action | Officer | Investigator (new role) | Supervisor | Admin |
+|---|---|---|---|---|
+| See own cases | yes | yes | yes | yes |
+| See all unrestricted cases | read | read | yes | yes |
+| Screen, assign, reassign | no | no | yes | yes |
+| Log activity, complete own tasks | own cases | own and assisting | yes | yes |
+| Request suspension or closure | own cases | own cases | yes | yes |
+| Approve suspension or closure | no | no | yes, not own | yes |
+| Mark unfounded | no | no | yes | yes |
+| Create and mark filings | own cases | own cases | yes | yes |
+| Open a restricted case | only if named on it | only if named on it | only if named or holding the restricted-case permission | no, unless granted |
+
+Adding an `Investigator` role touches `RoleNames`, the role seeding in
+`Modules.Records.UI/Program.cs`, the demo seeder, the user admin page and every
+`[Authorize(Roles = ...)]` list that should include it. Grep for `"Officer"` to find them.
+
+## Build order
+
+Each step is shippable and demo-able by itself.
+
+1. **Case with assignment.** `Case` aggregate, open on incident approval, assign and
+   reassign, `CaseListReadModel`, "My cases" and "Unassigned" pages, case panel on the
+   incident. This alone gives the investigator persona a home.
+2. **Activity log and supplements.** Log and strike activities; link an activity to a
+   narrative; "no activity in N days" queue.
+3. **Status, suspension, closure with approval.** Status history, disposition picklists,
+   approval queue, reopen.
+4. **Screening and solvability.** Factors on the incident, screening queue, optional
+   weights.
+5. **Tasks and due dates.** Task assignment, overdue queues, progress-supplement interval
+   as an agency configuration.
+6. **Filing.** Filing record, packet checklist, PDF bundle, decision tracking,
+   disclosure tracking.
+7. **Clearance.** Only after victim, offender and offense structures exist on the incident
+   for NIBRS; until then record disposition only and do not claim to report clearance.
+
+## Tests to write
+
+Domain (`Modules.Records.Domain.Tests`), asserting state and raised events:
+
+- Cannot activate without an investigator; cannot close with open tasks; cannot close
+  without a disposition; self-approval blocked unless allowed.
+- Reassign appends history and does not lose the previous row.
+- Reopen goes to Unassigned when the previous investigator is inactive.
+- Strike keeps the activity and records who and why.
+
+Application and integration:
+
+- `OpenCase` is idempotent per incident.
+- Tenant isolation: a user in agency A cannot list or open agency B's case, including
+  through the caseload query.
+- A restricted case is absent from `GetUnassignedCases`, counts and the name record's
+  involvement list for a user without access.
+- Read-model rebuild reproduces `CaseListReadModel` exactly from the aggregate tables.
+- Deactivating a user with active cases surfaces them for reassignment.
