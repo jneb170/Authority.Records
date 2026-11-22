@@ -47,7 +47,12 @@ public sealed class CreateNameHandler : IRequestHandler<CreateNameCommand, long>
             request.WorkPhone,
             request.WorkPhoneExtension,
             request.OtherPhone,
-            request.OtherPhoneExtension);
+            request.OtherPhoneExtension,
+            request.EthnicityId,
+            request.SkinToneId,
+            request.IsUnidentified,
+            request.FingerprintClassification,
+            request.ModusOperandi);
 
         _dbContext.Names.Add(name);
         await _dbContext.SaveChangesAsync(cancellationToken);

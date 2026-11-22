@@ -1,0 +1,825 @@
+@inject INameProfileService ProfileService
+@inject IUserLookupService UserLookupService
+@inject IAgencyClock Clock
+
+@*
+    A name's repeating detail (LEITSC section 2, Master Name Index): aliases, additional dates of
+    birth, identifiers, scars/marks/tattoos, address history, email addresses, employers and the
+    dated description history. Each change is saved at once, while the user holds the name's
+    lock (CanModify); the page's Save button is for the name's own fields.
+*@
+
+<div class="card record-content-card mb-4 name-profile-panel">
+    <div class="card-body">
+        <div class="d-flex flex-wrap align-items-baseline justify-content-between gap-2 mb-2">
+            <h6 class="card-title mb-0">Name Index Detail</h6>
+            @if (CanModify)
+            {
+                <span class="text-muted small">Changes to these lists are saved as you make them.</span>
+            }
+        </div>
+
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger py-2 mb-3" role="alert">@_error</div>
+        }
+
+        @if (_profile is null)
+        {
+            <p class="text-muted small mb-0">Loading…</p>
+        }
+        else
+        {
+            @* ── Aliases ─────────────────────────────────────────────── *@
+            <section class="name-profile-section" aria-labelledby="np-aliases">
+                <div class="name-profile-section-header">
+                    <h6 id="np-aliases" class="name-profile-section-title">@(IsPerson ? "Aliases and Other Names" : "Trade Names and Aliases") <span class="badge bg-light text-dark">@_profile.Aliases.Count</span></h6>
+                    @AddButton(NameProfileItemKinds.Alias)
+                </div>
+                @if (_profile.Aliases.Count == 0 && _editingKind != NameProfileItemKinds.Alias)
+                {
+                    <p class="text-muted small mb-0">None recorded.</p>
+                }
+                else
+                {
+                    <div class="table-responsive"><table class="table table-sm align-middle mb-0">
+                        <thead><tr><th>Type</th><th>Name</th><th>Recorded</th><th class="text-end"><span class="visually-hidden">Actions</span></th></tr></thead>
+                        <tbody>
+                            @foreach (var a in _profile.Aliases)
+                            {
+                                <tr>
+                                    <td>@(a.AliasTypeLabel ?? "—")</td>
+                                    <td class="fw-semibold">@FormatName(a.LastOrBusinessName, a.FirstName, a.MiddleName)</td>
+                                    <td>@Recorded(a.Provenance)</td>
+                                    <td class="text-end">@RowActions(NameProfileItemKinds.Alias, a.Id, () => EditAlias(a))</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table></div>
+                }
+                @if (_editingKind == NameProfileItemKinds.Alias)
+                {
+                    <div class="name-profile-form">
+                        <div class="row g-2">
+                            <div class="col-md-3">
+                                <label class="form-label mb-1" for="np-alias-type">Type</label>
+                                <PicklistSelect PicklistType="@PicklistTypes.AliasType" @bind-Value="_aliasTypeId" />
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label mb-1" for="np-alias-last">@(IsPerson ? "Last name" : "Name")</label>
+                                <input id="np-alias-last" class="form-control form-control-sm" maxlength="250" @bind="_aliasLast" />
+                            </div>
+                            @if (IsPerson)
+                            {
+                                <div class="col-md-3">
+                                    <label class="form-label mb-1" for="np-alias-first">First name</label>
+                                    <input id="np-alias-first" class="form-control form-control-sm" maxlength="100" @bind="_aliasFirst" />
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label mb-1" for="np-alias-middle">Middle name</label>
+                                    <input id="np-alias-middle" class="form-control form-control-sm" maxlength="100" @bind="_aliasMiddle" />
+                                </div>
+                            }
+                        </div>
+                        @FormButtons(SaveAliasAsync)
+                    </div>
+                }
+            </section>
+
+            @if (IsPerson)
+            {
+                @* ── Additional dates of birth ───────────────────────── *@
+                <section class="name-profile-section" aria-labelledby="np-dobs">
+                    <div class="name-profile-section-header">
+                        <h6 id="np-dobs" class="name-profile-section-title">Other Dates of Birth Given <span class="badge bg-light text-dark">@_profile.AdditionalDatesOfBirth.Count</span></h6>
+                        @AddButton(NameProfileItemKinds.AdditionalDateOfBirth)
+                    </div>
+                    @if (_profile.AdditionalDatesOfBirth.Count == 0 && _editingKind != NameProfileItemKinds.AdditionalDateOfBirth)
+                    {
+                        <p class="text-muted small mb-0">None recorded.</p>
+                    }
+                    else
+                    {
+                        <div class="table-responsive"><table class="table table-sm align-middle mb-0">
+                            <thead><tr><th>Date of birth</th><th>Recorded</th><th class="text-end"><span class="visually-hidden">Actions</span></th></tr></thead>
+                            <tbody>
+                                @foreach (var d in _profile.AdditionalDatesOfBirth)
+                                {
+                                    <tr>
+                                        <td class="fw-semibold">@d.DateOfBirth.ToShortDateString()</td>
+                                        <td>@Recorded(d.Provenance)</td>
+                                        <td class="text-end">@RowActions(NameProfileItemKinds.AdditionalDateOfBirth, d.Id, () => { _dob = d.DateOfBirth; })</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table></div>
+                    }
+                    @if (_editingKind == NameProfileItemKinds.AdditionalDateOfBirth)
+                    {
+                        <div class="name-profile-form">
+                            <div class="row g-2">
+                                <div class="col-md-3">
+                                    <label class="form-label mb-1" for="np-dob">Date of birth</label>
+                                    <input id="np-dob" type="date" class="form-control form-control-sm" max="@Clock.Today.ToString("yyyy-MM-dd")"
+                                           value="@DateValue(_dob)" @onchange="@(e => _dob = ParseDate(e))" />
+                                </div>
+                            </div>
+                            @FormButtons(SaveDateOfBirthAsync)
+                        </div>
+                    }
+                </section>
+            }
+
+            @* ── Identifiers ──────────────────────────────────────────── *@
+            <section class="name-profile-section" aria-labelledby="np-ids">
+                <div class="name-profile-section-header">
+                    <h6 id="np-ids" class="name-profile-section-title">Other Identifiers <span class="badge bg-light text-dark">@_profile.Identifiers.Count</span></h6>
+                    @AddButton(NameProfileItemKinds.Identifier)
+                </div>
+                @if (_profile.Identifiers.Count == 0 && _editingKind != NameProfileItemKinds.Identifier)
+                {
+                    <p class="text-muted small mb-0">None recorded.</p>
+                }
+                else
+                {
+                    <div class="table-responsive"><table class="table table-sm align-middle mb-0">
+                        <thead><tr><th>Type</th><th>Number</th><th>Issued by</th><th>Recorded</th><th class="text-end"><span class="visually-hidden">Actions</span></th></tr></thead>
+                        <tbody>
+                            @foreach (var i in _profile.Identifiers)
+                            {
+                                <tr>
+                                    <td>@(i.IdentifierTypeLabel ?? "—")</td>
+                                    <td class="fw-semibold font-monospace">@i.Value</td>
+                                    <td>@(i.IssuingAuthority ?? "—")</td>
+                                    <td>@Recorded(i.Provenance)</td>
+                                    <td class="text-end">@RowActions(NameProfileItemKinds.Identifier, i.Id, () => { _idTypeId = i.IdentifierTypeId; _idValue = i.Value; _idIssuer = i.IssuingAuthority; })</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table></div>
+                }
+                @if (_editingKind == NameProfileItemKinds.Identifier)
+                {
+                    <div class="name-profile-form">
+                        <div class="row g-2">
+                            <div class="col-md-4">
+                                <label class="form-label mb-1">Type</label>
+                                <PicklistSelect PicklistType="@PicklistTypes.NameIdentifierType" @bind-Value="_idTypeId" IsRequired="true" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label mb-1" for="np-id-value">Number</label>
+                                <input id="np-id-value" class="form-control form-control-sm" maxlength="50" @bind="_idValue" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label mb-1" for="np-id-issuer">Issued by</label>
+                                <input id="np-id-issuer" class="form-control form-control-sm" maxlength="50" placeholder="State, country or agency" @bind="_idIssuer" />
+                            </div>
+                        </div>
+                        <div class="form-text">A Social Security Number goes in the SSN field above, where it is masked and protected.</div>
+                        @FormButtons(SaveIdentifierAsync)
+                    </div>
+                }
+            </section>
+
+            @if (IsPerson)
+            {
+                @* ── Scars, marks and tattoos ────────────────────────── *@
+                <section class="name-profile-section" aria-labelledby="np-smt">
+                    <div class="name-profile-section-header">
+                        <h6 id="np-smt" class="name-profile-section-title">Scars, Marks and Tattoos <span class="badge bg-light text-dark">@_profile.ScarsMarksTattoos.Count</span></h6>
+                        @AddButton(NameProfileItemKinds.ScarMarkTattoo)
+                    </div>
+                    @if (_profile.ScarsMarksTattoos.Count == 0 && _editingKind != NameProfileItemKinds.ScarMarkTattoo)
+                    {
+                        <p class="text-muted small mb-0">None recorded.</p>
+                    }
+                    else
+                    {
+                        <div class="table-responsive"><table class="table table-sm align-middle mb-0">
+                            <thead><tr><th>Type</th><th>Location</th><th>Description</th><th>Recorded</th><th class="text-end"><span class="visually-hidden">Actions</span></th></tr></thead>
+                            <tbody>
+                                @foreach (var s in _profile.ScarsMarksTattoos)
+                                {
+                                    <tr>
+                                        <td>@(s.TypeLabel ?? "—")</td>
+                                        <td>@(s.BodyLocationLabel ?? "—")</td>
+                                        <td class="fw-semibold">@s.Description</td>
+                                        <td>@Recorded(s.Provenance)</td>
+                                        <td class="text-end">@RowActions(NameProfileItemKinds.ScarMarkTattoo, s.Id, () => { _smtTypeId = s.TypeId; _smtLocationId = s.BodyLocationId; _smtDescription = s.Description; })</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table></div>
+                    }
+                    @if (_editingKind == NameProfileItemKinds.ScarMarkTattoo)
+                    {
+                        <div class="name-profile-form">
+                            <div class="row g-2">
+                                <div class="col-md-3">
+                                    <label class="form-label mb-1">Type</label>
+                                    <PicklistSelect PicklistType="@PicklistTypes.ScarMarkTattooType" @bind-Value="_smtTypeId" />
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label mb-1">Body location</label>
+                                    <PicklistSelect PicklistType="@PicklistTypes.ScarMarkTattooLocation" @bind-Value="_smtLocationId" />
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label mb-1" for="np-smt-desc">Description</label>
+                                    <input id="np-smt-desc" class="form-control form-control-sm" maxlength="500" placeholder="e.g. eagle with banner reading MOM" @bind="_smtDescription" />
+                                </div>
+                            </div>
+                            <div class="form-text">Type and location codes come from the NCIC Code Manual; an administrator loads them under Picklists.</div>
+                            @FormButtons(SaveScarMarkTattooAsync)
+                        </div>
+                    }
+                </section>
+            }
+
+            @* ── Address history ─────────────────────────────────────── *@
+            <section class="name-profile-section" aria-labelledby="np-addresses">
+                <div class="name-profile-section-header">
+                    <h6 id="np-addresses" class="name-profile-section-title">Address History <span class="badge bg-light text-dark">@_profile.Addresses.Count</span></h6>
+                    @AddButton(NameProfileItemKinds.Address)
+                </div>
+                @if (_profile.Addresses.Count == 0 && _editingKind != NameProfileItemKinds.Address)
+                {
+                    <p class="text-muted small mb-0">None recorded.</p>
+                }
+                else
+                {
+                    <div class="table-responsive"><table class="table table-sm align-middle mb-0">
+                        <thead><tr><th>Address</th><th>Type</th><th>From</th><th>To</th><th>Recorded</th><th class="text-end"><span class="visually-hidden">Actions</span></th></tr></thead>
+                        <tbody>
+                            @foreach (var a in _profile.Addresses)
+                            {
+                                <tr>
+                                    <td class="fw-semibold">
+                                        @if (a.LocationRecordNumber.HasValue)
+                                        {
+                                            <a href="/locations/@a.LocationRecordNumber" class="record-reference-link">@(a.AddressText ?? $"Location {a.LocationRecordNumber}")</a>
+                                        }
+                                        else
+                                        {
+                                            @(a.AddressText ?? "—")
+                                        }
+                                    </td>
+                                    <td>@(a.AddressTypeLabel ?? "—")</td>
+                                    <td>@(a.FromDate?.ToShortDateString() ?? "—")</td>
+                                    <td>@(a.ToDate?.ToShortDateString() ?? "Current")</td>
+                                    <td>@Recorded(a.Provenance)</td>
+                                    <td class="text-end">@RowActions(NameProfileItemKinds.Address, a.Id, () => { _addressLocationId = a.LocationId; _addressLocationText = a.AddressText; _addressTypeId = a.AddressTypeId; _fromDate = a.FromDate; _toDate = a.ToDate; })</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table></div>
+                }
+                @if (_editingKind == NameProfileItemKinds.Address)
+                {
+                    <div class="name-profile-form">
+                        <div class="row g-2 align-items-end">
+                            <div class="col-md-4">
+                                <label class="form-label mb-1">Location</label>
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="fw-semibold">@(_addressLocationText ?? "— None —")</span>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _showLocationModal = true">
+                                        <i class="bi bi-geo-alt me-1"></i>@(_addressLocationId.HasValue ? "Change" : "Choose")
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label mb-1">Type</label>
+                                <PicklistSelect PicklistType="@PicklistTypes.NameAddressType" @bind-Value="_addressTypeId" />
+                            </div>
+                            @DateRangeInputs("np-address")
+                        </div>
+                        @FormButtons(SaveAddressAsync)
+                    </div>
+                }
+            </section>
+
+            @* ── Email ───────────────────────────────────────────────── *@
+            <section class="name-profile-section" aria-labelledby="np-emails">
+                <div class="name-profile-section-header">
+                    <h6 id="np-emails" class="name-profile-section-title">Email Addresses <span class="badge bg-light text-dark">@_profile.Emails.Count</span></h6>
+                    @AddButton(NameProfileItemKinds.Email)
+                </div>
+                @if (_profile.Emails.Count == 0 && _editingKind != NameProfileItemKinds.Email)
+                {
+                    <p class="text-muted small mb-0">None recorded.</p>
+                }
+                else
+                {
+                    <div class="table-responsive"><table class="table table-sm align-middle mb-0">
+                        <thead><tr><th>Email</th><th>Recorded</th><th class="text-end"><span class="visually-hidden">Actions</span></th></tr></thead>
+                        <tbody>
+                            @foreach (var e in _profile.Emails)
+                            {
+                                <tr>
+                                    <td class="fw-semibold">@e.Address</td>
+                                    <td>@Recorded(e.Provenance)</td>
+                                    <td class="text-end">@RowActions(NameProfileItemKinds.Email, e.Id, () => { _email = e.Address; })</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table></div>
+                }
+                @if (_editingKind == NameProfileItemKinds.Email)
+                {
+                    <div class="name-profile-form">
+                        <div class="row g-2">
+                            <div class="col-md-6">
+                                <label class="form-label mb-1" for="np-email">Email address</label>
+                                <input id="np-email" type="email" class="form-control form-control-sm" maxlength="254" @bind="_email" />
+                            </div>
+                        </div>
+                        @FormButtons(SaveEmailAsync)
+                    </div>
+                }
+            </section>
+
+            @if (IsPerson)
+            {
+                @* ── Employers ───────────────────────────────────────── *@
+                <section class="name-profile-section" aria-labelledby="np-employers">
+                    <div class="name-profile-section-header">
+                        <h6 id="np-employers" class="name-profile-section-title">Employment <span class="badge bg-light text-dark">@_profile.Employers.Count</span></h6>
+                        @AddButton(NameProfileItemKinds.Employer)
+                    </div>
+                    @if (_profile.Employers.Count == 0 && _editingKind != NameProfileItemKinds.Employer)
+                    {
+                        <p class="text-muted small mb-0">None recorded.</p>
+                    }
+                    else
+                    {
+                        <div class="table-responsive"><table class="table table-sm align-middle mb-0">
+                            <thead><tr><th>Employer</th><th>Occupation</th><th>From</th><th>To</th><th>Recorded</th><th class="text-end"><span class="visually-hidden">Actions</span></th></tr></thead>
+                            <tbody>
+                                @foreach (var e in _profile.Employers)
+                                {
+                                    <tr>
+                                        <td class="fw-semibold">
+                                            @if (e.EmployerRecordNumber.HasValue)
+                                            {
+                                                <a href="/names/@e.EmployerRecordNumber" class="record-reference-link">@e.EmployerName</a>
+                                            }
+                                            else
+                                            {
+                                                @e.EmployerName
+                                            }
+                                        </td>
+                                        <td>@(e.Occupation ?? "—")</td>
+                                        <td>@(e.FromDate?.ToShortDateString() ?? "—")</td>
+                                        <td>@(e.ToDate?.ToShortDateString() ?? "Current")</td>
+                                        <td>@Recorded(e.Provenance)</td>
+                                        <td class="text-end">@RowActions(NameProfileItemKinds.Employer, e.Id, () => { _employerName = e.EmployerName; _employerNameId = e.EmployerNameId; _occupation = e.Occupation; _fromDate = e.FromDate; _toDate = e.ToDate; })</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table></div>
+                    }
+                    @if (_editingKind == NameProfileItemKinds.Employer)
+                    {
+                        <div class="name-profile-form">
+                            <div class="row g-2 align-items-end">
+                                <div class="col-md-4">
+                                    <label class="form-label mb-1" for="np-employer">Employer</label>
+                                    <div class="input-group input-group-sm">
+                                        <input id="np-employer" class="form-control form-control-sm" maxlength="250" @bind="_employerName" />
+                                        <button type="button" class="btn btn-outline-secondary" title="Link a business in the name index" @onclick="() => _showEmployerModal = true">
+                                            <i class="bi bi-link-45deg"></i><span class="visually-hidden">Link business</span>
+                                        </button>
+                                    </div>
+                                    @if (_employerNameId.HasValue)
+                                    {
+                                        <div class="form-text">Linked to a business in the name index. <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @onclick="() => _employerNameId = null">Unlink</button></div>
+                                    }
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label mb-1" for="np-occupation">Occupation</label>
+                                    <input id="np-occupation" class="form-control form-control-sm" maxlength="100" @bind="_occupation" />
+                                </div>
+                                @DateRangeInputs("np-employer")
+                            </div>
+                            @FormButtons(SaveEmployerAsync)
+                        </div>
+                    }
+                </section>
+
+                @* ── Description history ─────────────────────────────── *@
+                <section class="name-profile-section" aria-labelledby="np-descriptors">
+                    <div class="name-profile-section-header">
+                        <h6 id="np-descriptors" class="name-profile-section-title">Description History</h6>
+                        @if (CanModify && _editingKind is null)
+                        {
+                            <button type="button" class="btn btn-sm btn-outline-primary" @onclick="StartDescriptorEntry">
+                                <i class="bi bi-plus-lg me-1"></i>Record a description
+                            </button>
+                        }
+                    </div>
+                    @if (_profile.DescriptorHistory.Count == 0)
+                    {
+                        <p class="text-muted small mb-0">No changes recorded. Changes to height, weight, hair, eyes or skin tone are kept here with the date.</p>
+                    }
+                    else
+                    {
+                        <div class="table-responsive"><table class="table table-sm align-middle mb-0">
+                            <thead><tr><th>As of</th><th>Height</th><th>Weight</th><th>Hair</th><th>Eyes</th><th>Skin</th><th>Recorded</th></tr></thead>
+                            <tbody>
+                                @foreach (var d in _profile.DescriptorHistory)
+                                {
+                                    <tr class="@(d.IsCurrent ? "fw-semibold" : null)">
+                                        <td>
+                                            @d.EffectiveDate.ToShortDateString()
+                                            @if (d.IsCurrent) { <span class="badge bg-primary ms-1">Current</span> }
+                                        </td>
+                                        <td>@FormatHeight(d.HeightInches)</td>
+                                        <td>@(d.WeightLbs?.ToString() ?? "—")</td>
+                                        <td>@(d.HairColorLabel ?? "—")</td>
+                                        <td>@(d.EyeColorLabel ?? "—")</td>
+                                        <td>@(d.SkinToneLabel ?? "—")</td>
+                                        <td>@Recorded(d.Provenance)</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table></div>
+                    }
+                    @if (_editingKind == DescriptorKind)
+                    {
+                        <div class="name-profile-form">
+                            <div class="row g-2 align-items-end">
+                                <div class="col-md-2">
+                                    <label class="form-label mb-1" for="np-desc-date">As of</label>
+                                    <input id="np-desc-date" type="date" class="form-control form-control-sm" max="@Clock.Today.ToString("yyyy-MM-dd")"
+                                           value="@DateValue(_descDate)" @onchange="@(e => _descDate = ParseDate(e))" />
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label mb-1">Height</label>
+                                    <div class="d-flex gap-1">
+                                        <input type="number" class="form-control form-control-sm" placeholder="ft" aria-label="Height, feet" @bind="_descFeet" />
+                                        <input type="number" class="form-control form-control-sm" placeholder="in" aria-label="Height, inches" @bind="_descInches" />
+                                    </div>
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label mb-1" for="np-desc-weight">Weight (lbs)</label>
+                                    <input id="np-desc-weight" type="number" class="form-control form-control-sm" @bind="_descWeight" />
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label mb-1">Hair</label>
+                                    <PicklistSelect PicklistType="@PicklistTypes.HairColor" @bind-Value="_descHairId" />
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label mb-1">Eyes</label>
+                                    <PicklistSelect PicklistType="@PicklistTypes.EyeColor" @bind-Value="_descEyeId" />
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label mb-1">Skin tone</label>
+                                    <PicklistSelect PicklistType="@PicklistTypes.SkinTone" @bind-Value="_descSkinId" />
+                                </div>
+                            </div>
+                            <div class="form-text">Fields left empty keep the description in effect on that date. An earlier date is kept in the history without replacing the current description.</div>
+                            @FormButtons(SaveDescriptorsAsync)
+                        </div>
+                    }
+                </section>
+            }
+        }
+    </div>
+</div>
+
+<LocationSearchModal Visible="_showLocationModal"
+                     CurrentLocationId="_addressLocationId"
+                     AllowClear="false"
+                     OnSelected="OnLocationChosen"
+                     OnCreated="OnLocationChosen"
+                     OnCancelled="() => _showLocationModal = false" />
+
+<NameSearchModal Visible="_showEmployerModal"
+                 CurrentNameId="_employerNameId"
+                 AllowClear="false"
+                 OnSelected="OnEmployerChosen"
+                 OnCreated="OnEmployerChosen"
+                 OnCancelled="() => _showEmployerModal = false" />
+
+<ConfirmDialog Visible="_pendingRemoval is not null"
+               Title="Remove detail"
+               Message="Remove this entry? It is kept in the record's history with who removed it."
+               OnConfirm="ConfirmRemoveAsync"
+               OnCancel="() => _pendingRemoval = null" />
+
+@code {
+    private const string DescriptorKind = "Descriptors";
+
+    [Parameter, EditorRequired] public Guid NameId { get; set; }
+    [Parameter, EditorRequired] public string NameType { get; set; } = NameTypes.Person;
+
+    /// <summary>True while the user holds the name's lock (the page's modify mode).</summary>
+    [Parameter] public bool CanModify { get; set; }
+
+    /// <summary>Raised after a description is recorded, since the name's current descriptors may have changed.</summary>
+    [Parameter] public EventCallback OnDescriptorsChanged { get; set; }
+
+    private NameProfileDto? _profile;
+    private string? _error;
+    private readonly Dictionary<Guid, string> _userNames = new();
+    private Guid _loadedFor;
+
+    private string? _editingKind;
+    private Guid? _editingId;
+    private (string Kind, Guid Id)? _pendingRemoval;
+    private bool _showLocationModal;
+    private bool _showEmployerModal;
+
+    // Form fields
+    private Guid? _aliasTypeId;
+    private string? _aliasLast, _aliasFirst, _aliasMiddle;
+    private DateTime? _dob;
+    private Guid? _idTypeId;
+    private string? _idValue, _idIssuer;
+    private Guid? _smtTypeId, _smtLocationId;
+    private string? _smtDescription;
+    private Guid? _addressLocationId, _addressTypeId;
+    private string? _addressLocationText;
+    private DateTime? _fromDate, _toDate;
+    private string? _email;
+    private string? _employerName, _occupation;
+    private Guid? _employerNameId;
+    private DateTime? _descDate;
+    private int? _descFeet, _descInches, _descWeight;
+    private Guid? _descHairId, _descEyeId, _descSkinId;
+
+    private bool IsPerson => NameType == NameTypes.Person;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!CanModify)
+            CancelEdit();
+
+        if (_loadedFor != NameId)
+        {
+            _loadedFor = NameId;
+            await ReloadAsync();
+        }
+    }
+
+    /// <summary>Reloads the lists, e.g. after the page saved descriptor fields.</summary>
+    public async Task ReloadAsync()
+    {
+        try
+        {
+            _profile = await ProfileService.GetAsync(NameId);
+            var users = _profile is null ? [] : AllProvenance(_profile).Select(p => p.RecordedByUserId).Distinct()
+                .Where(id => !_userNames.ContainsKey(id)).ToList();
+            foreach (var id in users)
+                _userNames[id] = await UserLookupService.GetDisplayNameAsync(id) ?? "Unknown user";
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+
+        StateHasChanged();
+    }
+
+    private static IEnumerable<NameDetailProvenanceDto> AllProvenance(NameProfileDto p) =>
+        p.Aliases.Select(x => x.Provenance)
+            .Concat(p.AdditionalDatesOfBirth.Select(x => x.Provenance))
+            .Concat(p.Identifiers.Select(x => x.Provenance))
+            .Concat(p.ScarsMarksTattoos.Select(x => x.Provenance))
+            .Concat(p.Addresses.Select(x => x.Provenance))
+            .Concat(p.Emails.Select(x => x.Provenance))
+            .Concat(p.Employers.Select(x => x.Provenance))
+            .Concat(p.DescriptorHistory.Select(x => x.Provenance));
+
+    // ── Rendering helpers ───────────────────────────────────────────────
+
+    private RenderFragment AddButton(string kind) => __builder =>
+    {
+        if (CanModify && _editingKind is null)
+        {
+            <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => StartAdd(kind)">
+                <i class="bi bi-plus-lg me-1"></i>Add
+            </button>
+        }
+    };
+
+    private RenderFragment RowActions(string kind, Guid id, Action load) => __builder =>
+    {
+        if (CanModify && _editingKind is null)
+        {
+            <div class="btn-group btn-group-sm">
+                <button type="button" class="btn btn-outline-secondary" title="Correct" @onclick="() => StartEdit(kind, id, load)">
+                    <i class="bi bi-pencil"></i><span class="visually-hidden">Correct</span>
+                </button>
+                <button type="button" class="btn btn-outline-danger" title="Remove" @onclick="() => _pendingRemoval = (kind, id)">
+                    <i class="bi bi-trash"></i><span class="visually-hidden">Remove</span>
+                </button>
+            </div>
+        }
+    };
+
+    private RenderFragment FormButtons(Func<Task> save) => __builder =>
+    {
+        <div class="d-flex gap-2 mt-2">
+            <BusyButton Class="btn btn-sm btn-primary" OnClick="save" BusyText="Saving…">
+                @(_editingId.HasValue ? "Save correction" : "Add")
+            </BusyButton>
+            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="CancelEdit">Cancel</button>
+        </div>
+    };
+
+    private RenderFragment DateRangeInputs(string idPrefix) => __builder =>
+    {
+        <div class="col-md-2">
+            <label class="form-label mb-1" for="@($"{idPrefix}-from")">From</label>
+            <input id="@($"{idPrefix}-from")" type="date" class="form-control form-control-sm" max="@Clock.Today.ToString("yyyy-MM-dd")"
+                   value="@DateValue(_fromDate)" @onchange="@(e => _fromDate = ParseDate(e))" />
+        </div>
+        <div class="col-md-2">
+            <label class="form-label mb-1" for="@($"{idPrefix}-to")">To</label>
+            <input id="@($"{idPrefix}-to")" type="date" class="form-control form-control-sm" max="@Clock.Today.ToString("yyyy-MM-dd")"
+                   value="@DateValue(_toDate)" @onchange="@(e => _toDate = ParseDate(e))" />
+        </div>
+    };
+
+    private string Recorded(NameDetailProvenanceDto p)
+    {
+        var who = _userNames.GetValueOrDefault(p.RecordedByUserId, "Unknown user");
+        var text = $"{p.RecordedAtUtc.ToLocalTime().ToShortDateString()} by {who}";
+        if (p.SourceOwnerType is not null)
+            text += p.SourceNumber is not null ? $", from {p.SourceOwnerType} {p.SourceNumber}" : $", from another agency's {p.SourceOwnerType.ToLowerInvariant()}";
+        return text;
+    }
+
+    private static string FormatName(string last, string? first, string? middle) =>
+        string.IsNullOrWhiteSpace(first) ? last : $"{last}, {first}{(string.IsNullOrWhiteSpace(middle) ? "" : " " + middle)}";
+
+    private static string FormatHeight(int? inches) => inches is { } h ? $"{h / 12}′ {h % 12}″" : "—";
+
+    private static string DateValue(DateTime? d) => d?.ToString("yyyy-MM-dd") ?? string.Empty;
+
+    private static DateTime? ParseDate(ChangeEventArgs e) => DateTime.TryParse(e.Value?.ToString(), out var d) ? d : null;
+
+    // ── Editing ─────────────────────────────────────────────────────────
+
+    private void ClearForm()
+    {
+        _aliasTypeId = null; _aliasLast = _aliasFirst = _aliasMiddle = null;
+        _dob = null;
+        _idTypeId = null; _idValue = _idIssuer = null;
+        _smtTypeId = _smtLocationId = null; _smtDescription = null;
+        _addressLocationId = _addressTypeId = null; _addressLocationText = null;
+        _fromDate = _toDate = null;
+        _email = null;
+        _employerName = _occupation = null; _employerNameId = null;
+        _descDate = null; _descFeet = _descInches = _descWeight = null;
+        _descHairId = _descEyeId = _descSkinId = null;
+    }
+
+    private void StartAdd(string kind)
+    {
+        _error = null;
+        ClearForm();
+        _editingKind = kind;
+        _editingId = null;
+    }
+
+    private void StartEdit(string kind, Guid id, Action load)
+    {
+        _error = null;
+        ClearForm();
+        load();
+        _editingKind = kind;
+        _editingId = id;
+    }
+
+    private void EditAlias(NameAliasDto a)
+    {
+        _aliasTypeId = a.AliasTypeId;
+        _aliasLast = a.LastOrBusinessName;
+        _aliasFirst = a.FirstName;
+        _aliasMiddle = a.MiddleName;
+    }
+
+    private void StartDescriptorEntry()
+    {
+        StartAdd(DescriptorKind);
+        _descDate = Clock.Today;
+    }
+
+    private void CancelEdit()
+    {
+        _editingKind = null;
+        _editingId = null;
+        ClearForm();
+    }
+
+    private void OnLocationChosen(LocationDto location)
+    {
+        _showLocationModal = false;
+        _addressLocationId = location.Id;
+        _addressLocationText = location.Address ?? $"{location.StreetNumber} {location.StreetAddress}, {location.City}".Trim();
+    }
+
+    private void OnEmployerChosen(NameDto employer)
+    {
+        _showEmployerModal = false;
+        if (employer.NameType != NameTypes.Business)
+        {
+            _error = "An employer link must be a business in the name index. The name can still be typed in.";
+            return;
+        }
+
+        _employerNameId = employer.Id;
+        _employerName = employer.LastOrBusinessName;
+    }
+
+    private async Task RunAsync(Func<Task> action, bool descriptorsChanged = false)
+    {
+        _error = null;
+        try
+        {
+            await action();
+            CancelEdit();
+            await ReloadAsync();
+            if (descriptorsChanged)
+                await OnDescriptorsChanged.InvokeAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = FriendlyError(ex);
+        }
+    }
+
+    private static string FriendlyError(Exception ex) => ex switch
+    {
+        FluentValidation.ValidationException v => string.Join(" ", v.Errors.Select(e => e.ErrorMessage).Distinct()),
+        _ => ex.Message
+    };
+
+    private Task SaveAliasAsync() => RunAsync(() =>
+        ProfileService.SaveAliasAsync(NameId, _editingId, _aliasTypeId, _aliasLast ?? string.Empty, _aliasFirst, _aliasMiddle));
+
+    private Task SaveDateOfBirthAsync()
+    {
+        if (_dob is not { } dob)
+        {
+            _error = "Enter a date of birth.";
+            return Task.CompletedTask;
+        }
+
+        return RunAsync(() => ProfileService.SaveAdditionalDateOfBirthAsync(NameId, _editingId, dob));
+    }
+
+    private Task SaveIdentifierAsync()
+    {
+        if (_idTypeId is not { } type)
+        {
+            _error = "Choose the identifier type.";
+            return Task.CompletedTask;
+        }
+
+        return RunAsync(() => ProfileService.SaveIdentifierAsync(NameId, _editingId, type, _idValue ?? string.Empty, _idIssuer));
+    }
+
+    private Task SaveScarMarkTattooAsync() => RunAsync(() =>
+        ProfileService.SaveScarMarkTattooAsync(NameId, _editingId, _smtTypeId, _smtLocationId, _smtDescription ?? string.Empty));
+
+    private Task SaveAddressAsync()
+    {
+        if (_addressLocationId is not { } location)
+        {
+            _error = "Choose a location.";
+            return Task.CompletedTask;
+        }
+
+        return RunAsync(() => ProfileService.SaveAddressAsync(NameId, _editingId, location, _addressTypeId, _fromDate, _toDate));
+    }
+
+    private Task SaveEmailAsync() => RunAsync(() =>
+        ProfileService.SaveEmailAsync(NameId, _editingId, _email ?? string.Empty));
+
+    private Task SaveEmployerAsync() => RunAsync(() =>
+        ProfileService.SaveEmployerAsync(NameId, _editingId, _employerName ?? string.Empty, _employerNameId, _occupation, _fromDate, _toDate));
+
+    private Task SaveDescriptorsAsync()
+    {
+        if (_descDate is not { } date)
+        {
+            _error = "Enter the date of the description.";
+            return Task.CompletedTask;
+        }
+
+        int? height = _descFeet.HasValue || _descInches.HasValue ? (_descFeet ?? 0) * 12 + (_descInches ?? 0) : null;
+        return RunAsync(() => ProfileService.RecordDescriptorsAsync(NameId, date, height, _descWeight, _descHairId, _descEyeId, _descSkinId),
+            descriptorsChanged: true);
+    }
+
+    private async Task ConfirmRemoveAsync()
+    {
+        if (_pendingRemoval is not { } removal)
+            return;
+
+        _pendingRemoval = null;
+        await RunAsync(() => ProfileService.RemoveAsync(NameId, removal.Kind, removal.Id));
+    }
+}

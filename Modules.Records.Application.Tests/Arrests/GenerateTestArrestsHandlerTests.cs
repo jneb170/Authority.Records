@@ -70,6 +70,49 @@ public sealed class GenerateTestArrestsHandlerTests
     }
 
     [Fact]
+    public async Task Handle_ReusingAName_KeepsItsOtherFields_AndAddsNoDescriptorHistory()
+    {
+        await using var db = RecordPageSaveTestDbContextFactory.Create();
+
+        var jurisdictionId = Guid.NewGuid();
+        var agencyId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var ethnicity = Guid.NewGuid();
+        var skin = Guid.NewGuid();
+
+        var existingName = new Name(jurisdictionId, agencyId, NameTypes.Person, "Doe", "Jordan", null, null, null, null, null, null,
+            70, 180, null, null, null, null, null, null, null, false, null,
+            ethnicityId: ethnicity, skinToneId: skin, fingerprintClassification: "POAA12PM", modusOperandi: "Rear windows");
+        db.Names.Add(existingName);
+        db.Locations.Add(new Location(jurisdictionId, "Main St", "Springfield", "100"));
+        await db.SaveChangesAsync(CancellationToken.None);
+
+        var tenantProvider = new TestTenantProvider(jurisdictionId, agencyId, userId);
+        var handler = new GenerateTestArrestsHandler(
+            db, tenantProvider, new TestSender(db, tenantProvider), new FakePlacesClient(), new UserModificationContext(userId));
+
+        var result = await handler.Handle(
+            new GenerateTestArrestsCommand(
+                Count: 1,
+                ArrestedFrom: new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc),
+                ArrestedTo: new DateTime(2026, 3, 3, 23, 59, 59, DateTimeKind.Utc),
+                NameStrategy: TestDataRecordLinkStrategy.Existing,
+                LocationStrategy: TestDataRecordLinkStrategy.Existing,
+                NameMaxUses: 3,
+                LocationMaxUses: 9),
+            CancellationToken.None);
+
+        Assert.Equal(1, result.Created);
+        db.ChangeTracker.Clear();
+        var name = await db.Names.Include(n => n.DescriptorHistory).SingleAsync();
+        Assert.NotNull(name.PrimaryLocationId);
+        Assert.Equal((ethnicity, skin, "POAA12PM", "Rear windows"),
+            (name.EthnicityId, name.SkinToneId, name.FingerprintClassification, name.ModusOperandi));
+        Assert.Equal((70, 180), (name.HeightInches, name.WeightLbs));
+        Assert.Empty(name.DescriptorHistory);
+    }
+
+    [Fact]
     public async Task Handle_WithCurrentRunStrategies_AssignsNameLocationsAndHonorsTimeframe()
     {
         await using var db = RecordPageSaveTestDbContextFactory.Create();

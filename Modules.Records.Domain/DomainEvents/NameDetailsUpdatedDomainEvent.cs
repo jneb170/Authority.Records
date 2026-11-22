@@ -6,7 +6,8 @@ namespace Modules.Records.Domain.DomainEvents;
 /// Raised when a name's details change. Deliberately carries no SSN: events are stored in the
 /// outbox and copied into the audit log payload, so the value would end up in plain text in
 /// both (issue #121). <see cref="SocialSecurityNumberChanged"/> records that it changed;
-/// projections read the value from the Name itself.
+/// projections read the value from the Name itself. The modus operandi is free text written
+/// for investigators and is treated the same way (<see cref="ModusOperandiChanged"/>).
 /// </summary>
 public sealed record NameDetailsUpdatedDomainEvent(
     Guid NameId,
@@ -38,4 +39,9 @@ public sealed record NameDetailsUpdatedDomainEvent(
     DateTime? DeceasedDate,
     Guid? PrimaryLocationId,
     Guid? SecondaryLocationId,
-    Guid? ModifiedBy) : DomainEvent;
+    Guid? ModifiedBy,
+    Guid? EthnicityId = null,
+    Guid? SkinToneId = null,
+    bool IsUnidentified = false,
+    string? FingerprintClassification = null,
+    bool ModusOperandiChanged = false) : DomainEvent;

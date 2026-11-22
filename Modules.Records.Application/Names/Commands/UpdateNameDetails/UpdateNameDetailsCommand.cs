@@ -33,4 +33,9 @@ public sealed record UpdateNameDetailsCommand(
     string? WorkPhone = null,
     string? WorkPhoneExtension = null,
     string? OtherPhone = null,
-    string? OtherPhoneExtension = null) : IRequest;
+    string? OtherPhoneExtension = null,
+    Guid? EthnicityId = null,
+    Guid? SkinToneId = null,
+    bool IsUnidentified = false,
+    string? FingerprintClassification = null,
+    string? ModusOperandi = null) : IRequest;

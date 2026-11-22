@@ -166,6 +166,24 @@ internal static class AuditLogEntryFactory
                 $"Configuration {deleted.Key} deleted (was \"{deleted.PreviousValue}\"); the default now applies.");
         }
 
+        // Name detail rows: the event carries the kind and ids only, so the message names the kind (LEITSC section 2).
+        switch (domainEvent)
+        {
+            case NameProfileItemAddedDomainEvent added:
+                return new AuditLogMetadata("Information", "Name", "DetailAdded",
+                    $"Name {NameProfileItemKinds.Describe(added.Kind)} added.");
+            case NameProfileItemChangedDomainEvent changed:
+                return new AuditLogMetadata("Information", "Name", "DetailUpdated",
+                    $"Name {NameProfileItemKinds.Describe(changed.Kind)} corrected.");
+            case NameProfileItemRemovedDomainEvent removed:
+                return new AuditLogMetadata("Warning", "Name", "DetailRemoved",
+                    $"Name {NameProfileItemKinds.Describe(removed.Kind)} removed.");
+            case NameDescriptorsRecordedDomainEvent recorded:
+                return new AuditLogMetadata("Information", "Name", "DescriptorsRecorded", recorded.BecameCurrent
+                    ? "Name description recorded."
+                    : $"Earlier name description recorded, as of {recorded.EffectiveDate:yyyy-MM-dd}.");
+        }
+
         // Case events: say what changed without the free-text reason, which stays in the case history.
         switch (domainEvent)
         {

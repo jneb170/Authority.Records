@@ -2558,6 +2558,45 @@ kbd.shortcut-hint {
     background: rgba(247,248,251,.8);
 }
 
+/* ── Name index detail panel (aliases, identifiers, address history, ...) ── */
+.name-profile-section {
+    padding-top: 0.75rem;
+    margin-top: 0.75rem;
+    border-top: 1px solid var(--bs-border-color);
+}
+
+.name-profile-section:first-of-type {
+    border-top: 0;
+    margin-top: 0;
+}
+
+.name-profile-section-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+}
+
+.name-profile-section-title {
+    margin: 0;
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+
+.name-profile-form {
+    margin-top: 0.5rem;
+    padding: 0.75rem;
+    border-radius: 0.375rem;
+    background: var(--bs-tertiary-bg);
+}
+
+.name-profile-panel .table td,
+.name-profile-panel .table th {
+    font-size: 0.875rem;
+}
+
 /* ============================================================
    Case management
    ============================================================ */
