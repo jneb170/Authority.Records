@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: eye-hair-picklist-codes
+expected_outcome: |
+  Two picklists whose stored values are the three-letter NCIC EYE and HAI codes, with a note that production tables come from the agency's NCIC Code Manual.

@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: public-crime-map-rules
+expected_outcome: |
+  Publication rules: block-level locations, sensitive offense types excluded or generalized, protected people stripped, approved records only, labelled definitions.

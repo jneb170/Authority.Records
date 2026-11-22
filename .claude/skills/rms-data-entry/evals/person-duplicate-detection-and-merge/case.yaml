@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: person-duplicate-detection-and-merge
+expected_outcome: |
+  A design with search-before-create, graded match rules, and an audited, reversible merge that respects snapshots.

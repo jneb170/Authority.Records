@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: texas-stop-data-requirements
+expected_outcome: |
+  The statutory element list under Code of Criminal Procedure chapter 2B, the 1 March TCOLE deadline, and a comparison against the CitationTexasDetails entity.
