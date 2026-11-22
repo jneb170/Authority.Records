@@ -267,6 +267,8 @@ public sealed class GetMapMarkersHandlerTests
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
+            // The report's copy of a person is an owned value of the involvement, as in AppDbContext.
+            modelBuilder.Entity<NameInvolvement>().OwnsOne(x => x.Snapshot);
             modelBuilder.Entity<IncidentReadModel>().HasKey(x => x.Id);
             modelBuilder.Entity<ArrestReadModel>().HasKey(x => x.Id);
             modelBuilder.Entity<CitationReadModel>().HasKey(x => x.Id);

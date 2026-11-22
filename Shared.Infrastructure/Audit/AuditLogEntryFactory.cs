@@ -205,6 +205,13 @@ internal static class AuditLogEntryFactory
             case NameUnmergedDomainEvent:
                 return new AuditLogMetadata("Warning", "Name", "Unmerged",
                     "Name merge undone: the retired record is back in the index.");
+            // What a report says about a person: flags and ages only, never the description.
+            case ReportPersonDetailsUpdatedDomainEvent:
+                return new AuditLogMetadata("Information", "Involvement", "PersonDetailsUpdated",
+                    "Details of a person on a report updated.");
+            case ReportPersonSnapshotRefreshedDomainEvent:
+                return new AuditLogMetadata("Information", "Involvement", "PersonSnapshotRefreshed",
+                    "A report's copy of a person was refreshed from the name record.");
             case NameLinkMovedDomainEvent moved:
                 return new AuditLogMetadata("Information", moved.RecordType switch
                     {

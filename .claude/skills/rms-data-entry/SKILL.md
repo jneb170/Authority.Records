@@ -71,6 +71,7 @@ Check the current state before assuming; the project is growing. At the time of 
 | Master Name Index | `Name` aggregate (`Modules.Records.Domain/Entities/Name.cs`), `NameTypes` (person or business), UI under `Modules.Records.UI/Pages/Names` |
 | Master Location Index | `Location` aggregate, shared across agencies in a jurisdiction; location settings and display formats in admin pages |
 | Incident report | `Incident` aggregate, lifecycle Draft, Open, Closed, Archived; page-level saves via `SaveIncidentPage` |
+| Persons on reports | `NameInvolvement` (role, sequence number, `ReportPersonSnapshot` copy of the person, statement taken, estimated age, description at the time); persons section on the incident page, which also lists linked arrests' and citations' people live |
 | Arrest | `Arrest` aggregate with `ArrestNameSnapshot` (the as-of-arrest copy of the person) and `ArrestChargeLink` |
 | Citation | `Citation` aggregate with `CitationNameSnapshot`, `CitationVehicle`, `CitationOffenseDetails`, `CitationTexasDetails`, `CitationViolationFlag` |
 | Charges and offense codes | `Charge` reference aggregate, seeded from `Documents/charges.json` |
@@ -81,8 +82,8 @@ Check the current state before assuming; the project is growing. At the time of 
 | Keyboard shortcuts | Admin hotkey settings page |
 
 Things the national standard expects that you should look for before building on them,
-because they may not exist yet: victim, offender and witness roles on incidents;
-victim-to-offender relationships; a property and evidence module; a master vehicle index
+because they may not exist yet: victim-specific data on incidents (injuries, offenses
+suffered); victim-to-offender relationships; a property and evidence module; a master vehicle index
 (vehicles currently exist only inside citations); report approval by a supervisor; case
 assignment and clearance; warrants; booking; field interviews. When a task depends on one
 of these, say so and propose it as its own module using

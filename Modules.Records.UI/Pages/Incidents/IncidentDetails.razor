@@ -261,6 +261,14 @@ else if (_incident is not null)
         <CasePanel IncidentId="_incident.Id" IncidentRecordNumber="RecordNumber" IncidentStatus="@_incident.Status" />
     }
 
+    @if (!_incident.IsDeleted)
+    {
+        <ReportPersonsSection OwnerType="@InvolvementOwnerTypes.Incident"
+                              OwnerId="_incident.Id"
+                              CanModify="_modifyMode"
+                              RefreshBlocked="@(_incident.Status is nameof(RecordStatus.Closed) or nameof(RecordStatus.Archived))" />
+    }
+
     <!-- Arrests -->
     <div class="record-related-section">
         <div class="record-related-header">

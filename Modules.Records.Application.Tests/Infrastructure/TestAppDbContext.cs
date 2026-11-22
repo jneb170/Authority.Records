@@ -78,6 +78,8 @@ internal sealed class TestAppDbContext : DbContext, IApplicationDbContext
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        // The report's copy of a person is an owned value of the involvement, as in AppDbContext.
+        modelBuilder.Entity<NameInvolvement>().OwnsOne(x => x.Snapshot);
         modelBuilder.Entity<Location>(b =>
         {
             b.HasKey(l => l.Id);

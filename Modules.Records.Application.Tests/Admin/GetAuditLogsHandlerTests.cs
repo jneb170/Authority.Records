@@ -258,6 +258,8 @@ public sealed class GetAuditLogsHandlerTests
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
+            // The report's copy of a person is an owned value of the involvement, as in AppDbContext.
+            modelBuilder.Entity<NameInvolvement>().OwnsOne(x => x.Snapshot);
             modelBuilder.Entity<IncidentReadModel>(builder =>
             {
                 builder.HasKey(x => x.Id);
