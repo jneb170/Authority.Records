@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.Cases.Commands.ApproveCaseClosure;
 using Modules.Records.Application.Cases.Commands.ChangeCaseStatus;
 using Modules.Records.Application.Cases.Commands.CloseCase;
 using Modules.Records.Application.Cases.Commands.OpenCase;
@@ -33,6 +34,12 @@ internal static class DemoCases
 
     private enum Who { Property, Persons }
 
+    /// <summary>
+    /// The story's suspension or closure goes through the approval workflow: the investigator asks,
+    /// and a supervisor approves it (<see cref="Approved"/>) or it is left for the visitor (<see cref="Waiting"/>).
+    /// </summary>
+    private enum Ask { Approved, Waiting }
+
     private sealed record Story(
         string IncidentNum,
         Who? AssignTo,
@@ -47,7 +54,9 @@ internal static class DemoCases
         Chore[]? Tasks = null,
         string[]? Factors = null,
         string? ScreenOutCode = null,
-        string? VictimNotifiedBy = null);
+        string? VictimNotifiedBy = null,
+        Ask? Asked = null,
+        string? ApprovalNote = null);
 
     /// <summary>
     /// An activity-log entry, done by the case's investigator. <paramref name="At"/> places it
@@ -69,7 +78,9 @@ internal static class DemoCases
     /// answers, so a visitor (a supervisor) has a real screening decision to make; the harassment
     /// case goes quiet after one call, so the "No recent activity" queue has something to show.
     /// Cases given to a detective were screened in; the collision and the welfare check were
-    /// screened out at intake.
+    /// screened out at intake. The library trespass was suspended at the detective's request with a
+    /// sergeant's approval; the assault's closure request is left in "Awaiting approval" for the
+    /// visitor to approve or return.
     /// </summary>
     private static readonly Story[] Stories =
     [
@@ -108,7 +119,9 @@ internal static class DemoCases
             CaseDispositions.VictimUncooperative,
             null,
             "The branch manager wants the trespass warning only and will not support charges. Suspended; to be reopened if Hollis returns to the property.",
-            [
+            Asked: Ask.Approved,
+            ApprovalNote: "Agreed. Send the branch manager a letter confirming the suspension.",
+            Activities: [
                 new("VictimContact", 0.4, "Branch manager confirmed the library wants the warning only, no charges."),
                 new("RecordsRequest", 0.7, "Checked for earlier trespass warnings or reports involving Raymond Hollis: none."),
             ],
@@ -116,7 +129,13 @@ internal static class DemoCases
         new("26-004530", Who.Persons, "CrimesAgainstPersons", null,
             null, null, null,
             CaseDispositions.ClearedByArrest,
-            "Doyle arrested on probable cause the night of the assault; victim statement and bartender's account in the file."),
+            "Doyle arrested on probable cause the night of the assault; victim statement and bartender's account in the file.",
+            Activities:
+            [
+                new("VictimContact", 0.1, "Took Tyler Simmons's statement and photographed the laceration; he wants to press charges."),
+                new("WitnessInterview", 0.3, "Bartender confirmed Doyle threw the first punch; written statement to follow."),
+            ],
+            Asked: Ask.Waiting),
         new("26-004102", null, null, null, null, null, null,
             CaseDispositions.ClearedByArrest,
             "On-view possession arrest by patrol; no follow-up needed."),
@@ -245,7 +264,7 @@ internal static class DemoCases
                     await db.SaveChangesAsync();
                 }
 
-                var played = await PlayAsync(sender, caseRecord.Id, story, detectives, units);
+                var played = await PlayAsync(sender, db, caseRecord.Id, story, detectives, units);
                 var moved = await SpreadHistoryAsync(db, caseRecord.Id, incident.CreatedAt);
                 if (played || moved)
                     scripted++;
@@ -402,7 +421,7 @@ internal static class DemoCases
     }
 
     private static async Task<bool> PlayAsync(
-        ISender sender, Guid caseId, Story story, IReadOnlyDictionary<Who, Guid> detectives, IReadOnlyDictionary<string, Guid> units)
+        ISender sender, AppDbContext db, Guid caseId, Story story, IReadOnlyDictionary<Who, Guid> detectives, IReadOnlyDictionary<string, Guid> units)
     {
         var played = false;
         if (story.AssignTo is { } who && detectives.TryGetValue(who, out var detective))
@@ -425,6 +444,15 @@ internal static class DemoCases
             played = true;
         }
 
+        if (story.Asked is { } asked && story.AssignTo is { } asker && detectives.TryGetValue(asker, out var askerId) &&
+            (story.SuspendCode ?? story.CloseCode) is not null)
+        {
+            await AskAsInvestigatorAsync(db, caseId, story, askerId);
+            if (asked == Ask.Approved)
+                await sender.Send(new ApproveCaseClosureCommand(caseId, story.ApprovalNote));
+            return true;
+        }
+
         if (story.SuspendCode is not null)
         {
             await sender.Send(new SuspendCaseCommand(caseId, story.SuspendCode, story.Explanation!));
@@ -441,6 +469,28 @@ internal static class DemoCases
     }
 
     /// <summary>
+    /// The investigator's request to suspend or close, written through the aggregate as them (they
+    /// can't sign in, so the command can't run as them).
+    /// </summary>
+    private static async Task AskAsInvestigatorAsync(AppDbContext db, Guid caseId, Story story, Guid investigatorId)
+    {
+        var caseRecord = await db.Cases.SingleAsync(c => c.Id == caseId);
+        var now = DateTime.UtcNow;
+        if (story.SuspendCode is { } suspend)
+        {
+            caseRecord.RequestSuspension(suspend, story.Explanation!, investigatorId, now, openTaskCount: 0);
+        }
+        else
+        {
+            var hasArrest = await db.IncidentArrestLinks.AnyAsync(l => l.IncidentId == caseRecord.IncidentId);
+            caseRecord.RequestClosure(story.CloseCode!, story.Explanation!, hasArrest, investigatorId, now, openTaskCount: 0);
+        }
+        await db.SaveChangesAsync();
+        // The approval runs in its own context; don't keep a stale copy of the case tracked here.
+        db.ChangeTracker.Clear();
+    }
+
+    /// <summary>
     /// The commands stamp everything "now". Move the case's opening to two hours after the report
     /// was written and space each later step a day or so apart (never into the future), keeping
     /// the order, so ages and the timeline read like a real case.
@@ -452,12 +502,23 @@ internal static class DemoCases
         var opened = incidentCreatedAt.AddHours(2);
         if (opened > now) opened = now;
 
-        // Rows written by one command share a timestamp; keep them together.
-        var steps = caseRecord.StatusChanges.Select(s => (s.OnUtc, Entry: (object)s))
-            .Concat(caseRecord.Assignments.Select(a => (a.OnUtc, Entry: (object)a)))
-            .GroupBy(x => x.OnUtc)
-            .OrderBy(g => g.Key)
-            .ToList();
+        DateTime? assignedAt = null;
+        var statusAt = opened;
+
+        // Rows written by one command share a timestamp; keep them together. A request that waited
+        // is two steps: when it was asked and when it was decided.
+        var moves = new List<(DateTime At, Action<DateTime> Move)>();
+        foreach (var s in caseRecord.StatusChanges)
+            moves.Add((s.OnUtc, w => { db.Entry(s).Property(nameof(CaseStatusChange.OnUtc)).CurrentValue = w; statusAt = w; }));
+        foreach (var a in caseRecord.Assignments)
+            moves.Add((a.OnUtc, w => { db.Entry(a).Property(nameof(CaseAssignment.OnUtc)).CurrentValue = w; if (a.ToUserId is not null) assignedAt = w; }));
+        foreach (var r in caseRecord.ClosureRequests)
+        {
+            moves.Add((r.RequestedAtUtc, w => db.Entry(r).Property(nameof(CaseClosureRequest.RequestedAtUtc)).CurrentValue = w));
+            if (r.DecidedAtUtc is { } decided)
+                moves.Add((decided, w => db.Entry(r).Property(nameof(CaseClosureRequest.DecidedAtUtc)).CurrentValue = w));
+        }
+        var steps = moves.GroupBy(x => x.At).OrderBy(g => g.Key).ToList();
 
         // A case still waiting in the queue was spread on an earlier start. One whose story was
         // just played (an older database where it waited) has new steps stamped "now" to place.
@@ -467,17 +528,25 @@ internal static class DemoCases
         var span = now - opened;
         var gap = steps.Count <= 1 ? TimeSpan.Zero : TimeSpan.FromTicks(Math.Min(TimeSpan.FromDays(1.5).Ticks, span.Ticks / steps.Count));
 
-        DateTime? assignedAt = null;
-        var statusAt = opened;
         for (var i = 0; i < steps.Count; i++)
         {
             var when = opened + gap * i;
-            foreach (var (_, entry) in steps[i])
-            {
-                db.Entry(entry).Property(nameof(CaseStatusChange.OnUtc)).CurrentValue = when;
-                if (entry is CaseAssignment a && a.ToUserId is not null) assignedAt = when;
-                if (entry is CaseStatusChange) statusAt = when;
-            }
+            foreach (var (_, move) in steps[i])
+                move(when);
+        }
+
+        // A request still waiting was asked yesterday, during the working day.
+        foreach (var r in caseRecord.ClosureRequests.Where(r => r.IsPending))
+            db.Entry(r).Property(nameof(CaseClosureRequest.RequestedAtUtc)).CurrentValue =
+                DuringTheDay(now.AddDays(-1), 2, assignedAt ?? opened, now, null);
+
+        // An approved request was asked for the same day, after the investigator's last work on the
+        // case, rather than a whole step before the approval.
+        foreach (var r in caseRecord.ClosureRequests.Where(r => r.DecidedAtUtc is not null && !r.WasSelfDecided))
+        {
+            var entry = db.Entry(r);
+            var decidedAt = (DateTime)entry.Property(nameof(CaseClosureRequest.DecidedAtUtc)).CurrentValue!;
+            entry.Property(nameof(CaseClosureRequest.RequestedAtUtc)).CurrentValue = decidedAt - TimeSpan.FromHours(5);
         }
 
         // The reporting officer's checklist answer: shortly after the case opened, before screening.

@@ -17,6 +17,11 @@ using Modules.Records.Application.Cases.Commands.ScreenOutCase;
 using Modules.Records.Application.Cases.Commands.StrikeCaseActivity;
 using Modules.Records.Application.Cases.Commands.SuspendCase;
 using Modules.Records.Application.Cases.Commands.UnassignCase;
+using Modules.Records.Application.Cases.Commands.ApproveCaseClosure;
+using Modules.Records.Application.Cases.Commands.RequestCaseClosure;
+using Modules.Records.Application.Cases.Commands.RequestCaseSuspension;
+using Modules.Records.Application.Cases.Commands.ReturnCaseClosure;
+using Modules.Records.Application.Cases.Commands.WithdrawCaseClosureRequest;
 using Modules.Records.Application.Cases.Queries.GetCaseAssignees;
 using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
 using Modules.Records.Application.Cases.Queries.GetCaseload;
@@ -42,6 +47,11 @@ public interface ICaseService
     Task SuspendAsync(Guid caseId, string suspensionReason, string reason);
     Task CloseAsync(Guid caseId, string disposition, string reason);
     Task ReopenAsync(Guid caseId, string reason);
+    Task<Guid> RequestSuspensionAsync(Guid caseId, string suspensionReason, string reason);
+    Task<Guid> RequestClosureAsync(Guid caseId, string disposition, string reason);
+    Task ApproveClosureAsync(Guid caseId, string? note);
+    Task ReturnClosureAsync(Guid caseId, string note);
+    Task WithdrawClosureRequestAsync(Guid caseId);
 
     Task<Guid> LogActivityAsync(Guid caseId, string typeCode, DateTime performedOnUtc, string summary, Guid? narrativeId);
     Task StrikeActivityAsync(Guid activityId, string reason);
@@ -89,6 +99,18 @@ public sealed class CaseService(ISender sender) : ICaseService
         sender.Send(new CloseCaseCommand(caseId, disposition, reason));
 
     public Task ReopenAsync(Guid caseId, string reason) => sender.Send(new ReopenCaseCommand(caseId, reason));
+
+    public Task<Guid> RequestSuspensionAsync(Guid caseId, string suspensionReason, string reason) =>
+        sender.Send(new RequestCaseSuspensionCommand(caseId, suspensionReason, reason));
+
+    public Task<Guid> RequestClosureAsync(Guid caseId, string disposition, string reason) =>
+        sender.Send(new RequestCaseClosureCommand(caseId, disposition, reason));
+
+    public Task ApproveClosureAsync(Guid caseId, string? note) => sender.Send(new ApproveCaseClosureCommand(caseId, note));
+
+    public Task ReturnClosureAsync(Guid caseId, string note) => sender.Send(new ReturnCaseClosureCommand(caseId, note));
+
+    public Task WithdrawClosureRequestAsync(Guid caseId) => sender.Send(new WithdrawCaseClosureRequestCommand(caseId));
 
     public Task<Guid> LogActivityAsync(Guid caseId, string typeCode, DateTime performedOnUtc, string summary, Guid? narrativeId) =>
         sender.Send(new LogCaseActivityCommand(caseId, typeCode, performedOnUtc, summary, narrativeId));

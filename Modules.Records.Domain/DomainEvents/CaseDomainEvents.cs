@@ -130,3 +130,32 @@ public sealed record CaseScreenedDomainEvent(
     Guid? UnitId,
     Guid ChangedByUserId)
     : DomainEvent;
+
+/// <summary>
+/// The investigator asked for the case to be suspended or closed (<paramref name="Kind"/> is
+/// <c>Suspend</c> or <c>Close</c>) with <paramref name="Disposition"/>; it waits for a supervisor.
+/// The written reason stays in the case's request history.
+/// </summary>
+public sealed record CaseClosureRequestedDomainEvent(
+    Guid CaseId,
+    Guid IncidentId,
+    Guid RequestId,
+    string Kind,
+    string Disposition,
+    Guid ChangedByUserId)
+    : DomainEvent;
+
+/// <summary>
+/// A waiting suspension or closure request was decided: <paramref name="Outcome"/> is
+/// <c>Approved</c> (the status change follows in its own event), <c>Returned</c> or
+/// <c>Withdrawn</c>. The note stays in the request history.
+/// </summary>
+public sealed record CaseClosureRequestDecidedDomainEvent(
+    Guid CaseId,
+    Guid IncidentId,
+    Guid RequestId,
+    string Kind,
+    string Outcome,
+    string Disposition,
+    Guid ChangedByUserId)
+    : DomainEvent;

@@ -1,8 +1,7 @@
 # Case management in Authority.Records: proposed design
 
-This started as a proposal. **Steps 1, 2, 4 and 5 of the build order are now built, with the
-status, suspension, closure and reopen parts of step 3** (see "What is built" below). Everything
-else is still a proposal. Check the repository before relying on any name in this file, and
+This started as a proposal. **Steps 1 to 5 of the build order are now built** (see "What is
+built" below). Filing (6) and clearance (7) are still a proposal. Check the repository before relying on any name in this file, and
 follow `Documents/records-module-blueprint.md` and `Documents/feature-template.md` when
 turning a slice of it into a feature.
 
@@ -17,8 +16,7 @@ turning a slice of it into a feature.
   `OpenCaseCommand` opens one by hand (incidents opened before this existed).
 - Commands in `Modules.Records.Application/Cases`: assign/reassign, return to queue,
   change status (primary investigator or supervisor), suspend, close, reopen.
-  Suspend, close and reopen are single-step supervisor actions; the request-and-approve
-  workflow and self-approval setting are not built.
+  Suspend and close go through the approval workflow below; reopen is a supervisor action.
 - `CaseReadModel`, projection, read-model rebuild, queues (`GetCasesQuery` with
   `CaseQueue`), counts, caseload, assignees (`ICaseAssigneeDirectory`).
 - `Investigator` role; `InvestigativeUnit` picklist; pages `/cases` and
@@ -101,8 +99,36 @@ turning a slice of it into a feature.
   factors derived from involved persons or property (they don't exist yet), the officer
   answering the checklist inside the incident report form (they answer it on the case page,
   linked from the incident's case panel), and a victim letter template.
+- Suspension and closure approval (rest of step 3): `CaseClosureRequest`
+  (`Modules.Records.Domain/Entities/CaseClosureRequest.cs`), owned by `Case` like the assignment and
+  status history (`CaseClosureRequests` table), because asking changes what may happen to the case
+  and must conflict with a concurrent reassignment. Kind `Suspend` or `Close`, the disposition and
+  explanation asked for, requester and time, outcome (`Pending`, `Approved`, `Returned`,
+  `Withdrawn`) with decider, time and note. At most one pending.
+- The investigator asks (`RequestCaseSuspensionCommand`, `RequestCaseClosureCommand`: primary
+  investigator only; the same rules as suspending or closing, including open tasks and "cleared by
+  arrest" needing an arrest). A supervisor approves (`ApproveCaseClosureCommand`, optional note; the
+  rules are checked again, so a task added since stops it) or returns it (`ReturnCaseClosureCommand`,
+  note required). The requester or investigator withdraws (`WithdrawCaseClosureRequestCommand`).
+  Reassigning, returning to the queue or reopening a suspended case withdraws a pending request.
+- Separation of duties in the aggregate: the approver is neither the case's primary investigator
+  nor whoever asked (`case.approve.own-case`, `case.approve.own-request`), so a sergeant working a
+  case needs another supervisor. `SuspendCaseCommand` and `CloseCaseCommand` stay as the one-step form
+  for an approver (a supervisor not on the case, or an unassigned case) and record the request already
+  approved by them. The agency setting `CaseClosureApproval` (`Supervisor` default, `SelfApproval`)
+  lets the investigator suspend or close their own case in one step (rule 4 of the working method).
+- Queue "Awaiting approval" (`CaseQueue.Approvals`, oldest request first; a supervisor's default tab
+  while it has requests); "Returned" badge in the investigator's list and a banner with the note on
+  the case page; asking again pre-fills the returned request. History shows "Asked to suspend",
+  "Suspension approved" or "Request ... returned/withdrawn"; one-step decisions show as the status
+  change only. Events `CaseClosureRequested` and `CaseClosureRequestDecided` carry codes, not text.
+- Not built for approval: notifications (the queue is the notice), a victim-notification field on the
+  request (the investigator logs the contact as activity), the solvability prompt beyond a note on
+  the approval form listing factors still present, evidence disposition before closing (there is no
+  evidence module), editable disposition labels (dispositions are fixed codes), and approval routing
+  by unit or chain of command (any supervisor in the agency approves).
 - Not built: filings, clearance, restricted cases, assisting investigators, bulk reassignment,
-  notifications, the suspension and closure approval workflow.
+  notifications.
 
 ## Contents
 

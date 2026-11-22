@@ -36,6 +36,8 @@ public enum CaseQueue
     /// were never recorded come after scored ones.
     /// </summary>
     Screening,
+    /// <summary>Suspension and closure requests waiting for a supervisor, oldest request first.</summary>
+    Approvals,
 }
 
 /// <param name="InvestigatorUserId">With <see cref="CaseQueue.Open"/>, limits the list to one investigator's caseload.</param>
@@ -105,6 +107,10 @@ public sealed class GetCasesHandler(
                 .Take(MaxRows)
                 .ToList();
         }
+        else if (request.Queue == CaseQueue.Approvals)
+        {
+            rows = await query.OrderBy(c => c.PendingRequestedAtUtc).Take(MaxRows).ToListAsync(cancellationToken);
+        }
         else
         {
             // Working queues show the oldest first so nothing ages unnoticed; finished ones, the latest first.
@@ -159,7 +165,9 @@ public sealed class GetCaseQueueCountsHandler(IApplicationDbContext db, ITenantP
             MyOverdueTasks: myTaskDueDates.Count(d => d < clock.Today),
             SupplementIntervalDays: clock.SupplementIntervalDays,
             ToScreen:   rows.Count(c => c.AwaitingScreening),
-            SolvabilityWeighted: screening.Weights.IsWeighted);
+            SolvabilityWeighted: screening.Weights.IsWeighted,
+            AwaitingApproval: rows.Count(c => c.PendingRequestKind != null),
+            MyReturnedRequests: rows.Count(c => c.RequestReturnedAtUtc != null && c.PrimaryInvestigatorUserId == userId));
     }
 }
 
@@ -186,6 +194,7 @@ internal static class CaseQueues
             CaseQueue.Suspended  => query.Where(c => c.Status == Suspended),
             CaseQueue.Closed     => query.Where(c => c.Status == Closed),
             CaseQueue.Screening  => query.Where(c => c.AwaitingScreening),
+            CaseQueue.Approvals  => query.Where(c => c.PendingRequestKind != null),
             _                    => query,
         };
     }

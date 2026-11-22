@@ -224,6 +224,8 @@ internal static class DemoDataset
         (ConfigurationKeys.CaseStalledAfterDays, "4"),
         // A week rather than a month, for the same reason: the active case owes a progress supplement.
         (ConfigurationKeys.CaseSupplementIntervalDays, "7"),
+        // Investigators ask; a sergeant approves. The demo agency has enough supervisors for that.
+        (ConfigurationKeys.CaseClosureApproval, CaseClosureApprovalModes.Supervisor),
     ];
 
     /// <summary>

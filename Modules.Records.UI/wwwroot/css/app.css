@@ -2696,6 +2696,15 @@ kbd.shortcut-hint {
     background: #3b82c4;
 }
 
+.case-timeline-approval .case-timeline-marker {
+    background: #0f766e;
+}
+
+/* Suspension and closure approval */
+.case-approval-table td {
+    vertical-align: top;
+}
+
 /* Case solvability */
 .case-solvability-score {
     font-size: 1.5rem;

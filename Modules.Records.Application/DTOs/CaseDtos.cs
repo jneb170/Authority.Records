@@ -11,6 +11,9 @@ namespace Modules.Records.Application.DTOs;
 /// <param name="TopOffense">The most serious charge on the incident, when it has any.</param>
 /// <param name="TopOffenseLevel">Its level label, e.g. "Felony, 2nd degree".</param>
 /// <param name="IsFelony">Any charge on the incident is a felony.</param>
+/// <param name="PendingRequestKind">"Suspend" or "Close" while a request waits for a supervisor.</param>
+/// <param name="PendingRequestDisposition">The suspension reason or disposition asked for.</param>
+/// <param name="RequestReturnedAtUtc">The latest request was returned to the investigator (and the case is still open).</param>
 public sealed record CaseListItemDto(
     Guid Id,
     Guid IncidentId,
@@ -46,8 +49,17 @@ public sealed record CaseListItemDto(
     bool BelowScreeningThreshold = false,
     string? TopOffense = null,
     string? TopOffenseLevel = null,
-    bool IsFelony = false)
+    bool IsFelony = false,
+    string? PendingRequestKind = null,
+    string? PendingRequestDisposition = null,
+    DateTime? PendingRequestedAtUtc = null,
+    Guid? PendingRequestedByUserId = null,
+    string? PendingRequestedByName = null,
+    DateTime? RequestReturnedAtUtc = null)
 {
+    /// <summary>A suspension or closure request is waiting: the case is in the "Awaiting approval" queue.</summary>
+    public bool AwaitingApproval => PendingRequestKind is not null;
+
     /// <summary>An overdue task or an overdue progress supplement: the case is in the "Overdue" queue.</summary>
     public bool IsOverdue => HasOverdueTask || IsSupplementOverdue;
 }
@@ -64,7 +76,38 @@ public sealed record CaseDetailDto(
     int SupplementIntervalDays,
     DateOnly Today,
     CaseScreeningDto? Screening = null,
-    CaseSolvabilityDto? Solvability = null);
+    CaseSolvabilityDto? Solvability = null,
+    CaseApprovalDto? Approval = null);
+
+/// <summary>
+/// The suspension and closure approval state of a case: the request waiting, if any, the latest
+/// one returned, and what the signed-in user may do.
+/// </summary>
+/// <param name="Pending">The request waiting for a supervisor.</param>
+/// <param name="Returned">The latest request, when it was returned and nothing newer has been asked.</param>
+/// <param name="SelfApprovalAllowed">The agency lets the investigator suspend or close their own case in one step.</param>
+public sealed record CaseApprovalDto(
+    CaseClosureRequestDto? Pending,
+    CaseClosureRequestDto? Returned,
+    bool SelfApprovalAllowed);
+
+/// <summary>One suspension or closure request.</summary>
+/// <param name="Kind">"Suspend" or "Close".</param>
+/// <param name="Outcome">Pending, Approved, Returned or Withdrawn.</param>
+public sealed record CaseClosureRequestDto(
+    Guid Id,
+    string Kind,
+    string Disposition,
+    string DispositionLabel,
+    string Reason,
+    Guid RequestedByUserId,
+    string? RequestedByName,
+    DateTime RequestedAtUtc,
+    string Outcome,
+    Guid? DecidedByUserId,
+    string? DecidedByName,
+    DateTime? DecidedAtUtc,
+    string? DecisionNote);
 
 /// <summary>The screening decision recorded on a case.</summary>
 /// <param name="Decision">Accepted or Declined.</param>
@@ -158,7 +201,7 @@ public sealed record CaseActivityDto(
     string? StruckByName,
     string? StrikeReason);
 
-/// <summary>One entry in the case timeline, newest first. Kind is "Status", "Assignment", "Screening" or "Solvability".</summary>
+/// <summary>One entry in the case timeline, newest first. Kind is "Status", "Assignment", "Screening", "Solvability" or "Approval".</summary>
 public sealed record CaseHistoryEntryDto(
     DateTime OnUtc,
     string Kind,
@@ -187,6 +230,8 @@ public sealed record CaseloadRowDto(
 /// <param name="SupplementIntervalDays">The agency's progress-supplement interval; 0 when not required.</param>
 /// <param name="ToScreen">New cases waiting for the screening decision.</param>
 /// <param name="SolvabilityWeighted">The agency weights solvability factors, so scores are points rather than a count.</param>
+/// <param name="AwaitingApproval">Suspension and closure requests waiting for a supervisor.</param>
+/// <param name="MyReturnedRequests">The signed-in user's open cases whose latest request was returned.</param>
 public sealed record CaseQueueCountsDto(
     int Mine,
     int Unassigned,
@@ -200,4 +245,6 @@ public sealed record CaseQueueCountsDto(
     int MyOverdueTasks = 0,
     int SupplementIntervalDays = 0,
     int ToScreen = 0,
-    bool SolvabilityWeighted = false);
+    bool SolvabilityWeighted = false,
+    int AwaitingApproval = 0,
+    int MyReturnedRequests = 0);

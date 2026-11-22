@@ -223,6 +223,8 @@ public sealed class AuthorizationBehaviorTests
         Assert.Contains("Hunch=5", badWeights.Errors[0].ErrorMessage);
         Assert.True(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.CaseSolvabilityThreshold, "0")).IsValid);
         Assert.False(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.CaseSolvabilityThreshold, "-1")).IsValid);
+        Assert.True(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.CaseClosureApproval, "SelfApproval")).IsValid);
+        Assert.False(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.CaseClosureApproval, "Nobody")).IsValid);
     }
 
     private static async Task<bool> Run(IRequest request, string role, bool demo = true)

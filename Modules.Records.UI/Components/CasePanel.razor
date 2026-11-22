@@ -102,6 +102,16 @@
                     {
                         <div class="small text-danger fw-semibold">Progress supplement overdue</div>
                     }
+                    @if (s.AwaitingApproval)
+                    {
+                        <div class="small fw-semibold text-info-emphasis">
+                            Asked to @(s.PendingRequestKind == CaseClosureRequests.Suspend ? "suspend" : "close"); awaiting approval
+                        </div>
+                    }
+                    else if (s.RequestReturnedAtUtc is not null)
+                    {
+                        <div class="small fw-semibold text-warning-emphasis">Request to suspend or close returned</div>
+                    }
                 </div>
             </div>
             @if (s.AwaitingScreening || (s.SolvabilityFactors is null && IsReportingOfficer))

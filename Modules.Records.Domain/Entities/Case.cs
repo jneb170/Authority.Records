@@ -19,8 +19,9 @@ namespace Modules.Records.Domain.Entities;
 /// <para>
 /// Invariants enforced here, not in handlers: a working status (Active, Pending) always has a
 /// primary investigator; Unassigned never does; suspension and closure record a coded reason and
-/// a written explanation; every assignment and status change appends a history row that is never
-/// changed or removed.
+/// a written explanation, and are approved by someone other than the case's investigator unless
+/// the agency allows self-approval; every assignment, status change and closure request appends a
+/// history row that is never changed or removed.
 /// </para>
 /// </summary>
 public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
@@ -77,6 +78,17 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
     private readonly List<CaseStatusChange> _statusChanges = [];
     public IReadOnlyList<CaseStatusChange> StatusChanges => _statusChanges.AsReadOnly();
 
+    private readonly List<CaseClosureRequest> _closureRequests = [];
+
+    /// <summary>Every suspension and closure request on the case, including the ones approved at once.</summary>
+    public IReadOnlyList<CaseClosureRequest> ClosureRequests => _closureRequests.AsReadOnly();
+
+    /// <summary>The request waiting for a supervisor, if any. There is at most one.</summary>
+    public CaseClosureRequest? PendingClosureRequest => _closureRequests.FirstOrDefault(r => r.IsPending);
+
+    /// <summary>The most recent request, whatever its outcome.</summary>
+    public CaseClosureRequest? LatestClosureRequest => _closureRequests.MaxBy(r => r.RequestedAtUtc);
+
     private Case() { } // EF Core materialization: must not raise events.
 
     internal Case(Guid jurisdictionId, Guid agencyId, Guid incidentId, Guid openedByUserId, DateTime nowUtc)
@@ -118,6 +130,9 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
                 "The case is already assigned to this investigator and unit.");
 
         var previous = PrimaryInvestigatorUserId;
+        if (previous is not null && previous != investigatorUserId)
+            WithdrawPendingRequest("The case was reassigned.", byUserId, nowUtc);
+
         _assignments.Add(new CaseAssignment(Id, previous, investigatorUserId, unitId, NormalizeOptional(reason), byUserId, nowUtc));
 
         PrimaryInvestigatorUserId = investigatorUserId;
@@ -144,6 +159,7 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
 
         var text = RequireReason(reason, "Say why the case is being returned to the queue.");
         var previous = PrimaryInvestigatorUserId.Value;
+        WithdrawPendingRequest("The case was returned to the queue.", byUserId, nowUtc);
 
         _assignments.Add(new CaseAssignment(Id, previous, null, AssignedUnitId, text, byUserId, nowUtc));
         PrimaryInvestigatorUserId = null;
@@ -182,11 +198,186 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
     }
 
     /// <summary>
-    /// Stops work on a case with no workable leads. The investigator stays recorded, so a reopen
-    /// returns the case to them.
+    /// Stops work on a case with no workable leads, in one step: whoever does this is the approver.
+    /// The investigator stays recorded, so a reopen returns the case to them.
     /// </summary>
     /// <param name="openTaskCount">Tasks on the case still open. A suspended case is not being worked, so it has none.</param>
-    public void Suspend(string suspensionReason, string reason, Guid byUserId, DateTime nowUtc, int openTaskCount)
+    /// <param name="selfApprovalAllowed">
+    /// The agency lets an investigator approve their own suspension (<see cref="ConfigurationKeys.CaseClosureApproval"/>).
+    /// Without it the case's own investigator has to use <see cref="RequestSuspension"/>.
+    /// </param>
+    public void Suspend(string suspensionReason, string reason, Guid byUserId, DateTime nowUtc, int openTaskCount, bool selfApprovalAllowed = false)
+    {
+        var text = ValidateSuspension(suspensionReason, reason, openTaskCount);
+        EnsureNoPendingRequest();
+        EnsureMayApprove(requestedByUserId: null, approverUserId: byUserId, selfApprovalAllowed);
+
+        var request = new CaseClosureRequest(Id, CaseClosureRequests.Suspend, suspensionReason, text, byUserId, nowUtc);
+        request.Decide(CaseClosureRequests.Approved, byUserId, nowUtc, note: null);
+        _closureRequests.Add(request);
+
+        ApplySuspension(suspensionReason, text, byUserId, nowUtc);
+    }
+
+    /// <summary>
+    /// Ends the case with a disposition, in one step: whoever does this is the approver. "Closed at
+    /// intake" is not one of them here: it is what <see cref="ScreenOut"/> records. "Cleared by
+    /// arrest" needs an arrest linked to the incident.
+    /// </summary>
+    /// <param name="openTaskCount">Tasks on the case still open. Each must be done or cancelled first.</param>
+    /// <param name="selfApprovalAllowed">
+    /// The agency lets an investigator approve their own closure. Without it the case's own
+    /// investigator has to use <see cref="RequestClosure"/>.
+    /// </param>
+    public void Close(string disposition, string reason, bool incidentHasLinkedArrest, Guid byUserId, DateTime nowUtc, int openTaskCount, bool selfApprovalAllowed = false)
+    {
+        var text = ValidateClosure(disposition, reason, incidentHasLinkedArrest, openTaskCount);
+        EnsureNoPendingRequest();
+        EnsureMayApprove(requestedByUserId: null, approverUserId: byUserId, selfApprovalAllowed);
+
+        var request = new CaseClosureRequest(Id, CaseClosureRequests.Close, disposition, text, byUserId, nowUtc);
+        request.Decide(CaseClosureRequests.Approved, byUserId, nowUtc, note: null);
+        _closureRequests.Add(request);
+
+        CloseWith(disposition, text, byUserId, nowUtc);
+    }
+
+    // -------------------------------------------------------
+    // Suspension and closure requests
+    // -------------------------------------------------------
+
+    /// <summary>
+    /// The investigator asks for the case to be suspended. Nothing changes until a supervisor
+    /// approves (<see cref="ApproveClosureRequest"/>); the case stays in their list meanwhile.
+    /// Whether the user is the case's investigator is checked by the caller.
+    /// </summary>
+    public CaseClosureRequest RequestSuspension(string suspensionReason, string reason, Guid byUserId, DateTime nowUtc, int openTaskCount)
+    {
+        var text = ValidateSuspension(suspensionReason, reason, openTaskCount);
+        return AddRequest(CaseClosureRequests.Suspend, suspensionReason, text, byUserId, nowUtc);
+    }
+
+    /// <summary>
+    /// The investigator asks for the case to be closed with <paramref name="disposition"/>. The same
+    /// rules as closing apply now, and again when the request is approved.
+    /// </summary>
+    public CaseClosureRequest RequestClosure(string disposition, string reason, bool incidentHasLinkedArrest, Guid byUserId, DateTime nowUtc, int openTaskCount)
+    {
+        var text = ValidateClosure(disposition, reason, incidentHasLinkedArrest, openTaskCount);
+        if (PrimaryInvestigatorUserId is null)
+            throw new DomainException(
+                "case.request.no-investigator",
+                "Only a case with an investigator takes a closure request. A supervisor closes an unassigned case.");
+        return AddRequest(CaseClosureRequests.Close, disposition, text, byUserId, nowUtc);
+    }
+
+    /// <summary>
+    /// Approves the waiting request and suspends or closes the case with what was asked for. The
+    /// approver may not be the case's investigator or whoever asked, unless the agency allows
+    /// self-approval. The rules are checked again as the case stands now: a task added since the
+    /// request, or an arrest unlinked, stops the approval.
+    /// </summary>
+    public void ApproveClosureRequest(
+        string? note,
+        Guid approverUserId,
+        bool selfApprovalAllowed,
+        bool incidentHasLinkedArrest,
+        int openTaskCount,
+        DateTime nowUtc)
+    {
+        var request = RequirePendingRequest();
+        EnsureMayApprove(request.RequestedByUserId, approverUserId, selfApprovalAllowed);
+        var text = NormalizeOptional(note);
+
+        if (request.Kind == CaseClosureRequests.Suspend)
+        {
+            ValidateSuspension(request.Disposition, request.Reason, openTaskCount);
+            Decide(request, CaseClosureRequests.Approved, approverUserId, nowUtc, text);
+            ApplySuspension(request.Disposition, request.Reason, approverUserId, nowUtc);
+        }
+        else
+        {
+            ValidateClosure(request.Disposition, request.Reason, incidentHasLinkedArrest, openTaskCount);
+            Decide(request, CaseClosureRequests.Approved, approverUserId, nowUtc, text);
+            CloseWith(request.Disposition, request.Reason, approverUserId, nowUtc);
+        }
+    }
+
+    /// <summary>
+    /// Sends the waiting request back to the investigator with what still has to be done. The case
+    /// stays as it is; they can ask again.
+    /// </summary>
+    public void ReturnClosureRequest(string note, Guid byUserId, DateTime nowUtc)
+    {
+        var request = RequirePendingRequest();
+        if (byUserId == request.RequestedByUserId)
+            throw new DomainException("case.request.own", "This is your own request: withdraw it instead.");
+
+        var text = RequireReason(note, $"Say what still has to be done before the {CaseClosureRequests.KindLabel(request.Kind)} can be approved.");
+        Decide(request, CaseClosureRequests.Returned, byUserId, nowUtc, text);
+    }
+
+    /// <summary>The investigator takes back their waiting request (a new lead, a mistake).</summary>
+    public void WithdrawClosureRequest(Guid byUserId, DateTime nowUtc)
+        => Decide(RequirePendingRequest(), CaseClosureRequests.Withdrawn, byUserId, nowUtc, note: null);
+
+    private CaseClosureRequest AddRequest(string kind, string disposition, string text, Guid byUserId, DateTime nowUtc)
+    {
+        EnsureNoPendingRequest();
+
+        var request = new CaseClosureRequest(Id, kind, disposition, text, byUserId, nowUtc);
+        _closureRequests.Add(request);
+        AddDomainEvent(new CaseClosureRequestedDomainEvent(Id, IncidentId, request.Id, kind, disposition, byUserId));
+        return request;
+    }
+
+    private void Decide(CaseClosureRequest request, string outcome, Guid byUserId, DateTime nowUtc, string? note)
+    {
+        request.Decide(outcome, byUserId, nowUtc, note);
+        AddDomainEvent(new CaseClosureRequestDecidedDomainEvent(Id, IncidentId, request.Id, request.Kind, outcome, request.Disposition, byUserId));
+    }
+
+    /// <summary>A waiting request ends when the case moves on without it: reassigned, returned to the queue or reopened.</summary>
+    private void WithdrawPendingRequest(string note, Guid byUserId, DateTime nowUtc)
+    {
+        if (PendingClosureRequest is { } pending)
+            Decide(pending, CaseClosureRequests.Withdrawn, byUserId, nowUtc, note);
+    }
+
+    private CaseClosureRequest RequirePendingRequest()
+        => PendingClosureRequest
+           ?? throw new DomainException("case.request.none", "There is no suspension or closure request waiting on this case.");
+
+    private void EnsureNoPendingRequest()
+    {
+        if (PendingClosureRequest is { } pending)
+            throw new DomainException(
+                "case.request.pending",
+                $"A request for {CaseClosureRequests.KindLabel(pending.Kind)} is waiting. Approve, return or withdraw it first.");
+    }
+
+    /// <summary>
+    /// Separation of duties: whoever works a case does not approve its end, and nobody approves
+    /// their own request, unless the agency has turned that off because there is nobody else.
+    /// </summary>
+    /// <param name="requestedByUserId">Whoever asked; null when the approver is acting in one step.</param>
+    private void EnsureMayApprove(Guid? requestedByUserId, Guid approverUserId, bool selfApprovalAllowed)
+    {
+        if (selfApprovalAllowed)
+            return;
+
+        if (approverUserId == PrimaryInvestigatorUserId)
+            throw new DomainException(
+                "case.approve.own-case",
+                "You are this case's investigator, so another supervisor has to approve. Ask for approval instead.");
+
+        if (approverUserId == requestedByUserId)
+            throw new DomainException(
+                "case.approve.own-request",
+                "Someone other than whoever asked has to approve this request.");
+    }
+
+    private string ValidateSuspension(string suspensionReason, string reason, int openTaskCount)
     {
         if (!CaseStatuses.IsWorking(Status))
             throw new DomainException(
@@ -198,19 +389,10 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
         if (!CaseDispositions.IsSuspensionReason(suspensionReason))
             throw new DomainException("case.suspend.reason-code", "Choose a suspension reason.");
 
-        var text = RequireReason(reason, "Describe what was done before suspending the case.");
-
-        Disposition       = suspensionReason;
-        DispositionReason = text;
-        TransitionTo(CaseStatus.Suspended, suspensionReason, text, byUserId, nowUtc);
+        return RequireReason(reason, "Describe what was done before suspending the case.");
     }
 
-    /// <summary>
-    /// Ends the case with a disposition. "Closed at intake" is not one of them here: it is what
-    /// <see cref="ScreenOut"/> records. "Cleared by arrest" needs an arrest linked to the incident.
-    /// </summary>
-    /// <param name="openTaskCount">Tasks on the case still open. Each must be done or cancelled first.</param>
-    public void Close(string disposition, string reason, bool incidentHasLinkedArrest, Guid byUserId, DateTime nowUtc, int openTaskCount)
+    private string ValidateClosure(string disposition, string reason, bool incidentHasLinkedArrest, int openTaskCount)
     {
         if (Status == CaseStatus.Closed)
             throw new DomainException("case.close.already-closed", "The case is already closed.");
@@ -230,8 +412,14 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
                 "case.close.no-arrest",
                 "\"Cleared by arrest\" needs an arrest linked to the incident.");
 
-        var text = RequireReason(reason, "Describe the outcome before closing the case.");
-        CloseWith(disposition, text, byUserId, nowUtc);
+        return RequireReason(reason, "Describe the outcome before closing the case.");
+    }
+
+    private void ApplySuspension(string suspensionReason, string text, Guid byUserId, DateTime nowUtc)
+    {
+        Disposition       = suspensionReason;
+        DispositionReason = text;
+        TransitionTo(CaseStatus.Suspended, suspensionReason, text, byUserId, nowUtc);
     }
 
     private void CloseWith(string disposition, string text, Guid byUserId, DateTime nowUtc)
@@ -252,6 +440,8 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
             throw new DomainException("case.reopen.open", "Only a suspended or closed case can be reopened.");
 
         var text = RequireReason(reason, "Say why the case is being reopened.");
+        // A suspended case can carry a waiting request to close it; reopening answers it.
+        WithdrawPendingRequest("The case was reopened.", byUserId, nowUtc);
 
         Disposition       = null;
         DispositionReason = null;

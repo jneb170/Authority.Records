@@ -1,4 +1,5 @@
 using Modules.Records.Application.Cases;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.ReadModels;
@@ -62,6 +63,20 @@ public sealed class CaseReadModel
     public string? SolvabilityFactors { get; private set; }
     public DateTime? SolvabilityAssessedAtUtc { get; private set; }
 
+    /// <summary>"Suspend" or "Close" while a request waits for a supervisor: the "Awaiting approval" queue.</summary>
+    public string? PendingRequestKind { get; private set; }
+
+    /// <summary>The suspension reason or disposition asked for in the waiting request.</summary>
+    public string? PendingRequestDisposition { get; private set; }
+    public DateTime? PendingRequestedAtUtc { get; private set; }
+    public Guid? PendingRequestedByUserId { get; private set; }
+
+    /// <summary>
+    /// When the latest request was returned to the investigator, while the case is still open and
+    /// nothing newer has been asked; null otherwise.
+    /// </summary>
+    public DateTime? RequestReturnedAtUtc { get; private set; }
+
     private CaseReadModel() { } // EF
 
     public static CaseReadModel From(Case source, IncidentReadModel? incident, CaseProgress progress)
@@ -95,6 +110,16 @@ public sealed class CaseReadModel
         ScreenedAtUtc             = source.ScreenedAtUtc;
         SolvabilityFactors        = progress.SolvabilityFactors;
         SolvabilityAssessedAtUtc  = progress.SolvabilityAssessedAtUtc;
+
+        var pending = source.PendingClosureRequest;
+        PendingRequestKind        = pending?.Kind;
+        PendingRequestDisposition = pending?.Disposition;
+        PendingRequestedAtUtc     = pending?.RequestedAtUtc;
+        PendingRequestedByUserId  = pending?.RequestedByUserId;
+        RequestReturnedAtUtc      = source.LatestClosureRequest is { Outcome: CaseClosureRequests.Returned } returned &&
+                                    CaseStatuses.IsOpen(source.Status)
+            ? returned.DecidedAtUtc
+            : null;
 
         if (incident is not null)
             ApplyIncident(incident);

@@ -205,6 +205,12 @@ internal static class AuditLogEntryFactory
                     screened.Decision == CaseScreening.Declined
                         ? $"Case screened out ({CaseScreening.DeclineReasonLabel(screened.DeclineReason)})."
                         : "Case screened in for follow-up.");
+            case CaseClosureRequestedDomainEvent requested:
+                return new AuditLogMetadata("Information", "Case", "ClosureRequested",
+                    $"Case {CaseClosureRequests.KindLabel(requested.Kind)} requested ({CaseDispositions.Label(requested.Disposition)}).");
+            case CaseClosureRequestDecidedDomainEvent decided:
+                return new AuditLogMetadata("Information", "Case", "ClosureRequestDecided",
+                    $"Case {CaseClosureRequests.KindLabel(decided.Kind)} request {CaseClosureRequests.OutcomeLabel(decided.Outcome).ToLowerInvariant()} ({CaseDispositions.Label(decided.Disposition)}).");
             case CaseStatusChangedDomainEvent changed:
                 var disposition = changed.Disposition is null ? "" : $" ({CaseDispositions.Label(changed.Disposition)})";
                 return new AuditLogMetadata("Information", "Case", "StatusChanged",

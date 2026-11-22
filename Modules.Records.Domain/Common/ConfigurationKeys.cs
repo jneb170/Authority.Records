@@ -149,6 +149,14 @@ public static class ConfigurationKeys
     /// screener; it never closes a case.
     /// </summary>
     public const string CaseSolvabilityThreshold = "CaseSolvabilityThreshold";
+
+    /// <summary>
+    /// Who approves suspending or closing a case. One of <see cref="CaseClosureApprovalModes"/>:
+    /// "Supervisor" (default) means the investigator asks and a supervisor who is not working the
+    /// case approves or returns the request; "SelfApproval" lets the investigator suspend or close
+    /// their own case in one step, for an agency with nobody else to approve.
+    /// </summary>
+    public const string CaseClosureApproval = "CaseClosureApproval";
 }
 
 /// <summary>Values for <see cref="ConfigurationKeys.CaseIntakeMode"/>.</summary>

@@ -186,6 +186,43 @@ internal static class CaseCommandSupport
         return new CaseScreeningSettings(SolvabilityWeights.FromConfigValue(Value(ConfigurationKeys.CaseSolvabilityWeights)), threshold);
     }
 
+    /// <summary>Whether the agency lets an investigator approve their own suspension or closure (<see cref="ConfigurationKeys.CaseClosureApproval"/>).</summary>
+    public static async Task<bool> AllowsSelfApprovalAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
+    {
+        var value = await db.AgencyConfigurations
+            .AsNoTracking()
+            .Where(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.CaseClosureApproval)
+            .Select(c => c.Value)
+            .FirstOrDefaultAsync(cancellationToken);
+        return CaseClosureApprovalModes.AllowsSelfApproval(value);
+    }
+
+    public static Task<bool> HasLinkedArrestAsync(IApplicationDbContext db, Case caseRecord, CancellationToken cancellationToken)
+        => db.IncidentArrestLinks.AnyAsync(l => l.IncidentId == caseRecord.IncidentId, cancellationToken);
+
+    /// <summary>
+    /// Suspending or closing in one step is for a supervisor or admin (who is then the approver), or
+    /// for the case's own investigator where the agency allows self-approval. Anyone else working
+    /// the case asks for approval instead. Whether a supervisor holding the case may approve their
+    /// own is left to the aggregate.
+    /// </summary>
+    public static void EnsureCanEndInOneStep(Case caseRecord, Guid userId, ICurrentUserContext currentUser, bool selfApprovalAllowed, string action)
+    {
+        if (RoleNames.CaseManagers.Any(currentUser.IsInRole))
+            return;
+        if (caseRecord.PrimaryInvestigatorUserId != userId)
+            throw new UnauthorizedAccessException($"Only the case's investigator or a supervisor can {action} this case.");
+        if (!selfApprovalAllowed)
+            throw new UnauthorizedAccessException($"A supervisor approves this. Ask for approval to {action} the case instead.");
+    }
+
+    /// <summary>Asking to suspend or close is for the case's primary investigator.</summary>
+    public static void EnsureIsInvestigator(Case caseRecord, Guid userId, string action)
+    {
+        if (caseRecord.PrimaryInvestigatorUserId != userId)
+            throw new UnauthorizedAccessException($"Only the case's investigator can ask to {action} it.");
+    }
+
     public static Task<int> CountOpenTasksAsync(IApplicationDbContext db, Guid caseId, CancellationToken cancellationToken)
         => db.CaseTasks.CountAsync(t => t.CaseId == caseId && t.Status == CaseTaskStatus.Open, cancellationToken);
 

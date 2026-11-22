@@ -233,7 +233,24 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<DateTime>("OpenedAtUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("PendingRequestDisposition")
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PendingRequestKind")
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("PendingRequestedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("PendingRequestedByUserId")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("PrimaryInvestigatorUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("RequestReturnedAtUtc")
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime?>("ScreenedAtUtc")
@@ -3523,6 +3540,60 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                                 .HasForeignKey("CaseId");
                         });
 
+                    b.OwnsMany("Modules.Records.Domain.Entities.CaseClosureRequest", "ClosureRequests", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid>("CaseId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateTime?>("DecidedAtUtc")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid?>("DecidedByUserId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("DecisionNote")
+                                .HasMaxLength(1000)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Disposition")
+                                .IsRequired()
+                                .HasMaxLength(50)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Kind")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Outcome")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Reason")
+                                .IsRequired()
+                                .HasMaxLength(1000)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateTime>("RequestedAtUtc")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid>("RequestedByUserId")
+                                .HasColumnType("TEXT");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("CaseId");
+
+                            b1.ToTable("CaseClosureRequests", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("CaseId");
+                        });
+
                     b.OwnsMany("Modules.Records.Domain.Entities.CaseStatusChange", "StatusChanges", b1 =>
                         {
                             b1.Property<Guid>("Id")
@@ -3565,6 +3636,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         });
 
                     b.Navigation("Assignments");
+
+                    b.Navigation("ClosureRequests");
 
                     b.Navigation("StatusChanges");
                 });

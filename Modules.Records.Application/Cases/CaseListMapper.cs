@@ -21,7 +21,10 @@ internal static class CaseListMapper
             return [];
 
         var names = await users.GetDisplayNamesAsync(
-            rows.Where(r => r.PrimaryInvestigatorUserId.HasValue).Select(r => r.PrimaryInvestigatorUserId!.Value),
+            rows.SelectMany(r => new[] { r.PrimaryInvestigatorUserId, r.PendingRequestedByUserId })
+                .Where(id => id.HasValue)
+                .Select(id => id!.Value)
+                .Distinct(),
             cancellationToken);
         var units = await UnitLabelsAsync(db, rows.Select(r => r.AssignedUnitId), cancellationToken);
         var offenses = await TopOffensesAsync(db, rows.Select(r => r.IncidentId), cancellationToken);
@@ -79,7 +82,13 @@ internal static class CaseListMapper
             screening.IsBelowThreshold(score),
             offense?.Name,
             offense?.LevelLabel,
-            offense?.IsFelony ?? false);
+            offense?.IsFelony ?? false,
+            r.PendingRequestKind,
+            r.PendingRequestDisposition,
+            r.PendingRequestedAtUtc,
+            r.PendingRequestedByUserId,
+            r.PendingRequestedByUserId is { } requester ? names.GetValueOrDefault(requester) : null,
+            r.RequestReturnedAtUtc);
     }
 
     /// <summary>The most serious charge on an incident, for screening: seriousness decides as much as solvability.</summary>

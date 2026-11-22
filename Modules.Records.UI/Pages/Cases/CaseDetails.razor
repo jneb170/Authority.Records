@@ -44,6 +44,10 @@ else
         {
             <div class="d-flex gap-2 record-header-meta">
                 <CaseStatusBadge Status="@_case.Summary.Status" />
+                @if (_case.Approval?.Pending is not null)
+                {
+                    <span class="badge text-bg-info align-self-center">Awaiting approval</span>
+                }
             </div>
         }
     </div>
@@ -187,6 +191,37 @@ else
                 }
             </div>
         </div>
+
+        @if (_case.Approval?.Pending is { } pending)
+        {
+            <div class="alert alert-info case-approval-banner mb-3" role="status">
+                <div class="fw-semibold">
+                    <i class="bi bi-hourglass-split me-1" aria-hidden="true"></i>
+                    @(pending.RequestedByName ?? "Unknown user") asked to @(pending.Kind == CaseClosureRequests.Suspend ? "suspend" : "close") this case:
+                    @pending.DispositionLabel
+                </div>
+                <div class="small text-muted mb-1">@Clock.Format(pending.RequestedAtUtc, "MM/dd/yyyy HH:mm") · waiting for a supervisor</div>
+                <div class="case-reason">@pending.Reason</div>
+                @if (!CanApprove && IsManager && !SelfApproval)
+                {
+                    <div class="small mt-2">
+                        <i class="bi bi-person-lock me-1" aria-hidden="true"></i>
+                        @(IsPrimary ? "You work this case, so another supervisor approves it." : "You asked for this, so another supervisor approves it.")
+                    </div>
+                }
+            </div>
+        }
+        else if (_case.Approval?.Returned is { } returned)
+        {
+            <div class="alert alert-warning case-approval-banner mb-3" role="status">
+                <div class="fw-semibold">
+                    <i class="bi bi-arrow-return-left me-1" aria-hidden="true"></i>
+                    @(returned.DecidedByName ?? "A supervisor") returned the request to @(returned.Kind == CaseClosureRequests.Suspend ? "suspend" : "close") (@returned.DispositionLabel)
+                </div>
+                <div class="small text-muted mb-1">@(returned.DecidedAtUtc is { } at ? Clock.Format(at, "MM/dd/yyyy HH:mm") : "")</div>
+                <div class="case-reason">@returned.DecisionNote</div>
+            </div>
+        }
 
         @if (AvailableActions.Count > 0)
         {
@@ -346,7 +381,7 @@ else
                                 </div>
                             }
                         }
-                        @if (_action is CaseAction.Suspend or CaseAction.ScreenOut && PresentFactors.Count > 0)
+                        @if ((_action is CaseAction.Suspend or CaseAction.ScreenOut || (_action == CaseAction.Approve && _case.Approval?.Pending?.Kind == CaseClosureRequests.Suspend)) && PresentFactors.Count > 0)
                         {
                             <div class="record-field-span-full alert alert-info small mb-0" role="status">
                                 <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
@@ -379,14 +414,14 @@ else
                                 </select>
                             </FormField>
                         }
-                        @if (_action is CaseAction.Suspend or CaseAction.Close or CaseAction.ScreenOut && s.OpenTaskCount > 0)
+                        @if (_action is CaseAction.Suspend or CaseAction.Close or CaseAction.ScreenOut or CaseAction.Approve && s.OpenTaskCount > 0)
                         {
                             <div class="record-field-span-full alert alert-warning small mb-0" role="status">
                                 <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
                                 The case has @(s.OpenTaskCount == 1 ? "an open task" : $"{s.OpenTaskCount} open tasks"). Complete or cancel @(s.OpenTaskCount == 1 ? "it" : "them") first.
                             </div>
                         }
-                        @if (_action is not (CaseAction.LogActivity or CaseAction.AssignTask))
+                        @if (_action is not (CaseAction.LogActivity or CaseAction.AssignTask or CaseAction.Withdraw))
                         {
                             <div class="record-field-span-full">
                                 <FormField Label="@ReasonLabel(_action.Value)" For="case-reason" Required="@ReasonRequired(_action.Value)">
@@ -755,7 +790,7 @@ else
         <div class="record-related-section">
             <div class="record-related-header">
                 <h4 class="record-related-title">History</h4>
-                <span class="small text-muted">Every assignment, status change, screening decision and solvability answer, newest first. Entries are never edited.</span>
+                <span class="small text-muted">Every assignment, status change, screening decision, approval request and solvability answer, newest first. Entries are never edited.</span>
             </div>
             <div class="record-related-body">
                 <ol class="case-timeline">
@@ -763,7 +798,7 @@ else
                     {
                         <li class="case-timeline-item case-timeline-@h.Kind.ToLowerInvariant()">
                             <div class="case-timeline-marker" aria-hidden="true">
-                                <i class="bi @(h.Kind switch { "Assignment" => "bi-person-fill", "Screening" => "bi-funnel-fill", "Solvability" => "bi-ui-checks", _ => "bi-flag-fill" })"></i>
+                                <i class="bi @(h.Kind switch { "Assignment" => "bi-person-fill", "Screening" => "bi-funnel-fill", "Solvability" => "bi-ui-checks", "Approval" => "bi-check2-square", _ => "bi-flag-fill" })"></i>
                             </div>
                             <div class="case-timeline-content">
                                 <div class="case-timeline-title">@h.Title</div>
@@ -790,7 +825,7 @@ else
 @code {
     [Parameter] public long RecordNumber { get; set; }
 
-    private enum CaseAction { ScreenIn, ScreenOut, LogActivity, AssignTask, Assign, Unassign, ChangeStatus, Suspend, Close, Reopen }
+    private enum CaseAction { Approve, ReturnRequest, Withdraw, ScreenIn, ScreenOut, LogActivity, AssignTask, Assign, Unassign, ChangeStatus, Suspend, Close, Reopen }
 
     private enum TaskForm { Complete, Change, Cancel }
 
@@ -840,6 +875,17 @@ else
 
     private bool IsManager => RoleNames.CaseManagers.Any(CurrentUser.IsInRole);
     private bool IsPrimary => _case?.Summary.PrimaryInvestigatorUserId == _currentUserId;
+
+    private bool SelfApproval => _case?.Approval?.SelfApprovalAllowed == true;
+
+    /// <summary>The case's own investigator asks a supervisor, unless the agency lets them approve their own.</summary>
+    private bool MustAskForApproval => IsPrimary && !SelfApproval;
+
+    /// <summary>A supervisor who neither works the case nor asked, unless the agency allows self-approval.</summary>
+    private bool CanApprove => IsManager && _case?.Approval?.Pending is { } p &&
+                               (SelfApproval || (!IsPrimary && p.RequestedByUserId != _currentUserId));
+
+    private bool CanWithdraw => _case?.Approval?.Pending is { } p && (p.RequestedByUserId == _currentUserId || IsPrimary);
 
     /// <summary>Logging activity and writing supplements: the primary investigator, or a supervisor, on any case not closed.</summary>
     private bool CanLog => _case is not null && _case.Summary.Status != nameof(CaseStatus.Closed) && (IsManager || IsPrimary);
@@ -895,6 +941,10 @@ else
             var working = CaseStatuses.IsWorking(status);
 
             var screening = _case.Summary.AwaitingScreening;
+            var pending = _case.Approval?.Pending is not null;
+            if (CanApprove) list.Add(CaseAction.Approve);
+            if (CanApprove) list.Add(CaseAction.ReturnRequest);
+            if (CanWithdraw) list.Add(CaseAction.Withdraw);
             if (IsManager && screening) list.Add(CaseAction.ScreenIn);
             if (IsManager && screening) list.Add(CaseAction.ScreenOut);
             if (CanLog) list.Add(CaseAction.LogActivity);
@@ -903,8 +953,9 @@ else
             if (IsManager && CaseStatuses.IsOpen(status) && !screening) list.Add(CaseAction.Assign);
             if (working && (IsManager || IsPrimary)) list.Add(CaseAction.ChangeStatus);
             if (IsManager && working) list.Add(CaseAction.Unassign);
-            if (IsManager && working) list.Add(CaseAction.Suspend);
-            if (IsManager && status != CaseStatus.Closed) list.Add(CaseAction.Close);
+            // The investigator asks; a supervisor not on the case does it in one step.
+            if (!pending && working && (IsManager || IsPrimary)) list.Add(CaseAction.Suspend);
+            if (!pending && status != CaseStatus.Closed && (IsManager || IsPrimary)) list.Add(CaseAction.Close);
             if (IsManager && !CaseStatuses.IsOpen(status)) list.Add(CaseAction.Reopen);
             return list;
         }
@@ -924,6 +975,14 @@ else
         _taskFormId = null;
         _victimNotifiedBy = null;
         _editingSolvability = false;
+
+        // Asking again after a return starts from what was asked before.
+        if (action is CaseAction.Suspend or CaseAction.Close && _case?.Approval?.Returned is { } returned &&
+            returned.Kind == (action == CaseAction.Suspend ? CaseClosureRequests.Suspend : CaseClosureRequests.Close))
+        {
+            _dispositionCode = returned.Disposition;
+            _reason = returned.Reason;
+        }
 
         if (action == CaseAction.AssignTask)
         {
@@ -1049,13 +1108,34 @@ else
                     await CaseService.ChangeStatusAsync(id, _newStatus, _reason);
                     done = $"Status changed to {CaseStatuses.Label(_newStatus)}.";
                     break;
+                case CaseAction.Suspend when MustAskForApproval:
+                    await CaseService.RequestSuspensionAsync(id, _dispositionCode ?? string.Empty, _reason ?? string.Empty);
+                    done = "Suspension sent for approval. The case stays on your list until a supervisor decides.";
+                    break;
                 case CaseAction.Suspend:
                     await CaseService.SuspendAsync(id, _dispositionCode ?? string.Empty, _reason ?? string.Empty);
                     done = "Case suspended.";
                     break;
+                case CaseAction.Close when MustAskForApproval:
+                    await CaseService.RequestClosureAsync(id, _dispositionCode ?? string.Empty, _reason ?? string.Empty);
+                    done = "Closure sent for approval. The case stays on your list until a supervisor decides.";
+                    break;
                 case CaseAction.Close:
                     await CaseService.CloseAsync(id, _dispositionCode ?? string.Empty, _reason ?? string.Empty);
                     done = "Case closed.";
+                    break;
+                case CaseAction.Approve:
+                    var approving = _case.Approval?.Pending?.Kind;
+                    await CaseService.ApproveClosureAsync(id, _reason);
+                    done = approving == CaseClosureRequests.Suspend ? "Suspension approved. The case is suspended." : "Closure approved. The case is closed.";
+                    break;
+                case CaseAction.ReturnRequest:
+                    await CaseService.ReturnClosureAsync(id, _reason ?? string.Empty);
+                    done = "Request returned to the investigator with your note.";
+                    break;
+                case CaseAction.Withdraw:
+                    await CaseService.WithdrawClosureRequestAsync(id);
+                    done = "Request withdrawn.";
                     break;
                 case CaseAction.Reopen:
                     await CaseService.ReopenAsync(id, _reason ?? string.Empty);
@@ -1239,9 +1319,12 @@ else
         CaseAction.Assign       => _case?.Summary.PrimaryInvestigatorUserId is null ? "Assign" : "Reassign",
         CaseAction.Unassign     => "Return to queue",
         CaseAction.ChangeStatus => "Change status",
-        CaseAction.Suspend      => "Suspend",
-        CaseAction.Close        => "Close case",
+        CaseAction.Suspend      => MustAskForApproval ? "Ask to suspend" : "Suspend",
+        CaseAction.Close        => MustAskForApproval ? "Ask to close" : "Close case",
         CaseAction.Reopen       => "Reopen",
+        CaseAction.Approve      => _case?.Approval?.Pending?.Kind == CaseClosureRequests.Suspend ? "Approve suspension" : "Approve closure",
+        CaseAction.ReturnRequest => "Return request",
+        CaseAction.Withdraw     => "Withdraw request",
         _                       => a.ToString(),
     };
 
@@ -1253,6 +1336,8 @@ else
         CaseAction.AssignTask   => "Assign task",
         CaseAction.ScreenIn     => "Screen in",
         CaseAction.ScreenOut    => "Close at intake",
+        CaseAction.Suspend or CaseAction.Close when MustAskForApproval => "Send for approval",
+        CaseAction.ReturnRequest => "Return to investigator",
         _ => ActionLabel(a),
     };
 
@@ -1268,12 +1353,17 @@ else
         CaseAction.Suspend      => "bi-pause-circle",
         CaseAction.Close        => "bi-check2-circle",
         CaseAction.Reopen       => "bi-arrow-counterclockwise",
+        CaseAction.Approve      => "bi-check2-square",
+        CaseAction.ReturnRequest => "bi-arrow-return-left",
+        CaseAction.Withdraw     => "bi-x-lg",
         _                       => "bi-circle",
     };
 
     private static string ActionButtonClass(CaseAction a) => a switch
     {
         CaseAction.Close or CaseAction.Suspend or CaseAction.ScreenOut => "btn-outline-warning",
+        CaseAction.Approve => "btn-outline-success",
+        CaseAction.ReturnRequest or CaseAction.Withdraw => "btn-outline-secondary",
         CaseAction.LogActivity => "btn-outline-success",
         CaseAction.Unassign => "btn-outline-secondary",
         _ => "btn-outline-primary",
@@ -1288,6 +1378,13 @@ else
         CaseAction.Assign       => "The primary investigator is the one person accountable for the case. The previous assignment stays in the history.",
         CaseAction.Unassign     => "For a transfer, leave or a mistaken assignment. The case goes back to the unassigned queue with its unit.",
         CaseAction.ChangeStatus => "Pending statuses keep the case on the investigator's list while they wait on someone else.",
+        CaseAction.Suspend or CaseAction.Close when MustAskForApproval =>
+            "A supervisor approves this before it takes effect. Until then the case stays on your list and you keep working it; you can withdraw the request.",
+        CaseAction.Approve      => _case?.Approval?.Pending?.Kind == CaseClosureRequests.Suspend
+            ? "The case is suspended with the reason the investigator gave, recorded as approved by you. It returns to them if reopened. Open tasks stop the approval."
+            : "The case is closed with the disposition the investigator chose, recorded as approved by you. Open tasks, or \"cleared by arrest\" with no arrest linked, stop the approval.",
+        CaseAction.ReturnRequest => "The case stays open with its investigator. Say what still has to be done; they see your note on the case and can ask again.",
+        CaseAction.Withdraw     => "Takes back the request. The case carries on as it is.",
         CaseAction.Suspend      => "Stops work on a case with no workable leads. It leaves the caseload and returns to the same investigator if reopened. Record the victim notification in the explanation.",
         CaseAction.Close        => _case?.IncidentHasLinkedArrest == true
             ? "Ends the case. The disposition is the agency's record; it does not report a NIBRS clearance."
@@ -1299,11 +1396,12 @@ else
     private static string ReasonLabel(CaseAction a) => a switch
     {
         CaseAction.Suspend or CaseAction.Close or CaseAction.ScreenOut => "Explanation",
-        CaseAction.Assign or CaseAction.ChangeStatus or CaseAction.ScreenIn => "Note (optional)",
+        CaseAction.Assign or CaseAction.ChangeStatus or CaseAction.ScreenIn or CaseAction.Approve => "Note (optional)",
+        CaseAction.ReturnRequest => "What still has to be done",
         _ => "Reason",
     };
 
-    private static bool ReasonRequired(CaseAction a) => a is not (CaseAction.Assign or CaseAction.ChangeStatus or CaseAction.ScreenIn);
+    private static bool ReasonRequired(CaseAction a) => a is not (CaseAction.Assign or CaseAction.ChangeStatus or CaseAction.ScreenIn or CaseAction.Approve);
 
     private static string ReasonPlaceholder(CaseAction a) => a switch
     {
@@ -1313,6 +1411,8 @@ else
         CaseAction.Assign  => "e.g. Property crimes rotation, or why it is moving",
         CaseAction.ScreenIn  => "e.g. Witness and video; assign to property crimes",
         CaseAction.ScreenOut => "What the report lacks, and anything the victim was told",
+        CaseAction.Approve   => "e.g. Agreed; send the victim letter",
+        CaseAction.ReturnRequest => "e.g. Check the pawn database and call the second witness first",
         _                  => string.Empty,
     };
 }

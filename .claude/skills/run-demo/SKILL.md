@@ -61,7 +61,7 @@ unlocks it (or `--fresh`); the shared `demo@…` account has lockout off.
 **Cases:** every opened incident has a case. Two demo investigators (Dana Whitfield, Samuel Okafor;
 accounts with no password, assignable but not sign-in-able) hold the scripted ones, with seeded
 activity-log entries and the reporting officer's solvability answers. Three new cases wait in the
-"To screen" queue (`/cases?queue=screening`, a supervisor's default tab) for a visitor to screen in or
+"To screen" queue (`/cases?queue=screening`) for a visitor to screen in or
 out: the shoplift `26-004571` (`10006`, four factors and a citation already issued), the car break-in
 `26-004583` (`10010`, a traceable laptop only) and the parcel theft `26-004579` (`10011`, nothing).
 The collision `10001` and the welfare check `10003` were screened out at intake. The
@@ -69,9 +69,14 @@ harassment case `26-004466` (`/incidents/10008/case`) is the one in "No recent a
 agency's `CaseStalledAfterDays` is 4) and in "Overdue", with a task two days past due
 (`CaseSupplementIntervalDays` is 7). Case pages: `/cases`, `/incidents/{n}/case`, `/cases?queue=tasks`
 (burglary `10000` is pending prosecution with two open tasks, one handed to Okafor; robbery `10004` is
-pending lab with one; trespass `10002` is suspended). Visitors are Supervisors, so they can record solvability factors, screen cases in or out, log and
-strike activity, assign, complete, change and cancel tasks, write supplements, assign, suspend, close
-and reopen. A visitor's "My tasks" tab starts empty: assign a task to "You" to fill it. Demo visitor accounts are left out of the
+pending lab with one; trespass `10002` was suspended at Whitfield's request with a sergeant's approval,
+so its history shows the ask and the approval). The assault `26-004530` (`/incidents/10005/case`) waits in
+"Awaiting approval" (`/cases?queue=approvals`, a supervisor's default tab while it has requests): Okafor
+asked to close it as cleared by arrest, for the visitor to approve or return. The demo agency's
+`CaseClosureApproval` is `Supervisor`. Visitors are Supervisors, so they can record solvability factors, screen cases in or out, log and
+strike activity, assign, complete, change and cancel tasks, write supplements, assign, approve or return
+requests, suspend, close and reopen (in one step, as the approver; the investigators' "Ask to suspend" side
+can't be driven in the browser because the demo investigators can't sign in, so it is covered by tests). A visitor's "My tasks" tab starts empty: assign a task to "You" to fill it. Demo visitor accounts are left out of the
 assignee list and caseload except as "You".
 
 Seeded record numbers on a fresh DB: incidents `10000-10011` (incident #s like `26-004102`; `10007`

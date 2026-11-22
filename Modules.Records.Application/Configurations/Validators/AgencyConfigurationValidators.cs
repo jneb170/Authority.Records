@@ -62,6 +62,11 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .Must(v => int.TryParse(v?.Trim(), out var score) && score is >= 0 and <= 1000)
             .When(x => x.Key == ConfigurationKeys.CaseSolvabilityThreshold)
             .WithMessage("CaseSolvabilityThreshold must be a whole number between 0 (off) and 1000.");
+
+        RuleFor(x => x.Value)
+            .Must(v => CaseClosureApprovalModes.All.Contains(v?.Trim()))
+            .When(x => x.Key == ConfigurationKeys.CaseClosureApproval)
+            .WithMessage($"CaseClosureApproval must be one of: {string.Join(", ", CaseClosureApprovalModes.All)}.");
     }
 
     private static bool BeAKnownTimeZone(string? value)

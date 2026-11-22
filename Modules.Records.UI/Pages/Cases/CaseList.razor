@@ -4,6 +4,7 @@
 @inject ICaseService CaseService
 @inject IAgencyClock Clock
 @inject ICurrentUserContext CurrentUser
+@inject ITenantProvider TenantProvider
 @inject NavigationManager Nav
 
 <AppPageTitle Title="Cases" />
@@ -87,6 +88,70 @@
                                 <td class="d-none d-lg-table-cell">@(item.PrimaryInvestigatorName ?? "Unassigned")</td>
                                 <td class="text-end">
                                     <a class="btn btn-sm btn-outline-primary" href="/incidents/@item.IncidentRecordNumber/case">Open</a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        else if (_rows is not null && _queue == CaseQueue.Approvals)
+        {
+            <div class="table-responsive list-table-shell">
+                <table class="table table-hover list-page-table case-queue-table case-approval-table">
+                    <caption class="visually-hidden">Suspension and closure requests awaiting approval</caption>
+                    <thead>
+                        <tr>
+                            <th>Case #</th>
+                            <th class="d-none d-md-table-cell">Summary</th>
+                            <th>Asked for</th>
+                            <th>Asked by</th>
+                            <th>Waiting</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (_rows.Count == 0)
+                        {
+                            <EmptyState Columns="6" Message="@EmptyMessage" SubMessage="@EmptySubMessage" />
+                        }
+                        @foreach (var c in _rows)
+                        {
+                            var own = c.PendingRequestedByUserId == _currentUserId || c.PrimaryInvestigatorUserId == _currentUserId;
+                            <tr>
+                                <td class="text-nowrap">
+                                    <a href="/incidents/@c.IncidentRecordNumber/case" class="fw-semibold">
+                                        @(string.IsNullOrWhiteSpace(c.IncidentNum) ? $"#{c.IncidentRecordNumber}" : c.IncidentNum)
+                                    </a>
+                                </td>
+                                <td class="case-queue-summary d-none d-md-table-cell" title="@c.IncidentSummary">@c.IncidentSummary</td>
+                                <td>
+                                    <div class="fw-semibold">@(c.PendingRequestKind == CaseClosureRequests.Suspend ? "Suspend" : "Close")</div>
+                                    <div class="small text-muted">@CaseDispositions.Label(c.PendingRequestDisposition)</div>
+                                </td>
+                                <td>
+                                    <div>@(c.PendingRequestedByName ?? "Unknown user")</div>
+                                    @if (c.PendingRequestedByUserId != c.PrimaryInvestigatorUserId && c.PrimaryInvestigatorName is not null)
+                                    {
+                                        <div class="small text-muted">Investigator: @c.PrimaryInvestigatorName</div>
+                                    }
+                                </td>
+                                <td class="text-nowrap">
+                                    @if (c.PendingRequestedAtUtc is { } asked)
+                                    {
+                                        var waited = Math.Max(0, (int)(DateTime.UtcNow - asked).TotalDays);
+                                        <span class="@WaitClass(waited)" title="Asked @Clock.Format(asked, "MM/dd/yyyy HH:mm")">@CasePanel.AgeText(waited)</span>
+                                    }
+                                </td>
+                                <td class="text-end">
+                                    @if (IsManager && !own)
+                                    {
+                                        <a class="btn btn-sm btn-primary" href="/incidents/@c.IncidentRecordNumber/case">Review</a>
+                                    }
+                                    else
+                                    {
+                                        <a class="btn btn-sm btn-outline-primary" href="/incidents/@c.IncidentRecordNumber/case">Open</a>
+                                    }
                                 </td>
                             </tr>
                         }
@@ -205,6 +270,14 @@
                                     @if (c.IsOverdue && _queue != CaseQueue.Overdue)
                                     {
                                         <span class="badge text-bg-danger ms-1" title="An overdue task or progress supplement">Overdue</span>
+                                    }
+                                    @if (c.AwaitingApproval)
+                                    {
+                                        <span class="badge text-bg-info ms-1" title="Asked to @(c.PendingRequestKind == CaseClosureRequests.Suspend ? "suspend" : "close"); waiting for a supervisor">Awaiting approval</span>
+                                    }
+                                    else if (c.RequestReturnedAtUtc is not null)
+                                    {
+                                        <span class="badge text-bg-warning ms-1" title="A supervisor returned the request to suspend or close. Open the case to see why.">Returned</span>
                                     }
                                 </td>
                                 <td class="case-queue-summary d-none d-md-table-cell" title="@c.IncidentSummary">@c.IncidentSummary</td>
@@ -348,6 +421,7 @@
     private string? _lastSearch;
 
     private bool IsManager => RoleNames.CaseManagers.Any(CurrentUser.IsInRole);
+    private Guid _currentUserId;
 
     /// <summary>A queue tab; <see cref="Queue"/> is null for "My tasks", which lists tasks rather than cases.</summary>
     private sealed record Tab(CaseQueue? Queue, string Label, int Count, bool Alert = false)
@@ -360,6 +434,7 @@
         new(CaseQueue.Mine, "My cases", _counts.Mine),
         new(null, "My tasks", _counts.MyTasks, Alert: _counts.MyOverdueTasks > 0),
         new(CaseQueue.Screening, "To screen", _counts.ToScreen),
+        new(CaseQueue.Approvals, "Awaiting approval", _counts.AwaitingApproval),
         new(CaseQueue.Unassigned, "Unassigned", _counts.Unassigned),
         new(CaseQueue.Open, "All open", _counts.Open),
         new(CaseQueue.Overdue, "Overdue", _counts.Overdue),
@@ -377,6 +452,7 @@
             null when tab.Alert  => "text-bg-danger",
             CaseQueue.Unassigned => "text-bg-danger",
             CaseQueue.Screening  => "text-bg-danger",
+            CaseQueue.Approvals  => "text-bg-danger",
             CaseQueue.Overdue    => "text-bg-danger",
             CaseQueue.Stalled    => "text-bg-warning",
             _                    => "text-bg-secondary",
@@ -404,6 +480,7 @@
 
     protected override async Task OnParametersSetAsync()
     {
+        try { _currentUserId = TenantProvider.GetUserId(); } catch { _currentUserId = Guid.Empty; }
         await Clock.EnsureLoadedAsync();
         try
         {
@@ -431,12 +508,15 @@
 
     /// <summary>
     /// Your own cases if you have any (or your tasks, when those are all you have); a supervisor
-    /// otherwise starts at the intake queue.
+    /// otherwise starts at their own backlog: requests to approve, then cases to screen.
     /// </summary>
     private CaseQueue DefaultQueue()
     {
         if (_counts?.Mine > 0) return CaseQueue.Mine;
-        if (IsManager) return _counts?.ToScreen > 0 ? CaseQueue.Screening : CaseQueue.Unassigned;
+        if (IsManager)
+            return _counts?.AwaitingApproval > 0 ? CaseQueue.Approvals
+                 : _counts?.ToScreen > 0 ? CaseQueue.Screening
+                 : CaseQueue.Unassigned;
         return CaseQueue.Open;
     }
 
@@ -472,6 +552,7 @@
         : _queue switch
     {
         CaseQueue.Mine       => "Open cases where you are the primary investigator, oldest first.",
+        CaseQueue.Approvals  => "Investigators' requests to suspend or close a case, oldest first. Approve one, or return it with what still has to be done. A request on a case you work yourself is for another supervisor.",
         CaseQueue.Screening  => "New cases waiting for the decision to assign them for follow-up or not: felonies first, then the strongest solvability, then the oldest. The score sorts; you decide.",
         CaseQueue.Unassigned => "Every case without an investigator: new ones waiting to be screened, and ones screened in or returned to the queue, oldest first.",
         CaseQueue.Open       => "Every case still being worked or waiting on someone, oldest first.",
@@ -489,6 +570,7 @@
         CaseQueue.Mine       => "No open cases are assigned to you.",
         CaseQueue.Unassigned => "Nothing is waiting for assignment.",
         CaseQueue.Screening  => "Nothing is waiting to be screened.",
+        CaseQueue.Approvals  => "No requests are waiting for approval.",
         CaseQueue.Stalled    => "Every assigned case has had recent activity.",
         CaseQueue.Overdue    => "Nothing is overdue.",
         _                    => "No cases here.",
@@ -498,6 +580,7 @@
     {
         CaseQueue.Unassigned => "A case opens here when an incident report is opened.",
         CaseQueue.Screening  => "A case comes here when an incident report is opened. Agencies where the reporting officer keeps the case skip this step.",
+        CaseQueue.Approvals  => "A request comes here when an investigator asks to suspend or close their case.",
         CaseQueue.Mine       => "A supervisor assigns cases from the Unassigned tab.",
         CaseQueue.Stalled    => "Log activity or write a supplement on a case to keep it off this list.",
         CaseQueue.Overdue    => "Tasks go overdue the day after they are due; progress supplements when the agency's interval passes.",
@@ -507,6 +590,14 @@
     private string ScoreText(int score) => _counts?.SolvabilityWeighted == true
         ? $"{score} {(score == 1 ? "point" : "points")}"
         : $"{score} {(score == 1 ? "factor" : "factors")}";
+
+    /// <summary>A request is the supervisor's own backlog; it should not wait days.</summary>
+    private static string WaitClass(int days) => days switch
+    {
+        >= 7 => "text-danger fw-semibold",
+        >= 3 => "text-warning-emphasis fw-semibold",
+        _ => string.Empty,
+    };
 
     /// <summary>Visual cue for aging, not a rule: agencies set their own follow-up intervals.</summary>
     private static string AgeClass(int days) => days switch

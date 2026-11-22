@@ -62,6 +62,7 @@ public sealed class GetCaseByIncidentHandler(
             .Concat(activities.SelectMany(a => new[] { (Guid?)a.PerformedByUserId, a.StruckByUserId }))
             .Concat(tasks.SelectMany(t => new[] { (Guid?)t.AssigneeUserId, t.AssignedByUserId, t.CompletedByUserId, t.CancelledByUserId }))
             .Concat(assessments.Select(a => (Guid?)a.AssessedByUserId))
+            .Concat(source.ClosureRequests.SelectMany(r => new[] { (Guid?)r.RequestedByUserId, r.DecidedByUserId }))
             .Append(source.ScreenedByUserId)
             .Append(source.PrimaryInvestigatorUserId)
             .Where(id => id.HasValue)
@@ -103,6 +104,29 @@ public sealed class GetCaseByIncidentHandler(
                 : ("Screened in for follow-up", (string?)null);
             // Ordered below the assignment and status change it led to (the timeline is newest first).
             history.Add((screenedAt, -1, new CaseHistoryEntryDto(screenedAt, "Screening", title, detail, null, screenedBy, names.GetValueOrDefault(screenedBy))));
+        }
+
+        // One-step suspensions and closures are the status change itself; a request that waited
+        // shows who asked and who decided.
+        foreach (var r in source.ClosureRequests.Where(r => !r.WasSelfDecided))
+        {
+            var kind = CaseClosureRequests.KindLabel(r.Kind);
+            var asked = r.Kind == CaseClosureRequests.Suspend ? "Asked to suspend" : "Asked to close";
+            history.Add((r.RequestedAtUtc, 2, new CaseHistoryEntryDto(
+                r.RequestedAtUtc, "Approval", asked, CaseDispositions.Label(r.Disposition), r.Reason,
+                r.RequestedByUserId, names.GetValueOrDefault(r.RequestedByUserId))));
+
+            if (r.DecidedAtUtc is not { } decidedAt || r.DecidedByUserId is not { } decidedBy)
+                continue;
+            var title = r.Outcome switch
+            {
+                CaseClosureRequests.Approved => $"{char.ToUpperInvariant(kind[0])}{kind[1..]} approved",
+                CaseClosureRequests.Returned => $"Request for {kind} returned",
+                _                            => $"Request for {kind} withdrawn",
+            };
+            // Below the status change an approval leads to, and the reassignment a withdrawal follows.
+            history.Add((decidedAt, -2, new CaseHistoryEntryDto(
+                decidedAt, "Approval", title, null, r.DecisionNote, decidedBy, names.GetValueOrDefault(decidedBy))));
         }
 
         foreach (var a in assessments)
@@ -153,6 +177,19 @@ public sealed class GetCaseByIncidentHandler(
                 a.StrikeReason);
         }).ToList();
 
+        CaseClosureRequestDto ToRequestDto(Domain.Entities.CaseClosureRequest r) => new(
+            r.Id, r.Kind, r.Disposition, CaseDispositions.Label(r.Disposition), r.Reason,
+            r.RequestedByUserId, names.GetValueOrDefault(r.RequestedByUserId), r.RequestedAtUtc,
+            r.Outcome, r.DecidedByUserId, r.DecidedByUserId is { } decider ? names.GetValueOrDefault(decider) : null,
+            r.DecidedAtUtc, r.DecisionNote);
+        var returned = source.LatestClosureRequest is { Outcome: CaseClosureRequests.Returned } latest && CaseStatuses.IsOpen(source.Status)
+            ? latest
+            : null;
+        var approval = new CaseApprovalDto(
+            source.PendingClosureRequest is { } waiting ? ToRequestDto(waiting) : null,
+            returned is null ? null : ToRequestDto(returned),
+            await CaseCommandSupport.AllowsSelfApprovalAsync(db, source.AgencyId, cancellationToken));
+
         var clock = await CaseCommandSupport.GetClockAsync(db, source.AgencyId, DateTime.UtcNow, cancellationToken);
         var screening = await CaseCommandSupport.GetScreeningSettingsAsync(db, source.AgencyId, cancellationToken);
         var offenses = await CaseListMapper.TopOffensesAsync(db, [source.IncidentId], cancellationToken);
@@ -192,7 +229,8 @@ public sealed class GetCaseByIncidentHandler(
             clock.SupplementIntervalDays,
             clock.Today,
             screeningDto,
-            solvability);
+            solvability,
+            approval);
     }
 
     /// <summary>

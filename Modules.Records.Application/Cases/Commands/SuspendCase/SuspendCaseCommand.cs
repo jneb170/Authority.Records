@@ -8,10 +8,12 @@ using Modules.Records.Domain.Entities;
 namespace Modules.Records.Application.Cases.Commands.SuspendCase;
 
 /// <summary>
-/// Suspends a case with no workable leads. A supervisor action: until the request-and-approve
-/// workflow exists, the supervisor taking the action is the approval.
+/// Suspends a case with no workable leads in one step. A supervisor who is not working the case
+/// does this as the approver; the case's own investigator only where the agency allows
+/// self-approval (<see cref="ConfigurationKeys.CaseClosureApproval"/>). Otherwise the investigator
+/// uses <c>RequestCaseSuspensionCommand</c>.
 /// </summary>
-[RequiresRole(RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresRole(RoleNames.Investigator, RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin)]
 public sealed record SuspendCaseCommand(Guid CaseId, string SuspensionReason, string Reason) : IRequest;
 
 public sealed class SuspendCaseValidator : AbstractValidator<SuspendCaseCommand>
@@ -26,14 +28,18 @@ public sealed class SuspendCaseValidator : AbstractValidator<SuspendCaseCommand>
     }
 }
 
-public sealed class SuspendCaseHandler(IApplicationDbContext db, ITenantProvider tenantProvider)
+public sealed class SuspendCaseHandler(IApplicationDbContext db, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
     : IRequestHandler<SuspendCaseCommand>
 {
     public async Task Handle(SuspendCaseCommand request, CancellationToken cancellationToken)
     {
         var caseRecord = await CaseCommandSupport.LoadAsync(db, request.CaseId, cancellationToken);
+        var userId = tenantProvider.GetUserId();
+        var selfApproval = await CaseCommandSupport.AllowsSelfApprovalAsync(db, caseRecord.AgencyId, cancellationToken);
+        CaseCommandSupport.EnsureCanEndInOneStep(caseRecord, userId, currentUser, selfApproval, "suspend");
+
         var openTasks = await CaseCommandSupport.CountOpenTasksAsync(db, caseRecord.Id, cancellationToken);
-        caseRecord.Suspend(request.SuspensionReason, request.Reason, tenantProvider.GetUserId(), DateTime.UtcNow, openTasks);
+        caseRecord.Suspend(request.SuspensionReason, request.Reason, userId, DateTime.UtcNow, openTasks, selfApproval);
         await db.SaveChangesAsync(cancellationToken);
     }
 }

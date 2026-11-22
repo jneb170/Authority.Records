@@ -52,6 +52,24 @@ public sealed class CaseConfiguration : IEntityTypeConfiguration<Case>
             s.Property(x => x.Reason).HasMaxLength(Case.MaxReasonLength);
         });
         builder.Navigation(x => x.StatusChanges).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.Ignore(x => x.PendingClosureRequest);
+        builder.Ignore(x => x.LatestClosureRequest);
+        builder.OwnsMany(x => x.ClosureRequests, r =>
+        {
+            r.ToTable("CaseClosureRequests");
+            r.WithOwner().HasForeignKey(x => x.CaseId);
+            r.HasKey(x => x.Id);
+            r.Property(x => x.Id).ValueGeneratedNever();
+            r.Property(x => x.Kind).HasMaxLength(20).IsRequired();
+            r.Property(x => x.Disposition).HasMaxLength(50).IsRequired();
+            r.Property(x => x.Reason).HasMaxLength(Case.MaxReasonLength).IsRequired();
+            r.Property(x => x.Outcome).HasMaxLength(20).IsRequired();
+            r.Property(x => x.DecisionNote).HasMaxLength(Case.MaxReasonLength);
+            r.Ignore(x => x.IsPending);
+            r.Ignore(x => x.WasSelfDecided);
+        });
+        builder.Navigation(x => x.ClosureRequests).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }
 
@@ -147,5 +165,7 @@ public sealed class CaseReadModelConfiguration : IEntityTypeConfiguration<CaseRe
         builder.Property(x => x.Disposition).HasMaxLength(50);
         builder.Property(x => x.ScreeningDecision).HasMaxLength(20);
         builder.Property(x => x.SolvabilityFactors).HasMaxLength(CaseSolvabilityAssessment.MaxFactorsLength);
+        builder.Property(x => x.PendingRequestKind).HasMaxLength(20);
+        builder.Property(x => x.PendingRequestDisposition).HasMaxLength(50);
     }
 }
