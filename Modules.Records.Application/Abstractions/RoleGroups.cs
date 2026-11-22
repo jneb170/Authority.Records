@@ -15,14 +15,16 @@ public static class RoleGroups
     /// </summary>
     public const string AgencyStaff =
         RoleNames.Admin + "," + RoleNames.Supervisor + "," + RoleNames.Officer + "," +
-        RoleNames.Dispatcher + "," + RoleNames.Records;
+        RoleNames.Investigator + "," + RoleNames.Dispatcher + "," + RoleNames.Records;
 
     /// <summary>
     /// Roles that create and edit records. <see cref="RoleNames.Dispatcher"/> is read-only:
-    /// it reads names, locations and events but does not write reports.
+    /// it reads names, locations and events but does not write reports. Investigators write
+    /// like officers (follow-up narratives, arrests and citations from their cases).
     /// </summary>
     public const string RecordWriters =
-        RoleNames.Admin + "," + RoleNames.Supervisor + "," + RoleNames.Officer + "," + RoleNames.Records;
+        RoleNames.Admin + "," + RoleNames.Supervisor + "," + RoleNames.Officer + "," +
+        RoleNames.Investigator + "," + RoleNames.Records;
 
     /// <summary>
     /// Supervisory acts: deleting and restoring records, plus agency administration that

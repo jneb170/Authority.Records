@@ -13,7 +13,7 @@ public sealed class CommandAuthorizationCoverageTests
     private static readonly HashSet<string> KnownRoles =
     [
         RoleNames.Super, RoleNames.Admin, RoleNames.Supervisor,
-        RoleNames.Officer, RoleNames.Dispatcher, RoleNames.Records,
+        RoleNames.Officer, RoleNames.Investigator, RoleNames.Dispatcher, RoleNames.Records,
     ];
 
     public static TheoryData<Type> Commands()
