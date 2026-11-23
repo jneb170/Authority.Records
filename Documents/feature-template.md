@@ -132,7 +132,26 @@ _Who can use this feature? Are there role/policy checks needed?_
 
 - Required role(s): _e.g., Officer, Supervisor, Admin_
 - New policy needed: Yes / No — _describe if yes_
+- Module and permissions this feature adds (once roadmap item 1.3 exists): _e.g., Warrants module: view, create, edit, clear_
+- Which default roles get each permission, and with what scope: _own, assigned, unit, division or agency_
 - Respects existing soft-delete / record-lock rules: Yes / No / N/A
+
+---
+
+## Configuration and defaults
+
+_Agencies differ, so anything agency-specific in this feature is a setting with a
+recommended default (see "Configurable, with defaults" in
+`Documents/rms-feature-roadmap.md`). Write "None" only if every agency would want the same
+behavior._
+
+| Setting | Type and allowed values | Default | Why agencies differ |
+|---------|-------------------------|---------|---------------------|
+| _e.g., WarrantValidationReminderDays_ | _Whole number, 30 to 730_ | _365_ | _Local policy on validation cycles_ |
+
+- Defaults added to the new-agency setup: Yes / No / N/A
+- Fixed by law or CJIS policy, so not configurable: _list, with the source_
+- Tests cover the default and each other allowed mode: Yes / No
 
 ---
 

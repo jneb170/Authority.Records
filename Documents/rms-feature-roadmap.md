@@ -18,6 +18,7 @@ point there instead of repeating it.
 ## Contents
 
 - [How items are scored and grouped](#how-items-are-scored-and-grouped)
+- [Configurable, with defaults](#configurable-with-defaults)
 - [Market context](#market-context)
 - [Summary table](#summary-table)
 - [Tier 0: Open defects that undermine the baseline](#tier-0-open-defects-that-undermine-the-baseline)
@@ -69,6 +70,67 @@ its three kinds of dependency: "builds on" items must exist before this one can 
 | D | Architecture decisions that shape many items. Added category |
 | X | Things we choose not to build, with the reason. Added category |
 
+## Configurable, with defaults
+
+Every police agency is organised differently and works differently: a five-officer
+department and a 300-officer department with an internal affairs division need the same
+product to behave differently. So this is a rule for every item in this roadmap, not a
+feature of its own:
+
+- **Anything that varies between agencies is configuration, not code.** That includes
+  roles and permissions, which modules each role can use, units and divisions, approval
+  routing, numbering formats, picklists and code tables, required fields, deadlines and
+  reminders, print layouts, narrative templates, retention periods and notifications.
+- **Every setting ships with a recommended default** that a typical small or mid-sized
+  Texas agency could use unchanged. A new agency is set up from the defaults in one step
+  (1.26) and can go live on them, then change anything later.
+- **Defaults stay visible.** Settings pages show which values are the default and which
+  the agency changed, and any setting can be reset to its default.
+- **Changes are controlled.** Changing configuration needs a permission, and every change
+  is audited with who, when, the old value and the new value.
+- **Configuration is portable.** An agency's configuration can be exported and imported,
+  so a test setup can be copied to production and a vendor can prepare a starter
+  configuration for an agency.
+- **The law is the floor.** Configuration can make the system stricter than the law
+  requires, never looser. Fixed in code: access to restricted records is always audited;
+  statutory restrictions on juvenile, sealed and expunged records always apply; codes sent
+  to the state or FBI (NIBRS, NCIC) keep their official values, though an agency can add
+  its own local codes mapped to them; and CJIS Security Policy controls such as MFA stay on.
+  Where the law sets a range, such as a session timeout, the setting accepts values inside
+  it.
+- **Prefer a few settings with named modes over many on-off switches.** Each setting is a
+  branch that needs tests for every value, so add one only where agencies really differ.
+  Agency-defined custom fields (4.11) are the far end of this and need the most care.
+
+**What exists today.** `AgencyConfiguration` holds per-agency key and value settings with
+code defaults and validators: numbering formats, time zone, lock timeouts, and the case
+management modes and thresholds. Picklists are editable per agency, and there are hotkey
+and location settings pages. Missing: a catalog that declares each setting once with its
+type and default, a default-versus-changed view, reset, a new-agency setup, export and
+import, and configurable roles (today's six roles are fixed in code).
+
+**Where configuration lands in the roadmap.** 1.3 makes roles data and adds module
+access; 1.3R lets an agency edit roles; 1.26 adds the settings catalog, setup and
+export. Every other item declares its settings and defaults when it is specified, in the
+"Configuration and defaults" section of `Documents/feature-template.md`. The main ones:
+
+| Item | What the agency configures | Proposed default |
+|---|---|---|
+| 1.1 Report approval | Which report types need approval; who approves (by unit or role); whether one supervisor may approve their own report | Every incident report needs approval by a supervisor of the author's unit; no self-approval |
+| 1.3, 1.3R Permissions | Roles, their permissions and scopes, module access, units, which roles see each restricted category | The default roles listed under 1.3 |
+| 1.7 Prints | Headers, logo, which sections print, export formats | Agency name header; all sections |
+| 1.11 Evidence | Categories, storage locations, retention and disposition rules, approvals | A starter list of categories and locations; disposition needs a second approver |
+| 1.15 NIBRS submission | Submission schedule; local offense codes mapped to NIBRS | Monthly |
+| 1.16 Warrants | Warrant types; validation reminder period | Annual validation, matching the NCIC cycle |
+| 1.19 Records release | Response templates, redaction categories, deadline reminders | Reminders before the Public Information Act's 10 business days |
+| 1.20 Sealing | Who processes orders; whether a second person must confirm | Records supervisor, confirmed by a second person |
+| 2.4 Narrative templates | Templates by offense | A starter set for common offenses |
+| 2.6 Completeness checklist | Checklist items by report type | The NIBRS mandatory elements |
+| 4.4 Notifications | Which events notify, and how | In-app only |
+
+The proposed defaults are a starting point to check with a pilot agency, not settled
+policy.
+
 ## Market context
 
 Short version of the market research behind this roadmap (sources at the end):
@@ -98,7 +160,8 @@ Short version of the market research behind this roadmap (sources at the end):
 | 0.x | The twelve open defects from #123 to #135 | 0 | S each | 4 | Open issues |
 | 1.1 | Supervisor report review and approval | 1 | M | 5 | Not built |
 | 1.2 | NIBRS completion: clearance, arrestee, Group B, Texas segments, resubmission | 1 | L | 5 | Partly in #181 |
-| 1.3 | Permissions model: units, assignments, scoped permissions, record restrictions | 1 | L | 5 | Six flat roles |
+| 1.3 | Permissions model: units, assignments, module access, scoped permissions, record restrictions, default roles | 1 | L | 5 | Six flat roles |
+| 1.3R | Role editor and unit setup: agencies change the default roles or create their own | 1 | M | 4 | Not built |
 | 1.4 | Complete audit: views, searches, prints, exports, sign-ins | 1 | M | 5 | Changes and filing-packet exports only |
 | 1.5 | Session and password hardening | 1 | S | 4 | Partial |
 | 1.6 | Production readiness for real criminal justice information | 1 | L | 5 | Demo hosting |
@@ -121,6 +184,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.23 | Field-usable layout on tablets and phones | 1 | M | 4 | Desktop-first |
 | 1.24 | Administrative modules: personnel, equipment, fleet, permits, civil process | 1 | L each | 2 | Not built |
 | 1.25 | Authenticated HTTP API over the MediatR requests | 1 | L | 4 | Not built |
+| 1.26 | Agency configuration and setup: settings catalog with defaults, new-agency setup, export and import | 1 | L | 5 | Key and value settings, editable picklists |
 | 1G.1 | NCIC, TCIC and TLETS queries | 1G | XL | 5 | Not built |
 | 1G.2 | CAD interface | 1G | L per vendor | 5 | `CFSNum` field only |
 | 1G.3 | Texas NIBRS certification with DPS | 1G | XL | 5 | Not started |
@@ -203,7 +267,10 @@ later item. Items 1.1 to 1.6 make the existing modules trustworthy. Items
 1.7 to 1.21 complete the records set. Items 1.22 to 1.24 are standard but less often
 decisive for the small and mid-sized Texas agencies this product suits. Item 1.25, the
 API, was added after the dependency analysis. It is numbered last, but the build order
-schedules it early because it is needed whichever way decision D0 goes.
+schedules it early because it is needed whichever way decision D0 goes. Items 1.3R, the
+role editor, and 1.26, agency configuration, were added when the owner made
+configurability a rule for the whole product (see
+[Configurable, with defaults](#configurable-with-defaults)); both are scheduled early.
 
 ### 1.1 Supervisor report review and approval
 
@@ -258,25 +325,89 @@ Effort L · Value 5 · Status: six flat roles, a role check on every request · 
 
 **Why.** The CJIS Security Policy requires least privilege, and any agency larger than a
 handful of officers needs to keep juvenile, sealed, sensitive and internal affairs records
-from most staff. A supervisor reviews their own squad, not the whole department.
+from most staff. A supervisor reviews their own squad, not the whole department. Every
+agency divides this up differently, so the model must be data the agency controls, not
+roles fixed in code (decision D5).
 `.claude/skills/agency-structure-and-permissions/references/authority-records-today.md`
 describes what exists and a migration path.
 
 **Scope.**
-- Units, divisions and shifts, with dated personnel assignments.
-- Permissions grouped into roles, each scoped to own records, unit records or agency
-  records. The current six roles become default role definitions.
-- Record-level restrictions: juvenile, sealed, sensitive, internal. A restricted record is
-  hidden from lists and search for anyone without the permission, and an attempt to open it is
-  audited.
-- Separation of duties where the law or policy expects it: evidence custodian versus
-  destruction approver, report author versus approver.
+- **Agency structure:** units, divisions and shifts, with dated personnel assignments.
+- **Modules.** Each functional area is a module with its own permissions: incidents,
+  arrests, citations, cases, names and other indices, evidence, warrants, field contacts,
+  protection orders, use of force, internal affairs, records release, sealing, reports
+  and statistics, and administration. A module's permissions are actions such as view,
+  create, edit, approve, export and delete.
+- **Roles are data.** A role is a named set of module permissions, each with a scope: own
+  records, assigned records, unit, division or agency. The permission names are fixed in
+  code, because each one is a check the code makes; which roles hold them is up to the
+  agency (1.3R).
+- **Modules restricted to units.** A module can be limited to members of named units. The
+  internal affairs module is limited to the internal affairs unit by default: anyone
+  outside it does not see the module in navigation, search, related-record links,
+  dashboards, counts, exports or the API. The agency can change the units, for example
+  where the chief handles complaints in a small department.
+- **Modules switched off.** An agency that does not use a module (booking, say) turns it
+  off and it disappears for everyone.
+- **Record-level restrictions:** juvenile, sealed, sensitive and internal. A restricted
+  record is hidden from lists and search for anyone without the permission, and an
+  attempt to open it is audited. The agency chooses which roles may see each category,
+  within the limits the law sets.
+- **Separation of duties** where the law or policy expects it: evidence custodian versus
+  destruction approver, report author versus approver. Conflicts the law requires are
+  always enforced; the agency can add its own.
+- **Default roles**, applied when an agency is set up, so it starts with a recommended
+  set and changes it later. The proposal:
+
+  | Default role | Modules and scope | Today's role |
+  |---|---|---|
+  | Agency administrator | Administration: users, roles, settings, units. No access to records unless the agency adds it, following least privilege | Admin |
+  | Command staff | All operational modules, view agency-wide; approve | (new) |
+  | Patrol supervisor | Incidents, arrests, citations, field contacts, use of force: view agency-wide, approve and return for their unit | Supervisor |
+  | Patrol officer | Incidents, arrests, citations, field contacts: create, and edit their own; view agency-wide records that are not restricted; indices | Officer |
+  | Investigator | Cases assigned to them: edit; incidents and supplements; evidence requests | Investigator |
+  | Investigations supervisor | Cases: assign, approve suspension and closure, for their unit | (new) |
+  | Dispatcher | Names, locations, vehicles, warrants, protection orders: view only | Dispatcher |
+  | Records clerk | Records release, sealing, name merges, NIBRS submission, prints | Records |
+  | Records supervisor | As records clerk, plus approving releases and sealing | (new) |
+  | Evidence technician | Evidence custody | (new) |
+  | Internal affairs investigator | Internal affairs module, for members of the internal affairs unit only | (new) |
+  | Crime analyst | Reports and statistics; view of records that are not restricted, agency-wide | (new) |
+  | Auditor | Audit log, view only | (new) |
+
+  Existing users keep equivalent access: each of today's six roles maps to the default
+  role beside it. The jurisdiction-level `Super` role stays outside agency roles.
 - Give `Records` real duties: merge, release, sealing.
 - Visibility rules live in the queries, not only in the pages.
 
-**Done when.** A patrol officer cannot find a juvenile record by any search, list,
-relationship page or export; a supervisor's review queue holds only their unit's reports;
-and the existing role-coverage test is extended to permissions.
+**Done when.** A patrol officer cannot find a juvenile record or anything in the internal
+affairs module by any search, list, relationship page, export or API call; a supervisor's
+review queue holds only their unit's reports; a new agency starts with the default roles;
+and the existing role-coverage test is extended to permissions and modules.
+
+### 1.3R Role editor and unit setup
+
+Effort M · Value 4 · Status: not built · Depends on: builds on 1.3
+
+**Why.** Default roles only help if the agency can change them. Agencies have roles no
+default anticipates (reserve officer, school resource officer, civilian report taker,
+part-time records clerk), and they reorganise.
+
+**Scope.**
+- Create, copy, rename and retire roles. Copying a default role is the usual start.
+- For each module, choose the permissions and the scope. A preview shows, in plain
+  language, what someone with the role can see and do.
+- Compare a role with the default it came from, and reset it to that default.
+- Manage units, divisions and shifts, and which units a restricted module is limited to.
+- Assign roles to users, with start and end dates.
+- Safeguards: the last agency administrator cannot be removed; granting access to a
+  restricted category or module asks for confirmation; separation-of-duties conflicts are
+  shown, and those the law requires are blocked. Every change is audited (1.4).
+
+**Done when.** An administrator can create a "Reserve officer" role from Patrol officer
+without approval rights, and limit the internal affairs module to a different unit, and
+tests show both changes take effect in navigation, search, lists and the API without a
+restart.
 
 ### 1.4 Complete audit
 
@@ -356,14 +487,14 @@ list of stores that 1.20's removal path must clear.
 
 ### 1.9 Vehicle index
 
-Effort L · Value 5 · Status: planned · See `Documents/master-indices-plan.md`, phase 4
+Effort L · Value 5 · Status: planned · See `Documents/master-indices-plan.md`, phase 4 · Depends on: builds on #180
 
 Includes VIN validation, plate history, owner links, status history (stolen, recovered,
 towed), and turning `CitationVehicle` into a snapshot of an index record.
 
 ### 1.10 Property index
 
-Effort L · Value 5 · Status: planned · See `Documents/master-indices-plan.md`, phase 5
+Effort L · Value 5 · Status: planned · See `Documents/master-indices-plan.md`, phase 5 · Depends on: builds on #180
 
 Includes NIBRS property description codes, NCIC article and gun codes, serial numbers, and
 automatic cross-reference on serial number when an item is entered.
@@ -410,7 +541,7 @@ Effort M · Value 3 · Status: planned · See `Documents/master-indices-plan.md`
 
 ### 1.14 Search across all indices
 
-Effort M · Value 4 · Status: planned · See `Documents/master-indices-plan.md`, phase 7
+Effort M · Value 4 · Status: planned · See `Documents/master-indices-plan.md`, phase 7 · Depends on: builds on 1.9, 1.10, 1.13; before go-live, 1.3
 
 One search box across persons, locations, vehicles, property, organizations and report
 numbers, filtered by the viewer's permissions. When 1G.1 exists, NCIC and state results join
@@ -560,6 +691,35 @@ Today UI services call MediatR directly.
 read it back, with the same validation errors, authorization refusals and audit entries
 as the Blazor UI.
 
+### 1.26 Agency configuration and setup
+
+Effort L · Value 5 · Status: key and value settings with code defaults, editable picklists · Depends on: nothing to build; later stage with 1.3R (the setup gains the roles and units steps)
+
+**Why.** Configurability is only useful if an agency can find the settings, see the
+recommended value, and get started without configuring everything first. This item turns
+today's key and value list into the base for the
+[Configurable, with defaults](#configurable-with-defaults) rule.
+
+**Scope.**
+- **A settings catalog.** Each setting is declared once in code with its type, default,
+  allowed values or range, description and area. Today's keys move into it unchanged.
+- **Settings pages by area**, replacing the raw key list, showing which values are
+  defaults and which were changed, with reset to default.
+- **Every change audited** and limited to a settings permission (1.3).
+- **New-agency setup.** A guided setup that asks for the agency's details, time zone and
+  numbering formats; offers an agency structure template (small or mid-sized department)
+  for units and divisions; applies the default roles, picklists, code tables and
+  templates; and creates the first administrator. Everything it applies can be changed
+  later.
+- **Export and import** of an agency's configuration (settings, roles, units, picklists,
+  templates) as a file, with a preview of the differences before importing.
+- From then on, every new feature adds its settings to the catalog, with defaults, and to
+  the setup.
+
+**Done when.** A new agency can be set up using only defaults and start entering reports;
+every existing setting appears in the catalog with its default; and exporting one
+agency's configuration and importing it into another gives identical settings.
+
 ## Tier 1G: Standard, but gated by an outside party
 
 These are expected, but none can be finished on our own. Each needs a certified interface,
@@ -691,7 +851,7 @@ never approves or returns a report itself.
 
 ### 3.7 Texas compliance pack
 
-Effort M for the first stage · Value 5 · Depends on: nothing for the first stage; 4.2 (effort L) for the second
+Effort M for the first stage · Value 5 · Depends on: nothing to build for the first stage; before go-live, #134; later stage with 4.2 (effort L)
 
 **Why.** Texas agencies must file reports that their RMS rarely produces directly. Each one
 is a deadline and a liability, and the stop data is already captured on citations
@@ -746,7 +906,7 @@ asks for it or when the tiers above are done.
 |---|---|---|---|---|
 | 4.1 | Crime analysis: period comparisons, hot spots, time-of-day patterns, repeat locations and victims | L | 4 | Build on analysis-shaped projections; follow the counting rules in the `police-analytics` skill |
 | 4.2 | Use-of-force and pursuit reports | L | 4 | Restricted access; feeds the second stage of 3.7 and the FBI use-of-force collection |
-| 4.3 | Complaints and internal affairs | L | 3 | Strictest access rules; separate from officers' ordinary records |
+| 4.3 | Complaints and internal affairs | L | 3 | Strictest access rules; separate from officers' ordinary records. Its module is limited to the internal affairs unit by default (1.3), and the agency can change which units |
 | 4.4 | Notifications in-app and by email | M | 3 | Returned reports, assignments, overdue tasks, expiring deadlines |
 | 4.5 | Single sign-on (OpenID Connect or SAML) and phishing-resistant MFA (WebAuthn) | M | 3 | Larger agencies expect city SSO |
 | 4.6 | Calls-for-service import from a CAD export file | M | 3 | Prefills incidents before a full CAD interface (1G.2) exists |
@@ -795,7 +955,7 @@ These choices affect many items above. Making them late means rework.
 | D2 | Default database for agencies | SQLite or SQL Server | 1.6, 3.9, analytics | SQL Server for any agency with real data; SQLite for the demo and evaluation instances |
 | D3 | Hosting model | Vendor-hosted in a CJIS-compliant government cloud; agency-hosted on city infrastructure; both | 1.6, 3.9 | Offer both: vendor-hosted for small agencies, the container image for agency-hosted |
 | D4 | AI provider and data handling | Which model provider, where it runs, what data leaves the system | 3.5, 3.6 | A provider whose hosting meets the CJIS Security Policy (for example a government-cloud deployment). Send the minimum data needed, keep no data with the provider, and audit every request |
-| D5 | Permissions model shape | Extend roles; or permissions grouped into roles with scopes | 1.3 and every new module | Permissions grouped into roles with scopes, as 1.3's scope assumes. Decide before starting 1.3 |
+| D5 | Permissions model shape | Extend the fixed roles in code; or configurable roles built from module permissions with scopes; or a custom rules engine | 1.3, 1.3R and every new module | **Decided 2026-11-23:** configurable roles. Permissions are grouped by module, roles are data each agency can edit or create (1.3R), modules can be limited to units, and every agency starts from a default role set. A custom rules engine is ruled out: very large effort, hard to audit, and not asked for |
 
 ## Deliberately not building
 
@@ -811,13 +971,14 @@ The build order, with parallel tracks, is in `Documents/rms-feature-dependencies
 which also holds the dependency matrix. It supersedes the sequence that was here. In
 outline:
 
-0. **Foundations:** decisions D0 to D5, merging #180, #181 and #183, and the tier 0
+0. **Foundations:** decisions D0 to D4 (D5 is decided), merging #180, #181 and #183, and the tier 0
    defects.
-1. **Core expected features and the go-live gate:** 1.25 API, 1.3 permissions, 1.7 prints
-   and export, 1.6 production readiness, 1.4 audit, 1.1 report approval, 1.10 property
-   index, 1.2 NIBRS completion, 1.19 records release, 1.12 location upgrade and 1.5
-   sessions. When 1.5 finishes, the go-live gate is closed and a pilot agency could put
-   real records in the modules that exist.
+1. **Core expected features and the go-live gate:** 1.25 API, 1.3 permissions, 1.26 agency
+   configuration, 1.3R role editor, 1.7 prints and export, 1.6 production readiness, 1.4
+   audit, 1.1 report approval, 1.10 property index, 1.2 NIBRS completion, 1.19 records
+   release, 1.12 location upgrade and 1.5 sessions. When 1.5 finishes, the go-live gate is
+   closed and a pilot agency could put real records in the modules that exist, set up
+   with its own roles and settings.
 2. **The rest of tier 1:** the NIBRS property segment, sealing and expunction,
    organizations, vehicles, reports, field layout, attachments, contacts, evidence,
    search, protection orders, the NIBRS submission file and warrants.
