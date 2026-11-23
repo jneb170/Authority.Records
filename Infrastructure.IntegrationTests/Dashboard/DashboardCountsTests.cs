@@ -14,9 +14,9 @@ public sealed class DashboardCountsTests : ProjectionHarness
     [Fact]
     public async Task Counts_RecordsCreatedSinceTheCutoff_NotCappedByTheActivityFeed()
     {
-        var nameRecord = await Send(new CreateNameCommand(
+        var nameRecord = (await Send(new CreateNameCommand(
             "Person", "Smith", "John", null, null, null, null, null, null, null, null, null, null,
-            null, null, null, null, null, false, null));
+            null, null, null, null, null, false, null))).RecordNumber;
         var name = await Send(new GetNameByRecordNumberQuery(nameRecord));
         for (var i = 0; i < 22; i++)
             await Send(new CreateArrestCommand(name!.Id, DateTime.UtcNow.AddMinutes(-30 - i), []));
@@ -32,9 +32,9 @@ public sealed class DashboardCountsTests : ProjectionHarness
     [Fact]
     public async Task Counts_ExcludeRecordsCreatedBeforeTheCutoff()
     {
-        var nameRecord = await Send(new CreateNameCommand(
+        var nameRecord = (await Send(new CreateNameCommand(
             "Person", "Doe", "Jane", null, null, null, null, null, null, null, null, null, null,
-            null, null, null, null, null, false, null));
+            null, null, null, null, null, false, null))).RecordNumber;
         var name = await Send(new GetNameByRecordNumberQuery(nameRecord));
         await Send(new CreateArrestCommand(name!.Id, DateTime.UtcNow.AddMinutes(-30), []));
 

@@ -16,9 +16,9 @@ public sealed class RecentActivityTests : ProjectionHarness
     [Fact]
     public async Task RecordsByAnotherUser_AreHiddenByDefault_AndShownWithIncludeAllUsers()
     {
-        var nameRecord = await Send(new CreateNameCommand(
+        var nameRecord = (await Send(new CreateNameCommand(
             "Person", "Smith", "John", null, null, null, null, null, null, null, null, null, null,
-            null, null, null, null, null, false, null));
+            null, null, null, null, null, false, null))).RecordNumber;
         var name = await Send(new GetNameByRecordNumberQuery(nameRecord));
         await Send(new CreateArrestCommand(name!.Id, DateTime.UtcNow.AddMinutes(-30), []));
 

@@ -21,6 +21,13 @@ public sealed class JurisdictionConfiguration
     // Google Maps integration — null means not configured
     public string? GoogleMapsApiKey { get; private set; }
 
+    /// <summary>
+    /// Whether a new name whose FBI number exactly matches one existing person is linked to that
+    /// person instead of being created as a duplicate. Off by default: a person decides every
+    /// link (master indices specification, section 11).
+    /// </summary>
+    public bool AutoLinkNamesOnDefinitiveIdentifier { get; private set; }
+
     private JurisdictionConfiguration() { }
 
     public JurisdictionConfiguration(Guid jurisdictionId, bool mustCloseAllArrests, bool mustCloseAllCitations)
@@ -37,6 +44,11 @@ public sealed class JurisdictionConfiguration
         HotkeyModify  = string.IsNullOrWhiteSpace(hotkeyModify)  ? null : hotkeyModify.Trim();
         HotkeySave    = string.IsNullOrWhiteSpace(hotkeySave)    ? null : hotkeySave.Trim();
         HotkeyRelease = string.IsNullOrWhiteSpace(hotkeyRelease) ? null : hotkeyRelease.Trim();
+    }
+
+    public void SetNameAutoLinking(bool enabled)
+    {
+        AutoLinkNamesOnDefinitiveIdentifier = enabled;
     }
 
     public void UpdateGoogleMapsApiKey(string? apiKey)

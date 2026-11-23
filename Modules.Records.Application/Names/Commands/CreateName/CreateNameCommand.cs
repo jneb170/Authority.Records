@@ -36,4 +36,4 @@ public sealed record CreateNameCommand(
     Guid? SkinToneId = null,
     bool IsUnidentified = false,
     string? FingerprintClassification = null,
-    string? ModusOperandi = null) : IRequest<long>, IRateLimitedCommand;
+    string? ModusOperandi = null) : IRequest<CreateNameResult>, IRateLimitedCommand;

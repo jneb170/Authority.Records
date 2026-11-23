@@ -19,6 +19,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- NCIC code tables from the NIEM NCIC code list (CC BY 4.0); see THIRD-PARTY-NOTICES.md. -->
+    <EmbeddedResource Include="Picklists\Ncic\Data\*.tsv" LogicalName="Modules.Records.Application.NcicCodeTables.%(Filename).tsv" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Modules.Records.Domain\Modules.Records.Domain.csproj" />
   </ItemGroup>
 

@@ -248,6 +248,8 @@ public sealed class GetAuditLogsHandlerTests
         public DbSet<NameMatchKeyReadModel> NameMatchKeyReadModels => throw new NotImplementedException();
         public DbSet<NameNickname> NameNicknames => throw new NotImplementedException();
         public DbSet<NameDuplicateCandidate> NameDuplicateCandidates => throw new NotImplementedException();
+        public DbSet<NameProposedUpdate> NameProposedUpdates => throw new NotImplementedException();
+        public DbSet<Modules.Records.Domain.Common.JurisdictionConfiguration> JurisdictionConfigurations => throw new NotImplementedException();
         public DbSet<NameDuplicateScanState> NameDuplicateScanStates => throw new NotImplementedException();
         public DbSet<NameMerge> NameMerges => throw new NotImplementedException();
 
@@ -258,6 +260,10 @@ public sealed class GetAuditLogsHandlerTests
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
+
+            // Unused here, and its JSON-converted values need the production mapping.
+
+            modelBuilder.Ignore<NameProposedUpdate>();
             modelBuilder.Entity<IncidentReadModel>(builder =>
             {
                 builder.HasKey(x => x.Id);

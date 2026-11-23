@@ -4,6 +4,7 @@ using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.Entities;
 
 namespace Shared.Infrastructure.Audit;
 
@@ -160,6 +161,12 @@ internal static class AuditLogEntryFactory
                 : new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} changed from \"{set.PreviousValue}\" to \"{set.Value}\".");
         }
 
+        if (domainEvent is PicklistCodeTableImportedDomainEvent imported)
+        {
+            return new AuditLogMetadata("Information", "Picklist", "Imported",
+                $"{imported.Added} codes loaded into the {imported.PicklistType} picklist from {imported.Source}.");
+        }
+
         if (domainEvent is AgencyConfigurationDeletedDomainEvent deleted)
         {
             return new AuditLogMetadata("Warning", "Configuration", "Deleted",
@@ -185,6 +192,15 @@ internal static class AuditLogEntryFactory
             case NameDuplicateDismissedDomainEvent:
                 return new AuditLogMetadata("Information", "Name", "DuplicateDismissed",
                     "Possible duplicate names marked as not the same.");
+            case NameUpdateProposedDomainEvent proposed:
+                return new AuditLogMetadata("Information", "Name", "UpdateProposed",
+                    $"Details entered for an existing person held for review instead of saved: {string.Join(", ", proposed.Fields)}.");
+            case NameProposedUpdateResolvedDomainEvent resolved:
+                return new AuditLogMetadata("Information", "Name",
+                    resolved.Outcome == NameProposedUpdateStatuses.Applied ? "ProposedUpdateApplied" : "ProposedUpdateDismissed",
+                    resolved.Outcome == NameProposedUpdateStatuses.Applied
+                        ? "Proposed update copied into the name record."
+                        : "Proposed update dismissed; its details were not added.");
             case NameDuplicateReopenedDomainEvent:
                 return new AuditLogMetadata("Information", "Name", "DuplicateReopened",
                     "Possible duplicate names put back on the review queue.");

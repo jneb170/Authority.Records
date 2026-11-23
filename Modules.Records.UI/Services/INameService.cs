@@ -1,4 +1,6 @@
+using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Names.Queries.GetNameProposedUpdates;
 
 namespace Modules.Records.UI.Services;
 
@@ -22,7 +24,7 @@ public interface INameService
         Guid?   eyeColorId           = null,
         string? driversLicenseNumber = null,
         Guid?   driversLicenseStateId = null);
-    Task<long> CreateAsync(
+    Task<CreateNameResult> CreateAsync(
         string nameType,
         string lastOrBusinessName,
         string? firstName,
@@ -94,4 +96,10 @@ public interface INameService
     Task ReleaseLockAsync(Guid id);
     Task SoftDeleteAsync(Guid id);
     Task RestoreAsync(Guid id);
+
+    /// <summary>The proposed updates waiting on a name record, oldest first.</summary>
+    Task<IReadOnlyList<NameProposedUpdateDto>> GetProposedUpdatesAsync(Guid nameId);
+
+    /// <summary>Marks a proposed update applied (its details were saved to the record, under the record's lock) or dismissed.</summary>
+    Task ResolveProposedUpdateAsync(Guid proposalId, bool applied);
 }

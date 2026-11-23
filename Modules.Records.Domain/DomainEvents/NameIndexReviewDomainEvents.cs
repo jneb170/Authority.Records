@@ -30,3 +30,22 @@ public sealed record NameDuplicateReopenedDomainEvent(
     Guid FirstNameId,
     Guid SecondNameId,
     Guid UserId) : DomainEvent;
+
+/// <summary>
+/// Details entered for a person were held as a proposal for their record instead of being saved
+/// to it. Field names only: the values can be identifiers and stay in the proposal row.
+/// </summary>
+public sealed record NameUpdateProposedDomainEvent(
+    Guid ProposalId,
+    Guid JurisdictionId,
+    Guid NameId,
+    string Source,
+    IReadOnlyList<string> Fields) : DomainEvent;
+
+/// <summary>A proposed update was applied to the name record or dismissed. Ids and the outcome only.</summary>
+public sealed record NameProposedUpdateResolvedDomainEvent(
+    Guid ProposalId,
+    Guid JurisdictionId,
+    Guid NameId,
+    string Outcome,
+    Guid UserId) : DomainEvent;

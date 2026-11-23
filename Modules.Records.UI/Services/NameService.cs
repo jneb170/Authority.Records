@@ -3,12 +3,14 @@ using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Names.Commands.AcquireNameLock;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Commands.ReleaseNameLock;
+using Modules.Records.Application.Names.Commands.ResolveNameProposedUpdate;
 using Modules.Records.Application.Names.Commands.RenewNameLock;
 using Modules.Records.Application.Names.Commands.RestoreName;
 using Modules.Records.Application.Names.Commands.SoftDeleteName;
 using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Application.Names.Queries.GetNameById;
 using Modules.Records.Application.Names.Queries.GetNameByRecordNumber;
+using Modules.Records.Application.Names.Queries.GetNameProposedUpdates;
 using Modules.Records.Application.Names.Queries.GetNamesByJurisdiction;
 using Modules.Records.Application.Names.Queries.SearchNames;
 
@@ -52,7 +54,7 @@ public sealed class NameService : INameService
             hairColorId, eyeColorId,
             driversLicenseNumber, driversLicenseStateId));
 
-    public Task<long> CreateAsync(
+    public Task<CreateNameResult> CreateAsync(
         string nameType,
         string lastOrBusinessName,
         string? firstName,
@@ -154,4 +156,10 @@ public sealed class NameService : INameService
 
     public Task RestoreAsync(Guid id) =>
         _sender.Send(new RestoreNameCommand(id));
+
+    public Task<IReadOnlyList<NameProposedUpdateDto>> GetProposedUpdatesAsync(Guid nameId) =>
+        _sender.Send(new GetNameProposedUpdatesQuery(nameId));
+
+    public Task ResolveProposedUpdateAsync(Guid proposalId, bool applied) =>
+        _sender.Send(new ResolveNameProposedUpdateCommand(proposalId, applied));
 }

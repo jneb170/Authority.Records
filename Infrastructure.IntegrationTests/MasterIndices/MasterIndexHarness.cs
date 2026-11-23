@@ -138,9 +138,9 @@ public abstract class MasterIndexHarness : IDisposable
         string? phone = null,
         string nameType = "Person")
     {
-        var recordNumber = await Send(new CreateNameCommand(
+        var recordNumber = (await Send(new CreateNameCommand(
             nameType, last, first, null, null, null, dob, dl, dlState, null, null, null, null,
-            null, null, fbi, null, ssn, false, null, PrimaryPhone: phone));
+            null, null, fbi, null, ssn, false, null, PrimaryPhone: phone))).RecordNumber;
 
         await using var db = CreateDb();
         return await db.Names.Where(n => n.RecordNumber == recordNumber).Select(n => n.Id).SingleAsync();
