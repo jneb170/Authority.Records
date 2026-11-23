@@ -1,4 +1,5 @@
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Picklists.Commands.ImportNcicCodeTable;
 
 namespace Modules.Records.UI.Services;
 
@@ -19,4 +20,7 @@ public interface IPicklistService
     Task UpdateItemAsync(Guid itemId, string label, int sortOrder);
     Task DeactivateItemAsync(Guid itemId);
     Task ActivateItemAsync(Guid itemId);
+
+    /// <summary>Adds the NCIC codes the picklist does not hold yet (administrators only).</summary>
+    Task<NcicCodeTableImportResult> ImportNcicCodeTableAsync(string picklistType);
 }

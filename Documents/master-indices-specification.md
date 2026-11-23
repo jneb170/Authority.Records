@@ -56,7 +56,8 @@ These apply to all five indices. Build them once as shared behaviour where possi
 6. **Merge, never delete.** A record with links is merged into a survivor or marked
    inactive. The loser's record number stays resolvable as a retired alias.
 7. **Merge is reversible.** The merge event stores which links and values came from which
-   side, the user, the reason and the evidence. Merging is a privileged action.
+   side, the user, the reason and the evidence. Merging is a privileged action, limited to
+   administrators, supervisors and records staff (section 11).
 8. **Relink is possible.** A report linked to the wrong index record can be unlinked and
    linked to the right one, with an audit entry.
 9. **Snapshots do not move.** A merge or a later edit to the index record never changes a
@@ -168,7 +169,7 @@ no review date is not allowed.
 
 | Signal | Strength | Action |
 |---|---|---|
-| Same SID or FBI number | Definitive | May auto-link; logged and reversible |
+| Same SID or FBI number | Definitive | May auto-link when an administrator switches automatic linking on (section 11); logged |
 | Same driver licence number and state | Very strong | Present as top candidate |
 | Same SSN | Strong | Never auto-merge on SSN alone |
 | Same last name, first name and date of birth | Strong | Twins and common names give false positives |
@@ -395,6 +396,6 @@ highest-value missing link, and NIBRS victim and offender reporting depends on i
 | Scope of the name index | Per agency (today) or per jurisdiction (as locations are) | Per jurisdiction, with linked reports filtered by agency. A person known to two agencies in one jurisdiction is otherwise two records |
 | Businesses | In the MNI (today) or in the MOI | Keep in the MNI |
 | Hidden linked reports | Count, locked row or nothing | Decide per deployment; default to nothing |
-| Who may merge | Any editor or records staff only | Records staff and administrators |
-| Automatic linking | Never, or on definitive identifiers only | On SID or FBI number only, logged and reversible |
-| Code table source | Hand-built or loaded from the NCIC Code Manual | Load from the agency's current manual; NCIC make and model tables are too large to maintain by hand |
+| Who may merge | Any editor or records staff only | **Decided:** the name index reviewer group (`RoleGroups.NameIndexReviewers`: administrators, supervisors and records staff), the same group that works the duplicate review queue |
+| Automatic linking | Never, or on definitive identifiers only | **Decided:** never by default, with a jurisdiction setting an administrator can switch on (Admin, Name Index Settings). When on, a new identified person whose FBI number exactly matches one existing identified person is not created; the existing record opens instead and an audit entry records the link. A match whose surname, date of birth or sex contradicts the entry creates a record instead, so a mistyped FBI number cannot swallow an entry. Entered details the existing record does not hold are not written to it: they wait on it as a proposed update, which a record writer copies into the edit form and saves (the proposal is then marked applied, under the record's lock) or dismisses. Proposals and their outcome are audited by field name, never by value. A proposal on a record later merged away shows, and is applied, on the record it was merged into. No match, or more than one, creates the record. Switching the setting is audited. SID joins the rule when an intake path supplies one on entry (imports, interfaces) |
+| Code table source | Hand-built or loaded from the NCIC Code Manual | **Decided:** load the public copy NIEM publishes (NIEM 6.0 `ncic.xsd`, CC BY 4.0), embedded in the application, and have the agency check it against its current manual, which stays the authority. An administrator loads a table from the picklist's page; loading adds missing codes only, never removes or relabels, lists the agency's codes the table lacks, and is audited once per load. Thirteen tables: sex, race, ethnicity, hair, eye, skin, vehicle colour, make, style and plate type, gun type and make, article type. Not loaded: state and country (NCIC writes Nebraska NB and Canada CD where the picklists hold postal and ISO codes, so they need a code conversion first), SMT (NCIC codes combine type and body location, which the picklists split) and vehicle model (NIEM gives model codes without their make). The make tables run to thousands of codes, so the entry screens that use them need a type-ahead, not a dropdown |

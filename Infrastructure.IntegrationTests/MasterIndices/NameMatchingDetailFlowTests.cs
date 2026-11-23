@@ -127,9 +127,9 @@ public sealed class NameMatchingDetailFlowTests : MasterIndexHarness
     [Fact]
     public async Task UnidentifiedNames_NeverMatchOnName()
     {
-        var recordNumber = await Send(new CreateNameCommand(
+        var recordNumber = (await Send(new CreateNameCommand(
             NameTypes.Person, "Doe", "John", null, null, null, Dob, null, null, null, null, null, null,
-            null, null, "123456AB9", null, null, false, null, IsUnidentified: true));
+            null, null, "123456AB9", null, null, false, null, IsUnidentified: true))).RecordNumber;
         var realJohnDoe = await CreateNameAsync("Doe", "John", Dob);
 
         // A real John Doe being entered does not match the unidentified entry by name...

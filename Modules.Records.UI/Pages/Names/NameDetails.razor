@@ -6,12 +6,15 @@
 @inject ITenantProvider TenantProvider
 @inject IUserLookupService UserLookupService
 @inject NavigationManager Nav
+@inject NameAutoLinkNotice AutoLinkNotice
 @inject IKeyboardShortcutService ShortcutService
 @inject ILocationService LocationService
 @inject IAgencyConfigurationService ConfigService
 @using Modules.Records.Application.DTOs
 @using Modules.Records.Domain.Common
 @using Modules.Records.UI.Services
+@using Modules.Records.Application.Names.Queries.GetNameProposedUpdates
+@using Modules.Records.Domain.Entities
 
 <AppPageTitle Title="@(_name is null ? "Name Details" : _name.NameType == NameTypes.Person ? $"👤 {_name.RecordNumber} - {_name.LastOrBusinessName}{(string.IsNullOrWhiteSpace(_name.FirstName) ? "" : ", " + _name.FirstName)}" : $"🏢 {_name.RecordNumber} - {_name.LastOrBusinessName}")" />
 
@@ -84,6 +87,67 @@ else if (_name is not null)
 
     <StatusMessage Kind="error" Message="@_actionError" OnDismiss="() => _actionError = null" />
     <StatusMessage Kind="success" Message="@_saveSuccessMessage" OnDismiss="() => _saveSuccessMessage = null" />
+    <StatusMessage Kind="info" Message="@_autoLinkedMessage" OnDismiss="() => _autoLinkedMessage = null" />
+    <StatusMessage Kind="info" Message="@_proposalMessage" OnDismiss="() => _proposalMessage = null" />
+
+    @foreach (var proposal in _proposals)
+    {
+        var applying = _applyingProposalId == proposal.Id;
+        <div class="card border-warning mb-3 name-proposed-update" id="proposal-@proposal.Id">
+            <div class="card-header bg-warning-subtle">
+                <strong><i class="bi bi-inbox me-1"></i>Proposed update</strong>
+                <span class="small text-muted ms-2">
+                    Entered @proposal.ProposedAtUtc.ToLocalTime().ToString("g")@(ProposerName(proposal) is { } who ? $" by {who}" : "")
+                </span>
+            </div>
+            <div class="card-body">
+                <p class="small mb-2">
+                    Someone entered this person as a new name, and automatic linking opened this record instead because the
+                    FBI number matched. These details were entered but are not on this record. Nothing has been changed:
+                    copy them into the record to review and save them, or dismiss them.
+                </p>
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead>
+                            <tr><th>Detail</th><th>On this record</th><th>Entered</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in ProposalRows(proposal.Values))
+                            {
+                                <tr>
+                                    <td>@row.Label</td>
+                                    <td class="text-muted">@(row.Current ?? "—")</td>
+                                    <td class="fw-semibold">@row.Proposed</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            @if (_canWrite)
+            {
+                <div class="card-footer d-flex flex-wrap gap-2 justify-content-end align-items-center">
+                    @if (_confirmDismissId == proposal.Id)
+                    {
+                        <span class="small me-auto">Dismiss these details? They will not be added to the record.</span>
+                        <button class="btn btn-sm btn-outline-secondary" @onclick="() => _confirmDismissId = null">Keep</button>
+                        <button class="btn btn-sm btn-danger proposal-dismiss-confirm" @onclick="() => DismissProposalAsync(proposal.Id)">Dismiss</button>
+                    }
+                    else if (applying)
+                    {
+                        <span class="small text-primary me-auto"><i class="bi bi-pencil-fill me-1"></i>Copied into the form below. Check the details and save to apply them.</span>
+                    }
+                    else
+                    {
+                        <button class="btn btn-sm btn-outline-secondary proposal-dismiss" @onclick="() => _confirmDismissId = proposal.Id">Dismiss</button>
+                        <button class="btn btn-sm btn-primary proposal-copy" @onclick="() => CopyProposalIntoFormAsync(proposal)">
+                            <i class="bi bi-box-arrow-in-down me-1"></i>Copy into the record
+                        </button>
+                    }
+                </div>
+            }
+        </div>
+    }
 
     @if (_name.IsRetired)
     {
@@ -690,6 +754,167 @@ else if (_name is not null)
     [SupplyParameterFromQuery(Name = "autoModify")]
     public bool AutoModify { get; set; }
 
+    private string? _autoLinkedMessage;
+
+    // Proposed updates (details an automatically linked entry held for this record).
+    private IReadOnlyList<NameProposedUpdateDto> _proposals = [];
+    private Dictionary<Guid, string> _proposalLabels = [];
+    private Dictionary<Guid, string?> _proposerNames = [];
+    private Guid? _applyingProposalId;
+    private Guid? _confirmDismissId;
+    private string? _proposalMessage;
+
+    private string? ProposerName(NameProposedUpdateDto proposal) =>
+        proposal.ProposedByUserId is { } id ? _proposerNames.GetValueOrDefault(id) : null;
+
+    private async Task LoadProposalsAsync()
+    {
+        _proposals = await NameService.GetProposedUpdatesAsync(_nameId);
+        if (_proposals.Count == 0)
+            return;
+
+        var ids = _proposals.SelectMany(p => new[]
+            {
+                p.Values.SuffixId, p.Values.SexId, p.Values.RaceId, p.Values.EthnicityId, p.Values.HairColorId,
+                p.Values.EyeColorId, p.Values.SkinToneId, p.Values.DriversLicenseStateId,
+            })
+            .OfType<Guid>().Distinct().ToList();
+        _proposalLabels = ids.Count > 0 ? await PicklistService.GetItemsByIdsAsync(ids) : [];
+
+        foreach (var userId in _proposals.Select(p => p.ProposedByUserId).OfType<Guid>().Distinct())
+            if (!_proposerNames.ContainsKey(userId))
+                _proposerNames[userId] = await UserLookupService.GetDisplayNameAsync(userId);
+    }
+
+    private string Pick(Guid? id) => id.HasValue ? _proposalLabels.GetValueOrDefault(id.Value) ?? "(unknown value)" : "—";
+
+    private static string Height(int? inches) => inches.HasValue ? $"{inches.Value / 12}′ {inches.Value % 12}″" : "—";
+
+    private static string Phone(string? number, string? extension) =>
+        string.IsNullOrWhiteSpace(number) ? "—" : string.IsNullOrWhiteSpace(extension) ? number : $"{number} x{extension}";
+
+    // An SSN shows only its last four digits here, as elsewhere outside the edit field.
+    private static string Ssn(string? ssn)
+    {
+        var digits = new string((ssn ?? string.Empty).Where(char.IsAsciiDigit).ToArray());
+        return digits.Length == 0 ? "—" : digits.Length <= 4 ? "•••-••-" + digits : "•••-••-" + digits[^4..];
+    }
+
+    /// <summary>One row per proposed value: its label, what the record holds now and what was entered.</summary>
+    private IEnumerable<(string Label, string? Current, string Proposed)> ProposalRows(NameProposedValues v)
+    {
+        var n = _name!;
+        static string? OrNull(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
+        if (v.FirstName is not null) yield return ("First name", OrNull(n.FirstName), v.FirstName);
+        if (v.MiddleName is not null) yield return ("Middle name", OrNull(n.MiddleName), v.MiddleName);
+        if (v.SuffixId is not null) yield return ("Suffix", _suffixLabel, Pick(v.SuffixId));
+        if (v.SexId is not null) yield return ("Sex", _sexLabel, Pick(v.SexId));
+        if (v.RaceId is not null) yield return ("Race", _raceLabel, Pick(v.RaceId));
+        if (v.EthnicityId is not null) yield return ("Ethnicity", _ethnicityLabel, Pick(v.EthnicityId));
+        if (v.DateOfBirth is not null) yield return ("Date of birth", n.DateOfBirth?.ToShortDateString(), v.DateOfBirth.Value.ToShortDateString());
+        if (v.PlaceOfBirth is not null) yield return ("Place of birth", OrNull(n.PlaceOfBirth), v.PlaceOfBirth);
+        if (v.HeightInches is not null) yield return ("Height", n.HeightInches.HasValue ? Height(n.HeightInches) : null, Height(v.HeightInches));
+        if (v.WeightLbs is not null) yield return ("Weight", n.WeightLbs.HasValue ? $"{n.WeightLbs} lb" : null, $"{v.WeightLbs} lb");
+        if (v.HairColorId is not null) yield return ("Hair colour", _hairColorLabel, Pick(v.HairColorId));
+        if (v.EyeColorId is not null) yield return ("Eye colour", _eyeColorLabel, Pick(v.EyeColorId));
+        if (v.SkinToneId is not null) yield return ("Skin tone", _skinToneLabel, Pick(v.SkinToneId));
+        if (v.DriversLicenseNumber is not null) yield return ("Driver's licence number", OrNull(n.DriversLicenseNumber), v.DriversLicenseNumber);
+        if (v.DriversLicenseStateId is not null) yield return ("Driver's licence state", _dlStateLabel, Pick(v.DriversLicenseStateId));
+        if (v.SocialSecurityNumber is not null)
+            yield return ("Social Security number", OrNull(n.SocialSecurityNumber) is null ? null : Ssn(n.SocialSecurityNumber), Ssn(v.SocialSecurityNumber));
+        if (v.LocalNumber is not null) yield return ("Local number", OrNull(n.LocalNumber), v.LocalNumber);
+        if (v.PrimaryPhone is not null || v.PrimaryPhoneExtension is not null)
+            yield return ("Primary phone", OrNull(n.PrimaryPhone) is null ? null : Phone(n.PrimaryPhone, n.PrimaryPhoneExtension), Phone(v.PrimaryPhone, v.PrimaryPhoneExtension));
+        if (v.WorkPhone is not null || v.WorkPhoneExtension is not null)
+            yield return ("Work phone", OrNull(n.WorkPhone) is null ? null : Phone(n.WorkPhone, n.WorkPhoneExtension), Phone(v.WorkPhone, v.WorkPhoneExtension));
+        if (v.OtherPhone is not null || v.OtherPhoneExtension is not null)
+            yield return ("Other phone", OrNull(n.OtherPhone) is null ? null : Phone(n.OtherPhone, n.OtherPhoneExtension), Phone(v.OtherPhone, v.OtherPhoneExtension));
+        if (v.DeceasedDate is not null) yield return ("Date of death", n.DeceasedDate?.ToShortDateString(), v.DeceasedDate.Value.ToShortDateString());
+        if (v.IsCitizen is not null) yield return ("Citizen", n.IsCitizen ? "Yes" : "No", v.IsCitizen.Value ? "Yes" : "No");
+        if (v.FingerprintClassification is not null) yield return ("Fingerprint classification", OrNull(n.FingerprintClassification), v.FingerprintClassification);
+        if (v.ModusOperandi is not null) yield return ("Modus operandi", OrNull(n.ModusOperandi), v.ModusOperandi);
+    }
+
+    /// <summary>
+    /// Opens the record for editing (taking its lock) and puts the proposed values in the form,
+    /// over what is there. Nothing is saved until the user saves; the proposal is marked applied
+    /// then. Leaving without saving leaves it pending.
+    /// </summary>
+    private async Task CopyProposalIntoFormAsync(NameProposedUpdateDto proposal)
+    {
+        _proposalMessage = null;
+        if (!_modifyMode)
+        {
+            await EnterModifyModeAsync();
+            if (!_modifyMode)
+                return;
+        }
+
+        var v = proposal.Values;
+        if (v.FirstName is not null) _editVm.FirstName = v.FirstName;
+        if (v.MiddleName is not null) _editVm.MiddleName = v.MiddleName;
+        if (v.SuffixId is not null) _editSuffixId = v.SuffixId;
+        if (v.SexId is not null) _editSexId = v.SexId;
+        if (v.RaceId is not null) _editRaceId = v.RaceId;
+        if (v.EthnicityId is not null) _editEthnicityId = v.EthnicityId;
+        if (v.DateOfBirth is not null) _editDateOfBirth = v.DateOfBirth;
+        if (v.PlaceOfBirth is not null) _editVm.PlaceOfBirth = v.PlaceOfBirth;
+        if (v.HeightInches is not null)
+        {
+            _editHeightFeet = v.HeightInches.Value / 12;
+            _editHeightInchesRemainder = v.HeightInches.Value % 12;
+        }
+        if (v.WeightLbs is not null) _editWeightLbs = v.WeightLbs;
+        if (v.HairColorId is not null) _editHairColorId = v.HairColorId;
+        if (v.EyeColorId is not null) _editEyeColorId = v.EyeColorId;
+        if (v.SkinToneId is not null) _editSkinToneId = v.SkinToneId;
+        if (v.DriversLicenseNumber is not null) _editVm.DlNumber = v.DriversLicenseNumber;
+        if (v.DriversLicenseStateId is not null) _editDlStateId = v.DriversLicenseStateId;
+        if (v.SocialSecurityNumber is not null) _editVm.Ssn = v.SocialSecurityNumber;
+        if (v.LocalNumber is not null) _editVm.LocalNumber = v.LocalNumber;
+        if (v.PrimaryPhone is not null || v.PrimaryPhoneExtension is not null)
+            (_editPrimaryPhone, _editPrimaryPhoneExtension) = (v.PrimaryPhone, v.PrimaryPhoneExtension);
+        if (v.WorkPhone is not null || v.WorkPhoneExtension is not null)
+            (_editWorkPhone, _editWorkPhoneExtension) = (v.WorkPhone, v.WorkPhoneExtension);
+        if (v.OtherPhone is not null || v.OtherPhoneExtension is not null)
+            (_editOtherPhone, _editOtherPhoneExtension) = (v.OtherPhone, v.OtherPhoneExtension);
+        if (v.DeceasedDate is not null) _editDeceasedDate = v.DeceasedDate;
+        if (v.IsCitizen is not null) _editIsCitizen = v.IsCitizen.Value;
+        if (v.FingerprintClassification is not null) _editFingerprintClassification = v.FingerprintClassification;
+        if (v.ModusOperandi is not null) _editModusOperandi = v.ModusOperandi;
+
+        _applyingProposalId = proposal.Id;
+        _proposalMessage = "The proposed details are in the form. Check them, change anything that is wrong, then save: "
+            + "the proposal is marked applied when the record is saved. Releasing without saving leaves it waiting.";
+    }
+
+    private async Task DismissProposalAsync(Guid proposalId)
+    {
+        _confirmDismissId = null;
+        _actionError = null;
+        try
+        {
+            await NameService.ResolveProposedUpdateAsync(proposalId, applied: false);
+            _proposalMessage = "Proposed update dismissed. The record was not changed.";
+            _autoLinkedMessage = null; // it points at the proposal, now gone
+            await LoadProposalsAsync();
+        }
+        catch (Exception ex)
+        {
+            _actionError = ex.Message;
+        }
+    }
+
+    internal static string AutoLinkMessage(IReadOnlyList<string> detailsProposed)
+    {
+        const string linked = "No new record was created. The FBI number you entered matches this existing person, "
+            + "so automatic linking opened this record instead. Check it is the same person; if it is not, correct the FBI number on one of the records.";
+        return detailsProposed.Count == 0
+            ? linked + " Everything else you entered already matches this record."
+            : linked + " This record does not hold some of what you entered (" + string.Join(", ", detailsProposed)
+              + "). Those details were not written to it: they wait below as a proposed update, to copy in or dismiss.";
+    }
+
     private Guid _nameId;
     private NameDto? _name;
     private bool _loading = true;
@@ -809,6 +1034,10 @@ else if (_name is not null)
         await LoadAsync();
         await LoadLockTimeoutAsync();
         _canWrite = await AuthState.IsInRoleGroupAsync(RoleGroups.RecordWriters);
+
+        // Left by Create Name when automatic linking used this existing record instead of creating one.
+        if (AutoLinkNotice.TryTake(RecordNumber, out var proposed))
+            _autoLinkedMessage = AutoLinkMessage(proposed);
 
         if (AutoModify && _canWrite && _name?.IsRetired != true)
             await EnterModifyModeAsync();
@@ -1039,6 +1268,8 @@ else if (_name is not null)
                 _sexLabel = _raceLabel = _hairColorLabel = _eyeColorLabel = _dlStateLabel = _suffixLabel = null;
                 _ethnicityLabel = _skinToneLabel = null;
             }
+
+            await LoadProposalsAsync();
         }
         catch (Exception ex)
         {
@@ -1076,6 +1307,7 @@ else if (_name is not null)
 
     private async Task ExitModifyModeAsync()
     {
+        _applyingProposalId = null;
         StopLockTimer();
         _modifyMode = false;
         _showSwitchTypeConfirm = false;
@@ -1163,12 +1395,31 @@ else if (_name is not null)
                 _editNameType == NameTypes.Person ? _editFingerprintClassification : null,
                 _editNameType == NameTypes.Person ? _editModusOperandi : null);
 
+            // The record is saved and its lock still held, so a proposal copied into the form
+            // can be marked applied.
+            string? proposalError = null;
+            if (_applyingProposalId is { } copiedProposalId)
+            {
+                try
+                {
+                    await NameService.ResolveProposedUpdateAsync(copiedProposalId, applied: true);
+                    _proposalMessage = "Proposed update applied to the record.";
+                    _autoLinkedMessage = null; // it points at the proposal, now gone
+                }
+                catch (Exception ex)
+                {
+                    proposalError = "The record was saved, but the proposed update could not be marked applied: " + ex.Message;
+                }
+                _applyingProposalId = null;
+            }
+
             await LoadAsync();
             if (_profilePanel is not null)
                 await _profilePanel.ReloadAsync();
             _editSnapshot = ComputeEditSnapshot();
             _createdForeignRecords.Clear();
             _saveSuccessMessage = "Record saved successfully.";
+            _actionError = proposalError;
             return true;
         }
         catch (Exception ex)

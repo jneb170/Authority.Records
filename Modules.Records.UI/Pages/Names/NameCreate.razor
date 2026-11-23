@@ -5,6 +5,7 @@
 @inject INameService NameService
 @inject IKeyboardShortcutService ShortcutService
 @inject NavigationManager Nav
+@inject NameAutoLinkNotice AutoLinkNotice
 @using Modules.Records.Domain.Common
 
 <AppPageTitle Title="New Name" />
@@ -299,7 +300,7 @@
         _vm.ErrorMessage = null;
         try
         {
-            var recordNumber = await NameService.CreateAsync(
+            var result = await NameService.CreateAsync(
                 _vm.NameType,
                 _vm.LastOrBusinessName,
                 _vm.IsPerson ? _vm.FirstName : null,
@@ -330,7 +331,17 @@
                 _vm.IsPerson ? _vm.SkinToneId : null,
                 _vm.IsPerson && _vm.IsUnidentified);
 
-            Nav.NavigateTo($"/names/{recordNumber}?autoModify=true");
+            // Automatic linking (if an administrator switched it on) used an existing person
+            // instead of creating a duplicate: open that record read-only and say why, once.
+            if (result.LinkedToExisting)
+            {
+                AutoLinkNotice.Set(result.RecordNumber, result.DetailsProposed);
+                Nav.NavigateTo($"/names/{result.RecordNumber}");
+            }
+            else
+            {
+                Nav.NavigateTo($"/names/{result.RecordNumber}?autoModify=true");
+            }
         }
         catch (Exception ex)
         {

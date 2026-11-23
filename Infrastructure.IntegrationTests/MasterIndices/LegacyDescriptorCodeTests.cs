@@ -25,15 +25,15 @@ public sealed class LegacyDescriptorCodeTests : MasterIndexHarness
         var unknownEyes = await Legacy(PicklistTypes.EyeColor, "UNK", "Unknown");
         var edited = await Legacy(PicklistTypes.EyeColor, "OTH", "Other (see notes)"); // not the legacy label
 
-        var recordNumber = await Send(new CreateNameCommand(NameTypes.Person, "Reyes", "Anthony", null, null, hispanic,
-            null, null, null, 69, 175, brownHair, unknownEyes, null, null, null, null, null, false, null));
+        var recordNumber = (await Send(new CreateNameCommand(NameTypes.Person, "Reyes", "Anthony", null, null, hispanic,
+            null, null, null, 69, 175, brownHair, unknownEyes, null, null, null, null, null, false, null))).RecordNumber;
         await using (var db = CreateDb())
         {
             var id = await db.Names.Where(n => n.RecordNumber == recordNumber).Select(n => n.Id).SingleAsync();
             await Send(new RecordNameDescriptorsCommand(id, DateTime.UtcNow.Date, null, 180, null, null, null));
         }
-        var other = await Send(new CreateNameCommand(NameTypes.Person, "Brooks", "Hannah", null, null, white,
-            null, null, null, null, null, blackHair, null, null, null, null, null, null, false, null));
+        var other = (await Send(new CreateNameCommand(NameTypes.Person, "Brooks", "Hannah", null, null, white,
+            null, null, null, null, null, blackHair, null, null, null, null, null, null, false, null))).RecordNumber;
 
         var changed = await Send(new ConvertLegacyDescriptorCodesCommand());
 

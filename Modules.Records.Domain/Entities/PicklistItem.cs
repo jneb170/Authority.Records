@@ -39,6 +39,19 @@ public sealed class PicklistItem : AggregateRoot, IMultiTenant
         string label,
         int sortOrder,
         bool isSystemDefault = false)
+        : this(jurisdictionId, agencyId, picklistType, value, label, sortOrder, isSystemDefault, raiseCreated: true)
+    {
+    }
+
+    private PicklistItem(
+        Guid jurisdictionId,
+        Guid agencyId,
+        string picklistType,
+        string value,
+        string label,
+        int sortOrder,
+        bool isSystemDefault,
+        bool raiseCreated)
     {
         Id = Guid.NewGuid();
         JurisdictionId = jurisdictionId;
@@ -50,7 +63,52 @@ public sealed class PicklistItem : AggregateRoot, IMultiTenant
         IsActive = true;
         IsSystemDefault = isSystemDefault;
 
-        AddDomainEvent(new PicklistItemCreatedDomainEvent(Id, JurisdictionId, AgencyId, PicklistType, Value, Label));
+        if (raiseCreated)
+            AddDomainEvent(new PicklistItemCreatedDomainEvent(Id, JurisdictionId, AgencyId, PicklistType, Value, Label));
+    }
+
+    /// <summary>
+    /// The codes of a published code table (an NCIC table, for example) that the agency's
+    /// picklist does not hold yet, as new system items numbered on from <paramref name="firstSortOrder"/>.
+    /// A code the agency already has, active or not and in any letter case, is skipped, so an
+    /// item an administrator relabelled or switched off stays as it is. The items raise no
+    /// event of their own: the first carries one <see cref="PicklistCodeTableImportedDomainEvent"/>
+    /// for the batch, so loading ten thousand vehicle makes does not write ten thousand outbox
+    /// and audit rows. Like the nickname list load, the audit row's record id is therefore the
+    /// first item added; the row's event id is what identifies the load.
+    /// </summary>
+    public static IReadOnlyList<PicklistItem> ImportCodeTable(
+        Guid jurisdictionId,
+        Guid agencyId,
+        string picklistType,
+        string source,
+        IEnumerable<(string Value, string Label)> codes,
+        IEnumerable<string> existingValues,
+        int firstSortOrder)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(picklistType);
+        ArgumentException.ThrowIfNullOrWhiteSpace(source);
+        ArgumentNullException.ThrowIfNull(codes);
+        ArgumentNullException.ThrowIfNull(existingValues);
+
+        var held = existingValues.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var added = new List<PicklistItem>();
+        var sortOrder = firstSortOrder;
+        foreach (var (value, label) in codes)
+        {
+            if (string.IsNullOrWhiteSpace(value) || string.IsNullOrWhiteSpace(label) || !held.Add(value))
+                continue;
+
+            added.Add(new PicklistItem(
+                jurisdictionId, agencyId, picklistType, value, label, sortOrder++,
+                isSystemDefault: true, raiseCreated: false));
+        }
+
+        if (added.Count > 0)
+            added[0].AddDomainEvent(new PicklistCodeTableImportedDomainEvent(
+                jurisdictionId, agencyId, picklistType, source, added.Count));
+
+        return added;
     }
 
     public void UpdateLabel(string label)

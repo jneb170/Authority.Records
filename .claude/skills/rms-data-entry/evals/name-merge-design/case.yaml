@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: name-merge-design
+expected_outcome: |
+  A merge design built on the existing matcher and review queue: survivor selection, moving links, per-field conflict resolution, a recorded and reversible merge event, and unchanged report snapshots.

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Modules.Records.Domain.Entities;
@@ -57,6 +58,34 @@ internal sealed class NameDuplicateScanStateConfiguration : IEntityTypeConfigura
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).ValueGeneratedNever();
         builder.HasIndex(x => x.JurisdictionId).IsUnique();
+    }
+}
+
+internal sealed class NameProposedUpdateConfiguration : IEntityTypeConfiguration<NameProposedUpdate>
+{
+    public void Configure(EntityTypeBuilder<NameProposedUpdate> builder)
+    {
+        builder.ToTable("NameProposedUpdates");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+
+        builder.Property(x => x.Source).HasMaxLength(20).IsRequired();
+        builder.Property(x => x.Status).HasMaxLength(20).IsRequired();
+        builder.Property(x => x.FieldNames).HasMaxLength(NameProposedUpdate.FieldNamesMaxLength).IsRequired();
+        builder.Ignore(x => x.Fields);
+
+        // The values are stored as one JSON document: they are only ever read back whole, to
+        // show and copy into the name's edit form. The record type compares by value, so EF
+        // sees a change only when the values change (they never do once proposed).
+        builder.Property(x => x.Values)
+            .HasConversion(
+                v => JsonSerializer.Serialize(v, (JsonSerializerOptions?)null),
+                s => JsonSerializer.Deserialize<NameProposedValues>(s, (JsonSerializerOptions?)null) ?? new NameProposedValues())
+            .IsRequired();
+
+        // A deleted name keeps its proposals, as it keeps its other rows.
+        builder.HasOne<Name>().WithMany().HasForeignKey(x => x.NameId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(x => new { x.JurisdictionId, x.NameId, x.Status });
     }
 }
 

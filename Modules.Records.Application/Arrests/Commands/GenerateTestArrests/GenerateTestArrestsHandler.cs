@@ -395,7 +395,7 @@ public sealed class GenerateTestArrestsHandler : IRequestHandler<GenerateTestArr
             dlStateId = TestDataFakeNameGenerator.PickRandom(stateIds);
         }
 
-        var recordNumber = await _sender.Send(
+        var recordNumber = (await _sender.Send(
             new CreateNameCommand(
                 NameType: NameTypes.Person,
                 LastOrBusinessName: TestDataFakeNameGenerator.PickLastName(),
@@ -423,7 +423,7 @@ public sealed class GenerateTestArrestsHandler : IRequestHandler<GenerateTestArr
                 WorkPhoneExtension: null,
                 OtherPhone: null,
                 OtherPhoneExtension: null),
-            cancellationToken);
+            cancellationToken)).RecordNumber;
 
         var nameId = await _dbContext.Names
             .AsNoTracking()

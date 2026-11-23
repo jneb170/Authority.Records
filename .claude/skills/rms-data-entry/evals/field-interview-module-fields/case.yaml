@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: field-interview-module-fields
+expected_outcome: |
+  A field list for a field interview record built as its own module, linking to the master indices, with coded contact reasons and a legal basis.

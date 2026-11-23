@@ -122,9 +122,9 @@ public sealed class ArrestSoftDeleteProjectionTests : ProjectionHarness
 
     private async Task<(long recordNumber, Guid id)> CreateArrestAsync()
     {
-        var nameRecord = await Send(new CreateNameCommand(
+        var nameRecord = (await Send(new CreateNameCommand(
             "Person", "Smith", "John", null, null, null, null, null, null, null, null, null, null,
-            null, null, null, null, null, false, null));
+            null, null, null, null, null, false, null))).RecordNumber;
         var name = await Send(new GetNameByRecordNumberQuery(nameRecord));
 
         var recordNumber = await Send(new CreateArrestCommand(name!.Id, DateTime.UtcNow.AddMinutes(-30), []));
@@ -166,9 +166,9 @@ public sealed class NameSoftDeleteProjectionTests : ProjectionHarness
 
     private async Task<(long recordNumber, Guid id)> CreateNameAsync()
     {
-        var recordNumber = await Send(new CreateNameCommand(
+        var recordNumber = (await Send(new CreateNameCommand(
             "Person", "Smith", "John", null, null, null, null, null, null, null, null, null, null,
-            null, null, null, null, null, false, null));
+            null, null, null, null, null, false, null))).RecordNumber;
         var dto = await Query(recordNumber);
         return (recordNumber, dto!.Id);
     }

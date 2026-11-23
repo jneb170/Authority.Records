@@ -425,6 +425,8 @@ internal sealed class ProjectionUpdateTestDbContext(DbContextOptions<ProjectionU
     public DbSet<NameMatchKeyReadModel> NameMatchKeyReadModels => throw new NotImplementedException();
     public DbSet<NameNickname> NameNicknames => throw new NotImplementedException();
     public DbSet<NameDuplicateCandidate> NameDuplicateCandidates => throw new NotImplementedException();
+    public DbSet<NameProposedUpdate> NameProposedUpdates => throw new NotImplementedException();
+    public DbSet<Modules.Records.Domain.Common.JurisdictionConfiguration> JurisdictionConfigurations => throw new NotImplementedException();
     public DbSet<NameDuplicateScanState> NameDuplicateScanStates => throw new NotImplementedException();
     public DbSet<NameMerge> NameMerges => throw new NotImplementedException();
 
@@ -435,6 +437,10 @@ internal sealed class ProjectionUpdateTestDbContext(DbContextOptions<ProjectionU
     {
         // The report's copy of a person is an owned value of the involvement, as in AppDbContext.
         modelBuilder.Entity<NameInvolvement>().OwnsOne(x => x.Snapshot);
+
+        // Unused here, and its JSON-converted values need the production mapping.
+
+        modelBuilder.Ignore<NameProposedUpdate>();
         modelBuilder.Entity<IncidentReadModel>().HasKey(x => x.Id);
         modelBuilder.Entity<ArrestReadModel>().HasKey(x => x.Id);
         modelBuilder.Entity<CitationReadModel>().HasKey(x => x.Id);

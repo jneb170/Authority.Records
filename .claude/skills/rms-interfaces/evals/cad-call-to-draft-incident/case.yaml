@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: cad-call-to-draft-incident
+expected_outcome: |
+  An inbound interface design: port and adapter, explicit tenant resolution, MediatR commands, idempotency on the CAD event number, index matching, and CAD-owned fields read-only.

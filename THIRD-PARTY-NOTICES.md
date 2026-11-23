@@ -22,3 +22,22 @@ licence.
 - **Changes:** none to the contents. Line endings are LF in this repository (the original uses
   CRLF). The application reads only the `has_nickname` rows and normalises names for comparison
   when it loads them.
+
+## NIEM NCIC code list
+
+- **What:** the files under `Modules.Records.Application/Picklists/Ncic/Data`, thirteen NCIC
+  code tables (person descriptors, vehicle colour, make, style and plate type, gun type and
+  make, article type; 15,892 codes in all). They are embedded in the application and an
+  administrator loads them into the agency's picklists from each list's page.
+- **Source:** `xsd/codes/ncic.xsd` of <https://github.com/niemopen/niem-model>, NIEM Model 6.0
+  (tag `6.0-ps02`, commit `d6e74ac2edf30f5096973c25dbf3c13555466582`, 29 April 2025). The code
+  values are the FBI's National Crime Information Center codes as NIEM publishes them.
+- **Authors:** the NIEM Open project (OASIS Open), from code values maintained by the FBI
+  Criminal Justice Information Services Division.
+- **Licence:** Creative Commons Attribution 4.0 International
+  (<https://creativecommons.org/licenses/by/4.0/>), as stated in the project's `LICENSE.md`.
+- **Changes:** `scripts/ncic-codes/extract_niem_ncic.py` extracts the thirteen tables and writes
+  them as tab-separated files. It collapses whitespace in the text, writes NIEM's `%` separator
+  as ` - `, shortens texts over 200 characters, skips values that are not a plain code (the
+  vehicle colour `MUL/COL`), and writes the gun type published under `--` as `PA` (pistol,
+  automatic). Its header documents each change.
