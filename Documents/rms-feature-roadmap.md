@@ -49,6 +49,11 @@ kept so far:
 product is shortlisted or wins, 3 is a clear benefit an evaluator would notice, 1 is
 nice to have.
 
+**Depends on** lines match the matrix in `Documents/rms-feature-dependencies.md` and use
+its three kinds of dependency: "builds on" items must exist before this one can be built;
+"before go-live" items must be done before an agency puts real records in this feature;
+"later stage with" items add a stage to this one later, and neither waits for the other.
+
 **Tiers:**
 
 | Tier | Rule |
@@ -198,11 +203,11 @@ later item. Items 1.1 to 1.6 make the existing modules trustworthy. Items
 1.7 to 1.21 complete the records set. Items 1.22 to 1.24 are standard but less often
 decisive for the small and mid-sized Texas agencies this product suits. Item 1.25, the
 API, was added after the dependency analysis. It is numbered last, but the build order
-schedules it early because decision D0 depends on it.
+schedules it early because it is needed whichever way decision D0 goes.
 
 ### 1.1 Supervisor report review and approval
 
-Effort M · Value 5 · Status: not built · Depends on: #123
+Effort M · Value 5 · Status: not built · Depends on: builds on #123; later stage with 1.3
 
 **Why.** Every RMS routes reports to a supervisor before they become official. Today an
 incident moves Draft → Open → Closed → Archived with no review step. Cases already have
@@ -225,7 +230,7 @@ audit trail with who and when.
 
 ### 1.2 NIBRS completion
 
-Effort L · Value 5 · Status: offenses, victims and offenders in #181 · Depends on: #181
+Effort L · Value 5 · Status: offenses, victims and offenders in #181 · Depends on: builds on #181, #126; before go-live, #134; later stage with #183
 
 **Why.** Texas agencies must report NIBRS, and RFPs ask for a certified state submission.
 
@@ -249,7 +254,7 @@ it for resubmission.
 
 ### 1.3 Permissions model
 
-Effort L · Value 5 · Status: six flat roles, a role check on every request · Depends on: decision D5
+Effort L · Value 5 · Status: six flat roles, a role check on every request · Depends on: builds on decision D5; later stage with 1.12
 
 **Why.** The CJIS Security Policy requires least privilege, and any agency larger than a
 handful of officers needs to keep juvenile, sealed, sensitive and internal affairs records
@@ -305,7 +310,7 @@ recorded as the agency's responsibility.
 
 ### 1.6 Production readiness for real criminal justice information
 
-Effort L · Value 5 · Status: single Lightsail instance, SQLite, daily snapshots, no monitoring · Depends on: decisions D2 and D3
+Effort L · Value 5 · Status: single Lightsail instance, SQLite, daily snapshots, no monitoring · Depends on: builds on decision D2, decision D3; before go-live, #133
 
 **Why.** No agency will put live records on the current demo deployment, and an evaluator
 asks for uptime, backup and CJIS evidence before features.
@@ -327,7 +332,7 @@ evidence package is complete enough to hand to a CJIS Systems Agency auditor.
 
 ### 1.7 Report prints and general data export
 
-Effort M · Value 4 · Status: Texas citation PDF and a name print · Depends on: 1.3 for restricted fields
+Effort M · Value 4 · Status: Texas citation PDF and a name print · Depends on: before go-live, 1.3, 1.4
 
 **Scope.** A printable, paginated PDF for incidents (front page, persons, offenses,
 narratives), arrests and cases; CSV export of any list view; every print and export audited
@@ -338,7 +343,7 @@ can be exported to CSV under the same visibility rules as the screen.
 
 ### 1.8 Attachments on any record
 
-Effort M · Value 4 · Status: mugshots only · Depends on: 1.6 for encryption at rest
+Effort M · Value 4 · Status: mugshots only · Depends on: before go-live, 1.6; later stage with 1.20
 
 **Scope.** Files, photos and PDFs on incidents, arrests, citations, cases and index
 records, with a type, description and author. Storage follows the mugshot pattern
@@ -371,7 +376,7 @@ Done when a Group A incident with property passes every NIBRS rule.
 
 ### 1.11 Property and evidence custody
 
-Effort L · Value 5 · Status: not built · Depends on: 1.10, 1.3 for separation of duties
+Effort L · Value 5 · Status: not built · Depends on: builds on 1.10; before go-live, 1.3
 
 **Why.** Every RFP lists evidence with chain of custody and barcode tracking, and a broken
 chain of custody can lose a prosecution.
@@ -413,7 +418,7 @@ it (Mark43 markets this as Universal Search).
 
 ### 1.15 Texas NIBRS submission file and submission tracking
 
-Effort L · Value 5 · Status: not built · Depends on: 1.2
+Effort L · Value 5 · Status: not built · Depends on: builds on 1.2; before go-live, #134; later stage with 1.10N
 
 **Scope.**
 - Build the submission from a projection, format it with a pure formatter, and store each
@@ -427,7 +432,7 @@ Effort L · Value 5 · Status: not built · Depends on: 1.2
 
 ### 1.16 Warrants
 
-Effort L · Value 4 · Status: not built · Depends on: 1.9 for vehicle fields
+Effort L · Value 4 · Status: not built · Depends on: builds on #180; before go-live, 1.3; later stage with 1.9
 
 **Scope.** Local warrant file: type, issuing court and judge, charges, bond, the wanted
 person, service attempts, served or recalled, and the person's warrant status on their name
@@ -439,7 +444,7 @@ records the arrest link and clears it.
 
 ### 1.17 Field interviews and field contacts
 
-Effort M · Value 3 · Status: not built · Depends on: none
+Effort M · Value 3 · Status: not built · Depends on: before go-live, 1.3; later stage with 1.9
 
 Person, location, vehicle, reason, time and officer for a contact that is not an incident,
 searchable from the name index. Keep the data separable for intelligence retention rules
@@ -455,7 +460,7 @@ persons' name records. See the `texas-arrest-to-court` skill.
 
 ### 1.19 Records release and redaction (Texas Public Information Act)
 
-Effort L · Value 5 · Status: not built · Depends on: 1.3, 1.7
+Effort L · Value 5 · Status: not built · Depends on: builds on 1.7, #183; before go-live, 1.3
 
 **Why.** Records requests are rising fast (Albuquerque up 69% this year), and Texas law
 sets deadlines: an agency that wants to withhold must generally ask the Attorney General
@@ -476,7 +481,7 @@ reason for each redaction, and see every request approaching its deadline.
 
 ### 1.20 Sealing, nondisclosure and expunction
 
-Effort L · Value 5 · Status: soft delete only · Depends on: 1.3
+Effort L · Value 5 · Status: soft delete only · Depends on: before go-live, 1.3
 
 **Why.** An expunction order (Code Crim. Proc. ch. 55A) requires the agency to return or
 destroy the records and delete index references. Soft delete does not do that, and the
@@ -499,7 +504,7 @@ carried out without keeping the expunged identifiers.
 
 ### 1.21 Standard reports and statistics
 
-Effort M · Value 4 · Status: dashboard counts, recent activity, activity map · Depends on: 1.2, 1.12
+Effort M · Value 4 · Status: dashboard counts, recent activity, activity map · Depends on: builds on 1.2, 1.12; before go-live, #134, 1.3
 
 Daily activity and media blotter, offenses by period and area, arrests by charge,
 citations by officer, case workload and aging, clearance rates. Every number can be drilled
@@ -508,7 +513,7 @@ Printable and exportable.
 
 ### 1.22 Booking record
 
-Effort L · Value 3 · Status: not built · Depends on: 1.8
+Effort L · Value 3 · Status: not built · Depends on: later stage with 1.8
 
 For agencies with holding facilities: booking against an arrest, prisoner property,
 screening questions, release, and Texas magistration and release-deadline timers (see the
@@ -516,7 +521,7 @@ screening questions, release, and Texas magistration and release-deadline timers
 
 ### 1.23 Field-usable layout on tablets and phones
 
-Effort M · Value 4 · Status: desktop-first; #132 lists phone layout problems · Depends on: #132
+Effort M · Value 4 · Status: desktop-first; #132 lists phone layout problems · Depends on: builds on #132
 
 Every entry screen usable on an in-car laptop or tablet: touch-sized controls, no
 horizontal scroll, fast keyboard paths kept. This is online-only; offline is 3.10 and
@@ -524,7 +529,7 @@ decision D1.
 
 ### 1.24 Administrative modules
 
-Effort L each · Value 2 · Status: not built · Depends on: 1.3 for personnel
+Effort L each · Value 2 · Status: not built · Depends on: later stage with 1.3
 
 The LEITSC specification lists personnel and training, equipment, fleet, permits and
 licensing, and civil process. Agencies often run these in city HR, fleet or court
@@ -597,7 +602,7 @@ behind interfaces) suits them.
 
 ### 3.1 Data portability guarantee
 
-Effort M · Value 5 · Depends on: 1.7
+Effort M · Value 5 · Depends on: builds on 1.7; before go-live, 1.4; later stage with 1.9, 1.10, 1.25
 
 **Why.** Agencies complain of vendor lock-in and export fees, and migrations fail on data
 nobody can get out cleanly. A product that promises "your data, complete, any time, no
@@ -612,7 +617,7 @@ re-imports it into an empty instance with every record and link intact.
 
 ### 3.2 Legacy import toolkit with reconciliation
 
-Effort L · Value 5 · Depends on: 1.9, 1.10 for full coverage
+Effort L · Value 5 · Depends on: builds on 3.1; later stage with 1.9, 1.10
 
 **Why.** Data migration is the most common reason RMS replacements fail. The playbook in
 `.claude/skills/production-operations/references/legacy-data-import.md` already describes
@@ -642,7 +647,7 @@ order reached every copy, including copies shared with other agencies.
 
 ### 3.4 Release and redaction workbench
 
-Effort L · Value 5 · Depends on: 1.19
+Effort L · Value 5 · Depends on: builds on 1.19
 
 **Why.** Records units are overwhelmed, and redaction tools are separate from the RMS.
 Phoenix now blurs every released video frame by default to keep up.
@@ -654,7 +659,7 @@ to external video redaction for camera footage (4.7).
 
 ### 3.5 AI narrative drafting with provenance and disclosure
 
-Effort L · Value 5 · Depends on: decision D4, 1.1
+Effort L · Value 5 · Depends on: builds on decision D4, 1.1
 
 **Why.** AI drafting is the fastest-growing feature in the market, and the courtroom
 concern with current tools is that nobody can tell which sentence came from where.
@@ -677,7 +682,7 @@ officer's changes, and the source of each sentence, and the print states that AI
 
 ### 3.6 AI review assistant for supervisors
 
-Effort L · Value 4 · Depends on: 1.1, 3.5's provider decision
+Effort L · Value 4 · Depends on: builds on 1.1, decision D4; later stage with #181
 
 Flags, for a reviewer to accept or ignore: narrative statements that contradict the
 structured fields (time, location, persons), offense elements that the narrative does not
@@ -705,7 +710,7 @@ is a deadline and a liability, and the stop data is already captured on citation
 
 ### 3.8 Prosecutor portal
 
-Effort L · Value 4 · Depends on: 1.3, 1.7
+Effort L · Value 4 · Depends on: builds on 1.3, 1.7; before go-live, 1.6
 
 For counties without an electronic filing system: a secure, read-only portal where the
 prosecutor receives the filing packet, requests supplements, and records charging
@@ -714,7 +719,7 @@ tracking. This is the "enter once through to court" gap for small counties.
 
 ### 3.9 Turnkey hosted tier for small agencies
 
-Effort L · Value 5 · Depends on: 1.6, decision D3
+Effort L · Value 5 · Depends on: builds on 1.6
 
 **Why.** Small agencies have no IT staff, and the single-container deployment already suits
 them. What is missing is everything that lets them trust it.
@@ -725,7 +730,7 @@ transparent pricing.
 
 ### 3.10 Offline field reporting
 
-Effort XL · Value 4 · Depends on: decision D1, 1.23, 1.25
+Effort XL · Value 4 · Depends on: builds on decision D1, 1.23, 1.25
 
 For rural areas without coverage: write reports offline on a laptop or tablet and sync
 when connected, with conflict handling against record locks. Blazor Server cannot do this,
@@ -810,12 +815,12 @@ outline:
    defects.
 1. **Core expected features and the go-live gate:** 1.25 API, 1.3 permissions, 1.7 prints
    and export, 1.6 production readiness, 1.4 audit, 1.1 report approval, 1.10 property
-   index, 1.2 NIBRS completion, 1.19 records release, 1.13 organizations and 1.5
-   sessions. After this phase a pilot agency could put real records in the modules that
-   exist.
-2. **The rest of tier 1:** the NIBRS property segment, sealing and expunction, vehicles,
-   reports, field layout, attachments, locations, contacts, evidence, search, protection
-   orders, the NIBRS submission file and warrants.
+   index, 1.2 NIBRS completion, 1.19 records release, 1.12 location upgrade and 1.5
+   sessions. When 1.5 finishes, the go-live gate is closed and a pilot agency could put
+   real records in the modules that exist.
+2. **The rest of tier 1:** the NIBRS property segment, sealing and expunction,
+   organizations, vehicles, reports, field layout, attachments, contacts, evidence,
+   search, protection orders, the NIBRS submission file and warrants.
 3. **Tier 2 easy wins.**
 4. **Tier 3 differentiators**, with 4.2 and 4.10 to complete the second stages of 3.7 and
    3.3.

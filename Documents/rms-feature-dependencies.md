@@ -45,9 +45,10 @@ with each other; they are not a calendar.
 
 ## What the dependencies show
 
-- **The graph is shallow and wide.** The longest build chain among scheduled items is four
-  items long (`#123 → 1.1 → 3.5 → 3.6`). Once the six decisions and three in-flight PRs
-  are done, 36 scheduled items have no unfinished build dependency. The limit on parallel work
+- **The graph is shallow and wide.** No build chain among scheduled items is longer than
+  three items (for example `#181 → 1.2 → 1.15`, `#180 → 1.10 → 1.11` and
+  `1.7 → 1.19 → 3.4`). Once the six decisions and three in-flight PRs are done, 36
+  scheduled items have no unfinished build dependency. The limit on parallel work
   is code areas that would collide (see [Working in parallel](#working-in-parallel)), not
   dependencies.
 - **Permissions (1.3) gates going live, not building.** It is a build dependency for only
@@ -56,23 +57,25 @@ with each other; they are not a calendar.
   are finished, but do not hold other work for it.
 - **The go-live gate** for a pilot agency's real records is: #133 security headers, #134
   time handling, 1.3 permissions, 1.4 audit, 1.5 sessions and 1.6 production readiness
-  (with decisions D2 and D3). In the schedule below it closes at unit 16.5, the end of
-  phase 1.
-- **Four early items unblock most of the rest:**
-  - #126 and #181 (NIBRS) feed 1.2, which feeds 1.10N, 1.15 and 1.21.
+  (with decisions D2 and D3). In the schedule below it closes at unit 16.5, when 1.5
+  finishes.
+- **Four groups of early items unblock most of the rest:**
+  - #126 and #181 (NIBRS) feed 1.2, which feeds 1.10N, 1.15 and 1.21 (1.21 also needs
+    1.12, for reporting by area).
   - #180 (NCIC code tables) feeds 1.9 vehicles, 1.10 property and 1.16 warrants.
   - 1.7 prints and export feeds 1.19 release, 3.1 portability and 3.8 the prosecutor
     portal.
   - D5 (permissions model) feeds 1.3, and D0 (technology stack) feeds D1.
-- **Correction to the roadmap.** The roadmap had the whole of 1.10 depending on 1.2. Only
+- **Corrections to the roadmap.** The roadmap had the whole of 1.10 depending on 1.2. Only
   the NIBRS property segment does. This document splits it out as **1.10N**, so the property
-  index and evidence custody no longer wait for NIBRS work.
+  index and evidence custody no longer wait for NIBRS work. Every "Depends on" line in the
+  roadmap now matches this matrix and names the kind of each dependency.
 - **One new expected item, 1.25: an authenticated HTTP API** over the existing MediatR
   requests. RFPs ask for full APIs, and an offline field client (3.10), a native app (6.1),
   an inbound CAD interface (1G.2) and any replacement front end all need one. It is scheduled
   early, for the reason in the next section.
 - **More tracks help, with diminishing returns.** With the area rule below, the scheduled
-  items take 134 units on one track, 68 on two, 46.5 on three and 35 on four. The build
+  items take 134 units on one track, 68 on two, 46 on three and 34 on four. The build
   order below assumes three tracks: for example three concurrent Claude Code sessions, each
   working in a different area.
 
@@ -114,10 +117,15 @@ above are in those layers.
 - Choose between A and B before phase 2, based on two questions: do your target agencies
   need offline field reporting (D1), and do you expect to hire front-end developers? If
   either answer is yes, B is the better long-term path.
-- If you choose B, add an item "front-end shell" (effort L: sign-in, layout, navigation,
-  the shared form components) after 1.25. Build the phase 2 entry screens (1.9, 1.11, 1.16,
-  1.17, 1.18) in the new front end, so they are not built twice. Keep the remaining Blazor
-  pages until each is next changed.
+- If you choose B, add an item "front-end shell" (effort L, 4 units: sign-in, layout,
+  navigation, the shared form components) after 1.25. The schedule and unit totals in this
+  document do not include it.
+- Under B, build the phase 2 entry screens (1.9, 1.11, 1.13, 1.16, 1.17, 1.18, 1.20) in the
+  new front end, so they are not built twice. Phase 1 also adds screens: the new 1.10
+  property index and 1.19 records release, and changes to the incident pages for 1.1 and
+  1.2. For those, either build the domain and application layers in phase 1 and the screens
+  once the shell exists, or build the screens in Blazor and accept migrating them later.
+  Keep the remaining Blazor pages until each is next changed.
 
 This is a judgment call, not a researched comparison. If you want, a separate piece of work
 can test it by building one screen, for example 1.17 field contacts, both ways against 1.25.
@@ -150,6 +158,7 @@ flowchart LR
     nP183["P183 Persons on incidents (#183)"]
     n1_9["1.9 Vehicle index"]
     n1_10["1.10 Property index"]
+    n1_12["1.12 Location index upgrade"]
     n1_13["1.13 Organization index"]
     n1_14["1.14 Search across all indices"]
     nP181["P181 NIBRS offense, victim, offender …"]
@@ -191,6 +200,7 @@ flowchart LR
   n1_7 --> n1_19
   nP183 --> n1_19
   n1_2 --> n1_21
+  n1_12 --> n1_21
   ni132 --> n1_23
   n1_4 --> n2_3
   n1_1 --> n2_6
@@ -201,7 +211,7 @@ flowchart LR
   nD4 --> n3_5
   n1_1 --> n3_5
   n1_1 --> n3_6
-  n3_5 --> n3_6
+  nD4 --> n3_6
   n1_3 --> n3_8
   n1_7 --> n3_8
   n1_6 --> n3_9
@@ -214,42 +224,42 @@ Rows depend on columns. **B** build, **G** go-live, **E** extends. The table sho
 scheduled item that has a dependency, against every item something depends on. The CSV
 holds the full matrix of all items, including tiers 1G, 5 and 6.
 
-| Feature | D0 | D2 | D3 | D4 | D5 | P180 | P181 | P183 | #123 | #126 | #132 | #133 | #134 | 1.1 | 1.2 | 1.3 | 1.4 | 1.6 | 1.7 | 1.9 | 1.10 | 1.10N | 1.12 | 1.13 | 1.19 | 1.20 | 1.25 | 3.1 | 3.5 | 4.2 | 4.10 |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| D1 Field client: online-only or offline-capable | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 1.1 Supervisor report review and approval |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  | E |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 1.2 NIBRS completion |  |  |  |  |  |  | B | E |  | B |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 1.3 Permissions model |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | E |  |  |  |  |  |  |  |  |
-| 1.6 Production readiness |  | B | B |  |  |  |  |  |  |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 1.7 Report prints and data export |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 1.8 Attachments on any record |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  |  |  |  |  | E |  |  |  |  |  |
-| 1.9 Vehicle index |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 1.10 Property index |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 1.10N NIBRS property segment (second part of 1.10) |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |
-| 1.11 Property and evidence custody |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |
-| 1.14 Search across all indices |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  | B | B |  |  | B |  |  |  |  |  |  |  |
-| 1.15 Texas NIBRS submission file |  |  |  |  |  |  |  |  |  |  |  |  | G |  | B |  |  |  |  |  |  | E |  |  |  |  |  |  |  |  |  |
-| 1.16 Warrants |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  | G |  |  |  | E |  |  |  |  |  |  |  |  |  |  |  |
-| 1.17 Field interviews and contacts |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  | E |  |  |  |  |  |  |  |  |  |  |  |
-| 1.19 Records release and redaction |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  | G |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |
-| 1.20 Sealing, nondisclosure, expunction |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 1.21 Standard reports and statistics |  |  |  |  |  |  |  |  |  |  |  |  | G |  | B | G |  |  |  |  |  |  | E |  |  |  |  |  |  |  |  |
-| 1.23 Field-usable layout |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 1.25 Authenticated HTTP API over the MediatR requests |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G | G | G |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 2.2 "My work" queue |  |  |  |  |  |  |  |  |  |  |  |  |  | E |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 2.3 Per-record access log |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 2.6 Completeness checklist before submit |  |  |  |  |  |  | E |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 3.1 Data portability guarantee |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  | B | E | E |  |  |  |  |  | E |  |  |  |  |
-| 3.2 Legacy import toolkit |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | E | E |  |  |  |  |  |  | B |  |  |  |
-| 3.3 Expunction to every copy (stage 1) |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  | E |
-| 3.4 Release and redaction workbench |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |
-| 3.5 AI drafting with provenance |  |  |  | B |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 3.6 AI review assistant |  |  |  |  |  |  | E |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |
-| 3.7 Texas compliance pack (stage 1) |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | E |  |
-| 3.8 Prosecutor portal |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  | G | B |  |  |  |  |  |  |  |  |  |  |  |  |
-| 3.9 Turnkey hosted tier |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 4.2 Use-of-force and pursuit reports |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 4.10 Explicit cross-agency sharing |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| Feature | D0 | D2 | D3 | D4 | D5 | P180 | P181 | P183 | #123 | #126 | #132 | #133 | #134 | 1.1 | 1.2 | 1.3 | 1.4 | 1.6 | 1.7 | 1.9 | 1.10 | 1.10N | 1.12 | 1.13 | 1.19 | 1.20 | 1.25 | 3.1 | 4.2 | 4.10 |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| D1 Field client: online-only or offline-capable | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 1.1 Supervisor report review and approval |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  | E |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 1.2 NIBRS completion |  |  |  |  |  |  | B | E |  | B |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 1.3 Permissions model |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | E |  |  |  |  |  |  |  |
+| 1.6 Production readiness |  | B | B |  |  |  |  |  |  |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 1.7 Report prints and data export |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G | G |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 1.8 Attachments on any record |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  |  |  |  |  | E |  |  |  |  |
+| 1.9 Vehicle index |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 1.10 Property index |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 1.10N NIBRS property segment (second part of 1.10) |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |
+| 1.11 Property and evidence custody |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  |  | B |  |  |  |  |  |  |  |  |  |
+| 1.14 Search across all indices |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  | B | B |  |  | B |  |  |  |  |  |  |
+| 1.15 Texas NIBRS submission file |  |  |  |  |  |  |  |  |  |  |  |  | G |  | B |  |  |  |  |  |  | E |  |  |  |  |  |  |  |  |
+| 1.16 Warrants |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  | G |  |  |  | E |  |  |  |  |  |  |  |  |  |  |
+| 1.17 Field interviews and contacts |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  | E |  |  |  |  |  |  |  |  |  |  |
+| 1.19 Records release and redaction |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  | G |  |  | B |  |  |  |  |  |  |  |  |  |  |  |
+| 1.20 Sealing, nondisclosure, expunction |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 1.21 Standard reports and statistics |  |  |  |  |  |  |  |  |  |  |  |  | G |  | B | G |  |  |  |  |  |  | B |  |  |  |  |  |  |  |
+| 1.23 Field-usable layout |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 1.25 Authenticated HTTP API over the MediatR requests |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G | G | G |  |  |  |  |  |  |  |  |  |  |  |  |
+| 2.2 "My work" queue |  |  |  |  |  |  |  |  |  |  |  |  |  | E |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 2.3 Per-record access log |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 2.6 Completeness checklist before submit |  |  |  |  |  |  | E |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 3.1 Data portability guarantee |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  | B | E | E |  |  |  |  |  | E |  |  |  |
+| 3.2 Legacy import toolkit |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | E | E |  |  |  |  |  |  | B |  |  |
+| 3.3 Expunction to every copy (stage 1) |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  | E |
+| 3.4 Release and redaction workbench |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |
+| 3.5 AI drafting with provenance |  |  |  | B |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 3.6 AI review assistant |  |  |  | B |  |  | E |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 3.7 Texas compliance pack (stage 1) |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | E |  |
+| 3.8 Prosecutor portal |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  | G | B |  |  |  |  |  |  |  |  |  |  |  |
+| 3.9 Turnkey hosted tier |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |
+| 4.2 Use-of-force and pursuit reports |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 4.10 Explicit cross-agency sharing |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 
 ## Build order
 
@@ -264,6 +274,8 @@ holds the full matrix of all items, including tiers 1G, 5 and 6.
 - **Within a tier:** items that unblock the most other work (counting build and go-live
   dependencies) go first, then the best value for the effort.
 - **One item per area at a time**, so that two sessions do not edit the same code at once.
+  This is also why 3.6 follows 3.5: both are in the AI area, though 3.6 does not depend on
+  3.5.
 - **The API (1.25) is placed early** on purpose, because of decision D0.
 
 **Left out of the schedule**, as in the roadmap:
@@ -289,7 +301,7 @@ sequence that does not wait on the others except where the graph says so.
 
 | Track | Items in order (effort, units) |
 |---|---|
-| 1 | 1.3 Permissions model (L, 5.5–9.5) → 1.4 Complete audit (M, 9.5–11.5) → 1.10 Property index (L, 11.5–15.5) → 1.13 Organization index (M, 15.5–17.5) |
+| 1 | 1.3 Permissions model (L, 5.5–9.5) → 1.4 Complete audit (M, 9.5–11.5) → 1.10 Property index (L, 11.5–15.5) → 1.12 Location index upgrade (M, 15.5–17.5) |
 | 2 | 1.25 Authenticated HTTP API over the MediatR requests (L, 5–9) → 1.6 Production readiness (L, 9–13) → 1.19 Records release and redaction (L, 13–17) |
 | 3 | 1.7 Report prints and data export (M, 7.5–9.5) → 1.1 Supervisor report review and approval (M, 9.5–11.5) → 1.2 NIBRS completion (L, 11.5–15.5) → 1.5 Session and password hardening (S, 15.5–16.5) |
 
@@ -297,7 +309,7 @@ sequence that does not wait on the others except where the graph says so.
 
 | Track | Items in order (effort, units) |
 |---|---|
-| 1 | 1.9 Vehicle index (L, 17.5–21.5) → 1.12 Location index upgrade (M, 21.5–23.5) → 1.14 Search across all indices (M, 23.5–25.5) → 1.15 Texas NIBRS submission file (L, 25.5–29.5) |
+| 1 | 1.13 Organization index (M, 17.5–19.5) → 1.9 Vehicle index (L, 19.5–23.5) → 1.14 Search across all indices (M, 23.5–25.5) → 1.15 Texas NIBRS submission file (L, 25.5–29.5) |
 | 2 | 1.20 Sealing, nondisclosure, expunction (L, 17–21) → 1.8 Attachments on any record (M, 21–23) → 1.11 Property and evidence custody (L, 23–27) |
 | 3 | 1.10N NIBRS property segment (second part of 1.10) (M, 16.5–18.5) → 1.21 Standard reports and statistics (M, 18.5–20.5) → 1.23 Field-usable layout (M, 20.5–22.5) → 1.17 Field interviews and contacts (M, 22.5–24.5) → 1.18 Protection orders (M, 24.5–26.5) → 1.16 Warrants (L, 26.5–30.5) |
 
@@ -309,13 +321,14 @@ sequence that does not wait on the others except where the graph says so.
 | 2 | 2.1 Driver licence barcode prefill (S, 27–28) → 2.2 "My work" queue (S, 28–29) → 2.3 Per-record access log (S, 29–30) → 2.5 Command palette and jump-to-record (S, 30–31) → 2.9 Maintenance banner and release notes (S, 31–32) |
 | 3 | 2.4 Narrative templates by offense (S, 30.5–31.5) → 2.7 Possible-duplicate incident warning (S, 31.5–32.5) |
 
-### Phase 4 (units 31.5 to 46.5)
+### Phase 4 (units 31.5 to 46)
 
 | Track | Items in order (effort, units) |
 |---|---|
-| 1 | 3.1 Data portability guarantee (M, 31.5–33.5) → 3.7 Texas compliance pack (stage 1) (M, 33.5–35.5) → 3.4 Release and redaction workbench (L, 35.5–39.5) → 3.8 Prosecutor portal (L, 39.5–43.5) |
-| 2 | 3.5 AI drafting with provenance (L, 32–36) → 3.9 Turnkey hosted tier (L, 36–40) → 4.2 Use-of-force and pursuit reports (L, 40–44) |
-| 3 | 3.3 Expunction to every copy (stage 1) (M, 32.5–34.5) → 3.2 Legacy import toolkit (L, 34.5–38.5) → 3.6 AI review assistant (L, 38.5–42.5) → 4.10 Explicit cross-agency sharing (L, 42.5–46.5) |
+| 1 | 3.1 Data portability guarantee (M, 31.5–33.5) → 3.2 Legacy import toolkit (L, 33.5–37.5) → 3.9 Turnkey hosted tier (L, 37.5–41.5) → 4.2 Use-of-force and pursuit reports (L, 41.5–45.5) |
+| 2 | 3.3 Expunction to every copy (stage 1) (M, 32–34) → 3.4 Release and redaction workbench (L, 34–38) → 3.8 Prosecutor portal (L, 38–42) → 4.10 Explicit cross-agency sharing (L, 42–46) |
+| 3 | 3.7 Texas compliance pack (stage 1) (M, 32.5–34.5) → 3.5 AI drafting with provenance (L, 34.5–38.5) → 3.6 AI review assistant (L, 38.5–42.5) |
+
 **Pilot-driven items**, started when a pilot agency commits:
 
 - **External interfaces:** 1G.1 NCIC, 1G.2 CAD (needs 1.25), 1G.3 NIBRS certification
@@ -344,7 +357,7 @@ within their tier. They are also the best candidates when a track has a short ga
 | 1.7 | Report prints and data export | 1 | 4 | M | Phase 1, units 7.5–9.5 |
 | 1.8 | Attachments on any record | 1 | 4 | M | Phase 2, units 21–23 |
 | 1.10N | NIBRS property segment (second part of 1.10) | 1 | 5 | M | Phase 2, units 16.5–18.5 |
-| 1.12 | Location index upgrade | 1 | 4 | M | Phase 2, units 21.5–23.5 |
+| 1.12 | Location index upgrade | 1 | 4 | M | Phase 1, units 15.5–17.5 |
 | 1.14 | Search across all indices | 1 | 4 | M | Phase 2, units 23.5–25.5 |
 | 1.21 | Standard reports and statistics | 1 | 4 | M | Phase 2, units 18.5–20.5 |
 | 1.23 | Field-usable layout | 1 | 4 | M | Phase 2, units 20.5–22.5 |
@@ -353,8 +366,8 @@ within their tier. They are also the best candidates when a track has a short ga
 | 2.3 | Per-record access log | 2 | 4 | S | Phase 3, units 29–30 |
 | 2.6 | Completeness checklist before submit | 2 | 4 | S | Phase 3, units 29.5–30.5 |
 | 3.1 | Data portability guarantee | 3 | 5 | M | Phase 4, units 31.5–33.5 |
-| 3.3 | Expunction to every copy (stage 1) | 3 | 5 | M | Phase 4, units 32.5–34.5 |
-| 3.7 | Texas compliance pack (stage 1) | 3 | 5 | M | Phase 4, units 33.5–35.5 |
+| 3.3 | Expunction to every copy (stage 1) | 3 | 5 | M | Phase 4, units 32–34 |
+| 3.7 | Texas compliance pack (stage 1) | 3 | 5 | M | Phase 4, units 32.5–34.5 |
 
 ## Working in parallel
 
@@ -405,7 +418,7 @@ dependency on this one.
 | D1 | Field client: online-only or offline-capable | Decision | – | – | Platform | D0 |  |  | 3.10, 6.1 |
 | D2 | Default agency database | Decision | – | – | Platform |  |  |  | 1.6, 6.5 |
 | D3 | Hosting model | Decision | – | – | Platform |  |  |  | 1.6 |
-| D4 | AI provider and data handling | Decision | – | – | AI |  |  |  | 3.5 |
+| D4 | AI provider and data handling | Decision | – | – | AI |  |  |  | 3.5, 3.6 |
 | D5 | Permissions model shape | Decision | – | – | Security |  |  |  | 1.3 |
 | P180 | NCIC code tables, merge permission (#180) | In flight | – | – | Indices |  |  |  | 1.9, 1.10, 1.16, 1G.1 |
 | P181 | NIBRS offense, victim, offender segments (#181) | In flight | – | – | NIBRS |  |  |  | 1.2 |
@@ -434,7 +447,7 @@ dependency on this one.
 | 1.10 | Property index | 1 | 5 | L | Indices | P180 |  |  | 1.10N, 1.11, 1.14, 5.8 |
 | 1.10N | NIBRS property segment (second part of 1.10) | 1 | 5 | M | NIBRS | 1.10, 1.2 |  |  |  |
 | 1.11 | Property and evidence custody | 1 | 5 | L | Evidence | 1.10 | 1.3 |  |  |
-| 1.12 | Location index upgrade | 1 | 4 | M | Indices |  |  |  |  |
+| 1.12 | Location index upgrade | 1 | 4 | M | Indices |  |  |  | 1.21 |
 | 1.13 | Organization index | 1 | 3 | M | Indices |  |  |  | 1.14 |
 | 1.14 | Search across all indices | 1 | 4 | M | Indices | 1.9, 1.10, 1.13 | 1.3 |  |  |
 | 1.15 | Texas NIBRS submission file | 1 | 5 | L | NIBRS | 1.2 | #134 | 1.10N | 1G.3 |
@@ -443,7 +456,7 @@ dependency on this one.
 | 1.18 | Protection orders | 1 | 3 | M | New modules |  |  |  |  |
 | 1.19 | Records release and redaction | 1 | 5 | L | Records unit | 1.7, P183 | 1.3 |  | 3.4 |
 | 1.20 | Sealing, nondisclosure, expunction | 1 | 5 | L | Records unit |  | 1.3 |  | 3.3 |
-| 1.21 | Standard reports and statistics | 1 | 4 | M | NIBRS | 1.2 | #134, 1.3 | 1.12 | 4.1, 4.9 |
+| 1.21 | Standard reports and statistics | 1 | 4 | M | NIBRS | 1.2, 1.12 | #134, 1.3 |  | 4.1, 4.9 |
 | 1.22 | Booking record | 1 | 3 | L | New modules |  |  | 1.8 | 6.3 |
 | 1.23 | Field-usable layout | 1 | 4 | M | Platform | #132 |  |  | 3.10 |
 | 1.24 | Administrative modules | 1 | 2 | L | New modules |  |  | 1.3 |  |
@@ -467,8 +480,8 @@ dependency on this one.
 | 3.2 | Legacy import toolkit | 3 | 5 | L | Data | 3.1 |  | 1.9, 1.10 |  |
 | 3.3 | Expunction to every copy (stage 1) | 3 | 5 | M | Records unit | 1.20 |  | 4.10 |  |
 | 3.4 | Release and redaction workbench | 3 | 5 | L | Records unit | 1.19 |  |  |  |
-| 3.5 | AI drafting with provenance | 3 | 5 | L | AI | D4, 1.1 |  |  | 3.6 |
-| 3.6 | AI review assistant | 3 | 4 | L | AI | 1.1, 3.5 |  | P181 |  |
+| 3.5 | AI drafting with provenance | 3 | 5 | L | AI | D4, 1.1 |  |  |  |
+| 3.6 | AI review assistant | 3 | 4 | L | AI | 1.1, D4 |  | P181 |  |
 | 3.7 | Texas compliance pack (stage 1) | 3 | 5 | M | NIBRS |  | #134 | 4.2 |  |
 | 3.8 | Prosecutor portal | 3 | 4 | L | Prosecutor | 1.3, 1.7 | 1.6 |  |  |
 | 3.9 | Turnkey hosted tier | 3 | 5 | L | Platform | 1.6 |  |  |  |
