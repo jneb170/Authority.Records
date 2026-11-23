@@ -104,8 +104,8 @@ Additional operations-side audit gaps:
 
 | Today | Agency needs |
 |---|---|
-| No health endpoint; the deploy smoke test fetches `/account/login` | A health endpoint that checks the database and background processors, for monitoring and for a load balancer |
-| No external uptime monitor, no alerting | Alerts to a person on downtime, error rate, disk, backup failure, audit failure |
+| `/health` checks that both databases answer and reports the commit; a failed deploy rolls back by itself, restoring a pre-deploy database snapshot | A health endpoint that also checks background processors, for monitoring and for a load balancer; migrations that let the previous image run, so a rollback loses no records |
+| An hourly visitor check in GitHub Actions emails the owner on failure; an external uptime monitor on `/health` is a manual setup step | Alerts to a person on downtime, error rate, disk, backup failure, audit failure |
 | Container logs capped at 50 MB per container on the host | Central log retention, searchable, kept as long as policy requires |
 | Deploy on every merge to `master`, restarting the app | A staging environment, scheduled releases, release notes, and a way to warn connected users before a restart |
 | SSH port open to the internet with key-only access (GitHub runners have no fixed addresses) | Restricted administrative access; a self-hosted runner or a pull-based deploy |
@@ -198,8 +198,8 @@ only a convenience.
 
 Smallest useful set, in order:
 
-1. A health endpoint: database reachable, migrations applied, outbox backlog below a
-   threshold, last audit write succeeded.
+1. A health endpoint: database reachable (done: `/health`), migrations applied, outbox
+   backlog below a threshold, last audit write succeeded.
 2. An external check of that endpoint every minute, alerting a person.
 3. Disk space and memory alerts on the host.
 4. Backup success and age alert (the absence of a recent backup must page someone).

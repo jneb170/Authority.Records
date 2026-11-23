@@ -125,6 +125,7 @@ builder.Services.AddScoped<IUserManagementService, UserManagementService>();
 builder.Services.AddScoped<IRelationshipService, RelationshipService>();
 
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddRecordsHealthChecks();
 
 RecordsAuthorizationPolicies.RegisterPolicies(builder.Services);
 
@@ -156,6 +157,7 @@ app.UseAntiforgery();
 
 app.MapRazorPages();
 app.MapMugshotEndpoints();
+app.MapRecordsHealthChecks();
 app.MapRazorComponents<Modules.Records.UI.App>()
     .AddInteractiveServerRenderMode();
 

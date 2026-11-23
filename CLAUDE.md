@@ -43,6 +43,8 @@ In Claude Code cloud sessions the live site and the GHCR image are unreachable, 
 
 Production runs on a single AWS Lightsail instance: the UI host is built into a container image (`Dockerfile`), pushed to GHCR, and run with Docker Compose behind Caddy (`deploy/aws/`). Production uses the SQLite provider; databases, Data Protection keys, and mugshot uploads live on Docker volumes, and migrations apply on app startup. See `Documents/aws-deployment-guide.md`. Configuration that would have been an App Service setting is an environment variable (`deploy/aws/app.env` on the host).
 
+The site is a public demo that may be opened at any time, so `master` must always be demo-ready. `deploy/aws/deploy.sh` snapshots the databases before each deploy and rolls back by itself if `GET /health` does not report the new commit; the workflow then signs in as a visitor with `scripts/demo-browser/check-deploy.js` and rolls back if that fails. `.github/workflows/demo-check.yml` runs the same check hourly. A migration must still let the app start against the seeded demo data.
+
 ## Architecture overview
 
 Authority.Records is a law-enforcement records management system (RMS) for incident, arrest, and citation tracking. It is a layered .NET 10 application. Read `ARCHITECTURE.md` before making large cross-cutting changes.
