@@ -115,9 +115,9 @@ public sealed class IncidentNibrsFlowTests : MasterIndexHarness
         var female = await RoleAsync(PicklistTypes.Sex, "F");
         var white = await RoleAsync(PicklistTypes.Race, "W");
         var hispanic = await RoleAsync(PicklistTypes.Ethnicity, "H");
-        var nameRecord = await Send(new Modules.Records.Application.Names.Commands.CreateName.CreateNameCommand(
+        var nameRecord = (await Send(new Modules.Records.Application.Names.Commands.CreateName.CreateNameCommand(
             "Person", "GARZA", "ELENA", null, female, white, new DateTime(1990, 7, 1), null, null, null, null, null, null,
-            null, null, null, null, null, true, null, EthnicityId: hispanic));
+            null, null, null, null, null, true, null, EthnicityId: hispanic))).RecordNumber;
         Guid nameId;
         await using (var db = CreateDb())
             nameId = await db.Names.Where(n => n.RecordNumber == nameRecord).Select(n => n.Id).SingleAsync();
@@ -201,9 +201,9 @@ public sealed class IncidentNibrsFlowTests : MasterIndexHarness
     {
         var sexId = await RoleAsync(PicklistTypes.Sex, sex);
         var raceId = await RoleAsync(PicklistTypes.Race, race);
-        var record = await Send(new Modules.Records.Application.Names.Commands.CreateName.CreateNameCommand(
+        var record = (await Send(new Modules.Records.Application.Names.Commands.CreateName.CreateNameCommand(
             "Person", last, first, null, sexId, raceId, dob, null, null, null, null, null, null,
-            null, null, null, null, null, true, null));
+            null, null, null, null, null, true, null))).RecordNumber;
         await using var db = CreateDb();
         return await db.Names.Where(n => n.RecordNumber == record).Select(n => n.Id).SingleAsync();
     }
