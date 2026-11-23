@@ -5266,6 +5266,225 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Incident", b =>
+                {
+                    b.OwnsMany("Modules.Records.Domain.Entities.IncidentOffender", "Offenders", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<Guid>("AddedByUserId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<DateTime>("AddedOnUtc")
+                                .HasColumnType("datetime2");
+
+                            b1.Property<string>("Age")
+                                .HasMaxLength(4)
+                                .HasColumnType("nvarchar(4)");
+
+                            b1.Property<string>("Ethnicity")
+                                .HasMaxLength(1)
+                                .HasColumnType("nvarchar(1)");
+
+                            b1.Property<Guid>("IncidentId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<Guid?>("NameId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("Race")
+                                .HasMaxLength(1)
+                                .HasColumnType("nvarchar(1)");
+
+                            b1.Property<int>("SequenceNumber")
+                                .HasColumnType("int");
+
+                            b1.Property<string>("Sex")
+                                .HasMaxLength(1)
+                                .HasColumnType("nvarchar(1)");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("NameId");
+
+                            b1.HasIndex("IncidentId", "SequenceNumber")
+                                .IsUnique();
+
+                            b1.ToTable("IncidentOffenders", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("IncidentId");
+                        });
+
+                    b.OwnsMany("Modules.Records.Domain.Entities.IncidentOffense", "Offenses", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<Guid>("AddedByUserId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<DateTime>("AddedOnUtc")
+                                .HasColumnType("datetime2");
+
+                            b1.Property<string>("AttemptedCompleted")
+                                .HasMaxLength(1)
+                                .HasColumnType("nvarchar(1)");
+
+                            b1.Property<string>("BiasMotivations")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("nvarchar(20)");
+
+                            b1.Property<string>("CriminalActivities")
+                                .IsRequired()
+                                .HasMaxLength(10)
+                                .HasColumnType("nvarchar(10)");
+
+                            b1.Property<Guid>("IncidentId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("LocationType")
+                                .HasMaxLength(2)
+                                .HasColumnType("nvarchar(2)");
+
+                            b1.Property<string>("MethodOfEntry")
+                                .HasMaxLength(1)
+                                .HasColumnType("nvarchar(1)");
+
+                            b1.Property<string>("OffenderSuspectedOfUsing")
+                                .IsRequired()
+                                .HasMaxLength(10)
+                                .HasColumnType("nvarchar(10)");
+
+                            b1.Property<string>("OffenseCode")
+                                .IsRequired()
+                                .HasMaxLength(3)
+                                .HasColumnType("nvarchar(3)");
+
+                            b1.Property<int?>("PremisesEntered")
+                                .HasColumnType("int");
+
+                            b1.Property<string>("Weapons")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("nvarchar(20)");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("OffenseCode");
+
+                            b1.HasIndex("IncidentId", "OffenseCode")
+                                .IsUnique();
+
+                            b1.ToTable("IncidentOffenses", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("IncidentId");
+                        });
+
+                    b.OwnsMany("Modules.Records.Domain.Entities.IncidentVictim", "Victims", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<Guid>("AddedByUserId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<DateTime>("AddedOnUtc")
+                                .HasColumnType("datetime2");
+
+                            b1.Property<string>("Age")
+                                .HasMaxLength(4)
+                                .HasColumnType("nvarchar(4)");
+
+                            b1.Property<string>("Circumstances")
+                                .IsRequired()
+                                .HasMaxLength(10)
+                                .HasColumnType("nvarchar(10)");
+
+                            b1.Property<string>("Ethnicity")
+                                .HasMaxLength(1)
+                                .HasColumnType("nvarchar(1)");
+
+                            b1.Property<Guid>("IncidentId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("Injuries")
+                                .IsRequired()
+                                .HasMaxLength(10)
+                                .HasColumnType("nvarchar(10)");
+
+                            b1.Property<string>("JustifiableHomicideCircumstance")
+                                .HasMaxLength(1)
+                                .HasColumnType("nvarchar(1)");
+
+                            b1.Property<Guid?>("NameId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("OffenseCodes")
+                                .IsRequired()
+                                .HasMaxLength(50)
+                                .HasColumnType("nvarchar(50)");
+
+                            b1.Property<string>("OfficerActivity")
+                                .HasMaxLength(2)
+                                .HasColumnType("nvarchar(2)");
+
+                            b1.Property<string>("OfficerAssignment")
+                                .HasMaxLength(1)
+                                .HasColumnType("nvarchar(1)");
+
+                            b1.Property<string>("OfficerOtherOri")
+                                .HasMaxLength(9)
+                                .HasColumnType("nvarchar(9)");
+
+                            b1.Property<string>("Race")
+                                .HasMaxLength(1)
+                                .HasColumnType("nvarchar(1)");
+
+                            b1.Property<string>("Relationships")
+                                .IsRequired()
+                                .HasMaxLength(60)
+                                .HasColumnType("nvarchar(60)");
+
+                            b1.Property<string>("ResidentStatus")
+                                .HasMaxLength(1)
+                                .HasColumnType("nvarchar(1)");
+
+                            b1.Property<int>("SequenceNumber")
+                                .HasColumnType("int");
+
+                            b1.Property<string>("Sex")
+                                .HasMaxLength(1)
+                                .HasColumnType("nvarchar(1)");
+
+                            b1.Property<string>("VictimType")
+                                .IsRequired()
+                                .HasMaxLength(1)
+                                .HasColumnType("nvarchar(1)");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("NameId");
+
+                            b1.HasIndex("IncidentId", "SequenceNumber")
+                                .IsUnique();
+
+                            b1.ToTable("IncidentVictims", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("IncidentId");
+                        });
+
+                    b.Navigation("Offenders");
+
+                    b.Navigation("Offenses");
+
+                    b.Navigation("Victims");
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.LocationInvolvement", b =>
                 {
                     b.HasOne("Modules.Records.Domain.Entities.Location", null)

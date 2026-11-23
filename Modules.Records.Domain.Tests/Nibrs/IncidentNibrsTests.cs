@@ -1,0 +1,438 @@
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Common.Policies;
+using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.Entities;
+using static Modules.Records.Domain.Tests.Nibrs.NibrsTestIncident;
+
+namespace Modules.Records.Domain.Tests.Nibrs;
+
+/// <summary>The offense, victim and offender segments on <see cref="Incident"/>: what a save accepts and rejects.</summary>
+public sealed class IncidentNibrsTests
+{
+    // ---------------------------------------------------------------------
+    // Offenses
+    // ---------------------------------------------------------------------
+
+    [Fact]
+    public void AddOffense_StoresCodesAndRaisesEvent()
+    {
+        var incident = Create();
+
+        var offense = incident.AddOffense("13a", Offense(weapons: ["12A", "40"]), Context);
+
+        Assert.Equal("13A", offense.OffenseCode);
+        Assert.Equal("C", offense.AttemptedCompleted);
+        Assert.Equal(["N"], offense.OffenderSuspectedOfUsingCodes);
+        Assert.Equal([new NibrsWeapon("12", true), new NibrsWeapon("40")], offense.WeaponList);
+        Assert.Equal("12A,40", offense.Weapons);
+
+        var evt = Assert.Single(incident.DomainEvents.OfType<IncidentNibrsSegmentChangedDomainEvent>());
+        Assert.Equal((IncidentNibrsSegments.Offense, IncidentNibrsChanges.Added, "13A"), (evt.Segment, evt.Change, evt.Label));
+        Assert.Equal(UserId, evt.UserId);
+    }
+
+    [Fact]
+    public void AddOffense_AllowsBlankRequiredFields_SoADraftCanBeSaved()
+    {
+        var incident = Create();
+
+        var offense = incident.AddOffense("220", new IncidentOffenseDetails(), Context);
+
+        Assert.Null(offense.AttemptedCompleted);
+        Assert.Null(offense.LocationType);
+    }
+
+    [Fact]
+    public void AddOffense_SameCodeTwice_Throws_Error262()
+    {
+        var incident = Create();
+        incident.AddOffense("13B", Offense(weapons: ["40"]), Context);
+
+        var ex = Assert.Throws<DomainException>(() => incident.AddOffense("13B", Offense(), Context));
+        Assert.Equal("nibrs.offense.duplicate", ex.Code);
+        Assert.Contains("262", ex.Message);
+    }
+
+    [Theory]
+    [InlineData("90D", "nibrs.offense.group-b")]      // error 264
+    [InlineData("26H", "nibrs.offense.federal-only")] // error 250
+    [InlineData("90A", "nibrs.offense.unknown-code")] // retired Bad Checks
+    [InlineData("XYZ", "nibrs.offense.unknown-code")]
+    public void AddOffense_CodeAnAgencyCannotReport_Throws(string code, string expectedError)
+    {
+        var ex = Assert.Throws<DomainException>(() => Create().AddOffense(code, Offense(), Context));
+        Assert.Equal(expectedError, ex.Code);
+    }
+
+    [Fact]
+    public void AddOffense_MoreThanTen_Throws()
+    {
+        var incident = Create();
+        foreach (var code in new[] { "09A", "100", "11A", "120", "13A", "200", "210", "220", "23H", "240" })
+            incident.AddOffense(code, Offense(), Context);
+
+        var ex = Assert.Throws<DomainException>(() => incident.AddOffense("290", Offense(), Context));
+        Assert.Equal("nibrs.offense.too-many", ex.Code);
+    }
+
+    [Theory]
+    [InlineData(new[] { "A", "A" }, "nibrs.value.duplicate")]          // error 206
+    [InlineData(new[] { "A", "N" }, "nibrs.value.mutually-exclusive")] // error 207A
+    [InlineData(new[] { "A", "C", "D", "R" }, "nibrs.value.too-many")]
+    [InlineData(new[] { "Z" }, "nibrs.value.invalid")]                 // error 204
+    public void AddOffense_BadSuspectedOfUsing_Throws(string[] values, string expectedError)
+    {
+        var details = Offense() with { OffenderSuspectedOfUsing = values };
+
+        var ex = Assert.Throws<DomainException>(() => Create().AddOffense("13B", details, Context));
+        Assert.Equal(expectedError, ex.Code);
+    }
+
+    [Fact]
+    public void AddOffense_BiasNoneWithAnotherBias_Throws_Error207B()
+    {
+        var ex = Assert.Throws<DomainException>(() => Create().AddOffense("13B", Offense(bias: ["88", "12"]), Context));
+        Assert.Equal("nibrs.value.mutually-exclusive", ex.Code);
+    }
+
+    [Fact]
+    public void AddOffense_GangNoneWithJuvenileGang_Throws_Error207C()
+    {
+        var ex = Assert.Throws<DomainException>(() => Create().AddOffense("13A", Offense(activities: ["N", "J"]), Context));
+        Assert.Equal("nibrs.value.mutually-exclusive", ex.Code);
+    }
+
+    [Fact]
+    public void AddOffense_WeaponNoneWithAnotherWeapon_Throws_Error207D()
+    {
+        var ex = Assert.Throws<DomainException>(() => Create().AddOffense("13A", Offense(weapons: ["99", "20"]), Context));
+        Assert.Equal("nibrs.value.mutually-exclusive", ex.Code);
+    }
+
+    [Fact]
+    public void AddOffense_AutomaticKnife_Throws_Error255()
+    {
+        var details = Offense() with { Weapons = [new NibrsWeapon("20", Automatic: true)] };
+
+        var ex = Assert.Throws<DomainException>(() => Create().AddOffense("13A", details, Context));
+        Assert.Equal("nibrs.weapon.automatic-not-firearm", ex.Code);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(100)]
+    public void AddOffense_PremisesOutOfRange_Throws_Error202(int premises)
+    {
+        var ex = Assert.Throws<DomainException>(() => Create().AddOffense("220", Offense(location: "14", premises: premises), Context));
+        Assert.Equal("nibrs.offense.premises-range", ex.Code);
+    }
+
+    [Fact]
+    public void UpdateOffense_RejectedValue_LeavesOffenseUnchanged()
+    {
+        var incident = Create();
+        var offense = incident.AddOffense("13A", Offense(weapons: ["20"]), Context);
+
+        Assert.Throws<DomainException>(() =>
+            incident.UpdateOffense(offense.Id, "13A", Offense(location: "13", weapons: ["99", "20"]), Context));
+
+        Assert.Equal("20", offense.LocationType);
+        Assert.Equal("20", offense.Weapons);
+    }
+
+    [Fact]
+    public void UpdateOffense_Reclassify_KeepsVictimsConnected()
+    {
+        var incident = Create();
+        var offense = incident.AddOffense("13B", Offense(weapons: ["40"]), Context);
+        var victim = incident.AddVictim(Person(["13B"]), Context);
+
+        incident.UpdateOffense(offense.Id, "13A", Offense(weapons: ["12"]), Context);
+
+        Assert.Equal("13A", offense.OffenseCode);
+        Assert.Equal(["13A"], victim.OffenseCodeList);
+    }
+
+    [Fact]
+    public void UpdateOffense_ReclassifyToACodeAlreadyReported_Throws()
+    {
+        var incident = Create();
+        incident.AddOffense("13A", Offense(), Context);
+        var simple = incident.AddOffense("13B", Offense(), Context);
+
+        var ex = Assert.Throws<DomainException>(() => incident.UpdateOffense(simple.Id, "13A", Offense(), Context));
+        Assert.Equal("nibrs.offense.duplicate", ex.Code);
+    }
+
+    [Fact]
+    public void RemoveOffense_DisconnectsVictims()
+    {
+        var incident = Create();
+        var robbery = incident.AddOffense("120", Offense(), Context);
+        incident.AddOffense("13A", Offense(), Context);
+        var victim = incident.AddVictim(Person(["120", "13A"]), Context);
+
+        incident.RemoveOffense(robbery.Id, Context);
+
+        Assert.Single(incident.Offenses);
+        Assert.Equal(["13A"], victim.OffenseCodeList);
+    }
+
+    // ---------------------------------------------------------------------
+    // Victims
+    // ---------------------------------------------------------------------
+
+    [Fact]
+    public void AddVictim_NumbersVictimsInOrder_AndKeepsNumbersAfterRemoval()
+    {
+        var incident = Create();
+        incident.AddOffense("23H", Offense(), Context);
+        var first = incident.AddVictim(NonPerson("B", "23H"), Context);
+        var second = incident.AddVictim(Person(["23H"]), Context);
+
+        incident.RemoveVictim(first.Id, Context);
+        var third = incident.AddVictim(Person(["23H"], age: "40"), Context);
+
+        Assert.Equal((2, 3), (second.SequenceNumber, third.SequenceNumber));
+        Assert.Equal("003", third.SequenceLabel);
+        Assert.Equal([second.Id, third.Id], incident.Victims.Select(v => v.Id));
+    }
+
+    [Fact]
+    public void AddVictim_ConnectedToOffenseNotOnIncident_Throws_Error466()
+    {
+        var incident = Create();
+        incident.AddOffense("13B", Offense(), Context);
+
+        var ex = Assert.Throws<DomainException>(() => incident.AddVictim(Person(["13A"]), Context));
+        Assert.Equal("nibrs.victim.offense-missing", ex.Code);
+    }
+
+    [Fact]
+    public void AddVictim_RelatedToOffenderNotOnIncident_Throws_Error070()
+    {
+        var incident = Create();
+        incident.AddOffense("13B", Offense(), Context);
+
+        var ex = Assert.Throws<DomainException>(() => incident.AddVictim(Person(["13B"], relationships: [(1, "AQ")]), Context));
+        Assert.Equal("nibrs.victim.offender-missing", ex.Code);
+    }
+
+    [Fact]
+    public void AddVictim_RelatedToUnknownOffender_Throws_Error468()
+    {
+        var incident = Create();
+        incident.AddOffense("13B", Offense(), Context);
+        incident.AddUnknownOffender(Context);
+
+        var ex = Assert.Throws<DomainException>(() => incident.AddVictim(Person(["13B"], relationships: [(0, "RU")]), Context));
+        Assert.Equal("nibrs.victim.relationship-unknown-offender", ex.Code);
+    }
+
+    [Fact]
+    public void AddVictim_SameOffenderRelatedTwice_Throws_Error406()
+    {
+        var incident = Create();
+        incident.AddOffense("13B", Offense(), Context);
+        incident.AddOffender(Offender(), Context);
+
+        var ex = Assert.Throws<DomainException>(() =>
+            incident.AddVictim(Person(["13B"], relationships: [(1, "AQ"), (1, "FR")]), Context));
+        Assert.Equal("nibrs.value.duplicate", ex.Code);
+    }
+
+    [Fact]
+    public void AddVictim_SamePersonTwice_Throws()
+    {
+        var incident = Create();
+        incident.AddOffense("13B", Offense(), Context);
+        var nameId = Guid.NewGuid();
+        incident.AddVictim(Person(["13B"]) with { NameId = nameId }, Context);
+
+        var ex = Assert.Throws<DomainException>(() => incident.AddVictim(Person(["13B"]) with { NameId = nameId }, Context));
+        Assert.Equal("nibrs.victim.duplicate-name", ex.Code);
+    }
+
+    [Theory]
+    [InlineData("1", "nibrs.age.invalid")]
+    [InlineData("3025", "nibrs.age.invalid")]  // error 410
+    [InlineData("0030", "nibrs.age.invalid")]  // error 422
+    public void AddVictim_BadAge_Throws(string age, string expectedError)
+    {
+        var incident = Create();
+        incident.AddOffense("13B", Offense(), Context);
+
+        var ex = Assert.Throws<DomainException>(() => incident.AddVictim(Person(["13B"], age: age), Context));
+        Assert.Equal(expectedError, ex.Code);
+    }
+
+    [Fact]
+    public void AddVictim_TypeRequired()
+    {
+        var incident = Create();
+        incident.AddOffense("13B", Offense(), Context);
+
+        var ex = Assert.Throws<DomainException>(() => incident.AddVictim(Person(["13B"], type: ""), Context));
+        Assert.Equal("nibrs.victim.type-required", ex.Code);
+    }
+
+    [Theory]
+    [InlineData("10,01")] // 10 = Unknown is alone
+    [InlineData("30,31")] // negligent manslaughter takes one
+    [InlineData("01,20")] // categories cannot be mixed
+    public void AddVictim_IncompatibleCircumstances_Throws_Error456(string values)
+    {
+        var circumstances = values.Split(',');
+        var incident = Create();
+        incident.AddOffense("13A", Offense(), Context);
+
+        var ex = Assert.Throws<DomainException>(() =>
+            incident.AddVictim(Person(["13A"], circumstances: circumstances), Context));
+        Assert.Equal("nibrs.value.mutually-exclusive", ex.Code);
+    }
+
+    [Fact]
+    public void AddVictim_InjuryNoneWithAnotherInjury_Throws()
+    {
+        var incident = Create();
+        incident.AddOffense("13B", Offense(), Context);
+
+        var ex = Assert.Throws<DomainException>(() => incident.AddVictim(Person(["13B"], injuries: ["N", "M"]), Context));
+        Assert.Equal("nibrs.value.mutually-exclusive", ex.Code);
+    }
+
+    [Fact]
+    public void AddVictim_OfficerFromAnotherAgency_RequiresNineCharacterOri()
+    {
+        var incident = Create();
+        incident.AddOffense("13B", Offense(), Context);
+        var details = Person(["13B"], type: "L") with { OfficerOtherOri = "TX123" };
+
+        var ex = Assert.Throws<DomainException>(() => incident.AddVictim(details, Context));
+        Assert.Equal("nibrs.victim.ori-invalid", ex.Code);
+    }
+
+    // ---------------------------------------------------------------------
+    // Offenders
+    // ---------------------------------------------------------------------
+
+    [Fact]
+    public void AddOffender_NumbersFromOne()
+    {
+        var incident = Create();
+
+        var first = incident.AddOffender(Offender(), Context);
+        var second = incident.AddOffender(Offender(age: "00", sex: "U", race: "U"), Context);
+
+        Assert.Equal(("01", "02"), (first.SequenceLabel, second.SequenceLabel));
+        Assert.True(second.HasAllUnknownDescriptors);
+        Assert.True(first.HasKnownAgeSexAndRace);
+    }
+
+    [Fact]
+    public void AddOffender_AgeRangeIsKept()
+    {
+        var offender = Create().AddOffender(Offender(age: "2530"), Context);
+
+        Assert.Equal("2530", offender.Age);
+        Assert.Equal(27, offender.ParsedAge!.Years);
+    }
+
+    [Fact]
+    public void AddOffender_InfantAge_Throws()
+    {
+        var ex = Assert.Throws<DomainException>(() => Create().AddOffender(Offender(age: "NB"), Context));
+        Assert.Equal("nibrs.age.invalid", ex.Code);
+    }
+
+    [Fact]
+    public void AddUnknownOffender_IsNumberedZero_AndBlocksNumberedOffenders_Error555()
+    {
+        var incident = Create();
+
+        var unknown = incident.AddUnknownOffender(Context);
+        Assert.True(unknown.IsUnknown);
+        Assert.Equal("00", unknown.SequenceLabel);
+
+        var ex = Assert.Throws<DomainException>(() => incident.AddOffender(Offender(), Context));
+        Assert.Equal("nibrs.offender.unknown-exists", ex.Code);
+    }
+
+    [Fact]
+    public void AddUnknownOffender_WhenOffendersExist_Throws_Error555()
+    {
+        var incident = Create();
+        incident.AddOffender(Offender(), Context);
+
+        var ex = Assert.Throws<DomainException>(() => incident.AddUnknownOffender(Context));
+        Assert.Equal("nibrs.offender.unknown-with-others", ex.Code);
+    }
+
+    [Fact]
+    public void UpdateOffender_UnknownOffenderWithDescriptors_Throws_Error552()
+    {
+        var incident = Create();
+        var unknown = incident.AddUnknownOffender(Context);
+
+        var ex = Assert.Throws<DomainException>(() => incident.UpdateOffender(unknown.Id, Offender(), Context));
+        Assert.Equal("nibrs.offender.unknown-has-data", ex.Code);
+    }
+
+    [Fact]
+    public void RemoveOffender_RemovesVictimRelationshipsToThem()
+    {
+        var incident = Create();
+        incident.AddOffense("13B", Offense(), Context);
+        var first = incident.AddOffender(Offender(), Context);
+        incident.AddOffender(Offender(), Context);
+        var victim = incident.AddVictim(Person(["13B"], relationships: [(1, "AQ"), (2, "ST")]), Context);
+
+        incident.RemoveOffender(first.Id, Context);
+
+        Assert.Equal([new NibrsRelationship(2, "ST")], victim.RelationshipList);
+    }
+
+    // ---------------------------------------------------------------------
+    // Lock and lifecycle
+    // ---------------------------------------------------------------------
+
+    [Fact]
+    public void OpenedIncident_RequiresTheEditorsLock()
+    {
+        var incident = Create();
+        incident.Open(Context, new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>()));
+
+        var ex = Assert.Throws<DomainException>(() => incident.AddOffense("13B", Offense(), Context));
+        Assert.Equal("record.lock.required", ex.Code);
+
+        incident.AcquireLock(Context, TimeSpan.FromMinutes(10));
+        incident.AddOffense("13B", Offense(), Context);
+        Assert.Single(incident.Offenses);
+    }
+
+    [Fact]
+    public void VoidedIncident_CannotChange()
+    {
+        var incident = Create();
+        incident.Open(Context, new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>()));
+        incident.Void("Duplicate report", Context, TimeSpan.FromMinutes(10));
+
+        var ex = Assert.Throws<DomainException>(() => incident.AddOffender(Offender(), Context));
+        Assert.Equal("record.voided", ex.Code);
+    }
+
+    [Fact]
+    public void Changes_BumpTheIncidentVersion_ForOptimisticConcurrency()
+    {
+        var incident = Create();
+        var before = incident.Version;
+
+        incident.AddOffender(Offender(), Context);
+
+        Assert.True(incident.Version > before);
+        Assert.Equal(RecordStatus.Draft, incident.Status);
+    }
+}

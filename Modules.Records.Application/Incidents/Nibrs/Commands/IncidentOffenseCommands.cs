@@ -1,0 +1,128 @@
+using FluentValidation;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Incidents.Nibrs.Commands;
+
+/// <summary>
+/// Adds a NIBRS offense to an incident (<paramref name="OffenseId"/> null) or changes one,
+/// reclassifying it when the code differs. Required fields may be left blank; the incident's
+/// NIBRS check lists them. Returns the offense id.
+/// </summary>
+[RequiresRole(RoleGroups.RecordWriters)]
+public sealed record SaveIncidentOffenseCommand(
+    Guid IncidentId,
+    Guid? OffenseId,
+    string OffenseCode,
+    IncidentOffenseDetails Details) : IRequest<Guid>;
+
+public sealed class SaveIncidentOffenseValidator : AbstractValidator<SaveIncidentOffenseCommand>
+{
+    public SaveIncidentOffenseValidator()
+    {
+        RuleFor(x => x.IncidentId).NotEmpty();
+        RuleFor(x => x.OffenseCode).NotEmpty().WithMessage("Choose the NIBRS offense.")
+            .Must(NibrsOffenses.IsKnown).WithMessage("Choose a current NIBRS offense code.");
+        RuleFor(x => x.Details).NotNull();
+    }
+}
+
+public sealed class SaveIncidentOffenseHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenant,
+    IModificationContext context) : IRequestHandler<SaveIncidentOffenseCommand, Guid>
+{
+    public async Task<Guid> Handle(SaveIncidentOffenseCommand request, CancellationToken cancellationToken)
+    {
+        var incident = await IncidentNibrsSupport.LoadAsync(db, tenant, request.IncidentId, cancellationToken);
+
+        Guid id;
+        if (request.OffenseId is { } offenseId && offenseId != Guid.Empty)
+        {
+            incident.UpdateOffense(offenseId, request.OffenseCode, request.Details, context);
+            id = offenseId;
+        }
+        else
+        {
+            id = incident.AddOffense(request.OffenseCode, request.Details, context).Id;
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        return id;
+    }
+}
+
+/// <summary>Removes a NIBRS offense from an incident and disconnects its victims.</summary>
+[RequiresRole(RoleGroups.RecordWriters)]
+public sealed record RemoveIncidentOffenseCommand(Guid IncidentId, Guid OffenseId) : IRequest;
+
+public sealed class RemoveIncidentOffenseValidator : AbstractValidator<RemoveIncidentOffenseCommand>
+{
+    public RemoveIncidentOffenseValidator()
+    {
+        RuleFor(x => x.IncidentId).NotEmpty();
+        RuleFor(x => x.OffenseId).NotEmpty();
+    }
+}
+
+public sealed class RemoveIncidentOffenseHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenant,
+    IModificationContext context) : IRequestHandler<RemoveIncidentOffenseCommand>
+{
+    public async Task Handle(RemoveIncidentOffenseCommand request, CancellationToken cancellationToken)
+    {
+        var incident = await IncidentNibrsSupport.LoadAsync(db, tenant, request.IncidentId, cancellationToken);
+        incident.RemoveOffense(request.OffenseId, context);
+        await db.SaveChangesAsync(cancellationToken);
+    }
+}
+
+/// <summary>
+/// Adds an offense for each charge linked to the incident whose Texas UCR mapping names exactly
+/// one Group A code that is not reported yet, with every other field blank for the officer to
+/// complete. Charges with several candidate codes, a conditional mapping or no Group A code are
+/// left for the officer to classify. Returns the codes added.
+/// </summary>
+[RequiresRole(RoleGroups.RecordWriters)]
+public sealed record AddOffensesFromChargesCommand(Guid IncidentId) : IRequest<IReadOnlyList<string>>;
+
+public sealed class AddOffensesFromChargesValidator : AbstractValidator<AddOffensesFromChargesCommand>
+{
+    public AddOffensesFromChargesValidator() => RuleFor(x => x.IncidentId).NotEmpty();
+}
+
+public sealed class AddOffensesFromChargesHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenant,
+    IModificationContext context) : IRequestHandler<AddOffensesFromChargesCommand, IReadOnlyList<string>>
+{
+    public async Task<IReadOnlyList<string>> Handle(AddOffensesFromChargesCommand request, CancellationToken cancellationToken)
+    {
+        var incident = await IncidentNibrsSupport.LoadAsync(db, tenant, request.IncidentId, cancellationToken);
+        var charges = await IncidentNibrsCharges.LinkedAsync(db, incident.Id, cancellationToken);
+
+        var reported = incident.Offenses.Select(o => o.OffenseCode).ToHashSet();
+        var added = new List<string>();
+
+        foreach (var code in charges.Select(c => c.SingleGroupACode).OfType<string>().Distinct())
+        {
+            if (reported.Contains(code) || incident.Offenses.Count >= IncidentOffense.MaxPerIncident)
+                continue;
+
+            incident.AddOffense(code, new IncidentOffenseDetails(), context);
+            reported.Add(code);
+            added.Add(code);
+        }
+
+        if (added.Count > 0)
+            await db.SaveChangesAsync(cancellationToken);
+
+        return added;
+    }
+}

@@ -1,0 +1,132 @@
+using System.ComponentModel.DataAnnotations.Schema;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
+
+namespace Modules.Records.Domain.Entities;
+
+/// <summary>What an officer enters for one offense: the NIBRS Offense Segment fields other than the code.</summary>
+public sealed record IncidentOffenseDetails
+{
+    /// <summary>DE 7: A, C or U.</summary>
+    public string? AttemptedCompleted { get; init; }
+
+    /// <summary>DE 8: up to three of A, C, D, R, or N alone.</summary>
+    public IReadOnlyList<string> OffenderSuspectedOfUsing { get; init; } = [];
+
+    /// <summary>DE 8A: up to five bias codes, or 88 or 99 alone.</summary>
+    public IReadOnlyList<string> BiasMotivations { get; init; } = [];
+
+    /// <summary>DE 9: one location type.</summary>
+    public string? LocationType { get; init; }
+
+    /// <summary>DE 10: hotel rooms or storage units entered, for a burglary of a hotel or storage facility.</summary>
+    public int? PremisesEntered { get; init; }
+
+    /// <summary>DE 11: F or N, for a burglary.</summary>
+    public string? MethodOfEntry { get; init; }
+
+    /// <summary>DE 12: up to three criminal activity or gang codes.</summary>
+    public IReadOnlyList<string> CriminalActivities { get; init; } = [];
+
+    /// <summary>DE 13: up to three weapons or force, each with the automatic indicator.</summary>
+    public IReadOnlyList<NibrsWeapon> Weapons { get; init; } = [];
+}
+
+/// <summary>
+/// One NIBRS Group A offense on an incident: the Offense Segment. It is classified by the
+/// FBI definition of what happened, so its code is chosen by the officer, usually from the
+/// candidates the linked charges suggest, and need not match a charge's statute one for one.
+/// Each offense code appears once per incident (error 262).
+/// <para>
+/// Part of the <see cref="Incident"/> aggregate: added and changed only through the incident, so
+/// the incident's lock and lifecycle rules apply. Required fields may be blank while the report is
+/// being written; the incident's NIBRS check lists what is missing.
+/// </para>
+/// </summary>
+public sealed class IncidentOffense
+{
+    public const int MaxPerIncident = 10;
+
+    public Guid Id { get; private set; }
+    public Guid IncidentId { get; private set; }
+
+    /// <summary>DE 6 UCR Offense Code: a current Group A code from <see cref="NibrsOffenses"/>.</summary>
+    public string OffenseCode { get; private set; } = string.Empty;
+
+    public string? AttemptedCompleted { get; private set; }
+    public string OffenderSuspectedOfUsing { get; private set; } = string.Empty;
+    public string BiasMotivations { get; private set; } = string.Empty;
+    public string? LocationType { get; private set; }
+    public int? PremisesEntered { get; private set; }
+    public string? MethodOfEntry { get; private set; }
+    public string CriminalActivities { get; private set; } = string.Empty;
+    public string Weapons { get; private set; } = string.Empty;
+
+    public DateTime AddedOnUtc { get; private set; }
+    public Guid AddedByUserId { get; private set; }
+
+    [NotMapped]
+    public NibrsOffense Offense => NibrsOffenses.Find(OffenseCode)!;
+    [NotMapped]
+    public IReadOnlyList<string> OffenderSuspectedOfUsingCodes => NibrsCodeRules.Split(OffenderSuspectedOfUsing);
+    [NotMapped]
+    public IReadOnlyList<string> BiasMotivationCodes => NibrsCodeRules.Split(BiasMotivations);
+    [NotMapped]
+    public IReadOnlyList<string> CriminalActivityCodes => NibrsCodeRules.Split(CriminalActivities);
+    [NotMapped]
+    public IReadOnlyList<NibrsWeapon> WeaponList => NibrsCodeRules.Split(Weapons).Select(NibrsWeapon.Parse).ToList();
+
+    [NotMapped]
+    public IncidentOffenseDetails Details => new()
+    {
+        AttemptedCompleted = AttemptedCompleted,
+        OffenderSuspectedOfUsing = OffenderSuspectedOfUsingCodes,
+        BiasMotivations = BiasMotivationCodes,
+        LocationType = LocationType,
+        PremisesEntered = PremisesEntered,
+        MethodOfEntry = MethodOfEntry,
+        CriminalActivities = CriminalActivityCodes,
+        Weapons = WeaponList,
+    };
+
+    private IncidentOffense() { } // EF
+
+    internal IncidentOffense(Guid incidentId, string offenseCode, IncidentOffenseDetails details, Guid userId, DateTime nowUtc)
+    {
+        Id = Guid.NewGuid();
+        IncidentId = incidentId;
+        OffenseCode = offenseCode;
+        AddedOnUtc = nowUtc;
+        AddedByUserId = userId;
+        Apply(details);
+    }
+
+    internal void Reclassify(string offenseCode) => OffenseCode = offenseCode;
+
+    /// <summary>Checks every value first, so a rejected save leaves the offense unchanged.</summary>
+    internal void Apply(IncidentOffenseDetails details)
+    {
+        var attemptedCompleted = NibrsCodeRules.Single(NibrsCodes.AttemptedCompleted, details.AttemptedCompleted);
+        var suspectedOfUsing = NibrsCodeRules.Many(NibrsCodes.OffenderSuspectedOfUsing, details.OffenderSuspectedOfUsing, 3);
+        var bias = NibrsCodeRules.Many(NibrsCodes.BiasMotivation, details.BiasMotivations, 5);
+        var locationType = NibrsCodeRules.Single(NibrsCodes.LocationType, details.LocationType);
+        var methodOfEntry = NibrsCodeRules.Single(NibrsCodes.MethodOfEntry, details.MethodOfEntry);
+        var activities = NibrsCodeRules.CriminalActivities(details.CriminalActivities);
+        var weapons = NibrsCodeRules.Weapons(details.Weapons);
+
+        if (details.PremisesEntered is { } premises && premises is < 1 or > 99)
+        {
+            throw new Common.Exceptions.DomainException("nibrs.offense.premises-range",
+                "DE 10 Number of Premises Entered must be from 1 to 99 (error 202).");
+        }
+
+        AttemptedCompleted = attemptedCompleted;
+        OffenderSuspectedOfUsing = NibrsCodeRules.Join(suspectedOfUsing);
+        BiasMotivations = NibrsCodeRules.Join(bias);
+        LocationType = locationType;
+        PremisesEntered = details.PremisesEntered;
+        MethodOfEntry = methodOfEntry;
+        CriminalActivities = NibrsCodeRules.Join(activities);
+        Weapons = NibrsCodeRules.Join(weapons.Select(w => w.ToString()));
+    }
+}

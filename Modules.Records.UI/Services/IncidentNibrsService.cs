@@ -1,0 +1,36 @@
+using MediatR;
+using Modules.Records.Application.Incidents.Nibrs.Commands;
+using Modules.Records.Application.Incidents.Nibrs.Queries;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.UI.Services;
+
+public sealed class IncidentNibrsService(ISender sender) : IIncidentNibrsService
+{
+    public Task<IncidentNibrsDto> GetAsync(Guid incidentId) =>
+        sender.Send(new GetIncidentNibrsQuery(incidentId));
+
+    public Task<Guid> SaveOffenseAsync(Guid incidentId, Guid? offenseId, string offenseCode, IncidentOffenseDetails details) =>
+        sender.Send(new SaveIncidentOffenseCommand(incidentId, offenseId, offenseCode, details));
+
+    public Task RemoveOffenseAsync(Guid incidentId, Guid offenseId) =>
+        sender.Send(new RemoveIncidentOffenseCommand(incidentId, offenseId));
+
+    public Task<IReadOnlyList<string>> AddOffensesFromChargesAsync(Guid incidentId) =>
+        sender.Send(new AddOffensesFromChargesCommand(incidentId));
+
+    public Task<Guid> SaveVictimAsync(Guid incidentId, Guid? victimId, IncidentVictimDetails details) =>
+        sender.Send(new SaveIncidentVictimCommand(incidentId, victimId, details));
+
+    public Task RemoveVictimAsync(Guid incidentId, Guid victimId) =>
+        sender.Send(new RemoveIncidentVictimCommand(incidentId, victimId));
+
+    public Task<Guid> SaveOffenderAsync(Guid incidentId, Guid? offenderId, IncidentOffenderDetails details) =>
+        sender.Send(new SaveIncidentOffenderCommand(incidentId, offenderId, details));
+
+    public Task<Guid> AddUnknownOffenderAsync(Guid incidentId) =>
+        sender.Send(new AddUnknownOffenderCommand(incidentId));
+
+    public Task RemoveOffenderAsync(Guid incidentId, Guid offenderId) =>
+        sender.Send(new RemoveIncidentOffenderCommand(incidentId, offenderId));
+}

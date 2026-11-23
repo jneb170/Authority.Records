@@ -54,7 +54,7 @@ supervisors and who may see a restricted case.
    screen-in / screen-out decisions, and supervisor approval of suspension and closure (request,
    approve, return, an "Awaiting approval" queue, and a self-approval setting for small agencies).
    It also has prosecutor filing: filings with catalog charges, a packet checklist, a stored
-   PDF packet, disclosure tracking and a "To file" queue. It has no clearance yet.
+   PDF packet, disclosure tracking and a "To file" queue. It has no clearance yet; the NIBRS offense, victim and offender segments it waits for now exist on the incident.
    `Incident` has a lifecycle of Draft, Open, Closed, Archived, which is a report lifecycle. Do not overload it with
    investigative meaning; see `references/authority-records-design.md`.
 2. **Name which of the three values you are touching** (status, disposition, clearance)

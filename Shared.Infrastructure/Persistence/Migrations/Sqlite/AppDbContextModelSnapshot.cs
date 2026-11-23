@@ -5283,6 +5283,225 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Incident", b =>
+                {
+                    b.OwnsMany("Modules.Records.Domain.Entities.IncidentOffender", "Offenders", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid>("AddedByUserId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateTime>("AddedOnUtc")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Age")
+                                .HasMaxLength(4)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Ethnicity")
+                                .HasMaxLength(1)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid>("IncidentId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid?>("NameId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Race")
+                                .HasMaxLength(1)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<int>("SequenceNumber")
+                                .HasColumnType("INTEGER");
+
+                            b1.Property<string>("Sex")
+                                .HasMaxLength(1)
+                                .HasColumnType("TEXT");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("NameId");
+
+                            b1.HasIndex("IncidentId", "SequenceNumber")
+                                .IsUnique();
+
+                            b1.ToTable("IncidentOffenders", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("IncidentId");
+                        });
+
+                    b.OwnsMany("Modules.Records.Domain.Entities.IncidentOffense", "Offenses", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid>("AddedByUserId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateTime>("AddedOnUtc")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("AttemptedCompleted")
+                                .HasMaxLength(1)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("BiasMotivations")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("CriminalActivities")
+                                .IsRequired()
+                                .HasMaxLength(10)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid>("IncidentId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("LocationType")
+                                .HasMaxLength(2)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("MethodOfEntry")
+                                .HasMaxLength(1)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("OffenderSuspectedOfUsing")
+                                .IsRequired()
+                                .HasMaxLength(10)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("OffenseCode")
+                                .IsRequired()
+                                .HasMaxLength(3)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<int?>("PremisesEntered")
+                                .HasColumnType("INTEGER");
+
+                            b1.Property<string>("Weapons")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("TEXT");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("OffenseCode");
+
+                            b1.HasIndex("IncidentId", "OffenseCode")
+                                .IsUnique();
+
+                            b1.ToTable("IncidentOffenses", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("IncidentId");
+                        });
+
+                    b.OwnsMany("Modules.Records.Domain.Entities.IncidentVictim", "Victims", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid>("AddedByUserId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateTime>("AddedOnUtc")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Age")
+                                .HasMaxLength(4)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Circumstances")
+                                .IsRequired()
+                                .HasMaxLength(10)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Ethnicity")
+                                .HasMaxLength(1)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid>("IncidentId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Injuries")
+                                .IsRequired()
+                                .HasMaxLength(10)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("JustifiableHomicideCircumstance")
+                                .HasMaxLength(1)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid?>("NameId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("OffenseCodes")
+                                .IsRequired()
+                                .HasMaxLength(50)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("OfficerActivity")
+                                .HasMaxLength(2)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("OfficerAssignment")
+                                .HasMaxLength(1)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("OfficerOtherOri")
+                                .HasMaxLength(9)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Race")
+                                .HasMaxLength(1)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Relationships")
+                                .IsRequired()
+                                .HasMaxLength(60)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("ResidentStatus")
+                                .HasMaxLength(1)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<int>("SequenceNumber")
+                                .HasColumnType("INTEGER");
+
+                            b1.Property<string>("Sex")
+                                .HasMaxLength(1)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("VictimType")
+                                .IsRequired()
+                                .HasMaxLength(1)
+                                .HasColumnType("TEXT");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("NameId");
+
+                            b1.HasIndex("IncidentId", "SequenceNumber")
+                                .IsUnique();
+
+                            b1.ToTable("IncidentVictims", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("IncidentId");
+                        });
+
+                    b.Navigation("Offenders");
+
+                    b.Navigation("Offenses");
+
+                    b.Navigation("Victims");
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.LocationInvolvement", b =>
                 {
                     b.HasOne("Modules.Records.Domain.Entities.Location", null)

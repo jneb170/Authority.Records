@@ -1,0 +1,59 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.Application.Incidents.Nibrs;
+
+/// <summary>A charge linked to the incident and the NIBRS offenses its statute can be reported as.</summary>
+/// <param name="GroupACandidates">The Group A codes an agency like this one can report for the charge.</param>
+/// <param name="MappingText">The Texas UCR Offense Code Table's wording, when the charge came from it.</param>
+/// <param name="MappedCodeCount">How many NIBRS codes the mapping names, of any group.</param>
+public sealed record IncidentChargeNibrs(
+    Guid ChargeId,
+    string OffenseName,
+    string? StatuteCitation,
+    NibrsMappingKind? MappingKind,
+    IReadOnlyList<NibrsOffense> GroupACandidates,
+    string? MappingText,
+    int MappedCodeCount)
+{
+    /// <summary>
+    /// The one Group A code the charge is reported as, when the mapping leaves no choice: a plain
+    /// "reportable" mapping (or a legacy charge's UCR code) to a single Group A offense.
+    /// </summary>
+    public string? SingleGroupACode =>
+        MappingKind is null or NibrsMappingKind.Reportable && MappedCodeCount == 1 && GroupACandidates.Count == 1
+            ? GroupACandidates[0].Code
+            : null;
+}
+
+public static class IncidentNibrsCharges
+{
+    /// <summary>The incident's linked charges with their NIBRS candidates, in the order they were linked.</summary>
+    public static async Task<IReadOnlyList<IncidentChargeNibrs>> LinkedAsync(IApplicationDbContext db, Guid incidentId, CancellationToken cancellationToken)
+    {
+        var rows = await (
+                from link in db.IncidentChargeLinks.AsNoTracking()
+                where link.IncidentId == incidentId
+                join charge in db.Charges.AsNoTracking() on link.ChargeId equals charge.Id
+                orderby link.LinkedAtUtc
+                select new { charge.Id, charge.OffenseName, charge.StatuteCitation, charge.NibrsMappingKind, charge.NibrsCandidateCodes, charge.UcrCode, charge.NibrsMappingText })
+            .ToListAsync(cancellationToken);
+
+        return rows.Select(r =>
+        {
+            string[] codes = r.NibrsMappingKind is null
+                ? string.IsNullOrEmpty(r.UcrCode) ? [] : [r.UcrCode]
+                : string.IsNullOrEmpty(r.NibrsCandidateCodes) ? [] : r.NibrsCandidateCodes.Split(',');
+
+            var candidates = codes
+                .Select(NibrsOffenses.Find)
+                .OfType<NibrsOffense>()
+                .Where(o => o.Group == NibrsOffenseGroup.GroupA && !o.FederalOnly)
+                .DistinctBy(o => o.Code)
+                .ToList();
+
+            return new IncidentChargeNibrs(r.Id, r.OffenseName, r.StatuteCitation, r.NibrsMappingKind, candidates, r.NibrsMappingText, codes.Length);
+        }).ToList();
+    }
+}
