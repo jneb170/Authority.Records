@@ -19,6 +19,7 @@ point there instead of repeating it.
 
 - [How items are scored and grouped](#how-items-are-scored-and-grouped)
 - [Configurable, with defaults](#configurable-with-defaults)
+- [Always demo-ready](#always-demo-ready)
 - [Market context](#market-context)
 - [Summary table](#summary-table)
 - [Tier 0: Open defects that undermine the baseline](#tier-0-open-defects-that-undermine-the-baseline)
@@ -59,7 +60,7 @@ its three kinds of dependency: "builds on" items must exist before this one can 
 
 | Tier | Rule |
 |---|---|
-| 0 | Open defects that an evaluator would hit while testing baseline features. Added category |
+| 0 | Open defects that an evaluator would hit while testing baseline features, plus 0.1, keeping the public demo working. Added category |
 | 1 | Standard: in the LEITSC or IJIS/IACP functional specifications, required by law for a Texas agency, or asked for in nearly every current RFP. Ordered by dependency and how visible the gap is |
 | 1G | Standard, but cannot be finished without certification, a vendor partner or a state agency. Added category |
 | 2 | Not standard, effort S, value 3 or more |
@@ -131,6 +132,35 @@ export. Every other item declares its settings and defaults when it is specified
 The proposed defaults are a starting point to check with a pilot agency, not settled
 policy.
 
+## Always demo-ready
+
+Potential clients and employers may open the public demo at any time, for example from a
+LinkedIn profile, with no warning and nobody watching. So the demo must work and look
+presentable at every moment, even while the product is incomplete. This is a second rule
+for every item:
+
+- **`master` is always demo-ready.** The demo deploys from every merge to `master`.
+  Unfinished features merge switched off for the demo agency (the "module switched off"
+  setting from 1.3; until then, an `AgencyConfiguration` setting) and are switched on when
+  presentable.
+- **Migrations must keep the seeded demo data working**, and the nightly reset (0.1)
+  restores it.
+- **A broken deploy rolls itself back**, and an alert reaches the owner (0.1).
+- **The demo never holds real records.** It is fictional data on its own host, and never
+  a tenant in staging or production.
+
+**Environments.** Three, each with one job:
+
+| Environment | Always on | Where | Rough cost | Purpose |
+|---|---|---|---|---|
+| Public demo | Yes | Lightsail, as today, with a PostgreSQL container after 1.6D | About $12 a month | What visitors see. Fictional data only |
+| AWS development | No, built and destroyed as needed | A commercial AWS region, using the development setting of 1.6I | Under $10 a month when destroyed between sessions; $35 to $50 if left on | Testing the real architecture: the deploy pipeline, S3, secrets, migrations as a deploy step, the load balancer |
+| Staging and production | From when a pilot agency is near | AWS GovCloud, using the production setting of 1.6I | A few hundred dollars a month, paid for by the pilot | Real agencies |
+
+The costs are estimates; check them with the AWS pricing calculator and set an AWS Budget
+alert before building anything. Most development needs no AWS at all: PostgreSQL runs
+locally and in CI, and file storage has a disk version for local work and tests.
+
 ## Market context
 
 Short version of the market research behind this roadmap (sources at the end):
@@ -158,13 +188,16 @@ Short version of the market research behind this roadmap (sources at the end):
 | ID | Feature | Tier | Effort | Value | Status |
 |---|---|---|---|---|---|
 | 0.x | The twelve open defects from #123 to #135 | 0 | S each | 4 | Open issues |
+| 0.1 | Always-on public demo: automatic rollback, uptime alerts, nightly reset, feature switches, landing page | 0 | M | 4 | Demo on Lightsail; one-click visitor accounts |
 | 1.1 | Supervisor report review and approval | 1 | M | 5 | Not built |
 | 1.2 | NIBRS completion: clearance, arrestee, Group B, Texas segments, resubmission | 1 | L | 5 | Partly in #181 |
 | 1.3 | Permissions model: units, assignments, module access, scoped permissions, record restrictions, default roles | 1 | L | 5 | Six flat roles |
 | 1.3R | Role editor and unit setup: agencies change the default roles or create their own | 1 | M | 4 | Not built |
 | 1.4 | Complete audit: views, searches, prints, exports, sign-ins | 1 | M | 5 | Changes and filing-packet exports only |
 | 1.5 | Session and password hardening | 1 | S | 4 | Partial |
-| 1.6 | Production readiness for real criminal justice information | 1 | L | 5 | Demo hosting |
+| 1.6D | PostgreSQL for production and the demo, replacing SQLite and SQL Server | 1 | M | 5 | SQLite in the demo; SQL Server supported |
+| 1.6I | AWS platform as code, with development and production settings, deployed to development | 1 | L | 5 | Single Lightsail instance |
+| 1.6 | Production readiness for real criminal justice information, and the CJIS evidence package | 1 | L | 5 | Demo hosting |
 | 1.7 | Report prints and general data export | 1 | M | 4 | Citation and name prints only |
 | 1.8 | Attachments on any record | 1 | M | 4 | Mugshots only |
 | 1.9 | Vehicle index | 1 | L | 5 | Planned, master indices phase 4 |
@@ -258,6 +291,36 @@ Some may already be partly fixed by later work (for example `CorrectChargeCodes`
 | [#135](https://github.com/jneb170/Authority.Records/issues/135) | Location chip drops street type; dashboard "open" count is wrong | Small, visible |
 | [#131](https://github.com/jneb170/Authority.Records/issues/131) | Test-data generation uses up the demo visitor quota | Demo only |
 
+### 0.1 Always-on public demo
+
+Effort M · Value 4 · Status: demo on Lightsail with one-click visitor accounts that expire, a per-visitor create quota, and a deploy check that waits for the sign-in page · Depends on: nothing to build; later stage with 1.6D (the reset moves to PostgreSQL)
+
+Not an open defect, but placed in tier 0 because the demo is public now. See
+[Always demo-ready](#always-demo-ready).
+
+**Why.** Potential clients and employers open the demo without warning. Today a deploy that
+breaks the app fails the workflow but leaves the broken version running until someone
+notices, nothing alerts anyone when the site is down, and records created by visitors
+accumulate.
+
+**Scope.**
+- **Automatic rollback.** The deploy keeps the previous image and returns to it if the
+  post-deploy check fails.
+- **A real post-deploy check:** sign in as a demo visitor and open a seeded incident,
+  reusing `scripts/demo-browser/smoke.js`, instead of only loading the sign-in page.
+- **External uptime monitoring** with an alert to the owner's phone (a free uptime service,
+  or a Route 53 health check with an alarm).
+- **Nightly reset** of the demo data to the seeded set.
+- **Feature switches** that keep unfinished modules hidden for the demo agency.
+- **A landing page:** what the demo shows, a notice that all data is fictional, the demo
+  accounts, and an "About this project" page linking the architecture, the Terraform code
+  and this roadmap.
+- Later stages: a "sign in as officer, supervisor or records clerk" switcher once 1.3 has
+  default roles, and the "what's new" panel from 2.9.
+
+**Done when.** A deliberately broken deploy rolls back by itself within minutes and sends
+an alert, and each morning the demo is back to its seeded state.
+
 ## Tier 1: Standard features every RMS is expected to have
 
 Ordered so that each item's dependencies come before it, and so that the gaps an evaluator
@@ -271,6 +334,8 @@ schedules it early because it is needed whichever way decision D0 goes. Items 1.
 role editor, and 1.26, agency configuration, were added when the owner made
 configurability a rule for the whole product (see
 [Configurable, with defaults](#configurable-with-defaults)); both are scheduled early.
+Item 1.6 was split into 1.6D (PostgreSQL), 1.6I (the AWS platform as code) and 1.6
+(production readiness) when the hosting plan was made concrete.
 
 ### 1.1 Supervisor report review and approval
 
@@ -439,27 +504,110 @@ the user acknowledges, and a breached-password check on set and change. See the 
 minutes), and every item in the authentication section of the readiness gap list is met or
 recorded as the agency's responsibility.
 
+### 1.6D PostgreSQL for production and the demo
+
+Effort M · Value 5 · Status: SQLite in the demo; SQL Server supported; two SQLite-only branches in `AppDbContext` and `SqliteRecordNumberRepair` · Depends on: builds on decision D2
+
+**Why.** SQLite allows one writer at a time, cannot be shared by more than one app server,
+and has no replication or failover, so no agency can run on it. PostgreSQL is chosen over
+SQL Server (decision D2) for hosted cost, PostGIS for maps and beats (1.12, 2.8, 4.1),
+fuzzy name matching and search (1.14), and `jsonb` for custom fields (4.11). Switching
+before go-live means no real records ever move between databases.
+
+**Scope.**
+- The Npgsql provider and one PostgreSQL set of migrations, replacing the SQLite and SQL
+  Server sets. Tests keep in-memory SQLite, which they build with `EnsureCreated()`, not
+  from migrations.
+- Fix the behavior differences once: case-insensitive comparison for names, record
+  numbers and search (a case-insensitive collation or `citext`); UTC-only timestamps,
+  together with #134; record numbers from database sequences instead of
+  `SqliteRecordNumberRepair`; and the provider branches in `AppDbContext`.
+- CI runs the integration tests against a real PostgreSQL as well as in-memory SQLite.
+- The demo runs a PostgreSQL container on Lightsail; check memory on the 2 GB instance.
+  The demo data is reseeded, not migrated, because it is fictional.
+- `scripts/run-local-demo.sh` and the cloud environment's setup script install a local
+  PostgreSQL.
+- Update the deployment guide and the operations runbook.
+
+**Done when.** The demo runs on PostgreSQL, CI is green against both databases, and the
+SQLite and SQL Server migration folders are deleted.
+
+### 1.6I AWS platform as code, deployed to development
+
+Effort L · Value 5 · Status: single Lightsail instance running Docker Compose behind Caddy · Depends on: builds on decision D3, 1.6D
+
+**Why.** Lightsail suits the demo, not real records: it is not offered in GovCloud, gives
+little control over networking, keys and audit, and runs everything on one host. This
+item builds the real architecture once, as code, with a cheap development setting so it
+can be built and tested without paying for production while in development.
+
+**Target architecture (the production setting).**
+- Separate AWS accounts for production, staging, and logs plus backups.
+- A VPC across two availability zones; the app and database in private subnets, only the
+  load balancer public.
+- An Application Load Balancer with AWS WAF and ACM certificates, replacing Caddy, with
+  sticky sessions because Blazor Server ties each user to one server.
+- The existing container image on ECS Fargate, two or more tasks, pulled from ECR.
+- RDS for PostgreSQL, Multi-AZ, encrypted with KMS, with point-in-time recovery and AWS
+  Backup copies to the backup account.
+- Mugshots and attachments in S3, encrypted, with versioning.
+- Secrets in Secrets Manager instead of `app.env`.
+- CloudWatch logs and alarms, an organization CloudTrail, GuardDuty and AWS Config.
+- Terraform for all of it, and GitHub Actions deploying through OIDC (no stored AWS keys).
+
+**The development setting.** The same Terraform modules, turned down:
+
+| Piece | Development | Production |
+|---|---|---|
+| Region | Commercial | GovCloud |
+| Availability zones | One | Two |
+| NAT gateway | None (app in a public subnet behind a locked-down security group), or a small NAT instance | One per zone |
+| App | One Fargate Spot task, 0.5 vCPU and 1 GB, scaled to zero when idle | Two or more on-demand tasks |
+| Database | Single-zone `db.t4g.micro`, stopped when idle | Multi-AZ |
+| Security services | CloudTrail, short log retention | GuardDuty, Config, Security Hub, a year of logs |
+| Paid VPC endpoints | None (the S3 endpoint is free) | As needed |
+
+Set an AWS Budget alert on the first day. Destroy the development environment between
+sessions; it rebuilds in minutes.
+
+**App changes the architecture needs.**
+- File storage behind an interface, with a disk version for local work and tests and an S3
+  version for AWS.
+- Data Protection keys shared across app instances.
+- Migrations run as a one-off deploy step, not at startup, so two tasks never apply them
+  at once.
+- A health endpoint covering the database and background processors.
+- Configuration read from Secrets Manager.
+
+**Done when.** One command builds a working development environment from nothing, the
+demo smoke test passes against it, one command removes all of it, and the AWS bill for a
+month in which it was destroyed between sessions is under about $10.
+
 ### 1.6 Production readiness for real criminal justice information
 
-Effort L · Value 5 · Status: single Lightsail instance, SQLite, daily snapshots, no monitoring · Depends on: builds on decision D2, decision D3; before go-live, #133
+Effort L · Value 5 · Status: single Lightsail instance, SQLite, daily snapshots, no monitoring · Depends on: builds on 1.6I; before go-live, #133
 
 **Why.** No agency will put live records on the current demo deployment, and an evaluator
-asks for uptime, backup and CJIS evidence before features.
+asks for uptime, backup and CJIS evidence before features. Start this when a pilot agency
+is near, because it is the point where hosting costs begin.
 
 **Scope** (from the readiness gap list):
+- Build staging and production in GovCloud with the production setting of 1.6I.
 - Encryption at rest for databases, mugshots, attachments and backups; Data Protection
   keys protected; field-level protection for SSNs and similar identifiers.
-- Off-host, off-account backups at an interval measured in hours, with tested restores and
-  written recovery time and recovery point targets.
-- A health endpoint covering the database and background processors; external uptime
-  monitoring and alerts to a person.
-- A staging environment, scheduled releases with notice to connected users (see 2.9), and
+- Off-account backups at an interval measured in hours, with tested restores and written
+  recovery time and recovery point targets.
+- External uptime monitoring and alerts to a person.
+- Scheduled releases through staging with notice to connected users (see 2.9), and
   restricted administrative access.
+- A one-day test of the production shape: fail over the database and lose an app task,
+  then confirm users keep working.
 - A CJIS evidence package: each Security Policy control marked as met by the application,
   met by the hosting, or the agency's responsibility.
 
-**Done when.** A restore from an off-host backup has been performed and timed, and the CJIS
-evidence package is complete enough to hand to a CJIS Systems Agency auditor.
+**Done when.** A restore from an off-account backup has been performed and timed, the
+failover test has passed, and the CJIS evidence package is complete enough to hand to a
+CJIS Systems Agency auditor.
 
 ### 1.7 Report prints and general data export
 
@@ -879,14 +1027,14 @@ tracking. This is the "enter once through to court" gap for small counties.
 
 ### 3.9 Turnkey hosted tier for small agencies
 
-Effort L · Value 5 · Depends on: builds on 1.6
+Effort L · Value 5 · Depends on: builds on 1.6, 1.26
 
-**Why.** Small agencies have no IT staff, and the single-container deployment already suits
-them. What is missing is everything that lets them trust it.
+**Why.** Small agencies have no IT staff, and a shared hosted deployment suits them. What
+is missing is everything that lets them trust it.
 
-**Scope.** Automated provisioning of a new agency, CJIS-compliant hosting, the evidence
-package from 1.6, automatic backups with restore tests, a status page, and published,
-transparent pricing.
+**Scope.** Automated provisioning of a new agency into the shared GovCloud deployment
+from 1.6, using the setup from 1.26; the evidence package from 1.6; automatic backups
+with restore tests; a status page; and published, transparent pricing.
 
 ### 3.10 Offline field reporting
 
@@ -941,7 +1089,7 @@ Avoid unless a large customer pays for it. Integrate instead.
 | 6.2 | Our own video storage and redaction | XL | 2 | Link to the agency's evidence system (4.7) |
 | 6.3 | Full jail management system (housing, classification, medical, commissary) | XL | 2 | Booking record (1.22) and an interface to the county jail |
 | 6.4 | Our own CAD | XL | 3 | CAD interface (1G.2) |
-| 6.5 | Active-active high availability across instances | XL | 2 | Single instance with fast restore until a large agency needs more; the deployment guide lists what it would take |
+| 6.5 | Active-active high availability across instances | XL | 2 | The production setting of 1.6I already runs two app tasks across two zones with a Multi-AZ database. What remains is keeping users' live Blazor sessions when a server is lost |
 | 6.6 | Our own geocoder or GIS | XL | 1 | Google Maps now; agency GIS layers through the geofile (1.12) |
 
 ## Decisions to make now
@@ -952,8 +1100,8 @@ These choices affect many items above. Making them late means rework.
 |---|---|---|---|---|
 | D0 | Technology stack | Stay on .NET and Blazor; keep the .NET back end and move the front end to TypeScript; rewrite everything | D1, 1.25, every new screen | Keep the .NET back end; build 1.25 early; choose the front end before phase 2. See "Decision D0" in `Documents/rms-feature-dependencies.md` |
 | D1 | Field client | Online-only Blazor Server; or a separate offline-capable client (Blazor WebAssembly or a progressive web app with a sync queue) | 1.23, 3.10, every new entry screen | Decide after D0 and before 1.16 to 1.18. If rural agencies are the target, plan the offline client and keep entry logic in the application layer so both clients share it |
-| D2 | Default database for agencies | SQLite or SQL Server | 1.6, 3.9, analytics | SQL Server for any agency with real data; SQLite for the demo and evaluation instances |
-| D3 | Hosting model | Vendor-hosted in a CJIS-compliant government cloud; agency-hosted on city infrastructure; both | 1.6, 3.9 | Offer both: vendor-hosted for small agencies, the container image for agency-hosted |
+| D2 | Database | SQLite, SQL Server or PostgreSQL | 1.6D, 1.6I, 3.9, analytics | **Decided 2026-11-23:** PostgreSQL for production and the demo; in-memory SQLite for tests only; retire SQL Server unless a pilot agency's IT department requires it. See 1.6D |
+| D3 | Hosting model | Region (GovCloud or a commercial region); one shared deployment or a stack per agency; Terraform or AWS CDK; also whether to offer agency-hosted installs | 1.6I, 1.6, 3.9 | Defaults to confirm: GovCloud for staging and production, a commercial region for development; one shared deployment, with a dedicated stack from the same code for large agencies that want one; Terraform; the public demo stays on Lightsail. Agency-hosted remains possible with the container image and PostgreSQL. Ask Texas DPS whether a commercial region under an AWS CJIS agreement is acceptable |
 | D4 | AI provider and data handling | Which model provider, where it runs, what data leaves the system | 3.5, 3.6 | A provider whose hosting meets the CJIS Security Policy (for example a government-cloud deployment). Send the minimum data needed, keep no data with the provider, and audit every request |
 | D5 | Permissions model shape | Extend the fixed roles in code; or configurable roles built from module permissions with scopes; or a custom rules engine | 1.3, 1.3R and every new module | **Decided 2026-11-23:** configurable roles. Permissions are grouped by module, roles are data each agency can edit or create (1.3R), modules can be limited to units, and every agency starts from a default role set. A custom rules engine is ruled out: very large effort, hard to audit, and not asked for |
 
@@ -971,14 +1119,14 @@ The build order, with parallel tracks, is in `Documents/rms-feature-dependencies
 which also holds the dependency matrix. It supersedes the sequence that was here. In
 outline:
 
-0. **Foundations:** decisions D0 to D4 (D5 is decided), merging #180, #181 and #183, and the tier 0
-   defects.
+0. **Foundations:** decisions D0, D1, D3 and D4 (D2 and D5 are decided), merging #180,
+   #181 and #183, the tier 0 defects, and 0.1 the always-on demo.
 1. **Core expected features and the go-live gate:** 1.25 API, 1.3 permissions, 1.26 agency
-   configuration, 1.3R role editor, 1.7 prints and export, 1.6 production readiness, 1.4
-   audit, 1.1 report approval, 1.10 property index, 1.2 NIBRS completion, 1.19 records
-   release, 1.12 location upgrade and 1.5 sessions. When 1.5 finishes, the go-live gate is
-   closed and a pilot agency could put real records in the modules that exist, set up
-   with its own roles and settings.
+   configuration, 1.3R role editor, 1.7 prints and export, 1.6D PostgreSQL, 1.6I the AWS
+   platform, 1.6 production readiness, 1.4 audit, 1.1 report approval, 1.10 property
+   index, 1.2 NIBRS completion, 1.19 records release, 1.12 location upgrade and 1.5
+   sessions. When 1.5 finishes, the go-live gate is closed and a pilot agency could put
+   real records in the modules that exist, set up with its own roles and settings.
 2. **The rest of tier 1:** the NIBRS property segment, sealing and expunction,
    organizations, vehicles, reports, field layout, attachments, contacts, evidence,
    search, protection orders, the NIBRS submission file and warrants.
