@@ -1,6 +1,6 @@
 # Authority.Records feature roadmap
 
-Status: written 2026-11-23 against `master` at `2ef31d8`, with open PRs
+Status: written 2026-11-23 against `master` at `9c71e2f`, with open PRs
 [#181](https://github.com/jneb170/Authority.Records/pull/181) (NIBRS offense, victim and
 offender segments) and [#183](https://github.com/jneb170/Authority.Records/pull/183)
 (persons on incidents) treated as in flight. Re-check the code before starting any item;
@@ -55,8 +55,8 @@ nice to have.
 | 1G | Standard, but cannot be finished without certification, a vendor partner or a state agency. Added category |
 | 2 | Not standard, effort S, value 3 or more |
 | 3 | Not standard, value 5 or high 4: changes how the product is positioned. Any effort |
-| 4 | Not standard, effort L or less, value 2 to 4, and not in tier 2 |
-| 5 | Value 1 or 2, effort M or less |
+| 4 | Not standard, effort L or less, value 3 or 4, and not in tier 2 |
+| 5 | Not standard, effort L or less, value 1 or 2 |
 | 6 | Effort XL and value 3 or less |
 | D | Architecture decisions that shape many items. Added category |
 | X | Things we choose not to build, with the reason. Added category |
@@ -87,17 +87,17 @@ Short version of the market research behind this roadmap (sources at the end):
 
 | ID | Feature | Tier | Effort | Value | Status |
 |---|---|---|---|---|---|
-| 0.x | Open defects #123 to #135 | 0 | S each | 4 | Open issues |
+| 0.x | The twelve open defects from #123 to #135 | 0 | S each | 4 | Open issues |
 | 1.1 | Supervisor report review and approval | 1 | M | 5 | Not built |
-| 1.2 | NIBRS completion: clearance, arrestee, property, Group B, resubmission | 1 | L | 5 | Partly in #181 |
+| 1.2 | NIBRS completion: clearance, arrestee, Group B, Texas segments, resubmission | 1 | L | 5 | Partly in #181 |
 | 1.3 | Permissions model: units, assignments, scoped permissions, record restrictions | 1 | L | 5 | Six flat roles |
-| 1.4 | Complete audit: views, searches, exports, sign-ins | 1 | M | 5 | Changes only |
+| 1.4 | Complete audit: views, searches, prints, exports, sign-ins | 1 | M | 5 | Changes and filing-packet exports only |
 | 1.5 | Session and password hardening | 1 | S | 4 | Partial |
 | 1.6 | Production readiness for real criminal justice information | 1 | L | 5 | Demo hosting |
 | 1.7 | Report prints and general data export | 1 | M | 4 | Citation and name prints only |
 | 1.8 | Attachments on any record | 1 | M | 4 | Mugshots only |
 | 1.9 | Vehicle index | 1 | L | 5 | Planned, master indices phase 4 |
-| 1.10 | Property index | 1 | L | 5 | Planned, master indices phase 5 |
+| 1.10 | Property index, with the NIBRS property segment | 1 | L | 5 | Planned, master indices phase 5 |
 | 1.11 | Property and evidence custody | 1 | L | 5 | Not built |
 | 1.12 | Location index upgrade: intersections, coordinates, beats, premises | 1 | M | 4 | Planned, master indices phase 3 |
 | 1.13 | Organization index | 1 | M | 3 | Planned, master indices phase 6 |
@@ -129,11 +129,11 @@ Short version of the market research behind this roadmap (sources at the end):
 | 2.9 | Maintenance banner and release notes | 2 | S | 3 | Not built |
 | 3.1 | Data portability guarantee | 3 | M | 5 | Not built |
 | 3.2 | Legacy import toolkit with reconciliation | 3 | L | 5 | Playbook only |
-| 3.3 | Expunction that reaches every copy, with a compliance certificate | 3 | M | 5 | Needs 1.20 |
+| 3.3 | Expunction that reaches every copy, with a compliance certificate | 3 | M | 5 | Needs 1.20; shared copies need 4.10 |
 | 3.4 | Release and redaction workbench with Texas exemption library | 3 | L | 5 | Needs 1.19 |
 | 3.5 | AI narrative drafting with provenance and disclosure | 3 | L | 5 | Not built |
 | 3.6 | AI review assistant for supervisors | 3 | L | 4 | Needs 1.1 |
-| 3.7 | Texas compliance pack: racial profiling, OAG and custodial death reports | 3 | M | 5 | Stop data captured on citations |
+| 3.7 | Texas compliance pack: racial profiling, OAG and custodial death reports | 3 | M | 5 | Stop data captured on citations; OAG reports need 4.2 |
 | 3.8 | Prosecutor portal | 3 | L | 4 | Filing packet exists |
 | 3.9 | Turnkey hosted tier for small agencies | 3 | L | 5 | Needs 1.6 |
 | 3.10 | Offline field reporting | 3 | XL | 4 | Needs decision D1 |
@@ -147,8 +147,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 4.8 | Photo lineup builder | 4 | M | 3 | Mugshots exist |
 | 4.9 | Public transparency portal and open data | 4 | M | 3 | Not built |
 | 4.10 | Explicit cross-agency sharing | 4 | L | 3 | Shared names and locations only |
-| 4.11 | Pawn and secondhand dealer matching | 4 | M | 2 | Needs 1.10 |
-| 4.12 | Agency-defined custom fields | 4 | L | 3 | Not built |
+| 4.11 | Agency-defined custom fields | 4 | L | 3 | Not built |
 | 5.1 | Recently viewed records | 5 | S | 2 | Not built |
 | 5.2 | Agency logo and header on prints | 5 | S | 2 | Not built |
 | 5.3 | Per-user hotkey overrides | 5 | S | 1 | Jurisdiction hotkeys only |
@@ -156,6 +155,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 5.5 | Pinned or favourite records | 5 | S | 1 | Not built |
 | 5.6 | Weather lookup on incidents | 5 | S | 1 | Not built |
 | 5.7 | Spanish user interface | 5 | M | 2 | Not built |
+| 5.8 | Pawn and secondhand dealer matching | 5 | M | 2 | Needs 1.10 |
 | 6.1 | Native iOS and Android apps | 6 | XL | 2 | Not built |
 | 6.2 | Our own video storage and redaction | 6 | XL | 2 | Not built |
 | 6.3 | Full jail management system | 6 | XL | 2 | Not built |
@@ -188,7 +188,9 @@ Some may already be partly fixed by later work (for example `CorrectChargeCodes`
 ## Tier 1: Standard features every RMS is expected to have
 
 Ordered so that each item's dependencies come before it, and so that the gaps an evaluator
-notices first close first. Items 1.1 to 1.6 make the existing modules trustworthy. Items
+notices first close first. Where a later item adds to an earlier one (for example the
+property segment of NIBRS, which needs the property index), that part is listed under the
+later item. Items 1.1 to 1.6 make the existing modules trustworthy. Items
 1.7 to 1.21 complete the records set. Items 1.22 to 1.24 are standard but less often
 decisive for the small and mid-sized Texas agencies this product suits.
 
@@ -217,7 +219,7 @@ audit trail with who and when.
 
 ### 1.2 NIBRS completion
 
-Effort L · Value 5 · Status: offenses, victims and offenders in #181 · Depends on: #181, 1.10 for property
+Effort L · Value 5 · Status: offenses, victims and offenders in #181 · Depends on: #181
 
 **Why.** Texas agencies must report NIBRS, and RFPs ask for a certified state submission.
 
@@ -226,7 +228,8 @@ Effort L · Value 5 · Status: offenses, victims and offenders in #181 · Depend
   case closure in the `Case` aggregate. This is case-management step 7.
 - Arrestee segment from linked arrests and citations, including the "summoned or cited"
   arrest type for citations.
-- Property segment from the property index (1.10), with loss type, value and recovery.
+- The property segment is not part of this item. It needs the property index, so it ships
+  with 1.10.
 - Group B arrest reports for arrests with no linked Group A incident.
 - The Texas addendum segments: family violence, drug seizure and sexual assault (see the
   `nibrs-ucr-reporting` skill).
@@ -234,9 +237,9 @@ Effort L · Value 5 · Status: offenses, victims and offenders in #181 · Depend
 - Fix the gap #181 notes: a name merge must move victims and offenders to the surviving
   name.
 
-**Done when.** A complete Group A incident passes every rule in `NibrsRules`, including
-clearance, arrestee and property rules, and a change after submission marks it for
-resubmission.
+**Done when.** A complete Group A incident with no property involved passes every rule in
+`NibrsRules`, including clearance and arrestee rules, and a change after submission marks
+it for resubmission.
 
 ### 1.3 Permissions model
 
@@ -266,7 +269,7 @@ and the existing role-coverage test is extended to permissions.
 
 ### 1.4 Complete audit
 
-Effort M · Value 5 · Status: changes audited; views, searches, exports and sign-ins not · Depends on: none
+Effort M · Value 5 · Status: changes and prosecutor filing-packet exports audited; views, searches, prints, sign-ins and other exports not · Depends on: none
 
 **Why.** CJIS requires audit of access, not just change. Mark43 now markets in-app CJIS
 audit logs.
@@ -337,8 +340,8 @@ records, with a type, description and author. Storage follows the mugshot patter
 expunction rules (1.20).
 
 **Done when.** A file attached to an incident is included in the incident print's index and
-in the case filing packet, and is removed with the record when an expunction order is
-carried out.
+in the case filing packet, follows the record's soft delete and restore, and is on the
+list of stores that 1.20's removal path must clear.
 
 ### 1.9 Vehicle index
 
@@ -353,6 +356,10 @@ Effort L · Value 5 · Status: planned · See `Documents/master-indices-plan.md`
 
 Includes NIBRS property description codes, NCIC article and gun codes, serial numbers, and
 automatic cross-reference on serial number when an item is entered.
+
+Also includes the NIBRS property segment, moved here from 1.2: loss type, value, quantity
+and recovery from the property involvements, and the property rules in `NibrsRules`.
+Done when a Group A incident with property passes every NIBRS rule.
 
 ### 1.11 Property and evidence custody
 
@@ -381,7 +388,8 @@ Effort M · Value 4 · Status: planned · See `Documents/master-indices-plan.md`
 
 Intersections, numeric coordinates, a geofile of beats, districts and reporting areas copied
 onto reports at event time, premise information and hazard notes. Beats and districts are
-needed by 1.3 (unit scoping), 1.21 and 4.1.
+needed by 1.21 and 4.1. 1.3 ships with scoping by unit and owner; scoping by beat or
+district, for agencies that want it, is added once this item lands.
 
 ### 1.13 Organization index
 
@@ -588,14 +596,17 @@ match the source, and rerunning it does not create duplicates.
 
 ### 3.3 Expunction that reaches every copy
 
-Effort M (after 1.20) · Value 5 · Depends on: 1.20, 4.10 for shared copies
+Effort M (after 1.20) · Value 5 · Depends on: 1.20; 4.10 for the second stage only
 
 **Why.** Mark43 only added report expungement in August 2026. Few products can show that an
 order reached every copy, including copies shared with other agencies.
 
-**Scope.** A completion certificate listing each store checked and cleared; a log of every
-disclosure of the record to another agency or the prosecutor, so the agency knows whom to
-notify; a test suite that proves rebuilds and replays do not restore expunged data.
+**Scope**, in two stages:
+- **First, without 4.10:** a completion certificate listing each store checked and cleared;
+  a list of the prosecutor disclosures already recorded by the case filing tracking, so the
+  agency knows whom to notify; a test suite that proves rebuilds and replays do not restore
+  expunged data.
+- **Second, with 4.10:** the same notification list for copies shared with other agencies.
 
 ### 3.4 Release and redaction workbench
 
@@ -643,20 +654,22 @@ never approves or returns a report itself.
 
 ### 3.7 Texas compliance pack
 
-Effort M · Value 5 · Depends on: 4.2 for force reports
+Effort M for the first stage · Value 5 · Depends on: nothing for the first stage; 4.2 (effort L) for the second
 
 **Why.** Texas agencies must file reports that their RMS rarely produces directly. Each one
 is a deadline and a liability, and the stop data is already captured on citations
 (`CitationTexasDetails`).
 
-**Scope** (duties as checked in `.claude/skills/modern-policing-practices/references/texas-duties.md`):
-- Annual racial profiling report to TCOLE by 1 March, built from stop data and matching
-  TCOLE's current form field for field (Code Crim. Proc. ch. 2B). Include stops that ended
-  in a warning or no action, not only citations.
-- Officer-involved injury or death and injury or death of an officer, to the Office of
-  the Attorney General within 30 days (arts. 2A.206, 2A.207).
-- Custodial death reports to the Attorney General within 30 days (art. 49.18).
-- A deadline calendar that shows each report's due date and status.
+**Scope** (duties as checked in `.claude/skills/modern-policing-practices/references/texas-duties.md`), in two stages:
+- **First, from data already captured:**
+  - Annual racial profiling report to TCOLE by 1 March, built from stop data and matching
+    TCOLE's current form field for field (Code Crim. Proc. ch. 2B). Include stops that
+    ended in a warning or no action, not only citations.
+  - A deadline calendar that shows each report's due date and status.
+- **Second, once use-of-force reports exist (4.2):**
+  - Officer-involved injury or death and injury or death of an officer, to the Office of
+    the Attorney General within 30 days (arts. 2A.206, 2A.207).
+  - Custodial death reports to the Attorney General within 30 days (art. 49.18).
 
 ### 3.8 Prosecutor portal
 
@@ -694,7 +707,7 @@ asks for it or when the tiers above are done.
 | ID | Feature | Effort | Value | Notes |
 |---|---|---|---|---|
 | 4.1 | Crime analysis: period comparisons, hot spots, time-of-day patterns, repeat locations and victims | L | 4 | Build on analysis-shaped projections; follow the counting rules in the `police-analytics` skill |
-| 4.2 | Use-of-force and pursuit reports | L | 4 | Restricted access; feeds 3.7 and the FBI use-of-force collection |
+| 4.2 | Use-of-force and pursuit reports | L | 4 | Restricted access; feeds the second stage of 3.7 and the FBI use-of-force collection |
 | 4.3 | Complaints and internal affairs | L | 3 | Strictest access rules; separate from officers' ordinary records |
 | 4.4 | Notifications in-app and by email | M | 3 | Returned reports, assignments, overdue tasks, expiring deadlines |
 | 4.5 | Single sign-on (OpenID Connect or SAML) and phishing-resistant MFA (WebAuthn) | M | 3 | Larger agencies expect city SSO |
@@ -702,9 +715,8 @@ asks for it or when the tiers above are done.
 | 4.7 | Links to body camera and digital evidence | M | 3 | Store external evidence IDs and links; no media storage (see 6.2) |
 | 4.8 | Photo lineup builder | M | 3 | From mugshots, with fillers and administration records following the agency's eyewitness identification policy |
 | 4.9 | Public transparency portal and open data | M | 3 | Aggregated, small counts suppressed, locations generalized to block level |
-| 4.10 | Explicit cross-agency sharing | L | 3 | Sharing agreements and a log of every shared record; needed by 3.3 |
-| 4.11 | Pawn and secondhand dealer matching | M | 2 | Match imported transactions to stolen property; many Texas agencies use a third-party service already |
-| 4.12 | Agency-defined custom fields | L | 3 | Useful but harms data quality and exports if overused; require a code table for each |
+| 4.10 | Explicit cross-agency sharing | L | 3 | Sharing agreements and a log of every shared record; needed by the second stage of 3.3 |
+| 4.11 | Agency-defined custom fields | L | 3 | Useful but harms data quality and exports if overused; require a code table for each |
 
 ## Tier 5: Low value, low effort
 
@@ -719,6 +731,7 @@ Fill-in work. None of these changes a buying decision.
 | 5.5 | Pinned or favourite records | S | 1 |
 | 5.6 | Weather lookup on incidents from date and location | S | 1 |
 | 5.7 | Spanish user interface | M | 2 |
+| 5.8 | Pawn and secondhand dealer matching against stolen property; many Texas agencies already use a third-party service | M | 2 |
 
 ## Tier 6: Hard and not high value
 
@@ -743,7 +756,7 @@ These choices affect many items above. Making them late means rework.
 | D2 | Default database for agencies | SQLite or SQL Server | 1.6, 3.9, analytics | SQL Server for any agency with real data; SQLite for the demo and evaluation instances |
 | D3 | Hosting model | Vendor-hosted in a CJIS-compliant government cloud; agency-hosted on city infrastructure; both | 1.6, 3.9 | Offer both: vendor-hosted for small agencies, the container image for agency-hosted |
 | D4 | AI provider and data handling | Which model provider, where it runs, what data leaves the system | 3.5, 3.6 | A provider whose hosting meets the CJIS Security Policy (for example a government-cloud deployment). Send the minimum data needed, keep no data with the provider, and audit every request |
-| D5 | Permissions model shape | Extend roles; or permissions grouped into roles with scopes | 1.3 and every new module | Decide before 1.11 and 1.19, which need separation of duties and record restrictions |
+| D5 | Permissions model shape | Extend roles; or permissions grouped into roles with scopes | 1.3 and every new module | Permissions grouped into roles with scopes, as 1.3's scope assumes. Decide before starting 1.3 |
 
 ## Deliberately not building
 
@@ -755,15 +768,26 @@ These choices affect many items above. Making them late means rework.
 
 ## Suggested release sequence
 
-1. **Pilot-ready core:** tier 0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, decisions D1 to D5, and
+Every phase's items appear after their dependencies.
+
+1. **Pilot-ready core:** decisions D1 to D5 first; then tier 0, 1.1, 1.2, 1.3, 1.4, 1.5,
+   1.6 and 1.23 (field layout, which every new entry screen in phase 2 builds on), with
    easy wins 2.1, 2.2, 2.5, 2.7 and 2.9.
-2. **Complete records set:** 1.7 to 1.21 (vehicles, property, evidence, warrants, field
-   contacts, protection orders, release, sealing and expunction, NIBRS submission,
-   reports), with 2.3, 2.4, 2.6 and 2.8.
-3. **Stand out:** 3.1, 3.2, 3.7 first (lowest effort for the value); then 3.3, 3.4, 3.5, 3.8
-   and 3.9.
+2. **Complete records set:** 1.7 to 1.21 (vehicles, property and the NIBRS property segment,
+   evidence, warrants, field contacts, protection orders, release, sealing and
+   expunction, NIBRS submission, reports), with 2.3, 2.4, 2.6 and 2.8.
+3. **Stand out:**
+   1. 3.1, 3.2 and the first stage of 3.7 (lowest effort for the value).
+   2. The first stage of 3.3, then 3.4, 3.5, 3.6 (after 3.5, which settles the AI
+      provider), 3.8 and 3.9.
+   3. 4.2 and 4.10, which complete the second stages of 3.7 and 3.3.
+   4. 3.10, only if decision D1 chose an offline client, after 1.23.
 4. **When a pilot agency commits:** 1G items for that agency's state switch, CAD and
-   prosecutor, and tier 4 items it asks for.
+   prosecutor; 1.22 (booking) if it holds prisoners; 1.24 modules it cannot get from city
+   systems; and other tier 4 items it asks for.
+
+Tiers 5 and 6 are unscheduled: tier 5 is fill-in work for gaps between phases, and tier 6
+is built only if a customer pays for it.
 
 ## Sources
 
