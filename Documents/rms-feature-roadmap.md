@@ -1,0 +1,1153 @@
+# Authority.Records feature roadmap
+
+Status: written 2026-11-23 against `master` at `9c71e2f`, with open PRs
+[#181](https://github.com/jneb170/Authority.Records/pull/181) (NIBRS offense, victim and
+offender segments) and [#183](https://github.com/jneb170/Authority.Records/pull/183)
+(persons on incidents) treated as in flight. Re-check the code before starting any item;
+the project moves quickly.
+
+For which items depend on which, which can be built in parallel, and the build order, see
+`Documents/rms-feature-dependencies.md`.
+
+This is a prioritized list of features, not a detailed specification. Each item says why
+it matters, what it covers, how big it is, and when it is done. Before building an item,
+write its full specification with `Documents/feature-template.md` and build it to
+`Documents/records-module-blueprint.md`. Items already planned in more detail elsewhere
+point there instead of repeating it.
+
+## Contents
+
+- [How items are scored and grouped](#how-items-are-scored-and-grouped)
+- [Configurable, with defaults](#configurable-with-defaults)
+- [Always demo-ready](#always-demo-ready)
+- [Market context](#market-context)
+- [Summary table](#summary-table)
+- [Tier 0: Open defects that undermine the baseline](#tier-0-open-defects-that-undermine-the-baseline)
+- [Tier 1: Standard features every RMS is expected to have](#tier-1-standard-features-every-rms-is-expected-to-have)
+- [Tier 1G: Standard, but gated by an outside party](#tier-1g-standard-but-gated-by-an-outside-party)
+- [Tier 2: Easy wins](#tier-2-easy-wins)
+- [Tier 3: Marketability multipliers](#tier-3-marketability-multipliers)
+- [Tier 4: Worthwhile middle ground](#tier-4-worthwhile-middle-ground)
+- [Tier 5: Low value, low effort](#tier-5-low-value-low-effort)
+- [Tier 6: Hard and not high value](#tier-6-hard-and-not-high-value)
+- [Decisions to make now](#decisions-to-make-now)
+- [Deliberately not building](#deliberately-not-building)
+- [Suggested release sequence](#suggested-release-sequence)
+- [Sources](#sources)
+
+## How items are scored and grouped
+
+**Effort**, for one developer working with Claude Code at the pace this repository has
+kept so far:
+
+| Size | Meaning |
+|---|---|
+| S | One small PR. A few days at most. No new aggregate |
+| M | One or two PRs. A new entity or a substantial change to one aggregate |
+| L | A new module (aggregate, read model, pages, tests) or a cross-cutting change, several PRs |
+| XL | Months, or depends on certification, a partner or hardware outside our control |
+
+**Value** is scored 1 to 5 from an agency buyer's point of view: 5 decides whether a
+product is shortlisted or wins, 3 is a clear benefit an evaluator would notice, 1 is
+nice to have.
+
+**Depends on** lines match the matrix in `Documents/rms-feature-dependencies.md` and use
+its three kinds of dependency: "builds on" items must exist before this one can be built;
+"before go-live" items must be done before an agency puts real records in this feature;
+"later stage with" items add a stage to this one later, and neither waits for the other.
+
+**Tiers:**
+
+| Tier | Rule |
+|---|---|
+| 0 | Open defects that an evaluator would hit while testing baseline features, plus 0.1, keeping the public demo working. Added category |
+| 1 | Standard: in the LEITSC or IJIS/IACP functional specifications, required by law for a Texas agency, or asked for in nearly every current RFP. Ordered by dependency and how visible the gap is |
+| 1G | Standard, but cannot be finished without certification, a vendor partner or a state agency. Added category |
+| 2 | Not standard, effort S, value 3 or more |
+| 3 | Not standard, value 5 or high 4: changes how the product is positioned. Any effort |
+| 4 | Not standard, effort L or less, value 3 or 4, and not in tier 2 |
+| 5 | Not standard, effort L or less, value 1 or 2 |
+| 6 | Effort XL and value 3 or less |
+| D | Architecture decisions that shape many items. Added category |
+| X | Things we choose not to build, with the reason. Added category |
+
+## Configurable, with defaults
+
+Every police agency is organised differently and works differently: a five-officer
+department and a 300-officer department with an internal affairs division need the same
+product to behave differently. So this is a rule for every item in this roadmap, not a
+feature of its own:
+
+- **Anything that varies between agencies is configuration, not code.** That includes
+  roles and permissions, which modules each role can use, units and divisions, approval
+  routing, numbering formats, picklists and code tables, required fields, deadlines and
+  reminders, print layouts, narrative templates, retention periods and notifications.
+- **Every setting ships with a recommended default** that a typical small or mid-sized
+  Texas agency could use unchanged. A new agency is set up from the defaults in one step
+  (1.26) and can go live on them, then change anything later.
+- **Defaults stay visible.** Settings pages show which values are the default and which
+  the agency changed, and any setting can be reset to its default.
+- **Changes are controlled.** Changing configuration needs a permission, and every change
+  is audited with who, when, the old value and the new value.
+- **Configuration is portable.** An agency's configuration can be exported and imported,
+  so a test setup can be copied to production and a vendor can prepare a starter
+  configuration for an agency.
+- **The law is the floor.** Configuration can make the system stricter than the law
+  requires, never looser. Fixed in code: access to restricted records is always audited;
+  statutory restrictions on juvenile, sealed and expunged records always apply; codes sent
+  to the state or FBI (NIBRS, NCIC) keep their official values, though an agency can add
+  its own local codes mapped to them; and CJIS Security Policy controls such as MFA stay on.
+  Where the law sets a range, such as a session timeout, the setting accepts values inside
+  it.
+- **Prefer a few settings with named modes over many on-off switches.** Each setting is a
+  branch that needs tests for every value, so add one only where agencies really differ.
+  Agency-defined custom fields (4.11) are the far end of this and need the most care.
+
+**What exists today.** `AgencyConfiguration` holds per-agency key and value settings with
+code defaults and validators: numbering formats, time zone, lock timeouts, and the case
+management modes and thresholds. Picklists are editable per agency, and there are hotkey
+and location settings pages. Missing: a catalog that declares each setting once with its
+type and default, a default-versus-changed view, reset, a new-agency setup, export and
+import, and configurable roles (today's six roles are fixed in code).
+
+**Where configuration lands in the roadmap.** 1.3 makes roles data and adds module
+access; 1.3R lets an agency edit roles; 1.26 adds the settings catalog, setup and
+export. Every other item declares its settings and defaults when it is specified, in the
+"Configuration and defaults" section of `Documents/feature-template.md`. The main ones:
+
+| Item | What the agency configures | Proposed default |
+|---|---|---|
+| 1.1 Report approval | Which report types need approval; who approves (by unit or role); whether one supervisor may approve their own report | Every incident report needs approval by a supervisor of the author's unit; no self-approval |
+| 1.3, 1.3R Permissions | Roles, their permissions and scopes, module access, units, which roles see each restricted category | The default roles listed under 1.3 |
+| 1.7 Prints | Headers, logo, which sections print, export formats | Agency name header; all sections |
+| 1.11 Evidence | Categories, storage locations, retention and disposition rules, approvals | A starter list of categories and locations; disposition needs a second approver |
+| 1.15 NIBRS submission | Submission schedule; local offense codes mapped to NIBRS | Monthly |
+| 1.16 Warrants | Warrant types; validation reminder period | Annual validation, matching the NCIC cycle |
+| 1.19 Records release | Response templates, redaction categories, deadline reminders | Reminders before the Public Information Act's 10 business days |
+| 1.20 Sealing | Who processes orders; whether a second person must confirm | Records supervisor, confirmed by a second person |
+| 2.4 Narrative templates | Templates by offense | A starter set for common offenses |
+| 2.6 Completeness checklist | Checklist items by report type | The NIBRS mandatory elements |
+| 4.4 Notifications | Which events notify, and how | In-app only |
+
+The proposed defaults are a starting point to check with a pilot agency, not settled
+policy.
+
+## Always demo-ready
+
+Potential clients and employers may open the public demo at any time, for example from a
+LinkedIn profile, with no warning and nobody watching. So the demo must work and look
+presentable at every moment, even while the product is incomplete. This is a second rule
+for every item:
+
+- **`master` is always demo-ready.** The demo deploys from every merge to `master`.
+  Unfinished features merge switched off for the demo agency (the "module switched off"
+  setting from 1.3; until then, an `AgencyConfiguration` setting) and are switched on when
+  presentable.
+- **Migrations must keep the seeded demo data working**, and the nightly reset (0.1)
+  restores it.
+- **A broken deploy rolls itself back**, and an alert reaches the owner (0.1).
+- **The demo never holds real records.** It is fictional data on its own host, and never
+  a tenant in staging or production.
+
+**Environments.** Three, each with one job:
+
+| Environment | Always on | Where | Rough cost | Purpose |
+|---|---|---|---|---|
+| Public demo | Yes | Lightsail, as today, with a PostgreSQL container after 1.6D | About $12 a month | What visitors see. Fictional data only |
+| AWS development | No, built and destroyed as needed | A commercial AWS region, using the development setting of 1.6I | Under $10 a month when destroyed between sessions; $35 to $50 if left on | Testing the real architecture: the deploy pipeline, S3, secrets, migrations as a deploy step, the load balancer |
+| Staging and production | From when a pilot agency is near | AWS GovCloud, using the production setting of 1.6I | A few hundred dollars a month, paid for by the pilot | Real agencies |
+
+The costs are estimates; check them with the AWS pricing calculator and set an AWS Budget
+alert before building anything. Most development needs no AWS at all: PostgreSQL runs
+locally and in CI, and file storage has a disk version for local work and tests.
+
+## Market context
+
+Short version of the market research behind this roadmap (sources at the end):
+
+- **Officer time is the main buying criterion.** In Mark43's vendor-sponsored surveys, 76%
+  of officers say reporting takes about half a shift, and 97% say not retyping the same
+  information would make a difference.
+- **Reliability and security are screening criteria.** 95% reported an outage or malfunction
+  in the past year, and 98% call cybersecurity critical when buying. RFPs ask for
+  CJIS-compliant cloud hosting, state NIBRS certification, mobile field reporting, full
+  APIs and data export.
+- **Implementations fail on data migration and broken promises.** Bloomington, Illinois
+  (Caliber), Houston and New Orleans (Hexagon contract terminated) are recent examples.
+- **The leaders compete on** entering data once, AI narrative drafting with officer review
+  (Axon Draft One, Truleo), universal search across NCIC, DMV and RMS (Mark43), in-app
+  CJIS audit logs, report expungement and redaction (Mark43 and Axon, 2026), and evidence
+  ecosystems.
+- **Gaps nobody has fully closed:** agency-owned, portable data; migration tooling;
+  entering data once from CAD through to court; AI drafts that can be traced back to
+  their sources and defended in court; one release-and-redaction workflow across
+  reports and video; and expunction that reaches every copy.
+
+## Summary table
+
+| ID | Feature | Tier | Effort | Value | Status |
+|---|---|---|---|---|---|
+| 0.x | The twelve open defects from #123 to #135 | 0 | S each | 4 | Open issues |
+| 0.1 | Always-on public demo: automatic rollback, uptime alerts, nightly reset, feature switches, landing page | 0 | M | 4 | Demo on Lightsail; one-click visitor accounts |
+| 1.1 | Supervisor report review and approval | 1 | M | 5 | Not built |
+| 1.2 | NIBRS completion: clearance, arrestee, Group B, Texas segments, resubmission | 1 | L | 5 | Partly in #181 |
+| 1.3 | Permissions model: units, assignments, module access, scoped permissions, record restrictions, default roles | 1 | L | 5 | Six flat roles |
+| 1.3R | Role editor and unit setup: agencies change the default roles or create their own | 1 | M | 4 | Not built |
+| 1.4 | Complete audit: views, searches, prints, exports, sign-ins | 1 | M | 5 | Changes and filing-packet exports only |
+| 1.5 | Session and password hardening | 1 | S | 4 | Partial |
+| 1.6D | PostgreSQL for production and the demo, replacing SQLite and SQL Server | 1 | M | 5 | SQLite in the demo; SQL Server supported |
+| 1.6I | AWS platform as code, with development and production settings, deployed to development | 1 | L | 5 | Single Lightsail instance |
+| 1.6 | Production readiness for real criminal justice information, and the CJIS evidence package | 1 | L | 5 | Demo hosting |
+| 1.7 | Report prints and general data export | 1 | M | 4 | Citation and name prints only |
+| 1.8 | Attachments on any record | 1 | M | 4 | Mugshots only |
+| 1.9 | Vehicle index | 1 | L | 5 | Planned, master indices phase 4 |
+| 1.10 | Property index, with the NIBRS property segment | 1 | L | 5 | Planned, master indices phase 5 |
+| 1.11 | Property and evidence custody | 1 | L | 5 | Not built |
+| 1.12 | Location index upgrade: intersections, coordinates, beats, premises | 1 | M | 4 | Planned, master indices phase 3 |
+| 1.13 | Organization index | 1 | M | 3 | Planned, master indices phase 6 |
+| 1.14 | Search across all indices | 1 | M | 4 | Planned, master indices phase 7 |
+| 1.15 | Texas NIBRS submission file and submission tracking | 1 | L | 5 | Not built |
+| 1.16 | Warrants (local file) | 1 | L | 4 | Not built |
+| 1.17 | Field interviews and field contacts | 1 | M | 3 | Not built |
+| 1.18 | Protection orders | 1 | M | 3 | Not built |
+| 1.19 | Records release and redaction (Public Information Act) | 1 | L | 5 | Not built |
+| 1.20 | Sealing, nondisclosure and expunction | 1 | L | 5 | Soft delete only |
+| 1.21 | Standard reports and statistics | 1 | M | 4 | Dashboard counts only |
+| 1.22 | Booking record | 1 | L | 3 | Not built |
+| 1.23 | Field-usable layout on tablets and phones | 1 | M | 4 | Desktop-first |
+| 1.24 | Administrative modules: personnel, equipment, fleet, permits, civil process | 1 | L each | 2 | Not built |
+| 1.25 | Authenticated HTTP API over the MediatR requests | 1 | L | 4 | Not built |
+| 1.26 | Agency configuration and setup: settings catalog with defaults, new-agency setup, export and import | 1 | L | 5 | Key and value settings, editable picklists |
+| 1G.1 | NCIC, TCIC and TLETS queries | 1G | XL | 5 | Not built |
+| 1G.2 | CAD interface | 1G | L per vendor | 5 | `CFSNum` field only |
+| 1G.3 | Texas NIBRS certification with DPS | 1G | XL | 5 | Not started |
+| 1G.4 | Criminal history reporting to DPS (TRN, fingerprints) | 1G | XL | 4 | Not built |
+| 1G.5 | Crash reports through TxDOT CRIS | 1G | XL | 3 | Not built |
+| 1G.6 | Electronic filing with the prosecutor | 1G | L per county | 4 | Packet export exists |
+| 2.1 | Driver's licence barcode scan to prefill | 2 | S | 4 | Not built |
+| 2.2 | "My work" queue | 2 | S | 4 | Dashboard exists |
+| 2.3 | Per-record access log ("who viewed this") | 2 | S | 4 | Needs 1.4 |
+| 2.4 | Narrative templates by offense | 2 | S | 3 | Not built |
+| 2.5 | Command palette and jump-to-record | 2 | S | 3 | Hotkeys exist |
+| 2.6 | Completeness checklist before submit | 2 | S | 4 | Needs 1.1 |
+| 2.7 | Possible-duplicate warning on incident create | 2 | S | 3 | Not built |
+| 2.8 | Hot-spot layer on the activity map | 2 | S | 3 | Map exists |
+| 2.9 | Maintenance banner and release notes | 2 | S | 3 | Not built |
+| 3.1 | Data portability guarantee | 3 | M | 5 | Not built |
+| 3.2 | Legacy import toolkit with reconciliation | 3 | L | 5 | Playbook only |
+| 3.3 | Expunction that reaches every copy, with a compliance certificate | 3 | M | 5 | Needs 1.20; shared copies need 4.10 |
+| 3.4 | Release and redaction workbench with Texas exemption library | 3 | L | 5 | Needs 1.19 |
+| 3.5 | AI narrative drafting with provenance and disclosure | 3 | L | 5 | Not built |
+| 3.6 | AI review assistant for supervisors | 3 | L | 4 | Needs 1.1 |
+| 3.7 | Texas compliance pack: racial profiling, OAG and custodial death reports | 3 | M | 5 | Stop data captured on citations; OAG reports need 4.2 |
+| 3.8 | Prosecutor portal | 3 | L | 4 | Filing packet exists |
+| 3.9 | Turnkey hosted tier for small agencies | 3 | L | 5 | Needs 1.6 |
+| 3.10 | Offline field reporting | 3 | XL | 4 | Needs decision D1 |
+| 4.1 | Crime analysis: comparisons, hot spots, repeat locations | 4 | L | 4 | Not built |
+| 4.2 | Use-of-force and pursuit reports | 4 | L | 4 | Not built |
+| 4.3 | Complaints and internal affairs | 4 | L | 3 | Not built |
+| 4.4 | Notifications (in-app and email) | 4 | M | 3 | Not built |
+| 4.5 | Single sign-on and phishing-resistant MFA | 4 | M | 3 | TOTP MFA exists |
+| 4.6 | Calls-for-service import from file | 4 | M | 3 | Not built |
+| 4.7 | Links to body camera and digital evidence | 4 | M | 3 | Not built |
+| 4.8 | Photo lineup builder | 4 | M | 3 | Mugshots exist |
+| 4.9 | Public transparency portal and open data | 4 | M | 3 | Not built |
+| 4.10 | Explicit cross-agency sharing | 4 | L | 3 | Shared names and locations only |
+| 4.11 | Agency-defined custom fields | 4 | L | 4 | Not built |
+| 5.1 | Recently viewed records | 5 | S | 2 | Not built |
+| 5.2 | Agency logo and header on prints | 5 | S | 2 | Not built |
+| 5.3 | Per-user hotkey overrides | 5 | S | 1 | Jurisdiction hotkeys only |
+| 5.4 | Dark theme | 5 | S | 1 | Not built |
+| 5.5 | Pinned or favourite records | 5 | S | 1 | Not built |
+| 5.6 | Weather lookup on incidents | 5 | S | 1 | Not built |
+| 5.7 | Spanish user interface | 5 | M | 2 | Not built |
+| 5.8 | Pawn and secondhand dealer matching | 5 | M | 2 | Needs 1.10 |
+| 6.1 | Native iOS and Android apps | 6 | XL | 2 | Not built |
+| 6.2 | Our own video storage and redaction | 6 | XL | 2 | Not built |
+| 6.3 | Full jail management system | 6 | XL | 2 | Not built |
+| 6.4 | Our own CAD | 6 | XL | 3 | Not built |
+| 6.5 | Active-active high availability | 6 | XL | 2 | Single instance |
+| 6.6 | Our own geocoder or GIS | 6 | XL | 1 | Google Maps |
+
+## Tier 0: Open defects that undermine the baseline
+
+Fix these before demonstrating to an agency. An evaluator who finds an empty incident that
+can be closed or a citation issued without a court date will stop looking at features.
+Some may already be partly fixed by later work (for example `CorrectChargeCodes` for
+#126 and name matching for #128); check, then close or finish each.
+
+| Issue | Problem | Why it matters |
+|---|---|---|
+| [#126](https://github.com/jneb170/Authority.Records/issues/126) | Seed charge catalog has wrong NIBRS codes | Every NIBRS item depends on correct codes |
+| [#124](https://github.com/jneb170/Authority.Records/issues/124) | Citations can be issued without court, officer, statute or appearance date; the PDF truncates the offense | A citation is a legal document |
+| [#123](https://github.com/jneb170/Authority.Records/issues/123) | Empty incidents can be opened, closed and archived; narratives can be added after close | Lifecycle integrity, and a prerequisite for 1.1 |
+| [#128](https://github.com/jneb170/Authority.Records/issues/128) | No duplicate check on name create | Duplicate master records are the costliest data problem |
+| [#134](https://github.com/jneb170/Authority.Records/issues/134) | Time handling inconsistencies and daylight-saving ambiguity | NIBRS dates, deadlines and statistics depend on it |
+| [#133](https://github.com/jneb170/Authority.Records/issues/133) | Missing security headers; CDN without integrity checks | CJIS reviewers check this |
+| [#127](https://github.com/jneb170/Authority.Records/issues/127) | Expired locks still show as held | Officers locked out of their own reports |
+| [#129](https://github.com/jneb170/Authority.Records/issues/129) | Missing records return HTTP 200; `/Error` returns 500 | Looks broken in a demo |
+| [#130](https://github.com/jneb170/Authority.Records/issues/130) | Names and arrests lists have no paging | Fails at real agency volumes |
+| [#132](https://github.com/jneb170/Authority.Records/issues/132) | Accessibility and phone layout problems | Public-sector procurement often requires accessibility; feeds 1.23 |
+| [#135](https://github.com/jneb170/Authority.Records/issues/135) | Location chip drops street type; dashboard "open" count is wrong | Small, visible |
+| [#131](https://github.com/jneb170/Authority.Records/issues/131) | Test-data generation uses up the demo visitor quota | Demo only |
+
+### 0.1 Always-on public demo
+
+Effort M · Value 4 · Status: demo on Lightsail with one-click visitor accounts that expire, a per-visitor create quota, and a deploy check that waits for the sign-in page · Depends on: nothing to build; later stage with 1.6D (the reset moves to PostgreSQL)
+
+Not an open defect, but placed in tier 0 because the demo is public now. See
+[Always demo-ready](#always-demo-ready).
+
+**Why.** Potential clients and employers open the demo without warning. Today a deploy that
+breaks the app fails the workflow but leaves the broken version running until someone
+notices, nothing alerts anyone when the site is down, and records created by visitors
+accumulate.
+
+**Scope.**
+- **Automatic rollback.** The deploy keeps the previous image and returns to it if the
+  post-deploy check fails.
+- **A real post-deploy check:** sign in as a demo visitor and open a seeded incident,
+  reusing `scripts/demo-browser/smoke.js`, instead of only loading the sign-in page.
+- **External uptime monitoring** with an alert to the owner's phone (a free uptime service,
+  or a Route 53 health check with an alarm).
+- **Nightly reset** of the demo data to the seeded set.
+- **Feature switches** that keep unfinished modules hidden for the demo agency.
+- **A landing page:** what the demo shows, a notice that all data is fictional, the demo
+  accounts, and an "About this project" page linking the architecture, the Terraform code
+  and this roadmap.
+- Later stages: a "sign in as officer, supervisor or records clerk" switcher once 1.3 has
+  default roles, and the "what's new" panel from 2.9.
+
+**Done when.** A deliberately broken deploy rolls back by itself within minutes and sends
+an alert, and each morning the demo is back to its seeded state.
+
+## Tier 1: Standard features every RMS is expected to have
+
+Ordered so that each item's dependencies come before it, and so that the gaps an evaluator
+notices first close first. Where a later item adds to an earlier one (for example the
+property segment of NIBRS, which needs the property index), that part is listed under the
+later item. Items 1.1 to 1.6 make the existing modules trustworthy. Items
+1.7 to 1.21 complete the records set. Items 1.22 to 1.24 are standard but less often
+decisive for the small and mid-sized Texas agencies this product suits. Item 1.25, the
+API, was added after the dependency analysis. It is numbered last, but the build order
+schedules it early because it is needed whichever way decision D0 goes. Items 1.3R, the
+role editor, and 1.26, agency configuration, were added when the owner made
+configurability a rule for the whole product (see
+[Configurable, with defaults](#configurable-with-defaults)); both are scheduled early.
+Item 1.6 was split into 1.6D (PostgreSQL), 1.6I (the AWS platform as code) and 1.6
+(production readiness) when the hosting plan was made concrete.
+
+### 1.1 Supervisor report review and approval
+
+Effort M · Value 5 · Status: not built · Depends on: builds on #123; later stage with 1.3
+
+**Why.** Every RMS routes reports to a supervisor before they become official. Today an
+incident moves Draft → Open → Closed → Archived with no review step. Cases already have
+approval of suspension and closure, so the pattern exists.
+
+**Scope.**
+- Submit for review on incidents, arrests and supplements (narratives written after the
+  original report). Approve, or return with comments the author must address.
+- An approved report is fixed. Later changes are supplements or audited amendments, not
+  edits in place.
+- A review queue for supervisors, and a "returned to me" queue for authors (see 2.2).
+- Agency setting for self-approval, following `ConfigurationKeys.CaseClosureApproval`.
+- At first route to any supervisor in the agency; route by unit once 1.3 exists.
+- Run the NIBRS check from #181 on submit and show its findings to the reviewer. Findings
+  never block submission; agencies decide whether they block approval.
+
+**Done when.** A report cannot become official without an approval or a recorded
+self-approval. A returned report shows the comments to its author. Every step is in the
+audit trail with who and when.
+
+### 1.2 NIBRS completion
+
+Effort L · Value 5 · Status: offenses, victims and offenders in #181 · Depends on: builds on #181, #126; before go-live, #134; later stage with #183
+
+**Why.** Texas agencies must report NIBRS, and RFPs ask for a certified state submission.
+
+**Scope** (what #181 leaves out, per its description):
+- Clearance on the incident (data elements 4 and 5) and its rules (557, 558, 071), tied to
+  case closure in the `Case` aggregate. This is case-management step 7.
+- Arrestee segment from linked arrests and citations, including the "summoned or cited"
+  arrest type for citations.
+- The property segment is not part of this item. It needs the property index, so it ships
+  with 1.10.
+- Group B arrest reports for arrests with no linked Group A incident.
+- The Texas addendum segments: family violence, drug seizure and sexual assault (see the
+  `nibrs-ucr-reporting` skill).
+- Mark an incident for resubmission when a reportable field changes after acceptance.
+- Fix the gap #181 notes: a name merge must move victims and offenders to the surviving
+  name.
+
+**Done when.** A complete Group A incident with no property involved passes every rule in
+`NibrsRules`, including clearance and arrestee rules, and a change after submission marks
+it for resubmission.
+
+### 1.3 Permissions model
+
+Effort L · Value 5 · Status: six flat roles, a role check on every request · Depends on: builds on decision D5; later stage with 1.12
+
+**Why.** The CJIS Security Policy requires least privilege, and any agency larger than a
+handful of officers needs to keep juvenile, sealed, sensitive and internal affairs records
+from most staff. A supervisor reviews their own squad, not the whole department. Every
+agency divides this up differently, so the model must be data the agency controls, not
+roles fixed in code (decision D5).
+`.claude/skills/agency-structure-and-permissions/references/authority-records-today.md`
+describes what exists and a migration path.
+
+**Scope.**
+- **Agency structure:** units, divisions and shifts, with dated personnel assignments.
+- **Modules.** Each functional area is a module with its own permissions: incidents,
+  arrests, citations, cases, names and other indices, evidence, warrants, field contacts,
+  protection orders, use of force, internal affairs, records release, sealing, reports
+  and statistics, and administration. A module's permissions are actions such as view,
+  create, edit, approve, export and delete.
+- **Roles are data.** A role is a named set of module permissions, each with a scope: own
+  records, assigned records, unit, division or agency. The permission names are fixed in
+  code, because each one is a check the code makes; which roles hold them is up to the
+  agency (1.3R).
+- **Modules restricted to units.** A module can be limited to members of named units. The
+  internal affairs module is limited to the internal affairs unit by default: anyone
+  outside it does not see the module in navigation, search, related-record links,
+  dashboards, counts, exports or the API. The agency can change the units, for example
+  where the chief handles complaints in a small department.
+- **Modules switched off.** An agency that does not use a module (booking, say) turns it
+  off and it disappears for everyone.
+- **Record-level restrictions:** juvenile, sealed, sensitive and internal. A restricted
+  record is hidden from lists and search for anyone without the permission, and an
+  attempt to open it is audited. The agency chooses which roles may see each category,
+  within the limits the law sets.
+- **Separation of duties** where the law or policy expects it: evidence custodian versus
+  destruction approver, report author versus approver. Conflicts the law requires are
+  always enforced; the agency can add its own.
+- **Default roles**, applied when an agency is set up, so it starts with a recommended
+  set and changes it later. The proposal:
+
+  | Default role | Modules and scope | Today's role |
+  |---|---|---|
+  | Agency administrator | Administration: users, roles, settings, units. No access to records unless the agency adds it, following least privilege | Admin |
+  | Command staff | All operational modules, view agency-wide; approve | (new) |
+  | Patrol supervisor | Incidents, arrests, citations, field contacts, use of force: view agency-wide, approve and return for their unit | Supervisor |
+  | Patrol officer | Incidents, arrests, citations, field contacts: create, and edit their own; view agency-wide records that are not restricted; indices | Officer |
+  | Investigator | Cases assigned to them: edit; incidents and supplements; evidence requests | Investigator |
+  | Investigations supervisor | Cases: assign, approve suspension and closure, for their unit | (new) |
+  | Dispatcher | Names, locations, vehicles, warrants, protection orders: view only | Dispatcher |
+  | Records clerk | Records release, sealing, name merges, NIBRS submission, prints | Records |
+  | Records supervisor | As records clerk, plus approving releases and sealing | (new) |
+  | Evidence technician | Evidence custody | (new) |
+  | Internal affairs investigator | Internal affairs module, for members of the internal affairs unit only | (new) |
+  | Crime analyst | Reports and statistics; view of records that are not restricted, agency-wide | (new) |
+  | Auditor | Audit log, view only | (new) |
+
+  Existing users keep equivalent access: each of today's six roles maps to the default
+  role beside it. The jurisdiction-level `Super` role stays outside agency roles.
+- Give `Records` real duties: merge, release, sealing.
+- Visibility rules live in the queries, not only in the pages.
+
+**Done when.** A patrol officer cannot find a juvenile record or anything in the internal
+affairs module by any search, list, relationship page, export or API call; a supervisor's
+review queue holds only their unit's reports; a new agency starts with the default roles;
+and the existing role-coverage test is extended to permissions and modules.
+
+### 1.3R Role editor and unit setup
+
+Effort M · Value 4 · Status: not built · Depends on: builds on 1.3
+
+**Why.** Default roles only help if the agency can change them. Agencies have roles no
+default anticipates (reserve officer, school resource officer, civilian report taker,
+part-time records clerk), and they reorganise.
+
+**Scope.**
+- Create, copy, rename and retire roles. Copying a default role is the usual start.
+- For each module, choose the permissions and the scope. A preview shows, in plain
+  language, what someone with the role can see and do.
+- Compare a role with the default it came from, and reset it to that default.
+- Manage units, divisions and shifts, and which units a restricted module is limited to.
+- Assign roles to users, with start and end dates.
+- Safeguards: the last agency administrator cannot be removed; granting access to a
+  restricted category or module asks for confirmation; separation-of-duties conflicts are
+  shown, and those the law requires are blocked. Every change is audited (1.4).
+
+**Done when.** An administrator can create a "Reserve officer" role from Patrol officer
+without approval rights, and limit the internal affairs module to a different unit, and
+tests show both changes take effect in navigation, search, lists and the API without a
+restart.
+
+### 1.4 Complete audit
+
+Effort M · Value 5 · Status: changes and prosecutor filing-packet exports audited; views, searches, prints, sign-ins and other exports not · Depends on: none
+
+**Why.** CJIS requires audit of access, not just change. Mark43 now markets in-app CJIS
+audit logs.
+
+**Scope.**
+- Audit record views (at least for restricted and person records), searches with their
+  criteria, exports, prints, sign-in success and failure, and permission changes.
+- Make audit tamper-evident (for example a hash chain), and alert if audit writing fails.
+- Set a stated audit retention, and keep cleanup jobs away from audit tables.
+- An audit search screen for the agency's security officer, filtered by user, record and
+  date.
+
+**Done when.** For any record, an administrator can list who viewed, printed or exported it
+and when, and an altered audit row is detected.
+
+### 1.5 Session and password hardening
+
+Effort S · Value 4 · Status: TOTP MFA, lockout after 5 failures, 8-hour sliding cookie · Depends on: none
+
+**Scope.** Idle timeout with re-authentication, an absolute session limit, a logon banner
+the user acknowledges, and a breached-password check on set and change. See the gap list in
+`.claude/skills/production-operations/references/agency-readiness.md`.
+
+**Done when.** An idle session locks after the agency's configured period (default 30
+minutes), and every item in the authentication section of the readiness gap list is met or
+recorded as the agency's responsibility.
+
+### 1.6D PostgreSQL for production and the demo
+
+Effort M · Value 5 · Status: SQLite in the demo; SQL Server supported; two SQLite-only branches in `AppDbContext` and `SqliteRecordNumberRepair` · Depends on: builds on decision D2
+
+**Why.** SQLite allows one writer at a time, cannot be shared by more than one app server,
+and has no replication or failover, so no agency can run on it. PostgreSQL is chosen over
+SQL Server (decision D2) for hosted cost, PostGIS for maps and beats (1.12, 2.8, 4.1),
+fuzzy name matching and search (1.14), and `jsonb` for custom fields (4.11). Switching
+before go-live means no real records ever move between databases.
+
+**Scope.**
+- The Npgsql provider and one PostgreSQL set of migrations, replacing the SQLite and SQL
+  Server sets. Tests keep in-memory SQLite, which they build with `EnsureCreated()`, not
+  from migrations.
+- Fix the behavior differences once: case-insensitive comparison for names, record
+  numbers and search (a case-insensitive collation or `citext`); UTC-only timestamps,
+  together with #134; record numbers from database sequences instead of
+  `SqliteRecordNumberRepair`; and the provider branches in `AppDbContext`.
+- CI runs the integration tests against a real PostgreSQL as well as in-memory SQLite.
+- The demo runs a PostgreSQL container on Lightsail; check memory on the 2 GB instance.
+  The demo data is reseeded, not migrated, because it is fictional.
+- `scripts/run-local-demo.sh` and the cloud environment's setup script install a local
+  PostgreSQL.
+- Update the deployment guide and the operations runbook.
+
+**Done when.** The demo runs on PostgreSQL, CI is green against both databases, and the
+SQLite and SQL Server migration folders are deleted.
+
+### 1.6I AWS platform as code, deployed to development
+
+Effort L · Value 5 · Status: single Lightsail instance running Docker Compose behind Caddy · Depends on: builds on decision D3, 1.6D
+
+**Why.** Lightsail suits the demo, not real records: it is not offered in GovCloud, gives
+little control over networking, keys and audit, and runs everything on one host. This
+item builds the real architecture once, as code, with a cheap development setting so it
+can be built and tested without paying for production while in development.
+
+**Target architecture (the production setting).**
+- Separate AWS accounts for production, staging, and logs plus backups.
+- A VPC across two availability zones; the app and database in private subnets, only the
+  load balancer public.
+- An Application Load Balancer with AWS WAF and ACM certificates, replacing Caddy, with
+  sticky sessions because Blazor Server ties each user to one server.
+- The existing container image on ECS Fargate, two or more tasks, pulled from ECR.
+- RDS for PostgreSQL, Multi-AZ, encrypted with KMS, with point-in-time recovery and AWS
+  Backup copies to the backup account.
+- Mugshots and attachments in S3, encrypted, with versioning.
+- Secrets in Secrets Manager instead of `app.env`.
+- CloudWatch logs and alarms, an organization CloudTrail, GuardDuty and AWS Config.
+- Terraform for all of it, and GitHub Actions deploying through OIDC (no stored AWS keys).
+
+**The development setting.** The same Terraform modules, turned down:
+
+| Piece | Development | Production |
+|---|---|---|
+| Region | Commercial | GovCloud |
+| Availability zones | One | Two |
+| NAT gateway | None (app in a public subnet behind a locked-down security group), or a small NAT instance | One per zone |
+| App | One Fargate Spot task, 0.5 vCPU and 1 GB, scaled to zero when idle | Two or more on-demand tasks |
+| Database | Single-zone `db.t4g.micro`, stopped when idle | Multi-AZ |
+| Security services | CloudTrail, short log retention | GuardDuty, Config, Security Hub, a year of logs |
+| Paid VPC endpoints | None (the S3 endpoint is free) | As needed |
+
+Set an AWS Budget alert on the first day. Destroy the development environment between
+sessions; it rebuilds in minutes.
+
+**App changes the architecture needs.**
+- File storage behind an interface, with a disk version for local work and tests and an S3
+  version for AWS.
+- Data Protection keys shared across app instances.
+- Migrations run as a one-off deploy step, not at startup, so two tasks never apply them
+  at once.
+- A health endpoint covering the database and background processors.
+- Configuration read from Secrets Manager.
+
+**Done when.** One command builds a working development environment from nothing, the
+demo smoke test passes against it, one command removes all of it, and the AWS bill for a
+month in which it was destroyed between sessions is under about $10.
+
+### 1.6 Production readiness for real criminal justice information
+
+Effort L · Value 5 · Status: single Lightsail instance, SQLite, daily snapshots, no monitoring · Depends on: builds on 1.6I; before go-live, #133
+
+**Why.** No agency will put live records on the current demo deployment, and an evaluator
+asks for uptime, backup and CJIS evidence before features. Start this when a pilot agency
+is near, because it is the point where hosting costs begin.
+
+**Scope** (from the readiness gap list):
+- Build staging and production in GovCloud with the production setting of 1.6I.
+- Encryption at rest for databases, mugshots, attachments and backups; Data Protection
+  keys protected; field-level protection for SSNs and similar identifiers.
+- Off-account backups at an interval measured in hours, with tested restores and written
+  recovery time and recovery point targets.
+- External uptime monitoring and alerts to a person.
+- Scheduled releases through staging with notice to connected users (see 2.9), and
+  restricted administrative access.
+- A one-day test of the production shape: fail over the database and lose an app task,
+  then confirm users keep working.
+- A CJIS evidence package: each Security Policy control marked as met by the application,
+  met by the hosting, or the agency's responsibility.
+
+**Done when.** A restore from an off-account backup has been performed and timed, the
+failover test has passed, and the CJIS evidence package is complete enough to hand to a
+CJIS Systems Agency auditor.
+
+### 1.7 Report prints and general data export
+
+Effort M · Value 4 · Status: Texas citation PDF and a name print · Depends on: before go-live, 1.3, 1.4
+
+**Scope.** A printable, paginated PDF for incidents (front page, persons, offenses,
+narratives), arrests and cases; CSV export of any list view; every print and export audited
+(1.4) and filtered by the viewer's permissions (1.3).
+
+**Done when.** An officer can print a complete incident report for court, and every list
+can be exported to CSV under the same visibility rules as the screen.
+
+### 1.8 Attachments on any record
+
+Effort M · Value 4 · Status: mugshots only · Depends on: before go-live, 1.6; later stage with 1.20
+
+**Scope.** Files, photos and PDFs on incidents, arrests, citations, cases and index
+records, with a type, description and author. Storage follows the mugshot pattern
+(`IMugshotStorageService`). Attachments follow the record's retention, sealing and
+expunction rules (1.20).
+
+**Done when.** A file attached to an incident is included in the incident print's index and
+in the case filing packet, follows the record's soft delete and restore, and is on the
+list of stores that 1.20's removal path must clear.
+
+### 1.9 Vehicle index
+
+Effort L · Value 5 · Status: planned · See `Documents/master-indices-plan.md`, phase 4 · Depends on: builds on #180
+
+Includes VIN validation, plate history, owner links, status history (stolen, recovered,
+towed), and turning `CitationVehicle` into a snapshot of an index record.
+
+### 1.10 Property index
+
+Effort L · Value 5 · Status: planned · See `Documents/master-indices-plan.md`, phase 5 · Depends on: builds on #180
+
+Includes NIBRS property description codes, NCIC article and gun codes, serial numbers, and
+automatic cross-reference on serial number when an item is entered.
+
+Also includes, as a second part (1.10N in `Documents/rms-feature-dependencies.md`), the
+NIBRS property segment moved here from 1.2. That part also depends on 1.2; the index
+itself does not, so it can be built alongside the NIBRS work. It covers loss type, value, quantity
+and recovery from the property involvements, and the property rules in `NibrsRules`.
+Done when a Group A incident with property passes every NIBRS rule.
+
+### 1.11 Property and evidence custody
+
+Effort L · Value 5 · Status: not built · Depends on: builds on 1.10; before go-live, 1.3
+
+**Why.** Every RFP lists evidence with chain of custody and barcode tracking, and a broken
+chain of custody can lose a prosecution.
+
+**Scope.**
+- Evidence intake against a property item: tag number, barcode label, storage location,
+  packaging, submitting officer.
+- Chain of custody as an append-only list of transfers (who, to whom, when, why). Lab
+  submissions and court checkouts are transfers.
+- Disposition: release to owner, destruction, auction, retention hold, each needing approval
+  by someone other than the custodian.
+- Audits and inventories by storage location, with a discrepancy report.
+- Printed labels from the browser; a barcode scanner acting as a keyboard needs no
+  integration.
+
+**Done when.** The full custody history of any item can be printed for court, and
+destruction cannot be approved by the person who requested it.
+
+### 1.12 Location index upgrade
+
+Effort M · Value 4 · Status: planned · See `Documents/master-indices-plan.md`, phase 3
+
+Intersections, numeric coordinates, a geofile of beats, districts and reporting areas copied
+onto reports at event time, premise information and hazard notes. Beats and districts are
+needed by 1.21 and 4.1. 1.3 ships with scoping by unit and owner; scoping by beat or
+district, for agencies that want it, is added once this item lands.
+
+### 1.13 Organization index
+
+Effort M · Value 3 · Status: planned · See `Documents/master-indices-plan.md`, phase 6
+
+### 1.14 Search across all indices
+
+Effort M · Value 4 · Status: planned · See `Documents/master-indices-plan.md`, phase 7 · Depends on: builds on 1.9, 1.10, 1.13; before go-live, 1.3
+
+One search box across persons, locations, vehicles, property, organizations and report
+numbers, filtered by the viewer's permissions. When 1G.1 exists, NCIC and state results join
+it (Mark43 markets this as Universal Search).
+
+### 1.15 Texas NIBRS submission file and submission tracking
+
+Effort L · Value 5 · Status: not built · Depends on: builds on 1.2; before go-live, #134; later stage with 1.10N
+
+**Scope.**
+- Build the submission from a projection, format it with a pure formatter, and store each
+  file and the state's response (shape in the `nibrs-ucr-reporting` skill).
+- Monthly submission workflow: select, validate, generate, record submission, import
+  errors, show each rejected incident with its FBI error number and a link to fix it.
+- Resubmissions and deletes for changed or voided incidents.
+
+**Done when.** A month's incidents produce a file the Texas DPS test environment accepts
+(certification itself is 1G.3), and every rejection maps back to the incident and rule.
+
+### 1.16 Warrants
+
+Effort L · Value 4 · Status: not built · Depends on: builds on #180; before go-live, 1.3; later stage with 1.9
+
+**Scope.** Local warrant file: type, issuing court and judge, charges, bond, the wanted
+person, service attempts, served or recalled, and the person's warrant status on their name
+record. NCIC entry, confirmation and validation wait for 1G.1, but use NCIC field rules and
+codes now so entry later needs no remodelling (see the `ncic-cjis` skill).
+
+**Done when.** An officer searching a name sees active local warrants, and serving one
+records the arrest link and clears it.
+
+### 1.17 Field interviews and field contacts
+
+Effort M · Value 3 · Status: not built · Depends on: before go-live, 1.3; later stage with 1.9
+
+Person, location, vehicle, reason, time and officer for a contact that is not an incident,
+searchable from the name index. Keep the data separable for intelligence retention rules
+(see the `modern-policing-practices` skill).
+
+### 1.18 Protection orders
+
+Effort M · Value 3 · Status: not built · Depends on: none
+
+Protective orders and Texas magistrate's orders for emergency protection: protected and
+restrained persons, conditions, issuing court, dates, service, and expiry. Shown on both
+persons' name records. See the `texas-arrest-to-court` skill.
+
+### 1.19 Records release and redaction (Texas Public Information Act)
+
+Effort L · Value 5 · Status: not built · Depends on: builds on 1.7, #183; before go-live, 1.3
+
+**Why.** Records requests are rising fast (Albuquerque up 69% this year), and Texas law
+sets deadlines: an agency that wants to withhold must generally ask the Attorney General
+within ten business days (Gov't Code 552.301).
+
+**Scope.**
+- A request log: requester, what was asked for, received date, the ten-business-day date,
+  status, and what was released.
+- A release copy of a report with redactions, each tied to a reason code (for example
+  552.108 law enforcement, 552.130 motor vehicle records, 552.147 SSN). The original is
+  never altered.
+- The front-page "basic information" that must be released (552.108(c)) is easy to produce.
+- Victim pseudonyms (Code Crim. Proc. ch. 58) substituted in every public copy.
+- Every release audited.
+
+**Done when.** A records clerk can log a request, produce a redacted release copy with a
+reason for each redaction, and see every request approaching its deadline.
+
+### 1.20 Sealing, nondisclosure and expunction
+
+Effort L · Value 5 · Status: soft delete only · Depends on: before go-live, 1.3
+
+**Why.** An expunction order (Code Crim. Proc. ch. 55A) requires the agency to return or
+destroy the records and delete index references. Soft delete does not do that, and the
+scheduled read-model rebuild could bring removed data back.
+
+**Scope.**
+- Record an order (court, cause number, date, the person and the arrests it covers).
+- Expunction: an audited hard removal that reaches aggregates, read models, arrest and
+  citation snapshots, narratives, mugshot and attachment files, outbox payloads, audit
+  rows that hold identifiers, and the rebuild path. The project's notes in the
+  `modern-policing-practices` skill list each place.
+- Nondisclosure (Gov't Code ch. 411, subch. E-1): hidden from public release but
+  available to criminal justice users.
+- Sealed juvenile records restricted under 1.3.
+- Retention schedules with a review queue, and litigation holds that stop removal.
+
+**Done when.** After an expunction is carried out, no search, page, export, read-model
+rebuild or file store returns the expunged arrest, and a log records that the order was
+carried out without keeping the expunged identifiers.
+
+### 1.21 Standard reports and statistics
+
+Effort M · Value 4 · Status: dashboard counts, recent activity, activity map · Depends on: builds on 1.2, 1.12; before go-live, #134, 1.3
+
+Daily activity and media blotter, offenses by period and area, arrests by charge,
+citations by officer, case workload and aging, clearance rates. Every number can be drilled
+down to its records and states its counting rule (see the `police-analytics` skill).
+Printable and exportable.
+
+### 1.22 Booking record
+
+Effort L · Value 3 · Status: not built · Depends on: later stage with 1.8
+
+For agencies with holding facilities: booking against an arrest, prisoner property,
+screening questions, release, and Texas magistration and release-deadline timers (see the
+`texas-arrest-to-court` skill). A full jail management system is tier 6.
+
+### 1.23 Field-usable layout on tablets and phones
+
+Effort M · Value 4 · Status: desktop-first; #132 lists phone layout problems · Depends on: builds on #132
+
+Every entry screen usable on an in-car laptop or tablet: touch-sized controls, no
+horizontal scroll, fast keyboard paths kept. This is online-only; offline is 3.10 and
+decision D1.
+
+### 1.24 Administrative modules
+
+Effort L each · Value 2 · Status: not built · Depends on: later stage with 1.3
+
+The LEITSC specification lists personnel and training, equipment, fleet, permits and
+licensing, and civil process. Agencies often run these in city HR, fleet or court
+systems, so an RFP answer of "by integration" is usually accepted. Build only when a pilot
+agency needs one. Personnel assignments needed by 1.3 are part of 1.3, not this item.
+
+### 1.25 Authenticated HTTP API
+
+Effort L · Value 4 · Status: no HTTP endpoints for the core workflow, by design · Depends on: nothing to build; 1.3, 1.4 and 1.6 before outside systems use it with real records
+
+**Why.** RFPs ask for a full API. An offline field client (3.10), a native app (6.1), an
+inbound CAD interface (1G.2) and any replacement front end (decision D0) all need one.
+Today UI services call MediatR directly.
+
+**Scope.**
+- An authenticated HTTP entry point that sends the same MediatR requests the UI sends, so
+  `AuthorizationBehavior`, validators and aggregates apply unchanged. No direct database
+  writes.
+- Authentication for users (the same accounts and MFA) and for systems (per-agency client
+  credentials). The tenant comes from the credential, never from ambient state.
+- Record locking over HTTP: acquire, renew and release, with a clear error when another
+  user holds the lock.
+- Versioned, documented endpoints, starting with the requests a field client needs:
+  incidents, persons, locations, narratives and lookups.
+- Every call audited (1.4).
+
+**Done when.** A test client can sign in, create and edit an incident under a lock, and
+read it back, with the same validation errors, authorization refusals and audit entries
+as the Blazor UI.
+
+### 1.26 Agency configuration and setup
+
+Effort L · Value 5 · Status: key and value settings with code defaults, editable picklists · Depends on: nothing to build; later stage with 1.3R (the setup gains the roles and units steps)
+
+**Why.** Configurability is only useful if an agency can find the settings, see the
+recommended value, and get started without configuring everything first. This item turns
+today's key and value list into the base for the
+[Configurable, with defaults](#configurable-with-defaults) rule.
+
+**Scope.**
+- **A settings catalog.** Each setting is declared once in code with its type, default,
+  allowed values or range, description and area. Today's keys move into it unchanged.
+- **Settings pages by area**, replacing the raw key list, showing which values are
+  defaults and which were changed, with reset to default.
+- **Every change audited** and limited to a settings permission (1.3).
+- **New-agency setup.** A guided setup that asks for the agency's details, time zone and
+  numbering formats; offers an agency structure template (small or mid-sized department)
+  for units and divisions; applies the default roles, picklists, code tables and
+  templates; and creates the first administrator. Everything it applies can be changed
+  later.
+- **Export and import** of an agency's configuration (settings, roles, units, picklists,
+  templates) as a file, with a preview of the differences before importing.
+- From then on, every new feature adds its settings to the catalog, with defaults, and to
+  the setup.
+
+**Done when.** A new agency can be set up using only defaults and start entering reports;
+every existing setting appears in the catalog with its default; and exporting one
+agency's configuration and importing it into another gives identical settings.
+
+## Tier 1G: Standard, but gated by an outside party
+
+These are expected, but none can be finished on our own. Each needs a certified interface,
+a partner, or a state agency's test cycle. Do the parts we control now: define the port,
+build a fake for tests and the demo, use the right code tables, and keep the data in the
+shape the interface needs. Build the adapter when a pilot agency commits, because the
+agency is usually what gets us access.
+
+| ID | Feature | Outside party | What to do now |
+|---|---|---|---|
+| 1G.1 | NCIC, TCIC and TLETS queries and entry | Texas DPS; a certified message switch provider | Port and fake; NCIC code tables (in progress in #180); query screens against the fake |
+| 1G.2 | CAD interface: incidents created from calls for service | The agency's CAD vendor | Port and fake; start with 4.6 (file import). Inbound calls use the API (1.25) |
+| 1G.3 | Texas NIBRS certification | Texas DPS UCR | Finish 1.15 against published specifications first |
+| 1G.4 | Criminal history reporting to DPS (TRN, fingerprints, dispositions) | Texas DPS; Livescan vendor | Carry the TRN and TRS fields on arrests (see the `texas-arrest-to-court` skill) |
+| 1G.5 | Crash reports through TxDOT CRIS | TxDOT | Low urgency: Texas agencies can enter CR-3 reports in CRIS directly. Link a CRIS crash ID to the incident |
+| 1G.6 | Electronic filing with the prosecutor | County or district attorney's system | 3.8 (prosecutor portal) covers counties without a system |
+
+## Tier 2: Easy wins
+
+Not standard, each a small PR, each noticeable in a demo or to an officer.
+
+| ID | Feature | Why | Scope | Depends on |
+|---|---|---|---|---|
+| 2.1 | Driver's licence barcode scan to prefill a person or citation | Removes the most retyped data; scanners act as keyboards | Parse the AAMVA PDF417 payload from a keyboard-wedge scanner; prefill name, DOB, address, licence; search the name index first (see the `rms-interfaces` skill) | none |
+| 2.2 | "My work" queue | Officers open the system to see what they owe | My drafts, returned reports, my case tasks and overdue items, my open locks, on the dashboard | 1.1 for returned reports |
+| 2.3 | Per-record access log | Mark43 markets it; agencies use it to check misuse | "Who viewed or printed this" tab on each record for authorized users | 1.4 |
+| 2.4 | Narrative templates by offense | Faster, more complete reports | Agency-defined templates inserted into a new narrative, selected by offense code | none |
+| 2.5 | Command palette and jump-to-record | Keyboard-first users move faster | Ctrl+K: type a record number or name to open it; list available hotkeys | none |
+| 2.6 | Completeness checklist before submit | Fewer returned reports | Show required items, NIBRS findings and missing persons or offenses before submit | 1.1 |
+| 2.7 | Possible-duplicate warning on incident create | Two officers often write the same call | Warn on same location and overlapping time or same CFS number | none |
+| 2.8 | Hot-spot layer on the activity map | Analytics in the demo at little cost | A heat-map toggle on the existing Google map, aggregated server-side | none |
+| 2.9 | Maintenance banner and release notes | Every merge to master restarts the app today | Banner before a restart; "what's new" panel after | none |
+
+## Tier 3: Marketability multipliers
+
+Not standard. These are the features that would make Authority.Records stand out, chosen
+because they address gaps the large vendors have not closed and because the existing
+architecture (domain events, outbox, rebuildable read models, snapshots, outside services
+behind interfaces) suits them.
+
+### 3.1 Data portability guarantee
+
+Effort M · Value 5 · Depends on: builds on 1.7; before go-live, 1.4; later stage with 1.9, 1.10, 1.25
+
+**Why.** Agencies complain of vendor lock-in and export fees, and migrations fail on data
+nobody can get out cleanly. A product that promises "your data, complete, any time, no
+fee" turns the biggest buying fear into a selling point.
+
+**Scope.** A documented export of every record type and relationship (JSON aligned with NIEM
+where practical, plus CSV), with a published schema; on-demand and scheduled export to
+storage the agency controls; exports audited and restricted to administrators.
+
+**Done when.** An agency administrator can export the complete agency dataset, and a test
+re-imports it into an empty instance with every record and link intact.
+
+### 3.2 Legacy import toolkit with reconciliation
+
+Effort L · Value 5 · Depends on: builds on 3.1; later stage with 1.9, 1.10
+
+**Why.** Data migration is the most common reason RMS replacements fail. The playbook in
+`.claude/skills/production-operations/references/legacy-data-import.md` already describes
+the pipeline. `tools/Authority.Records.DataMigration` only converts between our own providers.
+
+**Scope.** A staged import pipeline: load source extracts, map codes with editable mapping
+tables, dry run, load through the domain with legacy flags, and produce reconciliation
+reports (counts by type, offense code and status before and after mapping; unmatched
+codes; rejected rows with reasons). Rerunnable for the cutover delta.
+
+**Done when.** A sample legacy dataset imports with a reconciliation report whose totals
+match the source, and rerunning it does not create duplicates.
+
+### 3.3 Expunction that reaches every copy
+
+Effort M (after 1.20) · Value 5 · Depends on: 1.20; 4.10 for the second stage only
+
+**Why.** Mark43 only added report expungement in August 2026. Few products can show that an
+order reached every copy, including copies shared with other agencies.
+
+**Scope**, in two stages:
+- **First, without 4.10:** a completion certificate listing each store checked and cleared;
+  a list of the prosecutor disclosures already recorded by the case filing tracking, so the
+  agency knows whom to notify; a test suite that proves rebuilds and replays do not restore
+  expunged data.
+- **Second, with 4.10:** the same notification list for copies shared with other agencies.
+
+### 3.4 Release and redaction workbench
+
+Effort L · Value 5 · Depends on: builds on 1.19
+
+**Why.** Records units are overwhelmed, and redaction tools are separate from the RMS.
+Phoenix now blurs every released video frame by default to keep up.
+
+**Scope.** Suggested redactions in narratives (names of juveniles and pseudonymous victims,
+SSNs, licence and plate numbers, phone numbers) for the clerk to accept or reject; a Texas
+exemption library with reason codes; Attorney General ruling requests and deadlines; links
+to external video redaction for camera footage (4.7).
+
+### 3.5 AI narrative drafting with provenance and disclosure
+
+Effort L · Value 5 · Depends on: builds on decision D4, 1.1
+
+**Why.** AI drafting is the fastest-growing feature in the market, and the courtroom
+concern with current tools is that nobody can tell which sentence came from where.
+Building traceability in from the start avoids the retrofit competitors face.
+
+**Scope.**
+- Draft from the report's structured fields and the officer's dictated notes. Body camera
+  transcripts come later through 4.7.
+- Every sentence links to its source: a field, a dictation segment, or "officer added".
+- The officer must review and edit, then affirm the narrative. The affirmation is recorded.
+- The narrative carries an "AI-assisted" attribute with the tool and version, and the
+  generated first draft is kept alongside the final text, as the
+  `modern-policing-practices` skill recommends because prosecutors and a growing number of
+  state laws expect it.
+- Disclosure appears on prints and in the filing packet. The agency can turn the feature
+  off.
+
+**Done when.** For any AI-assisted narrative, a reviewer can see the first draft, the
+officer's changes, and the source of each sentence, and the print states that AI was used.
+
+### 3.6 AI review assistant for supervisors
+
+Effort L · Value 4 · Depends on: builds on 1.1, decision D4; later stage with #181
+
+Flags, for a reviewer to accept or ignore: narrative statements that contradict the
+structured fields (time, location, persons), offense elements that the narrative does not
+support for the charged Texas offense, and NIBRS findings explained in plain language. It
+never approves or returns a report itself.
+
+### 3.7 Texas compliance pack
+
+Effort M for the first stage · Value 5 · Depends on: nothing to build for the first stage; before go-live, #134; later stage with 4.2 (effort L)
+
+**Why.** Texas agencies must file reports that their RMS rarely produces directly. Each one
+is a deadline and a liability, and the stop data is already captured on citations
+(`CitationTexasDetails`).
+
+**Scope** (duties as checked in `.claude/skills/modern-policing-practices/references/texas-duties.md`), in two stages:
+- **First, from data already captured:**
+  - Annual racial profiling report to TCOLE by 1 March, built from stop data and matching
+    TCOLE's current form field for field (Code Crim. Proc. ch. 2B). Include stops that
+    ended in a warning or no action, not only citations.
+  - A deadline calendar that shows each report's due date and status.
+- **Second, once use-of-force reports exist (4.2):**
+  - Officer-involved injury or death and injury or death of an officer, to the Office of
+    the Attorney General within 30 days (arts. 2A.206, 2A.207).
+  - Custodial death reports to the Attorney General within 30 days (art. 49.18).
+
+### 3.8 Prosecutor portal
+
+Effort L · Value 4 · Depends on: builds on 1.3, 1.7; before go-live, 1.6
+
+For counties without an electronic filing system: a secure, read-only portal where the
+prosecutor receives the filing packet, requests supplements, and records charging
+decisions and dispositions. Every item delivered is recorded in the existing disclosure
+tracking. This is the "enter once through to court" gap for small counties.
+
+### 3.9 Turnkey hosted tier for small agencies
+
+Effort L · Value 5 · Depends on: builds on 1.6, 1.26
+
+**Why.** Small agencies have no IT staff, and a shared hosted deployment suits them. What
+is missing is everything that lets them trust it.
+
+**Scope.** Automated provisioning of a new agency into the shared GovCloud deployment
+from 1.6, using the setup from 1.26; the evidence package from 1.6; automatic backups
+with restore tests; a status page; and published, transparent pricing.
+
+### 3.10 Offline field reporting
+
+Effort XL · Value 4 · Depends on: builds on decision D1, 1.23, 1.25
+
+For rural areas without coverage: write reports offline on a laptop or tablet and sync
+when connected, with conflict handling against record locks. Blazor Server cannot do this,
+so it needs a separate field client that talks to the API (1.25). Decide D1 before
+building more field screens.
+
+## Tier 4: Worthwhile middle ground
+
+Not standard, not easy wins, not decisive, but each is worth building when a pilot agency
+asks for it or when the tiers above are done.
+
+| ID | Feature | Effort | Value | Notes |
+|---|---|---|---|---|
+| 4.1 | Crime analysis: period comparisons, hot spots, time-of-day patterns, repeat locations and victims | L | 4 | Build on analysis-shaped projections; follow the counting rules in the `police-analytics` skill |
+| 4.2 | Use-of-force and pursuit reports | L | 4 | Restricted access; feeds the second stage of 3.7 and the FBI use-of-force collection |
+| 4.3 | Complaints and internal affairs | L | 3 | Strictest access rules; separate from officers' ordinary records. Its module is limited to the internal affairs unit by default (1.3), and the agency can change which units |
+| 4.4 | Notifications in-app and by email | M | 3 | Returned reports, assignments, overdue tasks, expiring deadlines |
+| 4.5 | Single sign-on (OpenID Connect or SAML) and phishing-resistant MFA (WebAuthn) | M | 3 | Larger agencies expect city SSO |
+| 4.6 | Calls-for-service import from a CAD export file | M | 3 | Prefills incidents before a full CAD interface (1G.2) exists |
+| 4.7 | Links to body camera and digital evidence | M | 3 | Store external evidence IDs and links; no media storage (see 6.2) |
+| 4.8 | Photo lineup builder | M | 3 | From mugshots, with fillers and administration records following the agency's eyewitness identification policy |
+| 4.9 | Public transparency portal and open data | M | 3 | Aggregated, small counts suppressed, locations generalized to block level |
+| 4.10 | Explicit cross-agency sharing | L | 3 | Sharing agreements and a log of every shared record; needed by the second stage of 3.3 |
+| 4.11 | Agency-defined custom fields | L | 4 | Raised from 3 because configurability is a product rule; scheduled, not pilot-driven. Builds on 1.26: fields are declared per record type with a type, a required flag and, for choice fields, a code table, and are included in setup, export and import. They appear in prints, exports, search and the API, never in state or FBI submissions. Harms data quality if overused, so prefer a standard field where one exists |
+
+## Tier 5: Low value, low effort
+
+Fill-in work. None of these changes a buying decision.
+
+| ID | Feature | Effort | Value |
+|---|---|---|---|
+| 5.1 | Recently viewed records list | S | 2 |
+| 5.2 | Agency logo and header on prints | S | 2 |
+| 5.3 | Per-user hotkey overrides | S | 1 |
+| 5.4 | Dark theme | S | 1 |
+| 5.5 | Pinned or favourite records | S | 1 |
+| 5.6 | Weather lookup on incidents from date and location | S | 1 |
+| 5.7 | Spanish user interface | M | 2 |
+| 5.8 | Pawn and secondhand dealer matching against stolen property; many Texas agencies already use a third-party service | M | 2 |
+
+## Tier 6: Hard and not high value
+
+Avoid unless a large customer pays for it. Integrate instead.
+
+| ID | Feature | Effort | Value | Instead |
+|---|---|---|---|---|
+| 6.1 | Native iOS and Android apps | XL | 2 | A responsive web app (1.23), plus an offline field client if D1 says so |
+| 6.2 | Our own video storage and redaction | XL | 2 | Link to the agency's evidence system (4.7) |
+| 6.3 | Full jail management system (housing, classification, medical, commissary) | XL | 2 | Booking record (1.22) and an interface to the county jail |
+| 6.4 | Our own CAD | XL | 3 | CAD interface (1G.2) |
+| 6.5 | Active-active high availability across instances | XL | 2 | The production setting of 1.6I already runs two app tasks across two zones with a Multi-AZ database. What remains is keeping users' live Blazor sessions when a server is lost |
+| 6.6 | Our own geocoder or GIS | XL | 1 | Google Maps now; agency GIS layers through the geofile (1.12) |
+
+## Decisions to make now
+
+These choices affect many items above. Making them late means rework.
+
+| ID | Decision | Options | Affects | Recommendation |
+|---|---|---|---|---|
+| D0 | Technology stack | Stay on .NET and Blazor; keep the .NET back end and move the front end to TypeScript; rewrite everything | D1, 1.25, every new screen | Keep the .NET back end; build 1.25 early; choose the front end before phase 2. See "Decision D0" in `Documents/rms-feature-dependencies.md` |
+| D1 | Field client | Online-only Blazor Server; or a separate offline-capable client (Blazor WebAssembly or a progressive web app with a sync queue) | 1.23, 3.10, every new entry screen | Decide after D0 and before 1.16 to 1.18. If rural agencies are the target, plan the offline client and keep entry logic in the application layer so both clients share it |
+| D2 | Database | SQLite, SQL Server or PostgreSQL | 1.6D, 1.6I, 3.9, analytics | **Decided 2026-11-23:** PostgreSQL for production and the demo; in-memory SQLite for tests only; retire SQL Server unless a pilot agency's IT department requires it. See 1.6D |
+| D3 | Hosting model | Region (GovCloud or a commercial region); one shared deployment or a stack per agency; Terraform or AWS CDK; also whether to offer agency-hosted installs | 1.6I, 1.6, 3.9 | Defaults to confirm: GovCloud for staging and production, a commercial region for development; one shared deployment, with a dedicated stack from the same code for large agencies that want one; Terraform; the public demo stays on Lightsail. Agency-hosted remains possible with the container image and PostgreSQL. Ask Texas DPS whether a commercial region under an AWS CJIS agreement is acceptable |
+| D4 | AI provider and data handling | Which model provider, where it runs, what data leaves the system | 3.5, 3.6 | A provider whose hosting meets the CJIS Security Policy (for example a government-cloud deployment). Send the minimum data needed, keep no data with the provider, and audit every request |
+| D5 | Permissions model shape | Extend the fixed roles in code; or configurable roles built from module permissions with scopes; or a custom rules engine | 1.3, 1.3R and every new module | **Decided 2026-11-23:** configurable roles. Permissions are grouped by module, roles are data each agency can edit or create (1.3R), modules can be limited to units, and every agency starts from a default role set. A custom rules engine is ruled out: very large effort, hard to audit, and not asked for |
+
+## Deliberately not building
+
+| Feature | Reason |
+|---|---|
+| Person-based predictive risk scores | Civil-liberties and bias concerns, legal exposure, loss of public trust. Place-based analysis (4.1) answers the operational question |
+| Facial recognition search | High error and bias risk, a growing set of state and local restrictions, and it needs its own governance. Not an RMS function |
+| Automated gang membership scoring | Intelligence data with strict retention and review rules; inclusion decisions need a person and a documented basis |
+
+## Suggested release sequence
+
+The build order, with parallel tracks, is in `Documents/rms-feature-dependencies.md`,
+which also holds the dependency matrix. It supersedes the sequence that was here. In
+outline:
+
+0. **Foundations:** decisions D0, D1, D3 and D4 (D2 and D5 are decided), merging #180,
+   #181 and #183, the tier 0 defects, and 0.1 the always-on demo.
+1. **Core expected features and the go-live gate:** 1.25 API, 1.3 permissions, 1.26 agency
+   configuration, 1.3R role editor, 1.7 prints and export, 1.6D PostgreSQL, 1.6I the AWS
+   platform, 1.6 production readiness, 1.4 audit, 1.1 report approval, 1.10 property
+   index, 1.2 NIBRS completion, 1.19 records release, 1.12 location upgrade and 1.5
+   sessions. When 1.5 finishes, the go-live gate is closed and a pilot agency could put
+   real records in the modules that exist, set up with its own roles and settings.
+2. **The rest of tier 1:** the NIBRS property segment, sealing and expunction,
+   organizations, vehicles, reports, field layout, attachments, contacts, evidence,
+   search, protection orders, the NIBRS submission file and warrants.
+3. **Tier 2 easy wins.**
+4. **Tier 3 differentiators**, with 4.2 and 4.10 to complete the second stages of 3.7 and
+   3.3, and 4.11 custom fields.
+
+Pilot-driven items (the 1G interfaces, 1.22, 1.24, 3.10 and the other tier 4 items) start
+when a pilot agency commits. Tiers 5 and 6 are unscheduled: tier 5 is fill-in work for
+gaps between phases, and tier 6 is built only if a customer pays for it.
+
+## Sources
+
+- [IJIS/IACP Standard Functional Specifications for Law Enforcement RMS, Version IV (2025)](https://ijis.org/wp-content/uploads/2025/05/RMS-Functional-Specifications_Version-IV_2025-FINAL.pdf)
+- [LEITSC Standard Functional Specifications for Law Enforcement RMS](https://bja.ojp.gov/sites/g/files/xyckuh186/files/media/document/leitsc_law_enforcement_rms_systems.pdf) (copy in `Documents/leitsc_law_enforcement_rms_systems.pdf`)
+- [Mark43 2025 Public Safety Trends Report](https://www.businesswire.com/news/home/20241211924060/en/New-2025-US-Public-Safety-Trends-Report-Reveals-First-Responders-Are-Embracing-AI-Concerned-About-Cybersecurity-and-Want-to-Improve-Efficiency-With-Modern-Tech-Systems) and [2026 Trends Report](https://www.businesswire.com/news/home/20251209555770/en/Mark43-2026-Trends-Report-Reveals-Shift-Toward-AI-With-Human-Oversight-and-Clear-Opportunities-to-Modernize-Public-Safety-Tech) (vendor-sponsored surveys)
+- [Dallas County RMS RFP, 2026](https://www.dallascounty.org/Assets/uploads/docs/purchasing/Annual-Quotes-Bids-RFPs/IFB-RFP-RFQ/2026/Bid%20Packet%202026-012-7097.pdf)
+- [Axon Records release notes, April 2026](https://www.axon.com/help/release-notes/rms/2026/04-2026.htm) and [January 2026](https://cdn.mediavalet.com/usva/axon/4Eojg4AeNkSM8VH3O43ZmQ/ieJaRZ6I10qVta8xijedcg/Original/Axon%20Records%20and%20Standards%202026-01%20Release%20Notes%20-%20EN_US.pdf)
+- [Mark43 product releases, April 2026](https://mark43.com/product-updates/whats-new-april-2026-product-releases/) and [Q2 2026 updates](https://lp.mark43.com/2026-08-WBR-Whats-New---Q2-Updates-On-Demand_Reg-Page.html)
+- [COPS Office on AI-drafted reports](https://cops.usdoj.gov/html/dispatch/01-2025/ai_reports.html), [FAS on safe AI police reports](https://fas.org/publication/safe-ai-police-reports/), [EFF on Axon AI report records](https://eff.org/deeplinks/2025/07/effs-guide-getting-records-about-axons-ai-generated-police-reports)
+- [WGLT on the Bloomington RMS dispute](https://www.wglt.org/local-news/2025-10-06/another-aspect-of-the-city-county-town-dispute-on-sales-tax-money-comes-to-light), [ABC13 on Houston's RMS delay](https://abc13.com/post/houston-police-department-delays-launch-new-rms-system-following-sl-code-debacle/16098834/), [New Orleans terminates Hexagon](https://www.opcdla.gov/?p=4468)
+- [Peregrine on vendor lock-in](https://www.peregrine.io/resources/e-book-own-your-data-interoperability-and-the-risks-of-vendor-lock-in) (vendor advocacy), [RAND on law enforcement information sharing](https://www.rand.org/pubs/research_reports/RR645.html)
+- [Albuquerque body camera records requests](https://www.officer.com/on-the-street/body-cameras/news/55366370/albuquerque-new-mexico-sees-jump-in-public-records-requests-for-police-body-camera-footage), [Phoenix video release process](https://www.phoenix.gov/newsroom/police-department-news/updated-process-expedites-public-release-of-video-requests.html)
+- Texas statutes as checked in `.claude/skills/modern-policing-practices/references/texas-duties.md`
