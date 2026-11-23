@@ -1,8 +1,8 @@
 # Master indices plan: meeting LEITSC section 2
 
 Status: phase 1 (shared foundation) built 2026-11-22. Phase 2 (name index) is split into
-four pull requests: 2a (name record data), 2b (matching) and 2c (merge, unmerge and relink)
-built 2026-11-22; 2d (persons on incidents) not started. Phases 3 to 7 not started. Written
+four pull requests: 2a (name record data), 2b (matching), 2c (merge, unmerge and relink) and
+2d (persons on incidents) built 2026-11-22. Phases 3 to 7 not started. Written
 2026-11-22. The "State of the code" table below describes the code before phase 1; the phase
 sections say what was added and where.
 
@@ -131,7 +131,8 @@ source report); and the picklist types later phases need, with NCIC or NIBRS cod
   unlink need no change.
 - Not done, by decision: no backfill from `Arrest.NameId`, `Citation.DefendantNameId` or the
   reports' `LocationId`. Phases 2 and 3 move those once the report screens write
-  involvements, so there is never a second source of truth. No UI.
+  involvements, so there is never a second source of truth. No UI. (Phase 2d settled the names:
+  arrests and citations keep their own person, and an incident reads them live; see 2d.)
 
 **Matching ("search before create")**
 
@@ -482,11 +483,78 @@ retired record as an ordinary name.
   retired record keeps its own); a count of other agencies' links on the preview (deliberately
   not shown, issue #118); a "merged" badge in search results.
 
-#### 2d: persons on incidents (not started)
+#### 2d: persons on incidents
 
-A persons section on incidents using name involvements with a role and an as-of-report
-snapshot (like `ArrestNameSnapshot`), and a backfill of involvements from `Arrest.NameId` and
-`Citation.DefendantNameId`.
+Status: built. One additive migration pair, `AddReportPersons` (SQLite `20261122230633`, SQL
+Server `20261122230657`): 25 nullable columns on `NameInvolvements` and nothing else, so rolling
+back the image is safe. No data migration: involvements linked before this have no copy of the
+person until refreshed (there were no screens writing them).
+
+Original scope: a persons section on incidents using name involvements with a role and an
+as-of-report snapshot (like `ArrestNameSnapshot`), and a backfill of involvements from
+`Arrest.NameId` and `Citation.DefendantNameId`.
+
+Decided with the project owner on 2026-11-22: **no backfill**. The name pages already list a
+person's arrests and citations from `Arrest.NameId` and `Citation.DefendantNameId`, and each of
+those records keeps its own snapshot, so copying them onto incidents would make a second source
+of truth to keep in sync. The incident's persons section reads them live instead. Per person the
+report records the age at the time, whether a statement was taken and the description at the
+time; injuries wait for the NIBRS victim work, where they are tied to offenses.
+
+- **Domain**: `Entities/ReportPersonSnapshot.cs` is the report's copy of the person, an owned
+  value in the involvement's own row (`Snapshot_*` columns): name, suffix, sex, race, ethnicity,
+  date of birth, height, weight, hair, eyes, skin tone, the unidentified flag, the primary address
+  written out, the primary phone, the source record number and who copied it when. It has no SSN,
+  licence, FBI or local number: those stay on the name record. `NameInvolvement` gains
+  `Snapshot`, `StatementTaken` (yes, no or not recorded), `EstimatedAgeLow/High` (one number is
+  an exact estimate; 0 to 120; refused for a business and when the copy has a date of birth,
+  and cleared when a refresh brings one), `DescriptionAtTime` (up to 2000) and `AgeOn(reportDate)`
+  (from the copy's date of birth, on the involved date when one was given, otherwise on the
+  report's own date; `Common/PersonAge.cs`; a leap-day birthday falls on 28 February, as in the
+  filing packet). `UpdatePersonDetails` and
+  `RefreshSnapshot` (the name must be the one linked and not retired) raise
+  `ReportPersonDetailsUpdated` and `ReportPersonSnapshotRefreshed`, which carry ids, flags and
+  ages only: the description is never in an event. A role change takes the copy and the details
+  to the new involvement; a merge or relink moves the name link and leaves the copy as it was.
+- **Application**: `LinkNameInvolvement` now copies the person when linking. No date is copied
+  onto the involvement: the age is worked out when queried from the report's own date on the
+  agency's calendar (the incident's UTC occurred time converted with the agency time zone; arrest
+  and issue times as entered), so a draft's later occurred date and a corrected one are followed.
+  `UpdateReportPerson` saves the role and the details in one go (a role change and refused details
+  never leave half a save) and `RefreshReportPerson` replaces the copy (`RoleGroups.RecordWriters`,
+  no lock, like the other report links); both are refused on a voided or archived incident, and
+  refreshing also on a closed one, which keeps what it was closed with
+  (`Involvements/ReportPersons/ReportPersonRules.cs`).
+  `GetReportPersons` (`RoleGroups.AgencyStaff`) returns the report's people by role and number
+  with labels resolved, the age, and `NameRecordDiffers` when the name record no longer matches
+  the copy. A person whose name record was deleted stays on the report from its copy, marked
+  `NameRecordDeleted` (its number is never reused, so dropping it would leave a gap); and, for an incident, the arrestees and cited people of its linked arrests and
+  citations from those records' own snapshots (a citation counts as an arrest by summons, NIBRS
+  type of arrest S). Another agency's report returns nothing (issue #118). The location address
+  formatting the arrest and citation snapshots used is shared as `Common/LocationAddressText.cs`.
+- **Read side**: no read model change. The involvement read model holds ids only; the persons
+  query reads the involvements, which carry the agency and soft-delete filters. Unlike the
+  generic involvement lists, it keeps people whose name record was deleted (see above).
+- **Audit**: `AuditLogEntryFactory` words both events without values.
+- **UI**: `Components/ReportPersonsSection.razor` on the incident page lists the persons ("Victim
+  1"), with the copy's date of birth and age (or the estimate), sex and race, statement, and
+  "Unidentified", "Record changed" and "Name record deleted" badges; "Details" shows the description, address,
+  phone, description at the time and where the copy came from. In modify mode a writer adds a
+  person (find or create a name, then a role), edits role, statement, estimated age and
+  description, refreshes the copy (not on a closed incident) and removes a person. Below, the
+  linked arrests' and citations' people are listed read only with links to those records. An
+  unknown person is entered as a name marked unidentified, with an estimated age on the report.
+  Service: `Services/ReportPersonService.cs`.
+- **Tests**: domain `Entities/ReportPersonTests.cs`; application
+  `Involvements/ReportPersonValidatorTests.cs`; integration `MasterIndices/ReportPersonFlowTests.cs`
+  (copy and age, the age following a draft's and a corrected occurred date on the agency's
+  calendar, later changes and refresh, closed incident, role and details saved together, a
+  refused detail leaving the role as it was, a deleted name record, validation and business age,
+  nothing personal in the outbox or audit, live arrestees from arrests and citations, another
+  agency, merge).
+- **Not done here**: injuries and the victim-to-offense and victim-to-offender links (NIBRS
+  work); a persons section on arrests and citations (they have their own person); relationships
+  between persons on a report (phase 7); a print view.
 
 ### Phase 3: Location index upgrade
 

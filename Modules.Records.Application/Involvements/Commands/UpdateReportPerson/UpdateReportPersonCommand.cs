@@ -1,0 +1,27 @@
+using MediatR;
+using Modules.Records.Application.Abstractions;
+
+namespace Modules.Records.Application.Involvements.Commands.UpdateReportPerson;
+
+/// <summary>
+/// Saves a person's row on a report in one go: the role, whether a statement was taken, an
+/// estimated age (for someone whose date of birth is not known) and the description and clothing
+/// as seen at the time. A role change unlinks the involvement and links the person again in the
+/// new role with the next number, taking the rest along; the new details are applied to that
+/// involvement in the same save, so either everything is saved or nothing is. Returns the id of
+/// the involvement that now holds the person. Like the other report links, it does not need the
+/// report's lock.
+/// </summary>
+[RequiresRole(RoleGroups.RecordWriters)]
+public sealed record UpdateReportPersonCommand(
+    Guid InvolvementId,
+    Guid RoleId,
+    bool? StatementTaken,
+    int? EstimatedAgeLow,
+    int? EstimatedAgeHigh,
+    string? DescriptionAtTime) : IRequest<Guid>
+{
+    /// <summary>The description is free text about a person; keep it out of logs.</summary>
+    public override string ToString() =>
+        $"{nameof(UpdateReportPersonCommand)} {{ InvolvementId = {InvolvementId}, RoleId = {RoleId}, StatementTaken = {StatementTaken}, EstimatedAgeLow = {EstimatedAgeLow}, EstimatedAgeHigh = {EstimatedAgeHigh} }}";
+}

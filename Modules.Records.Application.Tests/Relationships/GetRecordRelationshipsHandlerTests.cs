@@ -524,6 +524,8 @@ public sealed class GetRecordRelationshipsHandlerTests
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
+            // The report's copy of a person is an owned value of the involvement, as in AppDbContext.
+            modelBuilder.Entity<NameInvolvement>().OwnsOne(x => x.Snapshot);
 
             // Unused here, and its JSON-converted values need the production mapping.
 

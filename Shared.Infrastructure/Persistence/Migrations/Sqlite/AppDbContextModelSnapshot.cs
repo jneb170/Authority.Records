@@ -4111,6 +4111,16 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<Guid>("CreatedBy")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("DescriptionAtTime")
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("EstimatedAgeHigh")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("EstimatedAgeLow")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTime?>("InvolvedOn")
                         .HasColumnType("TEXT");
 
@@ -4152,6 +4162,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("BLOB");
 
                     b.Property<int>("SequenceNumber")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool?>("StatementTaken")
                         .HasColumnType("INTEGER");
 
                     b.Property<DateTime?>("UnlinkedAtUtc")
@@ -5607,6 +5620,93 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .HasForeignKey("NameId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.OwnsOne("Modules.Records.Domain.Entities.ReportPersonSnapshot", "Snapshot", b1 =>
+                        {
+                            b1.Property<Guid>("NameInvolvementId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Address")
+                                .HasMaxLength(500)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateTime>("CapturedAtUtc")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid>("CapturedByUserId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateTime?>("DateOfBirth")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid?>("EthnicityId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid?>("EyeColorId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("FirstName")
+                                .HasMaxLength(100)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid?>("HairColorId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<int?>("HeightInches")
+                                .HasColumnType("INTEGER");
+
+                            b1.Property<bool>("IsUnidentified")
+                                .HasColumnType("INTEGER");
+
+                            b1.Property<string>("LastOrBusinessName")
+                                .IsRequired()
+                                .HasMaxLength(250)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("MiddleName")
+                                .HasMaxLength(100)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("NameType")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Phone")
+                                .HasMaxLength(25)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("PhoneExtension")
+                                .HasMaxLength(10)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid?>("RaceId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid?>("SexId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid?>("SkinToneId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<long>("SourceNameRecordNumber")
+                                .HasColumnType("INTEGER");
+
+                            b1.Property<Guid?>("SuffixId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<int?>("WeightLbs")
+                                .HasColumnType("INTEGER");
+
+                            b1.HasKey("NameInvolvementId");
+
+                            b1.ToTable("NameInvolvements");
+
+                            b1.WithOwner()
+                                .HasForeignKey("NameInvolvementId");
+                        });
+
+                    b.Navigation("Snapshot");
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.NameMerge", b =>
