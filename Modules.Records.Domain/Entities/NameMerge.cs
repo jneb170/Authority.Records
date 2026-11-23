@@ -1,0 +1,234 @@
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Primitives;
+using Modules.Records.Domain.DomainEvents;
+
+namespace Modules.Records.Domain.Entities;
+
+/// <summary>
+/// The record of one merge of two Master Name Index entries (LEITSC section 2): which name
+/// survived, which was retired, who merged them, why and on what evidence, and every link,
+/// detail row and field value that changed, so the merge can be undone exactly.
+/// <para>
+/// The retired name is kept, read only, with all of its own values and its record number, which
+/// still opens and points at the survivor. Reports that hold a snapshot of the name keep their
+/// snapshot; only their link to the index moves.
+/// </para>
+/// <para>
+/// Field entries hold the values a field had before and after the merge, the Social Security
+/// Number included when the reviewer took it from the retired record, because undoing the merge
+/// has to put the old value back. They are kept here and nowhere else: events, the audit trail
+/// and the screens see field names only.
+/// </para>
+/// </summary>
+public sealed class NameMerge : AggregateRoot, IMultiTenant
+{
+    public const int ReasonMaxLength = 500;
+    public const int EvidenceCodesMaxLength = NameDuplicateCandidate.EvidenceCodesMaxLength;
+
+    public Guid JurisdictionId { get; private set; }
+    public Guid SurvivorNameId { get; private set; }
+    public Guid RetiredNameId { get; private set; }
+
+    /// <summary>The possible-duplicate pair the merge was made from, when it came from the review queue.</summary>
+    public Guid? DuplicateCandidateId { get; private set; }
+
+    public string Reason { get; private set; } = string.Empty;
+
+    /// <summary>Match evidence catalogue codes, comma separated, strongest first. Codes only, never values.</summary>
+    public string EvidenceCodes { get; private set; } = string.Empty;
+
+    public Guid MergedByUserId { get; private set; }
+    public DateTime MergedAtUtc { get; private set; }
+
+    public Guid? UnmergedByUserId { get; private set; }
+    public DateTime? UnmergedAtUtc { get; private set; }
+    public string? UnmergeReason { get; private set; }
+
+    public bool IsUndone => UnmergedAtUtc.HasValue;
+
+    private readonly List<NameMergeEntry> _entries = new();
+    public IReadOnlyList<NameMergeEntry> Entries => _entries;
+
+    private NameMerge()
+    {
+    }
+
+    internal NameMerge(
+        Guid jurisdictionId,
+        Guid survivorNameId,
+        Guid retiredNameId,
+        string reason,
+        string? evidenceCodes,
+        Guid? duplicateCandidateId,
+        Guid userId,
+        DateTime nowUtc)
+    {
+        Id = Guid.NewGuid();
+        JurisdictionId = jurisdictionId;
+        SurvivorNameId = survivorNameId;
+        RetiredNameId = retiredNameId;
+        Reason = RequiredReason(reason, "merging the names");
+        EvidenceCodes = TrimCodes(evidenceCodes);
+        DuplicateCandidateId = duplicateCandidateId;
+        MergedByUserId = userId;
+        MergedAtUtc = nowUtc;
+    }
+
+    /// <summary>Notes a link or row the merge moved, added or removed, for undoing it later.</summary>
+    public void Record(string kind, Guid itemId, string? detail = null)
+    {
+        EnsureOpenForRecording();
+        if (!NameMergeEntryKinds.IsSupported(kind) || kind == NameMergeEntryKinds.Field)
+            throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown kind of merge entry.");
+        if (itemId == Guid.Empty)
+            throw new ArgumentException("The moved item is required.", nameof(itemId));
+
+        _entries.Add(new NameMergeEntry(Id, kind, itemId, fieldKey: null, previousValue: null, mergedValue: null, detail));
+    }
+
+    internal void RecordField(string fieldKey, string? previousValue, string? mergedValue)
+    {
+        EnsureOpenForRecording();
+        _entries.Add(new NameMergeEntry(Id, NameMergeEntryKinds.Field, itemId: null, fieldKey, previousValue, mergedValue, detail: null));
+    }
+
+    /// <summary>Entries of one kind, in the order they were recorded.</summary>
+    public IEnumerable<NameMergeEntry> EntriesOf(string kind) => _entries.Where(e => e.Kind == kind);
+
+    /// <summary>Raises the merged event once every move has been recorded. Called by the merge handler.</summary>
+    public void Complete()
+    {
+        if (DomainEvents.OfType<NameMergedDomainEvent>().Any())
+            return;
+
+        AddDomainEvent(new NameMergedDomainEvent(
+            Id, JurisdictionId, SurvivorNameId, RetiredNameId, DuplicateCandidateId,
+            Reason, EvidenceCodes, _entries.Count, MergedByUserId));
+    }
+
+    internal void MarkUndone(string reason, Guid userId, DateTime nowUtc)
+    {
+        if (IsUndone)
+            throw new DomainException("name.merge.undone", "This merge has already been undone.");
+
+        UnmergeReason = RequiredReason(reason, "undoing the merge");
+        UnmergedByUserId = userId;
+        UnmergedAtUtc = nowUtc;
+        AddDomainEvent(new NameUnmergedDomainEvent(Id, JurisdictionId, SurvivorNameId, RetiredNameId, UnmergeReason, userId));
+    }
+
+    public override void SoftDelete(Guid userId) =>
+        throw new DomainException("name.merge.delete", "A merge is undone, not deleted.");
+
+    private void EnsureOpenForRecording()
+    {
+        if (IsUndone)
+            throw new DomainException("name.merge.undone", "This merge has already been undone.");
+    }
+
+    private static string RequiredReason(string? reason, string action)
+    {
+        var trimmed = reason?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+            throw new DomainException("name.merge.reason", $"Give a reason for {action}.");
+        if (trimmed.Length > ReasonMaxLength)
+            throw new DomainException("name.merge.reason", $"The reason can be at most {ReasonMaxLength} characters.");
+        return trimmed;
+    }
+
+    private static string TrimCodes(string? codes)
+    {
+        var trimmed = codes?.Trim() ?? string.Empty;
+        if (trimmed.Length <= EvidenceCodesMaxLength)
+            return trimmed;
+
+        var cut = trimmed.LastIndexOf(',', EvidenceCodesMaxLength);
+        return cut > 0 ? trimmed[..cut] : trimmed[..EvidenceCodesMaxLength];
+    }
+}
+
+/// <summary>One thing a merge changed. See <see cref="NameMergeEntryKinds"/>.</summary>
+public sealed class NameMergeEntry : Entity
+{
+    public const int FieldKeyMaxLength = 50;
+    public const int DetailMaxLength = 50;
+    public const int ValueMaxLength = 2000;
+
+    public Guid MergeId { get; private set; }
+    public string Kind { get; private set; } = string.Empty;
+
+    /// <summary>The moved record or row; null for a field entry.</summary>
+    public Guid? ItemId { get; private set; }
+
+    /// <summary>A <see cref="Common.NameMergeFields"/> key, for a field entry.</summary>
+    public string? FieldKey { get; private set; }
+
+    /// <summary>The survivor's value before the merge, for a field entry.</summary>
+    public string? PreviousValue { get; private set; }
+
+    /// <summary>The value the merge gave the survivor, for a field entry.</summary>
+    public string? MergedValue { get; private set; }
+
+    /// <summary>The kind of detail row, or how a moved photo was shown ("primary,2").</summary>
+    public string? Detail { get; private set; }
+
+    private NameMergeEntry()
+    {
+    }
+
+    internal NameMergeEntry(Guid mergeId, string kind, Guid? itemId, string? fieldKey, string? previousValue, string? mergedValue, string? detail)
+    {
+        Id = Guid.NewGuid();
+        MergeId = mergeId;
+        Kind = kind;
+        ItemId = itemId;
+        FieldKey = fieldKey;
+        PreviousValue = previousValue;
+        MergedValue = mergedValue;
+        Detail = detail;
+    }
+}
+
+public static class NameMergeEntryKinds
+{
+    /// <summary>A field the survivor took from the retired record.</summary>
+    public const string Field = "Field";
+
+    /// <summary>A detail row (alias, identifier, address ...) moved from the retired record. Detail holds its kind.</summary>
+    public const string ProfileItem = "ProfileItem";
+
+    /// <summary>An alias the merge added to keep a name that is no longer primary.</summary>
+    public const string AddedAlias = "AddedAlias";
+
+    /// <summary>A date of birth the merge added to keep one that is no longer primary.</summary>
+    public const string AddedDateOfBirth = "AddedDateOfBirth";
+
+    /// <summary>A survivor's date of birth row the merge removed because it became the primary one.</summary>
+    public const string RemovedDateOfBirth = "RemovedDateOfBirth";
+
+    public const string Arrest = "Arrest";
+    public const string Citation = "Citation";
+    public const string CaseFiling = "CaseFiling";
+    public const string Involvement = "Involvement";
+
+    /// <summary>A photo link moved to the survivor. Detail holds whether it was primary and its order.</summary>
+    public const string Mugshot = "Mugshot";
+
+    /// <summary>Another name's employer row that pointed at the retired business.</summary>
+    public const string EmployerReference = "EmployerReference";
+
+    public static readonly IReadOnlyList<string> All =
+    [
+        Field, ProfileItem, AddedAlias, AddedDateOfBirth, RemovedDateOfBirth,
+        Arrest, Citation, CaseFiling, Involvement, Mugshot, EmployerReference
+    ];
+
+    public static bool IsSupported(string? kind) => kind is not null && All.Contains(kind);
+}
+
+/// <summary>
+/// What an unmerge put back on the surviving name. Fields changed since the merge, and rows no
+/// longer on the survivor, are left as they are and counted here so the reviewer is told.
+/// </summary>
+public sealed record NameUnmergeResult(int FieldsRestored, int FieldsKept, int RowsKept);

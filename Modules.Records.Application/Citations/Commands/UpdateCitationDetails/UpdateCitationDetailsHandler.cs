@@ -1,3 +1,4 @@
+using Modules.Records.Application.Names.Merging;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -37,15 +38,15 @@ public sealed class UpdateCitationDetailsHandler : IRequestHandler<UpdateCitatio
         Name? name = null;
         if (request.DefendantNameId.HasValue)
         {
-            name = await _dbContext.Names
-                .AsNoTracking()
-                .FirstOrDefaultAsync(n => n.Id == request.DefendantNameId.Value && n.JurisdictionId == jurisdictionId, cancellationToken)
+            // A retired name resolves to the record it was merged into.
+            name = await ActiveNames.FindAsync(_dbContext, request.DefendantNameId.Value, jurisdictionId, cancellationToken)
                 ?? throw new InvalidOperationException("Linked name not found.");
         }
 
         citation.SetLocation(request.LocationId, _modificationContext);
-        var nameChanged = citation.DefendantNameId != request.DefendantNameId;
-        citation.UpdateDetails(request.Description, request.IssueDate, request.CourtId, request.CitationNum, request.DefendantNameId, _modificationContext);
+        var defendantNameId = name?.Id;
+        var nameChanged = citation.DefendantNameId != defendantNameId;
+        citation.UpdateDetails(request.Description, request.IssueDate, request.CourtId, request.CitationNum, defendantNameId, _modificationContext);
 
         var snapshot = await _dbContext.CitationNameSnapshots
             .FirstOrDefaultAsync(s => s.CitationId == citation.Id && s.JurisdictionId == jurisdictionId, cancellationToken);

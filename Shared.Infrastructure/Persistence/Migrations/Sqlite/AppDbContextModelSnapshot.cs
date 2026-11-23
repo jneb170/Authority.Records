@@ -947,6 +947,12 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<Guid?>("LockedByUserId")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("MergedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("MergedIntoNameId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("MiddleName")
                         .HasMaxLength(100)
                         .HasColumnType("TEXT");
@@ -1042,6 +1048,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.HasIndex("JurisdictionId", "HeightInches");
 
                     b.HasIndex("JurisdictionId", "LastOrBusinessName");
+
+                    b.HasIndex("JurisdictionId", "MergedIntoNameId");
 
                     b.HasIndex("JurisdictionId", "NameType");
 
@@ -3524,6 +3532,12 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<Guid?>("LockedByUserId")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("MergedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("MergedIntoNameId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("MiddleName")
                         .HasMaxLength(100)
                         .HasColumnType("TEXT");
@@ -3614,6 +3628,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("MergedIntoNameId");
 
                     b.HasIndex("RecordNumber")
                         .IsUnique();
@@ -4161,6 +4177,124 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .IsUnique();
 
                     b.ToTable("NameInvolvements", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameMerge", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("DuplicateCandidateId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EvidenceCodes")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("MergedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("MergedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("RetiredNameId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("BLOB");
+
+                    b.Property<Guid>("SurvivorNameId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UnmergeReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("UnmergedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("UnmergedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RetiredNameId");
+
+                    b.HasIndex("SurvivorNameId");
+
+                    b.HasIndex("JurisdictionId", "RetiredNameId");
+
+                    b.HasIndex("JurisdictionId", "SurvivorNameId");
+
+                    b.ToTable("NameMerges", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameMergeEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Detail")
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FieldKey")
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ItemId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("MergeId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("MergedValue")
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PreviousValue")
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MergeId", "Kind");
+
+                    b.ToTable("NameMergeEntries", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.NameNickname", b =>
@@ -5256,6 +5390,30 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameMerge", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Name", null)
+                        .WithMany()
+                        .HasForeignKey("RetiredNameId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Modules.Records.Domain.Entities.Name", null)
+                        .WithMany()
+                        .HasForeignKey("SurvivorNameId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameMergeEntry", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.NameMerge", null)
+                        .WithMany("Entries")
+                        .HasForeignKey("MergeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.NameProposedUpdate", b =>
                 {
                     b.HasOne("Modules.Records.Domain.Entities.Name", null)
@@ -5291,6 +5449,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Navigation("Identifiers");
 
                     b.Navigation("ScarsMarksTattoos");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameMerge", b =>
+                {
+                    b.Navigation("Entries");
                 });
 #pragma warning restore 612, 618
         }

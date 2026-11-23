@@ -64,9 +64,14 @@ accounts for small agencies and add MFA to them (authenticator app first).
 ### Authorization and audit
 
 Covered by `agency-structure-and-permissions`
-(`references/authority-records-today.md`). In short: most commands have no server-side
-permission check, there are no record-level restrictions, and the audit trail records
-changes but not views, searches, sign-ins or exports.
+(`references/authority-records-today.md`). In short: every command and query carries
+`[RequiresRole(...)]`, which `AuthorizationBehavior` enforces first in the MediatR
+pipeline (issue #125), and `CommandAuthorizationCoverageTests` fails when a new request
+lacks it. The check is by coarse role group (`RoleGroups`) only: there are no
+permissions, no scope by unit or owner, and no record-level restrictions for juvenile,
+sealed or sensitive records, so every agency user can read every record in the agency.
+The audit trail records changes (and prosecutor filing-packet exports, which are
+disclosure events) but not views, searches, prints, sign-ins or other exports.
 
 Additional operations-side audit gaps:
 
@@ -208,8 +213,8 @@ Smallest useful set, in order:
 Before real records go in:
 
 - [ ] MFA or SSO, lockout, idle and absolute session limits, logon banner.
-- [ ] Server-side permission checks on every command and query; restrictions for juvenile
-      records.
+- [ ] Server-side permission checks on every command and query, beyond today's coarse
+      role-group check; restrictions for juvenile records.
 - [ ] Audit of sign-ins, views, searches and exports; audit retention set; audit failure
       alert.
 - [ ] Encryption at rest for databases, uploads, keys and backups, with key custody

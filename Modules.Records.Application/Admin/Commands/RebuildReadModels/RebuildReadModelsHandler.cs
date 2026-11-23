@@ -126,6 +126,7 @@ public sealed class RebuildReadModelsHandler
             rm.ApplyIndexDetail(n.EthnicityId, n.SkinToneId, n.IsUnidentified, n.FingerprintClassification, n.ModusOperandi);
             rm.ApplyLocationChanged(n.PrimaryLocationId, n.SecondaryLocationId);
             rm.ApplyModifiedAudit(n.ModifiedBy, n.ModifiedAt, n.CreatedAt);
+            rm.ApplyMerge(n.MergedIntoNameId, n.MergedAtUtc);
             return rm;
         }).ToList();
 
@@ -134,7 +135,7 @@ public sealed class RebuildReadModelsHandler
 
         // ── 2a. Rebuild name match keys (search before create) ───────────────
         var stateIdTypeIds = await NameMatchKeyLoader.StateIdTypeIdsAsync(_db, jid, cancellationToken);
-        var nameMatchKeys = names.SelectMany(n => NameMatchKeyReadModel.KeysFor(n, stateIdTypeIds)).ToList();
+        var nameMatchKeys = names.Where(n => !n.IsRetired).SelectMany(n => NameMatchKeyReadModel.KeysFor(n, stateIdTypeIds)).ToList();
         _db.NameMatchKeyReadModels.AddRange(nameMatchKeys);
         // The keys were cleared and rebuilt (new kinds of key included after an upgrade), and a
         // scan running meanwhile saw them part-built, so the next duplicate scan looks at every name.

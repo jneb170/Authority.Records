@@ -9,8 +9,8 @@
 
 @*
     The possible duplicate queue for the Master Name Index (LEITSC section 2). The background
-    scan fills it; a reviewer compares each pair and marks the ones that are different people
-    or businesses. Merging the rest comes with phase 2c.
+    scan fills it; a reviewer compares each pair and either marks it as different people or
+    businesses, or opens the merge page for it (phase 2c).
 *@
 
 <AppPageTitle Title="Possible Duplicate Names" />
@@ -19,8 +19,8 @@
     <div>
         <h1 class="page-header-title"><i class="bi bi-people"></i> Possible Duplicate Names</h1>
         <div class="page-header-sub">
-            Pairs of names the duplicate scan thinks may be the same person or business. Open both records to compare them.
-            Nothing is merged here.
+            Pairs of names the duplicate scan thinks may be the same person or business. Compare them side by side,
+            then merge them or mark them as not the same.
         </div>
     </div>
     <div class="d-flex gap-2 align-items-center">
@@ -119,6 +119,13 @@ else
                     </ul>
 
                     <div class="d-flex flex-wrap gap-2">
+                        @if (pair.Status == NameDuplicateStatuses.Open && pair.First.IsAvailable && pair.Second.IsAvailable)
+                        {
+                            <a class="btn btn-sm btn-primary"
+                               href="@($"/names/merge?first={pair.First.RecordNumber}&second={pair.Second.RecordNumber}")">
+                                <i class="bi bi-intersect me-1" aria-hidden="true"></i>Compare and merge
+                            </a>
+                        }
                         @if (pair.Status == NameDuplicateStatuses.Open)
                         {
                             <BusyButton Class="btn btn-sm btn-outline-secondary" OnClick="() => DismissAsync(pair.Id)" BusyText="Saving…">
@@ -239,6 +246,7 @@ else
     {
         NameDuplicateStatuses.Open => "To review",
         NameDuplicateStatuses.Dismissed => "Not the same",
+        NameDuplicateStatuses.Merged => "Merged",
         _ => "No longer matching"
     };
 
@@ -246,6 +254,7 @@ else
     {
         NameDuplicateStatuses.Open => "Nothing to review",
         NameDuplicateStatuses.Dismissed => "No pairs marked as not the same",
+        NameDuplicateStatuses.Merged => "No pairs merged",
         _ => "No closed pairs"
     };
 

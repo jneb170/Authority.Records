@@ -3,6 +3,7 @@ using Modules.Records.Application.Configurations.Commands.UpdateNameAutoLinking;
 using Modules.Records.Application.Names.Commands.AcquireNameLock;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Commands.ResolveNameProposedUpdate;
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Queries.GetNameProposedUpdates;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -103,5 +104,23 @@ public sealed class NameProposedUpdateFlowTests : MasterIndexHarness
         await using var db = CreateDb();
         Assert.Equal(NameProposedUpdateStatuses.Applied, (await db.NameProposedUpdates.AsNoTracking().SingleAsync()).Status);
         Assert.True(await db.AuditLogReadModels.AnyAsync(a => a.ActionType == "ProposedUpdateApplied" && a.UserId == UserB));
+    }
+
+    [Fact]
+    public async Task A_proposal_on_a_record_merged_away_shows_and_applies_on_the_survivor()
+    {
+        var (retiredId, proposal) = await LinkWithNewDetailsAsync();
+        var survivorId = await CreateNameAsync("Garza", "Luis");
+
+        await Send(new MergeNamesCommand(survivorId, retiredId, [], "Same person: fingerprints match"));
+
+        Assert.Empty(await Send(new GetNameProposedUpdatesQuery(retiredId)));
+        Assert.Equal(proposal.Id, Assert.Single(await Send(new GetNameProposedUpdatesQuery(survivorId))).Id);
+
+        // Applied through the survivor's edit, so it is the survivor's lock that counts.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new ResolveNameProposedUpdateCommand(proposal.Id, Applied: true)));
+        await Send(new AcquireNameLockCommand(survivorId));
+        await Send(new ResolveNameProposedUpdateCommand(proposal.Id, Applied: true));
+        Assert.Empty(await Send(new GetNameProposedUpdatesQuery(survivorId)));
     }
 }

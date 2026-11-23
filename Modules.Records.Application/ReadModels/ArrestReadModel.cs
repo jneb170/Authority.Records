@@ -64,6 +64,9 @@ public sealed class ArrestReadModel
         UpdatedAtUtc = modifiedAt ?? createdAtFallback ?? UpdatedAtUtc;
     }
 
+    /// <summary>The arrest's name link moved (a merge, an unmerge or a relink).</summary>
+    public void ApplyNameLink(Guid? nameId) => NameId = nameId;
+
     public ArrestDto ToDto(
         string? suspectName,
         long? nameRecordNumber,

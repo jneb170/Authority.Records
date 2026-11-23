@@ -77,6 +77,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<NameDuplicateCandidate> NameDuplicateCandidates => Set<NameDuplicateCandidate>();
     public DbSet<NameProposedUpdate> NameProposedUpdates => Set<NameProposedUpdate>();
     public DbSet<NameDuplicateScanState> NameDuplicateScanStates => Set<NameDuplicateScanState>();
+    public DbSet<NameMerge> NameMerges => Set<NameMerge>();
 
     // Records module
     public DbSet<Incident> Incidents => Set<Incident>();

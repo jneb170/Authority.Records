@@ -257,6 +257,7 @@ public sealed class CountMapMarkersHandlerTests
         public DbSet<NameProposedUpdate> NameProposedUpdates => throw new NotImplementedException();
         public DbSet<Modules.Records.Domain.Common.JurisdictionConfiguration> JurisdictionConfigurations => throw new NotImplementedException();
         public DbSet<NameDuplicateScanState> NameDuplicateScanStates => throw new NotImplementedException();
+        public DbSet<NameMerge> NameMerges => throw new NotImplementedException();
 
         public void Detach<TEntity>(TEntity entity) where TEntity : class =>
             Entry(entity).State = EntityState.Detached;

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Names.Merging;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.DTOs;
@@ -51,6 +52,11 @@ public static class CaseFilingSupport
     {
         if (arrestId == Guid.Empty)
             arrestId = null;
+
+        // A filing form opened before a name merge still holds the retired defendant; the
+        // report's links now point at the survivor, so the filing takes the survivor too.
+        if (await ActiveNames.FindAsync(db, defendantNameId, caseRecord.JurisdictionId, cancellationToken) is { } active)
+            defendantNameId = active.Id;
 
         if (arrestId is { } aid)
         {

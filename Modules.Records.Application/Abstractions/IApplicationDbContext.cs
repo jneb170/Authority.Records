@@ -62,6 +62,7 @@ public interface IApplicationDbContext
     DbSet<NameProposedUpdate> NameProposedUpdates { get; }
     DbSet<JurisdictionConfiguration> JurisdictionConfigurations { get; }
     DbSet<NameDuplicateScanState> NameDuplicateScanStates { get; }
+    DbSet<NameMerge> NameMerges { get; }
 
     DbSet<AgencyConfiguration> AgencyConfigurations { get; }
     DbSet<AgencySequenceCounter> AgencySequenceCounters { get; }

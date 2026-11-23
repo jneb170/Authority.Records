@@ -38,7 +38,8 @@ public sealed class NameIndexReviewValidatorTests
     [InlineData(NameDuplicateStatuses.Open, true)]
     [InlineData(NameDuplicateStatuses.Dismissed, true)]
     [InlineData(NameDuplicateStatuses.Closed, true)]
-    [InlineData("Merged", false)]
+    [InlineData(NameDuplicateStatuses.Merged, true)]
+    [InlineData("Deleted", false)]
     [InlineData("", false)]
     public void GetNameDuplicateCandidates_AcceptsTheKnownStatuses(string status, bool valid) =>
         Assert.Equal(valid, new GetNameDuplicateCandidatesQueryValidator().Validate(new GetNameDuplicateCandidatesQuery(status)).IsValid);

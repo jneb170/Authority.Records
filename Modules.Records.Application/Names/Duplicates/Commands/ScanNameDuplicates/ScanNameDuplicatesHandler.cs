@@ -83,7 +83,7 @@ public sealed class ScanNameDuplicatesHandler : IRequestHandler<ScanNameDuplicat
             .Where(n => n.JurisdictionId == jurisdictionId
                         && (since == null || n.CreatedAt >= since || n.ModifiedAt >= since))
             .OrderBy(n => n.Id)
-            .Select(n => new { n.Id, n.IsDeleted })
+            .Select(n => new { n.Id, n.IsDeleted, IsRetired = n.MergedIntoNameId != null })
             .ToListAsync(cancellationToken);
 
         var finder = new NameMatchFinder(_db);
@@ -91,20 +91,24 @@ public sealed class ScanNameDuplicatesHandler : IRequestHandler<ScanNameDuplicat
         var noLongerMatching = new List<NameDuplicateCandidate>();
         int scanned = 0, found = 0, closed = 0;
 
-        // Deleted names first, so their pairs close for that reason rather than as no longer matching.
-        foreach (var batch in changed.Where(n => n.IsDeleted).Select(n => n.Id).Chunk(BatchSize))
+        // Deleted and merged-away names first, so their pairs close for that reason rather than
+        // as no longer matching.
+        foreach (var batch in changed.Where(n => n.IsDeleted || n.IsRetired).Chunk(BatchSize))
         {
-            var pairs = await PairsInvolvingAsync(jurisdictionId, batch, cancellationToken);
+            var pairs = await PairsInvolvingAsync(jurisdictionId, batch.Select(n => n.Id).ToArray(), cancellationToken);
+            var deleted = batch.Where(n => n.IsDeleted).Select(n => n.Id).ToHashSet();
             foreach (var pair in pairs.Where(p => p.Status == NameDuplicateStatuses.Open))
             {
-                pair.Close(NameDuplicateClosedReasons.NameDeleted);
+                pair.Close(deleted.Contains(pair.FirstNameId) || deleted.Contains(pair.SecondNameId)
+                    ? NameDuplicateClosedReasons.NameDeleted
+                    : NameDuplicateClosedReasons.NameMerged);
                 closed++;
             }
 
             await SaveAsync(cancellationToken);
         }
 
-        foreach (var batch in changed.Where(n => !n.IsDeleted).Select(n => n.Id).Chunk(BatchSize))
+        foreach (var batch in changed.Where(n => !n.IsDeleted && !n.IsRetired).Select(n => n.Id).Chunk(BatchSize))
         {
             var pairs = await PairsInvolvingAsync(jurisdictionId, batch, cancellationToken);
 

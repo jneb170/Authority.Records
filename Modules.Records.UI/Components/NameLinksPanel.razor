@@ -1,0 +1,172 @@
+@inject INameIndexReviewService ReviewService
+@inject IAgencyClock Clock
+
+@*
+    For reviewers: the user's agency's records that point at this name (arrests, citations,
+    filings and report involvements), each of which can be moved to another name when the wrong
+    person was chosen (LEITSC section 2, phase 2c). The report keeps its snapshot of the person;
+    only the index link moves.
+*@
+
+<div class="card record-content-card mb-4">
+    <div class="card-body">
+        <div class="d-flex flex-wrap align-items-baseline justify-content-between gap-2 mb-2">
+            <h6 class="card-title mb-0">Linked Records</h6>
+            <span class="text-muted small">Your agency's records. Move one when it names the wrong person.</span>
+        </div>
+
+        @if (_message is not null)
+        {
+            <div class="alert @(_messageIsError ? "alert-danger" : "alert-success") py-2" role="status">@_message</div>
+        }
+
+        @if (_links is null)
+        {
+            <p class="text-muted small mb-0">Loading…</p>
+        }
+        else if (_links.Count == 0)
+        {
+            <p class="text-muted small mb-0">No arrests, citations, filings or report involvements in your agency point at this name.</p>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0">
+                    <thead><tr><th>Record</th><th>Date</th><th class="text-end"><span class="visually-hidden">Actions</span></th></tr></thead>
+                    <tbody>
+                        @foreach (var link in _links)
+                        {
+                            <tr>
+                                <td><a href="@link.Url">@link.Description</a></td>
+                                <td>@(link.Date is { } d ? d.ToString("MM/dd/yyyy") : "—")</td>
+                                <td class="text-end">
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => StartMove(link)">
+                                        Move to another name
+                                    </button>
+                                </td>
+                            </tr>
+                            @if (_moving == link)
+                            {
+                                <tr>
+                                    <td colspan="3">
+                                        <div class="p-2 bg-light rounded">
+                                            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                                                <span class="small">Move to:</span>
+                                                @if (_target is not null)
+                                                {
+                                                    <span class="fw-semibold">No. @_target.RecordNumber · @FormatName(_target)</span>
+                                                }
+                                                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => _showSearch = true">
+                                                    @(_target is null ? "Choose a name" : "Change")
+                                                </button>
+                                            </div>
+                                            <label class="form-label small mb-1" for="relink-reason">Reason <span class="text-danger">*</span></label>
+                                            <textarea id="relink-reason" class="form-control form-control-sm" rows="2" maxlength="500" @bind="_reason" @bind:event="oninput"
+                                                      placeholder="e.g. Wrong John Smith chosen; DOB on the report is 04/12/1988."></textarea>
+                                            <div class="d-flex gap-2 mt-2">
+                                                <BusyButton Class="btn btn-sm btn-primary"
+                                                            Disabled="@(_target is null || string.IsNullOrWhiteSpace(_reason))"
+                                                            OnClick="MoveAsync" BusyText="Moving…">
+                                                    Move
+                                                </BusyButton>
+                                                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _moving = null">Cancel</button>
+                                            </div>
+                                            <div class="form-text">The record keeps what it recorded about the person at the time; only its link to the name index changes.</div>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+<NameSearchModal Visible="_showSearch"
+                 AllowClear="false"
+                 OnSelected="OnTargetSelected"
+                 OnCreated="OnTargetSelected"
+                 OnCancelled="() => _showSearch = false" />
+
+@code {
+    [Parameter, EditorRequired] public Guid NameId { get; set; }
+
+    private IReadOnlyList<NameLinkDto>? _links;
+    private NameLinkDto? _moving;
+    private NameDto? _target;
+    private bool _showSearch;
+    private string? _reason;
+    private string? _message;
+    private bool _messageIsError;
+    private Guid _loadedFor;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedFor == NameId)
+            return;
+        _loadedFor = NameId;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _links = await ReviewService.GetLinksAsync(NameId);
+        }
+        catch (Exception ex)
+        {
+            _links = [];
+            Show(ex.Message, isError: true);
+        }
+    }
+
+    private void StartMove(NameLinkDto link)
+    {
+        _moving = link;
+        _target = null;
+        _reason = null;
+        _message = null;
+    }
+
+    private void OnTargetSelected(NameDto name)
+    {
+        _showSearch = false;
+        if (name.Id == NameId)
+        {
+            Show("Choose a different name from this one.", isError: true);
+            return;
+        }
+        _target = name;
+    }
+
+    private async Task MoveAsync()
+    {
+        if (_moving is null || _target is null)
+            return;
+        try
+        {
+            var result = await ReviewService.RelinkAsync(_moving.RecordType, _moving.RecordId, NameId, _target.Id, _reason!.Trim());
+            Show($"{_moving.Description} now points at name No. {result.ToRecordNumber}.", isError: false);
+            _moving = null;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Show(ex.Message, isError: true);
+        }
+    }
+
+    private void Show(string message, bool isError)
+    {
+        _message = message;
+        _messageIsError = isError;
+    }
+
+    private static string FormatName(NameDto n) =>
+        n.NameType == NameTypes.Person && !string.IsNullOrWhiteSpace(n.FirstName)
+            ? $"{n.LastOrBusinessName}, {n.FirstName}"
+            : n.LastOrBusinessName;
+}

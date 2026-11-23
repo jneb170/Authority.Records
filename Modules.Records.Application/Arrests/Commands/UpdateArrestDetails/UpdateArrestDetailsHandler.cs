@@ -1,3 +1,4 @@
+using Modules.Records.Application.Names.Merging;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -34,9 +35,8 @@ public sealed class UpdateArrestDetailsHandler : IRequestHandler<UpdateArrestDet
                 cancellationToken)
             ?? throw new InvalidOperationException("Arrest not found.");
 
-        var name = await _dbContext.Names
-            .AsNoTracking()
-            .FirstOrDefaultAsync(n => n.Id == request.NameId && n.JurisdictionId == jurisdictionId, cancellationToken)
+        // A retired name resolves to the record it was merged into.
+        var name = await ActiveNames.FindAsync(_dbContext, request.NameId, jurisdictionId, cancellationToken)
             ?? throw new InvalidOperationException("Linked name not found.");
 
         if (request.PrimaryIncidentId.HasValue)
@@ -50,8 +50,8 @@ public sealed class UpdateArrestDetailsHandler : IRequestHandler<UpdateArrestDet
         }
 
         arrest.SetLocation(request.LocationId, _modificationContext);
-        var nameChanged = arrest.NameId != request.NameId;
-        arrest.UpdateDetails(request.NameId, request.ArrestedAt, request.ArrestTypeId, request.ArrestNum, request.PrimaryIncidentId, _modificationContext);
+        var nameChanged = arrest.NameId != name.Id;
+        arrest.UpdateDetails(name.Id, request.ArrestedAt, request.ArrestTypeId, request.ArrestNum, request.PrimaryIncidentId, _modificationContext);
 
         var snapshot = await _dbContext.ArrestNameSnapshots
             .FirstOrDefaultAsync(s => s.ArrestId == arrest.Id && s.JurisdictionId == jurisdictionId, cancellationToken);

@@ -114,7 +114,8 @@ public sealed class CreateNameHandler : IRequestHandler<CreateNameCommand, Creat
             .Where(n => n.JurisdictionId == jurisdictionId
                         && candidateIds.Contains(n.Id)
                         && n.NameType == NameTypes.Person
-                        && !n.IsUnidentified)
+                        && !n.IsUnidentified
+                        && n.MergedIntoNameId == null) // a merged-away record is read only
             .Take(2)
             .ToListAsync(cancellationToken);
         if (matches.Count != 1)

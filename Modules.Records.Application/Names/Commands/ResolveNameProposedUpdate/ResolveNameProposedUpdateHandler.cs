@@ -26,10 +26,9 @@ public sealed class ResolveNameProposedUpdateHandler : IRequestHandler<ResolveNa
         if (request.Applied)
         {
             // Applying means the details went in through the name's edit, which takes its lock.
-            var lockedBy = await _dbContext.Names
-                .Where(n => n.Id == proposal.NameId)
-                .Select(n => n.LockedByUserId)
-                .FirstOrDefaultAsync(cancellationToken);
+            // A proposal on a record since merged away was applied on the record it was merged
+            // into, where it is shown.
+            var lockedBy = await LockHolderOfCurrentRecordAsync(proposal.NameId, cancellationToken);
             if (lockedBy != userId)
                 throw new InvalidOperationException("Open the name record for editing and save the proposed details before marking them applied.");
 
@@ -41,5 +40,24 @@ public sealed class ResolveNameProposedUpdateHandler : IRequestHandler<ResolveNa
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task<Guid?> LockHolderOfCurrentRecordAsync(Guid nameId, CancellationToken cancellationToken)
+    {
+        var id = nameId;
+        for (var depth = 0; depth < 20; depth++)
+        {
+            var name = await _dbContext.Names
+                .Where(n => n.Id == id)
+                .Select(n => new { n.MergedIntoNameId, n.LockedByUserId })
+                .FirstOrDefaultAsync(cancellationToken);
+            if (name is null)
+                return null;
+            if (name.MergedIntoNameId is not { } survivor)
+                return name.LockedByUserId;
+            id = survivor;
+        }
+
+        return null;
     }
 }

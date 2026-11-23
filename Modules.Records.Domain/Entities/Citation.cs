@@ -107,6 +107,20 @@ namespace Modules.Records.Domain.Entities
             AddDomainEvent(new CitationDetailsUpdatedDomainEvent(Id, Description, IssueDate, CourtId, CitationNum, DefendantNameId, LocationId, context.UserId));
         }
 
+        /// <summary>
+        /// Moves the citation's defendant link from one Master Name Index entry to another (a merge,
+        /// an unmerge or a relink). The defendant snapshot printed on the citation is not changed.
+        /// A citation someone else has open for editing is refused.
+        /// </summary>
+        public void MoveDefendantLink(Guid fromNameId, Guid toNameId, Guid? mergeId, string? reason, Guid userId, TimeSpan lockTimeout)
+        {
+            NameLinkRules.EnsureMove(DefendantNameId, fromNameId, toNameId, "citation");
+            EnsureNotLockedByAnother(userId, lockTimeout, $"Citation {CitationNum}");
+
+            DefendantNameId = toNameId;
+            AddDomainEvent(new NameLinkMovedDomainEvent(NameLinkRecordTypes.Citation, Id, fromNameId, toNameId, mergeId, reason, userId));
+        }
+
         /// <summary>Sets or clears the linked Master Location Index record for this citation.</summary>
         public void SetLocation(Guid? locationId, IModificationContext context)
         {

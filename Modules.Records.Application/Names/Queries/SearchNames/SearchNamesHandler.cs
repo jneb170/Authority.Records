@@ -23,7 +23,7 @@ public sealed class SearchNamesHandler : IRequestHandler<SearchNamesQuery, IRead
     {
         var query = _dbContext.NameReadModels
             .AsNoTracking()
-            .Where(n => n.JurisdictionId == _tenantProvider.GetJurisdictionId());
+            .Where(n => n.JurisdictionId == _tenantProvider.GetJurisdictionId() && n.MergedIntoNameId == null);
 
         if (!string.IsNullOrWhiteSpace(request.NameType))
             query = query.Where(n => n.NameType == request.NameType);
