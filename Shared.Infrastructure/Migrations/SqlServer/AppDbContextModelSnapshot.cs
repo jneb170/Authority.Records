@@ -4102,6 +4102,16 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<Guid>("CreatedBy")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("DescriptionAtTime")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<int?>("EstimatedAgeHigh")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("EstimatedAgeLow")
+                        .HasColumnType("int");
+
                     b.Property<DateTime?>("InvolvedOn")
                         .HasColumnType("datetime2");
 
@@ -4143,6 +4153,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
 
                     b.Property<int>("SequenceNumber")
                         .HasColumnType("int");
+
+                    b.Property<bool?>("StatementTaken")
+                        .HasColumnType("bit");
 
                     b.Property<DateTime?>("UnlinkedAtUtc")
                         .HasColumnType("datetime2");
@@ -5590,6 +5603,93 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .HasForeignKey("NameId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.OwnsOne("Modules.Records.Domain.Entities.ReportPersonSnapshot", "Snapshot", b1 =>
+                        {
+                            b1.Property<Guid>("NameInvolvementId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("Address")
+                                .HasMaxLength(500)
+                                .HasColumnType("nvarchar(500)");
+
+                            b1.Property<DateTime>("CapturedAtUtc")
+                                .HasColumnType("datetime2");
+
+                            b1.Property<Guid>("CapturedByUserId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<DateTime?>("DateOfBirth")
+                                .HasColumnType("datetime2");
+
+                            b1.Property<Guid?>("EthnicityId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<Guid?>("EyeColorId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("FirstName")
+                                .HasMaxLength(100)
+                                .HasColumnType("nvarchar(100)");
+
+                            b1.Property<Guid?>("HairColorId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<int?>("HeightInches")
+                                .HasColumnType("int");
+
+                            b1.Property<bool>("IsUnidentified")
+                                .HasColumnType("bit");
+
+                            b1.Property<string>("LastOrBusinessName")
+                                .IsRequired()
+                                .HasMaxLength(250)
+                                .HasColumnType("nvarchar(250)");
+
+                            b1.Property<string>("MiddleName")
+                                .HasMaxLength(100)
+                                .HasColumnType("nvarchar(100)");
+
+                            b1.Property<string>("NameType")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("nvarchar(20)");
+
+                            b1.Property<string>("Phone")
+                                .HasMaxLength(25)
+                                .HasColumnType("nvarchar(25)");
+
+                            b1.Property<string>("PhoneExtension")
+                                .HasMaxLength(10)
+                                .HasColumnType("nvarchar(10)");
+
+                            b1.Property<Guid?>("RaceId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<Guid?>("SexId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<Guid?>("SkinToneId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<long>("SourceNameRecordNumber")
+                                .HasColumnType("bigint");
+
+                            b1.Property<Guid?>("SuffixId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<int?>("WeightLbs")
+                                .HasColumnType("int");
+
+                            b1.HasKey("NameInvolvementId");
+
+                            b1.ToTable("NameInvolvements");
+
+                            b1.WithOwner()
+                                .HasForeignKey("NameInvolvementId");
+                        });
+
+                    b.Navigation("Snapshot");
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.NameMerge", b =>

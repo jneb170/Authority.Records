@@ -120,7 +120,7 @@ public sealed class IncidentNibrsFlowTests : MasterIndexHarness
             null, null, null, null, null, true, null, EthnicityId: hispanic));
         Guid nameId;
         await using (var db = CreateDb())
-            nameId = await db.Names.Where(n => n.RecordNumber == nameRecord).Select(n => n.Id).SingleAsync();
+            nameId = await db.Names.Where(n => n.RecordNumber == nameRecord.RecordNumber).Select(n => n.Id).SingleAsync();
 
         var incidentId = await CreateIncidentAsync(open: false);
         await SetOccurredOnAsync(incidentId, new DateTime(2026, 6, 15, 22, 30, 0));
@@ -138,7 +138,7 @@ public sealed class IncidentNibrsFlowTests : MasterIndexHarness
         var victim = Assert.Single((await NibrsAsync(incidentId)).Victims);
         Assert.Equal(("35", "F", "U", "H"), (victim.Details.Age, victim.Details.Sex, victim.Details.Race, victim.Details.Ethnicity));
         Assert.Equal("GARZA, ELENA", victim.NameDisplay);
-        Assert.Equal(nameRecord, victim.NameRecordNumber);
+        Assert.Equal(nameRecord.RecordNumber, victim.NameRecordNumber);
     }
 
     [Fact]
@@ -205,7 +205,7 @@ public sealed class IncidentNibrsFlowTests : MasterIndexHarness
             "Person", last, first, null, sexId, raceId, dob, null, null, null, null, null, null,
             null, null, null, null, null, true, null));
         await using var db = CreateDb();
-        return await db.Names.Where(n => n.RecordNumber == record).Select(n => n.Id).SingleAsync();
+        return await db.Names.Where(n => n.RecordNumber == record.RecordNumber).Select(n => n.Id).SingleAsync();
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.DTOs;
@@ -249,27 +250,5 @@ internal static class CitationNameSnapshotBuilder
         snapshot.LastCopiedAtUtc,
         snapshot.LastCopiedByUserId);
 
-    private static string? FormatLocationAddress(Location? location)
-    {
-        if (location is null)
-            return null;
-
-        if (!string.IsNullOrWhiteSpace(location.Address))
-            return location.Address;
-
-        var line1 = string.Join(" ", new[]
-        {
-            location.StreetNumber,
-            location.StreetAddress
-        }.Where(value => !string.IsNullOrWhiteSpace(value)));
-
-        var line2 = string.Join(", ", new[]
-        {
-            location.City,
-            location.Zip
-        }.Where(value => !string.IsNullOrWhiteSpace(value)));
-
-        var combined = string.Join(", ", new[] { line1, line2 }.Where(value => !string.IsNullOrWhiteSpace(value)));
-        return string.IsNullOrWhiteSpace(combined) ? null : combined;
-    }
+    private static string? FormatLocationAddress(Location? location) => LocationAddressText.Format(location);
 }

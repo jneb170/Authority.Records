@@ -1,0 +1,512 @@
+@inject IReportPersonService PersonService
+@inject IAgencyClock Clock
+@using Modules.Records.Application.DTOs
+@using Modules.Records.Domain.Common
+@using Modules.Records.Domain.Entities
+
+@*
+    The persons section of a report (phase 2d of Documents/master-indices-plan.md): everyone on
+    the report in a role ("Victim 1", "Witness 2"), each described as the report recorded them
+    when they were added. Changes to the name record afterwards do not change the report; when
+    the record differs, a writer can refresh the copy while the report is still open. Below,
+    the people the linked arrests and citations name, read live from those records.
+    Adding, changing and removing people is saved at once, like the other report links.
+*@
+
+<div class="record-related-section">
+    <div class="record-related-header">
+        <h4 class="record-related-title">Persons</h4>
+        @if (CanModify && !_adding)
+        {
+            <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="addPersonAuth">
+                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="StartAdd">+ Add Person</button>
+            </AuthorizeView>
+        }
+    </div>
+    <div class="record-related-body">
+        @if (_message is not null)
+        {
+            <div class="alert @(_messageIsError ? "alert-danger" : "alert-success") py-2 m-2" role="status">@_message</div>
+        }
+
+        @if (_adding)
+        {
+            <div class="p-2 m-2 bg-light rounded">
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                    <span class="small">Person:</span>
+                    @if (_pendingName is not null)
+                    {
+                        <span class="fw-semibold">No. @_pendingName.RecordNumber · @FormatName(_pendingName)</span>
+                    }
+                    <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => _showSearch = true">
+                        @(_pendingName is null ? "Find or create a name" : "Change")
+                    </button>
+                </div>
+                <div class="row g-2 align-items-end">
+                    <div class="col-sm-6 col-md-4">
+                        <label class="form-label small mb-1">Role <span class="text-danger">*</span></label>
+                        <PicklistSelect PicklistType="@PicklistTypes.NameInvolvementRole" @bind-Value="_pendingRoleId" IsRequired="true" />
+                    </div>
+                    <div class="col-auto d-flex gap-2">
+                        <BusyButton Class="btn btn-sm btn-primary"
+                                    Disabled="@(_pendingName is null || _pendingRoleId is null)"
+                                    OnClick="AddAsync" BusyText="Adding…">
+                            Add
+                        </BusyButton>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="CancelAdd">Cancel</button>
+                    </div>
+                </div>
+                <div class="form-text">
+                    The report keeps a copy of how the name record describes the person now. For someone not identified,
+                    create a name marked as an unidentified person and give an estimated age once added.
+                </div>
+            </div>
+        }
+
+        @if (_persons is null)
+        {
+            <LoadingSpinner Message="Loading persons..." />
+        }
+        else if (_persons.People.Count == 0 && _persons.Arrestees.Count == 0)
+        {
+            <div class="record-related-empty-state">
+                <div class="empty-state">
+                    <i class="bi bi-people"></i>
+                    <div class="fw-medium">No persons recorded.</div>
+                    @if (CanModify)
+                    {
+                        <div class="small mt-1">Add victims, witnesses, suspects and the reporting party from modify mode.</div>
+                    }
+                </div>
+            </div>
+        }
+        else
+        {
+            @if (_persons.People.Count > 0)
+            {
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>Role</th>
+                                <th>Name</th>
+                                <th>DOB / Age</th>
+                                <th>Sex / Race</th>
+                                <th>Statement</th>
+                                <th class="text-end"><span class="visually-hidden">Actions</span></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var p in _persons.People)
+                            {
+                                <tr>
+                                    <td class="text-nowrap">@RoleText(p)</td>
+                                    <td>
+                                        <a href="/names/@p.NameRecordNumber">@(p.Snapshot?.DisplayName ?? $"Name No. {p.NameRecordNumber}")</a>
+                                        @if (p.Snapshot?.IsUnidentified == true)
+                                        {
+                                            <span class="badge text-bg-secondary ms-1">Unidentified</span>
+                                        }
+                                        @if (p.NameRecordDeleted)
+                                        {
+                                            <span class="badge text-bg-danger ms-1" title="The name record was deleted. The report keeps its own copy of the person.">Name record deleted</span>
+                                        }
+                                        @if (p.NameRecordDiffers)
+                                        {
+                                            <span class="badge text-bg-warning ms-1" title="The name record has changed since this report copied it.">Record changed</span>
+                                        }
+                                    </td>
+                                    <td class="text-nowrap">@AgeText(p)</td>
+                                    <td>@JoinParts(p.Snapshot?.Sex, p.Snapshot?.Race)</td>
+                                    <td>@(p.StatementTaken switch { true => "Yes", false => "No", _ => "—" })</td>
+                                    <td class="text-end text-nowrap">
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => ToggleExpanded(p.InvolvementId)">
+                                            @(_expanded.Contains(p.InvolvementId) ? "Hide" : "Details")
+                                        </button>
+                                        @if (CanModify && _editing is null)
+                                        {
+                                            <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="editPersonAuth">
+                                                <button type="button" class="btn btn-sm btn-outline-primary ms-1" @onclick="() => StartEdit(p)">Edit</button>
+                                                <button type="button" class="btn btn-sm btn-outline-danger ms-1" @onclick="() => _confirmRemove = p">Remove</button>
+                                            </AuthorizeView>
+                                        }
+                                    </td>
+                                </tr>
+                                @if (_editing?.InvolvementId == p.InvolvementId)
+                                {
+                                    <tr>
+                                        <td colspan="6">
+                                            <div class="p-2 bg-light rounded">
+                                                <div class="row g-2">
+                                                    <div class="col-sm-6 col-md-3">
+                                                        <label class="form-label small mb-1">Role</label>
+                                                        <PicklistSelect PicklistType="@PicklistTypes.NameInvolvementRole" @bind-Value="_editRoleId" IsRequired="true" />
+                                                    </div>
+                                                    <div class="col-sm-6 col-md-3">
+                                                        <label class="form-label small mb-1" for="person-statement">Statement taken</label>
+                                                        <select id="person-statement" class="form-select" @bind="_editStatement">
+                                                            <option value="">Not recorded</option>
+                                                            <option value="yes">Yes</option>
+                                                            <option value="no">No</option>
+                                                        </select>
+                                                    </div>
+                                                    @* An estimate is for someone with no date of birth; a business has no age. *@
+                                                    @if (p.Snapshot is null || (p.Snapshot.NameType != NameTypes.Business && p.Snapshot.DateOfBirth is null))
+                                                    {
+                                                        <div class="col-sm-6 col-md-3">
+                                                            <label class="form-label small mb-1" for="person-age-low">Estimated age, from</label>
+                                                            <input id="person-age-low" type="number" min="0" max="@PersonAge.Maximum" class="form-control" @bind="_editAgeLow" />
+                                                        </div>
+                                                        <div class="col-sm-6 col-md-3">
+                                                            <label class="form-label small mb-1" for="person-age-high">to</label>
+                                                            <input id="person-age-high" type="number" min="0" max="@PersonAge.Maximum" class="form-control" @bind="_editAgeHigh" />
+                                                        </div>
+                                                    }
+                                                    <div class="col-12">
+                                                        <label class="form-label small mb-1" for="person-description">Description and clothing at the time</label>
+                                                        <textarea id="person-description" class="form-control" rows="3" maxlength="@NameInvolvement.DescriptionMaxLength"
+                                                                  @bind="_editDescription" @bind:event="oninput"
+                                                                  placeholder="e.g. Red hooded sweatshirt, dark jeans, white sneakers; fled north on foot."></textarea>
+                                                    </div>
+                                                </div>
+                                                <div class="d-flex flex-wrap gap-2 mt-2">
+                                                    <BusyButton Class="btn btn-sm btn-primary" Disabled="@(_editRoleId is null)" OnClick="SaveEditAsync" BusyText="Saving…">Save</BusyButton>
+                                                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _editing = null">Cancel</button>
+                                                    @if (p.NameRecordDiffers && !p.NameRecordDeleted && !RefreshBlocked)
+                                                    {
+                                                        <BusyButton Class="btn btn-sm btn-outline-warning ms-auto" OnClick="() => RefreshAsync(p)" BusyText="Refreshing…">
+                                                            Refresh from name record
+                                                        </BusyButton>
+                                                    }
+                                                </div>
+                                                <div class="form-text">An estimated age is for someone whose date of birth is not known; give one number for an exact estimate.</div>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                }
+                                @if (_expanded.Contains(p.InvolvementId))
+                                {
+                                    <tr>
+                                        <td colspan="6" class="small">
+                                            <dl class="row mb-0">
+                                                @if (p.Snapshot is { } s)
+                                                {
+                                                    <dt class="col-sm-3">Description</dt>
+                                                    <dd class="col-sm-9">@DescribeBody(s)</dd>
+                                                    <dt class="col-sm-3">Address</dt>
+                                                    <dd class="col-sm-9">@(s.Address ?? "—")</dd>
+                                                    <dt class="col-sm-3">Phone</dt>
+                                                    <dd class="col-sm-9">@(s.Phone is null ? "—" : string.IsNullOrWhiteSpace(s.PhoneExtension) ? s.Phone : $"{s.Phone} ext. {s.PhoneExtension}")</dd>
+                                                }
+                                                <dt class="col-sm-3">At the time</dt>
+                                                <dd class="col-sm-9" style="white-space: pre-wrap;">@(p.DescriptionAtTime ?? "—")</dd>
+                                                <dt class="col-sm-3">Copied</dt>
+                                                <dd class="col-sm-9">
+                                                    @if (p.Snapshot is { } copy)
+                                                    {
+                                                        @($"From name No. {copy.SourceNameRecordNumber} on {Clock.Format(copy.CapturedAtUtc, "MM/dd/yyyy HH:mm")}")
+                                                    }
+                                                    else
+                                                    {
+                                                        @("No copy: linked before reports kept one.")
+                                                    }
+                                                </dd>
+                                            </dl>
+                                        </td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+
+            @if (_persons.Arrestees.Count > 0)
+            {
+                <div class="px-2 pt-3 pb-1 small text-muted">From the linked arrests and citations (change them on those records)</div>
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>Role</th>
+                                <th>Name</th>
+                                <th>DOB / Age</th>
+                                <th>Sex / Race</th>
+                                <th>Record</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var a in _persons.Arrestees)
+                            {
+                                <tr>
+                                    <td>@(a.RecordType == "Citation" ? "Arrestee (cited)" : "Arrestee")</td>
+                                    <td>
+                                        @if (a.NameRecordNumber is { } number)
+                                        {
+                                            <a href="/names/@number">@a.DisplayName</a>
+                                        }
+                                        else
+                                        {
+                                            @a.DisplayName
+                                        }
+                                    </td>
+                                    <td class="text-nowrap">@DateAndAge(a.DateOfBirth, a.AgeAtTime)</td>
+                                    <td>@JoinParts(a.Sex, a.Race)</td>
+                                    <td>
+                                        <a href="@(a.RecordType == "Citation" ? "/citations" : "/arrests")/@a.RecordNumber">
+                                            @(a.RecordType) @(a.RecordNum ?? $"No. {a.RecordNumber}")
+                                        </a>
+                                        · @a.Date.ToString("MM/dd/yyyy")
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        }
+    </div>
+</div>
+
+<NameSearchModal Visible="_showSearch"
+                 AllowClear="false"
+                 OnSelected="OnNameChosen"
+                 OnCreated="OnNameChosen"
+                 OnCancelled="() => _showSearch = false" />
+
+<ConfirmDialog Visible="@(_confirmRemove is not null)"
+               Title="Remove person"
+               Message="@RemoveMessage"
+               OnConfirm="RemoveAsync"
+               OnCancel="() => _confirmRemove = null" />
+
+@code {
+    [Parameter, EditorRequired] public string OwnerType { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public Guid OwnerId { get; set; }
+
+    /// <summary>The report is in modify mode, so people can be added, changed and removed.</summary>
+    [Parameter] public bool CanModify { get; set; }
+
+    /// <summary>A closed report keeps its copies of people, so refreshing one is not offered.</summary>
+    [Parameter] public bool RefreshBlocked { get; set; }
+
+    /// <summary>Raised after a person is added, changed or removed.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private ReportPersonsDto? _persons;
+    private (string, Guid, bool)? _loadedFor;
+    private string? _message;
+    private bool _messageIsError;
+    private readonly HashSet<Guid> _expanded = [];
+
+    private bool _adding;
+    private bool _showSearch;
+    private NameDto? _pendingName;
+    private Guid? _pendingRoleId;
+
+    private ReportPersonDto? _editing;
+    private Guid? _editRoleId;
+    private string _editStatement = string.Empty;
+    private int? _editAgeLow;
+    private int? _editAgeHigh;
+    private string? _editDescription;
+
+    private ReportPersonDto? _confirmRemove;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (string.IsNullOrEmpty(OwnerType) || OwnerId == Guid.Empty)
+            return;
+
+        // Reload when the report changes or the parent moves in or out of modify mode, so
+        // entering modify mode shows people others added meanwhile.
+        if (_loadedFor == (OwnerType, OwnerId, CanModify))
+            return;
+        _loadedFor = (OwnerType, OwnerId, CanModify);
+        if (!CanModify)
+        {
+            _adding = false;
+            _editing = null;
+        }
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _persons = await PersonService.GetAsync(OwnerType, OwnerId);
+        }
+        catch (Exception ex)
+        {
+            _persons = new ReportPersonsDto([], []);
+            Show(ex.Message, isError: true);
+        }
+    }
+
+    private void StartAdd()
+    {
+        _adding = true;
+        _pendingName = null;
+        _pendingRoleId = null;
+        _message = null;
+        _showSearch = true;
+    }
+
+    private void CancelAdd()
+    {
+        _adding = false;
+        _pendingName = null;
+        _pendingRoleId = null;
+    }
+
+    private void OnNameChosen(NameDto name)
+    {
+        _showSearch = false;
+        _pendingName = name;
+    }
+
+    private async Task AddAsync()
+    {
+        if (_pendingName is null || _pendingRoleId is null)
+            return;
+        try
+        {
+            await PersonService.AddAsync(OwnerType, OwnerId, _pendingName.Id, _pendingRoleId.Value, null);
+            Show($"{FormatName(_pendingName)} added to the report.", isError: false);
+            CancelAdd();
+            await LoadAsync();
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception ex)
+        {
+            Show(ex.Message, isError: true);
+        }
+    }
+
+    private void StartEdit(ReportPersonDto person)
+    {
+        _editing = person;
+        _editRoleId = person.RoleId;
+        _editStatement = person.StatementTaken switch { true => "yes", false => "no", _ => string.Empty };
+        _editAgeLow = person.EstimatedAgeLow;
+        _editAgeHigh = person.EstimatedAgeHigh;
+        _editDescription = person.DescriptionAtTime;
+        _message = null;
+    }
+
+    private async Task SaveEditAsync()
+    {
+        if (_editing is null || _editRoleId is null)
+            return;
+        try
+        {
+            // Role and details are one save: if anything is refused, nothing changes and the row can be saved again.
+            bool? statement = _editStatement switch { "yes" => true, "no" => false, _ => null };
+            await PersonService.UpdateAsync(_editing.InvolvementId, _editRoleId.Value, statement, _editAgeLow, _editAgeHigh, _editDescription);
+
+            Show("Person updated.", isError: false);
+            _editing = null;
+            await LoadAsync();
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception ex)
+        {
+            Show(ex.Message, isError: true);
+        }
+    }
+
+    private async Task RefreshAsync(ReportPersonDto person)
+    {
+        try
+        {
+            await PersonService.RefreshAsync(person.InvolvementId);
+            Show("The report's copy now matches the name record.", isError: false);
+            _editing = null;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Show(ex.Message, isError: true);
+        }
+    }
+
+    private async Task RemoveAsync()
+    {
+        var person = _confirmRemove;
+        _confirmRemove = null;
+        if (person is null)
+            return;
+        try
+        {
+            await PersonService.RemoveAsync(person.InvolvementId);
+            Show($"{RoleText(person)} removed from the report.", isError: false);
+            await LoadAsync();
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception ex)
+        {
+            Show(ex.Message, isError: true);
+        }
+    }
+
+    private void ToggleExpanded(Guid involvementId)
+    {
+        if (!_expanded.Remove(involvementId))
+            _expanded.Add(involvementId);
+    }
+
+    private string RemoveMessage => _confirmRemove is null
+        ? string.Empty
+        : $"Remove {_confirmRemove.Snapshot?.DisplayName ?? "this person"} ({RoleText(_confirmRemove)}) from the report? The number {_confirmRemove.SequenceNumber} is not reused.";
+
+    private void Show(string message, bool isError)
+    {
+        _message = message;
+        _messageIsError = isError;
+    }
+
+    private static string RoleText(ReportPersonDto p) => $"{p.RoleLabel ?? "Person"} {p.SequenceNumber}";
+
+    private static string AgeText(ReportPersonDto p)
+    {
+        if (p.Snapshot?.DateOfBirth is { } dob)
+            return DateAndAge(dob, p.AgeAtTime);
+        if (p.EstimatedAgeLow is { } low)
+            return p.EstimatedAgeHigh is { } high && high != low ? $"est. {low}–{high}" : $"est. {low}";
+        return "—";
+    }
+
+    private static string DateAndAge(DateTime? dob, int? age) => dob is { } d
+        ? age is { } a ? $"{d:MM/dd/yyyy} ({a})" : d.ToString("MM/dd/yyyy")
+        : "—";
+
+    private static string JoinParts(params string?[] parts)
+    {
+        var text = string.Join(" / ", parts.Where(x => !string.IsNullOrWhiteSpace(x)));
+        return text.Length == 0 ? "—" : text;
+    }
+
+    private static string DescribeBody(ReportPersonSnapshotDto s)
+    {
+        var parts = new List<string>();
+        if (s.HeightInches is { } h)
+            parts.Add($"{h / 12}'{h % 12}\"");
+        if (s.WeightLbs is { } w)
+            parts.Add($"{w} lbs");
+        if (!string.IsNullOrWhiteSpace(s.HairColor))
+            parts.Add($"{s.HairColor} hair");
+        if (!string.IsNullOrWhiteSpace(s.EyeColor))
+            parts.Add($"{s.EyeColor} eyes");
+        if (!string.IsNullOrWhiteSpace(s.SkinTone))
+            parts.Add($"{s.SkinTone} skin");
+        if (!string.IsNullOrWhiteSpace(s.Ethnicity))
+            parts.Add(s.Ethnicity);
+        return parts.Count == 0 ? "—" : string.Join(", ", parts);
+    }
+
+    private static string FormatName(NameDto n) =>
+        n.NameType == NameTypes.Person && !string.IsNullOrWhiteSpace(n.FirstName)
+            ? $"{n.LastOrBusinessName}, {n.FirstName}"
+            : n.LastOrBusinessName;
+}
