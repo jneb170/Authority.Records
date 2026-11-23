@@ -39,11 +39,15 @@ and so on.
 A merge to `master` deploys. The workflow restores with NuGet audit failing on high and
 critical advisories, builds, runs every test project (integration tests included), builds and
 pushes the image tagged with the commit SHA, copies the compose file, Caddyfile and `.env`
-to the host, then runs `docker compose pull` and `docker compose up -d`.
-
-The deploy job waits up to about two minutes for `/account/login` to answer from inside
-the compose network and prints the app's logs if it does not. Deploys are serialised by a
-concurrency group and are not cancelled mid-flight.
+and `deploy/aws/deploy.sh` to the host, and runs `deploy.sh deploy` there: record the
+running image as the rollback target, pull, stop the app, snapshot the SQLite files to
+`/data/db/predeploy`, start the new image, and wait up to about three minutes for `/health`
+(from inside the compose network) to report the new commit. If it does not, the script
+prints the app's logs and rolls back by itself. The job then runs
+`scripts/demo-browser/check-deploy.js` from the runner against the public site (sign in as
+a demo visitor, open the incident list and one incident) and runs `deploy.sh rollback` if
+that fails. Deploys are serialised by a concurrency group and are not cancelled
+mid-flight. `.github/workflows/demo-check.yml` repeats the visitor check every hour.
 
 Things to know before merging:
 
@@ -57,7 +61,8 @@ Things to know before merging:
 
 ## Verify a deploy
 
-1. The workflow's deploy job is green and printed `App is responding.`
+1. The workflow's deploy job is green: `deploy.sh` printed `App is up (/health, revision
+   <sha>)` and the visitor check printed `Deploy check passed.`
 2. On the host: `docker compose ps` shows both containers up, and
    `docker compose logs --since 10m app` shows no exception after startup and no
    migration error.
@@ -72,17 +77,26 @@ merge; see the `run-demo` skill.
 
 ## Roll back
 
-Two documented ways (`Documents/aws-deployment-guide.md`):
+A failed deploy rolls back by itself (see "Deploy"). By hand, three ways
+(`Documents/aws-deployment-guide.md`):
 
-- Re-run an earlier successful workflow run (**Actions, the run, Re-run all jobs**).
+- On the host, `bash deploy.sh rollback`: returns to the image in `previous-image` and
+  copies back the database snapshot taken by the deploy being undone. It refuses to
+  restore a snapshot taken for another deploy, and does nothing when the previous image
+  is already running.
+- Re-run an earlier successful workflow run (**Actions, the run, Re-run all jobs**). This
+  is a normal deploy of the older image: it does not restore any snapshot.
 - On the host, set `APP_IMAGE` in `.env` to an older `:<sha>` tag and run
-  `docker compose up -d`. The next deploy overwrites `.env`.
+  `docker compose up -d`. Only the current and previous images are kept on the host, so
+  an older one is pulled from GHCR (`docker login ghcr.io` first). The next deploy
+  overwrites `.env`.
 
 **Rolling back the image does not roll back the database.** The old code will run against
 the schema the new code migrated to. That is safe only if the migration was additive
 (next section). If it was not, the rollback is a restore from the pre-deploy backup, and
-everything entered since is lost. Decide which kind of release it is before merging, not
-during the outage.
+everything entered since is lost. `deploy.sh rollback` makes that restore automatically,
+which is right for the demo's fictional data and wrong for an agency's records. Decide
+which kind of release it is before merging, not during the outage.
 
 ## Migrations
 

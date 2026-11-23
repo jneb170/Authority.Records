@@ -88,6 +88,9 @@ jobs:
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
+          # Reported by GET /health, so the deploy can tell the new version is answering.
+          build-args: |
+            SOURCE_REVISION=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -97,12 +100,24 @@ jobs:
   # Production uses the SQLite provider: migrations apply on app startup against
   # the database on the instance's Docker volume, so there is no CI migrate step.
   #
+  # The site is a public demo that anyone may open at any time, so a deploy that
+  # breaks it must not stay live (roadmap item 0.1):
+  #   1. deploy/aws/deploy.sh snapshots the databases, starts the new image and waits
+  #      for GET /health to report this commit. If it does not, the script returns to
+  #      the previous image and the snapshot by itself.
+  #   2. This job then signs in from outside, as a visitor would
+  #      (scripts/demo-browser/check-deploy.js). If that fails, the rollback step
+  #      runs deploy.sh rollback.
+  # Either way the run fails, so GitHub notifies the owner.
+  #
   # Requires (production environment):
   #   secrets.LIGHTSAIL_HOST         static IP or hostname of the instance
   #   secrets.LIGHTSAIL_SSH_KEY      private key from provision-lightsail.ps1
   #   secrets.LIGHTSAIL_KNOWN_HOSTS  "<host> <keytype> <key>" lines (pins host key; see guide, Step 3)
   #   vars.SITE_ADDRESS              e.g. "authorityrecords.dev, www.authorityrecords.dev"
   #   vars.ACME_EMAIL                Let's Encrypt account email
+  # Optional:
+  #   vars.DEMO_URL                  public URL to check; defaults to the first SITE_ADDRESS
   # ─────────────────────────────────────────────
   deploy:
     name: Deploy to Lightsail
@@ -171,10 +186,12 @@ jobs:
           fi
           printf 'APP_IMAGE=%s\nSITE_ADDRESS=%s\nACME_EMAIL=%s\n' \
             "$APP_IMAGE" "$SITE_ADDRESS" "$ACME_EMAIL" > deploy/aws/.env
-          scp deploy/aws/docker-compose.yml deploy/aws/Caddyfile deploy/aws/.env \
+          scp deploy/aws/docker-compose.yml deploy/aws/Caddyfile deploy/aws/.env deploy/aws/deploy.sh \
             "$SSH_TARGET:$DEPLOY_DIR/"
 
-      - name: Pull & restart
+      # Snapshot, restart, wait for /health to report this commit; rolls back by itself
+      # if it does not (see deploy/aws/deploy.sh).
+      - name: Deploy
         env:
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -184,20 +201,49 @@ jobs:
           cd "$DEPLOY_DIR"
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
           trap 'docker logout ghcr.io >/dev/null' EXIT
-          docker compose pull
-          docker compose up -d --remove-orphans
-          docker image prune -f
-
-          # Smoke test from inside the compose network: wait for the app to answer.
-          for i in $(seq 1 30); do
-            if docker compose exec -T caddy wget -q -O /dev/null http://app:8080/account/login; then
-              echo "App is responding."
-              docker compose ps
-              exit 0
-            fi
-            sleep 4
-          done
-          echo "App did not respond within 2 minutes. Recent logs:"
-          docker compose logs --tail 100 app
-          exit 1
+          bash ./deploy.sh deploy
           REMOTE
+
+      - name: Public URL
+        id: url
+        env:
+          DEMO_URL: ${{ vars.DEMO_URL }}
+          SITE_ADDRESS: ${{ vars.SITE_ADDRESS }}
+          HOST: ${{ secrets.LIGHTSAIL_HOST }}
+        run: |
+          url="$DEMO_URL"
+          if [ -z "$url" ]; then
+            first="$(printf '%s' "${SITE_ADDRESS%%,*}" | xargs)"
+            case "$first" in
+              :*)     url="http://$HOST$first" ;;   # e.g. ":80" before DNS is set up
+              http*)  url="$first" ;;
+              *)      url="https://$first" ;;
+            esac
+          fi
+          echo "url=${url%/}" >> "$GITHUB_OUTPUT"
+
+      # Versions match what the cloud sessions use with scripts/demo-browser.
+      - name: Install Playwright
+        run: |
+          npm install --no-save --no-package-lock playwright@1.63.0
+          npx playwright install --with-deps chromium
+
+      - name: Check the site as a visitor
+        id: check
+        env:
+          DEMO_BASE_URL: ${{ steps.url.outputs.url }}
+          EXPECTED_REVISION: ${{ github.sha }}
+          DEMO_SHOTS_DIR: ${{ runner.temp }}/shots
+        run: node scripts/demo-browser/check-deploy.js
+
+      - name: Roll back (the visitor check failed)
+        if: failure() && steps.check.outcome == 'failure'
+        run: ssh "$SSH_TARGET" "cd '$DEPLOY_DIR' && bash ./deploy.sh rollback"
+
+      - name: Upload check screenshots
+        if: failure() && steps.check.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: deploy-check-screenshots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore

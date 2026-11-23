@@ -3,8 +3,8 @@
 Status: written 2026-11-23 against `master` at `9c71e2f`, with open PRs
 [#181](https://github.com/jneb170/Authority.Records/pull/181) (NIBRS offense, victim and
 offender segments) and [#183](https://github.com/jneb170/Authority.Records/pull/183)
-(persons on incidents) treated as in flight. Re-check the code before starting any item;
-the project moves quickly.
+(persons on incidents) treated as in flight. Since then #180, #181 and #183 have merged.
+Re-check the code before starting any item; the project moves quickly.
 
 For which items depend on which, which can be built in parallel, and the build order, see
 `Documents/rms-feature-dependencies.md`.
@@ -188,7 +188,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | ID | Feature | Tier | Effort | Value | Status |
 |---|---|---|---|---|---|
 | 0.x | The twelve open defects from #123 to #135 | 0 | S each | 4 | Open issues |
-| 0.1 | Always-on public demo: automatic rollback, uptime alerts, nightly reset, feature switches, landing page | 0 | M | 4 | Demo on Lightsail; one-click visitor accounts |
+| 0.1 | Always-on public demo: automatic rollback, uptime alerts, nightly reset, feature switches, landing page | 0 | M | 4 | In progress: health endpoint, automatic rollback and hourly check done |
 | 1.1 | Supervisor report review and approval | 1 | M | 5 | Not built |
 | 1.2 | NIBRS completion: clearance, arrestee, Group B, Texas segments, resubmission | 1 | L | 5 | Partly in #181 |
 | 1.3 | Permissions model: units, assignments, module access, scoped permissions, record restrictions, default roles | 1 | L | 5 | Six flat roles |
@@ -293,7 +293,7 @@ Some may already be partly fixed by later work (for example `CorrectChargeCodes`
 
 ### 0.1 Always-on public demo
 
-Effort M · Value 4 · Status: demo on Lightsail with one-click visitor accounts that expire, a per-visitor create quota, and a deploy check that waits for the sign-in page · Depends on: nothing to build; later stage with 1.6D (the reset moves to PostgreSQL)
+Effort M · Value 4 · Status: in progress. Done: `/health`, automatic rollback with a pre-deploy database snapshot, the post-deploy visitor check from GitHub, and an hourly check that emails on failure. Still to do: the external uptime monitor (an owner setup step, in `Documents/aws-deployment-guide.md`), nightly reset, feature switches, landing page · Depends on: nothing to build; later stage with 1.6D (the reset moves to PostgreSQL)
 
 Not an open defect, but placed in tier 0 because the demo is public now. See
 [Always demo-ready](#always-demo-ready).
@@ -878,7 +878,7 @@ agency is usually what gets us access.
 
 | ID | Feature | Outside party | What to do now |
 |---|---|---|---|
-| 1G.1 | NCIC, TCIC and TLETS queries and entry | Texas DPS; a certified message switch provider | Port and fake; NCIC code tables (in progress in #180); query screens against the fake |
+| 1G.1 | NCIC, TCIC and TLETS queries and entry | Texas DPS; a certified message switch provider | Port and fake; NCIC code tables (merged in #180); query screens against the fake |
 | 1G.2 | CAD interface: incidents created from calls for service | The agency's CAD vendor | Port and fake; start with 4.6 (file import). Inbound calls use the API (1.25) |
 | 1G.3 | Texas NIBRS certification | Texas DPS UCR | Finish 1.15 against published specifications first |
 | 1G.4 | Criminal history reporting to DPS (TRN, fingerprints, dispositions) | Texas DPS; Livescan vendor | Carry the TRN and TRS fields on arrests (see the `texas-arrest-to-court` skill) |
@@ -1119,8 +1119,8 @@ The build order, with parallel tracks, is in `Documents/rms-feature-dependencies
 which also holds the dependency matrix. It supersedes the sequence that was here. In
 outline:
 
-0. **Foundations:** decisions D0, D1, D3 and D4 (D2 and D5 are decided), merging #180,
-   #181 and #183, the tier 0 defects, and 0.1 the always-on demo.
+0. **Foundations:** decisions D0, D1, D3 and D4 (D2 and D5 are decided), the tier 0
+   defects, and 0.1 the always-on demo. (#180, #181 and #183 have merged.)
 1. **Core expected features and the go-live gate:** 1.25 API, 1.3 permissions, 1.26 agency
    configuration, 1.3R role editor, 1.7 prints and export, 1.6D PostgreSQL, 1.6I the AWS
    platform, 1.6 production readiness, 1.4 audit, 1.1 report approval, 1.10 property
