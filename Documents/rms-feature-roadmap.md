@@ -220,7 +220,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 4.8 | Photo lineup builder | 4 | M | 3 | Mugshots exist |
 | 4.9 | Public transparency portal and open data | 4 | M | 3 | Not built |
 | 4.10 | Explicit cross-agency sharing | 4 | L | 3 | Shared names and locations only |
-| 4.11 | Agency-defined custom fields | 4 | L | 3 | Not built |
+| 4.11 | Agency-defined custom fields | 4 | L | 4 | Not built |
 | 5.1 | Recently viewed records | 5 | S | 2 | Not built |
 | 5.2 | Agency logo and header on prints | 5 | S | 2 | Not built |
 | 5.3 | Per-user hotkey overrides | 5 | S | 1 | Jurisdiction hotkeys only |
@@ -914,7 +914,7 @@ asks for it or when the tiers above are done.
 | 4.8 | Photo lineup builder | M | 3 | From mugshots, with fillers and administration records following the agency's eyewitness identification policy |
 | 4.9 | Public transparency portal and open data | M | 3 | Aggregated, small counts suppressed, locations generalized to block level |
 | 4.10 | Explicit cross-agency sharing | L | 3 | Sharing agreements and a log of every shared record; needed by the second stage of 3.3 |
-| 4.11 | Agency-defined custom fields | L | 3 | Useful but harms data quality and exports if overused; require a code table for each |
+| 4.11 | Agency-defined custom fields | L | 4 | Raised from 3 because configurability is a product rule; scheduled, not pilot-driven. Builds on 1.26: fields are declared per record type with a type, a required flag and, for choice fields, a code table, and are included in setup, export and import. They appear in prints, exports, search and the API, never in state or FBI submissions. Harms data quality if overused, so prefer a standard field where one exists |
 
 ## Tier 5: Low value, low effort
 
@@ -984,7 +984,7 @@ outline:
    search, protection orders, the NIBRS submission file and warrants.
 3. **Tier 2 easy wins.**
 4. **Tier 3 differentiators**, with 4.2 and 4.10 to complete the second stages of 3.7 and
-   3.3.
+   3.3, and 4.11 custom fields.
 
 Pilot-driven items (the 1G interfaces, 1.22, 1.24, 3.10 and the other tier 4 items) start
 when a pilot agency commits. Tiers 5 and 6 are unscheduled: tier 5 is fill-in work for
