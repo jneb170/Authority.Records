@@ -377,8 +377,6 @@ Effort L · Value 5 · Status: offenses, victims and offenders in #181 · Depend
 - The Texas addendum segments: family violence, drug seizure and sexual assault (see the
   `nibrs-ucr-reporting` skill).
 - Mark an incident for resubmission when a reportable field changes after acceptance.
-- Fix the gap #181 notes: a name merge must move victims and offenders to the surviving
-  name.
 
 **Done when.** A complete Group A incident with no property involved passes every rule in
 `NibrsRules`, including clearance and arrestee rules, and a change after submission marks

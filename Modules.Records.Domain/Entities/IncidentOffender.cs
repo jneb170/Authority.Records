@@ -119,4 +119,7 @@ public sealed class IncidentOffender
         Race = race;
         Ethnicity = ethnicity;
     }
+
+    /// <summary>Points the offender at another name. The incident checks the move.</summary>
+    internal void MoveNameLink(Guid nameId) => NameId = nameId;
 }

@@ -81,6 +81,44 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
             reportLinks++;
         }
 
+        // NIBRS victims and offenders. When the incident already has the survivor in the same
+        // segment, the retired link stays: moving it would report one person twice.
+        var nibrsLeft = 0;
+        var incidents = await _db.Incidents
+            .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+            .Where(i => i.JurisdictionId == jurisdictionId
+                        && (i.Victims.Any(v => v.NameId == retiredId) || i.Offenders.Any(o => o.NameId == retiredId)))
+            .ToListAsync(cancellationToken);
+        foreach (var incident in incidents)
+        {
+            var timeout = await locks.TimeoutForAsync(incident.AgencyId, cancellationToken);
+            foreach (var victim in incident.Victims.Where(v => v.NameId == retiredId))
+            {
+                if (incident.HasVictimNamed(survivorId))
+                {
+                    nibrsLeft++;
+                    continue;
+                }
+
+                locks.Move(incident.AgencyId, () => incident.MoveVictimNameLink(victim.Id, retiredId, survivorId, merge.Id, null, userId, timeout));
+                merge.Record(NameMergeEntryKinds.IncidentVictim, victim.Id);
+                reportLinks++;
+            }
+
+            foreach (var offender in incident.Offenders.Where(o => o.NameId == retiredId))
+            {
+                if (incident.HasOffenderNamed(survivorId))
+                {
+                    nibrsLeft++;
+                    continue;
+                }
+
+                locks.Move(incident.AgencyId, () => incident.MoveOffenderNameLink(offender.Id, retiredId, survivorId, merge.Id, null, userId, timeout));
+                merge.Record(NameMergeEntryKinds.IncidentOffender, offender.Id);
+                reportLinks++;
+            }
+        }
+
         // Current involvements only: unlinked ones are history of what the report once said.
         var involvements = await _db.NameInvolvements
             .IgnoreQueryFilters([QueryFilterNames.Agency])
@@ -134,7 +172,8 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
             merge.EntriesOf(NameMergeEntryKinds.ProfileItem).Count(),
             reportLinks,
             photosMoved,
-            involvementsLeft);
+            involvementsLeft,
+            nibrsLeft);
     }
 
     /// <summary>

@@ -242,6 +242,7 @@ internal static class AuditLogEntryFactory
                         NameLinkRecordTypes.Citation => "Citation",
                         NameLinkRecordTypes.CaseFiling => "Case",
                         NameLinkRecordTypes.Involvement => "Involvement",
+                        NameLinkRecordTypes.IncidentVictim or NameLinkRecordTypes.IncidentOffender => "Incident",
                         _ => "Name"
                     },
                     "NameLinkMoved",

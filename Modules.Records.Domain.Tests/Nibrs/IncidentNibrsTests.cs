@@ -396,6 +396,67 @@ public sealed class IncidentNibrsTests
     }
 
     // ---------------------------------------------------------------------
+    // Name index links (merge, unmerge, relink)
+    // ---------------------------------------------------------------------
+
+    [Fact]
+    public void MoveVictimNameLink_MovesOnlyTheLink_AndRaisesTheLinkEvent()
+    {
+        var (from, to, mergeId) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var incident = Create();
+        incident.AddOffense("13B", Offense(weapons: ["40"]), Context);
+        var victim = incident.AddVictim(Person(["13B"]) with { NameId = from }, Context);
+
+        incident.MoveVictimNameLink(victim.Id, from, to, mergeId, null, UserId, TimeSpan.FromMinutes(10));
+
+        Assert.Equal(to, victim.NameId);
+        Assert.Equal(("30", "F", "W"), (victim.Age, victim.Sex, victim.Race));
+        var evt = Assert.Single(incident.DomainEvents.OfType<NameLinkMovedDomainEvent>());
+        Assert.Equal((NameLinkRecordTypes.IncidentVictim, victim.Id, from, to, (Guid?)mergeId),
+            (evt.RecordType, evt.RecordId, evt.FromNameId, evt.ToNameId, evt.MergeId));
+    }
+
+    [Fact]
+    public void MoveOffenderNameLink_RefusesAStaleLink()
+    {
+        var incident = Create();
+        var offender = incident.AddOffender(Offender() with { NameId = Guid.NewGuid() }, Context);
+
+        var ex = Assert.Throws<DomainException>(() =>
+            incident.MoveOffenderNameLink(offender.Id, Guid.NewGuid(), Guid.NewGuid(), null, "Wrong person", UserId, TimeSpan.FromMinutes(10)));
+        Assert.Equal("name.link.stale", ex.Code);
+    }
+
+    [Fact]
+    public void MoveOffenderNameLink_RefusesAPersonAlreadyAnOffenderOnTheIncident()
+    {
+        var (first, second) = (Guid.NewGuid(), Guid.NewGuid());
+        var incident = Create();
+        var offender = incident.AddOffender(Offender() with { NameId = first }, Context);
+        incident.AddOffender(Offender() with { NameId = second }, Context);
+
+        var ex = Assert.Throws<DomainException>(() =>
+            incident.MoveOffenderNameLink(offender.Id, first, second, null, "Wrong person", UserId, TimeSpan.FromMinutes(10)));
+        Assert.Equal("name.link.duplicate", ex.Code);
+        Assert.Equal(first, offender.NameId);
+    }
+
+    [Fact]
+    public void MoveVictimNameLink_RefusesWhileAnotherUserHoldsTheLock()
+    {
+        var from = Guid.NewGuid();
+        var incident = Create();
+        incident.AddOffense("13B", Offense(weapons: ["40"]), Context);
+        var victim = incident.AddVictim(Person(["13B"]) with { NameId = from }, Context);
+        incident.Open(Context, new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>()));
+        incident.AcquireLock(new UserModificationContext(Guid.NewGuid()), TimeSpan.FromMinutes(10));
+
+        var ex = Assert.Throws<DomainException>(() =>
+            incident.MoveVictimNameLink(victim.Id, from, Guid.NewGuid(), null, "Wrong person", UserId, TimeSpan.FromMinutes(10)));
+        Assert.Equal("record.locked", ex.Code);
+    }
+
+    // ---------------------------------------------------------------------
     // Lock and lifecycle
     // ---------------------------------------------------------------------
 

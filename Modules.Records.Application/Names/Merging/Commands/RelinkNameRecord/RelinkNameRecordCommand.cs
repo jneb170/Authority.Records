@@ -8,8 +8,8 @@ namespace Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 
 /// <summary>
 /// Moves one of the user's agency's records from one master name to another, when the wrong person
-/// was chosen: an arrest's arrested person, a citation's or filing's defendant, or a report
-/// involvement. The report's snapshot of the person as recorded at the time is not changed; only
+/// was chosen: an arrest's arrested person, a citation's or filing's defendant, a report
+/// involvement, or an incident's NIBRS victim or offender. The report's snapshot of the person as recorded at the time is not changed; only
 /// the index link moves. <see cref="RecordType"/> is one of <see cref="NameLinkRecordTypes.Relinkable"/>.
 /// </summary>
 [RequiresRole(RoleGroups.NameIndexReviewers)]
@@ -27,7 +27,7 @@ public sealed class RelinkNameRecordCommandValidator : AbstractValidator<RelinkN
     public RelinkNameRecordCommandValidator()
     {
         RuleFor(x => x.RecordType).Must(NameLinkRecordTypes.IsRelinkable)
-            .WithMessage("Only an arrest, a citation, a filing or a report involvement can be moved to another name.");
+            .WithMessage("Only an arrest, a citation, a filing, a report involvement or a NIBRS victim or offender can be moved to another name.");
         RuleFor(x => x.RecordId).NotEmpty();
         RuleFor(x => x.FromNameId).NotEmpty();
         RuleFor(x => x.ToNameId).NotEmpty().WithMessage("Choose the name to move the record to.")

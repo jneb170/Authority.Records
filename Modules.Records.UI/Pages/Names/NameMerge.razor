@@ -52,6 +52,14 @@
                 on No. @_result.RetiredRecordNumber because the same report already lists No. @_result.SurvivorRecordNumber in that role.
             </div>
         }
+        @if (_result.NibrsLinksLeft > 0)
+        {
+            <div class="mt-1">
+                @_result.NibrsLinksLeft NIBRS @(_result.NibrsLinksLeft == 1 ? "victim or offender stays" : "victims or offenders stay")
+                on No. @_result.RetiredRecordNumber because the same incident already has No. @_result.SurvivorRecordNumber
+                as a victim or offender there. The incident reports this person twice; its officer should remove one.
+            </div>
+        }
         <div class="mt-2 d-flex gap-2">
             <a class="btn btn-sm btn-primary" href="@($"/names/{_result.SurvivorRecordNumber}")">Open No. @_result.SurvivorRecordNumber</a>
             <a class="btn btn-sm btn-outline-secondary" href="/names/duplicates">Back to possible duplicates</a>
@@ -112,7 +120,7 @@ else
                             </div>
                             <div class="text-muted small mt-1">
                                 In your agency: @side.Arrests arrests, @side.Citations citations, @side.Filings filings,
-                                @side.Involvements report involvements. @side.Photos photos, @side.DetailRows detail rows.
+                                @side.Involvements report involvements, @side.NibrsPersons NIBRS victims or offenders. @side.Photos photos, @side.DetailRows detail rows.
                             </div>
                         </div>
                     </label>

@@ -195,6 +195,9 @@ public sealed partial class IncidentVictim
         Relationships = NibrsCodeRules.Join(relationships.Select(r => r.ToString()));
     }
 
+    /// <summary>Points the victim at another name. The incident checks the move.</summary>
+    internal void MoveNameLink(Guid nameId) => NameId = nameId;
+
     internal void ReplaceOffenseCode(string oldCode, string newCode) =>
         OffenseCodes = NibrsCodeRules.Join(OffenseCodeList.Select(c => c == oldCode ? newCode : c));
 

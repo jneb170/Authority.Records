@@ -8,7 +8,7 @@ namespace Modules.Records.Application.Names.Merging.Commands.MergeNames;
 
 /// <summary>
 /// Merges <see cref="RetiredNameId"/> into <see cref="SurvivorNameId"/> (LEITSC section 2). Every
-/// arrest, citation, filing, report involvement, photo and employer row that points at the retired
+/// arrest, citation, filing, report involvement, NIBRS victim and offender, photo and employer row that points at the retired
 /// name moves to the survivor, in every agency of the jurisdiction, because the index is shared;
 /// the retired record is kept read only and its number resolves to the survivor. Reports keep their
 /// snapshot of the person. <see cref="FieldsFromRetired"/> lists the fields (see
@@ -27,6 +27,11 @@ public sealed record MergeNamesCommand(
 /// Report involvements left on the retired name because the same report already lists the survivor
 /// in that role; the retired record still opens and points at the survivor.
 /// </param>
+/// <param name="NibrsLinksLeft">
+/// NIBRS victims and offenders left on the retired name because the same incident already has the
+/// survivor as a victim (or as an offender): the incident reports one person twice, which only
+/// the incident's officer can correct.
+/// </param>
 public sealed record MergeNamesResult(
     Guid MergeId,
     long SurvivorRecordNumber,
@@ -35,7 +40,8 @@ public sealed record MergeNamesResult(
     int DetailRowsMoved,
     int ReportLinksMoved,
     int PhotosMoved,
-    int InvolvementsLeft);
+    int InvolvementsLeft,
+    int NibrsLinksLeft = 0);
 
 public sealed class MergeNamesCommandValidator : AbstractValidator<MergeNamesCommand>
 {

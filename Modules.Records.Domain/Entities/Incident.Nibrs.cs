@@ -216,6 +216,55 @@ public sealed partial class Incident
     }
 
     // -------------------------------------------------------
+    // Name index links
+    // -------------------------------------------------------
+
+    /// <summary>
+    /// Moves a victim's link to the Master Name Index, for a name merge or unmerge or when the
+    /// wrong person was chosen. Only the link moves: the age, sex, race and ethnicity reported for
+    /// the victim stay as entered. Like an arrest's link, it moves whatever the incident's status,
+    /// unless another user holds the incident's lock.
+    /// </summary>
+    /// <exception cref="DomainException">The victim no longer points at <paramref name="fromNameId"/>,
+    /// the incident already has <paramref name="toNameId"/> as a victim, or the incident is locked by another user.</exception>
+    public void MoveVictimNameLink(Guid victimId, Guid fromNameId, Guid toNameId, Guid? mergeId, string? reason, Guid userId, TimeSpan lockTimeout)
+    {
+        var victim = FindVictim(victimId);
+        NameLinkRules.EnsureMove(victim.NameId, fromNameId, toNameId, "victim");
+        EnsureNotLockedByAnother(userId, lockTimeout, $"Incident {IncidentNum}");
+        if (HasVictimNamed(toNameId))
+        {
+            throw new DomainException("name.link.duplicate",
+                "That person is already a victim on this incident.");
+        }
+
+        victim.MoveNameLink(toNameId);
+        AddDomainEvent(new NameLinkMovedDomainEvent(NameLinkRecordTypes.IncidentVictim, victim.Id, fromNameId, toNameId, mergeId, reason, userId));
+    }
+
+    /// <summary>Moves an offender's link to the Master Name Index; see <see cref="MoveVictimNameLink"/>.</summary>
+    public void MoveOffenderNameLink(Guid offenderId, Guid fromNameId, Guid toNameId, Guid? mergeId, string? reason, Guid userId, TimeSpan lockTimeout)
+    {
+        var offender = FindOffender(offenderId);
+        NameLinkRules.EnsureMove(offender.NameId, fromNameId, toNameId, "offender");
+        EnsureNotLockedByAnother(userId, lockTimeout, $"Incident {IncidentNum}");
+        if (HasOffenderNamed(toNameId))
+        {
+            throw new DomainException("name.link.duplicate",
+                "That person is already an offender on this incident.");
+        }
+
+        offender.MoveNameLink(toNameId);
+        AddDomainEvent(new NameLinkMovedDomainEvent(NameLinkRecordTypes.IncidentOffender, offender.Id, fromNameId, toNameId, mergeId, reason, userId));
+    }
+
+    /// <summary>True when one of the incident's victims is linked to <paramref name="nameId"/>.</summary>
+    public bool HasVictimNamed(Guid nameId) => _victims.Any(v => v.NameId == nameId);
+
+    /// <summary>True when one of the incident's offenders is linked to <paramref name="nameId"/>.</summary>
+    public bool HasOffenderNamed(Guid nameId) => _offenders.Any(o => o.NameId == nameId);
+
+    // -------------------------------------------------------
     // Helpers
     // -------------------------------------------------------
 
