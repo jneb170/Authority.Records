@@ -1,0 +1,336 @@
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.DomainEvents;
+
+namespace Modules.Records.Domain.Entities;
+
+/// <summary>
+/// The incident's NIBRS offense, victim and offender segments. They are part of the incident
+/// aggregate, so the incident's lock and lifecycle rules apply to them as to the narrative fields:
+/// a draft can be edited freely, an opened incident needs the editor's lock, and a voided or
+/// archived one cannot change.
+/// <para>
+/// The methods here reject only data the FBI could never accept, whatever else is entered: unknown
+/// codes, duplicates, too many values, references to offenses or offenders that do not exist,
+/// and the shape of the unknown offender. Whether a field is required or allowed for a given
+/// offense is reported by <c>NibrsIncidentCheck</c>, never enforced on save, so an officer can
+/// save a half-finished report.
+/// </para>
+/// </summary>
+public sealed partial class Incident
+{
+    private readonly List<IncidentOffense> _offenses = new();
+    private readonly List<IncidentVictim> _victims = new();
+    private readonly List<IncidentOffender> _offenders = new();
+
+    public IReadOnlyList<IncidentOffense> Offenses => _offenses.OrderBy(o => o.AddedOnUtc).ThenBy(o => o.OffenseCode, StringComparer.Ordinal).ToList();
+    public IReadOnlyList<IncidentVictim> Victims => _victims.OrderBy(v => v.SequenceNumber).ToList();
+    public IReadOnlyList<IncidentOffender> Offenders => _offenders.OrderBy(o => o.SequenceNumber).ToList();
+
+    // -------------------------------------------------------
+    // Offenses
+    // -------------------------------------------------------
+
+    public IncidentOffense AddOffense(string offenseCode, IncidentOffenseDetails details, IModificationContext context)
+    {
+        EnsureCanEditNibrs(context);
+        var code = CheckOffenseCode(offenseCode);
+
+        if (_offenses.Count >= IncidentOffense.MaxPerIncident)
+        {
+            throw new DomainException("nibrs.offense.too-many",
+                $"An incident can report at most {IncidentOffense.MaxPerIncident} offenses.");
+        }
+
+        EnsureOffenseCodeNotUsed(code, exceptOffenseId: null);
+
+        var offense = new IncidentOffense(Id, code, details, context.UserId, Clock.UtcNow);
+        _offenses.Add(offense);
+        RaiseNibrsChanged(IncidentNibrsSegments.Offense, offense.Id, IncidentNibrsChanges.Added, code, context);
+        return offense;
+    }
+
+    /// <summary>
+    /// Changes an offense's fields and, when <paramref name="offenseCode"/> differs, reclassifies
+    /// it (13B to 13A, say). Victims connected to the old code stay connected to the new one.
+    /// </summary>
+    public void UpdateOffense(Guid offenseId, string offenseCode, IncidentOffenseDetails details, IModificationContext context)
+    {
+        EnsureCanEditNibrs(context);
+        var offense = FindOffense(offenseId);
+        var code = CheckOffenseCode(offenseCode);
+        EnsureOffenseCodeNotUsed(code, exceptOffenseId: offenseId);
+
+        offense.Apply(details);
+
+        var previousCode = offense.OffenseCode;
+        if (code != previousCode)
+        {
+            offense.Reclassify(code);
+            foreach (var victim in _victims)
+                victim.ReplaceOffenseCode(previousCode, code);
+        }
+
+        RaiseNibrsChanged(IncidentNibrsSegments.Offense, offense.Id, IncidentNibrsChanges.Updated, code, context);
+    }
+
+    /// <summary>Removes an offense and disconnects every victim from it.</summary>
+    public void RemoveOffense(Guid offenseId, IModificationContext context)
+    {
+        EnsureCanEditNibrs(context);
+        var offense = FindOffense(offenseId);
+
+        _offenses.Remove(offense);
+        foreach (var victim in _victims)
+            victim.RemoveOffenseCode(offense.OffenseCode);
+
+        RaiseNibrsChanged(IncidentNibrsSegments.Offense, offense.Id, IncidentNibrsChanges.Removed, offense.OffenseCode, context);
+    }
+
+    // -------------------------------------------------------
+    // Victims
+    // -------------------------------------------------------
+
+    public IncidentVictim AddVictim(IncidentVictimDetails details, IModificationContext context)
+    {
+        EnsureCanEditNibrs(context);
+
+        if (_victims.Count >= IncidentVictim.MaxPerIncident)
+        {
+            throw new DomainException("nibrs.victim.too-many",
+                $"An incident can report at most {IncidentVictim.MaxPerIncident} victims.");
+        }
+
+        CheckVictimReferences(details, exceptVictimId: null);
+
+        var sequence = _victims.Count == 0 ? 1 : _victims.Max(v => v.SequenceNumber) + 1;
+        if (sequence > IncidentVictim.MaxPerIncident)
+            sequence = FirstFreeSequence(_victims.Select(v => v.SequenceNumber), 1, IncidentVictim.MaxPerIncident);
+
+        var victim = new IncidentVictim(Id, sequence, context.UserId, Clock.UtcNow);
+        victim.Apply(details);
+        _victims.Add(victim);
+
+        RaiseNibrsChanged(IncidentNibrsSegments.Victim, victim.Id, IncidentNibrsChanges.Added, $"Victim {victim.SequenceLabel}", context);
+        return victim;
+    }
+
+    public void UpdateVictim(Guid victimId, IncidentVictimDetails details, IModificationContext context)
+    {
+        EnsureCanEditNibrs(context);
+        var victim = FindVictim(victimId);
+        CheckVictimReferences(details, exceptVictimId: victimId);
+
+        victim.Apply(details);
+        RaiseNibrsChanged(IncidentNibrsSegments.Victim, victim.Id, IncidentNibrsChanges.Updated, $"Victim {victim.SequenceLabel}", context);
+    }
+
+    /// <summary>Removes a victim. The other victims keep their numbers.</summary>
+    public void RemoveVictim(Guid victimId, IModificationContext context)
+    {
+        EnsureCanEditNibrs(context);
+        var victim = FindVictim(victimId);
+
+        _victims.Remove(victim);
+        RaiseNibrsChanged(IncidentNibrsSegments.Victim, victim.Id, IncidentNibrsChanges.Removed, $"Victim {victim.SequenceLabel}", context);
+    }
+
+    // -------------------------------------------------------
+    // Offenders
+    // -------------------------------------------------------
+
+    public IncidentOffender AddOffender(IncidentOffenderDetails details, IModificationContext context)
+    {
+        EnsureCanEditNibrs(context);
+
+        if (_offenders.Any(o => o.IsUnknown))
+        {
+            throw new DomainException("nibrs.offender.unknown-exists",
+                "This incident has the unknown offender (00), which means nothing is known about the offenders. "
+                + "Remove it before adding a numbered offender (error 555).");
+        }
+
+        if (_offenders.Count >= IncidentOffender.MaxPerIncident)
+        {
+            throw new DomainException("nibrs.offender.too-many",
+                $"An incident can report at most {IncidentOffender.MaxPerIncident} offenders.");
+        }
+
+        EnsureNameNotAlreadyOffender(details.NameId, exceptOffenderId: null);
+
+        var sequence = _offenders.Count == 0 ? 1 : _offenders.Max(o => o.SequenceNumber) + 1;
+        if (sequence > IncidentOffender.MaxPerIncident)
+            sequence = FirstFreeSequence(_offenders.Select(o => o.SequenceNumber), 1, IncidentOffender.MaxPerIncident);
+
+        var offender = new IncidentOffender(Id, sequence, context.UserId, Clock.UtcNow);
+        offender.Apply(details);
+        _offenders.Add(offender);
+
+        RaiseNibrsChanged(IncidentNibrsSegments.Offender, offender.Id, IncidentNibrsChanges.Added, $"Offender {offender.SequenceLabel}", context);
+        return offender;
+    }
+
+    /// <summary>
+    /// Records that nothing is known about the offenders, not even how many there were: the single
+    /// offender 00. Only possible when no offender has been entered.
+    /// </summary>
+    public IncidentOffender AddUnknownOffender(IModificationContext context)
+    {
+        EnsureCanEditNibrs(context);
+
+        if (_offenders.Count > 0)
+        {
+            throw new DomainException("nibrs.offender.unknown-with-others",
+                "The unknown offender (00) can only be used when no other offender is entered (error 555).");
+        }
+
+        var offender = new IncidentOffender(Id, IncidentOffender.UnknownSequenceNumber, context.UserId, Clock.UtcNow);
+        _offenders.Add(offender);
+
+        RaiseNibrsChanged(IncidentNibrsSegments.Offender, offender.Id, IncidentNibrsChanges.Added, "Offender 00 (unknown)", context);
+        return offender;
+    }
+
+    public void UpdateOffender(Guid offenderId, IncidentOffenderDetails details, IModificationContext context)
+    {
+        EnsureCanEditNibrs(context);
+        var offender = FindOffender(offenderId);
+        EnsureNameNotAlreadyOffender(details.NameId, exceptOffenderId: offenderId);
+
+        offender.Apply(details);
+        RaiseNibrsChanged(IncidentNibrsSegments.Offender, offender.Id, IncidentNibrsChanges.Updated, $"Offender {offender.SequenceLabel}", context);
+    }
+
+    /// <summary>Removes an offender and every victim's relationship to them. The other offenders keep their numbers.</summary>
+    public void RemoveOffender(Guid offenderId, IModificationContext context)
+    {
+        EnsureCanEditNibrs(context);
+        var offender = FindOffender(offenderId);
+
+        _offenders.Remove(offender);
+        foreach (var victim in _victims)
+            victim.RemoveRelationshipsTo(offender.SequenceNumber);
+
+        RaiseNibrsChanged(IncidentNibrsSegments.Offender, offender.Id, IncidentNibrsChanges.Removed, $"Offender {offender.SequenceLabel}", context);
+    }
+
+    // -------------------------------------------------------
+    // Helpers
+    // -------------------------------------------------------
+
+    private void EnsureCanEditNibrs(IModificationContext context)
+    {
+        if (IsDeleted)
+            throw new DomainException("record.deleted", "Deleted incidents can't be changed.");
+
+        EnsureCanModify(context);
+
+        if (Status != RecordStatus.Draft)
+            EnsureUserOwnsLock(context.UserId);
+    }
+
+    /// <summary>
+    /// A current Group A code an agency like this one reports: Group B offenses are reported only
+    /// on arrests (error 264), and federal-only codes are rejected for local agencies (error 250).
+    /// </summary>
+    private static string CheckOffenseCode(string offenseCode)
+    {
+        var offense = NibrsOffenses.Find(offenseCode)
+            ?? throw new DomainException("nibrs.offense.unknown-code",
+                $"\"{offenseCode}\" is not a current NIBRS offense code.");
+
+        if (offense.Group != NibrsOffenseGroup.GroupA)
+        {
+            throw new DomainException("nibrs.offense.group-b",
+                $"{offense.Code} {offense.Name} is a Group B offense. Group B offenses are reported only when someone is arrested, on the arrest (error 264).");
+        }
+
+        if (offense.FederalOnly)
+        {
+            throw new DomainException("nibrs.offense.federal-only",
+                $"{offense.Code} {offense.Name} is reported by federal and tribal agencies only (error 250).");
+        }
+
+        return offense.Code;
+    }
+
+    private void EnsureOffenseCodeNotUsed(string code, Guid? exceptOffenseId)
+    {
+        if (_offenses.Any(o => o.OffenseCode == code && o.Id != exceptOffenseId))
+        {
+            throw new DomainException("nibrs.offense.duplicate",
+                $"This incident already reports offense {code}. Each offense code is reported once per incident (error 262).");
+        }
+    }
+
+    private void CheckVictimReferences(IncidentVictimDetails details, Guid? exceptVictimId)
+    {
+        foreach (var code in details.OffenseCodes ?? [])
+        {
+            if (!_offenses.Any(o => o.OffenseCode == code.Trim().ToUpperInvariant()))
+            {
+                throw new DomainException("nibrs.victim.offense-missing",
+                    $"The victim is connected to offense {code}, which is not on this incident (error 466).");
+            }
+        }
+
+        foreach (var relationship in details.Relationships ?? [])
+        {
+            var offender = _offenders.FirstOrDefault(o => o.SequenceNumber == relationship.OffenderSequenceNumber);
+            if (offender is null)
+            {
+                throw new DomainException("nibrs.victim.offender-missing",
+                    $"Offender {relationship.OffenderSequenceNumber:00} is not on this incident (error 070).");
+            }
+
+            if (offender.IsUnknown)
+            {
+                throw new DomainException("nibrs.victim.relationship-unknown-offender",
+                    "A relationship can't be entered for the unknown offender (00) (error 468).");
+            }
+        }
+
+        if (details.NameId is { } nameId && _victims.Any(v => v.NameId == nameId && v.Id != exceptVictimId))
+        {
+            throw new DomainException("nibrs.victim.duplicate-name",
+                "This person is already a victim on this incident. Connect that victim to more offenses instead.");
+        }
+    }
+
+    private void EnsureNameNotAlreadyOffender(Guid? nameId, Guid? exceptOffenderId)
+    {
+        if (nameId is { } id && _offenders.Any(o => o.NameId == id && o.Id != exceptOffenderId))
+        {
+            throw new DomainException("nibrs.offender.duplicate-name",
+                "This person is already an offender on this incident.");
+        }
+    }
+
+    private static int FirstFreeSequence(IEnumerable<int> used, int min, int max)
+    {
+        var taken = used.ToHashSet();
+        for (var i = min; i <= max; i++)
+        {
+            if (!taken.Contains(i))
+                return i;
+        }
+
+        throw new DomainException("nibrs.sequence.exhausted", "No sequence number is free.");
+    }
+
+    private IncidentOffense FindOffense(Guid offenseId) =>
+        _offenses.FirstOrDefault(o => o.Id == offenseId)
+        ?? throw new DomainException("nibrs.offense.not-found", "That offense is not on this incident.");
+
+    private IncidentVictim FindVictim(Guid victimId) =>
+        _victims.FirstOrDefault(v => v.Id == victimId)
+        ?? throw new DomainException("nibrs.victim.not-found", "That victim is not on this incident.");
+
+    private IncidentOffender FindOffender(Guid offenderId) =>
+        _offenders.FirstOrDefault(o => o.Id == offenderId)
+        ?? throw new DomainException("nibrs.offender.not-found", "That offender is not on this incident.");
+
+    private void RaiseNibrsChanged(string segment, Guid itemId, string change, string label, IModificationContext context) =>
+        AddDomainEvent(new IncidentNibrsSegmentChangedDomainEvent(Id, segment, itemId, change, label, context.UserId));
+}

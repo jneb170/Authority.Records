@@ -79,6 +79,12 @@ requests, suspend, close and reopen (in one step, as the approver; the investiga
 can't be driven in the browser because the demo investigators can't sign in, so it is covered by tests). A visitor's "My tasks" tab starts empty: assign a task to "You" to fill it. Demo visitor accounts are left out of the
 assignee list and caseload except as "You".
 
+**NIBRS:** the incident page's "NIBRS reporting" section shows the offense, victim and offender
+segments and the NIBRS check. Seeded (`Demo/DemoNibrs.cs`, idempotent, skipped once an incident has an
+offense): burglary `10000`, assault `10005`, park narcotics `10009` and shoplift `10006` pass the check;
+the robbery `10004` is left with two findings (no weapon, no injury) to fix in modify mode. The draft
+vehicle theft `10007` has none, so "Add from charges" offers 240.
+
 Seeded record numbers on a fresh DB: incidents `10000-10011` (incident #s like `26-004102`; `10007`
 is the draft vehicle theft, `10010` and `10011` the two thefts added for screening),
 arrests `10000-10003`, citations `10000-10005`, names `10000-10013`, locations `20000-20013`.

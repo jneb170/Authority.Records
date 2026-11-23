@@ -343,14 +343,20 @@ public static class DependencyInjection
         var connectionString = DatabaseProviderResolver.GetConnectionString(configuration, provider, isAuth);
         var migrationsAssembly = typeof(AppDbContext).Assembly.FullName;
 
+        // Aggregates own several collections (an incident's NIBRS offenses, victims and offenders; a
+        // case's assignments, status changes, tasks and filings), and EF always loads owned
+        // collections. In one query those sibling collections multiply into a cartesian product, so
+        // the records context loads each collection in its own query.
+        var splitting = isAuth ? QuerySplittingBehavior.SingleQuery : QuerySplittingBehavior.SplitQuery;
+
         if (provider == DatabaseProvider.SqlServer)
         {
-            options.UseSqlServer(connectionString, sql => sql.MigrationsAssembly(migrationsAssembly));
+            options.UseSqlServer(connectionString, sql => sql.MigrationsAssembly(migrationsAssembly).UseQuerySplittingBehavior(splitting));
             options.ReplaceService<IMigrationsAssembly, SqlServerMigrationsAssembly>();
         }
         else
         {
-            options.UseSqlite(connectionString, sqlite => sqlite.MigrationsAssembly(migrationsAssembly));
+            options.UseSqlite(connectionString, sqlite => sqlite.MigrationsAssembly(migrationsAssembly).UseQuerySplittingBehavior(splitting));
             options.ReplaceService<IMigrationsAssembly, SqliteMigrationsAssembly>();
         }
     }

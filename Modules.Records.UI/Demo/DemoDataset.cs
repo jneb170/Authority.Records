@@ -182,6 +182,7 @@ internal static class DemoDataset
         {
             // Databases seeded before case management get their cases here.
             await EnsureCasesSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
+            await DemoNibrs.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             return;
         }
 
@@ -199,6 +200,7 @@ internal static class DemoDataset
         }
 
         await EnsureCasesSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
+        await DemoNibrs.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
 
         logger.LogInformation(
             "Demo dataset seeded for agency {AgencyId}: {Locations} locations, {Names} names, {Incidents} incidents, {Arrests} arrests, {Citations} citations ({Failures} step(s) failed).",

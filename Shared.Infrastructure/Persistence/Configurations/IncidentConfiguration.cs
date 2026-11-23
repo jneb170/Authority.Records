@@ -47,5 +47,77 @@ public sealed class IncidentConfiguration : IEntityTypeConfiguration<Incident>
         builder.Property(x => x.OccurredOn)
                .HasColumnType("datetime2")
                .IsRequired(false);
+
+        ConfigureNibrsSegments(builder);
+    }
+
+    /// <summary>
+    /// The NIBRS offense, victim and offender segments: owned by the incident, one table each,
+    /// loaded with it. Multi-valued codes are stored as comma-separated codes ("12A,40"), in the
+    /// order entered; each list is at most ten short codes.
+    /// </summary>
+    private static void ConfigureNibrsSegments(EntityTypeBuilder<Incident> builder)
+    {
+        builder.OwnsMany(x => x.Offenses, o =>
+        {
+            o.ToTable("IncidentOffenses");
+            o.WithOwner().HasForeignKey(x => x.IncidentId);
+            o.HasKey(x => x.Id);
+            o.Property(x => x.Id).ValueGeneratedNever();
+            o.HasIndex(x => new { x.IncidentId, x.OffenseCode }).IsUnique();
+            o.HasIndex(x => x.OffenseCode);
+
+            o.Property(x => x.OffenseCode).HasMaxLength(3).IsRequired();
+            o.Property(x => x.AttemptedCompleted).HasMaxLength(1);
+            o.Property(x => x.OffenderSuspectedOfUsing).HasMaxLength(10).IsRequired();
+            o.Property(x => x.BiasMotivations).HasMaxLength(20).IsRequired();
+            o.Property(x => x.LocationType).HasMaxLength(2);
+            o.Property(x => x.MethodOfEntry).HasMaxLength(1);
+            o.Property(x => x.CriminalActivities).HasMaxLength(10).IsRequired();
+            o.Property(x => x.Weapons).HasMaxLength(20).IsRequired();
+        });
+        builder.Navigation(x => x.Offenses).HasField("_offenses").UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.OwnsMany(x => x.Victims, v =>
+        {
+            v.ToTable("IncidentVictims");
+            v.WithOwner().HasForeignKey(x => x.IncidentId);
+            v.HasKey(x => x.Id);
+            v.Property(x => x.Id).ValueGeneratedNever();
+            v.HasIndex(x => new { x.IncidentId, x.SequenceNumber }).IsUnique();
+            v.HasIndex(x => x.NameId);
+
+            v.Property(x => x.VictimType).HasMaxLength(1).IsRequired();
+            v.Property(x => x.OffenseCodes).HasMaxLength(50).IsRequired();
+            v.Property(x => x.Age).HasMaxLength(4);
+            v.Property(x => x.Sex).HasMaxLength(1);
+            v.Property(x => x.Race).HasMaxLength(1);
+            v.Property(x => x.Ethnicity).HasMaxLength(1);
+            v.Property(x => x.ResidentStatus).HasMaxLength(1);
+            v.Property(x => x.OfficerActivity).HasMaxLength(2);
+            v.Property(x => x.OfficerAssignment).HasMaxLength(1);
+            v.Property(x => x.OfficerOtherOri).HasMaxLength(9);
+            v.Property(x => x.Circumstances).HasMaxLength(10).IsRequired();
+            v.Property(x => x.JustifiableHomicideCircumstance).HasMaxLength(1);
+            v.Property(x => x.Injuries).HasMaxLength(10).IsRequired();
+            v.Property(x => x.Relationships).HasMaxLength(60).IsRequired();
+        });
+        builder.Navigation(x => x.Victims).HasField("_victims").UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.OwnsMany(x => x.Offenders, o =>
+        {
+            o.ToTable("IncidentOffenders");
+            o.WithOwner().HasForeignKey(x => x.IncidentId);
+            o.HasKey(x => x.Id);
+            o.Property(x => x.Id).ValueGeneratedNever();
+            o.HasIndex(x => new { x.IncidentId, x.SequenceNumber }).IsUnique();
+            o.HasIndex(x => x.NameId);
+
+            o.Property(x => x.Age).HasMaxLength(4);
+            o.Property(x => x.Sex).HasMaxLength(1);
+            o.Property(x => x.Race).HasMaxLength(1);
+            o.Property(x => x.Ethnicity).HasMaxLength(1);
+        });
+        builder.Navigation(x => x.Offenders).HasField("_offenders").UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }

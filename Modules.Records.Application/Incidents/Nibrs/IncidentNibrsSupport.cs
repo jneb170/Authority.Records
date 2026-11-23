@@ -1,0 +1,141 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Incidents.Nibrs;
+
+/// <summary>Shared steps of the incident NIBRS commands.</summary>
+public static class IncidentNibrsSupport
+{
+    /// <summary>
+    /// Loads an incident with its offense, victim and offender segments, which are owned by the
+    /// incident and come with it. The Agency and Jurisdiction query filters hide another agency's
+    /// incidents, so "not found" also covers "not yours".
+    /// </summary>
+    public static async Task<Incident> LoadAsync(IApplicationDbContext db, ITenantProvider tenant, Guid incidentId, CancellationToken cancellationToken) =>
+        await db.Incidents.FirstOrDefaultAsync(i => i.Id == incidentId && i.JurisdictionId == tenant.GetJurisdictionId(), cancellationToken)
+        ?? throw new InvalidOperationException("Incident not found.");
+
+    /// <summary>The descriptors on a name record, as NIBRS codes, for prefilling a victim or offender.</summary>
+    public sealed record NameDescriptors(string? Age, string? Sex, string? Race, string? Ethnicity);
+
+    /// <summary>
+    /// Reads a name record's sex, race and ethnicity (stored as NCIC codes, the same letters NIBRS
+    /// uses) and its age on the incident date. A value that is not a valid NIBRS code is left out.
+    /// Throws when the name is not in this agency's index or is not a person.
+    /// </summary>
+    public static async Task<NameDescriptors> ReadNameAsync(
+        IApplicationDbContext db,
+        Guid nameId,
+        DateTime? incidentDate,
+        bool allowInfantCodes,
+        CancellationToken cancellationToken)
+    {
+        var name = await db.Names.AsNoTracking().FirstOrDefaultAsync(n => n.Id == nameId, cancellationToken)
+                   ?? throw new InvalidOperationException("That name is not in the name index.");
+
+        if (name.NameType != NameTypes.Person)
+            throw new InvalidOperationException("Only a person can be linked as an individual victim or an offender.");
+
+        var picklistIds = new[] { name.SexId, name.RaceId, name.EthnicityId }.OfType<Guid>().ToList();
+        var values = await db.PicklistItems.AsNoTracking()
+            .Where(p => picklistIds.Contains(p.Id))
+            .ToDictionaryAsync(p => p.Id, p => p.Value, cancellationToken);
+
+        string? Code(Guid? id, NibrsCodeList list) =>
+            id is { } key && values.TryGetValue(key, out var value) && list.Contains(value) ? value : null;
+
+        var age = name.DateOfBirth is { } dob && incidentDate is { } on
+            ? NibrsAge.FromDateOfBirth(dob, on, allowInfantCodes)?.Value
+            : null;
+
+        return new NameDescriptors(age, Code(name.SexId, NibrsCodes.Sex), Code(name.RaceId, NibrsCodes.Race), Code(name.EthnicityId, NibrsCodes.Ethnicity));
+    }
+
+    /// <summary>
+    /// The calendar date of the incident in the agency's time zone, which is the date NIBRS ages
+    /// are measured on. <see cref="Incident.OccurredOn"/> is stored in UTC, so an evening incident
+    /// in a US agency is already the next day in UTC.
+    /// </summary>
+    public static async Task<DateTime?> IncidentLocalDateAsync(IApplicationDbContext db, Incident incident, CancellationToken cancellationToken)
+    {
+        if (incident.OccurredOn is not { } occurredUtc)
+            return null;
+
+        var zoneId = await db.AgencyConfigurations.AsNoTracking()
+            .Where(c => c.AgencyId == incident.AgencyId && c.Key == ConfigurationKeys.TimeZoneId)
+            .Select(c => c.Value)
+            .FirstOrDefaultAsync(cancellationToken);
+        return ToAgencyDate(occurredUtc, AgencyTimeZone.FromConfigValue(zoneId));
+    }
+
+    /// <summary>The agency-local calendar date of a UTC instant.</summary>
+    public static DateTime ToAgencyDate(DateTime utc, TimeZoneInfo zone) =>
+        TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), zone).Date;
+
+    /// <summary>
+    /// Fills blank victim descriptors from the linked name; what the officer entered wins. When the
+    /// victim is relinked to a different name, descriptors still equal to the ones stored for the
+    /// previous name came from that person and are replaced by the new name's.
+    /// </summary>
+    public static async Task<IncidentVictimDetails> PrefillAsync(
+        IApplicationDbContext db, Incident incident, IncidentVictimDetails details, CancellationToken cancellationToken,
+        IncidentVictimDetails? stored = null)
+    {
+        if (details.NameId is not { } nameId)
+            return details;
+
+        if (details.VictimType is not (NibrsCodes.VictimIndividual or NibrsCodes.VictimLawEnforcement))
+            throw new InvalidOperationException("Only an individual or law enforcement officer victim can be linked to a name.");
+
+        var name = await ReadNameAsync(db, nameId, await IncidentLocalDateAsync(db, incident, cancellationToken), allowInfantCodes: true, cancellationToken);
+        var relinked = stored?.NameId is { } previous && previous != nameId;
+        return details with
+        {
+            Age = Fill(details.Age, stored?.Age, relinked, name.Age),
+            Sex = Fill(details.Sex, stored?.Sex, relinked, name.Sex),
+            Race = Fill(details.Race, stored?.Race, relinked, name.Race),
+            Ethnicity = Fill(details.Ethnicity, stored?.Ethnicity, relinked, name.Ethnicity),
+        };
+    }
+
+    /// <summary>
+    /// Fills blank offender descriptors from the linked name; what the officer entered wins. A
+    /// relinked offender is handled as for a victim.
+    /// </summary>
+    public static async Task<IncidentOffenderDetails> PrefillAsync(
+        IApplicationDbContext db, Incident incident, IncidentOffenderDetails details, CancellationToken cancellationToken,
+        IncidentOffenderDetails? stored = null)
+    {
+        if (details.NameId is not { } nameId)
+            return details;
+
+        var name = await ReadNameAsync(db, nameId, await IncidentLocalDateAsync(db, incident, cancellationToken), allowInfantCodes: false, cancellationToken);
+        var relinked = stored?.NameId is { } previous && previous != nameId;
+        return details with
+        {
+            Age = Fill(details.Age, stored?.Age, relinked, name.Age),
+            Sex = Fill(details.Sex, stored?.Sex, relinked, name.Sex),
+            Race = Fill(details.Race, stored?.Race, relinked, name.Race),
+            Ethnicity = Fill(details.Ethnicity, stored?.Ethnicity, relinked, name.Ethnicity),
+        };
+    }
+
+    /// <summary>
+    /// The name's value when the entered one is blank, or when the record was relinked and the
+    /// entered value is just the previous person's carried over.
+    /// </summary>
+    private static string? Fill(string? entered, string? stored, bool relinked, string? fromName)
+    {
+        if (Blank(entered))
+            return fromName;
+        if (relinked && string.Equals(entered!.Trim(), stored?.Trim(), StringComparison.OrdinalIgnoreCase))
+            return fromName;
+        return entered;
+    }
+
+    private static bool Blank(string? value) => string.IsNullOrWhiteSpace(value);
+}

@@ -408,6 +408,8 @@ else if (_incident is not null)
         </div>
     }
 
+    <IncidentNibrsSection IncidentId="_incident.Id" CanModify="@(_modifyMode && !_incident.IsVoided)" Revision="_nibrsRevision" />
+
     <NarrativesSection OwnerType="@NarrativeOwnerTypes.Incident" OwnerId="_incident.Id" CanModify="_modifyMode" />
 
     <AuditInfoSection CreatedAt="@_incident.CreatedAtUtc"
@@ -442,6 +444,7 @@ else if (_incident is not null)
         _incident.Status is "Open" or "Closed" or "Archived";
 
     private bool _modifyMode;
+    private int _nibrsRevision;
     private bool _showReleaseConfirm;
     private bool _pendingNewRecord;
     private string _editSnapshot = string.Empty;
@@ -866,6 +869,7 @@ else if (_incident is not null)
             await LoadAsync();
             _editSnapshot = ComputeEditSnapshot();
             ClearPendingChanges();
+            _nibrsRevision++; // newly linked charges and the incident date change what the NIBRS section shows
             _successMessage = "Record saved successfully.";
             return true;
         }

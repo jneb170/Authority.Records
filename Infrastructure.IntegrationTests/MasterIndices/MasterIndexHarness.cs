@@ -47,7 +47,7 @@ public abstract class MasterIndexHarness : IDisposable
         // With the audit interceptor, as AddInfrastructure registers it, so CreatedAt and
         // ModifiedAt are stamped as in production (the duplicate scan reads them).
         services.AddDbContext<AppDbContext, SqliteTestAppDbContext>((sp, o) => o
-            .UseSqlite(_connection)
+            .UseSqlite(_connection, sqlite => sqlite.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)) // as in production
             .AddInterceptors(new AuditInterceptor(sp.GetRequiredService<IModificationContext>())));
         services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
         services.AddSingleton(_actor);

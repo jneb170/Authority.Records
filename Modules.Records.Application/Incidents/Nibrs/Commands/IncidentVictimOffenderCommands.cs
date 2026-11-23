@@ -1,0 +1,180 @@
+using FluentValidation;
+using MediatR;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Incidents.Nibrs.Commands;
+
+/// <summary>
+/// Adds a victim to an incident (<paramref name="VictimId"/> null) or changes one. When a person
+/// from the name index is linked, blank age, sex, race and ethnicity are copied from the name
+/// record (age as of the incident date); what the officer entered is kept. Returns the victim id.
+/// </summary>
+[RequiresRole(RoleGroups.RecordWriters)]
+public sealed record SaveIncidentVictimCommand(
+    Guid IncidentId,
+    Guid? VictimId,
+    IncidentVictimDetails Details) : IRequest<Guid>;
+
+public sealed class SaveIncidentVictimValidator : AbstractValidator<SaveIncidentVictimCommand>
+{
+    public SaveIncidentVictimValidator()
+    {
+        RuleFor(x => x.IncidentId).NotEmpty();
+        RuleFor(x => x.Details).NotNull();
+        RuleFor(x => x.Details.VictimType)
+            .Must(NibrsCodes.VictimType.Contains).WithMessage("Choose the type of victim.")
+            .When(x => x.Details is not null);
+    }
+}
+
+public sealed class SaveIncidentVictimHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenant,
+    IModificationContext context) : IRequestHandler<SaveIncidentVictimCommand, Guid>
+{
+    public async Task<Guid> Handle(SaveIncidentVictimCommand request, CancellationToken cancellationToken)
+    {
+        var incident = await IncidentNibrsSupport.LoadAsync(db, tenant, request.IncidentId, cancellationToken);
+        var details = request.Details.NameId == Guid.Empty ? request.Details with { NameId = null } : request.Details;
+        var stored = request.VictimId is { } existingId ? incident.Victims.FirstOrDefault(v => v.Id == existingId)?.Details : null;
+        details = await IncidentNibrsSupport.PrefillAsync(db, incident, details, cancellationToken, stored);
+
+        Guid id;
+        if (request.VictimId is { } victimId && victimId != Guid.Empty)
+        {
+            incident.UpdateVictim(victimId, details, context);
+            id = victimId;
+        }
+        else
+        {
+            id = incident.AddVictim(details, context).Id;
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        return id;
+    }
+}
+
+[RequiresRole(RoleGroups.RecordWriters)]
+public sealed record RemoveIncidentVictimCommand(Guid IncidentId, Guid VictimId) : IRequest;
+
+public sealed class RemoveIncidentVictimValidator : AbstractValidator<RemoveIncidentVictimCommand>
+{
+    public RemoveIncidentVictimValidator()
+    {
+        RuleFor(x => x.IncidentId).NotEmpty();
+        RuleFor(x => x.VictimId).NotEmpty();
+    }
+}
+
+public sealed class RemoveIncidentVictimHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenant,
+    IModificationContext context) : IRequestHandler<RemoveIncidentVictimCommand>
+{
+    public async Task Handle(RemoveIncidentVictimCommand request, CancellationToken cancellationToken)
+    {
+        var incident = await IncidentNibrsSupport.LoadAsync(db, tenant, request.IncidentId, cancellationToken);
+        incident.RemoveVictim(request.VictimId, context);
+        await db.SaveChangesAsync(cancellationToken);
+    }
+}
+
+/// <summary>
+/// Adds a numbered offender (<paramref name="OffenderId"/> null) or changes one. A linked name's
+/// age, sex, race and ethnicity fill blank fields, as for victims. Returns the offender id.
+/// </summary>
+[RequiresRole(RoleGroups.RecordWriters)]
+public sealed record SaveIncidentOffenderCommand(
+    Guid IncidentId,
+    Guid? OffenderId,
+    IncidentOffenderDetails Details) : IRequest<Guid>;
+
+public sealed class SaveIncidentOffenderValidator : AbstractValidator<SaveIncidentOffenderCommand>
+{
+    public SaveIncidentOffenderValidator()
+    {
+        RuleFor(x => x.IncidentId).NotEmpty();
+        RuleFor(x => x.Details).NotNull();
+    }
+}
+
+public sealed class SaveIncidentOffenderHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenant,
+    IModificationContext context) : IRequestHandler<SaveIncidentOffenderCommand, Guid>
+{
+    public async Task<Guid> Handle(SaveIncidentOffenderCommand request, CancellationToken cancellationToken)
+    {
+        var incident = await IncidentNibrsSupport.LoadAsync(db, tenant, request.IncidentId, cancellationToken);
+        var details = request.Details.NameId == Guid.Empty ? request.Details with { NameId = null } : request.Details;
+        var stored = request.OffenderId is { } existingId ? incident.Offenders.FirstOrDefault(o => o.Id == existingId)?.Details : null;
+        details = await IncidentNibrsSupport.PrefillAsync(db, incident, details, cancellationToken, stored);
+
+        Guid id;
+        if (request.OffenderId is { } offenderId && offenderId != Guid.Empty)
+        {
+            incident.UpdateOffender(offenderId, details, context);
+            id = offenderId;
+        }
+        else
+        {
+            id = incident.AddOffender(details, context).Id;
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        return id;
+    }
+}
+
+/// <summary>Records that nothing is known about the offenders: the single offender 00.</summary>
+[RequiresRole(RoleGroups.RecordWriters)]
+public sealed record AddUnknownOffenderCommand(Guid IncidentId) : IRequest<Guid>;
+
+public sealed class AddUnknownOffenderValidator : AbstractValidator<AddUnknownOffenderCommand>
+{
+    public AddUnknownOffenderValidator() => RuleFor(x => x.IncidentId).NotEmpty();
+}
+
+public sealed class AddUnknownOffenderHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenant,
+    IModificationContext context) : IRequestHandler<AddUnknownOffenderCommand, Guid>
+{
+    public async Task<Guid> Handle(AddUnknownOffenderCommand request, CancellationToken cancellationToken)
+    {
+        var incident = await IncidentNibrsSupport.LoadAsync(db, tenant, request.IncidentId, cancellationToken);
+        var offender = incident.AddUnknownOffender(context);
+        await db.SaveChangesAsync(cancellationToken);
+        return offender.Id;
+    }
+}
+
+/// <summary>Removes an offender and every victim's relationship to them.</summary>
+[RequiresRole(RoleGroups.RecordWriters)]
+public sealed record RemoveIncidentOffenderCommand(Guid IncidentId, Guid OffenderId) : IRequest;
+
+public sealed class RemoveIncidentOffenderValidator : AbstractValidator<RemoveIncidentOffenderCommand>
+{
+    public RemoveIncidentOffenderValidator()
+    {
+        RuleFor(x => x.IncidentId).NotEmpty();
+        RuleFor(x => x.OffenderId).NotEmpty();
+    }
+}
+
+public sealed class RemoveIncidentOffenderHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenant,
+    IModificationContext context) : IRequestHandler<RemoveIncidentOffenderCommand>
+{
+    public async Task Handle(RemoveIncidentOffenderCommand request, CancellationToken cancellationToken)
+    {
+        var incident = await IncidentNibrsSupport.LoadAsync(db, tenant, request.IncidentId, cancellationToken);
+        incident.RemoveOffender(request.OffenderId, context);
+        await db.SaveChangesAsync(cancellationToken);
+    }
+}
