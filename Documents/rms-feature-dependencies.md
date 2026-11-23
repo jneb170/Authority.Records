@@ -1,0 +1,500 @@
+# Feature dependency matrix and build order
+
+Status: written 2026-11-23 against `master` at `9c71e2f`, from the items in
+`Documents/rms-feature-roadmap.md`. The full matrix is in
+`Documents/rms-feature-dependency-matrix.csv`. When an item, a dependency or a score
+changes in the roadmap, update this document and the CSV in the same pull request.
+
+This document answers three questions:
+
+1. Which features depend on which, and how.
+2. In what order they should be built, putting the expected (tier 0 and tier 1) features
+   first and, within a tier, the ones that unblock the most work and give the most value
+   for the effort.
+3. Which features can be built at the same time without waiting for, or colliding with,
+   each other.
+
+## Contents
+
+- [Kinds of dependency](#kinds-of-dependency)
+- [What the dependencies show](#what-the-dependencies-show)
+- [Decision D0: the technology stack](#decision-d0-the-technology-stack)
+- [Dependency graph](#dependency-graph)
+- [Dependency matrix](#dependency-matrix)
+- [Build order](#build-order)
+- [Working in parallel](#working-in-parallel)
+- [Appendix: every item and its dependencies](#appendix-every-item-and-its-dependencies)
+
+## Kinds of dependency
+
+Most "depends on" statements in a roadmap mix three different things. Separating them is
+what shows how much can run in parallel.
+
+| Code | Kind | Meaning | Example |
+|---|---|---|---|
+| **B** | Build | The feature cannot be built until the other exists: it needs its code, data model or rules | 1.11 evidence custody tracks property items, so it needs 1.10 property index |
+| **G** | Go-live | The feature can be built, tested and demonstrated now, but cannot hold real agency records until the other is done | 1.19 records release can be built today, but releasing real records needs 1.3 permissions |
+| **E** | Extends | A later item adds a stage to this one. Neither waits for the other | 1.15 NIBRS submission file gains the property segment when 1.10N lands |
+
+Only **B** constrains the build order. **G** defines the gate before a pilot agency can put
+real records in the system. **E** is noted so the later stage is not forgotten.
+
+Effort is converted to units for scheduling: S = 1, M = 2, L = 4, XL = 8, a decision = 0.5,
+and finishing an in-flight PR = 1. A unit is roughly one small PR. The units compare items
+with each other; they are not a calendar.
+
+## What the dependencies show
+
+- **The graph is shallow and wide.** The longest build chain among scheduled items is four
+  items long (`#123 → 1.1 → 3.5 → 3.6`). Once the six decisions and three in-flight PRs
+  are done, 36 scheduled items have no unfinished build dependency. The limit on parallel work
+  is code areas that would collide (see [Working in parallel](#working-in-parallel)), not
+  dependencies.
+- **Permissions (1.3) gates going live, not building.** It is a build dependency for only
+  three items (3.8, 4.3, 4.10), but a go-live dependency for eleven, and directly or
+  through them it holds back 16 of the scheduled items. Start it early so it is finished before the features that need it
+  are finished, but do not hold other work for it.
+- **The go-live gate** for a pilot agency's real records is: #133 security headers, #134
+  time handling, 1.3 permissions, 1.4 audit, 1.5 sessions and 1.6 production readiness
+  (with decisions D2 and D3). In the schedule below it closes at unit 16.5, the end of
+  phase 1.
+- **Four early items unblock most of the rest:**
+  - #126 and #181 (NIBRS) feed 1.2, which feeds 1.10N, 1.15 and 1.21.
+  - #180 (NCIC code tables) feeds 1.9 vehicles, 1.10 property and 1.16 warrants.
+  - 1.7 prints and export feeds 1.19 release, 3.1 portability and 3.8 the prosecutor
+    portal.
+  - D5 (permissions model) feeds 1.3, and D0 (technology stack) feeds D1.
+- **Correction to the roadmap.** The roadmap had the whole of 1.10 depending on 1.2. Only
+  the NIBRS property segment does. This document splits it out as **1.10N**, so the property
+  index and evidence custody no longer wait for NIBRS work.
+- **One new expected item, 1.25: an authenticated HTTP API** over the existing MediatR
+  requests. RFPs ask for full APIs, and an offline field client (3.10), a native app (6.1),
+  an inbound CAD interface (1G.2) and any replacement front end all need one. It is scheduled
+  early, for the reason in the next section.
+- **More tracks help, with diminishing returns.** With the area rule below, the scheduled
+  items take 134 units on one track, 68 on two, 46.5 on three and 35 on four. The build
+  order below assumes three tracks: for example three concurrent Claude Code sessions, each
+  working in a different area.
+
+## Decision D0: the technology stack
+
+You have said you are open to moving away from Blazor and C#. That choice affects every
+screen built from here on, so it is decision D0, made before D1 (the field client) and
+before phase 2, which adds the most new entry screens.
+
+**What the current stack costs.** The problems are in the front end, not the back end.
+Blazor Server runs the UI on the server and keeps a live SignalR connection to every
+browser:
+
+- When the connection drops, as it does on in-car LTE, the page stops responding until it
+  reconnects. Offline entry is impossible (decision D1, item 3.10).
+- Each user's UI state is held in server memory, and running more than one server needs
+  sticky sessions (item 6.5; the deployment guide lists this).
+- The component and hiring pool is smaller than for mainstream JavaScript frameworks.
+
+**What it is worth keeping.** The value of the codebase is in the domain, application and
+infrastructure layers: the aggregates, lifecycle and locking rules, the 47 NIBRS rules in
+#181, the name matching, the outbox and read models, and about 1,900 tests. .NET and SQL
+Server are also common and well supported in government hosting. None of the problems
+above are in those layers.
+
+**Options:**
+
+| Option | What changes | Cost | Gains |
+|---|---|---|---|
+| A. Stay on .NET end to end | Keep Blazor Server for desk users; build 1.25; if D1 wants offline, build the field client in Blazor WebAssembly as a progressive web app | Lowest. One language; DTOs and FluentValidation rules shared with the client | Keeps momentum. Still a smaller front-end ecosystem |
+| B. Keep the .NET back end, move the front end to TypeScript (for example React) | Build 1.25, then a new front-end shell; build new screens there and move the 43 existing pages and 42 components over as they are touched | Medium to high: a front-end rewrite spread over time, and client-side validation written twice (the server stays the authority) | Largest ecosystem; mature offline, mobile and component tooling; easier to hire front-end developers |
+| C. Rewrite everything in another language | New back end and front end | Very high: rewrites the layers that work and are tested | Little that option B does not already give |
+
+**Recommendation.**
+
+- Rule out C.
+- Build 1.25 (the API) early whichever option you choose. It is useful under A and
+  required under B.
+- Choose between A and B before phase 2, based on two questions: do your target agencies
+  need offline field reporting (D1), and do you expect to hire front-end developers? If
+  either answer is yes, B is the better long-term path.
+- If you choose B, add an item "front-end shell" (effort L: sign-in, layout, navigation,
+  the shared form components) after 1.25. Build the phase 2 entry screens (1.9, 1.11, 1.16,
+  1.17, 1.18) in the new front end, so they are not built twice. Keep the remaining Blazor
+  pages until each is next changed.
+
+This is a judgment call, not a researched comparison. If you want, a separate piece of work
+can test it by building one screen, for example 1.17 field contacts, both ways against 1.25.
+
+## Dependency graph
+
+Build dependencies (**B**) among scheduled items only. Go-live and extends relationships
+are in the matrix and the appendix. Items with no build dependency in either direction
+are left out of the graph.
+
+```mermaid
+flowchart LR
+    nD0["D0 Technology stack (front end; kee…"]
+    nD1["D1 Field client: online-only or off…"]
+    nD2["D2 Default agency database"]
+    nD3["D3 Hosting model"]
+    ni132["Issue 132 Accessibility and phone layout"]
+    n1_6["1.6 Production readiness"]
+    n1_23["1.23 Field-usable layout"]
+    n3_9["3.9 Turnkey hosted tier"]
+    nD4["D4 AI provider and data handling"]
+    n3_5["3.5 AI drafting with provenance"]
+    n3_6["3.6 AI review assistant"]
+    nD5["D5 Permissions model shape"]
+    n1_3["1.3 Permissions model"]
+    n1_4["1.4 Complete audit"]
+    n2_3["2.3 Per-record access log"]
+    n4_10["4.10 Explicit cross-agency sharing"]
+    nP180["P180 NCIC code tables, merge permissi…"]
+    nP183["P183 Persons on incidents (#183)"]
+    n1_9["1.9 Vehicle index"]
+    n1_10["1.10 Property index"]
+    n1_13["1.13 Organization index"]
+    n1_14["1.14 Search across all indices"]
+    nP181["P181 NIBRS offense, victim, offender …"]
+    ni126["Issue 126 Wrong NIBRS codes in charge seed"]
+    n1_2["1.2 NIBRS completion"]
+    n1_10N["1.10N NIBRS property segment (second p…"]
+    n1_15["1.15 Texas NIBRS submission file"]
+    n1_21["1.21 Standard reports and statistics"]
+    ni123["Issue 123 Incident lifecycle integrity"]
+    n1_1["1.1 Supervisor report review and app…"]
+    n2_6["2.6 Completeness checklist before su…"]
+    n1_7["1.7 Report prints and data export"]
+    n3_1["3.1 Data portability guarantee"]
+    n3_2["3.2 Legacy import toolkit"]
+    n1_11["1.11 Property and evidence custody"]
+    n1_16["1.16 Warrants"]
+    n1_19["1.19 Records release and redaction"]
+    n1_20["1.20 Sealing, nondisclosure, expunction"]
+    n3_3["3.3 Expunction to every copy (stage 1)"]
+    n3_4["3.4 Release and redaction workbench"]
+    n3_8["3.8 Prosecutor portal"]
+  nD0 --> nD1
+  ni123 --> n1_1
+  nP181 --> n1_2
+  ni126 --> n1_2
+  nD5 --> n1_3
+  nD2 --> n1_6
+  nD3 --> n1_6
+  nP180 --> n1_9
+  nP180 --> n1_10
+  n1_10 --> n1_10N
+  n1_2 --> n1_10N
+  n1_10 --> n1_11
+  n1_9 --> n1_14
+  n1_10 --> n1_14
+  n1_13 --> n1_14
+  n1_2 --> n1_15
+  nP180 --> n1_16
+  n1_7 --> n1_19
+  nP183 --> n1_19
+  n1_2 --> n1_21
+  ni132 --> n1_23
+  n1_4 --> n2_3
+  n1_1 --> n2_6
+  n1_7 --> n3_1
+  n3_1 --> n3_2
+  n1_20 --> n3_3
+  n1_19 --> n3_4
+  nD4 --> n3_5
+  n1_1 --> n3_5
+  n1_1 --> n3_6
+  n3_5 --> n3_6
+  n1_3 --> n3_8
+  n1_7 --> n3_8
+  n1_6 --> n3_9
+  n1_3 --> n4_10
+```
+
+## Dependency matrix
+
+Rows depend on columns. **B** build, **G** go-live, **E** extends. The table shows every
+scheduled item that has a dependency, against every item something depends on. The CSV
+holds the full matrix of all items, including tiers 1G, 5 and 6.
+
+| Feature | D0 | D2 | D3 | D4 | D5 | P180 | P181 | P183 | #123 | #126 | #132 | #133 | #134 | 1.1 | 1.2 | 1.3 | 1.4 | 1.6 | 1.7 | 1.9 | 1.10 | 1.10N | 1.12 | 1.13 | 1.19 | 1.20 | 1.25 | 3.1 | 3.5 | 4.2 | 4.10 |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| D1 Field client: online-only or offline-capable | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 1.1 Supervisor report review and approval |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  | E |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 1.2 NIBRS completion |  |  |  |  |  |  | B | E |  | B |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 1.3 Permissions model |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | E |  |  |  |  |  |  |  |  |
+| 1.6 Production readiness |  | B | B |  |  |  |  |  |  |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 1.7 Report prints and data export |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 1.8 Attachments on any record |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  |  |  |  |  | E |  |  |  |  |  |
+| 1.9 Vehicle index |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 1.10 Property index |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 1.10N NIBRS property segment (second part of 1.10) |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |
+| 1.11 Property and evidence custody |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |
+| 1.14 Search across all indices |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  | B | B |  |  | B |  |  |  |  |  |  |  |
+| 1.15 Texas NIBRS submission file |  |  |  |  |  |  |  |  |  |  |  |  | G |  | B |  |  |  |  |  |  | E |  |  |  |  |  |  |  |  |  |
+| 1.16 Warrants |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  | G |  |  |  | E |  |  |  |  |  |  |  |  |  |  |  |
+| 1.17 Field interviews and contacts |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  | E |  |  |  |  |  |  |  |  |  |  |  |
+| 1.19 Records release and redaction |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  | G |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |
+| 1.20 Sealing, nondisclosure, expunction |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 1.21 Standard reports and statistics |  |  |  |  |  |  |  |  |  |  |  |  | G |  | B | G |  |  |  |  |  |  | E |  |  |  |  |  |  |  |  |
+| 1.23 Field-usable layout |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 1.25 Authenticated HTTP API over the MediatR requests |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G | G | G |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 2.2 "My work" queue |  |  |  |  |  |  |  |  |  |  |  |  |  | E |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 2.3 Per-record access log |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 2.6 Completeness checklist before submit |  |  |  |  |  |  | E |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 3.1 Data portability guarantee |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  | B | E | E |  |  |  |  |  | E |  |  |  |  |
+| 3.2 Legacy import toolkit |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | E | E |  |  |  |  |  |  | B |  |  |  |
+| 3.3 Expunction to every copy (stage 1) |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  | E |
+| 3.4 Release and redaction workbench |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |
+| 3.5 AI drafting with provenance |  |  |  | B |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 3.6 AI review assistant |  |  |  |  |  |  | E |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |
+| 3.7 Texas compliance pack (stage 1) |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | E |  |
+| 3.8 Prosecutor portal |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  | G | B |  |  |  |  |  |  |  |  |  |  |  |  |
+| 3.9 Turnkey hosted tier |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 4.2 Use-of-force and pursuit reports |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 4.10 Explicit cross-agency sharing |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+
+## Build order
+
+**How the order was made.** A list scheduler with three tracks:
+
+- **Build dependencies first.** An item starts only when its build (**B**) dependencies are
+  finished.
+- **Expected features first.** Among items that are ready, decisions, in-flight PRs and tier 0
+  defects go first, then tier 1, then tier 2 easy wins, then tier 3, then the tier 4 items
+  that tier 3 needs. A lower tier takes a track only when no ready item of a higher tier
+  can use it.
+- **Within a tier:** items that unblock the most other work (counting build and go-live
+  dependencies) go first, then the best value for the effort.
+- **One item per area at a time**, so that two sessions do not edit the same code at once.
+- **The API (1.25) is placed early** on purpose, because of decision D0.
+
+**Left out of the schedule**, as in the roadmap:
+
+- The 1G items, booking (1.22), the administrative modules (1.24), and tier 4 items other
+  than 4.2 and 4.10. These depend on a pilot agency's needs.
+- 3.10 offline field reporting, which depends on the outcome of D1.
+- Tiers 5 and 6.
+
+Phases overlap: a track moves on to the next phase as soon as it runs out of ready work in
+the current one. Track numbers are interchangeable; what matters is that each row is a
+sequence that does not wait on the others except where the graph says so.
+
+### Phase 0 (units 0 to 7.5)
+
+| Track | Items in order (effort, units) |
+|---|---|
+| 1 | D5 Permissions model shape (decision, 0–0.5) → D3 Hosting model (decision, 0.5–1) → #123 Incident lifecycle integrity (S, 1–2) → P183 Persons on incidents (#183) (finish, 2–3) → D1 Field client: online-only or offline-capable (decision, 3–3.5) → #128 Duplicate check on name create (S, 3.5–4.5) → #135 Location chip and dashboard count (S, 4.5–5.5) |
+| 2 | P180 NCIC code tables, merge permission (#180) (finish, 0–1) → #134 Time handling (S, 1–2) → P181 NIBRS offense, victim, offender segments (#181) (finish, 2–3) → #126 Wrong NIBRS codes in charge seed (S, 3–4) → #127 Expired locks shown as held (S, 4–5) |
+| 3 | D2 Default agency database (decision, 0–0.5) → #133 Security headers and SRI (S, 0.5–1.5) → D4 AI provider and data handling (decision, 1.5–2) → D0 Technology stack (front end; keep or replace Blazor) (decision, 2–2.5) → #132 Accessibility and phone layout (S, 2.5–3.5) → #124 Citation issue checks and PDF (S, 3.5–4.5) → #129 Not-found handling (S, 4.5–5.5) → #130 List paging (S, 5.5–6.5) → #131 Demo quota (S, 6.5–7.5) |
+
+### Phase 1 (units 5 to 17.5)
+
+| Track | Items in order (effort, units) |
+|---|---|
+| 1 | 1.3 Permissions model (L, 5.5–9.5) → 1.4 Complete audit (M, 9.5–11.5) → 1.10 Property index (L, 11.5–15.5) → 1.13 Organization index (M, 15.5–17.5) |
+| 2 | 1.25 Authenticated HTTP API over the MediatR requests (L, 5–9) → 1.6 Production readiness (L, 9–13) → 1.19 Records release and redaction (L, 13–17) |
+| 3 | 1.7 Report prints and data export (M, 7.5–9.5) → 1.1 Supervisor report review and approval (M, 9.5–11.5) → 1.2 NIBRS completion (L, 11.5–15.5) → 1.5 Session and password hardening (S, 15.5–16.5) |
+
+### Phase 2 (units 16.5 to 30.5)
+
+| Track | Items in order (effort, units) |
+|---|---|
+| 1 | 1.9 Vehicle index (L, 17.5–21.5) → 1.12 Location index upgrade (M, 21.5–23.5) → 1.14 Search across all indices (M, 23.5–25.5) → 1.15 Texas NIBRS submission file (L, 25.5–29.5) |
+| 2 | 1.20 Sealing, nondisclosure, expunction (L, 17–21) → 1.8 Attachments on any record (M, 21–23) → 1.11 Property and evidence custody (L, 23–27) |
+| 3 | 1.10N NIBRS property segment (second part of 1.10) (M, 16.5–18.5) → 1.21 Standard reports and statistics (M, 18.5–20.5) → 1.23 Field-usable layout (M, 20.5–22.5) → 1.17 Field interviews and contacts (M, 22.5–24.5) → 1.18 Protection orders (M, 24.5–26.5) → 1.16 Warrants (L, 26.5–30.5) |
+
+### Phase 3 (units 27 to 32.5)
+
+| Track | Items in order (effort, units) |
+|---|---|
+| 1 | 2.6 Completeness checklist before submit (S, 29.5–30.5) → 2.8 Hot-spot map layer (S, 30.5–31.5) |
+| 2 | 2.1 Driver licence barcode prefill (S, 27–28) → 2.2 "My work" queue (S, 28–29) → 2.3 Per-record access log (S, 29–30) → 2.5 Command palette and jump-to-record (S, 30–31) → 2.9 Maintenance banner and release notes (S, 31–32) |
+| 3 | 2.4 Narrative templates by offense (S, 30.5–31.5) → 2.7 Possible-duplicate incident warning (S, 31.5–32.5) |
+
+### Phase 4 (units 31.5 to 46.5)
+
+| Track | Items in order (effort, units) |
+|---|---|
+| 1 | 3.1 Data portability guarantee (M, 31.5–33.5) → 3.7 Texas compliance pack (stage 1) (M, 33.5–35.5) → 3.4 Release and redaction workbench (L, 35.5–39.5) → 3.8 Prosecutor portal (L, 39.5–43.5) |
+| 2 | 3.5 AI drafting with provenance (L, 32–36) → 3.9 Turnkey hosted tier (L, 36–40) → 4.2 Use-of-force and pursuit reports (L, 40–44) |
+| 3 | 3.3 Expunction to every copy (stage 1) (M, 32.5–34.5) → 3.2 Legacy import toolkit (L, 34.5–38.5) → 3.6 AI review assistant (L, 38.5–42.5) → 4.10 Explicit cross-agency sharing (L, 42.5–46.5) |
+**Pilot-driven items**, started when a pilot agency commits:
+
+- **External interfaces:** 1G.1 NCIC, 1G.2 CAD (needs 1.25), 1G.3 NIBRS certification
+  (needs 1.15), 1G.4 criminal history, 1G.5 CRIS and 1G.6 electronic filing.
+- **Modules for particular agencies:** 1.22 booking, for agencies that hold prisoners, and
+  1.24 administrative modules.
+- **Tier 4:** 4.1, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9 and 4.11.
+- **3.10 offline field reporting**, if D1 chose an offline client. It needs 1.23 and 1.25.
+
+### High value, low effort
+
+These items have value 4 or 5 and effort S or M. The schedule already puts them early
+within their tier. They are also the best candidates when a track has a short gap.
+
+| ID | Feature | Tier | Value | Effort | Scheduled |
+|---|---|---|:-:|:-:|---|
+| #123 | Incident lifecycle integrity | 0 | 4 | S | Phase 0, units 1–2 |
+| #124 | Citation issue checks and PDF | 0 | 4 | S | Phase 0, units 3.5–4.5 |
+| #126 | Wrong NIBRS codes in charge seed | 0 | 4 | S | Phase 0, units 3–4 |
+| #128 | Duplicate check on name create | 0 | 4 | S | Phase 0, units 3.5–4.5 |
+| #133 | Security headers and SRI | 0 | 4 | S | Phase 0, units 0.5–1.5 |
+| #134 | Time handling | 0 | 4 | S | Phase 0, units 1–2 |
+| 1.1 | Supervisor report review and approval | 1 | 5 | M | Phase 1, units 9.5–11.5 |
+| 1.4 | Complete audit | 1 | 5 | M | Phase 1, units 9.5–11.5 |
+| 1.5 | Session and password hardening | 1 | 4 | S | Phase 1, units 15.5–16.5 |
+| 1.7 | Report prints and data export | 1 | 4 | M | Phase 1, units 7.5–9.5 |
+| 1.8 | Attachments on any record | 1 | 4 | M | Phase 2, units 21–23 |
+| 1.10N | NIBRS property segment (second part of 1.10) | 1 | 5 | M | Phase 2, units 16.5–18.5 |
+| 1.12 | Location index upgrade | 1 | 4 | M | Phase 2, units 21.5–23.5 |
+| 1.14 | Search across all indices | 1 | 4 | M | Phase 2, units 23.5–25.5 |
+| 1.21 | Standard reports and statistics | 1 | 4 | M | Phase 2, units 18.5–20.5 |
+| 1.23 | Field-usable layout | 1 | 4 | M | Phase 2, units 20.5–22.5 |
+| 2.1 | Driver licence barcode prefill | 2 | 4 | S | Phase 3, units 27–28 |
+| 2.2 | "My work" queue | 2 | 4 | S | Phase 3, units 28–29 |
+| 2.3 | Per-record access log | 2 | 4 | S | Phase 3, units 29–30 |
+| 2.6 | Completeness checklist before submit | 2 | 4 | S | Phase 3, units 29.5–30.5 |
+| 3.1 | Data portability guarantee | 3 | 5 | M | Phase 4, units 31.5–33.5 |
+| 3.3 | Expunction to every copy (stage 1) | 3 | 5 | M | Phase 4, units 32.5–34.5 |
+| 3.7 | Texas compliance pack (stage 1) | 3 | 5 | M | Phase 4, units 33.5–35.5 |
+
+## Working in parallel
+
+**Areas.** Two tracks never work in the same area at the same time. Areas follow the code
+an item mostly touches:
+
+| Area | Main code touched | Items |
+|---|---|---|
+| Incidents | `Incident` aggregate, narratives, incident pages | #123, #127, 1.1, 2.4, 2.6, 2.7 |
+| NIBRS | NIBRS segments and rules, charge catalog, reporting projections | #126, #134, #181, 1.2, 1.10N, 1.15, 1.21, 2.8, 3.7, 4.1, 4.9 |
+| Indices | Name, location, vehicle, property and organization aggregates | #128, #135, #180, #183, 1.9, 1.10, 1.12, 1.13, 1.14, 5.8 |
+| Evidence | New evidence module | 1.11, 4.7 |
+| Security | Identity, `AuthorizationBehavior`, `RoleGroups`, audit | #133, 1.3, 1.4, 1.5, 2.3, 4.3, 4.5, 4.10 |
+| Platform | Hosting, deployment, layout, error handling | #129, #130, #131, #132, 1.6, 1.23, 2.9, 3.9, 3.10 |
+| Records unit | Release, sealing and expunction | 1.19, 1.20, 3.3, 3.4 |
+| New modules | New aggregates for field records | 1.16, 1.17, 1.18, 1.22, 1.24, 4.2, 4.8, 4.11 |
+| Data | Prints, export, import, attachments | 1.7, 1.8, 3.1, 3.2 |
+| API | New HTTP entry point | 1.25 |
+| UX | Dashboard, shortcuts, prefill | 2.1, 2.2, 2.5, 4.4 |
+| AI | AI drafting and review | 3.5, 3.6 |
+| Citations | `Citation` aggregate and print | #124 |
+| Prosecutor | Prosecutor portal | 3.8 |
+
+**Rules for concurrent sessions:**
+
+- **Migrations collide even across areas.** Every PR that adds an EF Core migration
+  changes the model snapshot for both providers. Before merging, merge `master` into the
+  branch and regenerate the migration with the runbook's snapshot procedure, rather than
+  hand-merging the snapshot.
+- **Shared registration files.** `AppDbContext`, `IApplicationDbContext`,
+  `DependencyInjection.cs` and the read-model rebuild list are touched by most new
+  modules. Keep those edits small and merge `master` often.
+- **Merge the in-flight PRs first.** #180, #181 and #183 are the base of the Indices and
+  NIBRS tracks. #181 notes one gap to close when it merges: a name merge does not yet move
+  NIBRS victims and offenders to the surviving name.
+- **Build go-live features behind the gate.** An item with a **G** dependency that is not
+  done yet can be merged and shown in the demo. It must not be offered to a pilot agency
+  until the gate item lands. List such items in the pilot readiness checklist.
+
+## Appendix: every item and its dependencies
+
+Codes in the dependency columns are item IDs. "Unblocks" lists the items that have a build
+dependency on this one.
+
+| ID | Feature | Tier | Value | Effort | Area | Builds on (B) | Needs before go-live (G) | Extended later by (E) | Unblocks (B) |
+|---|---|---|:-:|:-:|---|---|---|---|---|
+| D0 | Technology stack (front end; keep or replace Blazor) | Decision | – | – | Platform |  |  |  | D1 |
+| D1 | Field client: online-only or offline-capable | Decision | – | – | Platform | D0 |  |  | 3.10, 6.1 |
+| D2 | Default agency database | Decision | – | – | Platform |  |  |  | 1.6, 6.5 |
+| D3 | Hosting model | Decision | – | – | Platform |  |  |  | 1.6 |
+| D4 | AI provider and data handling | Decision | – | – | AI |  |  |  | 3.5 |
+| D5 | Permissions model shape | Decision | – | – | Security |  |  |  | 1.3 |
+| P180 | NCIC code tables, merge permission (#180) | In flight | – | – | Indices |  |  |  | 1.9, 1.10, 1.16, 1G.1 |
+| P181 | NIBRS offense, victim, offender segments (#181) | In flight | – | – | NIBRS |  |  |  | 1.2 |
+| P183 | Persons on incidents (#183) | In flight | – | – | Indices |  |  |  | 1.19 |
+| #123 | Incident lifecycle integrity | 0 | 4 | S | Incidents |  |  |  | 1.1 |
+| #124 | Citation issue checks and PDF | 0 | 4 | S | Citations |  |  |  |  |
+| #126 | Wrong NIBRS codes in charge seed | 0 | 4 | S | NIBRS |  |  |  | 1.2 |
+| #127 | Expired locks shown as held | 0 | 3 | S | Incidents |  |  |  |  |
+| #128 | Duplicate check on name create | 0 | 4 | S | Indices |  |  |  |  |
+| #129 | Not-found handling | 0 | 3 | S | Platform |  |  |  |  |
+| #130 | List paging | 0 | 3 | S | Platform |  |  |  |  |
+| #131 | Demo quota | 0 | 1 | S | Platform |  |  |  |  |
+| #132 | Accessibility and phone layout | 0 | 3 | S | Platform |  |  |  | 1.23 |
+| #133 | Security headers and SRI | 0 | 4 | S | Security |  |  |  |  |
+| #134 | Time handling | 0 | 4 | S | NIBRS |  |  |  |  |
+| #135 | Location chip and dashboard count | 0 | 2 | S | Indices |  |  |  |  |
+| 1.1 | Supervisor report review and approval | 1 | 5 | M | Incidents | #123 |  | 1.3 | 2.6, 3.5, 3.6 |
+| 1.2 | NIBRS completion | 1 | 5 | L | NIBRS | P181, #126 | #134 | P183 | 1.10N, 1.15, 1.21 |
+| 1.3 | Permissions model | 1 | 5 | L | Security | D5 |  | 1.12 | 3.8, 4.3, 4.10 |
+| 1.4 | Complete audit | 1 | 5 | M | Security |  |  |  | 2.3 |
+| 1.5 | Session and password hardening | 1 | 4 | S | Security |  |  |  |  |
+| 1.6 | Production readiness | 1 | 5 | L | Platform | D2, D3 | #133 |  | 3.9 |
+| 1.7 | Report prints and data export | 1 | 4 | M | Data |  | 1.3, 1.4 |  | 1.19, 3.1, 3.8 |
+| 1.8 | Attachments on any record | 1 | 4 | M | Data |  | 1.6 | 1.20 |  |
+| 1.9 | Vehicle index | 1 | 5 | L | Indices | P180 |  |  | 1.14 |
+| 1.10 | Property index | 1 | 5 | L | Indices | P180 |  |  | 1.10N, 1.11, 1.14, 5.8 |
+| 1.10N | NIBRS property segment (second part of 1.10) | 1 | 5 | M | NIBRS | 1.10, 1.2 |  |  |  |
+| 1.11 | Property and evidence custody | 1 | 5 | L | Evidence | 1.10 | 1.3 |  |  |
+| 1.12 | Location index upgrade | 1 | 4 | M | Indices |  |  |  |  |
+| 1.13 | Organization index | 1 | 3 | M | Indices |  |  |  | 1.14 |
+| 1.14 | Search across all indices | 1 | 4 | M | Indices | 1.9, 1.10, 1.13 | 1.3 |  |  |
+| 1.15 | Texas NIBRS submission file | 1 | 5 | L | NIBRS | 1.2 | #134 | 1.10N | 1G.3 |
+| 1.16 | Warrants | 1 | 4 | L | New modules | P180 | 1.3 | 1.9 |  |
+| 1.17 | Field interviews and contacts | 1 | 3 | M | New modules |  | 1.3 | 1.9 |  |
+| 1.18 | Protection orders | 1 | 3 | M | New modules |  |  |  |  |
+| 1.19 | Records release and redaction | 1 | 5 | L | Records unit | 1.7, P183 | 1.3 |  | 3.4 |
+| 1.20 | Sealing, nondisclosure, expunction | 1 | 5 | L | Records unit |  | 1.3 |  | 3.3 |
+| 1.21 | Standard reports and statistics | 1 | 4 | M | NIBRS | 1.2 | #134, 1.3 | 1.12 | 4.1, 4.9 |
+| 1.22 | Booking record | 1 | 3 | L | New modules |  |  | 1.8 | 6.3 |
+| 1.23 | Field-usable layout | 1 | 4 | M | Platform | #132 |  |  | 3.10 |
+| 1.24 | Administrative modules | 1 | 2 | L | New modules |  |  | 1.3 |  |
+| 1.25 | Authenticated HTTP API over the MediatR requests | 1 | 4 | L | API |  | 1.3, 1.4, 1.6 |  | 1G.2, 3.10, 6.1 |
+| 1G.1 | NCIC, TCIC, TLETS queries (external) | 1G | 5 | XL | Interfaces | P180 | 1.6 | 1.16, 1.14 |  |
+| 1G.2 | CAD interface (external) | 1G | 5 | L | Interfaces | 1.25 | 1.6 | 4.6 |  |
+| 1G.3 | Texas NIBRS certification (external) | 1G | 5 | XL | Interfaces | 1.15 |  |  |  |
+| 1G.4 | Criminal history reporting to DPS (external) | 1G | 4 | XL | Interfaces |  | 1.6 |  |  |
+| 1G.5 | Crash reports through CRIS (external) | 1G | 3 | XL | Interfaces |  |  |  |  |
+| 1G.6 | Electronic filing with prosecutor (external) | 1G | 4 | L | Interfaces |  | 1.6 |  |  |
+| 2.1 | Driver licence barcode prefill | 2 | 4 | S | UX |  |  |  |  |
+| 2.2 | "My work" queue | 2 | 4 | S | UX |  |  | 1.1 |  |
+| 2.3 | Per-record access log | 2 | 4 | S | Security | 1.4 |  |  |  |
+| 2.4 | Narrative templates by offense | 2 | 3 | S | Incidents |  |  |  |  |
+| 2.5 | Command palette and jump-to-record | 2 | 3 | S | UX |  |  |  |  |
+| 2.6 | Completeness checklist before submit | 2 | 4 | S | Incidents | 1.1 |  | P181 |  |
+| 2.7 | Possible-duplicate incident warning | 2 | 3 | S | Incidents |  |  |  |  |
+| 2.8 | Hot-spot map layer | 2 | 3 | S | NIBRS |  |  |  |  |
+| 2.9 | Maintenance banner and release notes | 2 | 3 | S | Platform |  |  |  |  |
+| 3.1 | Data portability guarantee | 3 | 5 | M | Data | 1.7 | 1.4 | 1.9, 1.10, 1.25 | 3.2 |
+| 3.2 | Legacy import toolkit | 3 | 5 | L | Data | 3.1 |  | 1.9, 1.10 |  |
+| 3.3 | Expunction to every copy (stage 1) | 3 | 5 | M | Records unit | 1.20 |  | 4.10 |  |
+| 3.4 | Release and redaction workbench | 3 | 5 | L | Records unit | 1.19 |  |  |  |
+| 3.5 | AI drafting with provenance | 3 | 5 | L | AI | D4, 1.1 |  |  | 3.6 |
+| 3.6 | AI review assistant | 3 | 4 | L | AI | 1.1, 3.5 |  | P181 |  |
+| 3.7 | Texas compliance pack (stage 1) | 3 | 5 | M | NIBRS |  | #134 | 4.2 |  |
+| 3.8 | Prosecutor portal | 3 | 4 | L | Prosecutor | 1.3, 1.7 | 1.6 |  |  |
+| 3.9 | Turnkey hosted tier | 3 | 5 | L | Platform | 1.6 |  |  |  |
+| 3.10 | Offline field reporting | 3 | 4 | XL | Platform | D1, 1.23, 1.25 |  |  |  |
+| 4.1 | Crime analysis | 4 | 4 | L | NIBRS | 1.21 |  | 1.12 |  |
+| 4.2 | Use-of-force and pursuit reports | 4 | 4 | L | New modules |  | 1.3 |  |  |
+| 4.3 | Complaints and internal affairs | 4 | 3 | L | Security | 1.3 |  |  |  |
+| 4.4 | Notifications | 4 | 3 | M | UX |  |  | 1.1 |  |
+| 4.5 | SSO and WebAuthn | 4 | 3 | M | Security |  |  |  |  |
+| 4.6 | Calls-for-service file import | 4 | 3 | M | Interfaces |  |  | 1.25 |  |
+| 4.7 | Body camera and evidence links | 4 | 3 | M | Evidence |  |  | 1.11 |  |
+| 4.8 | Photo lineup builder | 4 | 3 | M | New modules |  |  |  |  |
+| 4.9 | Transparency portal and open data | 4 | 3 | M | NIBRS | 1.21 | 1.3 |  |  |
+| 4.10 | Explicit cross-agency sharing | 4 | 3 | L | Security | 1.3 |  |  |  |
+| 4.11 | Agency-defined custom fields | 4 | 3 | L | New modules |  |  |  |  |
+| 5.1 | Recently viewed records | 5 | 2 | S | UX |  |  |  |  |
+| 5.2 | Agency logo on prints | 5 | 2 | S | Data |  |  | 1.7 |  |
+| 5.3 | Per-user hotkey overrides | 5 | 1 | S | UX |  |  |  |  |
+| 5.4 | Dark theme | 5 | 1 | S | Platform |  |  |  |  |
+| 5.5 | Pinned records | 5 | 1 | S | UX |  |  |  |  |
+| 5.6 | Weather lookup | 5 | 1 | S | UX |  |  |  |  |
+| 5.7 | Spanish UI | 5 | 2 | M | Platform |  |  |  |  |
+| 5.8 | Pawn matching | 5 | 2 | M | Indices | 1.10 |  |  |  |
+| 6.1 | Native mobile apps | 6 | 2 | XL | Platform | D1, 1.25 |  |  |  |
+| 6.2 | Own video storage | 6 | 2 | XL | Interfaces |  |  |  |  |
+| 6.3 | Full jail management | 6 | 2 | XL | Workflow | 1.22 |  |  |  |
+| 6.4 | Own CAD | 6 | 3 | XL | Interfaces |  |  |  |  |
+| 6.5 | Active-active HA | 6 | 2 | XL | Platform | D2 |  |  |  |
+| 6.6 | Own geocoder | 6 | 1 | XL | Platform |  |  |  |  |

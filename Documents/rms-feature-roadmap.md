@@ -6,6 +6,9 @@ offender segments) and [#183](https://github.com/jneb170/Authority.Records/pull/
 (persons on incidents) treated as in flight. Re-check the code before starting any item;
 the project moves quickly.
 
+For which items depend on which, which can be built in parallel, and the build order, see
+`Documents/rms-feature-dependencies.md`.
+
 This is a prioritized list of features, not a detailed specification. Each item says why
 it matters, what it covers, how big it is, and when it is done. Before building an item,
 write its full specification with `Documents/feature-template.md` and build it to
@@ -112,6 +115,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.22 | Booking record | 1 | L | 3 | Not built |
 | 1.23 | Field-usable layout on tablets and phones | 1 | M | 4 | Desktop-first |
 | 1.24 | Administrative modules: personnel, equipment, fleet, permits, civil process | 1 | L each | 2 | Not built |
+| 1.25 | Authenticated HTTP API over the MediatR requests | 1 | L | 4 | Not built |
 | 1G.1 | NCIC, TCIC and TLETS queries | 1G | XL | 5 | Not built |
 | 1G.2 | CAD interface | 1G | L per vendor | 5 | `CFSNum` field only |
 | 1G.3 | Texas NIBRS certification with DPS | 1G | XL | 5 | Not started |
@@ -192,7 +196,9 @@ notices first close first. Where a later item adds to an earlier one (for exampl
 property segment of NIBRS, which needs the property index), that part is listed under the
 later item. Items 1.1 to 1.6 make the existing modules trustworthy. Items
 1.7 to 1.21 complete the records set. Items 1.22 to 1.24 are standard but less often
-decisive for the small and mid-sized Texas agencies this product suits.
+decisive for the small and mid-sized Texas agencies this product suits. Item 1.25, the
+API, was added after the dependency analysis. It is numbered last, but the build order
+schedules it early because decision D0 depends on it.
 
 ### 1.1 Supervisor report review and approval
 
@@ -357,7 +363,9 @@ Effort L · Value 5 · Status: planned · See `Documents/master-indices-plan.md`
 Includes NIBRS property description codes, NCIC article and gun codes, serial numbers, and
 automatic cross-reference on serial number when an item is entered.
 
-Also includes the NIBRS property segment, moved here from 1.2: loss type, value, quantity
+Also includes, as a second part (1.10N in `Documents/rms-feature-dependencies.md`), the
+NIBRS property segment moved here from 1.2. That part also depends on 1.2; the index
+itself does not, so it can be built alongside the NIBRS work. It covers loss type, value, quantity
 and recovery from the property involvements, and the property rules in `NibrsRules`.
 Done when a Group A incident with property passes every NIBRS rule.
 
@@ -523,6 +531,30 @@ licensing, and civil process. Agencies often run these in city HR, fleet or cour
 systems, so an RFP answer of "by integration" is usually accepted. Build only when a pilot
 agency needs one. Personnel assignments needed by 1.3 are part of 1.3, not this item.
 
+### 1.25 Authenticated HTTP API
+
+Effort L · Value 4 · Status: no HTTP endpoints for the core workflow, by design · Depends on: nothing to build; 1.3, 1.4 and 1.6 before outside systems use it with real records
+
+**Why.** RFPs ask for a full API. An offline field client (3.10), a native app (6.1), an
+inbound CAD interface (1G.2) and any replacement front end (decision D0) all need one.
+Today UI services call MediatR directly.
+
+**Scope.**
+- An authenticated HTTP entry point that sends the same MediatR requests the UI sends, so
+  `AuthorizationBehavior`, validators and aggregates apply unchanged. No direct database
+  writes.
+- Authentication for users (the same accounts and MFA) and for systems (per-agency client
+  credentials). The tenant comes from the credential, never from ambient state.
+- Record locking over HTTP: acquire, renew and release, with a clear error when another
+  user holds the lock.
+- Versioned, documented endpoints, starting with the requests a field client needs:
+  incidents, persons, locations, narratives and lookups.
+- Every call audited (1.4).
+
+**Done when.** A test client can sign in, create and edit an incident under a lock, and
+read it back, with the same validation errors, authorization refusals and audit entries
+as the Blazor UI.
+
 ## Tier 1G: Standard, but gated by an outside party
 
 These are expected, but none can be finished on our own. Each needs a certified interface,
@@ -534,7 +566,7 @@ agency is usually what gets us access.
 | ID | Feature | Outside party | What to do now |
 |---|---|---|---|
 | 1G.1 | NCIC, TCIC and TLETS queries and entry | Texas DPS; a certified message switch provider | Port and fake; NCIC code tables (in progress in #180); query screens against the fake |
-| 1G.2 | CAD interface: incidents created from calls for service | The agency's CAD vendor | Port and fake; start with 4.6 (file import) |
+| 1G.2 | CAD interface: incidents created from calls for service | The agency's CAD vendor | Port and fake; start with 4.6 (file import). Inbound calls use the API (1.25) |
 | 1G.3 | Texas NIBRS certification | Texas DPS UCR | Finish 1.15 against published specifications first |
 | 1G.4 | Criminal history reporting to DPS (TRN, fingerprints, dispositions) | Texas DPS; Livescan vendor | Carry the TRN and TRS fields on arrests (see the `texas-arrest-to-court` skill) |
 | 1G.5 | Crash reports through TxDOT CRIS | TxDOT | Low urgency: Texas agencies can enter CR-3 reports in CRIS directly. Link a CRIS crash ID to the incident |
@@ -693,11 +725,12 @@ transparent pricing.
 
 ### 3.10 Offline field reporting
 
-Effort XL · Value 4 · Depends on: decision D1
+Effort XL · Value 4 · Depends on: decision D1, 1.23, 1.25
 
 For rural areas without coverage: write reports offline on a laptop or tablet and sync
 when connected, with conflict handling against record locks. Blazor Server cannot do this,
-so it needs a separate field client. Decide D1 before building more field screens.
+so it needs a separate field client that talks to the API (1.25). Decide D1 before
+building more field screens.
 
 ## Tier 4: Worthwhile middle ground
 
@@ -752,7 +785,8 @@ These choices affect many items above. Making them late means rework.
 
 | ID | Decision | Options | Affects | Recommendation |
 |---|---|---|---|---|
-| D1 | Field client | Online-only Blazor Server; or a separate offline-capable client (Blazor WebAssembly or a progressive web app with a sync queue) | 1.23, 3.10, every new entry screen | Decide before 1.16 to 1.18. If rural agencies are the target, plan the offline client and keep entry logic in the application layer so both clients share it |
+| D0 | Technology stack | Stay on .NET and Blazor; keep the .NET back end and move the front end to TypeScript; rewrite everything | D1, 1.25, every new screen | Keep the .NET back end; build 1.25 early; choose the front end before phase 2. See "Decision D0" in `Documents/rms-feature-dependencies.md` |
+| D1 | Field client | Online-only Blazor Server; or a separate offline-capable client (Blazor WebAssembly or a progressive web app with a sync queue) | 1.23, 3.10, every new entry screen | Decide after D0 and before 1.16 to 1.18. If rural agencies are the target, plan the offline client and keep entry logic in the application layer so both clients share it |
 | D2 | Default database for agencies | SQLite or SQL Server | 1.6, 3.9, analytics | SQL Server for any agency with real data; SQLite for the demo and evaluation instances |
 | D3 | Hosting model | Vendor-hosted in a CJIS-compliant government cloud; agency-hosted on city infrastructure; both | 1.6, 3.9 | Offer both: vendor-hosted for small agencies, the container image for agency-hosted |
 | D4 | AI provider and data handling | Which model provider, where it runs, what data leaves the system | 3.5, 3.6 | A provider whose hosting meets the CJIS Security Policy (for example a government-cloud deployment). Send the minimum data needed, keep no data with the provider, and audit every request |
@@ -768,26 +802,27 @@ These choices affect many items above. Making them late means rework.
 
 ## Suggested release sequence
 
-Every phase's items appear after their dependencies.
+The build order, with parallel tracks, is in `Documents/rms-feature-dependencies.md`,
+which also holds the dependency matrix. It supersedes the sequence that was here. In
+outline:
 
-1. **Pilot-ready core:** decisions D1 to D5 first; then tier 0, 1.1, 1.2, 1.3, 1.4, 1.5,
-   1.6 and 1.23 (field layout, which every new entry screen in phase 2 builds on), with
-   easy wins 2.1, 2.2, 2.5, 2.7 and 2.9.
-2. **Complete records set:** 1.7 to 1.21 (vehicles, property and the NIBRS property segment,
-   evidence, warrants, field contacts, protection orders, release, sealing and
-   expunction, NIBRS submission, reports), with 2.3, 2.4, 2.6 and 2.8.
-3. **Stand out:**
-   1. 3.1, 3.2 and the first stage of 3.7 (lowest effort for the value).
-   2. The first stage of 3.3, then 3.4, 3.5, 3.6 (after 3.5, which settles the AI
-      provider), 3.8 and 3.9.
-   3. 4.2 and 4.10, which complete the second stages of 3.7 and 3.3.
-   4. 3.10, only if decision D1 chose an offline client, after 1.23.
-4. **When a pilot agency commits:** 1G items for that agency's state switch, CAD and
-   prosecutor; 1.22 (booking) if it holds prisoners; 1.24 modules it cannot get from city
-   systems; and other tier 4 items it asks for.
+0. **Foundations:** decisions D0 to D5, merging #180, #181 and #183, and the tier 0
+   defects.
+1. **Core expected features and the go-live gate:** 1.25 API, 1.3 permissions, 1.7 prints
+   and export, 1.6 production readiness, 1.4 audit, 1.1 report approval, 1.10 property
+   index, 1.2 NIBRS completion, 1.19 records release, 1.13 organizations and 1.5
+   sessions. After this phase a pilot agency could put real records in the modules that
+   exist.
+2. **The rest of tier 1:** the NIBRS property segment, sealing and expunction, vehicles,
+   reports, field layout, attachments, locations, contacts, evidence, search, protection
+   orders, the NIBRS submission file and warrants.
+3. **Tier 2 easy wins.**
+4. **Tier 3 differentiators**, with 4.2 and 4.10 to complete the second stages of 3.7 and
+   3.3.
 
-Tiers 5 and 6 are unscheduled: tier 5 is fill-in work for gaps between phases, and tier 6
-is built only if a customer pays for it.
+Pilot-driven items (the 1G interfaces, 1.22, 1.24, 3.10 and the other tier 4 items) start
+when a pilot agency commits. Tiers 5 and 6 are unscheduled: tier 5 is fill-in work for
+gaps between phases, and tier 6 is built only if a customer pays for it.
 
 ## Sources
 
