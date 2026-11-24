@@ -5,6 +5,13 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
+using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
+using Modules.Records.Application.Citations.Queries.GetCitationsPage;
+using Modules.Records.Application.Locations.Commands.AcquireLocationLock;
+using Modules.Records.Application.Locations.Queries.GetLocationsPage;
+using Modules.Records.Application.Names.Commands.AcquireNameLock;
+using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Citations.Commands.AcquireCitationLock;
 using Modules.Records.Application.Citations.Queries.GetCitationsByJurisdiction;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
@@ -156,6 +163,101 @@ public sealed class LockExpiryReadTests : IDisposable
         Assert.True(listed.IsLocked);
         Assert.Equal(_visitorB, listed.LockedByUserId);
     }
+
+    public static TheoryData<string> PagedLists => ["arrests", "citations", "names", "locations"];
+
+    /// <summary>
+    /// The paged list queries (issue #130) return a <c>PagedResult</c>, not a plain list, so they
+    /// need their own handling: an expired lock shows as free on the page, a live one as held.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(PagedLists))]
+    public async Task PagedList_ReportsAnExpiredLockAsFree_AndALiveOneAsHeld(string list)
+    {
+        var expiredId = await SeedAsync(list, "1");
+        var liveId = await SeedAsync(list, "2");
+
+        As(_visitorA);
+        await AcquireAsync(list, expiredId);
+        await AcquireAsync(list, liveId);
+        await BackdateAsync(list, expiredId, TimeSpan.FromMinutes(11));
+        await BackdateAsync(list, liveId, TimeSpan.FromMinutes(9));
+
+        As(_visitorB);
+        var rows = await PageAsync(list);
+        Assert.Equal(2, rows.Count);
+
+        var expired = rows.Single(r => r.Id == expiredId);
+        Assert.False(expired.IsLocked);
+        Assert.Null(expired.LockedByUserId);
+
+        var live = rows.Single(r => r.Id == liveId);
+        Assert.True(live.IsLocked);
+        Assert.Equal(_visitorA, live.LockedByUserId);
+    }
+
+    private async Task<Guid> SeedAsync(string list, string suffix)
+    {
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Guid id;
+        switch (list)
+        {
+            case "arrests":
+                var arrest = new Arrest(_jurisdictionId, _agencyId, null, DateTime.UtcNow.AddDays(-1), "AR-" + suffix, null);
+                db.Arrests.Add(arrest);
+                id = arrest.Id;
+                break;
+            case "citations":
+                var citation = new Citation(_jurisdictionId, _agencyId, "Speeding", DateTime.UtcNow.AddDays(-1), "CT-" + suffix);
+                db.Citations.Add(citation);
+                id = citation.Id;
+                break;
+            case "names":
+                var name = new Name(_jurisdictionId, _agencyId, NameTypes.Person, "DOYLE" + suffix, "MARTY", null, null, null,
+                    new DateTime(1990, 4, 2), null, null, null, null, null, null, null, null, null, null, null, true, null);
+                db.Names.Add(name);
+                id = name.Id;
+                break;
+            case "locations":
+                var location = new Location(_jurisdictionId, "Main St", "Austin", streetNumber: "10" + suffix);
+                db.Locations.Add(location);
+                id = location.Id;
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(list), list, null);
+        }
+
+        await db.SaveChangesAsync();
+        return id;
+    }
+
+    private Task AcquireAsync(string list, Guid id) => list switch
+    {
+        "arrests" => Send(new AcquireArrestLockCommand(id)),
+        "citations" => Send(new AcquireCitationLockCommand(id)),
+        "names" => Send(new AcquireNameLockCommand(id)),
+        "locations" => Send(new AcquireLocationLockCommand(id)),
+        _ => throw new ArgumentOutOfRangeException(nameof(list), list, null),
+    };
+
+    private Task BackdateAsync(string list, Guid id, TimeSpan age) => list switch
+    {
+        "arrests" => BackdateLockAsync<Arrest>(id, age),
+        "citations" => BackdateLockAsync<Citation>(id, age),
+        "names" => BackdateLockAsync<Name>(id, age),
+        "locations" => BackdateLockAsync<Location>(id, age),
+        _ => throw new ArgumentOutOfRangeException(nameof(list), list, null),
+    };
+
+    private async Task<IReadOnlyList<(Guid Id, bool IsLocked, Guid? LockedByUserId)>> PageAsync(string list) => list switch
+    {
+        "arrests" => (await Send(new GetArrestsPageQuery())).Items.Select(d => (d.Id, d.IsLocked, d.LockedByUserId)).ToList(),
+        "citations" => (await Send(new GetCitationsPageQuery())).Items.Select(d => (d.Id, d.IsLocked, d.LockedByUserId)).ToList(),
+        "names" => (await Send(new GetNamesPageQuery())).Items.Select(d => (d.Id, d.IsLocked, d.LockedByUserId)).ToList(),
+        "locations" => (await Send(new GetLocationsPageQuery())).Items.Select(d => (d.Id, d.IsLocked, d.LockedByUserId)).ToList(),
+        _ => throw new ArgumentOutOfRangeException(nameof(list), list, null),
+    };
 
     // ---------------------------------------------------------------------------------------
 

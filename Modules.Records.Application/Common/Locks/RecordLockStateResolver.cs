@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -40,6 +41,9 @@ internal sealed class RecordLockStateResolver(IApplicationDbContext db, ITenantP
         typeof(NameDto), typeof(LocationDto), typeof(NarrativeDto),
         typeof(IReadOnlyList<IncidentDto>), typeof(IReadOnlyList<ArrestDto>), typeof(IReadOnlyList<CitationDto>),
         typeof(IReadOnlyList<NameDto>), typeof(IReadOnlyList<LocationDto>), typeof(IReadOnlyList<NarrativeDto>),
+        // The paged list queries (issue #130): only the rows on the page are checked.
+        typeof(PagedResult<IncidentDto>), typeof(PagedResult<ArrestDto>), typeof(PagedResult<CitationDto>),
+        typeof(PagedResult<NameDto>), typeof(PagedResult<LocationDto>), typeof(PagedResult<NarrativeDto>),
     ];
 
     /// <summary>True when a query response of this declared type carries record lock state.</summary>
@@ -74,6 +78,24 @@ internal sealed class RecordLockStateResolver(IApplicationDbContext db, ITenantP
         ApplyAsync(dtos, d => d.Id, d => d.IsLocked,
             (d, holder) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
             db.Narratives, narrative: true, ct);
+
+    public async Task<PagedResult<IncidentDto>> ApplyAsync(PagedResult<IncidentDto> page, CancellationToken ct) =>
+        page with { Items = await ApplyAsync(page.Items, ct) };
+
+    public async Task<PagedResult<ArrestDto>> ApplyAsync(PagedResult<ArrestDto> page, CancellationToken ct) =>
+        page with { Items = await ApplyAsync(page.Items, ct) };
+
+    public async Task<PagedResult<CitationDto>> ApplyAsync(PagedResult<CitationDto> page, CancellationToken ct) =>
+        page with { Items = await ApplyAsync(page.Items, ct) };
+
+    public async Task<PagedResult<NameDto>> ApplyAsync(PagedResult<NameDto> page, CancellationToken ct) =>
+        page with { Items = await ApplyAsync(page.Items, ct) };
+
+    public async Task<PagedResult<LocationDto>> ApplyAsync(PagedResult<LocationDto> page, CancellationToken ct) =>
+        page with { Items = await ApplyAsync(page.Items, ct) };
+
+    public async Task<PagedResult<NarrativeDto>> ApplyAsync(PagedResult<NarrativeDto> page, CancellationToken ct) =>
+        page with { Items = await ApplyAsync(page.Items, ct) };
 
     private async Task<IReadOnlyList<TDto>> ApplyAsync<TDto, TEntity>(
         IReadOnlyList<TDto> dtos,

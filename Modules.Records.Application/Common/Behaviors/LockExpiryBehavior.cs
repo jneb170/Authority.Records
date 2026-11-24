@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Common.Locks;
+using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
 
 namespace Modules.Records.Application.Common.Behaviors;
@@ -12,8 +13,9 @@ namespace Modules.Records.Application.Common.Behaviors;
 /// as held, and nobody got a Modify button, until the sweep came round.
 /// </summary>
 /// <remarks>
-/// Applies to queries that return one of the lockable record DTOs, or a list of them. Every
-/// other request passes straight through; the check is decided once per closed generic type.
+/// Applies to queries that return one of the lockable record DTOs, a list of them, or a
+/// <see cref="PagedResult{T}"/> page of them. Every other request passes straight through; the
+/// check is decided once per closed generic type.
 /// The work itself is in <see cref="RecordLockStateResolver"/>.
 /// </remarks>
 public sealed class LockExpiryBehavior<TRequest, TResponse>(IServiceProvider services)
@@ -50,6 +52,12 @@ public sealed class LockExpiryBehavior<TRequest, TResponse>(IServiceProvider ser
             IReadOnlyList<NameDto> l => await resolver.ApplyAsync(l, cancellationToken),
             IReadOnlyList<LocationDto> l => await resolver.ApplyAsync(l, cancellationToken),
             IReadOnlyList<NarrativeDto> l => await resolver.ApplyAsync(l, cancellationToken),
+            PagedResult<IncidentDto> p => await resolver.ApplyAsync(p, cancellationToken),
+            PagedResult<ArrestDto> p => await resolver.ApplyAsync(p, cancellationToken),
+            PagedResult<CitationDto> p => await resolver.ApplyAsync(p, cancellationToken),
+            PagedResult<NameDto> p => await resolver.ApplyAsync(p, cancellationToken),
+            PagedResult<LocationDto> p => await resolver.ApplyAsync(p, cancellationToken),
+            PagedResult<NarrativeDto> p => await resolver.ApplyAsync(p, cancellationToken),
             _ => response,
         };
 
