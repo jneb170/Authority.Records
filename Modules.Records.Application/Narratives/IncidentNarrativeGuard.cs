@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Narratives;
@@ -30,10 +32,7 @@ public static class IncidentNarrativeGuard
         var incident = await LoadIncidentStateAsync(db, ownerId, cancellationToken)
             ?? throw new InvalidOperationException("Incident record not found.");
 
-        if (asSupplement)
-            IncidentNarrativeRules.EnsureCanAddSupplement(incident.Status, incident.IsDeleted);
-        else
-            IncidentNarrativeRules.EnsureCanChange(incident.Status, incident.IsDeleted, isSupplement: false);
+        IncidentNarrativeRules.EnsureCanAdd(incident.Status, incident.IsDeleted, asSupplement);
     }
 
     /// <summary>Before an existing narrative is locked, edited, deleted or restored.</summary>
@@ -50,7 +49,43 @@ public static class IncidentNarrativeGuard
         {
             var incident = await LoadIncidentStateAsync(db, link.OwnerId, cancellationToken);
             if (incident is not null)
-                IncidentNarrativeRules.EnsureCanChange(incident.Status, incident.IsDeleted, link.IsSupplement);
+                IncidentNarrativeRules.EnsureCanChange(incident.Status, link.IsSupplement);
+        }
+    }
+
+    /// <summary>
+    /// Before an incident is closed: no narrative of the report itself may be open for editing,
+    /// or its author's save would be refused once the report is closed and their text lost.
+    /// Supplements stay editable after the close, so they don't block it. A lock past the
+    /// narrative lock timeout of the agency that took it counts as free, as everywhere else.
+    /// </summary>
+    public static async Task EnsureNoReportNarrativeBeingEditedAsync(
+        IApplicationDbContext db, Guid incidentId, CancellationToken cancellationToken)
+    {
+        var locked = await (
+                from link in db.NarrativeLinks.AsNoTracking()
+                where link.OwnerType == NarrativeOwnerTypes.Incident && link.OwnerId == incidentId && !link.IsSupplement
+                join narrative in db.Narratives.AsNoTracking() on link.NarrativeId equals narrative.Id
+                where narrative.LockedByUserId != null && narrative.LockedAtUtc != null
+                select new { narrative.Title, narrative.LockedAtUtc, narrative.LockedByAgencyId })
+            .ToListAsync(cancellationToken);
+
+        foreach (var n in locked)
+        {
+            var timeout = n.LockedByAgencyId is { } agencyId
+                ? await LockTimeoutResolver.ResolveAsync(
+                    db, agencyId,
+                    ConfigurationKeys.NarrativeLockTimeoutSeconds,
+                    ConfigurationKeys.DefaultNarrativeLockTimeoutSeconds,
+                    cancellationToken)
+                : TimeSpan.FromSeconds(ConfigurationKeys.DefaultNarrativeLockTimeoutSeconds);
+
+            if (n.LockedAtUtc!.Value + timeout > DateTime.UtcNow)
+            {
+                throw new DomainException(
+                    "incident.close.narrative-being-edited",
+                    $"The narrative \"{n.Title}\" is being edited. Save or cancel it, then close the report.");
+            }
         }
     }
 

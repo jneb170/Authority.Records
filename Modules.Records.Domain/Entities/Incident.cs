@@ -38,7 +38,6 @@ public sealed partial class Incident
     /// <summary>The user who voided the incident.</summary>
     public Guid? VoidedByUserId { get; private set; }
 
-    // Flat EF-mapped columns— kept separate so no migration is needed
     public const int ReopenReasonMaxLength = 500;
 
     /// <summary>Why the incident was last reopened after being closed. Null if it never was.</summary>
@@ -50,6 +49,7 @@ public sealed partial class Incident
     /// <summary>Who last reopened the incident.</summary>
     public Guid? ReopenedByUserId { get; private set; }
 
+    // Flat EF-mapped columns— kept separate so no migration is needed
     public string IncidentNum { get; private set; } = string.Empty;
     public string LocalNum { get; private set; } = string.Empty;
     public string Description { get; private set; } = string.Empty;

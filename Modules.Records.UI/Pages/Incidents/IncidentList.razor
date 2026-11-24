@@ -216,16 +216,19 @@ else if (_incidents is not null)
     /// for "Archived" brings them back.
     /// </summary>
     private bool ShowArchived =>
-        !string.IsNullOrWhiteSpace(_filterStatus) &&
-        nameof(RecordStatus.Archived).Contains(_filterStatus.Trim(), StringComparison.OrdinalIgnoreCase);
+        _filterStatus.Trim() is { Length: >= 3 } status &&
+        nameof(RecordStatus.Archived).StartsWith(status, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Archived reports the other filters would have listed.</summary>
     private int HiddenArchivedCount =>
-        ShowArchived || _incidents is null ? 0 : _incidents.Count(i => i.Status == nameof(RecordStatus.Archived));
+        ShowArchived ? 0 : MatchingIncidents.Count(i => i.Status == nameof(RecordStatus.Archived));
 
     private IEnumerable<IncidentDto> FilteredIncidents =>
+        MatchingIncidents.Where(i => ShowArchived || i.Status != nameof(RecordStatus.Archived));
+
+    private IEnumerable<IncidentDto> MatchingIncidents =>
         _incidents is null ? [] :
         _incidents.Where(i =>
-            (ShowArchived || i.Status != nameof(RecordStatus.Archived)) &&
             (string.IsNullOrWhiteSpace(_filterIncidentNum) || (i.Details.IncidentNum?.Contains(_filterIncidentNum, StringComparison.OrdinalIgnoreCase) ?? false)) &&
             (string.IsNullOrWhiteSpace(_filterStatus)      || (i.Status?.Contains(_filterStatus, StringComparison.OrdinalIgnoreCase) ?? false)) &&
             (!_filterDateFrom.HasValue || i.CreatedAtUtc.Date >= _filterDateFrom.Value.Date) &&

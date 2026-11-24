@@ -1,8 +1,7 @@
 using FluentValidation;
-using Modules.Records.Application.Incidents.Commands.ReopenIncident;
 using Modules.Records.Domain.Entities;
 
-namespace Modules.Records.Application.Incidents.Validators;
+namespace Modules.Records.Application.Incidents.Commands.ReopenIncident;
 
 public sealed class ReopenIncidentCommandValidator : AbstractValidator<ReopenIncidentCommand>
 {

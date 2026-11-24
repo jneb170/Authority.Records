@@ -906,10 +906,18 @@ else
     private bool CanWriteSupplement =>
         CanLog && _incident is { IsDeleted: false, Status: nameof(RecordStatus.Open) or nameof(RecordStatus.Closed) };
 
-    /// <summary>Your own narratives; once the report is closed, only your supplements.</summary>
+    /// <summary>
+    /// Your own narratives while the report is open; once it is closed, only your supplements;
+    /// none once it is archived or void (IncidentNarrativeRules).
+    /// </summary>
     private bool CanEditNarrative(NarrativeDto n) =>
         n.CreatedBy == _currentUserId &&
-        (n.IsSupplement || _incident?.Status != nameof(RecordStatus.Closed));
+        _incident?.Status switch
+        {
+            nameof(RecordStatus.Draft) or nameof(RecordStatus.Open) => true,
+            nameof(RecordStatus.Closed) => n.IsSupplement,
+            _ => false,
+        };
 
     /// <summary>Assigning tasks: the primary investigator or a supervisor, on a case that is not suspended or closed.</summary>
     private bool CanAssignTask => _case is not null &&

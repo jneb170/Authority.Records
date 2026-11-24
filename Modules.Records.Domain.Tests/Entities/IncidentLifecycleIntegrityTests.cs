@@ -112,7 +112,7 @@ public sealed class IncidentLifecycleIntegrityTests
     [InlineData(RecordStatus.Closed, true)]
     public void Narrative_changes_allowed(RecordStatus status, bool isSupplement)
     {
-        IncidentNarrativeRules.EnsureCanChange(status, incidentIsDeleted: false, isSupplement);
+        IncidentNarrativeRules.EnsureCanChange(status, isSupplement);
     }
 
     [Theory]
@@ -123,27 +123,35 @@ public sealed class IncidentLifecycleIntegrityTests
     public void Narrative_changes_refused(RecordStatus status, bool isSupplement, string code)
     {
         var ex = Assert.Throws<DomainException>(
-            () => IncidentNarrativeRules.EnsureCanChange(status, incidentIsDeleted: false, isSupplement));
+            () => IncidentNarrativeRules.EnsureCanChange(status, isSupplement));
         Assert.Equal(code, ex.Code);
     }
 
     [Fact]
-    public void Narratives_on_a_deleted_incident_are_refused()
+    public void Nothing_is_added_to_a_deleted_incident()
     {
         var ex = Assert.Throws<DomainException>(
-            () => IncidentNarrativeRules.EnsureCanChange(RecordStatus.Open, incidentIsDeleted: true, isSupplement: true));
+            () => IncidentNarrativeRules.EnsureCanAdd(RecordStatus.Draft, incidentIsDeleted: true, isSupplement: false));
         Assert.Equal("incident.narrative.deleted", ex.Code);
     }
 
     [Fact]
     public void Supplements_need_an_opened_report()
     {
-        IncidentNarrativeRules.EnsureCanAddSupplement(RecordStatus.Open, incidentIsDeleted: false);
-        IncidentNarrativeRules.EnsureCanAddSupplement(RecordStatus.Closed, incidentIsDeleted: false);
+        IncidentNarrativeRules.EnsureCanAdd(RecordStatus.Open, incidentIsDeleted: false, isSupplement: true);
+        IncidentNarrativeRules.EnsureCanAdd(RecordStatus.Closed, incidentIsDeleted: false, isSupplement: true);
 
         var ex = Assert.Throws<DomainException>(
-            () => IncidentNarrativeRules.EnsureCanAddSupplement(RecordStatus.Draft, incidentIsDeleted: false));
+            () => IncidentNarrativeRules.EnsureCanAdd(RecordStatus.Draft, incidentIsDeleted: false, isSupplement: true));
         Assert.Equal("incident.supplement.draft", ex.Code);
+    }
+
+    [Fact]
+    public void A_closed_report_takes_no_new_report_narrative()
+    {
+        var ex = Assert.Throws<DomainException>(
+            () => IncidentNarrativeRules.EnsureCanAdd(RecordStatus.Closed, incidentIsDeleted: false, isSupplement: false));
+        Assert.Equal("incident.narrative.closed", ex.Code);
     }
 
     [Fact]

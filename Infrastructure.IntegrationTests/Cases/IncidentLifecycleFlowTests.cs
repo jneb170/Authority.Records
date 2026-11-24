@@ -9,6 +9,10 @@ using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
 using Modules.Records.Application.Incidents.Queries.GetIncidentReadiness;
 using Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Narratives.Commands.ReleaseNarrativeLock;
+using Modules.Records.Application.Narratives.Commands.RestoreNarrative;
+using Modules.Records.Application.Narratives.Commands.SoftDeleteNarrative;
+using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -151,6 +155,54 @@ public sealed partial class CaseManagementFlowTests
 
         var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new AcquireNarrativeLockCommand(original.Id)));
         Assert.Equal("incident.narrative.closed", ex.Code);
+    }
+
+    [Fact]
+    public async Task A_deleted_drafts_narratives_can_still_be_restored()
+    {
+        var incident = await CreateDraftIncidentAsync();
+        await CompleteAsync(incident.Id);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        var narrative = Assert.Single(await Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id)));
+        await Send(new SoftDeleteNarrativeCommand(narrative.Id));
+        await Send(new SoftDeleteIncidentCommand(incident.Id));
+
+        await Send(new RestoreNarrativeCommand(narrative.Id));
+
+        await using var db = CreateDb();
+        Assert.False(await db.Narratives.IgnoreQueryFilters().Where(n => n.Id == narrative.Id).Select(n => n.IsDeleted).SingleAsync());
+        var add = await Assert.ThrowsAsync<DomainException>(() => Send(
+            new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "More", "Text")));
+        Assert.Equal("incident.narrative.deleted", add.Code);
+    }
+
+    [Fact]
+    public async Task A_report_cannot_close_while_its_narrative_is_being_edited()
+    {
+        var incident = await CreateDraftIncidentAsync();
+        await CompleteAsync(incident.Id);
+        await Send(new OpenIncidentCommand(incident.Id));
+        var narrative = Assert.Single(await Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id)));
+
+        // Another officer is still writing the report narrative.
+        ActAs(DetectiveA, AgencyA, RoleNames.Officer);
+        await Send(new AcquireNarrativeLockCommand(narrative.Id));
+
+        ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
+        var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new CloseIncidentCommand(incident.Id)));
+        Assert.Equal("incident.close.narrative-being-edited", ex.Code);
+        Assert.Equal(RecordStatus.Open, await StatusAsync(incident.Id));
+
+        // Once they're done, it closes; a supplement being written doesn't hold it up.
+        ActAs(DetectiveA, AgencyA, RoleNames.Officer);
+        await Send(new ReleaseNarrativeLockCommand(narrative.Id));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Follow-up", "Text", AsSupplement: true));
+        var supplement = (await Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id))).Single(n => n.IsSupplement);
+        await Send(new AcquireNarrativeLockCommand(supplement.Id));
+
+        ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
+        await Send(new CloseIncidentCommand(incident.Id));
+        Assert.Equal(RecordStatus.Closed, await StatusAsync(incident.Id));
     }
 
     [Fact]
