@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Locations;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.Queries.GetLocationByRecordNumber;
+using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 using Modules.Records.Application.Locations.Queries.SearchLocations;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -30,6 +31,9 @@ public sealed class LocationStreetLineTests : ProjectionHarness
 
         var found = Assert.Single(await Send(new SearchLocationsQuery(AddressContains: "Maple")));
         Assert.Equal("4521 N Maple Ave", found.StreetLine);
+
+        var listed = Assert.Single((await Send(new GetLocationsPageQuery(AddressContains: "Maple"))).Items);
+        Assert.Equal("4521 N Maple Ave", listed.StreetLine);
     }
 
     [Fact]

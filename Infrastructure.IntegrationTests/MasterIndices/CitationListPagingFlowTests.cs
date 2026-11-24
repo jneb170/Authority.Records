@@ -1,6 +1,7 @@
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Citations.Queries.GetCitationsPage;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
 
@@ -27,7 +28,16 @@ public sealed class CitationListPagingFlowTests : MasterIndexHarness
         {
             await using var db = CreateDb();
             var citation = await db.Citations.SingleAsync(c => c.Id == id);
-            citation.Issue(new UserModificationContext(UserA));
+            var context = new UserModificationContext(UserA);
+            // The list only needs an Issued citation; give it a court and the facts #124 requires to issue.
+            citation.UpdateDetails(citation.Description, citation.IssueDate, Guid.NewGuid(), citation.CitationNum, citation.DefendantNameId, context);
+            citation.Issue(context, new CitationIssueFacts(
+                HasDefendantName: true, HasDefendantAddress: true, HasOffense: true, HasOffenseLocation: true,
+                HasOfficerName: true, HasCourtAddress: true,
+                CourtAppearanceDateTime: citation.IssueDate.Date.AddDays(30).AddHours(9),
+                HasViolationStatute: true, HasOfficerIdentifier: true, HasOfficerUnit: true,
+                HasDefendantDateOfBirth: true, HasDriversLicense: true, HasVehiclePlate: true,
+                HasDefendantSignature: true), CitationIssuePolicy.Default);
             await db.SaveChangesAsync();
         }
 
