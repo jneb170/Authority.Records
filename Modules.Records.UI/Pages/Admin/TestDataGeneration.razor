@@ -310,14 +310,14 @@ else
                                min="1" max="250" @bind="_arrestCount" disabled="@_generatingArrests" />
                     </div>
                     <div class="col-md-3">
-                        <label class="form-label fw-semibold">Arrested From (@Clock.ZoneLabel(Clock.Now))</label>
+                        <label class="form-label fw-semibold">Arrested From (@WindowZoneLabel(_arrestFromInput))</label>
                         <input type="datetime-local" class="form-control"
                                value="@_arrestFromInput"
                                @onchange="OnArrestFromChanged"
                                disabled="@_generatingArrests" />
                     </div>
                     <div class="col-md-3">
-                        <label class="form-label fw-semibold">Arrested To (@Clock.ZoneLabel(Clock.Now))</label>
+                        <label class="form-label fw-semibold">Arrested To (@WindowZoneLabel(_arrestToInput))</label>
                         <input type="datetime-local" class="form-control"
                                value="@_arrestToInput"
                                @onchange="OnArrestToChanged"
@@ -935,6 +935,15 @@ else
 
     private void OnArrestToChanged(ChangeEventArgs args)
         => _arrestToInput = args.Value?.ToString() ?? string.Empty;
+
+    // The zone in force at the entered time (the default "From" is 30 days back, possibly across a DST change).
+    private string WindowZoneLabel(string input)
+        => Clock.ZoneLabel(DateTime.TryParseExact(input, ArrestWindowFormat,
+                System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None,
+                out var value)
+            ? value
+            : Clock.Now);
 
     private bool TryParseArrestWindow(out DateTime arrestedFrom, out DateTime arrestedTo, out string error)
     {

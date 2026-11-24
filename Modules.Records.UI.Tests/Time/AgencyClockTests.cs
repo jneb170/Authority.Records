@@ -112,6 +112,7 @@ public sealed class AgencyClockTests : IDisposable
     [InlineData("America/Chicago", 2026, 7, 1, 10, "CDT")]
     [InlineData("America/Chicago", 2026, 12, 1, 10, "CST")]
     [InlineData("America/Chicago", 2026, 3, 8, 3, "CDT")] // the hour after spring-forward
+    [InlineData("America/Chicago", 2026, 3, 8, 2, "CDT")] // skipped by spring-forward; ToUtc saves it as 03:00 CDT
     [InlineData("America/Phoenix", 2026, 7, 1, 10, "MST")] // no daylight saving
     public async Task ZoneLabel_NamesTheZoneInForceAtAnAgencyWallClockTime(
         string zone, int year, int month, int day, int hour, string expected)
@@ -120,6 +121,16 @@ public sealed class AgencyClockTests : IDisposable
 
         // Arrest and citation times are stored as agency wall-clock time; the label must not convert them again.
         Assert.Equal(expected, clock.ZoneLabel(new DateTime(year, month, day, hour, 0, 0, DateTimeKind.Unspecified)));
+    }
+
+    [Theory]
+    [InlineData(6, "01:30 CDT")] // first 01:30 of the fall-back night
+    [InlineData(7, "01:30 CST")] // second 01:30, an hour later
+    public async Task Format_NamesTheZoneOfTheInstant_InTheRepeatedFallBackHour(int utcHour, string expected)
+    {
+        var clock = await CreateClockAsync("America/Chicago");
+
+        Assert.Equal(expected, clock.Format(new DateTime(2026, 11, 1, utcHour, 30, 0, DateTimeKind.Utc), "HH:mm", withZone: true));
     }
 
     [Fact]
