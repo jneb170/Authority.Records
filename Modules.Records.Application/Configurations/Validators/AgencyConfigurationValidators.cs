@@ -8,13 +8,15 @@ namespace Modules.Records.Application.Configurations.Validators;
 /// <summary>
 /// Settings whose value is required for correct behavior. Deleting one silently fell back to a
 /// default (for TimeZoneId, America/Chicago), which moves every incident time shown and printed
-/// (issue #125). They can be changed but not deleted.
+/// (issue #125); deleting AgencyState would quietly switch an agency in another state to Texas
+/// forms and statutes. They can be changed but not deleted.
 /// </summary>
 public static class RequiredConfigurationKeys
 {
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
-        ConfigurationKeys.TimeZoneId
+        ConfigurationKeys.TimeZoneId,
+        ConfigurationKeys.AgencyState,
     };
 }
 
@@ -29,6 +31,21 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .Must(BeAKnownTimeZone)
             .When(x => x.Key == ConfigurationKeys.TimeZoneId)
             .WithMessage("TimeZoneId must be a valid time zone, for example America/Chicago.");
+
+        RuleFor(x => x.Value)
+            .Must(v => UsStates.Normalize(v) is not null)
+            .When(x => x.Key == ConfigurationKeys.AgencyState)
+            .WithMessage("AgencyState must be a two-letter US state or territory code, for example TX.");
+
+        RuleFor(x => x.Value)
+            .Must(v => int.TryParse(v?.Trim(), out var age) && age is >= ConfigurationKeys.MinAdultCriminalAge and <= ConfigurationKeys.MaxAdultCriminalAge)
+            .When(x => x.Key == ConfigurationKeys.AdultCriminalAge)
+            .WithMessage($"AdultCriminalAge must be a whole number of years between {ConfigurationKeys.MinAdultCriminalAge} and {ConfigurationKeys.MaxAdultCriminalAge}.");
+
+        RuleFor(x => x.Value)
+            .Must(v => !string.IsNullOrWhiteSpace(v) && v.Trim().Length <= 200)
+            .When(x => x.Key == ConfigurationKeys.CaseFilingDisclosureLaw)
+            .WithMessage("CaseFilingDisclosureLaw must name the law, in at most 200 characters, for example \"Article 39.14, Code of Criminal Procedure\".");
 
         RuleFor(x => x.Value)
             .Must(v => int.TryParse(v, out var seconds) && seconds is >= 60 and <= 86_400)
@@ -99,10 +116,10 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .When(x => x.Key == ConfigurationKeys.CitationIssueRequiredFields);
 
         RuleFor(x => x.Value)
-            .Must(v => int.TryParse(v?.Trim(), out var days) && days >= ConfigurationKeys.LegalMinimumCitationDaysToAppearance && days <= 60)
+            .Must(v => int.TryParse(v?.Trim(), out var days) && days is >= 0 and <= 60)
             .When(x => x.Key == ConfigurationKeys.CitationMinimumDaysToAppearance)
-            .WithMessage($"CitationMinimumDaysToAppearance must be a whole number of days between {ConfigurationKeys.LegalMinimumCitationDaysToAppearance} and 60. " +
-                         $"Texas sets {ConfigurationKeys.LegalMinimumCitationDaysToAppearance} days as the minimum for a traffic notice to appear (Transportation Code sec. 543.006(a)).");
+            .WithMessage("CitationMinimumDaysToAppearance must be a whole number of days between 0 and 60.");
+        // The state's legal floor needs the agency's state, so SetAgencyConfigurationHandler checks it.
 
         RuleFor(x => x.Value)
             .Custom((v, context) =>

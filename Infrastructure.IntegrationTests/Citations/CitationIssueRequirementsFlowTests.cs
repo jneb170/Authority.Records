@@ -159,6 +159,20 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task OutsideTexas_TheTenDayFloorDoesNotApply()
+    {
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationMinimumDaysToAppearance, "3"));
+
+        var citationId = await CreateCitationAsync();
+        var save = CompleteSave(citationId);
+        await Send(save with { OffenseDetails = save.OffenseDetails! with { CourtAppearanceDateTime = IssuedAt.Date.AddDays(5).AddHours(9) } });
+
+        await Send(new IssueCitationCommand(citationId));
+        Assert.True(await IsIssuedAsync(citationId));
+    }
+
+    [Fact]
     public async Task StoredMinimumDaysBelowTheFloor_StillRequiresTenDays()
     {
         // A value saved before the validator enforced the floor.

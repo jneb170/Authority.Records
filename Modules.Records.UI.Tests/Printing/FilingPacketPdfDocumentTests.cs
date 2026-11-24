@@ -1,5 +1,6 @@
 using Modules.Records.Application.Cases.Filing;
 using Modules.Records.UI.Printing;
+using Modules.Records.Domain.Common;
 using QuestPDF.Fluent;
 using QuestPDF.Infrastructure;
 
@@ -41,7 +42,7 @@ public class FilingPacketPdfDocumentTests
         [new FilingPacketNarrative(30000, "Initial report", "Demo Admin", "11/16/2026 12:18", null, string.Join("\n\n", Enumerable.Repeat("Long narrative paragraph. ", 200)), supplemental ? "Changed since disclosure 1" : null)],
         [new FilingPacketActivity("11/18/2026 09:00", "Victim contact", "Dana Whitfield", "Met the store manager.", "Struck 11/19/2026 by Dana Whitfield: wrong case", null)],
         [new FilingPacketChecklistItem("Lab submissions and results", "Pending, to follow", "DNA at DPS")],
-        preview ? null : new FilingPacketStatement("I, Dana Whitfield, ... have been disclosed.", "Dana Whitfield", "11/21/2026 16:40", FilingPacketBuilder.StatementAuthority),
+        preview ? null : new FilingPacketStatement("I, Dana Whitfield, ... have been disclosed.", "Dana Whitfield", "11/21/2026 16:40", StateProfile.TexasFilingStatementAuthority),
         ["Victim contact details are given to the prosecutor and are not for release."]);
 
     [Theory]

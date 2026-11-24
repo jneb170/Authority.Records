@@ -252,6 +252,82 @@ public sealed partial class CaseManagementFlowTests
         Assert.Equal(nameof(CaseStatus.PendingProsecution), Assert.Single(await Send(new GetCasesQuery(CaseQueue.Mine))).Status);
     }
 
+    /// <summary>Makes the defendant 17 on the offense date: an adult in Texas, a juvenile where the age is 18.</summary>
+    private async Task MakeDefendantSeventeenAsync(FilingSetup s)
+    {
+        await using var db = CreateDb();
+        var occurredOn = DateTime.SpecifyKind(DateTime.UtcNow.Date.AddDays(-3).AddHours(18), DateTimeKind.Utc);
+        var incident = await db.Incidents.SingleAsync(i => i.Id == s.Incident.Id);
+        db.Entry(incident).Property(i => i.OccurredOn).CurrentValue = occurredOn;
+        var defendant = await db.Names.SingleAsync(n => n.Id == s.DefendantId);
+        db.Entry(defendant).Property(n => n.DateOfBirth).CurrentValue = occurredOn.Date.AddYears(-17).AddDays(-30);
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task A_Texas_agency_cites_article_39_14_and_treats_a_17_year_old_as_an_adult()
+    {
+        var s = await FilingSetupAsync();
+        await MakeDefendantSeventeenAsync(s);
+
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var filingId = await StartFilingAsync(s);
+        await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true));
+
+        var packet = await Send(new ExportFilingPacketCommand(filingId, 1));
+        Assert.Contains("under Article 39.14, Code of Criminal Procedure,", packet.Statement!.Text);
+        Assert.Equal(StateProfile.TexasFilingStatementAuthority, packet.Statement.Authority);
+        Assert.False(packet.Defendant.IsJuvenile);
+        Assert.DoesNotContain(packet.Notices, n => n.Contains("juvenile"));
+    }
+
+    [Fact]
+    public async Task An_agency_in_another_state_cites_its_own_disclosure_law_and_juvenile_age()
+    {
+        var s = await FilingSetupAsync();
+        await MakeDefendantSeventeenAsync(s);
+        await using (var db = CreateDb())
+        {
+            db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.AgencyState, "CA"));
+            await db.SaveChangesAsync();
+        }
+
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var first = await StartFilingAsync(s);
+        await Send(new FileCaseCommand(first, CaseFilings.Email, Certified: true));
+
+        // No disclosure law on file for California: the statement cites none, and no Texas statute.
+        var packet = await Send(new ExportFilingPacketCommand(first, 1));
+        Assert.DoesNotContain("39.14", packet.Statement!.Text);
+        Assert.Contains("required to be disclosed to the defendant have been disclosed", packet.Statement.Text);
+        Assert.Null(packet.Statement.Authority);
+        Assert.True(packet.Defendant.IsJuvenile);
+        Assert.Contains(packet.Notices, n => n.Contains("under 18 on the offense date"));
+    }
+
+    [Fact]
+    public async Task An_agency_sets_the_disclosure_law_and_adult_age_its_state_uses()
+    {
+        var s = await FilingSetupAsync();
+        await MakeDefendantSeventeenAsync(s);
+        await using (var db = CreateDb())
+        {
+            db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.AgencyState, "CA"));
+            db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.CaseFilingDisclosureLaw, "Penal Code section 1054.1"));
+            db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.AdultCriminalAge, "17"));
+            await db.SaveChangesAsync();
+        }
+
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var filingId = await StartFilingAsync(s);
+        await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true));
+
+        var packet = await Send(new ExportFilingPacketCommand(filingId, 1));
+        Assert.Contains("required to be disclosed to the defendant under Penal Code section 1054.1, have been disclosed", packet.Statement!.Text);
+        Assert.Equal("Disclosure under Penal Code section 1054.1.", packet.Statement.Authority);
+        Assert.False(packet.Defendant.IsJuvenile);
+    }
+
     [Fact]
     public async Task Block_mode_needs_every_checklist_item_answered()
     {

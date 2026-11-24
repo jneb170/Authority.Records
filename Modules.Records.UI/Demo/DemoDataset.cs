@@ -235,6 +235,8 @@ internal static partial class DemoDataset
     [
         (ConfigurationKeys.IncidentFormat, "yy-xxxxxx"),
         (ConfigurationKeys.TimeZoneId, ConfigurationKeys.DefaultTimeZoneId),
+        // A Texas agency: the UTC citation print, DPS offense code list and Texas filing statement apply.
+        (ConfigurationKeys.AgencyState, UsStates.Texas),
         (ConfigurationKeys.LockTimeoutSeconds, "600"),
         (ConfigurationKeys.NarrativeLockTimeoutSeconds, "3600"),
         (ConfigurationKeys.MapStartCoordinates, "33.0200,-96.6990"),

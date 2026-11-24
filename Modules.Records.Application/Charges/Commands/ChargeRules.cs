@@ -8,7 +8,7 @@ namespace Modules.Records.Application.Charges.Commands;
 internal static class ChargeRules
 {
     public static IRuleBuilderOptions<T, string?> StatuteCode<T>(this IRuleBuilder<T, string?> rule) =>
-        rule.MaximumLength(10).Matches("^[A-Za-z]*$").WithMessage("Use the DPS statute abbreviation, such as PC, HSC or TRC.");
+        rule.MaximumLength(10).Matches("^[A-Za-z]*$").WithMessage("The statute code is a letters-only abbreviation of up to 10 letters, such as PC for the Penal Code.");
 
     public static IRuleBuilderOptions<T, string?> StatuteCitation<T>(this IRuleBuilder<T, string?> rule) =>
         rule.MaximumLength(50);

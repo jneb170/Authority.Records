@@ -92,18 +92,52 @@ public static class ConfigurationKeys
 
     /// <summary>
     /// IANA (e.g. "America/Chicago") or Windows (e.g. "Central Standard Time") time-zone id used to
-    /// render dates and times on printed documents — notably the Texas UTC citation, which is a legal
-    /// document and must show local wall-clock time, not the server's. Stored timestamps are UTC; the
-    /// print converts them into this zone. .NET resolves both id forms on Windows and Linux. If unset
-    /// or unrecognized, falls back to <see cref="DefaultTimeZoneId"/>.
+    /// show and print dates and times — printed documents such as a citation are legal documents and
+    /// must show local wall-clock time, not the server's. Stored timestamps are UTC and are converted
+    /// into this zone. .NET resolves both id forms on Windows and Linux. If unset or unrecognized,
+    /// falls back to <see cref="DefaultTimeZoneId"/>.
     /// </summary>
     public const string TimeZoneId = "TimeZoneId";
 
     /// <summary>
     /// System default time zone used when no agency-specific <see cref="TimeZoneId"/> is configured.
-    /// Central time, the zone of the Texas UTC citation form this defaults for.
+    /// Central time, where most Texas agencies (the default <see cref="AgencyState"/>) are. A state can
+    /// span zones, so this is not derived from the state.
     /// </summary>
     public const string DefaultTimeZoneId = "America/Chicago";
+
+    /// <summary>
+    /// Two-letter USPS code of the state whose law the agency works under. It switches on the features
+    /// built for one state (see <see cref="StateProfile"/>): for Texas, the Uniform Traffic Citation
+    /// print, the DPS offense code list and UCR Offense Code Table imports, and the Texas prosecutor
+    /// filing statement. It also supplies the defaults of <see cref="AdultCriminalAge"/> and
+    /// <see cref="CaseFilingDisclosureLaw"/>. Defaults to <see cref="DefaultAgencyState"/> when unset
+    /// or not a known state.
+    /// </summary>
+    public const string AgencyState = "AgencyState";
+
+    /// <summary>Fallback for <see cref="AgencyState"/>: Texas, the first state the product supports.</summary>
+    public const string DefaultAgencyState = UsStates.Texas;
+
+    /// <summary>
+    /// Age from which a person is prosecuted as an adult: anyone younger on the offense date is a
+    /// juvenile, and documents carrying their information say so. A whole number from
+    /// <see cref="MinAdultCriminalAge"/> to <see cref="MaxAdultCriminalAge"/>; defaults to the
+    /// state's age (<see cref="StateProfile.DefaultAdultCriminalAge"/>: 17 in Texas, otherwise 18)
+    /// when unset or invalid. Set it when the state's law differs or changes.
+    /// </summary>
+    public const string AdultCriminalAge = "AdultCriminalAge";
+
+    public const int MinAdultCriminalAge = 16;
+    public const int MaxAdultCriminalAge = 21;
+
+    /// <summary>
+    /// The law the prosecutor-filing statement cites as the agency's disclosure duty, worded to follow
+    /// "required to be disclosed to the defendant under", e.g. "Article 39.14, Code of Criminal
+    /// Procedure". Defaults to the state's law when one is known (<see cref="StateProfile.DefaultDisclosureLaw"/>);
+    /// otherwise the statement cites no law.
+    /// </summary>
+    public const string CaseFilingDisclosureLaw = "CaseFilingDisclosureLaw";
 
     /// <summary>
     /// What creating a person does when an existing person in the jurisdiction holds the same
@@ -204,27 +238,30 @@ public static class ConfigurationKeys
 
     /// <summary>
     /// The fewest days between a citation's issue date and the court appearance it sets. A whole
-    /// number from <see cref="LegalMinimumCitationDaysToAppearance"/> (10) to 60: an agency may set a
-    /// longer minimum, never a shorter one. Defaults to <see cref="DefaultCitationMinimumDaysToAppearance"/>
-    /// when unset or unparsable; a stored value under 10 (saved before the floor existed) is read as 10.
+    /// number from 0 to 60, and never under the agency's state floor
+    /// (<see cref="StateProfile.MinimumCitationDaysToAppearance"/>: 10 in Texas, none on file
+    /// elsewhere): an agency may set a longer minimum, never a shorter one. Defaults to
+    /// <see cref="DefaultCitationMinimumDaysToAppearance"/> when unset or unparsable; a stored value
+    /// under the floor (saved before the floor existed) is read as the floor.
     /// </summary>
     public const string CitationMinimumDaysToAppearance = "CitationMinimumDaysToAppearance";
 
     /// <summary>
-    /// The floor under <see cref="CitationMinimumDaysToAppearance"/>: 10 days, the minimum Texas sets for
-    /// a traffic notice to appear unless the person demands an earlier hearing (Transportation Code
-    /// sec. 543.006(a), verified 2026-11-22). A citation record does not reliably say whether it is a
-    /// traffic notice to appear (the offense may be free text, with no linked charge or violation
-    /// box), so the floor applies to every citation. That is stricter than the law for non-traffic
-    /// citations, which configuration may be.
+    /// The Texas floor under <see cref="CitationMinimumDaysToAppearance"/>: 10 days, the minimum Texas
+    /// sets for a traffic notice to appear unless the person demands an earlier hearing (Transportation
+    /// Code sec. 543.006(a), verified 2026-11-22). A citation record does not reliably say whether it is
+    /// a traffic notice to appear (the offense may be free text, with no linked charge or violation
+    /// box), so in Texas the floor applies to every citation. That is stricter than the law for
+    /// non-traffic citations, which configuration may be. Applied through
+    /// <see cref="StateProfile.MinimumCitationDaysToAppearance"/>, so it binds only Texas agencies.
     /// </summary>
-    public const int LegalMinimumCitationDaysToAppearance = 10;
+    public const int TexasMinimumCitationDaysToAppearance = 10;
 
     /// <summary>
-    /// Fallback for <see cref="CitationMinimumDaysToAppearance"/>: the legal floor,
-    /// <see cref="LegalMinimumCitationDaysToAppearance"/>.
+    /// Fallback for <see cref="CitationMinimumDaysToAppearance"/>: 10 days, the Texas floor and a
+    /// recommended default elsewhere.
     /// </summary>
-    public const int DefaultCitationMinimumDaysToAppearance = LegalMinimumCitationDaysToAppearance;
+    public const int DefaultCitationMinimumDaysToAppearance = TexasMinimumCitationDaysToAppearance;
 
     /// <summary>
     /// What an incident report must contain before it can be opened (leave Draft) and again before

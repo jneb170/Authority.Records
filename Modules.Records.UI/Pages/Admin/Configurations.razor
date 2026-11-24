@@ -3,6 +3,7 @@
 @inject IAgencyConfigurationService ConfigService
 @inject NavigationManager Nav
 @inject IAgencyClock Clock
+@inject IAgencyStateService AgencyState
 @using Modules.Records.Application.Configurations.Validators
 @using Microsoft.AspNetCore.Authorization
 @using Modules.Records.Domain.Common
@@ -128,7 +129,7 @@ else
                         <option value="@ConfigurationKeys.CitationIssueRequiredFields" />
                         <option value="@ConfigurationKeys.CitationMinimumDaysToAppearance" />
                     </datalist>
-                    <div class="form-text">Well-known keys: <code>@ConfigurationKeys.IncidentFormat</code>, <code>@ConfigurationKeys.ArrestFormat</code>, <code>@ConfigurationKeys.CitationFormat</code> — control auto-generated record numbers. <code>@ConfigurationKeys.MapStartCoordinates</code> — map center (lat,lng) for the Google Maps picker. <code>@ConfigurationKeys.LockTimeoutSeconds</code> — how long (whole seconds) a record stays locked in modify mode before it expires (default @ConfigurationKeys.DefaultLockTimeoutSeconds). <code>@ConfigurationKeys.TimeZoneId</code> — time zone for printed dates/times such as the Texas citation, e.g. <code>America/Chicago</code> (default @ConfigurationKeys.DefaultTimeZoneId). <code>@ConfigurationKeys.CitationIssueRequiredFields</code> — what a citation must carry before it can be issued, beyond the legal minimum: any of <code>@string.Join(", ", CitationIssueRequirements.Optional.Select(x => x.Code))</code>, or <code>@CitationIssueRequirements.None</code> (default <code>@string.Join(",", CitationIssueRequirements.RecommendedOptional)</code>). <code>@ConfigurationKeys.CitationMinimumDaysToAppearance</code> — fewest days from issue to the court appearance, @ConfigurationKeys.LegalMinimumCitationDaysToAppearance to 60, never fewer than the Texas 10-day minimum for a traffic notice to appear (default @ConfigurationKeys.DefaultCitationMinimumDaysToAppearance).</div>
+                    <div class="form-text">Well-known keys: <code>@ConfigurationKeys.IncidentFormat</code>, <code>@ConfigurationKeys.ArrestFormat</code>, <code>@ConfigurationKeys.CitationFormat</code> — control auto-generated record numbers. <code>@ConfigurationKeys.MapStartCoordinates</code> — map center (lat,lng) for the Google Maps picker. <code>@ConfigurationKeys.LockTimeoutSeconds</code> — how long (whole seconds) a record stays locked in modify mode before it expires (default @ConfigurationKeys.DefaultLockTimeoutSeconds). <code>@ConfigurationKeys.TimeZoneId</code> — time zone for shown and printed dates/times, e.g. <code>America/Chicago</code> (default @ConfigurationKeys.DefaultTimeZoneId). <code>@ConfigurationKeys.AgencyState</code> — two-letter code of the state whose law the agency works under (default @ConfigurationKeys.DefaultAgencyState); it turns on that state's forms and code lists, such as the Texas citation and the DPS offense code list. <code>@ConfigurationKeys.AdultCriminalAge</code> — age from which a person is prosecuted as an adult (default from the state: 17 in Texas, otherwise 18). <code>@ConfigurationKeys.CaseFilingDisclosureLaw</code> — the disclosure law the prosecutor-filing statement cites (default from the state, e.g. Article 39.14, Code of Criminal Procedure in Texas). <code>@ConfigurationKeys.CitationIssueRequiredFields</code> — what a citation must carry before it can be issued, beyond the legal minimum: any of <code>@string.Join(", ", CitationIssueRequirements.Optional.Select(x => x.Code))</code>, or <code>@CitationIssueRequirements.None</code> (default <code>@string.Join(",", CitationIssueRequirements.RecommendedOptional)</code>). <code>@ConfigurationKeys.CitationMinimumDaysToAppearance</code> — fewest days from issue to the court appearance, 0 to 60 and never fewer than the state's minimum (in Texas @ConfigurationKeys.TexasMinimumCitationDaysToAppearance days for a traffic notice to appear; default @ConfigurationKeys.DefaultCitationMinimumDaysToAppearance).</div>
                 </div>
                 <div class="mb-3">
                     <label class="form-label">Value</label>
@@ -194,6 +195,7 @@ else
         {
             Clock.Reset();   // a TimeZoneId change must show up immediately
             await Clock.EnsureLoadedAsync();
+            AgencyState.Reset();   // likewise AgencyState and the settings that default from it
             _configs = await ConfigService.GetAllAsync();
         }
         catch (Exception ex)

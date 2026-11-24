@@ -19,9 +19,9 @@ namespace Modules.Records.Domain.Common;
 /// </list>
 /// The appearance must also be after the issue time, and at least
 /// <see cref="ConfigurationKeys.CitationMinimumDaysToAppearance"/> days after it, never fewer than
-/// <see cref="ConfigurationKeys.LegalMinimumCitationDaysToAppearance"/> (Transportation Code
-/// sec. 543.006(a) sets 10 for a traffic notice to appear; the record cannot reliably tell a traffic
-/// citation from another, so the floor applies to all).
+/// the state's floor (<see cref="StateProfile.MinimumCitationDaysToAppearance"/>: in Texas,
+/// Transportation Code sec. 543.006(a) sets 10 for a traffic notice to appear; the record cannot
+/// reliably tell a traffic citation from another, so the floor applies to all).
 /// </para>
 /// This is engineering, not legal advice: the agency's legal advisor and the court decide what
 /// its citations must carry.

@@ -3,6 +3,8 @@
 @attribute [Authorize(Roles = RoleGroups.AgencyStaff)]
 @inject IJSRuntime JS
 @inject ICitationService CitationService
+@inject IAgencyStateService AgencyState
+@inject IActiveAgencyContext ActiveAgencyContext
 @implements IAsyncDisposable
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.JSInterop
@@ -13,6 +15,11 @@
 @if (_loading)
 {
     <LoadingSpinner />
+}
+else if (!_available)
+{
+    <p class="p-3">The Texas Uniform Traffic Citation form is printed only by agencies whose state is Texas
+        (setting <code>@ConfigurationKeys.AgencyState</code>).</p>
 }
 else if (!_found)
 {
@@ -93,11 +100,23 @@ else
     private bool _loading = true;
     private bool _found;
 
+    /// <summary>The agency's state prints the Texas Uniform Traffic Citation.</summary>
+    private bool _available;
+
     // Check the citation exists before embedding its PDF, so a missing one shows the not-found state
     // (and a 404) instead of a toolbar around an error page (issue #129).
     protected override async Task OnParametersSetAsync()
     {
         _loading = true;
+        // This layout has no MainLayout, so load the active agency before asking for its state.
+        await ActiveAgencyContext.EnsureLoadedAsync();
+        _available = (await AgencyState.GetAsync()).State.HasTexasCitationForm;
+        if (!_available)
+        {
+            _loading = false;
+            return;
+        }
+
         try
         {
             _found = await CitationService.GetByRecordNumberAsync(RecordNumber) is not null;
