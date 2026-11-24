@@ -139,13 +139,13 @@ public sealed partial class IncidentVictim
         AddedByUserId = userId;
     }
 
+    /// <summary>Points the segment at another name, for a name merge or unmerge. The descriptors stay as reported.</summary>
+    internal void MoveNameLink(Guid toNameId) => NameId = toNameId;
+
     /// <summary>
     /// Checks every value first, so a rejected save leaves the victim unchanged. The incident has
     /// already checked that the offense codes and offender numbers exist.
     /// </summary>
-    /// <summary>Points the segment at another name, for a name merge or unmerge. The descriptors stay as reported.</summary>
-    internal void MoveNameLink(Guid toNameId) => NameId = toNameId;
-
     internal void Apply(IncidentVictimDetails details)
     {
         var victimType = NibrsCodeRules.Single(NibrsCodes.VictimType, details.VictimType)

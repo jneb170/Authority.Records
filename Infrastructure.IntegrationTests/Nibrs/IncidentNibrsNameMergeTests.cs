@@ -2,6 +2,7 @@ using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
+using Modules.Records.Application.Incidents.Nibrs.Queries;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
 using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
@@ -195,5 +196,50 @@ public sealed class IncidentNibrsNameMergeTests : MasterIndexHarness
         Assert.NotNull(preview);
         Assert.Equal(0, preview!.First.NibrsSegments);
         Assert.Equal(2, preview.Second.NibrsSegments); // another agency's victim is not counted
+    }
+
+    [Fact]
+    public async Task A_save_from_a_form_opened_before_the_merge_links_the_survivor_not_the_retired_name()
+    {
+        var survivor = await CreateNameAsync("Carter", "Marcus", Dob);
+        var retired = await CreateNameAsync("Karter", "Marcus", Dob);
+        var incident = await IncidentWithOffenseAsync(); // a draft: edited without a lock
+        var victim = await AddVictimAsync(incident, retired);
+        var offender = await AddOffenderAsync(incident, retired);
+
+        await MergeAsync(survivor, retired);
+
+        // The officer's forms still hold the retired name.
+        await Send(new SaveIncidentVictimCommand(incident, victim, new IncidentVictimDetails
+        {
+            VictimType = "I",
+            NameId = retired,
+            OffenseCodes = ["13B"],
+            Age = "40",
+        }));
+        await Send(new SaveIncidentOffenderCommand(incident, offender, new IncidentOffenderDetails { NameId = retired }));
+
+        Assert.Equal((survivor, survivor), await NameIdsAsync(incident, victim, offender));
+    }
+
+    [Fact]
+    public async Task A_segment_left_on_the_retired_name_is_flagged_as_the_same_person()
+    {
+        var survivor = await CreateNameAsync("Carter", "Marcus", Dob);
+        var retired = await CreateNameAsync("Carter", "Marcus", Dob);
+        var incident = await IncidentWithOffenseAsync();
+        await AddVictimAsync(incident, survivor);
+        var left = await AddVictimAsync(incident, retired);
+        Assert.DoesNotContain((await Send(new GetIncidentNibrsQuery(incident))).Findings, f => f.ErrorNumber == string.Empty);
+
+        await MergeAsync(survivor, retired);
+
+        var finding = Assert.Single((await Send(new GetIncidentNibrsQuery(incident))).Findings, f => f.ErrorNumber == string.Empty);
+        Assert.Equal((NibrsFindingSeverity.Warning, (Guid?)left, "Victim 002"), (finding.Severity, finding.ItemId, finding.ItemLabel));
+        Assert.Contains("Victim 001 is the same person", finding.Message);
+
+        // Saving it again resolves the retired name, so the duplicate is refused rather than kept.
+        var ex = await Assert.ThrowsAsync<DomainException>(() => AddVictimAsync(incident, retired));
+        Assert.Equal("nibrs.victim.duplicate-name", ex.Code);
     }
 }
