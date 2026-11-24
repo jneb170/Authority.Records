@@ -52,7 +52,13 @@ public sealed record StateProfile(string Code)
 
     public static StateProfile Texas { get; } = new(UsStates.Texas);
 
-    public string Name => UsStates.NameOf(Code);
+    /// <summary>
+    /// Used when the agency's state could not be read (a failed lookup, or a super user with no agency):
+    /// no state's forms, code lists or statutes, so a failure never shows one state's to another.
+    /// </summary>
+    public static StateProfile Unknown { get; } = new(string.Empty);
+
+    public string Name => Code.Length == 0 ? "Unknown" : UsStates.NameOf(Code);
 
     public bool IsTexas => Code == UsStates.Texas;
 
@@ -86,13 +92,28 @@ public sealed record StateProfile(string Code)
     public const string TexasFilingStatementAuthority =
         "Texas Code of Criminal Procedure art. 2A.209 (formerly art. 2.1397); disclosure under art. 39.14.";
 
+    private const string TexasFilingStatementStatute = "Texas Code of Criminal Procedure art. 2A.209 (formerly art. 2.1397)";
+
     /// <summary>
-    /// The authority printed under the filing statement. Texas has a statute requiring the statement
-    /// itself; elsewhere it is the disclosure law the agency set, or nothing.
+    /// The statute that requires the filing statement itself, in short form for the certification
+    /// checkbox ("art. 2A.209" in Texas). Null where the state has none on file.
     /// </summary>
-    public string? FilingStatementAuthority(string? disclosureLaw) => IsTexas
-        ? TexasFilingStatementAuthority
-        : string.IsNullOrWhiteSpace(disclosureLaw) ? null : $"Disclosure under {disclosureLaw}.";
+    public string? FilingStatementStatute => IsTexas ? "art. 2A.209" : null;
+
+    /// <summary>
+    /// The authority printed under the filing statement: the statute requiring the statement, where the
+    /// state has one, and the disclosure law the statement cites (<paramref name="disclosureLaw"/>, the
+    /// agency's setting or the state default). Null when there is neither.
+    /// </summary>
+    public string? FilingStatementAuthority(string? disclosureLaw)
+    {
+        var law = string.IsNullOrWhiteSpace(disclosureLaw) ? null : disclosureLaw.Trim();
+        if (IsTexas)
+            return law is null || law == DefaultDisclosureLaw
+                ? TexasFilingStatementAuthority
+                : $"{TexasFilingStatementStatute}; disclosure under {law}.";
+        return law is null ? null : $"Disclosure under {law}.";
+    }
 
     /// <summary>
     /// Resolves the stored <see cref="ConfigurationKeys.AgencyState"/> value, falling back to

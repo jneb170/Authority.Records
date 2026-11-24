@@ -3,6 +3,7 @@
 @attribute [Authorize(Roles = RoleGroups.AgencyStaff)]
 @inject IJSRuntime JS
 @inject IAgencyStateService AgencyState
+@inject IActiveAgencyContext ActiveAgencyContext
 @implements IAsyncDisposable
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.JSInterop
@@ -92,7 +93,11 @@ else
     private bool? _available;
 
     protected override async Task OnInitializedAsync()
-        => _available = (await AgencyState.GetAsync()).State.HasTexasCitationForm;
+    {
+        // This layout has no MainLayout, so load the active agency before asking for its state.
+        await ActiveAgencyContext.EnsureLoadedAsync();
+        _available = (await AgencyState.GetAsync()).State.HasTexasCitationForm;
+    }
 
     private string SizeQuery => string.IsNullOrWhiteSpace(Size) ? string.Empty : $"&size={Uri.EscapeDataString(Size)}";
 

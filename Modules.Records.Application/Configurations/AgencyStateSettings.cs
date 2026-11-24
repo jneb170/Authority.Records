@@ -16,6 +16,13 @@ public sealed record AgencyStateSettings(StateProfile State, int AdultCriminalAg
         return new AgencyStateSettings(profile, profile.AdultCriminalAge(adultAge), profile.DisclosureLaw(disclosureLaw));
     }
 
+    /// <summary>
+    /// For when the agency's settings could not be read: no state's forms, code lists or statutes
+    /// (<see cref="StateProfile.Unknown"/>), so a failure fails closed rather than falling back to Texas.
+    /// </summary>
+    public static AgencyStateSettings Unknown { get; } =
+        new(StateProfile.Unknown, StateProfile.Unknown.DefaultAdultCriminalAge, null);
+
     /// <summary>The authority line printed under the prosecutor-filing statement, or null.</summary>
     public string? FilingStatementAuthority => State.FilingStatementAuthority(DisclosureLaw);
 

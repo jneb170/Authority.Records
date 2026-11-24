@@ -626,14 +626,14 @@ else if (_citation is not null)
                     <div class="col-sm-6 col-md-3">
                         <label class="form-label mb-1">Docket Number</label>
                         <input type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
-                               readonly="@(!_modifyMode)"
+                               readonly="@(!_modifyMode || !_hasTexasCitationForm)"
                                @bind="_editTexasDocketNumber"
                                placeholder="—" />
                     </div>
                     <div class="col-sm-6 col-md-2">
                         <label class="form-label mb-1">Page Number</label>
                         <input type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
-                               readonly="@(!_modifyMode)"
+                               readonly="@(!_modifyMode || !_hasTexasCitationForm)"
                                @bind="_editTexasPageNumber"
                                placeholder="—" />
                     </div>
@@ -1081,9 +1081,10 @@ else if (_citation is not null)
 
     protected override async Task OnInitializedAsync()
     {
-        _hasTexasCitationForm = (await AgencyState.GetAsync()).State.HasTexasCitationForm;
         _editContext = new EditContext(_editVm);
         await ActiveAgencyContext.EnsureLoadedAsync();
+        // After the active agency is known, so the tenant provider answers for the selected agency.
+        _hasTexasCitationForm = (await AgencyState.GetAsync()).State.HasTexasCitationForm;
         _currentUserId = TenantProvider.GetUserId();
         await LoadAsync();
         await LoadLockTimeoutAsync();

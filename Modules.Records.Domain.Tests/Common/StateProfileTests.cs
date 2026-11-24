@@ -50,6 +50,29 @@ public class StateProfileTests
         Assert.Equal("Disclosure under Penal Code section 1054.1.", other.FilingStatementAuthority("Penal Code section 1054.1"));
     }
 
+    [Fact]
+    public void Texas_AuthorityLine_FollowsAChangedDisclosureLaw()
+    {
+        Assert.Equal(StateProfile.TexasFilingStatementAuthority, StateProfile.Texas.FilingStatementAuthority(null));
+        Assert.Equal(
+            "Texas Code of Criminal Procedure art. 2A.209 (formerly art. 2.1397); disclosure under Article 39.14 as amended by SB 123.",
+            StateProfile.Texas.FilingStatementAuthority("Article 39.14 as amended by SB 123"));
+        Assert.Equal("art. 2A.209", StateProfile.Texas.FilingStatementStatute);
+        Assert.Null(StateProfile.FromConfigValue("CA").FilingStatementStatute);
+    }
+
+    [Fact]
+    public void Unknown_HasNoStateFeatures()
+    {
+        var unknown = StateProfile.Unknown;
+
+        Assert.False(unknown.IsTexas);
+        Assert.False(unknown.HasTexasCitationForm);
+        Assert.False(unknown.HasDpsOffenseCodeList);
+        Assert.Null(unknown.FilingStatementStatute);
+        Assert.Null(unknown.FilingStatementAuthority(null));
+    }
+
     [Theory]
     [InlineData("TX", null, 17)]
     [InlineData("TX", "18", 18)]

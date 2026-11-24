@@ -4,7 +4,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Net.Http.Headers;
 using Modules.Records.UI.Printing;
-using Modules.Records.UI.Services;
+using MediatR;
+using Modules.Records.Application.Configurations.Queries.GetAgencyStateSettings;
 using QuestPDF.Fluent;
 
 namespace Modules.Records.UI.Pages.Citations;
@@ -19,17 +20,20 @@ namespace Modules.Records.UI.Pages.Citations;
 public class TexasCitationPdfModel : PageModel
 {
     private readonly ICitationTexasPrintModelBuilder _builder;
-    private readonly IAgencyStateService _agencyState;
+    private readonly ISender _sender;
 
-    public TexasCitationPdfModel(ICitationTexasPrintModelBuilder builder, IAgencyStateService agencyState)
+    public TexasCitationPdfModel(ICitationTexasPrintModelBuilder builder, ISender sender)
     {
         _builder = builder;
-        _agencyState = agencyState;
+        _sender = sender;
     }
 
     public async Task<IActionResult> OnGetAsync(long recordNumber, bool download = false, string? size = null, CancellationToken cancellationToken = default)
     {
-        if (!(await _agencyState.GetAsync()).State.HasTexasCitationForm)
+        // Read from the database on every request, not the circuit's cache: if the state can't be read
+        // the query throws and no form is served.
+        var state = await _sender.Send(new GetAgencyStateSettingsQuery(), cancellationToken);
+        if (!state.State.HasTexasCitationForm)
             return NotFound();
 
         var model = await _builder.BuildAsync(recordNumber, cancellationToken);
