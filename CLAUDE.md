@@ -37,7 +37,7 @@ node scripts/demo-browser/smoke.js      # Playwright crawl: errors + screenshots
 scripts/run-local-demo.sh --stop
 ```
 
-In Claude Code cloud sessions the live site and the GHCR image are unreachable, `dotnet` isn't preinstalled (unless the session runs in the owner's `Authority.Records` cloud environment, whose setup script installs the .NET 10 SDK), and the Bootstrap CDN is blocked. The script and `scripts/demo-browser/lib.js` work around all of these. Read `.claude/skills/run-demo/SKILL.md` (the `run-demo` skill) before driving the app. It covers accounts, seeded record numbers, the per-visitor demo create quota, and Playwright gotchas.
+In Claude Code cloud sessions the live site and the GHCR image are unreachable, `dotnet` isn't preinstalled (unless the session runs in the owner's `Authority.Records` cloud environment, whose setup script installs the .NET 10 SDK). The script and `scripts/demo-browser/lib.js` work around both. Read `.claude/skills/run-demo/SKILL.md` (the `run-demo` skill) before driving the app. It covers accounts, seeded record numbers, the per-visitor demo create quota, and Playwright gotchas.
 
 ## Deployment
 
