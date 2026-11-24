@@ -391,4 +391,45 @@ public class CitationTexasPrintModelBuilderTests
 
         Assert.Equal(string.Empty, model!.OtherViolations);
     }
+
+    [Fact]
+    public async Task IssuedCompleteCitation_IsNotADraft()
+    {
+        var (builder, recordNumber) = Build(NewCitation());
+        var model = await builder.BuildAsync(recordNumber);
+
+        Assert.True(model!.IsIssued);
+        Assert.Empty(model.MissingElements);
+        Assert.False(model.IsDraft);
+    }
+
+    [Fact]
+    public async Task UnissuedCitation_IsADraft()
+    {
+        var (builder, recordNumber) = Build(NewCitation() with { IsIssued = false });
+        var model = await builder.BuildAsync(recordNumber);
+
+        Assert.True(model!.IsDraft);
+    }
+
+    [Fact]
+    public async Task IssuedCitationMissingRequiredElements_IsADraft_AndSaysWhatIsMissing()
+    {
+        // A citation issued before issue #124 can lack what a valid citation must carry.
+        var citation = NewCitation();
+        var problems = new[]
+        {
+            new CitationIssueProblem(CitationIssueRequirements.Court, "Court"),
+            new CitationIssueProblem(CitationIssueRequirements.Officer, "Officer's name"),
+        };
+        var builder = new CitationTexasPrintModelBuilder(
+            new FakeCitationService(citation, problems),
+            new FakePicklistService(new()),
+            new FakeLocationService());
+
+        var model = await builder.BuildAsync(citation.RecordNumber);
+
+        Assert.True(model!.IsDraft);
+        Assert.Equal(["Court", "Officer's name"], model.MissingElements);
+    }
 }

@@ -2,6 +2,8 @@ using System.Text.Json;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -29,6 +31,8 @@ public sealed class CreateNameHandler : IRequestHandler<CreateNameCommand, Creat
         var linked = await TryAutoLinkAsync(request, jurisdictionId, agencyId, cancellationToken);
         if (linked is not null)
             return linked;
+
+        var overridden = await CheckForDuplicatesAsync(request, jurisdictionId, agencyId, cancellationToken);
 
         var name = new Name(
             jurisdictionId,
@@ -66,9 +70,120 @@ public sealed class CreateNameHandler : IRequestHandler<CreateNameCommand, Creat
             request.ModusOperandi);
 
         _dbContext.Names.Add(name);
+
+        if (overridden.Count > 0)
+            AddDuplicateOverrideAudit(name, overridden, request.NotDuplicateReason, jurisdictionId, agencyId);
+
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         return new CreateNameResult(name.RecordNumber, LinkedToExisting: false);
+    }
+
+    /// <summary>The most candidates listed when a create is stopped.</summary>
+    internal const int MaxListedMatches = 10;
+
+    /// <summary>
+    /// Duplicate check on create (issue #128): scores the index against the entry the way the
+    /// possible-matches panel does, and stops the create with a
+    /// <see cref="PossibleDuplicateNameException"/> while a strong match has not been reviewed,
+    /// lacks a reason the agency asks for, or blocks outright (<see cref="NameCreateDuplicateCheck"/>).
+    /// Returns the strong matches the user reviewed and created past, for the audit entry.
+    /// </summary>
+    private async Task<IReadOnlyList<NameCreateMatch>> CheckForDuplicatesAsync(
+        CreateNameCommand request, Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)
+    {
+        var isPerson = request.NameType == NameTypes.Person;
+        var probe = new NameMatchProfile
+        {
+            NameType = request.NameType,
+            LastOrBusinessName = request.LastOrBusinessName,
+            FirstName = isPerson ? request.FirstName : null,
+            DateOfBirth = isPerson ? request.DateOfBirth : null,
+            SexId = isPerson ? request.SexId : null,
+            DriversLicenseNumber = isPerson ? request.DriversLicenseNumber : null,
+            DriversLicenseStateId = isPerson ? request.DriversLicenseStateId : null,
+            FbiNumber = isPerson ? request.FbiNumber : null,
+            SocialSecurityNumber = isPerson ? request.SocialSecurityNumber : null,
+            Phones = [request.PrimaryPhone, request.WorkPhone, request.OtherPhone],
+            IsUnidentified = isPerson && request.IsUnidentified
+        };
+
+        var scored = await new NameMatchFinder(_dbContext)
+            .FindAsync(jurisdictionId, probe, excludeNameId: null, cancellationToken);
+        if (scored.Count == 0)
+            return [];
+
+        string[] keys = [ConfigurationKeys.NameDuplicateIdentifierMatch, ConfigurationKeys.NameDuplicateStrongMatch];
+        var settings = await _dbContext.AgencyConfigurations
+            .AsNoTracking()
+            .Where(c => c.AgencyId == agencyId && keys.Contains(c.Key))
+            .Select(c => new { c.Key, c.Value })
+            .ToListAsync(cancellationToken);
+        string? Setting(string key) => settings.FirstOrDefault(s => s.Key == key)?.Value;
+        var identifierBlocks = NameDuplicateIdentifierModes.Blocks(Setting(ConfigurationKeys.NameDuplicateIdentifierMatch));
+        var strongNeedsReason = NameDuplicateStrongMatchModes.RequiresReason(Setting(ConfigurationKeys.NameDuplicateStrongMatch));
+
+        var gated = scored
+            .Select(s => new NameCreateMatch(
+                NameMatchCandidateDto.From(s.Candidate, s.Result),
+                NameCreateDuplicateCheck.ActionFor(s.Result, identifierBlocks, strongNeedsReason)))
+            .Where(m => m.Action != NameCreateMatchAction.None)
+            .OrderByDescending(m => m.Action == NameCreateMatchAction.Block) // a blocking match first, then by score
+            .Take(MaxListedMatches)
+            .ToList();
+        if (gated.Count == 0)
+            return [];
+
+        if (gated.Any(m => m.Action == NameCreateMatchAction.Block))
+            throw new PossibleDuplicateNameException(gated, reasonMissing: false);
+
+        // Confirmation covers the candidates the user was shown. One that has appeared since
+        // (another user's entry, or a change to this one) is shown before anything is created.
+        var reviewed = request.ReviewedMatchNameIds ?? [];
+        if (gated.Any(m => !reviewed.Contains(m.Candidate.NameId)))
+            throw new PossibleDuplicateNameException(gated, reasonMissing: false);
+
+        if (gated.Any(m => m.Action == NameCreateMatchAction.ConfirmWithReason)
+            && string.IsNullOrWhiteSpace(request.NotDuplicateReason))
+            throw new PossibleDuplicateNameException(gated, reasonMissing: true);
+
+        return gated;
+    }
+
+    /// <summary>
+    /// Records that a name was created although the user was shown strong matches: which ones,
+    /// on what evidence (codes only, never the matched values) and the reason given.
+    /// </summary>
+    private void AddDuplicateOverrideAudit(
+        Name name, IReadOnlyList<NameCreateMatch> matches, string? reason, Guid jurisdictionId, Guid agencyId)
+    {
+        var userId = _tenantProvider.GetUserId();
+        _dbContext.AuditLogReadModels.Add(AuditLogReadModel.Create(
+            id: Guid.NewGuid(),
+            eventId: Guid.NewGuid(),
+            eventType: NameDuplicateOverrideAudit.EventType,
+            severity: "Information",
+            occurredOnUtc: DateTime.UtcNow,
+            jurisdictionId: jurisdictionId,
+            aggregateId: name.Id,
+            aggregateVersion: name.Version,
+            recordType: "Name",
+            actionType: NameDuplicateOverrideAudit.ActionType,
+            userId: userId == Guid.Empty ? null : userId,
+            message: NameDuplicateOverrideAudit.Message,
+            payload: JsonSerializer.Serialize(new
+            {
+                NameId = name.Id,
+                Matches = matches.Select(m => new
+                {
+                    m.Candidate.NameId,
+                    m.Candidate.RecordNumber,
+                    Action = m.Action.ToString(),
+                    Evidence = m.Candidate.Evidence.Select(e => e.Code).ToList()
+                }).ToList(),
+                Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim()
+            }),
+            agencyId: agencyId));
     }
 
     /// <summary>
@@ -228,6 +343,15 @@ public sealed class CreateNameHandler : IRequestHandler<CreateNameCommand, Creat
 
     private static string? Join(string? number, string? extension) =>
         string.IsNullOrWhiteSpace(extension) ? number : $"{number} x{extension}";
+}
+
+/// <summary>Audit log values for a name created although strong matches were shown (issue #128).</summary>
+public static class NameDuplicateOverrideAudit
+{
+    public const string EventType = "NameCreatedDespiteMatches";
+    public const string ActionType = "CreatedDespiteMatches";
+    public const string Message =
+        "Name created after the user confirmed it is not the same as the existing names it matched.";
 }
 
 /// <summary>Audit log values for an automatic link made on name entry.</summary>

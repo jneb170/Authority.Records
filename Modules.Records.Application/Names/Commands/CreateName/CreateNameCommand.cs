@@ -4,6 +4,15 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Names.Commands.CreateName;
 
+/// <summary>
+/// Creates a name in the Master Name Index, after checking the index for the same person or
+/// business (issue #128). A strong existing match stops the create with a
+/// <see cref="PossibleDuplicateNameException"/> that lists the candidates. To create anyway, send
+/// the command again with the candidates the user reviewed in <see cref="ReviewedMatchNameIds"/>
+/// and, where the agency's settings ask for one, <see cref="NotDuplicateReason"/>. A match on an
+/// identifier (FBI number, SID, or driver licence number and state) with the same name blocks by
+/// default and cannot be overridden unless the agency allows it.
+/// </summary>
 [RequiresRole(RoleGroups.RecordWriters)]
 public sealed record CreateNameCommand(
     string NameType,
@@ -36,4 +45,9 @@ public sealed record CreateNameCommand(
     Guid? SkinToneId = null,
     bool IsUnidentified = false,
     string? FingerprintClassification = null,
-    string? ModusOperandi = null) : IRequest<CreateNameResult>, IRateLimitedCommand;
+    string? ModusOperandi = null,
+    IReadOnlyList<Guid>? ReviewedMatchNameIds = null,
+    string? NotDuplicateReason = null) : IRequest<CreateNameResult>, IRateLimitedCommand
+{
+    public const int MaxNotDuplicateReasonLength = 500;
+}

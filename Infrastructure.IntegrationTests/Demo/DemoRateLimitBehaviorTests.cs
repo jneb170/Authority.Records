@@ -1,4 +1,4 @@
-using Infrastructure.IntegrationTests.Common;
+﻿using Infrastructure.IntegrationTests.Common;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using MediatR;
 using Microsoft.Data.Sqlite;
@@ -200,19 +200,75 @@ public sealed class DemoRateLimitBehaviorTests : IDisposable
         Assert.True(nextCalled);
     }
 
+    [Fact]
+    public async Task DemoVisitor_AdminTestDataRun_DoesNotUseTheSharedCap()
+    {
+        // Issue #131: an Admin generated 600 records with /admin/test-data; a new visitor must
+        // still be able to create one.
+        var options = new DemoRateLimitOptions { MaxCreatesPerWindow = 30, MaxCreatesPerWindowAllVisitors = 5, WindowMinutes = 60 };
+        var admin = Guid.NewGuid();
+        await SeedIncidentsAsync(admin, DateTime.UtcNow, count: 20);
+
+        var nextCalled = false;
+        await Handle(SampleCommand(), isDemo: true, options, () => nextCalled = true,
+            demoAccounts: [_demoUserId]);
+
+        Assert.True(nextCalled);
+    }
+
+    [Fact]
+    public async Task DemoVisitor_SharedCap_CountsOnlyDemoAccountRecords()
+    {
+        var options = new DemoRateLimitOptions { MaxCreatesPerWindow = 30, MaxCreatesPerWindowAllVisitors = 5, WindowMinutes = 60 };
+        var visitorA = Guid.NewGuid();
+        var visitorB = Guid.NewGuid();
+        var admin = Guid.NewGuid();
+        await SeedIncidentsAsync(admin, DateTime.UtcNow, count: 50);
+        await SeedIncidentsAsync(visitorA, DateTime.UtcNow, count: 2);
+        await SeedIncidentsAsync(visitorB, DateTime.UtcNow, count: 2);
+
+        // 4 visitor records: under the cap of 5 though 54 records were made in the window.
+        var nextCalled = false;
+        await Handle(SampleCommand(), isDemo: true, options, () => nextCalled = true,
+            demoAccounts: [_demoUserId, visitorA, visitorB]);
+        Assert.True(nextCalled);
+
+        // One more visitor record reaches the cap: the quota still protects the public demo.
+        await SeedIncidentsAsync(visitorB, DateTime.UtcNow, count: 1);
+        nextCalled = false;
+        var ex = await Assert.ThrowsAsync<DemoLimitExceededException>(() =>
+            Handle(SampleCommand(), isDemo: true, options, () => nextCalled = true,
+                demoAccounts: [_demoUserId, visitorA, visitorB]));
+        Assert.Contains("demo is busy", ex.Message);
+        Assert.False(nextCalled);
+    }
+
+    [Fact]
+    public async Task DemoVisitor_TheirOwnRecords_CountTowardTheSharedCap()
+    {
+        var options = new DemoRateLimitOptions { MaxCreatesPerWindow = 30, MaxCreatesPerWindowAllVisitors = 3, WindowMinutes = 60 };
+        await SeedIncidentsAsync(_demoUserId, DateTime.UtcNow, count: 3);
+
+        await Assert.ThrowsAsync<DemoLimitExceededException>(() =>
+            Handle(SampleCommand(), isDemo: true, options, () => { }, demoAccounts: [_demoUserId]));
+    }
+
     private static CreateIncidentCommand SampleCommand(string description = "test") =>
         new(new IncidentDetails { IncidentNum = "INC-1", LocalNum = "L-1", Description = description });
 
+    /// <param name="demoAccounts">The users that are demo accounts; null treats every user as one.</param>
     private Task<long> Handle(
-        CreateIncidentCommand command, bool isDemo, DemoRateLimitOptions options, Action onNext)
-        => RunBehavior<CreateIncidentCommand, long>(command, 42L, isDemo, options, onNext);
+        CreateIncidentCommand command, bool isDemo, DemoRateLimitOptions options, Action onNext,
+        Guid[]? demoAccounts = null)
+        => RunBehavior<CreateIncidentCommand, long>(command, 42L, isDemo, options, onNext, demoAccounts);
 
     private Task<Guid> HandleUpload(
         UploadMugshotCommand command, bool isDemo, DemoRateLimitOptions options, Action onNext)
         => RunBehavior<UploadMugshotCommand, Guid>(command, Guid.NewGuid(), isDemo, options, onNext);
 
     private async Task<TResponse> RunBehavior<TRequest, TResponse>(
-        TRequest request, TResponse nextResult, bool isDemo, DemoRateLimitOptions options, Action onNext)
+        TRequest request, TResponse nextResult, bool isDemo, DemoRateLimitOptions options, Action onNext,
+        Guid[]? demoAccounts = null)
         where TRequest : notnull
     {
         using var scope = _provider.CreateScope();
@@ -222,6 +278,7 @@ public sealed class DemoRateLimitBehaviorTests : IDisposable
             new StubCurrentUser(isDemo),
             new FixedTenantProvider(_jurisdictionId, _demoUserId),
             db,
+            new StubDemoAccounts(demoAccounts),
             Options.Create(options));
 
         return await behavior.Handle(
@@ -270,6 +327,14 @@ public sealed class DemoRateLimitBehaviorTests : IDisposable
     {
         public bool IsInRole(string roleName) => false;
         public bool IsDemoUser { get; } = isDemo;
+    }
+
+    private sealed class StubDemoAccounts(Guid[]? demoAccounts) : IDemoAccountDirectory
+    {
+        public Task<IReadOnlySet<Guid>> FindDemoAccountsAsync(
+            IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlySet<Guid>>(
+                userIds.Where(id => demoAccounts is null || demoAccounts.Contains(id)).ToHashSet());
     }
 
     private sealed class FixedTenantProvider(Guid jurisdictionId, Guid userId) : ITenantProvider

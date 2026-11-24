@@ -20,7 +20,11 @@ namespace Modules.Records.Application
                 cfg.AddOpenBehavior(typeof(AuthorizationBehavior<,>));
                 cfg.AddOpenBehavior(typeof(DemoRateLimitBehavior<,>));
                 cfg.AddOpenBehavior(typeof(ValidationBehavior<,>));
+                // Innermost: record queries report a timed-out lock as free (issue #127).
+                cfg.AddOpenBehavior(typeof(LockExpiryBehavior<,>));
             });
+
+            services.AddTransient<Common.Locks.RecordLockStateResolver>();
 
             services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
 
@@ -32,6 +36,18 @@ namespace Modules.Records.Application
             // implementation; the null default keeps consumers safe for tests
             // and background services that don't have a current user.
             services.TryAddScoped<ICurrentUserContext, NullCurrentUserContext>();
+
+            // Shared.Infrastructure replaces this with the Identity-backed directory. The fallback
+            // counts every user as a demo account, so the all-visitors cap stays as strict as before.
+            services.TryAddScoped<IDemoAccountDirectory, AllUsersAreDemoAccounts>();
+
+            // Short-lived contexts for scoped services' lookups. Shared.Infrastructure replaces
+            // this with one that creates and disposes its own context.
+            services.TryAddScoped<IApplicationDbContextFactory, ContainerApplicationDbContextFactory>();
+
+            // Agency wall-clock "now" for the arrest and citation future-date rules (#134).
+            services.TryAddScoped<Domain.Abstractions.IAgencyTimeZoneProvider, AgencyTimeZoneProvider>();
+            services.TryAddScoped<IAgencyWallClock, AgencyWallClock>();
 
             return services;
         }

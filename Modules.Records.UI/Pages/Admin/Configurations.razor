@@ -125,8 +125,10 @@ else
                         <option value="@ConfigurationKeys.MapStartCoordinates" />
                         <option value="@ConfigurationKeys.LockTimeoutSeconds" />
                         <option value="@ConfigurationKeys.TimeZoneId" />
+                        <option value="@ConfigurationKeys.CitationIssueRequiredFields" />
+                        <option value="@ConfigurationKeys.CitationMinimumDaysToAppearance" />
                     </datalist>
-                    <div class="form-text">Well-known keys: <code>@ConfigurationKeys.IncidentFormat</code>, <code>@ConfigurationKeys.ArrestFormat</code>, <code>@ConfigurationKeys.CitationFormat</code> — control auto-generated record numbers. <code>@ConfigurationKeys.MapStartCoordinates</code> — map center (lat,lng) for the Google Maps picker. <code>@ConfigurationKeys.LockTimeoutSeconds</code> — how long (whole seconds) a record stays locked in modify mode before it expires (default @ConfigurationKeys.DefaultLockTimeoutSeconds). <code>@ConfigurationKeys.TimeZoneId</code> — time zone for printed dates/times such as the Texas citation, e.g. <code>America/Chicago</code> (default @ConfigurationKeys.DefaultTimeZoneId).</div>
+                    <div class="form-text">Well-known keys: <code>@ConfigurationKeys.IncidentFormat</code>, <code>@ConfigurationKeys.ArrestFormat</code>, <code>@ConfigurationKeys.CitationFormat</code> — control auto-generated record numbers. <code>@ConfigurationKeys.MapStartCoordinates</code> — map center (lat,lng) for the Google Maps picker. <code>@ConfigurationKeys.LockTimeoutSeconds</code> — how long (whole seconds) a record stays locked in modify mode before it expires (default @ConfigurationKeys.DefaultLockTimeoutSeconds). <code>@ConfigurationKeys.TimeZoneId</code> — time zone for printed dates/times such as the Texas citation, e.g. <code>America/Chicago</code> (default @ConfigurationKeys.DefaultTimeZoneId). <code>@ConfigurationKeys.CitationIssueRequiredFields</code> — what a citation must carry before it can be issued, beyond the legal minimum: any of <code>@string.Join(", ", CitationIssueRequirements.Optional.Select(x => x.Code))</code>, or <code>@CitationIssueRequirements.None</code> (default <code>@string.Join(",", CitationIssueRequirements.RecommendedOptional)</code>). <code>@ConfigurationKeys.CitationMinimumDaysToAppearance</code> — fewest days from issue to the court appearance, @ConfigurationKeys.LegalMinimumCitationDaysToAppearance to 60, never fewer than the Texas 10-day minimum for a traffic notice to appear (default @ConfigurationKeys.DefaultCitationMinimumDaysToAppearance).</div>
                 </div>
                 <div class="mb-3">
                     <label class="form-label">Value</label>
@@ -275,6 +277,8 @@ else
         ConfigurationKeys.MapStartCoordinates => "Map Starting Point",
         ConfigurationKeys.LockTimeoutSeconds => "Record Lock Timeout (seconds)",
         ConfigurationKeys.TimeZoneId => "Time Zone",
+        ConfigurationKeys.CitationIssueRequiredFields => "Citation: Required to Issue",
+        ConfigurationKeys.CitationMinimumDaysToAppearance => "Citation: Minimum Days to Court Appearance",
         _ => key
     };
 

@@ -12,10 +12,7 @@ public sealed class TimeoutLockExpirationStrategy<TAggregate>
         TimeSpan timeout,
         IClock clock)
     {
-        if (!aggregate.IsLocked || aggregate.LockedAtUtc == null)
-            return false;
-
-        var expiresAt = aggregate.LockedAtUtc.Value.Add(timeout);
-        return expiresAt > clock.UtcNow;
+        return aggregate.IsLocked
+            && LockTimeout.IsActive(aggregate.LockedAtUtc, timeout, clock.UtcNow);
     }
 }

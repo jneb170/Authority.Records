@@ -159,6 +159,11 @@
     /* ------------------------------------------------------------- */
     /* --------------------- TEXAS CORE MISDEMEANORS --------------- */
     /* ------------------------------------------------------------- */
+    /* Traffic offenses (Reckless Driving, Driving Without License, No Insurance) are not
+       collected by the UCR Program and carry no NIBRS code: ucrCode, nibrsGroup, crimeAgainst
+       and ucrCategory are empty. Only DUI, hit and run of a person and vehicular manslaughter
+       are reported (NIBRS User Manual, traffic offenses; Texas UCR Offense Code Table maps
+       TRC 545.401 Reckless Driving and TRC 521.025 to 999, not reportable). */
 
     {
       "offenseName": "Public Intoxication",
@@ -253,19 +258,19 @@
     {
       "offenseName": "Harassment",
       "ucrCategory": "Part II",
-      "nibrsGroup": "Group B",
+      "nibrsGroup": "Group A",
       "crimeAgainst": "Person",
-      "ucrCode": "90Z",
+      "ucrCode": "13C",
       "chargeLevel": "Misdemeanor",
       "stateClass": "Class B",
       "isCitationEligible": false
     },
     {
       "offenseName": "Reckless Driving",
-      "ucrCategory": "Part II",
-      "nibrsGroup": "Group B",
-      "crimeAgainst": "Society",
-      "ucrCode": "90Z",
+      "ucrCategory": "",
+      "nibrsGroup": "",
+      "crimeAgainst": "",
+      "ucrCode": "",
       "chargeLevel": "Misdemeanor",
       "stateClass": "Class B",
       "isCitationEligible": false
@@ -282,20 +287,20 @@
     },
     {
       "offenseName": "Driving Without License",
-      "ucrCategory": "Part II",
-      "nibrsGroup": "Group B",
-      "crimeAgainst": "Society",
-      "ucrCode": "90Z",
+      "ucrCategory": "",
+      "nibrsGroup": "",
+      "crimeAgainst": "",
+      "ucrCode": "",
       "chargeLevel": "Misdemeanor",
       "stateClass": "Class C",
       "isCitationEligible": true
     },
     {
       "offenseName": "No Insurance (FMFR)",
-      "ucrCategory": "Part II",
-      "nibrsGroup": "Group B",
-      "crimeAgainst": "Society",
-      "ucrCode": "90Z",
+      "ucrCategory": "",
+      "nibrsGroup": "",
+      "crimeAgainst": "",
+      "ucrCode": "",
       "chargeLevel": "Misdemeanor",
       "stateClass": "Class C",
       "isCitationEligible": true

@@ -78,10 +78,13 @@ public sealed class CitationTexasPrintModelBuilder : ICitationTexasPrintModelBui
         var name = citation.AtTimeOfName;
         var offense = citation.OffenseDetails;
         var vehicle = citation.Vehicle;
+        var issueProblems = await _citationService.GetIssueProblemsAsync(citation.Id) ?? [];
 
         return new CitationTexasPrintModel
         {
             RecordNumber = recordNumber,
+            IsIssued = citation.IsIssued,
+            MissingElements = issueProblems.Select(p => p.Message).ToList(),
             DocumentTitle = string.IsNullOrWhiteSpace(citation.CitationNum)
                 ? $"Citation {recordNumber}"
                 : $"Citation {citation.CitationNum}",
@@ -491,9 +494,7 @@ public sealed class CitationTexasPrintModelBuilder : ICitationTexasPrintModelBui
         if (!string.IsNullOrWhiteSpace(location.Address))
             return TrimCountry(location.Address.Trim());
 
-        var street = string.Join(' ', new[] { location.StreetNumber, location.StreetAddress }
-            .Where(p => !string.IsNullOrWhiteSpace(p))
-            .Select(p => p!.Trim()));
+        var street = Modules.Records.Application.Locations.LocationAddressFormatter.StreetLine(location); // #135
         if (!string.IsNullOrWhiteSpace(location.AptSuite))
             street = $"{street} {location.AptSuite.Trim()}".Trim();
 

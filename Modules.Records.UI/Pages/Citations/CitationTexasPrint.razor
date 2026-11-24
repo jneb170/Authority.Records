@@ -2,6 +2,7 @@
 @layout PrintLayout
 @attribute [Authorize(Roles = RoleGroups.AgencyStaff)]
 @inject IJSRuntime JS
+@inject ICitationService CitationService
 @implements IAsyncDisposable
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.JSInterop
@@ -9,6 +10,16 @@
 
 <AppPageTitle Title="@($"Citation #{RecordNumber}")" />
 
+@if (_loading)
+{
+    <LoadingSpinner />
+}
+else if (!_found)
+{
+    <RecordNotFound RecordType="Citation" RecordNumber="RecordNumber" ListUrl="/citations" ListLabel="citations" />
+}
+else
+{
 <div class="pdf-launcher">
     <div class="pdf-toolbar">
         <a class="pdf-btn pdf-btn-primary" href="@DownloadUrl">⬇ Download PDF</a>
@@ -19,6 +30,7 @@
 
     <iframe class="pdf-frame" src="@ViewUrl" title="Citation #@RecordNumber PDF"></iframe>
 </div>
+}
 
 <style>
     .pdf-launcher {
@@ -78,6 +90,28 @@
     [SupplyParameterFromQuery] public string? Size { get; set; }
 
     private IJSObjectReference? _printModule;
+    private bool _loading = true;
+    private bool _found;
+
+    // Check the citation exists before embedding its PDF, so a missing one shows the not-found state
+    // (and a 404) instead of a toolbar around an error page (issue #129).
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        try
+        {
+            _found = await CitationService.GetByRecordNumberAsync(RecordNumber) is not null;
+        }
+        catch
+        {
+            // Leave the PDF endpoint to report the problem, as before.
+            _found = true;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
 
     private string SizeQuery => string.IsNullOrWhiteSpace(Size) ? string.Empty : $"&size={Uri.EscapeDataString(Size)}";
 

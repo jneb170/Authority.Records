@@ -51,6 +51,15 @@ public sealed class CreateNameCommandValidator : AbstractValidator<CreateNameCom
 
         RuleFor(x => x.SocialSecurityNumber).ValidSocialSecurityNumber();
 
+        RuleFor(x => x.NotDuplicateReason)
+            .MaximumLength(CreateNameCommand.MaxNotDuplicateReasonLength)
+            .WithMessage($"The reason must not exceed {CreateNameCommand.MaxNotDuplicateReasonLength} characters.")
+            .When(x => x.NotDuplicateReason != null);
+
+        RuleFor(x => x.ReviewedMatchNameIds)
+            .Must(ids => ids!.Count <= 100).WithMessage("Too many reviewed matches.")
+            .When(x => x.ReviewedMatchNameIds != null);
+
         RuleFor(x => x.HeightInches)
             .InclusiveBetween(1, 120).WithMessage("Height must be between 1 and 120 inches.")
             .When(x => x.HeightInches.HasValue);

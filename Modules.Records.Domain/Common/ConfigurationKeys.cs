@@ -106,6 +106,24 @@ public static class ConfigurationKeys
     public const string DefaultTimeZoneId = "America/Chicago";
 
     /// <summary>
+    /// What creating a person does when an existing person in the jurisdiction holds the same
+    /// FBI number, SID, or driver licence number and state, the name matches too, and nothing
+    /// contradicts the match (issue #128). One of <see cref="NameDuplicateIdentifierModes"/>:
+    /// "Block" (default) refuses the create and offers the existing record; "RequireReason" lets
+    /// the user create anyway after giving a reason, which is audited.
+    /// </summary>
+    public const string NameDuplicateIdentifierMatch = "NameDuplicateIdentifierMatch";
+
+    /// <summary>
+    /// What creating a name does when an existing name is a strong match that an identifier does
+    /// not settle, such as the same last name, first name and date of birth (issue #128). One of
+    /// <see cref="NameDuplicateStrongMatchModes"/>: "Confirm" (default) lists the candidates and
+    /// creates only once the user confirms the entry is a different person; "RequireReason" also
+    /// asks for a reason. The confirmation is audited either way.
+    /// </summary>
+    public const string NameDuplicateStrongMatch = "NameDuplicateStrongMatch";
+
+    /// <summary>
     /// What happens when an incident report is opened. One of <see cref="CaseIntakeModes"/>:
     /// "Queue" (default) opens an unassigned case for a supervisor to screen and assign;
     /// "ReportingOfficer" opens it already assigned to the officer who wrote the report, which
@@ -173,6 +191,40 @@ public static class ConfigurationKeys
     /// receiving office's own rule, not the statutory release periods, so the agency sets it.
     /// </summary>
     public const string CaseFilingInCustodyDays = "CaseFilingInCustodyDays";
+
+    /// <summary>
+    /// Which citation elements, beyond the ones the law requires, must be filled in before a citation
+    /// can be issued: codes from <see cref="CitationIssueRequirements.Optional"/> separated by commas
+    /// (for example "ViolationStatute,OfficerIdentifier"), or "None". The legal minimum (defendant
+    /// name and address, offense, its date, time and place, officer, court and court address, and the
+    /// appearance date and time) is always required and cannot be removed here. Unset means
+    /// <see cref="CitationIssueRequirements.RecommendedOptional"/>.
+    /// </summary>
+    public const string CitationIssueRequiredFields = "CitationIssueRequiredFields";
+
+    /// <summary>
+    /// The fewest days between a citation's issue date and the court appearance it sets. A whole
+    /// number from <see cref="LegalMinimumCitationDaysToAppearance"/> (10) to 60: an agency may set a
+    /// longer minimum, never a shorter one. Defaults to <see cref="DefaultCitationMinimumDaysToAppearance"/>
+    /// when unset or unparsable; a stored value under 10 (saved before the floor existed) is read as 10.
+    /// </summary>
+    public const string CitationMinimumDaysToAppearance = "CitationMinimumDaysToAppearance";
+
+    /// <summary>
+    /// The floor under <see cref="CitationMinimumDaysToAppearance"/>: 10 days, the minimum Texas sets for
+    /// a traffic notice to appear unless the person demands an earlier hearing (Transportation Code
+    /// sec. 543.006(a), verified 2026-11-22). A citation record does not reliably say whether it is a
+    /// traffic notice to appear (the offense may be free text, with no linked charge or violation
+    /// box), so the floor applies to every citation. That is stricter than the law for non-traffic
+    /// citations, which configuration may be.
+    /// </summary>
+    public const int LegalMinimumCitationDaysToAppearance = 10;
+
+    /// <summary>
+    /// Fallback for <see cref="CitationMinimumDaysToAppearance"/>: the legal floor,
+    /// <see cref="LegalMinimumCitationDaysToAppearance"/>.
+    /// </summary>
+    public const int DefaultCitationMinimumDaysToAppearance = LegalMinimumCitationDaysToAppearance;
 
     /// <summary>
     /// What an incident report must contain before it can be opened (leave Draft) and again before

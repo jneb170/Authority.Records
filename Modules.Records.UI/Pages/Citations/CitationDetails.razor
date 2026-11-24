@@ -30,6 +30,10 @@ else if (_error is not null)
 {
     <div class="alert alert-danger">@_error</div>
 }
+else if (_citation is null)
+{
+    <RecordNotFound RecordType="Citation" RecordNumber="RecordNumber" ListUrl="/citations" ListLabel="citations" />
+}
 else if (_citation is not null)
 {
     <div style="display:contents" @onchange="OnEditActivity">
@@ -88,6 +92,27 @@ else if (_citation is not null)
 
     <StatusMessage Kind="error" Message="@_actionError" OnDismiss="() => _actionError = null" />
     <StatusMessage Kind="success" Message="@_saveSuccessMessage" OnDismiss="() => _saveSuccessMessage = null" />
+
+    @if (_issueProblems is { Count: > 0 })
+    {
+        <div class="alert @(_citation.IsIssued ? "alert-danger" : "alert-warning") py-2" role="status" data-testid="citation-issue-checklist">
+            @if (_citation.IsIssued)
+            {
+                <strong><i class="bi bi-exclamation-octagon-fill me-1" aria-hidden="true"></i>This citation was issued without everything a citation must carry.</strong>
+                <span> It prints marked "Draft — not valid". Missing:</span>
+            }
+            else
+            {
+                <strong><i class="bi bi-list-check me-1" aria-hidden="true"></i>Before this citation can be issued:</strong>
+            }
+            <ul class="mb-0 mt-1">
+                @foreach (var problem in _issueProblems)
+                {
+                    <li>@problem.Message</li>
+                }
+            </ul>
+        </div>
+    }
 
     <!-- Modify Mode Bar -->
     <div class="record-toolbar mb-3">
@@ -930,6 +955,7 @@ else if (_citation is not null)
 
     private Guid _citationId;
     private CitationDto? _citation;
+    private IReadOnlyList<CitationIssueProblem>? _issueProblems;
     private IReadOnlyList<IncidentCitationLinkDto>? _linkedIncidents;
     private IReadOnlyList<RecordChargeDto>? _charges;
     private IReadOnlyList<IncidentDto>? _allIncidents;
@@ -1134,7 +1160,6 @@ else if (_citation is not null)
             _citation = await CitationService.GetByRecordNumberAsync(RecordNumber);
             if (_citation is not null)
                 _citationId = _citation.Id;
-            if (_citation is null) _error = "Citation not found.";
 
             if (_citation is not null && !_modifyMode)
             {
@@ -1166,6 +1191,7 @@ else if (_citation is not null)
 
                 _linkedIncidents = await CitationService.GetLinkedIncidentsAsync(_citationId);
                 _charges = await ChargeService.GetByCitationAsync(_citationId);
+                _issueProblems = await CitationService.GetIssueProblemsAsync(_citationId);
 
                 if (_modifyMode)
                     _allIncidents = await IncidentService.GetByJurisdictionAsync();
@@ -1535,7 +1561,15 @@ else if (_citation is not null)
         _lockTimeout = LockTimeout.FromConfigValue(cfg?.Value);
     }
 
-    private Task IssueAsync() => RunActionAsync(() => CitationService.IssueAsync(_citationId));
+    // Issuing checks the saved record, so unsaved edits are saved first (issue #124).
+    private async Task IssueAsync()
+    {
+        if (HasPendingChanges && !await TrySaveAsync())
+            return;
+
+        _saveSuccessMessage = null;
+        await RunActionAsync(() => CitationService.IssueAsync(_citationId));
+    }
 
     private async Task SoftDeleteAsync()
     {
@@ -2247,14 +2281,8 @@ else if (_citation is not null)
         }
     }
 
-    private static string FormatLocationDisplay(LocationDto loc)
-    {
-        var parts = new List<string>();
-        if (!string.IsNullOrWhiteSpace(loc.StreetNumber))  parts.Add(loc.StreetNumber);
-        if (!string.IsNullOrWhiteSpace(loc.StreetAddress)) parts.Add(loc.StreetAddress);
-        if (!string.IsNullOrWhiteSpace(loc.City))          parts.Add(loc.City);
-        return string.Join(" ", parts);
-    }
+    // Shared address format, street type included (#135).
+    private static string FormatLocationDisplay(LocationDto loc) => Modules.Records.Application.Locations.LocationAddressFormatter.ShortAddress(loc);
 
     private static string? NullIfWhiteSpace(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

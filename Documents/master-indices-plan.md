@@ -387,6 +387,20 @@ job feeding a review queue.
   as the identity fields are filled (300 ms after the last change; an SSN only once it has nine
   digits) and lists up to ten candidates with their evidence and links that open in a new tab.
   It only reads.
+- **Duplicate check on create** (issue #128): the panel only advises, so `CreateNameHandler` runs
+  `NameMatchFinder` again on save and `NameCreateDuplicateCheck` decides per candidate. The same
+  FBI number, SID, or licence number and state, with the name agreeing and no conflict, blocks
+  (agency setting `NameDuplicateIdentifierMatch`: `Block` default, or `RequireReason`). The same
+  identifier with a conflict or another name, or the same SSN, needs a reason. Any other strong
+  match (same name and date of birth) needs confirmation (`NameDuplicateStrongMatch`: `Confirm`
+  default, or `RequireReason`). A stopped create throws `PossibleDuplicateNameException` with the
+  candidates; the caller sends it again with `ReviewedMatchNameIds` (a confirmation covers only
+  the candidates shown) and `NotDuplicateReason`, and the create is audited as
+  `NameCreatedDespiteMatches` with evidence codes and the reason. `Components/NameDuplicateReview.razor`
+  shows the candidates on `NameCreate.razor` and in the quick create of `NameSearchModal.razor`
+  (arrests, citations, incident persons), with "use this record" and "create anyway". No unique
+  index on licence number and state: the override, merged-away records and existing data would
+  all break it.
 - **Duplicate job and queue**: `NameDuplicateCandidate` (one row per pair, smaller id first) with
   Open, Dismissed ("not the same") and Closed (no longer matches, or a name was deleted). The scan
   (`Names/Duplicates/Commands/ScanNameDuplicates`) runs `NameMatchFinder` for each name created or

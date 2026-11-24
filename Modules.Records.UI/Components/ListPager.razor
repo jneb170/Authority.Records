@@ -1,0 +1,58 @@
+@using Modules.Records.Application.Common.Paging
+
+@* Previous / next and page size for a server-paged list (issue #130). The list page owns the
+   page number and size, asks the server for that page, and passes the result back here. *@
+
+@if (TotalCount > 0)
+{
+    <nav class="list-pager" aria-label="@AriaLabel">
+        <div class="list-pager-range" aria-live="polite">
+            Showing <strong>@FirstItemNumber</strong>–<strong>@LastItemNumber</strong> of <strong>@TotalCount</strong>
+        </div>
+        <div class="list-pager-controls">
+            <label class="list-pager-size">
+                <span>Rows per page</span>
+                <select class="form-select form-select-sm" value="@PageSize" disabled="@Disabled"
+                        @onchange="HandlePageSizeChanged" aria-label="Rows per page">
+                    @foreach (var size in ListPaging.PageSizeOptions)
+                    {
+                        <option value="@size">@size</option>
+                    }
+                </select>
+            </label>
+            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(Disabled || PageNumber <= 1)"
+                    @onclick="() => GoToAsync(PageNumber - 1)" aria-label="Previous page">
+                <i class="bi bi-chevron-left me-1" aria-hidden="true"></i>Previous
+            </button>
+            <span class="list-pager-page">Page @PageNumber of @TotalPages</span>
+            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(Disabled || PageNumber >= TotalPages)"
+                    @onclick="() => GoToAsync(PageNumber + 1)" aria-label="Next page">
+                Next<i class="bi bi-chevron-right ms-1" aria-hidden="true"></i>
+            </button>
+        </div>
+    </nav>
+}
+
+@code {
+    [Parameter, EditorRequired] public int PageNumber { get; set; }
+    [Parameter, EditorRequired] public int PageSize { get; set; }
+    [Parameter, EditorRequired] public int TotalCount { get; set; }
+    /// <summary>Rows on the current page, for the "Showing x–y" range.</summary>
+    [Parameter, EditorRequired] public int ItemCount { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public string AriaLabel { get; set; } = "Pages";
+    [Parameter] public EventCallback<int> OnPageChanged { get; set; }
+    [Parameter] public EventCallback<int> OnPageSizeChanged { get; set; }
+
+    private int TotalPages => TotalCount == 0 ? 1 : (int)Math.Ceiling(TotalCount / (double)PageSize);
+    private int FirstItemNumber => TotalCount == 0 ? 0 : ((PageNumber - 1) * PageSize) + 1;
+    private int LastItemNumber => TotalCount == 0 ? 0 : FirstItemNumber + ItemCount - 1;
+
+    private Task GoToAsync(int page) =>
+        page < 1 || page > TotalPages || page == PageNumber ? Task.CompletedTask : OnPageChanged.InvokeAsync(page);
+
+    private Task HandlePageSizeChanged(ChangeEventArgs e) =>
+        int.TryParse(e.Value?.ToString(), out var size) && size != PageSize
+            ? OnPageSizeChanged.InvokeAsync(size)
+            : Task.CompletedTask;
+}
