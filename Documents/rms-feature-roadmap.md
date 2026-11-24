@@ -197,7 +197,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | ID | Feature | Tier | Effort | Value | Status |
 |---|---|---|---|---|---|
 | 0.x | The twelve open defects from #123 to #135 | 0 | S each | 4 | Open issues |
-| 0.1 | Always-on public demo: automatic rollback, uptime alerts, nightly reset, feature switches, landing page | 0 | M | 4 | In progress: health endpoint, automatic rollback and hourly check done |
+| 0.1 | Always-on public demo: automatic rollback, uptime alerts, nightly reset, feature switches, landing page | 0 | M | 4 | In progress: health endpoint, automatic rollback, hourly check and nightly reset done |
 | 1.1 | Supervisor report review and approval | 1 | M | 5 | Not built |
 | 1.2 | NIBRS completion: clearance, arrestee, Group B, Texas segments, resubmission | 1 | L | 5 | Partly in #181 |
 | 1.3 | Permissions model: units, assignments, module access, scoped permissions, record restrictions, default roles | 1 | L | 5 | Six flat roles |
@@ -302,7 +302,7 @@ Some may already be partly fixed by later work (for example `CorrectChargeCodes`
 
 ### 0.1 Always-on public demo
 
-Effort M · Value 4 · Status: in progress. Done: `/health`, automatic rollback with a pre-deploy database snapshot, the post-deploy visitor check from GitHub, and an hourly check that emails on failure. Still to do: the external uptime monitor (an owner setup step, in `Documents/aws-deployment-guide.md`), nightly reset, feature switches, landing page · Depends on: nothing to build; later stage with 1.6D (the reset moves to PostgreSQL)
+Effort M · Value 4 · Status: in progress. Done: `/health`, automatic rollback with a pre-deploy database snapshot, the post-deploy visitor check from GitHub, an hourly check that emails on failure, and a nightly reset to the seeded data (`.github/workflows/demo-reset.yml`). Still to do: the external uptime monitor (an owner setup step, in `Documents/aws-deployment-guide.md`), feature switches, landing page · Depends on: nothing to build; later stage with 1.6D (the reset moves to PostgreSQL)
 
 Not an open defect, but placed in tier 0 because the demo is public now. See
 [Always demo-ready](#always-demo-ready).
