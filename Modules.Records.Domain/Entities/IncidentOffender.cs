@@ -86,6 +86,9 @@ public sealed class IncidentOffender
         AddedByUserId = userId;
     }
 
+    /// <summary>Points the segment at another name, for a name merge or unmerge. The descriptors stay as reported.</summary>
+    internal void MoveNameLink(Guid toNameId) => NameId = toNameId;
+
     internal void Apply(IncidentOffenderDetails details)
     {
         if (IsUnknown)

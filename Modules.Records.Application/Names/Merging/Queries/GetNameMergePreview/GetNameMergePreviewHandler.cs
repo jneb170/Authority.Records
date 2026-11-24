@@ -80,13 +80,16 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
             .Where(i => i.JurisdictionId == name.JurisdictionId && i.IndexType == MasterIndexTypes.Name && i.IndexEntryId == name.Id)
             .WhereAgencyScoped(agencyId)
             .CountAsync(cancellationToken);
+        var nibrsSegments = await _db.Incidents
+            .Where(i => i.Victims.Any(v => v.NameId == name.Id) || i.Offenders.Any(o => o.NameId == name.Id))
+            .SumAsync(i => i.Victims.Count(v => v.NameId == name.Id) + i.Offenders.Count(o => o.NameId == name.Id), cancellationToken);
         var photos = await _db.MugshotLinks.CountAsync(
             l => l.OwnerType == MugshotOwnerTypes.Name && l.OwnerId == name.Id, cancellationToken);
         var detailRows = NameProfileItemKinds.All.Sum(kind => name.ProfileItems(kind).Count(i => !i.IsRemoved));
 
         return new NameMergeSideDto(
             name.Id, name.RecordNumber, name.NameType, DisplayName(name), name.DateOfBirth,
-            arrests, citations, filings, involvements, photos, detailRows);
+            arrests, citations, filings, involvements, nibrsSegments, photos, detailRows);
     }
 
     private async Task<IReadOnlyList<NameMergeFieldDto>> FieldsAsync(Name first, Name second, CancellationToken cancellationToken)

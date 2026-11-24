@@ -438,8 +438,8 @@ an item mostly touches:
   `DependencyInjection.cs` and the read-model rebuild list are touched by most new
   modules. Keep those edits small and merge `master` often.
 - **Merge the in-flight PRs first.** #180, #181 and #183 are the base of the Indices and
-  NIBRS tracks. #181 notes one gap to close when it merges: a name merge does not yet move
-  NIBRS victims and offenders to the surviving name.
+  NIBRS tracks. The gap #181 noted, that a name merge did not move NIBRS victims and
+  offenders to the surviving name, is closed: merge and unmerge now move them.
 - **Master is always demo-ready.** The public demo deploys from every merge to `master`,
   and anyone may open it at any time. Unfinished features merge switched off for the demo
   agency and are switched on when presentable; migrations must keep the seeded demo data

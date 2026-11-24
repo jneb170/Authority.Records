@@ -28,6 +28,7 @@ public sealed record NameMergeSideDto(
     int Citations,
     int Filings,
     int Involvements,
+    int NibrsSegments,
     int Photos,
     int DetailRows);
 

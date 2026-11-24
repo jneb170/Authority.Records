@@ -18,6 +18,12 @@ public static class NameLinkRecordTypes
     /// <summary>A person or business involved in a report in a role (victim, witness ...).</summary>
     public const string Involvement = "Involvement";
 
+    /// <summary>A NIBRS victim segment on an incident. Moved by a merge or unmerge only.</summary>
+    public const string IncidentVictim = "IncidentVictim";
+
+    /// <summary>A NIBRS offender segment on an incident. Moved by a merge or unmerge only.</summary>
+    public const string IncidentOffender = "IncidentOffender";
+
     /// <summary>A photo of the name. Moved by a merge only.</summary>
     public const string Mugshot = "Mugshot";
 
@@ -35,6 +41,8 @@ public static class NameLinkRecordTypes
         Citation => "citation",
         CaseFiling => "prosecutor filing",
         Involvement => "report involvement",
+        IncidentVictim => "NIBRS victim",
+        IncidentOffender => "NIBRS offender",
         Mugshot => "photo",
         Employer => "employer entry",
         _ => "record"
