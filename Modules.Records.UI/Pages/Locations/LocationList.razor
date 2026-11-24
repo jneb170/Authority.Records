@@ -8,6 +8,8 @@
 @using Modules.Records.Application.DTOs
 @using Modules.Records.Domain.Common
 @using Modules.Records.UI.Services
+@using Modules.Records.Application.Common.Paging
+@using Modules.Records.Application.Locations.Queries.GetLocationsPage
 
 <AppPageTitle Title="Locations (MLI)" />
 
@@ -62,7 +64,7 @@
 }
 </div>
 
-@if (!_loading && _error is null && _locations is not null)
+@if (!_loading && _error is null && _page is not null)
 {
     <div class="list-results-summary">
         <div class="list-results-count">
@@ -87,7 +89,7 @@
 {
     <LoadingSpinner />
 }
-else if (_locations is not null)
+else if (_page is not null)
 {
         <div class="table-responsive list-table-shell">
         <table class="table table-hover list-page-table">
@@ -113,13 +115,13 @@ else if (_locations is not null)
                 </tr>
             </thead>
             <tbody>
-                @if (!SortedLocations.Any())
+                @if (Rows.Count == 0)
                 {
                     <EmptyState Columns="@(_canDelete ? 7 : 6)"
                                 Message="@(ActiveFilterCount > 0 ? "No locations match your filters." : "No locations recorded.")"
                                 SubMessage="@(ActiveFilterCount > 0 ? "Adjust or clear the filters above to see more results." : "Create a location record to build your Master Location Index.")" />
                 }
-                @foreach (var loc in SortedLocations)
+                @foreach (var loc in Rows)
                 {
                     <tr>
                         @if (_canDelete)
@@ -140,6 +142,9 @@ else if (_locations is not null)
             </tbody>
         </table>
         </div>
+        <ListPager PageNumber="@_page.PageNumber" PageSize="@_page.PageSize" TotalCount="@_page.TotalCount"
+                   ItemCount="@Rows.Count" Disabled="@_paging" AriaLabel="Location list pages"
+                   OnPageChanged="GoToPageAsync" OnPageSizeChanged="ChangePageSizeAsync" />
 }
 
 <ConfirmDialog Visible="_showDeleteConfirm"
@@ -150,9 +155,10 @@ else if (_locations is not null)
 
 @code {
     private bool _filterExpanded = false;
-    private IReadOnlyList<LocationDto>? _locations;
+    private PagedResult<LocationDto>? _page;
     private Dictionary<Guid, string> _lockUserNames = [];
     private bool _loading = true;
+    private bool _paging;
     private string? _error;
     private string? _successMessage;
 
@@ -161,31 +167,38 @@ else if (_locations is not null)
     private Guid   _deleteTargetId;
     private string _deleteTargetAddress = string.Empty;
 
-    // Sort state
-    private string _sortColumn    = "num";
+    // Sort and page state. Filtering, sorting and paging all run in the database (issue #130),
+    // so the circuit holds one page of locations, not the whole index.
+    private string _sortColumn    = LocationListSortFields.RecordNumber;
     private bool   _sortAscending = false;
+    private int    _pageNumber    = 1;
+    private int    _pageSize      = ListPaging.DefaultPageSize;
 
-    private IEnumerable<LocationDto> SortedLocations =>
-        _locations is null ? [] :
-        (_sortColumn, _sortAscending) switch
-        {
-            ("num",     true)  => _locations.OrderBy(x => x.RecordNumber),
-            ("num",     false) => _locations.OrderByDescending(x => x.RecordNumber),
-            ("address", true)  => _locations.OrderBy(x => x.StreetAddress),
-            ("address", false) => _locations.OrderByDescending(x => x.StreetAddress),
-            ("city",    true)  => _locations.OrderBy(x => x.City),
-            ("city",    false) => _locations.OrderByDescending(x => x.City),
-            ("zip",     true)  => _locations.OrderBy(x => x.Zip),
-            ("zip",     false) => _locations.OrderByDescending(x => x.Zip),
-            ("place",   true)  => _locations.OrderBy(x => x.CommonPlaceName),
-            ("place",   false) => _locations.OrderByDescending(x => x.CommonPlaceName),
-            _                  => _locations.OrderByDescending(x => x.RecordNumber),
-        };
+    // The query last applied with Search, without its sort and page. Paging and sorting use it,
+    // not filter fields edited since and not yet searched.
+    private GetLocationsPageQuery _appliedFilters = new();
 
-    private void SortBy(string column)
+    private IReadOnlyList<LocationDto> Rows => _page?.Items ?? [];
+
+    private async Task SortBy(string column)
     {
         if (_sortColumn == column) _sortAscending = !_sortAscending;
         else { _sortColumn = column; _sortAscending = true; }
+        _pageNumber = 1;
+        await LoadPageAsync(showSpinner: false);
+    }
+
+    private async Task GoToPageAsync(int page)
+    {
+        _pageNumber = page;
+        await LoadPageAsync(showSpinner: false);
+    }
+
+    private async Task ChangePageSizeAsync(int size)
+    {
+        _pageSize = size;
+        _pageNumber = 1;
+        await LoadPageAsync(showSpinner: false);
     }
 
     private void ToggleFilter() => _filterExpanded = !_filterExpanded;
@@ -202,7 +215,7 @@ else if (_locations is not null)
     private Guid?  _filterStateId;
     private string _filterZip             = string.Empty;
     private string _filterCommonPlaceName = string.Empty;
-    private int VisibleCount => _locations?.Count ?? 0;
+    private int VisibleCount => _page?.TotalCount ?? 0;
     private int ActiveFilterCount =>
         (string.IsNullOrWhiteSpace(_filterAddressContains) ? 0 : 1) +
         (string.IsNullOrWhiteSpace(_filterCity) ? 0 : 1) +
@@ -222,19 +235,7 @@ else if (_locations is not null)
         _canDelete = await AuthState.IsInRoleGroupAsync(RoleGroups.AdminOrSupervisor);
         _canWrite = await AuthState.IsInRoleGroupAsync(RoleGroups.RecordWriters);
         ShortcutService.OnNew += HandleShortcutNew;
-        try
-        {
-            _locations = await LocationService.GetByJurisdictionAsync();
-            await ResolveLockedUsersAsync();
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
-        }
-        finally
-        {
-            _loading = false;
-        }
+        await LoadPageAsync(showSpinner: true);
     }
 
     private void HandleShortcutNew() => InvokeAsync(() => { if (_canWrite) Nav.NavigateTo("/locations/create"); });
@@ -244,11 +245,39 @@ else if (_locations is not null)
     private string? GetLockName(Guid? userId) =>
         userId.HasValue ? _lockUserNames.GetValueOrDefault(userId.Value) : null;
 
+    /// <summary>Reads the current page with the applied filters and sort.</summary>
+    private async Task LoadPageAsync(bool showSpinner)
+    {
+        if (showSpinner) _loading = true;
+        _paging = true;
+        _error = null;
+        try
+        {
+            _page = await LocationService.GetPageAsync(_appliedFilters with
+            {
+                SortField = _sortColumn,
+                SortDescending = !_sortAscending,
+                PageNumber = _pageNumber,
+                PageSize = _pageSize
+            });
+            _pageNumber = _page.PageNumber; // a page past the end comes back as the last page
+            await ResolveLockedUsersAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+            _paging = false;
+        }
+    }
+
     private async Task ResolveLockedUsersAsync()
     {
-        if (_locations is null) return;
-        var ids = _locations.Where(l => l.IsLocked && l.LockedByUserId.HasValue)
-                            .Select(l => l.LockedByUserId!.Value).Distinct();
+        var ids = Rows.Where(l => l.IsLocked && l.LockedByUserId.HasValue)
+                      .Select(l => l.LockedByUserId!.Value).Distinct();
         _lockUserNames = await UserLookupService.GetDisplayNamesAsync(ids);
     }
 
@@ -267,37 +296,32 @@ else if (_locations is not null)
         try
         {
             await LocationService.SoftDeleteAsync(_deleteTargetId);
-            _locations = await LocationService.GetByJurisdictionAsync();
-            await ResolveLockedUsersAsync();
-            _successMessage = string.IsNullOrWhiteSpace(_deleteTargetAddress)
-                ? "Location deleted."
-                : $"Location \"{_deleteTargetAddress}\" deleted.";
-        }
-        catch (Exception ex) { _error = ex.Message; }
-    }
-
-    private async Task RunSearchAsync()
-    {
-        _loading = true;
-        _error   = null;
-        try
-        {
-            _locations = await LocationService.SearchAsync(
-                addressContains: string.IsNullOrWhiteSpace(_filterAddressContains) ? null : _filterAddressContains,
-                city:            string.IsNullOrWhiteSpace(_filterCity)            ? null : _filterCity,
-                stateId:         _filterStateId,
-                zip:             string.IsNullOrWhiteSpace(_filterZip)             ? null : _filterZip,
-                commonPlaceName: string.IsNullOrWhiteSpace(_filterCommonPlaceName) ? null : _filterCommonPlaceName);
-            await ResolveLockedUsersAsync();
         }
         catch (Exception ex)
         {
             _error = ex.Message;
+            return;
         }
-        finally
+
+        await LoadPageAsync(showSpinner: false);
+        if (_error is null)
         {
-            _loading = false;
+            _successMessage = string.IsNullOrWhiteSpace(_deleteTargetAddress)
+                ? "Location deleted."
+                : $"Location \"{_deleteTargetAddress}\" deleted.";
         }
+    }
+
+    private async Task RunSearchAsync()
+    {
+        _appliedFilters = new GetLocationsPageQuery(
+            AddressContains: string.IsNullOrWhiteSpace(_filterAddressContains) ? null : _filterAddressContains,
+            City:            string.IsNullOrWhiteSpace(_filterCity)            ? null : _filterCity,
+            StateId:         _filterStateId,
+            Zip:             string.IsNullOrWhiteSpace(_filterZip)             ? null : _filterZip,
+            CommonPlaceName: string.IsNullOrWhiteSpace(_filterCommonPlaceName) ? null : _filterCommonPlaceName);
+        _pageNumber = 1;
+        await LoadPageAsync(showSpinner: true);
     }
 
     private async Task ClearFiltersAsync()
@@ -307,21 +331,7 @@ else if (_locations is not null)
         _filterStateId         = null;
         _filterZip             = string.Empty;
         _filterCommonPlaceName = string.Empty;
-        _loading = true;
-        _error   = null;
-        try
-        {
-            _locations = await LocationService.GetByJurisdictionAsync();
-            await ResolveLockedUsersAsync();
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
-        }
-        finally
-        {
-            _loading = false;
-        }
+        await RunSearchAsync();
     }
 
     private static string FormatAddress(LocationDto loc)
