@@ -76,8 +76,9 @@ internal static class CitationIssueReadiness
         // An unparsable value (which the settings validator refuses) falls back to the recommended set.
         CitationIssueRequirements.TryParseOptional(Value(ConfigurationKeys.CitationIssueRequiredFields), out var required, out _);
 
+        // Never below the legal floor, even for a value stored before the validator enforced it.
         var days = int.TryParse(Value(ConfigurationKeys.CitationMinimumDaysToAppearance), out var d) && d is >= 0 and <= 60
-            ? d
+            ? Math.Max(d, ConfigurationKeys.LegalMinimumCitationDaysToAppearance)
             : ConfigurationKeys.DefaultCitationMinimumDaysToAppearance;
 
         return new CitationIssuePolicy(required, days);

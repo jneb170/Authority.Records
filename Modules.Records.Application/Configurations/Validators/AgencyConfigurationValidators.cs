@@ -99,9 +99,10 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .When(x => x.Key == ConfigurationKeys.CitationIssueRequiredFields);
 
         RuleFor(x => x.Value)
-            .Must(v => int.TryParse(v?.Trim(), out var days) && days is >= 0 and <= 60)
+            .Must(v => int.TryParse(v?.Trim(), out var days) && days >= ConfigurationKeys.LegalMinimumCitationDaysToAppearance && days <= 60)
             .When(x => x.Key == ConfigurationKeys.CitationMinimumDaysToAppearance)
-            .WithMessage("CitationMinimumDaysToAppearance must be a whole number of days between 0 and 60.");
+            .WithMessage($"CitationMinimumDaysToAppearance must be a whole number of days between {ConfigurationKeys.LegalMinimumCitationDaysToAppearance} and 60. " +
+                         $"Texas sets {ConfigurationKeys.LegalMinimumCitationDaysToAppearance} days as the minimum for a traffic notice to appear (Transportation Code sec. 543.006(a)).");
 
         RuleFor(x => x.Value)
             .Custom((v, context) =>

@@ -204,18 +204,27 @@ public static class ConfigurationKeys
 
     /// <summary>
     /// The fewest days between a citation's issue date and the court appearance it sets. A whole
-    /// number from 0 to 60; 0 only requires the appearance to be after the issue time. Defaults to
-    /// <see cref="DefaultCitationMinimumDaysToAppearance"/> when unset or unparsable.
+    /// number from <see cref="LegalMinimumCitationDaysToAppearance"/> (10) to 60: an agency may set a
+    /// longer minimum, never a shorter one. Defaults to <see cref="DefaultCitationMinimumDaysToAppearance"/>
+    /// when unset or unparsable; a stored value under 10 (saved before the floor existed) is read as 10.
     /// </summary>
     public const string CitationMinimumDaysToAppearance = "CitationMinimumDaysToAppearance";
 
     /// <summary>
-    /// Fallback for <see cref="CitationMinimumDaysToAppearance"/>: 10 days, the minimum Texas sets for a
-    /// traffic notice to appear unless the person demands an earlier hearing (Transportation Code
-    /// sec. 543.006(a), verified 2026-11-22). Applied to every citation, which is stricter than the law
-    /// for non-traffic citations.
+    /// The floor under <see cref="CitationMinimumDaysToAppearance"/>: 10 days, the minimum Texas sets for
+    /// a traffic notice to appear unless the person demands an earlier hearing (Transportation Code
+    /// sec. 543.006(a), verified 2026-11-22). A citation record does not reliably say whether it is a
+    /// traffic notice to appear (the offense may be free text, with no linked charge or violation
+    /// box), so the floor applies to every citation. That is stricter than the law for non-traffic
+    /// citations, which configuration may be.
     /// </summary>
-    public const int DefaultCitationMinimumDaysToAppearance = 10;
+    public const int LegalMinimumCitationDaysToAppearance = 10;
+
+    /// <summary>
+    /// Fallback for <see cref="CitationMinimumDaysToAppearance"/>: the legal floor,
+    /// <see cref="LegalMinimumCitationDaysToAppearance"/>.
+    /// </summary>
+    public const int DefaultCitationMinimumDaysToAppearance = LegalMinimumCitationDaysToAppearance;
 
     /// <summary>
     /// What an incident report must contain before it can be opened (leave Draft) and again before

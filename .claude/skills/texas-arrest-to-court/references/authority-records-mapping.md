@@ -113,7 +113,7 @@ Use the agency configuration mechanism that exists (`AgencyConfiguration`,
 | In-custody filing warning, days | Prosecutor's intake rule |
 | Cite-and-release offense list | Empty until the agency sets policy |
 | Citation notice texts, with effective dates | From the current statute and the municipal courts checklist |
-| Minimum days to court appearance on a citation | 10 for traffic notices to appear (verified 2026-11-22). Built as `CitationMinimumDaysToAppearance`, applied to every citation |
+| Minimum days to court appearance on a citation | 10 for traffic notices to appear (verified 2026-11-22). Built as `CitationMinimumDaysToAppearance` (10 to 60; stored values under 10 read as 10), applied to every citation because the record cannot reliably tell a traffic citation from another. An issued citation is not re-checked against the setting |
 
 State defaults belong in a Texas profile applied when a jurisdiction's state is TX
 (`Jurisdiction.State` exists), so another state could be added without forking code.

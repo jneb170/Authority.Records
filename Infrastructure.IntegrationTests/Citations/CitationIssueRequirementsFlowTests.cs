@@ -138,9 +138,46 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
         var ex = await Assert.ThrowsAsync<CitationNotReadyToIssueException>(() => Send(new IssueCitationCommand(citationId)));
         Assert.Equal(CitationIssueRequirements.AppearanceTooSoon, Assert.Single(ex.Problems).Code);
 
-        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationMinimumDaysToAppearance, "3"));
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationMinimumDaysToAppearance, "30"));
+        await Send(save with { OffenseDetails = save.OffenseDetails! with { CourtAppearanceDateTime = IssuedAt.Date.AddDays(21).AddHours(9) } });
+        ex = await Assert.ThrowsAsync<CitationNotReadyToIssueException>(() => Send(new IssueCitationCommand(citationId)));
+        Assert.Contains("30 days", Assert.Single(ex.Problems).Message);
+
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationMinimumDaysToAppearance, "14"));
         await Send(new IssueCitationCommand(citationId));
         Assert.True(await IsIssuedAsync(citationId));
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("9")]
+    public async Task MinimumDaysBelowTheTenDayTrafficFloor_IsRefused(string value)
+    {
+        var ex = await Assert.ThrowsAsync<FluentValidation.ValidationException>(
+            () => Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationMinimumDaysToAppearance, value)));
+        Assert.Contains("543.006", ex.Message);
+    }
+
+    [Fact]
+    public async Task StoredMinimumDaysBelowTheFloor_StillRequiresTenDays()
+    {
+        // A value saved before the validator enforced the floor.
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.AgencyConfigurations.Add(new Modules.Records.Domain.Entities.AgencyConfiguration(
+                _jurisdictionId, _agencyId, ConfigurationKeys.CitationMinimumDaysToAppearance, "0"));
+            await db.SaveChangesAsync();
+        }
+
+        var citationId = await CreateCitationAsync();
+        var save = CompleteSave(citationId);
+        await Send(save with { OffenseDetails = save.OffenseDetails! with { CourtAppearanceDateTime = IssuedAt.Date.AddDays(2).AddHours(9) } });
+
+        var ex = await Assert.ThrowsAsync<CitationNotReadyToIssueException>(() => Send(new IssueCitationCommand(citationId)));
+        var problem = Assert.Single(ex.Problems);
+        Assert.Equal(CitationIssueRequirements.AppearanceTooSoon, problem.Code);
+        Assert.Contains("10 days", problem.Message);
     }
 
     [Fact]
@@ -188,6 +225,7 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
     [InlineData(ConfigurationKeys.CitationIssueRequiredFields, "ShoeSize")]
     [InlineData(ConfigurationKeys.CitationIssueRequiredFields, "")]
     [InlineData(ConfigurationKeys.CitationMinimumDaysToAppearance, "61")]
+    [InlineData(ConfigurationKeys.CitationMinimumDaysToAppearance, "-1")]
     [InlineData(ConfigurationKeys.CitationMinimumDaysToAppearance, "ten")]
     public async Task InvalidSettings_AreRefused(string key, string value)
     {
