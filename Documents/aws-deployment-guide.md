@@ -170,7 +170,8 @@ Push to `master` (or run **Actions → Build & Deploy (AWS Lightsail) → Run wo
 3. ✅ Deploy to Lightsail: copies the compose stack and `deploy.sh`, writes `.env`, then
    runs `deploy.sh deploy`, which snapshots the databases, restarts on the new image and
    waits for `/health` to report the new commit, then reloads Caddy so a changed Caddyfile
-   takes effect (a Caddyfile Caddy rejects only raises a warning). It then signs in from outside as a demo
+   takes effect. A Caddyfile Caddy rejects only raises a warning, and the last working one
+   is put back on disk; a rollback also puts back the Caddyfile from before the deploy. It then signs in from outside as a demo
    visitor. If either check fails, the deploy rolls back by itself and the run fails (see
    [Monitoring and rollback](#monitoring-and-rollback)).
 

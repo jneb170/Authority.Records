@@ -43,10 +43,14 @@ and `deploy/aws/deploy.sh` to the host, and runs `deploy.sh deploy` there: recor
 running image as the rollback target, pull, stop the app, snapshot the SQLite files to
 `/data/db/predeploy`, start the new image, and wait up to about three minutes for `/health`
 (from inside the compose network) to report the new commit. If it does not, the script
-prints the app's logs and rolls back by itself. Once the app is healthy it applies the new
-Caddyfile with `caddy reload` (or, if the container still sees the old file, validates the new
-one and recreates Caddy); an invalid Caddyfile leaves Caddy on its previous config and shows
-as a workflow warning, never as a failed deploy or a rollback. The job then runs
+prints the app's logs and rolls back by itself. Once the app is healthy, if the Caddyfile
+changed, it applies it with `caddy reload` (or, if Caddy is not running or still sees the old
+file, validates the new one and recreates Caddy). A Caddyfile Caddy rejects shows as a
+workflow warning, never as a failed deploy or a rollback: Caddy keeps its running config and
+the last working Caddyfile (`Caddyfile.applied`) is put back on disk, so a later restart cannot
+load the bad one. A Caddyfile Caddy accepts but that breaks the site fails the visitor check
+below, and `deploy.sh rollback` then puts back the Caddyfile from before the deploy
+(`Caddyfile.rollback`) as well as the app image and databases. The job then runs
 `scripts/demo-browser/check-deploy.js` from the runner against the public site (sign in as
 a demo visitor, open the incident list and one incident) and runs `deploy.sh rollback` if
 that fails. Deploys are serialised by a concurrency group and are not cancelled
