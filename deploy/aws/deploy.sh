@@ -127,8 +127,13 @@ reload_caddy() {
     log "The Caddy container still sees the previous Caddyfile; validating the new one."
     if docker compose run --rm --no-deps -T caddy \
          caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile; then
-      docker compose up -d --no-deps --force-recreate caddy
-      log "Recreated Caddy with the new Caddyfile."
+      if docker compose up -d --no-deps --force-recreate caddy; then
+        log "Recreated Caddy with the new Caddyfile."
+      else
+        # set -e must not end a deploy whose app is healthy. Make sure Caddy is running.
+        echo "::warning::Recreating Caddy failed; starting it again."
+        docker compose up -d --no-deps caddy || echo "::warning::Caddy could not be started; check the host."
+      fi
     else
       echo "::warning::The new Caddyfile is invalid; Caddy keeps running the previous one."
     fi
