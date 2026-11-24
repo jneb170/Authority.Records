@@ -212,6 +212,12 @@ public static class NameMergeEntryKinds
     public const string CaseFiling = "CaseFiling";
     public const string Involvement = "Involvement";
 
+    /// <summary>An incident's NIBRS victim moved to the survivor. Detail holds the incident's id.</summary>
+    public const string IncidentVictim = "IncidentVictim";
+
+    /// <summary>An incident's NIBRS offender moved to the survivor. Detail holds the incident's id.</summary>
+    public const string IncidentOffender = "IncidentOffender";
+
     /// <summary>A photo link moved to the survivor. Detail holds whether it was primary and its order.</summary>
     public const string Mugshot = "Mugshot";
 
@@ -221,7 +227,7 @@ public static class NameMergeEntryKinds
     public static readonly IReadOnlyList<string> All =
     [
         Field, ProfileItem, AddedAlias, AddedDateOfBirth, RemovedDateOfBirth,
-        Arrest, Citation, CaseFiling, Involvement, Mugshot, EmployerReference
+        Arrest, Citation, CaseFiling, Involvement, IncidentVictim, IncidentOffender, Mugshot, EmployerReference
     ];
 
     public static bool IsSupported(string? kind) => kind is not null && All.Contains(kind);

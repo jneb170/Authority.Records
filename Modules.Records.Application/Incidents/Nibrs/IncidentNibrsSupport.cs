@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Names.Merging;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
@@ -77,9 +78,20 @@ public static class IncidentNibrsSupport
         TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), zone).Date;
 
     /// <summary>
+    /// The name to link: <paramref name="nameId"/>, or the name it was merged into when it is
+    /// retired. A form opened before a merge still carries the retired name, and a draft incident
+    /// is edited without a lock, so the merge cannot stop that save; resolving here keeps it from
+    /// putting the retired record back. Throws when there is no such name in the jurisdiction.
+    /// </summary>
+    public static async Task<Guid> ActiveNameIdAsync(IApplicationDbContext db, Incident incident, Guid nameId, CancellationToken cancellationToken) =>
+        (await ActiveNames.FindAsync(db, nameId, incident.JurisdictionId, cancellationToken))?.Id
+        ?? throw new InvalidOperationException("That name is not in the name index.");
+
+    /// <summary>
     /// Fills blank victim descriptors from the linked name; what the officer entered wins. When the
     /// victim is relinked to a different name, descriptors still equal to the ones stored for the
-    /// previous name came from that person and are replaced by the new name's.
+    /// previous name came from that person and are replaced by the new name's. A retired name is
+    /// replaced by the name it was merged into (see <see cref="ActiveNameIdAsync"/>).
     /// </summary>
     public static async Task<IncidentVictimDetails> PrefillAsync(
         IApplicationDbContext db, Incident incident, IncidentVictimDetails details, CancellationToken cancellationToken,
@@ -91,10 +103,12 @@ public static class IncidentNibrsSupport
         if (details.VictimType is not (NibrsCodes.VictimIndividual or NibrsCodes.VictimLawEnforcement))
             throw new InvalidOperationException("Only an individual or law enforcement officer victim can be linked to a name.");
 
+        nameId = await ActiveNameIdAsync(db, incident, nameId, cancellationToken);
         var name = await ReadNameAsync(db, nameId, await IncidentLocalDateAsync(db, incident, cancellationToken), allowInfantCodes: true, cancellationToken);
         var relinked = stored?.NameId is { } previous && previous != nameId;
         return details with
         {
+            NameId = nameId,
             Age = Fill(details.Age, stored?.Age, relinked, name.Age),
             Sex = Fill(details.Sex, stored?.Sex, relinked, name.Sex),
             Race = Fill(details.Race, stored?.Race, relinked, name.Race),
@@ -104,7 +118,7 @@ public static class IncidentNibrsSupport
 
     /// <summary>
     /// Fills blank offender descriptors from the linked name; what the officer entered wins. A
-    /// relinked offender is handled as for a victim.
+    /// relinked offender, and a retired name, are handled as for a victim.
     /// </summary>
     public static async Task<IncidentOffenderDetails> PrefillAsync(
         IApplicationDbContext db, Incident incident, IncidentOffenderDetails details, CancellationToken cancellationToken,
@@ -113,10 +127,12 @@ public static class IncidentNibrsSupport
         if (details.NameId is not { } nameId)
             return details;
 
+        nameId = await ActiveNameIdAsync(db, incident, nameId, cancellationToken);
         var name = await ReadNameAsync(db, nameId, await IncidentLocalDateAsync(db, incident, cancellationToken), allowInfantCodes: false, cancellationToken);
         var relinked = stored?.NameId is { } previous && previous != nameId;
         return details with
         {
+            NameId = nameId,
             Age = Fill(details.Age, stored?.Age, relinked, name.Age),
             Sex = Fill(details.Sex, stored?.Sex, relinked, name.Sex),
             Race = Fill(details.Race, stored?.Race, relinked, name.Race),

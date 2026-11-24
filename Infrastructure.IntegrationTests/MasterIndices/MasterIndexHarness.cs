@@ -27,7 +27,10 @@ namespace Infrastructure.IntegrationTests.MasterIndices;
 /// </summary>
 public abstract class MasterIndexHarness : IDisposable
 {
-    protected static readonly Guid JurisdictionId = Guid.NewGuid();
+    // Per test, not static: the duplicate scan keeps per-process state keyed by jurisdiction (its
+    // one-scan-at-a-time gate and the full-scan request count), so test classes running in
+    // parallel must not share one.
+    protected readonly Guid JurisdictionId = Guid.NewGuid();
     protected static readonly Guid AgencyA = Guid.NewGuid();
     protected static readonly Guid AgencyB = Guid.NewGuid();
     protected static readonly Guid UserA = Guid.NewGuid();
@@ -51,7 +54,7 @@ public abstract class MasterIndexHarness : IDisposable
             .AddInterceptors(new AuditInterceptor(sp.GetRequiredService<IModificationContext>())));
         services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
         services.AddSingleton(_actor);
-        services.AddScoped<ITenantProvider>(sp => new ActorTenant(sp.GetRequiredService<Actor>()));
+        services.AddScoped<ITenantProvider>(sp => new ActorTenant(sp.GetRequiredService<Actor>(), JurisdictionId));
         services.AddScoped<IModificationContext>(sp => new UserModificationContext(sp.GetRequiredService<Actor>().UserId));
         services.AddScoped<ICurrentUserContext, TestCurrentUser>();
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
@@ -170,9 +173,9 @@ public abstract class MasterIndexHarness : IDisposable
         public Guid AgencyId { get; set; } = AgencyA;
     }
 
-    private sealed class ActorTenant(Actor actor) : ITenantProvider
+    private sealed class ActorTenant(Actor actor, Guid jurisdictionId) : ITenantProvider
     {
-        public Guid GetJurisdictionId() => JurisdictionId;
+        public Guid GetJurisdictionId() => jurisdictionId;
         public Guid GetAgencyId() => actor.AgencyId;
         public Guid GetUserId() => actor.UserId;
         public void SetJurisdictionId(Guid jurisdictionId) { }

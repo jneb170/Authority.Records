@@ -435,4 +435,72 @@ public sealed class IncidentNibrsTests
         Assert.True(incident.Version > before);
         Assert.Equal(RecordStatus.Draft, incident.Status);
     }
+
+    // ---------------------------------------------------------------------
+    // Name merge
+    // ---------------------------------------------------------------------
+
+    private static (Incident Incident, IncidentVictim Victim, IncidentOffender Offender) WithLinkedSegments(Guid nameId)
+    {
+        var incident = Create();
+        incident.AddOffense("13B", Offense(weapons: ["40"]), Context);
+        var victim = incident.AddVictim(Person(["13B"]) with { NameId = nameId }, Context);
+        var offender = incident.AddOffender(Offender() with { NameId = nameId }, Context);
+        incident.ClearDomainEvents();
+        return (incident, victim, offender);
+    }
+
+    [Fact]
+    public void MoveNibrsNameLinks_MovesTheVictimAndOffender_AndKeepsTheirDescriptors()
+    {
+        var (retired, survivor, mergeId) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var (incident, victim, offender) = WithLinkedSegments(retired);
+        var before = incident.Version;
+
+        var moved = incident.MoveNibrsNameLinks(retired, survivor, mergeId, UserId, TimeSpan.FromMinutes(10));
+
+        Assert.Equal((victim.Id, offender.Id, 0), (moved.VictimId, moved.OffenderId, moved.Left));
+        Assert.Equal(survivor, victim.NameId);
+        Assert.Equal(survivor, offender.NameId);
+        Assert.Equal(("30", "F", "W"), (victim.Age, victim.Sex, victim.Race));
+        Assert.True(incident.Version > before);
+        var events = incident.DomainEvents.OfType<NameLinkMovedDomainEvent>().ToList();
+        Assert.Equal([NameLinkRecordTypes.IncidentVictim, NameLinkRecordTypes.IncidentOffender], events.Select(e => e.RecordType));
+        Assert.All(events, e => Assert.Equal((retired, survivor, (Guid?)mergeId), (e.FromNameId, e.ToNameId, e.MergeId)));
+    }
+
+    [Fact]
+    public void MoveNibrsNameLinks_LeavesAVictim_WhenTheTargetIsAlreadyAVictim()
+    {
+        var (retired, survivor) = (Guid.NewGuid(), Guid.NewGuid());
+        var (incident, victim, offender) = WithLinkedSegments(retired);
+        incident.AddVictim(Person(["13B"]) with { NameId = survivor }, Context);
+
+        var moved = incident.MoveNibrsNameLinks(retired, survivor, null, UserId, TimeSpan.FromMinutes(10));
+
+        Assert.Equal((null, offender.Id, 1), (moved.VictimId, moved.OffenderId, moved.Left));
+        Assert.Equal(retired, victim.NameId);
+        Assert.Equal(survivor, offender.NameId);
+    }
+
+    [Fact]
+    public void MoveNibrsNameLinks_MovesAVoidedIncident_ButNotOneAnotherUserHasOpen()
+    {
+        var (retired, survivor) = (Guid.NewGuid(), Guid.NewGuid());
+        var (voided, voidedVictim, _) = WithLinkedSegments(retired);
+        voided.Open(Context, new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>()));
+        voided.Void("Duplicate report", Context, TimeSpan.FromMinutes(10));
+
+        voided.MoveNibrsNameLinks(retired, survivor, null, Guid.NewGuid(), TimeSpan.FromMinutes(10));
+        Assert.Equal(survivor, voidedVictim.NameId);
+
+        var (locked, lockedVictim, _) = WithLinkedSegments(retired);
+        locked.Open(Context, new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>()));
+        locked.AcquireLock(Context, TimeSpan.FromMinutes(10));
+
+        var ex = Assert.Throws<DomainException>(() =>
+            locked.MoveNibrsNameLinks(retired, survivor, null, Guid.NewGuid(), TimeSpan.FromMinutes(10)));
+        Assert.Equal("record.locked", ex.Code);
+        Assert.Equal(retired, lockedVictim.NameId);
+    }
 }

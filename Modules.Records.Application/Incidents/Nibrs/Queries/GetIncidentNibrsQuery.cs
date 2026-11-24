@@ -2,6 +2,7 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Names.Merging;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
@@ -80,7 +81,7 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
             ? []
             : await db.Names.AsNoTracking()
                 .Where(n => nameIds.Contains(n.Id))
-                .Select(n => new { n.Id, n.RecordNumber, n.LastOrBusinessName, n.FirstName })
+                .Select(n => new { n.Id, n.RecordNumber, n.LastOrBusinessName, n.FirstName, n.MergedIntoNameId })
                 .ToDictionaryAsync(n => n.Id, cancellationToken);
 
         (string? Display, long? Number) NameOf(Guid? id) =>
@@ -106,6 +107,60 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
 
         var charges = await IncidentNibrsCharges.LinkedAsync(db, incident.Id, cancellationToken);
 
-        return new IncidentNibrsDto(incident.Id, offenses, victims, offenders, NibrsIncidentCheck.Run(incident), charges);
+        // A merged name: the person each linked name now is, for the same-person check.
+        var survivors = new Dictionary<Guid, (Guid Id, long Number)>();
+        foreach (var (id, n) in names.Where(x => x.Value.MergedIntoNameId is not null))
+        {
+            if (await ActiveNames.FindAsync(db, id, incident.JurisdictionId, cancellationToken) is { } survivor)
+                survivors[id] = (survivor.Id, survivor.RecordNumber);
+        }
+
+        var findings = NibrsIncidentCheck.Run(incident).ToList();
+        if (survivors.Count > 0)
+        {
+            long? NumberOf(Guid id) => names.TryGetValue(id, out var n) ? n.RecordNumber : null;
+            findings.AddRange(SamePersonFindings("Victim", incident.Victims.Select(v => (v.Id, v.SequenceLabel, v.NameId)), survivors, NumberOf));
+            findings.AddRange(SamePersonFindings("Offender", incident.Offenders.Select(o => (o.Id, o.SequenceLabel, o.NameId)), survivors, NumberOf));
+        }
+
+        return new IncidentNibrsDto(incident.Id, offenses, victims, offenders, findings, charges);
+    }
+
+    /// <summary>
+    /// Segments of one kind whose names are now the same person, because one of the names was
+    /// merged into the other after both were linked. A name merge leaves such a segment on the
+    /// retired name rather than list the survivor twice, so the incident would report one person as
+    /// two victims (or offenders). This is an RMS check, not an FBI edit, so it has no error number.
+    /// </summary>
+    private static IEnumerable<NibrsFinding> SamePersonFindings(
+        string segment,
+        IEnumerable<(Guid Id, string Label, Guid? NameId)> items,
+        IReadOnlyDictionary<Guid, (Guid Id, long Number)> survivors,
+        Func<Guid, long?> numberOf)
+    {
+        var linked = items.Where(i => i.NameId is not null).ToList();
+        Guid Person(Guid nameId) => survivors.TryGetValue(nameId, out var s) ? s.Id : nameId;
+
+        foreach (var item in linked.Where(i => survivors.ContainsKey(i.NameId!.Value)))
+        {
+            var survivor = survivors[item.NameId!.Value];
+            var others = linked
+                .Where(o => o.Id != item.Id && Person(o.NameId!.Value) == survivor.Id)
+                .Select(o => o.Label)
+                .ToList();
+            if (others.Count == 0)
+                continue;
+
+            var kind = segment.ToLowerInvariant();
+            yield return new NibrsFinding(
+                string.Empty,
+                NibrsFindingSeverity.Warning,
+                segment,
+                item.Id,
+                $"{segment} {item.Label}",
+                $"Linked to name No. {numberOf(item.NameId!.Value)}, which was merged into No. {survivor.Number}. "
+                + $"{segment} {string.Join(", ", others)} is the same person, so this incident may report them twice. "
+                + $"Remove one {kind}, or link it to the right person.");
+        }
     }
 }
