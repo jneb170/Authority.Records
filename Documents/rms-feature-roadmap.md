@@ -1098,7 +1098,7 @@ These choices affect many items above. Making them late means rework.
 
 | ID | Decision | Options | Affects | Recommendation |
 |---|---|---|---|---|
-| D0 | Technology stack | Stay on .NET and Blazor; keep the .NET back end and move the front end to TypeScript; rewrite everything | D1, 1.25, every new screen | Keep the .NET back end; build 1.25 early; choose the front end before phase 2. See "Decision D0" in `Documents/rms-feature-dependencies.md` |
+| D0 | Technology stack | Stay on .NET and Blazor; keep the .NET back end and move the front end to TypeScript; rewrite everything | D1, 1.25, every new screen | **Decided 2026-11-24:** keep the .NET back end; if the Blazor front end is rewritten, it moves to a React + TypeScript single-page app (Vite, TanStack Query, React Hook Form + Zod) over an ASP.NET Core API, with a new visual theme and workflows where they improve the app. Build 1.25 early. See `Documents/frontend-stack-decision.md` |
 | D1 | Field client | Online-only Blazor Server; or a separate offline-capable client (Blazor WebAssembly or a progressive web app with a sync queue) | 1.23, 3.10, every new entry screen | Decide after D0 and before 1.16 to 1.18. If rural agencies are the target, plan the offline client and keep entry logic in the application layer so both clients share it |
 | D2 | Database | SQLite, SQL Server or PostgreSQL | 1.6D, 1.6I, 3.9, analytics | **Decided 2026-11-23:** PostgreSQL for production and the demo; in-memory SQLite for tests only; retire SQL Server unless a pilot agency's IT department requires it. See 1.6D |
 | D3 | Hosting model | Region (GovCloud or a commercial region); one shared deployment or a stack per agency; Terraform or AWS CDK; also whether to offer agency-hosted installs | 1.6I, 1.6, 3.9 | Defaults to confirm: GovCloud for staging and production, a commercial region for development; one shared deployment, with a dedicated stack from the same code for large agencies that want one; Terraform; the public demo stays on Lightsail. Agency-hosted remains possible with the container image and PostgreSQL. Ask Texas DPS whether a commercial region under an AWS CJIS agreement is acceptable |
@@ -1119,7 +1119,7 @@ The build order, with parallel tracks, is in `Documents/rms-feature-dependencies
 which also holds the dependency matrix. It supersedes the sequence that was here. In
 outline:
 
-0. **Foundations:** decisions D0, D1, D3 and D4 (D2 and D5 are decided), the tier 0
+0. **Foundations:** decisions D1, D3 and D4 (D0, D2 and D5 are decided), the tier 0
    defects, and 0.1 the always-on demo. (#180, #181 and #183 have merged.)
 1. **Core expected features and the go-live gate:** 1.25 API, 1.3 permissions, 1.26 agency
    configuration, 1.3R role editor, 1.7 prints and export, 1.6D PostgreSQL, 1.6I the AWS
