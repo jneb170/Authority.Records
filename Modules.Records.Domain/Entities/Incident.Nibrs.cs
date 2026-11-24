@@ -277,6 +277,42 @@ public sealed partial class Incident
         return new IncidentNibrsNameLinkMove(victimToMove?.Id, offenderToMove?.Id, left);
     }
 
+    /// <summary>
+    /// Moves one victim's link from <paramref name="fromNameId"/> to <paramref name="toNameId"/>,
+    /// when a reviewer finds the wrong person was chosen. Like a merge, this is index upkeep: the
+    /// victim keeps its descriptors as reported and no lock is needed, but an incident another user
+    /// has open is refused. Refused when the incident already has the target as a victim.
+    /// </summary>
+    public void MoveVictimNameLink(Guid victimId, Guid fromNameId, Guid toNameId, string? reason, Guid userId, TimeSpan lockTimeout)
+    {
+        var victim = FindVictim(victimId);
+        NameLinkRules.EnsureMove(victim.NameId, fromNameId, toNameId, "victim");
+        if (_victims.Any(v => v.NameId == toNameId))
+            throw new DomainException("name.link.duplicate", "That person is already a victim on this incident.");
+        EnsureNotLockedByAnother(userId, lockTimeout, $"Incident {IncidentNum}");
+
+        victim.MoveNameLink(toNameId);
+        AddDomainEvent(new NameLinkMovedDomainEvent(
+            NameLinkRecordTypes.IncidentVictim, victim.Id, fromNameId, toNameId, null, reason, userId));
+    }
+
+    /// <summary>
+    /// Moves one offender's link to another name, as <see cref="MoveVictimNameLink"/> does for a
+    /// victim. Refused when the incident already has the target as an offender.
+    /// </summary>
+    public void MoveOffenderNameLink(Guid offenderId, Guid fromNameId, Guid toNameId, string? reason, Guid userId, TimeSpan lockTimeout)
+    {
+        var offender = FindOffender(offenderId);
+        NameLinkRules.EnsureMove(offender.NameId, fromNameId, toNameId, "offender");
+        if (_offenders.Any(o => o.NameId == toNameId))
+            throw new DomainException("name.link.duplicate", "That person is already an offender on this incident.");
+        EnsureNotLockedByAnother(userId, lockTimeout, $"Incident {IncidentNum}");
+
+        offender.MoveNameLink(toNameId);
+        AddDomainEvent(new NameLinkMovedDomainEvent(
+            NameLinkRecordTypes.IncidentOffender, offender.Id, fromNameId, toNameId, null, reason, userId));
+    }
+
     // -------------------------------------------------------
     // Helpers
     // -------------------------------------------------------

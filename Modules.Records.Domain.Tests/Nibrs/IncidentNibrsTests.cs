@@ -503,4 +503,78 @@ public sealed class IncidentNibrsTests
         Assert.Equal("record.locked", ex.Code);
         Assert.Equal(retired, lockedVictim.NameId);
     }
+
+    [Fact]
+    public void MoveVictimNameLink_MovesOnlyThatVictim_WithTheReason_AndKeepsItsDescriptors()
+    {
+        var (wrong, right) = (Guid.NewGuid(), Guid.NewGuid());
+        var (incident, victim, offender) = WithLinkedSegments(wrong);
+
+        incident.MoveVictimNameLink(victim.Id, wrong, right, "Wrong person chosen", UserId, TimeSpan.FromMinutes(10));
+
+        Assert.Equal(right, victim.NameId);
+        Assert.Equal(wrong, offender.NameId);
+        Assert.Equal(("30", "F", "W"), (victim.Age, victim.Sex, victim.Race));
+        var moved = Assert.Single(incident.DomainEvents.OfType<NameLinkMovedDomainEvent>());
+        Assert.Equal((NameLinkRecordTypes.IncidentVictim, victim.Id, wrong, right, (Guid?)null, "Wrong person chosen"),
+            (moved.RecordType, moved.RecordId, moved.FromNameId, moved.ToNameId, moved.MergeId, moved.Reason));
+    }
+
+    [Fact]
+    public void MoveOffenderNameLink_MovesOnlyThatOffender()
+    {
+        var (wrong, right) = (Guid.NewGuid(), Guid.NewGuid());
+        var (incident, victim, offender) = WithLinkedSegments(wrong);
+
+        incident.MoveOffenderNameLink(offender.Id, wrong, right, "Wrong person chosen", UserId, TimeSpan.FromMinutes(10));
+
+        Assert.Equal(right, offender.NameId);
+        Assert.Equal(wrong, victim.NameId);
+        Assert.Equal(NameLinkRecordTypes.IncidentOffender, Assert.Single(incident.DomainEvents.OfType<NameLinkMovedDomainEvent>()).RecordType);
+    }
+
+    [Fact]
+    public void MoveVictimNameLink_IsRefused_WhenTheLinkIsStale()
+    {
+        var (wrong, right) = (Guid.NewGuid(), Guid.NewGuid());
+        var (incident, victim, _) = WithLinkedSegments(wrong);
+
+        var ex = Assert.Throws<DomainException>(() =>
+            incident.MoveVictimNameLink(victim.Id, Guid.NewGuid(), right, "Wrong person", UserId, TimeSpan.FromMinutes(10)));
+
+        Assert.Equal("name.link.stale", ex.Code);
+        Assert.Equal(wrong, victim.NameId);
+    }
+
+    [Fact]
+    public void MoveVictimNameLink_And_MoveOffenderNameLink_AreRefused_WhenTheTargetIsAlreadyInThatSegment()
+    {
+        var (wrong, right) = (Guid.NewGuid(), Guid.NewGuid());
+        var (incident, victim, offender) = WithLinkedSegments(wrong);
+        incident.AddVictim(Person(["13B"]) with { NameId = right }, Context);
+        incident.AddOffender(Offender() with { NameId = right }, Context);
+
+        var victimEx = Assert.Throws<DomainException>(() =>
+            incident.MoveVictimNameLink(victim.Id, wrong, right, "Wrong person", UserId, TimeSpan.FromMinutes(10)));
+        var offenderEx = Assert.Throws<DomainException>(() =>
+            incident.MoveOffenderNameLink(offender.Id, wrong, right, "Wrong person", UserId, TimeSpan.FromMinutes(10)));
+
+        Assert.Equal(("name.link.duplicate", "name.link.duplicate"), (victimEx.Code, offenderEx.Code));
+        Assert.Equal((wrong, wrong), (victim.NameId, offender.NameId));
+    }
+
+    [Fact]
+    public void MoveVictimNameLink_IsRefused_WhileAnotherUserHasTheIncidentOpen()
+    {
+        var (wrong, right) = (Guid.NewGuid(), Guid.NewGuid());
+        var (incident, victim, _) = WithLinkedSegments(wrong);
+        incident.Open(Context, new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>()));
+        incident.AcquireLock(Context, TimeSpan.FromMinutes(10));
+
+        var ex = Assert.Throws<DomainException>(() =>
+            incident.MoveVictimNameLink(victim.Id, wrong, right, "Wrong person", Guid.NewGuid(), TimeSpan.FromMinutes(10)));
+
+        Assert.Equal("record.locked", ex.Code);
+        Assert.Equal(wrong, victim.NameId);
+    }
 }

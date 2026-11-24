@@ -463,9 +463,11 @@ retired record as an ordinary name.
   merge, rows and links go back if they are still on the survivor, aliases and dates of birth the
   merge added are removed, and the queue pair returns to Open. Anything added to the survivor since
   stays. Refused while the survivor has itself been merged into a third record.
-- **Relink** (`Commands/RelinkNameRecord`): one arrest, citation, filing or involvement of the
-  reviewer's own agency moves to another name with a reason; an involvement is refused when the
-  report already lists the target in that role.
+- **Relink** (`Commands/RelinkNameRecord`): one arrest, citation, filing, involvement, or NIBRS
+  victim or offender of the reviewer's own agency moves to another name with a reason; an
+  involvement is refused when the report already lists the target in that role, and a NIBRS victim
+  or offender when the incident already has the target as a victim or as an offender. A NIBRS
+  segment keeps its descriptors as reported, and an incident another user has open is refused.
 - **Retired numbers resolve**: `GetNameByRecordNumber`/`GetNameById` return a retired name with
   the survivor's number; commands that link a report to a name, prosecutor filings included, follow
   a retired id to its survivor (`Names/Merging/ActiveNames.cs`), so a form opened before the merge
