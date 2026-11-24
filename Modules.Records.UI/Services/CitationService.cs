@@ -14,6 +14,8 @@ using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.Citations.Queries.GetCitationByRecordNumber;
 using Modules.Records.Application.Citations.Queries.GetCitationsByIncident;
 using Modules.Records.Application.Citations.Queries.GetCitationsByJurisdiction;
+using Modules.Records.Application.Citations.Queries.GetCitationsPage;
+using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Citations.Queries.GetIncidentsByCitation;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
@@ -38,6 +40,9 @@ public sealed class CitationService : ICitationService
 
     public Task<IReadOnlyList<CitationDto>> GetByJurisdictionAsync() =>
         _sender.Send(new GetCitationsByJurisdictionQuery());
+
+    public Task<PagedResult<CitationDto>> GetPageAsync(GetCitationsPageQuery query) =>
+        _sender.Send(query);
 
     public Task<IReadOnlyList<CitationDto>> GetByIncidentAsync(Guid incidentId) =>
         _sender.Send(new GetCitationsByIncidentQuery(incidentId));

@@ -1,3 +1,5 @@
+using Modules.Records.Application.Citations.Queries.GetCitationsPage;
+using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Common.Violations;
 
@@ -8,6 +10,8 @@ public interface ICitationService
     Task<CitationDto?> GetByIdAsync(Guid id);
     Task<CitationDto?> GetByRecordNumberAsync(long recordNumber);
     Task<IReadOnlyList<CitationDto>> GetByJurisdictionAsync();
+    /// <summary>One page of the Citations list, filtered and sorted in the database (issue #130).</summary>
+    Task<PagedResult<CitationDto>> GetPageAsync(GetCitationsPageQuery query);
     Task<IReadOnlyList<CitationDto>> GetByIncidentAsync(Guid incidentId);
     Task<IReadOnlyList<IncidentCitationLinkDto>> GetLinkedIncidentsAsync(Guid citationId);
     Task<long> CreateAsync(string description, DateTime issueDate, IReadOnlyList<long> incidentRecordNumbers, string citationNum = "");
