@@ -11,12 +11,16 @@ namespace Modules.Records.Application.Incidents.Nibrs.Commands;
 /// Adds a victim to an incident (<paramref name="VictimId"/> null) or changes one. When a person
 /// from the name index is linked, blank age, sex, race and ethnicity are copied from the name
 /// record (age as of the incident date); what the officer entered is kept. Returns the victim id.
+/// <paramref name="OpenedNameId"/> is the name the victim was linked to when the form was opened;
+/// when given, the save is refused if the link has since moved to someone else (see
+/// <see cref="IncidentNibrsSupport.EnsureLinkUnchangedAsync"/>).
 /// </summary>
 [RequiresRole(RoleGroups.RecordWriters)]
 public sealed record SaveIncidentVictimCommand(
     Guid IncidentId,
     Guid? VictimId,
-    IncidentVictimDetails Details) : IRequest<Guid>;
+    IncidentVictimDetails Details,
+    Guid? OpenedNameId = null) : IRequest<Guid>;
 
 public sealed class SaveIncidentVictimValidator : AbstractValidator<SaveIncidentVictimCommand>
 {
@@ -39,7 +43,10 @@ public sealed class SaveIncidentVictimHandler(
     {
         var incident = await IncidentNibrsSupport.LoadAsync(db, tenant, request.IncidentId, cancellationToken);
         var details = request.Details.NameId == Guid.Empty ? request.Details with { NameId = null } : request.Details;
-        var stored = request.VictimId is { } existingId ? incident.Victims.FirstOrDefault(v => v.Id == existingId)?.Details : null;
+        var existing = request.VictimId is { } existingId ? incident.Victims.FirstOrDefault(v => v.Id == existingId) : null;
+        var stored = existing?.Details;
+        if (existing is not null)
+            await IncidentNibrsSupport.EnsureLinkUnchangedAsync(db, incident, existing.NameId, request.OpenedNameId, $"Victim {existing.SequenceLabel}", cancellationToken);
         details = await IncidentNibrsSupport.PrefillAsync(db, incident, details, cancellationToken, stored);
 
         Guid id;
@@ -86,12 +93,14 @@ public sealed class RemoveIncidentVictimHandler(
 /// <summary>
 /// Adds a numbered offender (<paramref name="OffenderId"/> null) or changes one. A linked name's
 /// age, sex, race and ethnicity fill blank fields, as for victims. Returns the offender id.
+/// <paramref name="OpenedNameId"/> works as for <see cref="SaveIncidentVictimCommand"/>.
 /// </summary>
 [RequiresRole(RoleGroups.RecordWriters)]
 public sealed record SaveIncidentOffenderCommand(
     Guid IncidentId,
     Guid? OffenderId,
-    IncidentOffenderDetails Details) : IRequest<Guid>;
+    IncidentOffenderDetails Details,
+    Guid? OpenedNameId = null) : IRequest<Guid>;
 
 public sealed class SaveIncidentOffenderValidator : AbstractValidator<SaveIncidentOffenderCommand>
 {
@@ -111,7 +120,10 @@ public sealed class SaveIncidentOffenderHandler(
     {
         var incident = await IncidentNibrsSupport.LoadAsync(db, tenant, request.IncidentId, cancellationToken);
         var details = request.Details.NameId == Guid.Empty ? request.Details with { NameId = null } : request.Details;
-        var stored = request.OffenderId is { } existingId ? incident.Offenders.FirstOrDefault(o => o.Id == existingId)?.Details : null;
+        var existing = request.OffenderId is { } existingId ? incident.Offenders.FirstOrDefault(o => o.Id == existingId) : null;
+        var stored = existing?.Details;
+        if (existing is not null)
+            await IncidentNibrsSupport.EnsureLinkUnchangedAsync(db, incident, existing.NameId, request.OpenedNameId, $"Offender {existing.SequenceLabel}", cancellationToken);
         details = await IncidentNibrsSupport.PrefillAsync(db, incident, details, cancellationToken, stored);
 
         Guid id;

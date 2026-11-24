@@ -19,14 +19,14 @@ public sealed class IncidentNibrsService(ISender sender) : IIncidentNibrsService
     public Task<IReadOnlyList<string>> AddOffensesFromChargesAsync(Guid incidentId) =>
         sender.Send(new AddOffensesFromChargesCommand(incidentId));
 
-    public Task<Guid> SaveVictimAsync(Guid incidentId, Guid? victimId, IncidentVictimDetails details) =>
-        sender.Send(new SaveIncidentVictimCommand(incidentId, victimId, details));
+    public Task<Guid> SaveVictimAsync(Guid incidentId, Guid? victimId, IncidentVictimDetails details, Guid? openedNameId = null) =>
+        sender.Send(new SaveIncidentVictimCommand(incidentId, victimId, details, openedNameId));
 
     public Task RemoveVictimAsync(Guid incidentId, Guid victimId) =>
         sender.Send(new RemoveIncidentVictimCommand(incidentId, victimId));
 
-    public Task<Guid> SaveOffenderAsync(Guid incidentId, Guid? offenderId, IncidentOffenderDetails details) =>
-        sender.Send(new SaveIncidentOffenderCommand(incidentId, offenderId, details));
+    public Task<Guid> SaveOffenderAsync(Guid incidentId, Guid? offenderId, IncidentOffenderDetails details, Guid? openedNameId = null) =>
+        sender.Send(new SaveIncidentOffenderCommand(incidentId, offenderId, details, openedNameId));
 
     public Task<Guid> AddUnknownOffenderAsync(Guid incidentId) =>
         sender.Send(new AddUnknownOffenderCommand(incidentId));

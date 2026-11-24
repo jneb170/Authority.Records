@@ -672,7 +672,7 @@
     private Task SaveVictimAsync()
     {
         var form = _victim;
-        return RunAsync(() => NibrsService.SaveVictimAsync(IncidentId, form.Id, form.ToDetails()));
+        return RunAsync(() => NibrsService.SaveVictimAsync(IncidentId, form.Id, form.ToDetails(), form.OpenedNameId));
     }
 
     // ---------------------------------------------------------------------
@@ -798,7 +798,7 @@
     private Task SaveOffenderAsync()
     {
         var form = _offender;
-        return RunAsync(() => NibrsService.SaveOffenderAsync(IncidentId, form.Id, form.ToDetails()));
+        return RunAsync(() => NibrsService.SaveOffenderAsync(IncidentId, form.Id, form.ToDetails(), form.OpenedNameId));
     }
 
     // ---------------------------------------------------------------------
@@ -1006,6 +1006,12 @@
     private class PersonForm
     {
         public Guid? NameId { get; set; }
+
+        /// <summary>
+        /// The name linked when the form was opened. The save sends it so that a link a reviewer
+        /// moved in the meantime is not quietly put back.
+        /// </summary>
+        public Guid? OpenedNameId { get; init; }
         public string? NameDisplay { get; set; }
         public string? Age { get; set; }
         public string? Sex { get; set; }
@@ -1037,6 +1043,7 @@
                 Id = v.Id,
                 Type = d.VictimType,
                 NameId = d.NameId,
+                OpenedNameId = d.NameId,
                 NameDisplay = v.NameDisplay,
                 Age = d.Age,
                 Sex = d.Sex,
@@ -1098,6 +1105,7 @@
         {
             Id = o.Id,
             NameId = o.Details.NameId,
+            OpenedNameId = o.Details.NameId,
             NameDisplay = o.NameDisplay,
             Age = o.Details.Age,
             Sex = o.Details.Sex,

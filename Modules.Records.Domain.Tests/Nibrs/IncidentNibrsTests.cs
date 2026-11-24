@@ -504,31 +504,55 @@ public sealed class IncidentNibrsTests
         Assert.Equal(retired, lockedVictim.NameId);
     }
 
+    // The wrong person the segments were prefilled from, and the right one.
+    private static readonly NibrsNameDescriptors WrongPersonVictim = new("30", "F", "W", null);
+    private static readonly NibrsNameDescriptors WrongPersonOffender = new("25", "M", "B", null);
+    private static readonly NibrsNameDescriptors RightPerson = new("45", "M", "B", "N");
+
     [Fact]
-    public void MoveVictimNameLink_MovesOnlyThatVictim_WithTheReason_AndKeepsItsDescriptors()
+    public void MoveVictimNameLink_MovesOnlyThatVictim_AndReplacesThePreviousPersonsDescriptors()
     {
         var (wrong, right) = (Guid.NewGuid(), Guid.NewGuid());
         var (incident, victim, offender) = WithLinkedSegments(wrong);
 
-        incident.MoveVictimNameLink(victim.Id, wrong, right, "Wrong person chosen", UserId, TimeSpan.FromMinutes(10));
+        incident.MoveVictimNameLink(victim.Id, wrong, right, WrongPersonVictim, RightPerson, "Wrong person chosen", UserId, TimeSpan.FromMinutes(10));
 
         Assert.Equal(right, victim.NameId);
+        Assert.Equal(("45", "M", "B", "N"), (victim.Age, victim.Sex, victim.Race, victim.Ethnicity));
         Assert.Equal(wrong, offender.NameId);
-        Assert.Equal(("30", "F", "W"), (victim.Age, victim.Sex, victim.Race));
+        Assert.Equal(["13B"], victim.Details.OffenseCodes);
         var moved = Assert.Single(incident.DomainEvents.OfType<NameLinkMovedDomainEvent>());
         Assert.Equal((NameLinkRecordTypes.IncidentVictim, victim.Id, wrong, right, (Guid?)null, "Wrong person chosen"),
             (moved.RecordType, moved.RecordId, moved.FromNameId, moved.ToNameId, moved.MergeId, moved.Reason));
+        var changed = Assert.Single(incident.DomainEvents.OfType<IncidentNibrsSegmentChangedDomainEvent>());
+        Assert.Equal((IncidentNibrsSegments.Victim, victim.Id, IncidentNibrsChanges.Updated), (changed.Segment, changed.ItemId, changed.Change));
     }
 
     [Fact]
-    public void MoveOffenderNameLink_MovesOnlyThatOffender()
+    public void MoveVictimNameLink_KeepsDescriptorsTheOfficerEntered()
+    {
+        var (wrong, right) = (Guid.NewGuid(), Guid.NewGuid());
+        var (incident, victim, _) = WithLinkedSegments(wrong);
+
+        // The wrong person's record has no age and a different sex and race, so 30/F/W were entered by hand.
+        incident.MoveVictimNameLink(victim.Id, wrong, right, new NibrsNameDescriptors(null, "M", "B", null),
+            RightPerson with { Ethnicity = null }, "Wrong person chosen", UserId, TimeSpan.FromMinutes(10));
+
+        Assert.Equal(right, victim.NameId);
+        Assert.Equal(("30", "F", "W"), (victim.Age, victim.Sex, victim.Race));
+        Assert.Empty(incident.DomainEvents.OfType<IncidentNibrsSegmentChangedDomainEvent>());
+    }
+
+    [Fact]
+    public void MoveOffenderNameLink_MovesOnlyThatOffender_AndReplacesThePreviousPersonsDescriptors()
     {
         var (wrong, right) = (Guid.NewGuid(), Guid.NewGuid());
         var (incident, victim, offender) = WithLinkedSegments(wrong);
 
-        incident.MoveOffenderNameLink(offender.Id, wrong, right, "Wrong person chosen", UserId, TimeSpan.FromMinutes(10));
+        incident.MoveOffenderNameLink(offender.Id, wrong, right, WrongPersonOffender, RightPerson, "Wrong person chosen", UserId, TimeSpan.FromMinutes(10));
 
         Assert.Equal(right, offender.NameId);
+        Assert.Equal(("45", "M", "B", "N"), (offender.Age, offender.Sex, offender.Race, offender.Ethnicity));
         Assert.Equal(wrong, victim.NameId);
         Assert.Equal(NameLinkRecordTypes.IncidentOffender, Assert.Single(incident.DomainEvents.OfType<NameLinkMovedDomainEvent>()).RecordType);
     }
@@ -540,7 +564,7 @@ public sealed class IncidentNibrsTests
         var (incident, victim, _) = WithLinkedSegments(wrong);
 
         var ex = Assert.Throws<DomainException>(() =>
-            incident.MoveVictimNameLink(victim.Id, Guid.NewGuid(), right, "Wrong person", UserId, TimeSpan.FromMinutes(10)));
+            incident.MoveVictimNameLink(victim.Id, Guid.NewGuid(), right, null, RightPerson, "Wrong person", UserId, TimeSpan.FromMinutes(10)));
 
         Assert.Equal("name.link.stale", ex.Code);
         Assert.Equal(wrong, victim.NameId);
@@ -555,9 +579,9 @@ public sealed class IncidentNibrsTests
         incident.AddOffender(Offender() with { NameId = right }, Context);
 
         var victimEx = Assert.Throws<DomainException>(() =>
-            incident.MoveVictimNameLink(victim.Id, wrong, right, "Wrong person", UserId, TimeSpan.FromMinutes(10)));
+            incident.MoveVictimNameLink(victim.Id, wrong, right, null, RightPerson, "Wrong person", UserId, TimeSpan.FromMinutes(10)));
         var offenderEx = Assert.Throws<DomainException>(() =>
-            incident.MoveOffenderNameLink(offender.Id, wrong, right, "Wrong person", UserId, TimeSpan.FromMinutes(10)));
+            incident.MoveOffenderNameLink(offender.Id, wrong, right, null, RightPerson, "Wrong person", UserId, TimeSpan.FromMinutes(10)));
 
         Assert.Equal(("name.link.duplicate", "name.link.duplicate"), (victimEx.Code, offenderEx.Code));
         Assert.Equal((wrong, wrong), (victim.NameId, offender.NameId));
@@ -572,9 +596,35 @@ public sealed class IncidentNibrsTests
         incident.AcquireLock(Context, TimeSpan.FromMinutes(10));
 
         var ex = Assert.Throws<DomainException>(() =>
-            incident.MoveVictimNameLink(victim.Id, wrong, right, "Wrong person", Guid.NewGuid(), TimeSpan.FromMinutes(10)));
+            incident.MoveVictimNameLink(victim.Id, wrong, right, null, RightPerson, "Wrong person", Guid.NewGuid(), TimeSpan.FromMinutes(10)));
 
         Assert.Equal("record.locked", ex.Code);
         Assert.Equal(wrong, victim.NameId);
     }
+
+    [Fact]
+    public void MoveVictimNameLink_And_MoveOffenderNameLink_AreRefused_OnAVoidedIncident()
+    {
+        var (wrong, right) = (Guid.NewGuid(), Guid.NewGuid());
+        var (incident, victim, offender) = WithLinkedSegments(wrong);
+        incident.Open(Context, new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>()));
+        incident.Void("Duplicate report", Context, TimeSpan.FromMinutes(10));
+
+        var victimEx = Assert.Throws<DomainException>(() =>
+            incident.MoveVictimNameLink(victim.Id, wrong, right, null, RightPerson, "Wrong person", UserId, TimeSpan.FromMinutes(10)));
+        var offenderEx = Assert.Throws<DomainException>(() =>
+            incident.MoveOffenderNameLink(offender.Id, wrong, right, null, RightPerson, "Wrong person", UserId, TimeSpan.FromMinutes(10)));
+
+        Assert.Equal(("record.voided", "record.voided"), (victimEx.Code, offenderEx.Code));
+        Assert.Equal((wrong, wrong), (victim.NameId, offender.NameId));
+    }
+
+    [Theory]
+    [InlineData(null, "M", "F", "F")]   // blank: the new person's
+    [InlineData("M", "M", "F", "F")]    // the previous person's carried over: the new person's
+    [InlineData("m ", "M", "F", "F")]   // compared without case or spaces
+    [InlineData("U", "M", "F", "U")]    // entered by the officer: kept
+    [InlineData("U", null, "F", "U")]   // the previous person had no value: kept
+    public void NibrsNameDescriptors_Refill(string? reported, string? previous, string? next, string? expected) =>
+        Assert.Equal(expected, NibrsNameDescriptors.Refill(reported, previous, next));
 }

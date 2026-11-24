@@ -2,10 +2,13 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Application.Involvements;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 
@@ -73,7 +76,8 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                 var victimIncident = await _db.Incidents
                     .FirstOrDefaultAsync(i => i.Victims.Any(v => v.Id == request.RecordId), cancellationToken)
                     ?? throw NotFound();
-                victimIncident.MoveVictimNameLink(request.RecordId, request.FromNameId, target.Id, reason, userId, lockTimeout);
+                var (victimFrom, victimTo) = await NibrsDescriptorsAsync(victimIncident, request.FromNameId, target, allowInfantCodes: true, cancellationToken);
+                victimIncident.MoveVictimNameLink(request.RecordId, request.FromNameId, target.Id, victimFrom, victimTo, reason, userId, lockTimeout);
                 await _db.SaveChangesAsync(cancellationToken);
                 break;
 
@@ -81,7 +85,8 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                 var offenderIncident = await _db.Incidents
                     .FirstOrDefaultAsync(i => i.Offenders.Any(o => o.Id == request.RecordId), cancellationToken)
                     ?? throw NotFound();
-                offenderIncident.MoveOffenderNameLink(request.RecordId, request.FromNameId, target.Id, reason, userId, lockTimeout);
+                var (offenderFrom, offenderTo) = await NibrsDescriptorsAsync(offenderIncident, request.FromNameId, target, allowInfantCodes: false, cancellationToken);
+                offenderIncident.MoveOffenderNameLink(request.RecordId, request.FromNameId, target.Id, offenderFrom, offenderTo, reason, userId, lockTimeout);
                 await _db.SaveChangesAsync(cancellationToken);
                 break;
 
@@ -90,6 +95,32 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
         }
 
         return new RelinkNameRecordResult(target.RecordNumber);
+    }
+
+    /// <summary>
+    /// The previous and the new person's descriptors on the incident date, so the move can replace
+    /// what was prefilled from the wrong person. Only a person can be a linked victim or offender.
+    /// </summary>
+    private async Task<(NibrsNameDescriptors? From, NibrsNameDescriptors To)> NibrsDescriptorsAsync(
+        Incident incident, Guid fromNameId, Name target, bool allowInfantCodes, CancellationToken cancellationToken)
+    {
+        if (target.NameType != NameTypes.Person)
+            throw new DomainException("name.link.person", "Only a person can be linked as a NIBRS victim or offender.");
+
+        var incidentDate = await IncidentNibrsSupport.IncidentLocalDateAsync(_db, incident, cancellationToken);
+        var to = await IncidentNibrsSupport.ReadNameAsync(_db, target.Id, incidentDate, allowInfantCodes, cancellationToken);
+        NibrsNameDescriptors? from;
+        try
+        {
+            from = await IncidentNibrsSupport.ReadNameAsync(_db, fromNameId, incidentDate, allowInfantCodes, cancellationToken);
+        }
+        catch (InvalidOperationException)
+        {
+            // The previous name is gone from the index: only blank descriptors are filled.
+            from = null;
+        }
+
+        return (from, to);
     }
 
     private static DomainException NotFound() =>

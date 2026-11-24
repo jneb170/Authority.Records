@@ -1,6 +1,7 @@
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.DomainEvents;
 
 namespace Modules.Records.Domain.Entities;
@@ -279,38 +280,91 @@ public sealed partial class Incident
 
     /// <summary>
     /// Moves one victim's link from <paramref name="fromNameId"/> to <paramref name="toNameId"/>,
-    /// when a reviewer finds the wrong person was chosen. Like a merge, this is index upkeep: the
-    /// victim keeps its descriptors as reported and no lock is needed, but an incident another user
-    /// has open is refused. Refused when the incident already has the target as a victim.
+    /// when a reviewer finds the wrong person was chosen. Unlike a merge, the people differ, so
+    /// age, sex, race and ethnicity that are blank or equal to the previous person's
+    /// (<paramref name="fromName"/>) are replaced by the new person's (<paramref name="toName"/>);
+    /// values an officer entered themselves are kept. Refused when the incident is voided, when it
+    /// already has the target as a victim, and while another user holds its lock. A draft is
+    /// edited without a lock, so an officer's victim form opened before the move is refused on save
+    /// instead (see the save commands' opened name).
     /// </summary>
-    public void MoveVictimNameLink(Guid victimId, Guid fromNameId, Guid toNameId, string? reason, Guid userId, TimeSpan lockTimeout)
+    public void MoveVictimNameLink(
+        Guid victimId, Guid fromNameId, Guid toNameId,
+        NibrsNameDescriptors? fromName, NibrsNameDescriptors toName,
+        string? reason, Guid userId, TimeSpan lockTimeout)
     {
         var victim = FindVictim(victimId);
         NameLinkRules.EnsureMove(victim.NameId, fromNameId, toNameId, "victim");
+        EnsureNotVoidedForRelink();
         if (_victims.Any(v => v.NameId == toNameId))
             throw new DomainException("name.link.duplicate", "That person is already a victim on this incident.");
         EnsureNotLockedByAnother(userId, lockTimeout, $"Incident {IncidentNum}");
 
-        victim.MoveNameLink(toNameId);
+        var before = victim.Details;
+        var after = before with
+        {
+            NameId = toNameId,
+            Age = NibrsNameDescriptors.Refill(before.Age, fromName?.Age, toName.Age),
+            Sex = NibrsNameDescriptors.Refill(before.Sex, fromName?.Sex, toName.Sex),
+            Race = NibrsNameDescriptors.Refill(before.Race, fromName?.Race, toName.Race),
+            Ethnicity = NibrsNameDescriptors.Refill(before.Ethnicity, fromName?.Ethnicity, toName.Ethnicity),
+        };
+        victim.Apply(after);
+
         AddDomainEvent(new NameLinkMovedDomainEvent(
             NameLinkRecordTypes.IncidentVictim, victim.Id, fromNameId, toNameId, null, reason, userId));
+        if ((before.Age, before.Sex, before.Race, before.Ethnicity) != (victim.Age, victim.Sex, victim.Race, victim.Ethnicity))
+        {
+            AddDomainEvent(new IncidentNibrsSegmentChangedDomainEvent(
+                Id, IncidentNibrsSegments.Victim, victim.Id, IncidentNibrsChanges.Updated, $"Victim {victim.SequenceLabel}", userId));
+        }
     }
 
     /// <summary>
     /// Moves one offender's link to another name, as <see cref="MoveVictimNameLink"/> does for a
     /// victim. Refused when the incident already has the target as an offender.
     /// </summary>
-    public void MoveOffenderNameLink(Guid offenderId, Guid fromNameId, Guid toNameId, string? reason, Guid userId, TimeSpan lockTimeout)
+    public void MoveOffenderNameLink(
+        Guid offenderId, Guid fromNameId, Guid toNameId,
+        NibrsNameDescriptors? fromName, NibrsNameDescriptors toName,
+        string? reason, Guid userId, TimeSpan lockTimeout)
     {
         var offender = FindOffender(offenderId);
         NameLinkRules.EnsureMove(offender.NameId, fromNameId, toNameId, "offender");
+        EnsureNotVoidedForRelink();
         if (_offenders.Any(o => o.NameId == toNameId))
             throw new DomainException("name.link.duplicate", "That person is already an offender on this incident.");
         EnsureNotLockedByAnother(userId, lockTimeout, $"Incident {IncidentNum}");
 
-        offender.MoveNameLink(toNameId);
+        var before = offender.Details;
+        var after = before with
+        {
+            NameId = toNameId,
+            Age = NibrsNameDescriptors.Refill(before.Age, fromName?.Age, toName.Age),
+            Sex = NibrsNameDescriptors.Refill(before.Sex, fromName?.Sex, toName.Sex),
+            Race = NibrsNameDescriptors.Refill(before.Race, fromName?.Race, toName.Race),
+            Ethnicity = NibrsNameDescriptors.Refill(before.Ethnicity, fromName?.Ethnicity, toName.Ethnicity),
+        };
+        offender.Apply(after);
+
         AddDomainEvent(new NameLinkMovedDomainEvent(
             NameLinkRecordTypes.IncidentOffender, offender.Id, fromNameId, toNameId, null, reason, userId));
+        if ((before.Age, before.Sex, before.Race, before.Ethnicity) != (offender.Age, offender.Sex, offender.Race, offender.Ethnicity))
+        {
+            AddDomainEvent(new IncidentNibrsSegmentChangedDomainEvent(
+                Id, IncidentNibrsSegments.Offender, offender.Id, IncidentNibrsChanges.Updated, $"Offender {offender.SequenceLabel}", userId));
+        }
+    }
+
+    /// <summary>
+    /// A voided incident is not changed by hand, as its report involvements are not
+    /// (InvolvementRules). A merge still moves its links, since that is index upkeep for the same
+    /// person rather than a correction of the report.
+    /// </summary>
+    private void EnsureNotVoidedForRelink()
+    {
+        if (Status == RecordStatus.Voided)
+            throw new DomainException("record.voided", "The incident has been voided and can no longer be changed.");
     }
 
     // -------------------------------------------------------

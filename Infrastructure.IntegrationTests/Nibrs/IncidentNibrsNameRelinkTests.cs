@@ -15,7 +15,8 @@ namespace Infrastructure.IntegrationTests.Nibrs;
 
 /// <summary>
 /// A reviewer sees the agency's NIBRS victims and offenders in a name's Linked Records and can
-/// move one to another name when the wrong person was chosen.
+/// move one to another person when the wrong person was chosen. A victim or offender form opened
+/// before the move can't quietly put the wrong person back.
 /// </summary>
 public sealed class IncidentNibrsNameRelinkTests : MasterIndexHarness
 {
@@ -61,7 +62,7 @@ public sealed class IncidentNibrsNameRelinkTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task Linked_records_list_victims_and_offenders_and_a_relink_moves_one_keeping_its_descriptors()
+    public async Task Linked_records_list_victims_and_offenders_and_a_relink_moves_one_keeping_what_the_officer_entered()
     {
         var wrong = await CreateNameAsync("Carter", "Marcus", Dob);
         var right = await CreateNameAsync("Carter", "Mark", new DateTime(1990, 1, 1));
@@ -147,5 +148,75 @@ public sealed class IncidentNibrsNameRelinkTests : MasterIndexHarness
 
         Assert.Equal(1, unmerged.ItemsKept);
         Assert.Equal((retired, third), await NameIdsAsync(incidentId, victimId, offenderId));
+    }
+
+    [Fact]
+    public async Task Relink_refuses_to_link_a_victim_or_offender_to_a_business()
+    {
+        var person = await CreateNameAsync("Carter", "Marcus", Dob);
+        var business = await CreateNameAsync("Acme Corp", null, nameType: NameTypes.Business);
+
+        var incidentId = await IncidentWithOffenseAsync();
+        var victimId = await AddVictimAsync(incidentId, person);
+        var offenderId = await AddOffenderAsync(incidentId, person);
+
+        var victimEx = await Assert.ThrowsAsync<DomainException>(() =>
+            RelinkAsync(NameLinkRecordTypes.IncidentVictim, victimId, person, business));
+        var offenderEx = await Assert.ThrowsAsync<DomainException>(() =>
+            RelinkAsync(NameLinkRecordTypes.IncidentOffender, offenderId, person, business));
+
+        Assert.Equal(("name.link.person", "name.link.person"), (victimEx.Code, offenderEx.Code));
+        Assert.Equal((person, person), await NameIdsAsync(incidentId, victimId, offenderId));
+    }
+
+    [Fact]
+    public async Task A_victim_or_offender_form_opened_before_a_relink_is_refused_on_save()
+    {
+        var wrong = await CreateNameAsync("Carter", "Marcus", Dob);
+        var right = await CreateNameAsync("Carter", "Mark", new DateTime(1990, 1, 1));
+
+        // A draft incident: officers edit it without a lock, so the relink goes through.
+        var incidentId = await IncidentWithOffenseAsync();
+        var victimId = await AddVictimAsync(incidentId, wrong);
+        var offenderId = await AddOffenderAsync(incidentId, wrong);
+        var openVictimForm = new IncidentVictimDetails { VictimType = "I", NameId = wrong, OffenseCodes = ["13B"], Sex = "M" };
+        var openOffenderForm = new IncidentOffenderDetails { NameId = wrong, Sex = "M" };
+
+        await RelinkAsync(NameLinkRecordTypes.IncidentVictim, victimId, wrong, right);
+        await RelinkAsync(NameLinkRecordTypes.IncidentOffender, offenderId, wrong, right);
+
+        var victimEx = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new SaveIncidentVictimCommand(incidentId, victimId, openVictimForm, OpenedNameId: wrong)));
+        var offenderEx = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new SaveIncidentOffenderCommand(incidentId, offenderId, openOffenderForm, OpenedNameId: wrong)));
+
+        Assert.Equal(("nibrs.name.changed", "nibrs.name.changed"), (victimEx.Code, offenderEx.Code));
+        Assert.Equal((right, right), await NameIdsAsync(incidentId, victimId, offenderId));
+
+        // A form opened after the relink saves as usual.
+        await Send(new SaveIncidentVictimCommand(incidentId, victimId, openVictimForm with { NameId = right }, OpenedNameId: right));
+        Assert.Equal((right, right), await NameIdsAsync(incidentId, victimId, offenderId));
+    }
+
+    [Fact]
+    public async Task A_form_opened_before_a_merge_still_saves_and_an_officer_can_change_the_link_themselves()
+    {
+        var survivor = await CreateNameAsync("Carter", "Marcus", Dob);
+        var retired = await CreateNameAsync("Karter", "Marcus", Dob);
+        var other = await CreateNameAsync("Lopez", "Ana", new DateTime(1990, 1, 1));
+
+        var incidentId = await IncidentWithOffenseAsync();
+        var victimId = await AddVictimAsync(incidentId, retired);
+        var offenderId = await AddOffenderAsync(incidentId, retired);
+        var openVictimForm = new IncidentVictimDetails { VictimType = "I", NameId = retired, OffenseCodes = ["13B"] };
+
+        await Send(new MergeNamesCommand(survivor, retired, [], "Same person: fingerprints match"));
+
+        // The form carries the retired name; it resolves to the survivor now stored.
+        await Send(new SaveIncidentVictimCommand(incidentId, victimId, openVictimForm, OpenedNameId: retired));
+        // The officer picks another person on a form opened after the merge.
+        await Send(new SaveIncidentOffenderCommand(incidentId, offenderId, new IncidentOffenderDetails { NameId = other }, OpenedNameId: survivor));
+
+        Assert.Equal((survivor, other), await NameIdsAsync(incidentId, victimId, offenderId));
     }
 }

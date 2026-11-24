@@ -465,9 +465,13 @@ retired record as an ordinary name.
   stays. Refused while the survivor has itself been merged into a third record.
 - **Relink** (`Commands/RelinkNameRecord`): one arrest, citation, filing, involvement, or NIBRS
   victim or offender of the reviewer's own agency moves to another name with a reason; an
-  involvement is refused when the report already lists the target in that role, and a NIBRS victim
-  or offender when the incident already has the target as a victim or as an offender. A NIBRS
-  segment keeps its descriptors as reported, and an incident another user has open is refused.
+  involvement is refused when the report already lists the target in that role. A NIBRS victim or
+  offender moves only to a person, and is refused when the incident already has the target in that
+  segment, is voided, or is locked by another user. Its age, sex, race and ethnicity that are blank
+  or equal to the previous person's are replaced by the new person's; what an officer entered stays.
+  A draft is edited without a lock, so the victim and offender forms send the name they were
+  opened with, and a save is refused when a reviewer has moved the link since (a merge does not
+  count: the retired name resolves to the survivor).
 - **Retired numbers resolve**: `GetNameByRecordNumber`/`GetNameById` return a retired name with
   the survivor's number; commands that link a report to a name, prosecutor filings included, follow
   a retired id to its survivor (`Names/Merging/ActiveNames.cs`), so a form opened before the merge
