@@ -17,6 +17,8 @@ using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Arrests.Queries.GetArrestByRecordNumber;
 using Modules.Records.Application.Arrests.Queries.GetArrestsByIncident;
 using Modules.Records.Application.Arrests.Queries.GetArrestsByJurisdiction;
+using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
+using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Arrests.Queries.GetIncidentsByArrest;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
@@ -40,6 +42,9 @@ public sealed class ArrestService : IArrestService
 
     public Task<IReadOnlyList<ArrestDto>> GetByJurisdictionAsync() =>
         _sender.Send(new GetArrestsByJurisdictionQuery());
+
+    public Task<PagedResult<ArrestDto>> GetPageAsync(GetArrestsPageQuery query) =>
+        _sender.Send(query);
 
     public Task<IReadOnlyList<ArrestDto>> GetByIncidentAsync(Guid incidentId) =>
         _sender.Send(new GetArrestsByIncidentQuery(incidentId));

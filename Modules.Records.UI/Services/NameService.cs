@@ -12,6 +12,8 @@ using Modules.Records.Application.Names.Queries.GetNameById;
 using Modules.Records.Application.Names.Queries.GetNameByRecordNumber;
 using Modules.Records.Application.Names.Queries.GetNameProposedUpdates;
 using Modules.Records.Application.Names.Queries.GetNamesByJurisdiction;
+using Modules.Records.Application.Names.Queries.GetNamesPage;
+using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Names.Queries.SearchNames;
 
 namespace Modules.Records.UI.Services;
@@ -30,6 +32,9 @@ public sealed class NameService : INameService
 
     public Task<IReadOnlyList<NameDto>> GetByJurisdictionAsync() =>
         _sender.Send(new GetNamesByJurisdictionQuery());
+
+    public Task<PagedResult<NameDto>> GetPageAsync(GetNamesPageQuery query) =>
+        _sender.Send(query);
 
     public Task<IReadOnlyList<NameDto>> SearchAsync(
         string? nameType              = null,

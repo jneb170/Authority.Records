@@ -1320,6 +1320,42 @@ h1:focus-visible,
     gap: 0.5rem;
 }
 
+/* Server-paged list footer (ListPager, issue #130). */
+.list-pager {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: 0.85rem;
+    color: #1f3047;
+    font-size: 0.88rem;
+}
+
+.list-pager-controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.list-pager-size {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0;
+    color: #4a5868;
+}
+
+.list-pager-size .form-select {
+    width: auto;
+}
+
+.list-pager-page {
+    color: #4a5868;
+    white-space: nowrap;
+}
+
 .list-summary-chip {
     display: inline-flex;
     align-items: center;

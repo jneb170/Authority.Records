@@ -1,0 +1,39 @@
+using MediatR;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.DTOs;
+
+namespace Modules.Records.Application.Arrests.Queries.GetArrestsPage;
+
+/// <summary>
+/// One page of the active agency's arrests for the Arrests list, filtered, sorted and paged in
+/// the database (issue #130). Ties in the chosen sort are broken by record number, then id.
+/// </summary>
+/// <param name="SuspectContains">Case-insensitive contains on the linked name's last or business name, first name, or "Last, First".</param>
+/// <param name="ArrestedFrom">Arrests on or after this date (the time of day is ignored).</param>
+/// <param name="ArrestedTo">Arrests on or before this date (the whole day is included).</param>
+/// <param name="StatusContains">Case-insensitive contains on the status.</param>
+[RequiresRole(RoleGroups.AgencyStaff)]
+public sealed record GetArrestsPageQuery(
+    string? SuspectContains = null,
+    DateTime? ArrestedFrom = null,
+    DateTime? ArrestedTo = null,
+    string? StatusContains = null,
+    string SortField = ArrestListSortFields.RecordNumber,
+    bool SortDescending = true,
+    int PageNumber = 1,
+    int PageSize = ListPaging.DefaultPageSize)
+    : IRequest<PagedResult<ArrestDto>>;
+
+/// <summary>The columns the Arrests list sorts by. The values match the list's column keys.</summary>
+public static class ArrestListSortFields
+{
+    public const string RecordNumber = "num";
+    public const string ArrestNum = "arrestnum";
+    public const string Suspect = "suspect";
+    public const string ArrestedAt = "arrestedat";
+    public const string Status = "status";
+
+    public static readonly IReadOnlySet<string> All =
+        new HashSet<string>(StringComparer.Ordinal) { RecordNumber, ArrestNum, Suspect, ArrestedAt, Status };
+}

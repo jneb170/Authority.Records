@@ -1,6 +1,8 @@
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Names.Queries.GetNameProposedUpdates;
+using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.Names.Queries.GetNamesPage;
 
 namespace Modules.Records.UI.Services;
 
@@ -9,6 +11,8 @@ public interface INameService
     Task<NameDto?> GetByIdAsync(Guid id);
     Task<NameDto?> GetByRecordNumberAsync(long recordNumber);
     Task<IReadOnlyList<NameDto>> GetByJurisdictionAsync();
+    /// <summary>One page of the Names list, filtered and sorted in the database (issue #130).</summary>
+    Task<PagedResult<NameDto>> GetPageAsync(GetNamesPageQuery query);
     Task<IReadOnlyList<NameDto>> SearchAsync(
         string? nameType             = null,
         string? nameContains         = null,
