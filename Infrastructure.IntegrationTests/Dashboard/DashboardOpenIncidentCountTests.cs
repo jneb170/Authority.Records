@@ -14,14 +14,14 @@ using Shared.Infrastructure.Persistence;
 namespace Infrastructure.IntegrationTests.Dashboard;
 
 /// <summary>
-/// Issue #135: the "open" line under "New incidents" counted every Open incident in the agency, so it read
-/// as if drafts or closed reports among the new ones were open. It now counts only the new incidents whose
-/// status is Open, and the read-model rebuild gives the same answer.
+/// Issue #135 and #196: the "open" line under "New incidents" counts every incident in the agency whose status
+/// is Open now, whenever it was created. Drafts, closed and voided incidents are left out, and the read-model
+/// rebuild gives the same answer.
 /// </summary>
 public sealed class DashboardOpenIncidentCountTests : ProjectionHarness
 {
     [Fact]
-    public async Task OpenCount_CountsOnlyNewIncidentsThatAreOpen()
+    public async Task OpenCount_CountsOnlyIncidentsThatAreOpen()
     {
         await CreateIncidentAsync(RecordStatus.Open);
         await CreateIncidentAsync(RecordStatus.Open);
@@ -33,7 +33,7 @@ public sealed class DashboardOpenIncidentCountTests : ProjectionHarness
 
         var counts = await Send(new GetDashboardCountsQuery(DateTime.UtcNow.AddDays(-7)));
         Assert.Equal(6, counts.NewIncidents);
-        Assert.Equal(3, counts.NewIncidentsOpen);
+        Assert.Equal(3, counts.OpenIncidents);
 
         await Send(new RebuildReadModelsCommand());
 
@@ -41,18 +41,19 @@ public sealed class DashboardOpenIncidentCountTests : ProjectionHarness
         // unset; count from the start of time to check the statuses the rebuild writes.
         var rebuilt = await Send(new GetDashboardCountsQuery(DateTime.MinValue));
         Assert.Equal(6, rebuilt.NewIncidents);
-        Assert.Equal(3, rebuilt.NewIncidentsOpen);
+        Assert.Equal(3, rebuilt.OpenIncidents);
     }
 
     [Fact]
-    public async Task OpenCount_LeavesOutOpenIncidentsCreatedBeforeTheWindow()
+    public async Task OpenCount_IncludesOpenIncidentsCreatedBeforeTheWindow()
     {
         await CreateIncidentAsync(RecordStatus.Open);
+        await CreateIncidentAsync(RecordStatus.Draft);
 
         var counts = await Send(new GetDashboardCountsQuery(DateTime.UtcNow.AddMinutes(5)));
 
         Assert.Equal(0, counts.NewIncidents);
-        Assert.Equal(0, counts.NewIncidentsOpen);
+        Assert.Equal(1, counts.OpenIncidents);
     }
 
     private async Task<Guid> CreateIncidentAsync(RecordStatus status)

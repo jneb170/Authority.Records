@@ -46,6 +46,12 @@ public interface IAgencyClock
 
     /// <summary>Formats a nullable UTC timestamp; returns <paramref name="empty"/> when null.</summary>
     string Format(DateTime? utc, string format, bool withZone = false, string empty = "");
+
+    /// <summary>
+    /// The zone abbreviation (CST/CDT) in force at an agency wall-clock time, for labelling a time that is
+    /// already local, such as an arrest time or a datetime-local input (#134: every time shown carries its zone).
+    /// </summary>
+    string ZoneLabel(DateTime agencyLocal);
 }
 
 public sealed class AgencyClock(IAgencyConfigurationService configService, ILogger<AgencyClock> logger, TimeProvider timeProvider) : IAgencyClock
@@ -93,6 +99,17 @@ public sealed class AgencyClock(IAgencyConfigurationService configService, ILogg
     public string Format(DateTime? utc, string format, bool withZone = false, string empty = "")
         => utc.HasValue ? Format(utc.Value, format, withZone) : empty;
 
+    public string ZoneLabel(DateTime agencyLocal)
+    {
+        var local = DateTime.SpecifyKind(agencyLocal, DateTimeKind.Unspecified);
+        // A time in the hour skipped when daylight saving starts is saved an hour later, in daylight time
+        // (see ToUtc), so label it with the zone it will be saved in. An ambiguous fall-back time is read
+        // as standard time by both ToUtc and IsDaylightSavingTime, so it already agrees.
+        if (TimeZone.IsInvalidTime(local))
+            local = local.AddHours(1);
+        return Abbreviation(TimeZone.IsDaylightSavingTime(local), TimeZone.GetUtcOffset(local), TimeZone);
+    }
+
     internal static DateTime ToAgencyTime(DateTime utc, TimeZoneInfo zone)
         // EF materializes SQLite DateTimes as Kind=Unspecified; they are stored as UTC. ConvertTimeFromUtc throws
         // on Kind=Local, so normalise first (a Local value is converted to UTC properly).
@@ -104,24 +121,30 @@ public sealed class AgencyClock(IAgencyConfigurationService configService, ILogg
     {
         var local = ToAgencyTime(utc, zone);
         var text = local.ToString(format, CultureInfo.CurrentCulture);
-        return withZone ? $"{text} {Abbreviation(local, zone)}" : text;
+        if (!withZone)
+            return text;
+
+        // Take the zone from the UTC instant, not the converted wall-clock time: in the repeated hour when
+        // daylight saving ends, 01:30 local is both CDT and CST, and .NET reads an ambiguous local time as
+        // standard time, which would label 01:30 CDT as CST.
+        var instant = utc.Kind == DateTimeKind.Local ? utc.ToUniversalTime() : DateTime.SpecifyKind(utc, DateTimeKind.Utc);
+        return $"{text} {Abbreviation(zone.IsDaylightSavingTime(instant), zone.GetUtcOffset(instant), zone)}";
     }
 
     /// <summary>
     /// "CST"/"CDT" style abbreviation from the zone's standard/daylight name ("Central Daylight Time"), or a UTC
     /// offset ("UTC-05:00") when the name doesn't abbreviate cleanly.
     /// </summary>
-    internal static string Abbreviation(DateTime agencyLocal, TimeZoneInfo zone)
+    internal static string Abbreviation(bool isDaylightSaving, TimeSpan offset, TimeZoneInfo zone)
     {
         if (zone == TimeZoneInfo.Utc)
             return "UTC";
 
-        var name = zone.IsDaylightSavingTime(agencyLocal) ? zone.DaylightName : zone.StandardName;
+        var name = isDaylightSaving ? zone.DaylightName : zone.StandardName;
         var words = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (words.Length is >= 2 and <= 4 && words.All(w => char.IsLetter(w[0])))
             return string.Concat(words.Select(w => char.ToUpperInvariant(w[0])));
 
-        var offset = zone.GetUtcOffset(agencyLocal);
         return $"UTC{(offset < TimeSpan.Zero ? "-" : "+")}{offset.Duration():hh\\:mm}";
     }
 }

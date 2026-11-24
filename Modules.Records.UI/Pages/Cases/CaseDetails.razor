@@ -124,7 +124,7 @@ else
                     </div>
                     <div>
                         <div class="case-field-label">Opened</div>
-                        <div>@Clock.Format(s.OpenedAtUtc, "MM/dd/yyyy HH:mm")</div>
+                        <div>@Clock.Format(s.OpenedAtUtc, "MM/dd/yyyy HH:mm", withZone: true)</div>
                         <div class="small text-muted">@CasePanel.AgeText(s.AgeDays) @(s.ClosedAtUtc.HasValue ? "open" : "old")</div>
                     </div>
                     <div>
@@ -200,7 +200,7 @@ else
                     @(pending.RequestedByName ?? "Unknown user") asked to @(pending.Kind == CaseClosureRequests.Suspend ? "suspend" : "close") this case:
                     @pending.DispositionLabel
                 </div>
-                <div class="small text-muted mb-1">@Clock.Format(pending.RequestedAtUtc, "MM/dd/yyyy HH:mm") · waiting for a supervisor</div>
+                <div class="small text-muted mb-1">@Clock.Format(pending.RequestedAtUtc, "MM/dd/yyyy HH:mm", withZone: true) · waiting for a supervisor</div>
                 <div class="case-reason">@pending.Reason</div>
                 @if (!CanApprove && IsManager && !SelfApproval)
                 {
@@ -218,7 +218,7 @@ else
                     <i class="bi bi-arrow-return-left me-1" aria-hidden="true"></i>
                     @(returned.DecidedByName ?? "A supervisor") returned the request to @(returned.Kind == CaseClosureRequests.Suspend ? "suspend" : "close") (@returned.DispositionLabel)
                 </div>
-                <div class="small text-muted mb-1">@(returned.DecidedAtUtc is { } at ? Clock.Format(at, "MM/dd/yyyy HH:mm") : "")</div>
+                <div class="small text-muted mb-1">@(returned.DecidedAtUtc is { } at ? Clock.Format(at, "MM/dd/yyyy HH:mm", withZone: true) : "")</div>
                 <div class="case-reason">@returned.DecisionNote</div>
             </div>
         }
@@ -257,7 +257,7 @@ else
                                     }
                                 </select>
                             </FormField>
-                            <FormField Label="Done on" For="case-activity-when" Required="true">
+                            <FormField Label="@($"Done on ({Clock.ZoneLabel(_performedLocal)})")" For="case-activity-when" Required="true">
                                 <input id="case-activity-when" type="datetime-local" class="form-control"
                                        @bind="_performedLocal" @bind:format="yyyy-MM-ddTHH:mm" max="@Clock.Now.ToString("yyyy-MM-ddTHH:mm")" />
                             </FormField>
@@ -533,7 +533,7 @@ else
                                     @foreach (var e in sol.Earlier)
                                     {
                                         <li>
-                                            @Clock.Format(e.AssessedOnUtc, "MM/dd/yyyy HH:mm"), @(e.AssessedByName ?? "Unknown user"):
+                                            @Clock.Format(e.AssessedOnUtc, "MM/dd/yyyy HH:mm", withZone: true), @(e.AssessedByName ?? "Unknown user"):
                                             @(e.Factors.Count == 0 ? "none" : string.Join(", ", e.Factors.Select(SolvabilityFactors.Label)))
                                         </li>
                                     }
@@ -619,7 +619,7 @@ else
                                         @if (_taskForm == TaskForm.Complete)
                                         {
                                             <div class="record-grid-3">
-                                                <FormField Label="Done on" For="case-task-done-when" Required="true">
+                                                <FormField Label="@($"Done on ({Clock.ZoneLabel(_performedLocal)})")" For="case-task-done-when" Required="true">
                                                     <input id="case-task-done-when" type="datetime-local" class="form-control form-control-sm"
                                                            @bind="_performedLocal" @bind:format="yyyy-MM-ddTHH:mm" max="@Clock.Now.ToString("yyyy-MM-ddTHH:mm")" />
                                                 </FormField>
@@ -746,13 +746,13 @@ else
                                         @Clock.Format(a.PerformedOnUtc, "MM/dd/yyyy HH:mm", withZone: true) · @(a.PerformedByName ?? "Unknown user")
                                         @if ((a.LoggedOnUtc - a.PerformedOnUtc).Duration() > TimeSpan.FromHours(1))
                                         {
-                                            <span> · logged @Clock.Format(a.LoggedOnUtc, "MM/dd/yyyy HH:mm")</span>
+                                            <span> · logged @Clock.Format(a.LoggedOnUtc, "MM/dd/yyyy HH:mm", withZone: true)</span>
                                         }
                                     </div>
                                     @if (a.IsStruck)
                                     {
                                         <div class="small text-muted mt-1">
-                                            Struck by @(a.StruckByName ?? "Unknown user") on @Clock.Format(a.StruckOnUtc, "MM/dd/yyyy HH:mm"): @a.StrikeReason
+                                            Struck by @(a.StruckByName ?? "Unknown user") on @Clock.Format(a.StruckOnUtc, "MM/dd/yyyy HH:mm", withZone: true): @a.StrikeReason
                                         </div>
                                     }
                                     @if (_strikingId == a.Id)

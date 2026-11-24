@@ -91,7 +91,7 @@
                             <div class="small text-muted">
                                 @if (f.FiledAtUtc is { } filed)
                                 {
-                                    <span>Filed @Clock.Format(filed, "MM/dd/yyyy HH:mm") by @(f.FiledByName ?? "Unknown user") (@f.MethodLabel)</span>
+                                    <span>Filed @Clock.Format(filed, "MM/dd/yyyy HH:mm", withZone: true) by @(f.FiledByName ?? "Unknown user") (@f.MethodLabel)</span>
                                 }
                                 else
                                 {
