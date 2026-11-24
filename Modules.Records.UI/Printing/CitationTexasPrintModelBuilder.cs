@@ -78,10 +78,13 @@ public sealed class CitationTexasPrintModelBuilder : ICitationTexasPrintModelBui
         var name = citation.AtTimeOfName;
         var offense = citation.OffenseDetails;
         var vehicle = citation.Vehicle;
+        var issueProblems = await _citationService.GetIssueProblemsAsync(citation.Id) ?? [];
 
         return new CitationTexasPrintModel
         {
             RecordNumber = recordNumber,
+            IsIssued = citation.IsIssued,
+            MissingElements = issueProblems.Select(p => p.Message).ToList(),
             DocumentTitle = string.IsNullOrWhiteSpace(citation.CitationNum)
                 ? $"Citation {recordNumber}"
                 : $"Citation {citation.CitationNum}",

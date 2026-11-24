@@ -14,6 +14,18 @@ public sealed record CitationTexasPrintModel
     public required long RecordNumber { get; init; }
     public required string DocumentTitle { get; init; }
 
+    /// <summary>Whether the citation has been issued.</summary>
+    public bool IsIssued { get; init; }
+
+    /// <summary>
+    /// What the record lacks that a valid citation must carry (issue #124), as plain sentences. A
+    /// citation issued before the rule existed can still lack them.
+    /// </summary>
+    public IReadOnlyList<string> MissingElements { get; init; } = [];
+
+    /// <summary>A draft or incomplete citation prints with a "DRAFT — NOT VALID" watermark and banner.</summary>
+    public bool IsDraft => !IsIssued || MissingElements.Count > 0;
+
     // Header / meta
     public string CaseNo { get; init; } = string.Empty;
     public string DocketNo { get; init; } = string.Empty;
