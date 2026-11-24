@@ -28,6 +28,10 @@ else if (_error is not null)
 {
     <div class="alert alert-danger">@_error</div>
 }
+else if (_incident is null)
+{
+    <RecordNotFound RecordType="Incident" RecordNumber="RecordNumber" ListUrl="/incidents" ListLabel="incidents" />
+}
 else if (_incident is not null)
 {
     <div style="display:contents" @onchange="OnEditActivity">

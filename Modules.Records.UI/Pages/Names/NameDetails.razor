@@ -26,6 +26,10 @@ else if (_error is not null)
 {
     <div class="alert alert-danger">@_error</div>
 }
+else if (_name is null)
+{
+    <RecordNotFound RecordType="Name" RecordNumber="RecordNumber" ListUrl="/names" ListLabel="names" />
+}
 else if (_name is not null)
 {
     <div style="display:contents" @onchange="OnEditActivity">
@@ -1223,7 +1227,7 @@ else if (_name is not null)
         try
         {
             _name = await NameService.GetByRecordNumberAsync(RecordNumber);
-            if (_name is null) { _error = "Name not found."; return; }
+            if (_name is null) return; // rendered by <RecordNotFound> (#129)
             _nameId = _name.Id;
 
             if (!_modifyMode)

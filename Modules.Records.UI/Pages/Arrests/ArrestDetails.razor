@@ -28,6 +28,10 @@ else if (_error is not null)
 {
     <div class="alert alert-danger">@_error</div>
 }
+else if (_arrest is null)
+{
+    <RecordNotFound RecordType="Arrest" RecordNumber="RecordNumber" ListUrl="/arrests" ListLabel="arrests" />
+}
 else if (_arrest is not null)
 {
     <div style="display:contents" @onchange="OnEditActivity">
@@ -892,7 +896,6 @@ else if (_arrest is not null)
             _arrest = await ArrestService.GetByRecordNumberAsync(RecordNumber);
             if (_arrest is not null)
                 _arrestId = _arrest.Id;
-            if (_arrest is null) _error = "Arrest not found.";
 
             if (_arrest is not null && !_modifyMode)
             {

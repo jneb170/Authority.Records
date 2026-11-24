@@ -29,6 +29,10 @@ else if (_error is not null)
 {
     <div class="alert alert-danger">@_error</div>
 }
+else if (_location is null)
+{
+    <RecordNotFound RecordType="Location" RecordNumber="RecordNumber" ListUrl="/locations" ListLabel="locations" />
+}
 else if (_location is not null)
 {
     <div style="display:contents" @onchange="OnEditActivity">
@@ -694,7 +698,7 @@ else if (_location is not null)
         try
         {
             _location = await LocationService.GetByRecordNumberAsync(RecordNumber);
-            if (_location is null) { _error = "Location not found."; return; }
+            if (_location is null) return; // rendered by <RecordNotFound> (#129)
             _locationId = _location.Id;
 
             if (!_modifyMode)

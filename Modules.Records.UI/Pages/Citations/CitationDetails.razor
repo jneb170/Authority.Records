@@ -30,6 +30,10 @@ else if (_error is not null)
 {
     <div class="alert alert-danger">@_error</div>
 }
+else if (_citation is null)
+{
+    <RecordNotFound RecordType="Citation" RecordNumber="RecordNumber" ListUrl="/citations" ListLabel="citations" />
+}
 else if (_citation is not null)
 {
     <div style="display:contents" @onchange="OnEditActivity">
@@ -1156,7 +1160,6 @@ else if (_citation is not null)
             _citation = await CitationService.GetByRecordNumberAsync(RecordNumber);
             if (_citation is not null)
                 _citationId = _citation.Id;
-            if (_citation is null) _error = "Citation not found.";
 
             if (_citation is not null && !_modifyMode)
             {
