@@ -7,7 +7,7 @@
 # Usage:
 #   scripts/run-local-demo.sh            # publish (if needed) and start in the background
 #   scripts/run-local-demo.sh --fresh    # also wipe the SQLite databases first (re-seed)
-#   scripts/run-local-demo.sh --stop     # stop a running instance
+#   scripts/run-local-demo.sh --stop     # stop the instance running from DEMO_WORK_DIR
 #
 # Environment overrides:
 #   DEMO_WORK_DIR       working dir for publish output, data, logs (default /tmp/authority-demo)
@@ -39,13 +39,24 @@ stop_app() {
   # `pgrep -f "dotnet Modules.Records.UI.dll"` (or `pkill -f Modules.Records.UI`) also
   # matches any shell whose command text mentions it, e.g. the caller's `bash -c ...`,
   # and kills that shell.
+  #
+  # Only stop the instance that runs from this DEMO_WORK_DIR (its working directory is
+  # "$WORK/pub"), so instances started with other DEMO_WORK_DIR/DEMO_PORT values keep running.
   local pids
-  pids="$(pgrep -f '^dotnet Modules\.Records\.UI\.dll' || true)"
+  pids="$(own_pids)"
   if [[ -n "$pids" ]]; then
     echo "Stopping running instance (pid $pids)"
     kill $pids || true
-    for _ in $(seq 1 20); do pgrep -f '^dotnet Modules\.Records\.UI\.dll' >/dev/null || break; sleep 0.5; done
+    for _ in $(seq 1 20); do [[ -n "$(own_pids)" ]] || break; sleep 0.5; done
   fi
+}
+
+own_pids() {
+  local pid cwd
+  for pid in $(pgrep -f '^dotnet Modules\.Records\.UI\.dll' || true); do
+    cwd="$(readlink -f "/proc/$pid/cwd" 2>/dev/null || true)"
+    if [[ "$cwd" == "$(readlink -f "$WORK")/pub" ]]; then echo -n "$pid "; fi
+  done
 }
 
 if [[ "$STOP" == 1 ]]; then stop_app; exit 0; fi
