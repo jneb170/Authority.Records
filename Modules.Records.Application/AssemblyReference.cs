@@ -41,6 +41,10 @@ namespace Modules.Records.Application
             // counts every user as a demo account, so the all-visitors cap stays as strict as before.
             services.TryAddScoped<IDemoAccountDirectory, AllUsersAreDemoAccounts>();
 
+            // Short-lived contexts for scoped services' lookups. Shared.Infrastructure replaces
+            // this with one that creates and disposes its own context.
+            services.TryAddScoped<IApplicationDbContextFactory, ContainerApplicationDbContextFactory>();
+
             // Agency wall-clock "now" for the arrest and citation future-date rules (#134).
             services.TryAddScoped<Domain.Abstractions.IAgencyTimeZoneProvider, AgencyTimeZoneProvider>();
             services.TryAddScoped<IAgencyWallClock, AgencyWallClock>();

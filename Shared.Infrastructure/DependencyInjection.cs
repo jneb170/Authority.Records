@@ -62,6 +62,11 @@ public static class DependencyInjection
         services.AddTransient<IApplicationDbContext>(sp =>
             sp.GetRequiredService<AppDbContext>());
 
+        // Short-lived contexts for scoped services that look something up on every call (the
+        // agency time zone, record lock state). Created and disposed per lookup, so they don't
+        // pile up in the circuit-long scope the way resolved transient contexts do.
+        services.Replace(ServiceDescriptor.Scoped<IApplicationDbContextFactory, OwnedAppDbContextFactory>());
+
         // -------------------------------------------------------
         // Multi-Tenancy
         // -------------------------------------------------------

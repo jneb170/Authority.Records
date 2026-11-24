@@ -30,7 +30,7 @@ namespace Modules.Records.Application.Common.Locks;
 /// configuration read per request.
 /// </para>
 /// </remarks>
-internal sealed class RecordLockStateResolver(IApplicationDbContext db, ITenantProvider tenantProvider)
+internal sealed class RecordLockStateResolver(IApplicationDbContextFactory dbFactory, ITenantProvider tenantProvider)
 {
     private TimeSpan? _recordTimeout;
     private TimeSpan? _narrativeTimeout;
@@ -52,32 +52,32 @@ internal sealed class RecordLockStateResolver(IApplicationDbContext db, ITenantP
     public Task<IReadOnlyList<IncidentDto>> ApplyAsync(IReadOnlyList<IncidentDto> dtos, CancellationToken ct) =>
         ApplyAsync(dtos, d => d.Id, d => d.IsLocked,
             (d, holder) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
-            db.Incidents, narrative: false, ct);
+            db => db.Incidents, narrative: false, ct);
 
     public Task<IReadOnlyList<ArrestDto>> ApplyAsync(IReadOnlyList<ArrestDto> dtos, CancellationToken ct) =>
         ApplyAsync(dtos, d => d.Id, d => d.IsLocked,
             (d, holder) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
-            db.Arrests, narrative: false, ct);
+            db => db.Arrests, narrative: false, ct);
 
     public Task<IReadOnlyList<CitationDto>> ApplyAsync(IReadOnlyList<CitationDto> dtos, CancellationToken ct) =>
         ApplyAsync(dtos, d => d.Id, d => d.IsLocked,
             (d, holder) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
-            db.Citations, narrative: false, ct);
+            db => db.Citations, narrative: false, ct);
 
     public Task<IReadOnlyList<NameDto>> ApplyAsync(IReadOnlyList<NameDto> dtos, CancellationToken ct) =>
         ApplyAsync(dtos, d => d.Id, d => d.IsLocked,
             (d, holder) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
-            db.Names, narrative: false, ct);
+            db => db.Names, narrative: false, ct);
 
     public Task<IReadOnlyList<LocationDto>> ApplyAsync(IReadOnlyList<LocationDto> dtos, CancellationToken ct) =>
         ApplyAsync(dtos, d => d.Id, d => d.IsLocked,
             (d, holder) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
-            db.Locations, narrative: false, ct);
+            db => db.Locations, narrative: false, ct);
 
     public Task<IReadOnlyList<NarrativeDto>> ApplyAsync(IReadOnlyList<NarrativeDto> dtos, CancellationToken ct) =>
         ApplyAsync(dtos, d => d.Id, d => d.IsLocked,
             (d, holder) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
-            db.Narratives, narrative: true, ct);
+            db => db.Narratives, narrative: true, ct);
 
     public async Task<PagedResult<IncidentDto>> ApplyAsync(PagedResult<IncidentDto> page, CancellationToken ct) =>
         page with { Items = await ApplyAsync(page.Items, ct) };
@@ -102,7 +102,7 @@ internal sealed class RecordLockStateResolver(IApplicationDbContext db, ITenantP
         Func<TDto, Guid> idOf,
         Func<TDto, bool> isLocked,
         Func<TDto, Guid?, TDto> withHolder,
-        IQueryable<TEntity> records,
+        Func<IApplicationDbContext, IQueryable<TEntity>> records,
         bool narrative,
         CancellationToken ct)
         where TEntity : LockableAggregateRoot<TEntity>
@@ -114,14 +114,17 @@ internal sealed class RecordLockStateResolver(IApplicationDbContext db, ITenantP
         // The DTOs came from a query that already applied tenant and visibility rules; this only
         // reads the lock columns of those same rows. IgnoreQueryFilters so a soft-deleted record
         // (the deleted-incidents list) is still found.
-        var locks = await records
+        await using var lease = dbFactory.Create();
+        var db = lease.Context;
+
+        var locks = await records(db)
             .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(r => lockedIds.Contains(r.Id))
             .Select(r => new LockRow(r.Id, r.LockedByUserId, r.LockedAtUtc))
             .ToDictionaryAsync(r => r.Id, ct);
 
-        var timeout = await TimeoutAsync(narrative, ct);
+        var timeout = await TimeoutAsync(db, narrative, ct);
         var now = DateTime.UtcNow;
 
         var result = new List<TDto>(dtos.Count);
@@ -143,7 +146,7 @@ internal sealed class RecordLockStateResolver(IApplicationDbContext db, ITenantP
         return result;
     }
 
-    private async Task<TimeSpan> TimeoutAsync(bool narrative, CancellationToken ct)
+    private async Task<TimeSpan> TimeoutAsync(IApplicationDbContext db, bool narrative, CancellationToken ct)
     {
         if (narrative)
             return _narrativeTimeout ??= await LockTimeoutResolver.ResolveAsync(

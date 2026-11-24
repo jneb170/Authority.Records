@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -28,18 +27,20 @@ public sealed class AgencyWallClock(
 /// </summary>
 /// <remarks>
 /// It is synchronous because FluentValidation validators and domain close policies run
-/// synchronously. Each lookup resolves its own <see cref="IApplicationDbContext"/> (which is
-/// transient), so a scoped validator never shares one context across a Blazor circuit.
+/// synchronously. Each lookup creates its own context through
+/// <see cref="IApplicationDbContextFactory"/> and disposes it straight away, so a scoped
+/// validator never shares one context across a Blazor circuit, and the lookups do not leave a
+/// context behind for the container to hold until the circuit ends.
 /// </remarks>
-public sealed class AgencyTimeZoneProvider(IServiceProvider services) : IAgencyTimeZoneProvider
+public sealed class AgencyTimeZoneProvider(IApplicationDbContextFactory dbFactory) : IAgencyTimeZoneProvider
 {
     public TimeZoneInfo GetTimeZone(Guid agencyId)
     {
         if (agencyId == Guid.Empty)
             return AgencyTimeZone.FromConfigValue(null);
 
-        var db = services.GetRequiredService<IApplicationDbContext>();
-        var value = db.AgencyConfigurations
+        using var lease = dbFactory.Create();
+        var value = lease.Context.AgencyConfigurations
             .AsNoTracking()
             .Where(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.TimeZoneId)
             .Select(c => c.Value)
