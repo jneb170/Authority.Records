@@ -67,6 +67,11 @@ public sealed partial class CaseManagementFlowTests : IDisposable
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddScoped<AuditInterceptor>();
         services.AddScoped<ILifecyclePolicy<Incident>>(_ => new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>()));
+        // Closing an incident checks its arrests and citations (IncidentLifecycleFlowTests closes some).
+        services.AddScoped<IJurisdictionRulesService, Modules.Records.Infrastructure.Services.JurisdictionRulesService>();
+        services.AddScoped<IArrestRepository, Shared.Infrastructure.Arrests.EfArrestRepository>();
+        services.AddScoped<ICitationRepository, Shared.Infrastructure.Citations.EfCitationRepository>();
+        services.AddScoped<Modules.Records.Domain.Services.IncidentCloseDomainService>();
         services.AddDbContext<AppDbContext, SqliteTestAppDbContext>(
             (sp, o) => o.UseSqlite(_connection).AddInterceptors(sp.GetRequiredService<AuditInterceptor>()),
             ServiceLifetime.Transient);
@@ -300,6 +305,12 @@ public sealed partial class CaseManagementFlowTests : IDisposable
         await using (var db = CreateDb())
         {
             db.Incidents.Add(incident);
+            // These tests are about cases, not report content: the incident has no location or
+            // narrative, so the agency requires nothing to open it (issue #123's rule is tested
+            // in IncidentLifecycleFlowTests).
+            if (!await db.AgencyConfigurations.AnyAsync(c => c.AgencyId == AgencyA && c.Key == ConfigurationKeys.IncidentRequiredFields))
+                db.AgencyConfigurations.Add(new AgencyConfiguration(
+                    JurisdictionId, AgencyA, ConfigurationKeys.IncidentRequiredFields, IncidentReportRequirements.None));
             await db.SaveChangesAsync();
         }
 

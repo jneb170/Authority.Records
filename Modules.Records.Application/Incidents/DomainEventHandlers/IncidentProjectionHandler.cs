@@ -13,6 +13,7 @@ public sealed class IncidentProjectionHandler :
     INotificationHandler<IncidentSoftDeletedDomainEvent>,
     INotificationHandler<IncidentRestoredDomainEvent>,
     INotificationHandler<IncidentVoidedDomainEvent>,
+    INotificationHandler<IncidentReopenedDomainEvent>,
     INotificationHandler<IncidentDetailsUpdatedDomainEvent>,
     INotificationHandler<LockAcquiredDomainEvent<Incident>>,
     INotificationHandler<LockReleasedDomainEvent<Incident>>
@@ -91,6 +92,21 @@ public sealed class IncidentProjectionHandler :
             return;
 
         readModel.ApplyRestored();
+        await _dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task Handle(IncidentReopenedDomainEvent notification, CancellationToken cancellationToken)
+    {
+        var readModel = await _dbContext.IncidentReadModels
+            .FirstOrDefaultAsync(i => i.Id == notification.IncidentId, cancellationToken);
+
+        if (readModel is null)
+            return;
+
+        // Idempotent: replaying the event writes the same values. The status itself is moved by
+        // the LifecycleStatusChangedDomainEvent raised with it.
+        readModel.ApplyReopened(notification.Reason, notification.OccurredOnUtc, notification.UserId);
+        readModel.ApplyModifiedAudit(notification.UserId, notification.OccurredOnUtc);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
 

@@ -105,6 +105,32 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
         }
         kept += involvementIds.Count - involvements.Count;
 
+        // A segment removed since the merge, relinked to someone else, or whose incident now lists
+        // the retired name in the same segment, stays as it is.
+        var victimIds = Ids(merge, NameMergeEntryKinds.IncidentVictim);
+        var offenderIds = Ids(merge, NameMergeEntryKinds.IncidentOffender);
+        var segmentIds = victimIds.Concat(offenderIds).ToHashSet();
+        var nibrsIncidentIds = merge.EntriesOf(NameMergeEntryKinds.IncidentVictim)
+            .Concat(merge.EntriesOf(NameMergeEntryKinds.IncidentOffender))
+            .Select(e => Guid.TryParse(e.Detail, out var id) ? id : Guid.Empty)
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .ToList();
+        var nibrsMovedBack = 0;
+        foreach (var incident in await _db.Incidents
+                     .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+                     .Where(i => i.JurisdictionId == jurisdictionId && nibrsIncidentIds.Contains(i.Id))
+                     .ToListAsync(cancellationToken))
+        {
+            var timeout = await locks.TimeoutForAsync(incident.AgencyId, cancellationToken);
+            IncidentNibrsNameLinkMove? back = null;
+            locks.Move(incident.AgencyId,
+                () => back = incident.MoveNibrsNameLinks(survivorId, retiredId, merge.Id, userId, timeout, segmentIds));
+            nibrsMovedBack += (back!.VictimId is null ? 0 : 1) + (back.OffenderId is null ? 0 : 1);
+        }
+        movedBack += nibrsMovedBack;
+        kept += segmentIds.Count - nibrsMovedBack;
+
         var photoEntries = merge.EntriesOf(NameMergeEntryKinds.Mugshot).ToDictionary(e => e.ItemId!.Value);
         var photoIds = photoEntries.Keys.ToList();
         var photos = await _db.MugshotLinks

@@ -13,6 +13,30 @@ namespace Modules.Records.Application.Tests.Citations;
 
 public sealed class SaveCitationPageHandlerTests
 {
+    [Theory]
+    [InlineData(null, "DKT-NEW")]   // unset: the Texas default, so the form's fields are saved
+    [InlineData("TX", "DKT-NEW")]
+    [InlineData("CA", "DKT-OLD")]   // outside Texas the Texas-only fields are neither written nor removed
+    public async Task Handle_WritesTexasCitationFields_OnlyForATexasAgency(string? state, string expectedDocket)
+    {
+        await using var db = RecordPageSaveTestDbContextFactory.Create();
+        var (jurisdictionId, agencyId, userId) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var citation = new Citation(jurisdictionId, agencyId, "Citation", DateTime.UtcNow.AddDays(-1), "CT-1");
+        db.Citations.Add(citation);
+        db.CitationTexasDetails.Add(new CitationTexasDetails(jurisdictionId, agencyId, citation.Id, "DKT-OLD", "1"));
+        if (state is not null)
+            db.AgencyConfigurations.Add(new AgencyConfiguration(jurisdictionId, agencyId, ConfigurationKeys.AgencyState, state));
+        await db.SaveChangesAsync(CancellationToken.None);
+
+        var handler = new SaveCitationPageHandler(db, new TestTenantProvider(jurisdictionId, agencyId, userId), new UserModificationContext(userId));
+        await handler.Handle(
+            new SaveCitationPageCommand(citation.Id, null, "Citation", citation.IssueDate, null, "CT-1",
+                TexasDetails: new CitationTexasDetailsInput("DKT-NEW", "2")),
+            CancellationToken.None);
+
+        Assert.Equal(expectedDocket, (await db.CitationTexasDetails.SingleAsync(d => d.CitationId == citation.Id)).DocketNumber);
+    }
+
     [Fact]
     public async Task Handle_UpdatesCitationLinksAndCharges_WithSingleSaveCall()
     {

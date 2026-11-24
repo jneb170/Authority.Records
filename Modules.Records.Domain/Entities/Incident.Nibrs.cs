@@ -216,6 +216,68 @@ public sealed partial class Incident
     }
 
     // -------------------------------------------------------
+    // Name index upkeep
+    // -------------------------------------------------------
+
+    /// <summary>
+    /// Moves the victims and offenders linked to <paramref name="fromNameId"/> to
+    /// <paramref name="toNameId"/>, for a name merge or its undo. This is index upkeep, not an edit
+    /// of the report: the segments keep their descriptors as reported, no lock is needed, and a
+    /// voided, archived or deleted incident moves too, as arrests and citations do. It must not
+    /// change an incident another user has open, since their save would put the old link back.
+    /// <para>
+    /// A segment whose move would list the same person twice (the incident already has the target
+    /// as a victim, or as an offender) is left where it is and counted in
+    /// <see cref="IncidentNibrsNameLinkMove.Left"/>. <paramref name="onlySegmentIds"/> limits the
+    /// move to those segments, as an unmerge moves back only what its merge moved.
+    /// </para>
+    /// </summary>
+    public IncidentNibrsNameLinkMove MoveNibrsNameLinks(
+        Guid fromNameId,
+        Guid toNameId,
+        Guid? mergeId,
+        Guid userId,
+        TimeSpan lockTimeout,
+        IReadOnlyCollection<Guid>? onlySegmentIds = null)
+    {
+        if (toNameId == Guid.Empty || toNameId == fromNameId)
+            throw new DomainException("name.link.target", "Choose a different name to move the link to.");
+
+        bool Selected(Guid id, Guid? nameId) =>
+            nameId == fromNameId && (onlySegmentIds is null || onlySegmentIds.Contains(id));
+
+        var victims = _victims.Where(v => Selected(v.Id, v.NameId)).ToList();
+        var offenders = _offenders.Where(o => Selected(o.Id, o.NameId)).ToList();
+
+        // One victim and one offender per person (see CheckVictimReferences and
+        // EnsureNameNotAlreadyOffender), so at most one of each moves.
+        var victimToMove = _victims.Any(v => v.NameId == toNameId) ? null : victims.FirstOrDefault();
+        var offenderToMove = _offenders.Any(o => o.NameId == toNameId) ? null : offenders.FirstOrDefault();
+        var left = victims.Count + offenders.Count - (victimToMove is null ? 0 : 1) - (offenderToMove is null ? 0 : 1);
+
+        if (victimToMove is null && offenderToMove is null)
+            return new IncidentNibrsNameLinkMove(null, null, left);
+
+        EnsureNotLockedByAnother(userId, lockTimeout, $"Incident {IncidentNum}");
+
+        if (victimToMove is not null)
+        {
+            victimToMove.MoveNameLink(toNameId);
+            AddDomainEvent(new NameLinkMovedDomainEvent(
+                NameLinkRecordTypes.IncidentVictim, victimToMove.Id, fromNameId, toNameId, mergeId, null, userId));
+        }
+
+        if (offenderToMove is not null)
+        {
+            offenderToMove.MoveNameLink(toNameId);
+            AddDomainEvent(new NameLinkMovedDomainEvent(
+                NameLinkRecordTypes.IncidentOffender, offenderToMove.Id, fromNameId, toNameId, mergeId, null, userId));
+        }
+
+        return new IncidentNibrsNameLinkMove(victimToMove?.Id, offenderToMove?.Id, left);
+    }
+
+    // -------------------------------------------------------
     // Helpers
     // -------------------------------------------------------
 
@@ -334,3 +396,9 @@ public sealed partial class Incident
     private void RaiseNibrsChanged(string segment, Guid itemId, string change, string label, IModificationContext context) =>
         AddDomainEvent(new IncidentNibrsSegmentChangedDomainEvent(Id, segment, itemId, change, label, context.UserId));
 }
+
+/// <summary>
+/// What <see cref="Incident.MoveNibrsNameLinks"/> moved: the victim and offender now on the target
+/// name, if any, and how many segments stayed because the incident already lists the target.
+/// </summary>
+public sealed record IncidentNibrsNameLinkMove(Guid? VictimId, Guid? OffenderId, int Left);

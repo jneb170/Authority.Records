@@ -818,7 +818,7 @@
                         <i class="bi @(error ? "bi-x-circle-fill text-danger" : "bi-exclamation-triangle-fill text-warning") mt-1" aria-hidden="true"></i>
                         <div>
                             <span class="fw-semibold">@f.ItemLabel</span>: @f.Message
-                            <span class="text-muted">(@(error ? "error" : "warning") @f.ErrorNumber)</span>
+                            <span class="text-muted">(@(error ? "error" : "warning")@(string.IsNullOrEmpty(f.ErrorNumber) ? "" : $" {f.ErrorNumber}"))</span>
                         </div>
                     </li>
                 }

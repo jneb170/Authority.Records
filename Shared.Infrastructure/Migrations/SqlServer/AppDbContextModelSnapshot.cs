@@ -522,6 +522,16 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<long>("RecordNumber")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("ReopenReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("ReopenedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("ReopenedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -1076,6 +1086,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
 
                     b.Property<int>("DisplayOrder")
                         .HasColumnType("int");
+
+                    b.Property<bool>("IsSupplement")
+                        .HasColumnType("bit");
 
                     b.Property<Guid>("JurisdictionId")
                         .HasColumnType("uniqueidentifier");
@@ -2899,6 +2912,16 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("RecordNumber"), 10000L);
 
+                    b.Property<string>("ReopenReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("ReopenedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("ReopenedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
                         .IsRequired()
@@ -4579,6 +4602,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .HasColumnType("int");
 
                     b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsSupplement")
                         .HasColumnType("bit");
 
                     b.Property<Guid>("JurisdictionId")

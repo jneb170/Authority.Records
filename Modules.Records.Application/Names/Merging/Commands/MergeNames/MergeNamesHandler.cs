@@ -109,6 +109,32 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
             reportLinks++;
         }
 
+        // NIBRS victims and offenders. A segment stays when the incident already lists the survivor
+        // as a victim, or as an offender, since NIBRS reports a person once in each.
+        var incidents = await _db.Incidents
+            .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+            .Where(i => i.JurisdictionId == jurisdictionId
+                        && (i.Victims.Any(v => v.NameId == retiredId) || i.Offenders.Any(o => o.NameId == retiredId)))
+            .ToListAsync(cancellationToken);
+        foreach (var incident in incidents)
+        {
+            var timeout = await locks.TimeoutForAsync(incident.AgencyId, cancellationToken);
+            IncidentNibrsNameLinkMove? moved = null;
+            locks.Move(incident.AgencyId, () => moved = incident.MoveNibrsNameLinks(retiredId, survivorId, merge.Id, userId, timeout));
+            var incidentId = incident.Id.ToString("D");
+            if (moved!.VictimId is { } victimId)
+            {
+                merge.Record(NameMergeEntryKinds.IncidentVictim, victimId, incidentId);
+                reportLinks++;
+            }
+            if (moved.OffenderId is { } offenderId)
+            {
+                merge.Record(NameMergeEntryKinds.IncidentOffender, offenderId, incidentId);
+                reportLinks++;
+            }
+            involvementsLeft += moved.Left;
+        }
+
         var photosMoved = await MovePhotosAsync(jurisdictionId, survivorId, retiredId, merge, userId, cancellationToken);
         await MoveEmployerReferencesAsync(jurisdictionId, survivorId, retiredId, merge, userId, cancellationToken);
         await ResolveDuplicatePairsAsync(jurisdictionId, survivorId, retiredId, userId, cancellationToken);

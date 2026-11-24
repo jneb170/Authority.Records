@@ -8,6 +8,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Common.Policies;
 using Modules.Records.Domain.DomainEvents;
@@ -27,7 +28,10 @@ namespace Infrastructure.IntegrationTests.MasterIndices;
 /// </summary>
 public abstract class MasterIndexHarness : IDisposable
 {
-    protected static readonly Guid JurisdictionId = Guid.NewGuid();
+    // Per test, not static: the duplicate scan keeps per-process state keyed by jurisdiction (its
+    // one-scan-at-a-time gate and the full-scan request count), so test classes running in
+    // parallel must not share one.
+    protected readonly Guid JurisdictionId = Guid.NewGuid();
     protected static readonly Guid AgencyA = Guid.NewGuid();
     protected static readonly Guid AgencyB = Guid.NewGuid();
     protected static readonly Guid UserA = Guid.NewGuid();
@@ -51,7 +55,7 @@ public abstract class MasterIndexHarness : IDisposable
             .AddInterceptors(new AuditInterceptor(sp.GetRequiredService<IModificationContext>())));
         services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
         services.AddSingleton(_actor);
-        services.AddScoped<ITenantProvider>(sp => new ActorTenant(sp.GetRequiredService<Actor>()));
+        services.AddScoped<ITenantProvider>(sp => new ActorTenant(sp.GetRequiredService<Actor>(), JurisdictionId));
         services.AddScoped<IModificationContext>(sp => new UserModificationContext(sp.GetRequiredService<Actor>().UserId));
         services.AddScoped<ICurrentUserContext, TestCurrentUser>();
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
@@ -138,12 +142,56 @@ public abstract class MasterIndexHarness : IDisposable
         string? phone = null,
         string nameType = "Person")
     {
-        var recordNumber = (await Send(new CreateNameCommand(
+        var recordNumber = (await CreateNamePastDuplicateCheckAsync(new CreateNameCommand(
             nameType, last, first, null, null, null, dob, dl, dlState, null, null, null, null,
             null, null, fbi, null, ssn, false, null, PrimaryPhone: phone))).RecordNumber;
 
         await using var db = CreateDb();
         return await db.Names.Where(n => n.RecordNumber == recordNumber).Select(n => n.Id).SingleAsync();
+    }
+
+    /// <summary>
+    /// Sends a create the way an index that already holds duplicates got them (entered before the
+    /// duplicate check on create, issue #128, or by a user who confirmed a different person):
+    /// when the check stops it, the matches are confirmed with a reason, and a blocking match is
+    /// let through by switching the acting agency to "RequireReason" for that one create. Tests
+    /// of matching, merging and the duplicate queue need such pairs as their starting data.
+    /// </summary>
+    protected async Task<CreateNameResult> CreateNamePastDuplicateCheckAsync(CreateNameCommand command)
+    {
+        try
+        {
+            return await Send(command);
+        }
+        catch (PossibleDuplicateNameException ex)
+        {
+            AgencyConfiguration? allowed = null;
+            if (ex.IsBlocked)
+            {
+                await using var db = CreateDb();
+                allowed = new AgencyConfiguration(
+                    JurisdictionId, _actor.AgencyId, ConfigurationKeys.NameDuplicateIdentifierMatch, NameDuplicateIdentifierModes.RequireReason);
+                db.AgencyConfigurations.Add(allowed);
+                await db.SaveChangesAsync();
+            }
+
+            try
+            {
+                return await Send(command with
+                {
+                    ReviewedMatchNameIds = ex.Matches.Select(m => m.Candidate.NameId).ToList(),
+                    NotDuplicateReason = "Test data: a duplicate already in the index"
+                });
+            }
+            finally
+            {
+                if (allowed is not null)
+                {
+                    await using var db = CreateDb();
+                    await db.AgencyConfigurations.Where(c => c.Id == allowed.Id).ExecuteDeleteAsync();
+                }
+            }
+        }
     }
 
     /// <summary>Seeds the agency's defaults for a picklist type and returns the id of one value.</summary>
@@ -170,9 +218,9 @@ public abstract class MasterIndexHarness : IDisposable
         public Guid AgencyId { get; set; } = AgencyA;
     }
 
-    private sealed class ActorTenant(Actor actor) : ITenantProvider
+    private sealed class ActorTenant(Actor actor, Guid jurisdictionId) : ITenantProvider
     {
-        public Guid GetJurisdictionId() => JurisdictionId;
+        public Guid GetJurisdictionId() => jurisdictionId;
         public Guid GetAgencyId() => actor.AgencyId;
         public Guid GetUserId() => actor.UserId;
         public void SetJurisdictionId(Guid jurisdictionId) { }

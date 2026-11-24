@@ -62,6 +62,11 @@ public static class DependencyInjection
         services.AddTransient<IApplicationDbContext>(sp =>
             sp.GetRequiredService<AppDbContext>());
 
+        // Short-lived contexts for scoped services that look something up on every call (the
+        // agency time zone, record lock state). Created and disposed per lookup, so they don't
+        // pile up in the circuit-long scope the way resolved transient contexts do.
+        services.Replace(ServiceDescriptor.Scoped<IApplicationDbContextFactory, OwnedAppDbContextFactory>());
+
         // -------------------------------------------------------
         // Multi-Tenancy
         // -------------------------------------------------------
@@ -149,7 +154,7 @@ public static class DependencyInjection
 
             var policies = new IClosePolicy<Arrest>[]
             {
-                new ArrestClosePolicy(jurisdictionRules)
+                new ArrestClosePolicy(jurisdictionRules, sp.GetRequiredService<IAgencyTimeZoneProvider>())
                 //,new ArrestRequiredFieldsClosePolicy()
             };
 
@@ -162,7 +167,7 @@ public static class DependencyInjection
 
             var policies = new IClosePolicy<Citation>[]
             {
-                new CitationClosePolicy(jurisdictionRules)
+                new CitationClosePolicy(jurisdictionRules, sp.GetRequiredService<IAgencyTimeZoneProvider>())
                 //,new CitationRequiredFieldsClosePolicy()
             };
 
@@ -214,6 +219,7 @@ public static class DependencyInjection
         // -------------------------------------------------------
         services.AddScoped<IUserLookupService, UserLookupService>();
         services.AddScoped<ICaseAssigneeDirectory, CaseAssigneeDirectory>();
+        services.AddScoped<IDemoAccountDirectory, DemoAccountDirectory>();
         services.Configure<MugshotStorageOptions>(configuration.GetSection(MugshotStorageOptions.SectionName));
         services.AddScoped<IMugshotStorageService, LocalMugshotStorageService>();
 

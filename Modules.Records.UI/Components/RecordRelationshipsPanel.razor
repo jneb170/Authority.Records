@@ -12,7 +12,7 @@ else if (_error is not null)
 }
 else if (_result is null)
 {
-    <div class="alert alert-warning">The requested record could not be found.</div>
+    <RecordNotFound RecordType="@RecordType" RecordNumber="RecordNumber" ListUrl="@ListUrl" ListLabel="@ListLabel.ToLowerInvariant()" />
 }
 else
 {

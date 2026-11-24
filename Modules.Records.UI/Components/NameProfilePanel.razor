@@ -644,7 +644,7 @@
     private string Recorded(NameDetailProvenanceDto p)
     {
         var who = _userNames.GetValueOrDefault(p.RecordedByUserId, "Unknown user");
-        var text = $"{p.RecordedAtUtc.ToLocalTime().ToShortDateString()} by {who}";
+        var text = $"{Clock.Format(p.RecordedAtUtc, "d")} by {who}";
         if (p.SourceOwnerType is not null)
             text += p.SourceNumber is not null ? $", from {p.SourceOwnerType} {p.SourceNumber}" : $", from another agency's {p.SourceOwnerType.ToLowerInvariant()}";
         return text;
@@ -717,7 +717,7 @@
     {
         _showLocationModal = false;
         _addressLocationId = location.Id;
-        _addressLocationText = location.Address ?? $"{location.StreetNumber} {location.StreetAddress}, {location.City}".Trim();
+        _addressLocationText = location.Address ?? Modules.Records.Application.Locations.LocationAddressFormatter.ShortAddress(location);
     }
 
     private void OnEmployerChosen(NameDto employer)

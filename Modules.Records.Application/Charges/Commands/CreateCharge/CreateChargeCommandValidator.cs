@@ -7,10 +7,11 @@ public sealed class CreateChargeCommandValidator : AbstractValidator<CreateCharg
     public CreateChargeCommandValidator()
     {
         RuleFor(x => x.OffenseName).NotEmpty().MaximumLength(200);
-        RuleFor(x => x.UcrCategory).NotEmpty().MaximumLength(50);
-        RuleFor(x => x.NibrsGroup).NotEmpty().MaximumLength(50);
-        RuleFor(x => x.CrimeAgainst).NotEmpty().MaximumLength(50);
-        RuleFor(x => x.UcrCode).NotEmpty().MaximumLength(50);
+        // NIBRS fields are blank for a charge NIBRS does not collect (traffic offenses other than DUI).
+        RuleFor(x => x.UcrCategory).MaximumLength(50);
+        RuleFor(x => x.UcrCode).NibrsOffenseCode();
+        RuleFor(x => x.NibrsGroup).NibrsGroupOf(x => x.UcrCode);
+        RuleFor(x => x.CrimeAgainst).CrimeAgainstOf(x => x.UcrCode);
         RuleFor(x => x.OffenseLevel).IsInEnum();
         RuleFor(x => x.StatuteCode).StatuteCode();
         RuleFor(x => x.StatuteCitation).StatuteCitation();

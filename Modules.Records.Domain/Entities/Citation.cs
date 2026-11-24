@@ -1,5 +1,6 @@
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Common.Policies;
 using Modules.Records.Domain.Common.Primitives;
@@ -74,12 +75,31 @@ namespace Modules.Records.Domain.Entities
             ILifecyclePolicy<Citation> lifecyclePolicy)
             => ChangeStatus(RecordStatus.Archived, context, lifecyclePolicy);
 
-        public void Issue(IModificationContext context)
+        /// <summary>
+        /// What keeps this citation from being issued under the agency's <paramref name="policy"/>;
+        /// empty when it can be issued. <paramref name="facts"/> describes the rows beside the
+        /// aggregate (defendant snapshot, offense details, officer, vehicle).
+        /// </summary>
+        public IReadOnlyList<CitationIssueProblem> GetIssueProblems(CitationIssueFacts facts, CitationIssuePolicy policy)
+            => CitationIssueRequirements.Evaluate(CourtId, IssueDate, facts, policy);
+
+        /// <summary>
+        /// Issues the citation: from now on it is the charging document the defendant holds. Refused
+        /// until every element <see cref="CitationIssueRequirements"/> requires is present (issue #124).
+        /// </summary>
+        public void Issue(IModificationContext context, CitationIssueFacts facts, CitationIssuePolicy policy)
         {
             EnsureCanModify(context);
 
             if (Status != RecordStatus.Draft)
                 EnsureUserOwnsLock(context.UserId);
+
+            if (IsIssued)
+                throw new DomainException("citation.issue.already_issued", $"Citation {CitationNum} has already been issued.");
+
+            var problems = GetIssueProblems(facts, policy);
+            if (problems.Count > 0)
+                throw new CitationNotReadyToIssueException(CitationNum, problems);
 
             IsIssued = true;
             AddDomainEvent(new CitationIssuedDomainEvent(Id, context.UserId));

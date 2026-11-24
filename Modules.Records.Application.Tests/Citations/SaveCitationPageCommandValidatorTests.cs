@@ -1,4 +1,5 @@
 using FluentValidation;
+using Modules.Records.Application.Tests.Common;
 using Modules.Records.Application.Citations.Commands.SaveCitationPage;
 using Modules.Records.Application.Citations.Validators;
 using Modules.Records.Application.DTOs;
@@ -7,7 +8,7 @@ namespace Modules.Records.Application.Tests.Citations;
 
 public sealed class SaveCitationPageCommandValidatorTests
 {
-    private readonly IValidator<SaveCitationPageCommand> _validator = new SaveCitationPageCommandValidator();
+    private readonly IValidator<SaveCitationPageCommand> _validator = new SaveCitationPageCommandValidator(TestAgencyClocks.Utc());
 
     [Fact]
     public void Validate_WithValidPayload_IsValid()

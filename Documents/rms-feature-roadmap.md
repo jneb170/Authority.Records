@@ -99,6 +99,15 @@ feature of its own:
   its own local codes mapped to them; and CJIS Security Policy controls such as MFA stay on.
   Where the law sets a range, such as a session timeout, the setting accepts values inside
   it.
+- **The state is configuration too.** Texas is the first state and the default, but every agency
+  sets the state it works under (`AgencyState`). A feature built for one state's forms, code lists
+  or statutes (the Texas Uniform Traffic Citation, the DPS offense code list, the CCP art. 2A.209
+  filing statement) is switched on by that setting, and any value that differs between states
+  (the age of adult criminal responsibility, the disclosure law cited) is a setting whose default
+  comes from the state. Logic is baked in for a state only where it can't conflict with another
+  state's. Still Texas-shaped and to be generalised: the offense level and degree picklist
+  (`OffenseLevel`: Class A/B/C misdemeanors, state jail felony), which needs a per-state
+  classification before a non-Texas agency can enter charges with the right levels.
 - **Prefer a few settings with named modes over many on-off switches.** Each setting is a
   branch that needs tests for every value, so add one only where agencies really differ.
   Agency-defined custom fields (4.11) are the far end of this and need the most care.
@@ -342,7 +351,9 @@ Item 1.6 was split into 1.6D (PostgreSQL), 1.6I (the AWS platform as code) and 1
 Effort M · Value 5 · Status: not built · Depends on: builds on #123; later stage with 1.3
 
 **Why.** Every RMS routes reports to a supervisor before they become official. Today an
-incident moves Draft → Open → Closed → Archived with no review step. Cases already have
+incident moves Draft → Open → Closed → Archived with no review step. Since #123 it can't leave
+Draft or close without the agency's required fields, and a supervisor reopens a closed report
+in one step with a reason; a request-and-approve reopen belongs here. Cases already have
 approval of suspension and closure, so the pattern exists.
 
 **Scope.**
@@ -377,8 +388,8 @@ Effort L · Value 5 · Status: offenses, victims and offenders in #181 · Depend
 - The Texas addendum segments: family violence, drug seizure and sexual assault (see the
   `nibrs-ucr-reporting` skill).
 - Mark an incident for resubmission when a reportable field changes after acceptance.
-- Fix the gap #181 notes: a name merge must move victims and offenders to the surviving
-  name.
+- ~~Fix the gap #181 notes: a name merge must move victims and offenders to the surviving
+  name.~~ Done: merge and unmerge move them, and the merge preview counts them.
 
 **Done when.** A complete Group A incident with no property involved passes every rule in
 `NibrsRules`, including clearance and arrestee rules, and a change after submission marks
@@ -1098,7 +1109,7 @@ These choices affect many items above. Making them late means rework.
 
 | ID | Decision | Options | Affects | Recommendation |
 |---|---|---|---|---|
-| D0 | Technology stack | Stay on .NET and Blazor; keep the .NET back end and move the front end to TypeScript; rewrite everything | D1, 1.25, every new screen | Keep the .NET back end; build 1.25 early; choose the front end before phase 2. See "Decision D0" in `Documents/rms-feature-dependencies.md` |
+| D0 | Technology stack | Stay on .NET and Blazor; keep the .NET back end and move the front end to TypeScript; rewrite everything | D1, 1.25, every new screen | **Decided 2026-11-24:** keep the .NET back end; if the Blazor front end is rewritten, it moves to a React + TypeScript single-page app (Vite, TanStack Query, React Hook Form + Zod) over an ASP.NET Core API, with a new visual theme and workflows where they improve the app. Build 1.25 early. See `Documents/frontend-stack-decision.md` |
 | D1 | Field client | Online-only Blazor Server; or a separate offline-capable client (Blazor WebAssembly or a progressive web app with a sync queue) | 1.23, 3.10, every new entry screen | Decide after D0 and before 1.16 to 1.18. If rural agencies are the target, plan the offline client and keep entry logic in the application layer so both clients share it |
 | D2 | Database | SQLite, SQL Server or PostgreSQL | 1.6D, 1.6I, 3.9, analytics | **Decided 2026-11-23:** PostgreSQL for production and the demo; in-memory SQLite for tests only; retire SQL Server unless a pilot agency's IT department requires it. See 1.6D |
 | D3 | Hosting model | Region (GovCloud or a commercial region); one shared deployment or a stack per agency; Terraform or AWS CDK; also whether to offer agency-hosted installs | 1.6I, 1.6, 3.9 | Defaults to confirm: GovCloud for staging and production, a commercial region for development; one shared deployment, with a dedicated stack from the same code for large agencies that want one; Terraform; the public demo stays on Lightsail. Agency-hosted remains possible with the container image and PostgreSQL. Ask Texas DPS whether a commercial region under an AWS CJIS agreement is acceptable |
@@ -1119,7 +1130,7 @@ The build order, with parallel tracks, is in `Documents/rms-feature-dependencies
 which also holds the dependency matrix. It supersedes the sequence that was here. In
 outline:
 
-0. **Foundations:** decisions D0, D1, D3 and D4 (D2 and D5 are decided), the tier 0
+0. **Foundations:** decisions D1, D3 and D4 (D0, D2 and D5 are decided), the tier 0
    defects, and 0.1 the always-on demo. (#180, #181 and #183 have merged.)
 1. **Core expected features and the go-live gate:** 1.25 API, 1.3 permissions, 1.26 agency
    configuration, 1.3R role editor, 1.7 prints and export, 1.6D PostgreSQL, 1.6I the AWS

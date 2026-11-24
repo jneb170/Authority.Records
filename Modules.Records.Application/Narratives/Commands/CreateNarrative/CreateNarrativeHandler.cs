@@ -26,6 +26,9 @@ public sealed class CreateNarrativeHandler : IRequestHandler<CreateNarrativeComm
         await AgencyRecordAccess.EnsureCanAccessOwnerAsync(
             _dbContext, request.OwnerType, request.OwnerId, cancellationToken);
 
+        await IncidentNarrativeGuard.EnsureCanAddAsync(
+            _dbContext, request.OwnerType, request.OwnerId, request.AsSupplement, cancellationToken);
+
         var narrative = new Narrative(jurisdictionId, request.Title, request.Content);
         _dbContext.Narratives.Add(narrative);
 
@@ -36,7 +39,8 @@ public sealed class CreateNarrativeHandler : IRequestHandler<CreateNarrativeComm
             .CountAsync(cancellationToken);
 
         var link = new NarrativeLink(
-            jurisdictionId, narrative.Id, request.OwnerType, request.OwnerId, userId, displayOrder);
+            jurisdictionId, narrative.Id, request.OwnerType, request.OwnerId, userId, displayOrder,
+            isSupplement: request.AsSupplement);
         _dbContext.NarrativeLinks.Add(link);
 
         await _dbContext.SaveChangesAsync(cancellationToken);

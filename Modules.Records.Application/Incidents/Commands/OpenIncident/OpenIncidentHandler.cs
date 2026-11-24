@@ -40,6 +40,12 @@ public sealed class OpenIncidentHandler : IRequestHandler<OpenIncidentCommand>
             ?? throw new InvalidOperationException("Incident not found.");
 
         var wasDraft = incident.Status == RecordStatus.Draft;
+
+        // The agency's required fields (issue #123). Checked here rather than in the lifecycle
+        // policy because it reads the agency's setting and the incident's narratives and charges.
+        if (wasDraft)
+            await IncidentReportReadiness.EnsureCompleteAsync(_dbContext, incident, "open", cancellationToken);
+
         incident.Open(_modificationContext, _lifecyclePolicy);
 
         // Case intake: opening the report starts the follow-up record in the same save, so an

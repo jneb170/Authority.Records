@@ -61,7 +61,7 @@ public sealed class ChargeCodeCorrectionTests : IDisposable
         var offenses = ParseSeedFile();
 
         Assert.NotEmpty(offenses);
-        foreach (var o in offenses)
+        foreach (var o in offenses.Where(o => o.Code != string.Empty))
         {
             var expectedGroup = GroupA.Contains(o.Code) ? "Group A" : GroupB.Contains(o.Code) ? "Group B" : null;
             Assert.True(expectedGroup is not null, $"{o.Name}: {o.Code} is not a current NIBRS offense code.");
@@ -69,7 +69,56 @@ public sealed class ChargeCodeCorrectionTests : IDisposable
         }
     }
 
+    [Fact]
+    public void SeedFile_ChargesWithoutNibrsCode_HaveNoNibrsClassification()
+    {
+        foreach (var o in ParseSeedFile().Where(o => o.Code == string.Empty))
+            Assert.True(o.Group == string.Empty && o.CrimeAgainst == string.Empty && o.Category == string.Empty,
+                $"{o.Name} has no NIBRS code, so its group, crime against and UCR category must be blank.");
+    }
+
+    [Fact]
+    public void SeedFile_GroupACrimeAgainst_MatchesTheCode()
+    {
+        foreach (var o in ParseSeedFile())
+        {
+            if (NibrsOffenses.Find(o.Code) is not { Group: NibrsOffenseGroup.GroupA } offense) continue;
+            Assert.True(offense.CrimeAgainst == o.CrimeAgainst,
+                $"{o.Name}: {o.Code} is a crime against {offense.CrimeAgainst}, not {o.CrimeAgainst}.");
+        }
+    }
+
+    /// <summary>
+    /// The UCR Program does not collect traffic offenses other than DUI, hit and run of a person and
+    /// vehicular manslaughter (NIBRS User Manual), and the Texas UCR Offense Code Table maps TRC 545.401
+    /// Reckless Driving and TRC 521.025 to 999, not reportable.
+    /// </summary>
     [Theory]
+    [InlineData("Reckless Driving")]
+    [InlineData("Driving Without License")]
+    [InlineData("No Insurance (FMFR)")]
+    public void SeedFile_TrafficCharges_HaveNoNibrsCode(string name)
+    {
+        var entry = Assert.Single(ParseSeedFile(), o => o.Name == name);
+        Assert.Equal((string.Empty, string.Empty, string.Empty), (entry.Code, entry.Group, entry.CrimeAgainst));
+    }
+
+    /// <summary>
+    /// These codes describe conduct that is a felony in Texas whatever the facts (aggravated assault,
+    /// robbery, kidnapping, rape and the other forcible sex offenses, homicide), so a generic misdemeanor
+    /// row can never carry one. A misdemeanor assault is 13B Simple Assault or 13C Intimidation.
+    /// </summary>
+    [Fact]
+    public void SeedFile_Misdemeanors_NeverMapToFelonyOnlyViolentCodes()
+    {
+        string[] felonyOnly = ["09A", "09B", "100", "11A", "11B", "11C", "120", "13A"];
+        foreach (var o in ParseSeedFile().Where(o => o.Level == "Misdemeanor"))
+            Assert.False(felonyOnly.Contains(o.Code), $"{o.Name} is a misdemeanor but maps to {o.Code}.");
+    }
+
+    [Theory]
+    [InlineData("Harassment", "13C", "Person")]
+    [InlineData("Reckless Driving", "", "")]
     [InlineData("Rape", "11A", "Person")]
     [InlineData("Simple Assault", "13B", "Person")]
     [InlineData("Assault Causing Bodily Injury", "13B", "Person")]
@@ -112,6 +161,32 @@ public sealed class ChargeCodeCorrectionTests : IDisposable
         Assert.Equal(("23H", "Part I"), (theft.UcrCode, theft.UcrCategory));
         Assert.False(theft.IsActive); // active state is the agency's choice
         Assert.Equal(3, await db.Charges.CountAsync());
+
+        Assert.Equal(0, await CorrectAsync()); // idempotent
+    }
+
+    [Fact]
+    public async Task CorrectChargeCodes_ClearsTrafficCodes_AndMovesHarassmentTo13C()
+    {
+        var recklessId = await AddChargeAsync("Reckless Driving", "Part II", "Society", "90Z", "Class B");
+        var licenseId = await AddChargeAsync("Driving Without License", "Part II", "Society", "90Z", "Class C");
+        var insuranceId = await AddChargeAsync("No Insurance (FMFR)", "Part II", "Society", "90Z", "Class C");
+        var harassmentId = await AddChargeAsync("Harassment", "Part II", "Person", "90Z", "Class B");
+
+        Assert.Equal(4, await CorrectAsync());
+
+        await using var db = NewDb();
+        foreach (var id in new[] { recklessId, licenseId, insuranceId })
+        {
+            var charge = await db.Charges.SingleAsync(c => c.Id == id);
+            Assert.Equal((string.Empty, string.Empty, string.Empty, string.Empty),
+                (charge.UcrCode, charge.NibrsGroup, charge.CrimeAgainst, charge.UcrCategory));
+            Assert.True(charge.IsActive);
+        }
+        var license = await db.Charges.SingleAsync(c => c.Id == licenseId);
+        Assert.Equal(("Driving Without License", "Class C"), (license.OffenseName, license.StateClass)); // level is left alone
+        var harassment = await db.Charges.SingleAsync(c => c.Id == harassmentId);
+        Assert.Equal(("13C", "Group A", "Person"), (harassment.UcrCode, harassment.NibrsGroup, harassment.CrimeAgainst));
 
         Assert.Equal(0, await CorrectAsync()); // idempotent
     }
@@ -178,7 +253,7 @@ public sealed class ChargeCodeCorrectionTests : IDisposable
 
     private AppDbContext NewDb() => _provider.CreateScope().ServiceProvider.GetRequiredService<AppDbContext>();
 
-    private sealed record SeedEntry(string Name, string Code, string Group, string CrimeAgainst);
+    private sealed record SeedEntry(string Name, string Code, string Group, string CrimeAgainst, string Category, string Level);
 
     private static List<SeedEntry> ParseSeedFile()
     {
@@ -193,7 +268,9 @@ public sealed class ChargeCodeCorrectionTests : IDisposable
                 e.GetProperty("offenseName").GetString()!,
                 e.GetProperty("ucrCode").GetString()!,
                 e.GetProperty("nibrsGroup").GetString()!,
-                e.GetProperty("crimeAgainst").GetString()!))
+                e.GetProperty("crimeAgainst").GetString()!,
+                e.GetProperty("ucrCategory").GetString()!,
+                e.GetProperty("chargeLevel").GetString()!))
             .ToList();
     }
 

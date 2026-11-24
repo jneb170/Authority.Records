@@ -68,7 +68,7 @@ public sealed record FilingPacket(
 /// <summary>The defendant, or a person listed on the report.</summary>
 /// <param name="Role">"Defendant", or the involvement role with its number, e.g. "Victim 1".</param>
 /// <param name="IsProtected">Victim contact details: for the prosecutor, not for release onward.</param>
-/// <param name="IsJuvenile">Under 17 on the offense date: juvenile information, handled under its own rules.</param>
+/// <param name="IsJuvenile">Under the agency's adult criminal age on the offense date (17 in Texas): juvenile information, handled under its own rules.</param>
 public sealed record FilingPacketPerson(
     string Role,
     string Name,
@@ -115,4 +115,4 @@ public sealed record FilingPacketActivity(
 public sealed record FilingPacketChecklistItem(string Item, string Answer, string? Note);
 
 /// <summary>The disclosure statement, as certified.</summary>
-public sealed record FilingPacketStatement(string Text, string CertifiedBy, string CertifiedAt, string Authority);
+public sealed record FilingPacketStatement(string Text, string CertifiedBy, string CertifiedAt, string? Authority);

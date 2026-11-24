@@ -41,3 +41,20 @@ licence.
   as ` - `, shortens texts over 200 characters, skips values that are not a plain code (the
   vehicle colour `MUL/COL`), and writes the gun type published under `--` as `PA` (pistol,
   automatic). Its header documents each change.
+
+## Bootstrap and Bootstrap Icons
+
+- **What:** `Modules.Records.UI/wwwroot/lib/bootstrap/css/bootstrap.min.css` (Bootstrap 5.3.0),
+  and `Modules.Records.UI/wwwroot/lib/bootstrap-icons/font/bootstrap-icons.min.css` with its
+  `fonts/bootstrap-icons.woff2` and `fonts/bootstrap-icons.woff` (Bootstrap Icons 1.11.3). Every
+  page loads them from this site, so pages render styled where public CDNs are blocked and the
+  Content-Security-Policy can allow only this site (issue #133).
+- **Source:** the npm packages `bootstrap@5.3.0` (`dist/css/bootstrap.min.css`) and
+  `bootstrap-icons@1.11.3` (`font/`), whose tarballs matched the registry's published `sha512`
+  integrity values when copied.
+- **Authors:** The Bootstrap Authors (<https://getbootstrap.com>, <https://icons.getbootstrap.com>).
+- **Licence:** MIT. Each package's `LICENSE` is copied next to it, in
+  `Modules.Records.UI/wwwroot/lib/bootstrap/LICENSE` and
+  `Modules.Records.UI/wwwroot/lib/bootstrap-icons/LICENSE`.
+- **Changes:** none. To upgrade, replace the files from the new package versions and update
+  the versions here.

@@ -40,6 +40,15 @@ public sealed class CloseIncidentHandler : IRequestHandler<CloseIncidentCommand>
 
         await _closeDomainService.ValidateCanCloseAsync(incident, request.Force, cancellationToken);
 
+        // Closing finalises the report, so it must still meet the agency's required fields
+        // (issue #123). Force only overrides the arrest and citation checks above, not this.
+        if (incident.Status == Domain.Common.RecordStatus.Open)
+        {
+            await IncidentReportReadiness.EnsureCompleteAsync(_dbContext, incident, "close", cancellationToken);
+            await Narratives.IncidentNarrativeGuard.EnsureNoReportNarrativeBeingEditedAsync(
+                _dbContext, incident.Id, cancellationToken);
+        }
+
         incident.Close(_modificationContext, _lifecyclePolicy, request.Force);
 
         await _dbContext.SaveChangesAsync(cancellationToken);

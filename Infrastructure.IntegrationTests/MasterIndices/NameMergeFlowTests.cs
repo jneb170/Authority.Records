@@ -1,3 +1,4 @@
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
@@ -117,7 +118,7 @@ public sealed class NameMergeFlowTests : MasterIndexHarness
     {
         var survivor = await CreateNameAsync("Carter", "Marcus", Dob);
         var retired = await CreateNameAsync("Karter", "Mark", Dob);
-        var arrestNumber = await Send(new CreateArrestCommand(retired, DateTime.UtcNow.AddMinutes(-30), []));
+        var arrestNumber = await Send(new CreateArrestCommand(retired, TestAgencyTime.Now.AddMinutes(-30), []));
 
         await MergeAsync(survivor, retired);
 

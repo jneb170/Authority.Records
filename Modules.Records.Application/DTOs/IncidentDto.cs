@@ -26,7 +26,10 @@ public sealed record IncidentDto(
     DateTime?       OccurredOn = null,
     string?         VoidReason = null,
     DateTime?       VoidedAtUtc = null,
-    Guid?           VoidedByUserId = null)
+    Guid?           VoidedByUserId = null,
+    string?         ReopenReason = null,
+    DateTime?       ReopenedAtUtc = null,
+    Guid?           ReopenedByUserId = null)
 {
     /// <summary>True when the incident was voided (issue #122).</summary>
     public bool IsVoided => Status == nameof(Modules.Records.Domain.Common.RecordStatus.Voided);

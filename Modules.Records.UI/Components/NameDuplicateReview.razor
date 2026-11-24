@@ -1,0 +1,119 @@
+@using Modules.Records.Application.Names.Commands.CreateName
+@using Modules.Records.Domain.Matching
+
+@*
+    Shown when creating a name was stopped because the index already holds a strong match
+    (issue #128). Lists the matches with their evidence and offers each as the record to use.
+    Unless a match blocks the create, the user may confirm the entry is a different person
+    (with a reason where the agency's settings or the match ask for one) and create anyway.
+*@
+
+@if (Duplicate is not null)
+{
+    var blocked = Duplicate.IsBlocked;
+    var reasonRequired = Duplicate.ReasonRequired;
+    <div class="alert @(blocked ? "alert-danger" : "alert-warning") name-duplicate-review mb-3" role="alert" aria-labelledby="nameDuplicateReviewTitle">
+        <h6 id="nameDuplicateReviewTitle" class="alert-heading mb-1">
+            <i class="bi @(blocked ? "bi-x-octagon" : "bi-exclamation-triangle")" aria-hidden="true"></i>
+            @(blocked ? "This person is already in the name index" : "Possible duplicate: check before creating")
+        </h6>
+        <p class="mb-2 small">@Duplicate.Message</p>
+
+        <ul class="list-unstyled mb-2 name-match-list">
+            @foreach (var match in Duplicate.Matches)
+            {
+                var m = match.Candidate;
+                <li class="name-match-item">
+                    <div class="d-flex flex-wrap align-items-baseline justify-content-between gap-2">
+                        <div>
+                            <span class="fw-semibold">@MatchStrengthDisplay.FormatName(m.LastOrBusinessName, m.FirstName, m.MiddleName)</span>
+                            <span class="text-muted small ms-1">
+                                No. @m.RecordNumber@(m.DateOfBirth is { } dob ? $" · born {dob:MM/dd/yyyy}" : "")
+                            </span>
+                            <span class="badge @MatchStrengthDisplay.BadgeClass(m.Strength) ms-1">@MatchStrengthDisplay.Label(m.Strength)</span>
+                        </div>
+                        <button type="button" class="btn btn-sm @(match.Action == NameCreateMatchAction.Block ? "btn-primary" : "btn-outline-primary")"
+                                @onclick="() => OnUseExisting.InvokeAsync(m)" disabled="@Busy">
+                            <i class="bi bi-box-arrow-in-right me-1" aria-hidden="true"></i>@UseExistingLabel
+                        </button>
+                    </div>
+                    <ul class="name-match-evidence small mb-0">
+                        @foreach (var e in m.Evidence)
+                        {
+                            var conflict = e.Strength == MatchStrength.Conflict;
+                            <li class="@(conflict ? "text-danger" : null)">
+                                <i class="bi @(conflict ? "bi-x-circle" : e.Points == 0 ? "bi-info-circle" : "bi-check-circle")" aria-hidden="true"></i>
+                                <span class="visually-hidden">@(conflict ? "Against:" : "For:")</span>
+                                @e.Description
+                            </li>
+                        }
+                    </ul>
+                </li>
+            }
+        </ul>
+
+        @if (blocked)
+        {
+            <p class="small mb-0">
+                A licence or fingerprint-backed number belongs to one person. If the existing record is wrong, correct it there.
+            </p>
+        }
+        else
+        {
+            <div class="border-top pt-2">
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" id="@($"{IdPrefix}-not-duplicate")"
+                           @bind="_confirmed" disabled="@Busy" />
+                    <label class="form-check-label small" for="@($"{IdPrefix}-not-duplicate")">
+                        I have checked @(Duplicate.Matches.Count == 1 ? "this record" : "these records") and this is a different person or business.
+                    </label>
+                </div>
+                <label class="form-label small mb-1" for="@($"{IdPrefix}-reason")">
+                    Reason @(reasonRequired ? "(required)" : "(optional)")
+                </label>
+                <textarea class="form-control form-control-sm mb-2" id="@($"{IdPrefix}-reason")" rows="2"
+                          maxlength="@CreateNameCommand.MaxNotDuplicateReasonLength"
+                          placeholder="For example: twin brother, different middle name and SSN"
+                          @bind="_reason" @bind:event="oninput" disabled="@Busy"></textarea>
+                <button type="button" class="btn btn-sm btn-warning"
+                        disabled="@(Busy || !_confirmed || (reasonRequired && string.IsNullOrWhiteSpace(_reason)))"
+                        @onclick="CreateAnywayAsync">
+                    @(Busy ? "Creating…" : "Create new record anyway")
+                </button>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    /// <summary>The refusal to review; nothing is shown while null.</summary>
+    [Parameter] public PossibleDuplicateNameException? Duplicate { get; set; }
+
+    /// <summary>The user chose an existing record instead.</summary>
+    [Parameter] public EventCallback<Modules.Records.Application.DTOs.NameMatchCandidateDto> OnUseExisting { get; set; }
+
+    /// <summary>The user confirmed a different person; the reason given, if any.</summary>
+    [Parameter] public EventCallback<string?> OnCreateAnyway { get; set; }
+
+    [Parameter] public string UseExistingLabel { get; set; } = "Open this record";
+    [Parameter] public string IdPrefix { get; set; } = "name-dup";
+    [Parameter] public bool Busy { get; set; }
+
+    private PossibleDuplicateNameException? _shown;
+    private bool _confirmed;
+    private string? _reason;
+
+    protected override void OnParametersSet()
+    {
+        // A new refusal (other matches, or the reason was missing) asks again, keeping the reason typed.
+        if (!ReferenceEquals(Duplicate, _shown))
+        {
+            _shown = Duplicate;
+            if (Duplicate is null || !Duplicate.ReasonMissing)
+                _confirmed = false;
+        }
+    }
+
+    private Task CreateAnywayAsync() =>
+        OnCreateAnyway.InvokeAsync(string.IsNullOrWhiteSpace(_reason) ? null : _reason.Trim());
+}
