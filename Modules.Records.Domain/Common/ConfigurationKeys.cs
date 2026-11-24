@@ -93,9 +93,16 @@ public static class ConfigurationKeys
     /// <summary>
     /// IANA (e.g. "America/Chicago") or Windows (e.g. "Central Standard Time") time-zone id used to
     /// show and print dates and times — printed documents such as a citation are legal documents and
-    /// must show local wall-clock time, not the server's. Stored timestamps are UTC and are converted
-    /// into this zone. .NET resolves both id forms on Windows and Linux. If unset or unrecognized,
-    /// falls back to <see cref="DefaultTimeZoneId"/>.
+    /// must show local wall-clock time, not the server's. .NET resolves both id forms on Windows and
+    /// Linux. If unset or unrecognized, falls back to <see cref="DefaultTimeZoneId"/>.
+    /// <para>
+    /// Two storage conventions are in use until the #134 change lands (see
+    /// <c>Documents/time-handling-decision.md</c>). Incident times, case times and system stamps are
+    /// stored in UTC and converted into this zone for display. Arrest times, citation issue dates and
+    /// court appearances are stored as agency wall-clock time and shown, and printed on the Texas
+    /// citation, as stored. Changing this setting therefore re-times old incidents on screen but not
+    /// old arrests or citations.
+    /// </para>
     /// </summary>
     public const string TimeZoneId = "TimeZoneId";
 

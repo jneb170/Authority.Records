@@ -95,11 +95,11 @@
                     </div>
                 }
                 <div class="col-sm-6 col-lg-3">
-                    <label class="form-label mb-1">From</label>
+                    <label class="form-label mb-1">From (@Clock.ZoneLabel(_fromLocal ?? Clock.Now))</label>
                     <input class="form-control form-control-sm" type="datetime-local" @bind="_fromLocal" />
                 </div>
                 <div class="col-sm-6 col-lg-3">
-                    <label class="form-label mb-1">To</label>
+                    <label class="form-label mb-1">To (@Clock.ZoneLabel(_toLocal ?? Clock.Now))</label>
                     <input class="form-control form-control-sm" type="datetime-local" @bind="_toLocal" />
                 </div>
                 <div class="col-sm-6 col-lg-@(IsSuperView ? "3" : "6")">

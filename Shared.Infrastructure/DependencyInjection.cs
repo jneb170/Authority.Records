@@ -134,6 +134,11 @@ public static class DependencyInjection
         // -------------------------------------------------------
         // Register Close Policies per Aggregate
         // -------------------------------------------------------
+        // The arrest and citation close policies below read the agency zone. AddApplication() registers it
+        // too; registering it here as well means a host that calls AddInfrastructure() alone can still
+        // close an arrest or citation (decided in #196).
+        services.TryAddScoped<IAgencyTimeZoneProvider, Modules.Records.Application.Common.AgencyTimeZoneProvider>();
+
         services.AddScoped<IClosePolicy<Incident>>(sp =>
         {
             var jurisdictionRules = sp.GetRequiredService<IJurisdictionRulesService>();

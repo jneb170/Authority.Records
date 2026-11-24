@@ -108,6 +108,20 @@ public sealed class AgencyClockTests : IDisposable
             DateTimeLocalInputHelper.ToUtc(new DateTime(2026, 7, 1, 9, 0, 0), clock));
     }
 
+    [Theory]
+    [InlineData("America/Chicago", 2026, 7, 1, 10, "CDT")]
+    [InlineData("America/Chicago", 2026, 12, 1, 10, "CST")]
+    [InlineData("America/Chicago", 2026, 3, 8, 3, "CDT")] // the hour after spring-forward
+    [InlineData("America/Phoenix", 2026, 7, 1, 10, "MST")] // no daylight saving
+    public async Task ZoneLabel_NamesTheZoneInForceAtAnAgencyWallClockTime(
+        string zone, int year, int month, int day, int hour, string expected)
+    {
+        var clock = await CreateClockAsync(zone);
+
+        // Arrest and citation times are stored as agency wall-clock time; the label must not convert them again.
+        Assert.Equal(expected, clock.ZoneLabel(new DateTime(year, month, day, hour, 0, 0, DateTimeKind.Unspecified)));
+    }
+
     [Fact]
     public async Task FormatsNullAsTheEmptyValue()
     {

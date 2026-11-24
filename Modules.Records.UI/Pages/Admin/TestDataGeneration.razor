@@ -310,14 +310,14 @@ else
                                min="1" max="250" @bind="_arrestCount" disabled="@_generatingArrests" />
                     </div>
                     <div class="col-md-3">
-                        <label class="form-label fw-semibold">Arrested From</label>
+                        <label class="form-label fw-semibold">Arrested From (@Clock.ZoneLabel(Clock.Now))</label>
                         <input type="datetime-local" class="form-control"
                                value="@_arrestFromInput"
                                @onchange="OnArrestFromChanged"
                                disabled="@_generatingArrests" />
                     </div>
                     <div class="col-md-3">
-                        <label class="form-label fw-semibold">Arrested To</label>
+                        <label class="form-label fw-semibold">Arrested To (@Clock.ZoneLabel(Clock.Now))</label>
                         <input type="datetime-local" class="form-control"
                                value="@_arrestToInput"
                                @onchange="OnArrestToChanged"

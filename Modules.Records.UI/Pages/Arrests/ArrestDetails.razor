@@ -174,7 +174,7 @@ else if (_arrest is not null)
                     </div>
                 </div>
                 <div>
-                    <label class="form-label mb-1">Arrested At</label>
+                    <label class="form-label mb-1">Arrested At (@Clock.ZoneLabel(_editArrestedAt))</label>
                     <input type="datetime-local" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                            readonly="@(!_modifyMode)"
                            value="@DateTimeLocalInputHelper.Format(_editArrestedAt)"
@@ -286,7 +286,7 @@ else if (_arrest is not null)
             @if (_editAtTimeOfCopiedAtUtc.HasValue)
             {
                 <div class="text-muted small mb-3">
-                    Last copied @(Clock.Format(_editAtTimeOfCopiedAtUtc.Value, "g"))
+                    Last copied @(Clock.Format(_editAtTimeOfCopiedAtUtc.Value, "g", withZone: true))
                     @if (!string.IsNullOrWhiteSpace(_editAtTimeOfCopiedByName))
                     {
                         <span>@($" by {_editAtTimeOfCopiedByName}")</span>

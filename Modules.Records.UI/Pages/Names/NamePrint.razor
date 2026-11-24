@@ -48,7 +48,7 @@ else
                 <span class="separator">|</span>
                 <span>@_name.NameType</span>
                 <span class="separator">|</span>
-                <span>Generated @Clock.Now.ToString("MM/dd/yyyy h:mm tt")</span>
+                <span>Generated @Clock.Now.ToString("MM/dd/yyyy h:mm tt") @Clock.ZoneLabel(Clock.Now)</span>
             </div>
         </div>
 
@@ -188,13 +188,13 @@ else
             <div class="field-grid">
                 <div class="field-item">
                     <div class="field-label">Created</div>
-                    <div class="field-value">@Clock.Format(_name.CreatedAtUtc, "MM/dd/yyyy h:mm tt")</div>
+                    <div class="field-value">@Clock.Format(_name.CreatedAtUtc, "MM/dd/yyyy h:mm tt", withZone: true)</div>
                 </div>
                 <div class="field-item">
                     <div class="field-label">Last Modified</div>
                     <div class="field-value">
                         @(_name.ModifiedBy.HasValue
-                            ? Clock.Format(_name.UpdatedAtUtc, "MM/dd/yyyy h:mm tt")
+                            ? Clock.Format(_name.UpdatedAtUtc, "MM/dd/yyyy h:mm tt", withZone: true)
                             : "—")
                     </div>
                 </div>

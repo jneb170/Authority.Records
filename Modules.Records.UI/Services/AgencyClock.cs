@@ -46,6 +46,12 @@ public interface IAgencyClock
 
     /// <summary>Formats a nullable UTC timestamp; returns <paramref name="empty"/> when null.</summary>
     string Format(DateTime? utc, string format, bool withZone = false, string empty = "");
+
+    /// <summary>
+    /// The zone abbreviation (CST/CDT) in force at an agency wall-clock time, for labelling a time that is
+    /// already local, such as an arrest time or a datetime-local input (#134: every time shown carries its zone).
+    /// </summary>
+    string ZoneLabel(DateTime agencyLocal);
 }
 
 public sealed class AgencyClock(IAgencyConfigurationService configService, ILogger<AgencyClock> logger, TimeProvider timeProvider) : IAgencyClock
@@ -92,6 +98,9 @@ public sealed class AgencyClock(IAgencyConfigurationService configService, ILogg
 
     public string Format(DateTime? utc, string format, bool withZone = false, string empty = "")
         => utc.HasValue ? Format(utc.Value, format, withZone) : empty;
+
+    public string ZoneLabel(DateTime agencyLocal) =>
+        Abbreviation(DateTime.SpecifyKind(agencyLocal, DateTimeKind.Unspecified), TimeZone);
 
     internal static DateTime ToAgencyTime(DateTime utc, TimeZoneInfo zone)
         // EF materializes SQLite DateTimes as Kind=Unspecified; they are stored as UTC. ConvertTimeFromUtc throws

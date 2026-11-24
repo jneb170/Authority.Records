@@ -204,7 +204,7 @@
                                                 <dd class="col-sm-9">
                                                     @if (p.Snapshot is { } copy)
                                                     {
-                                                        @($"From name No. {copy.SourceNameRecordNumber} on {Clock.Format(copy.CapturedAtUtc, "MM/dd/yyyy HH:mm")}")
+                                                        @($"From name No. {copy.SourceNameRecordNumber} on {Clock.Format(copy.CapturedAtUtc, "MM/dd/yyyy HH:mm", withZone: true)}")
                                                     }
                                                     else
                                                     {

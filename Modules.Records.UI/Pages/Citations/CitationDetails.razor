@@ -235,7 +235,7 @@ else if (_citation is not null)
                         <ValidationMessage For="() => _editVm.Description" />
                     </FormField>
                 </div>
-                <FormField Label="Issue Date" For="cit-issue">
+                <FormField Label="@($"Issue Date ({Clock.ZoneLabel(_editVm.IssueDate)})")" For="cit-issue">
                     <input id="cit-issue" type="datetime-local" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                            readonly="@(!_modifyMode)"
                            value="@DateTimeLocalInputHelper.Format(_editVm.IssueDate)"
@@ -311,7 +311,7 @@ else if (_citation is not null)
             @if (_editAtTimeOfCopiedAtUtc.HasValue)
             {
                 <div class="text-muted small mb-3">
-                    Last copied @(Clock.Format(_editAtTimeOfCopiedAtUtc.Value, "g"))
+                    Last copied @(Clock.Format(_editAtTimeOfCopiedAtUtc.Value, "g", withZone: true))
                     @if (!string.IsNullOrWhiteSpace(_editAtTimeOfCopiedByName))
                     {
                         <span>@($" by {_editAtTimeOfCopiedByName}")</span>
@@ -734,7 +734,7 @@ else if (_citation is not null)
                                placeholder="—" />
                     </div>
                     <div class="col-sm-6 col-md-4">
-                        <label class="form-label mb-1">Court Appearance</label>
+                        <label class="form-label mb-1">Court Appearance (@Clock.ZoneLabel(_editTexasCourtAppearanceDateTime ?? Clock.Now))</label>
                         <input type="datetime-local" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                readonly="@(!_modifyMode)"
                                value="@(_editTexasCourtAppearanceDateTime.HasValue ? DateTimeLocalInputHelper.Format(_editTexasCourtAppearanceDateTime.Value) : string.Empty)"
