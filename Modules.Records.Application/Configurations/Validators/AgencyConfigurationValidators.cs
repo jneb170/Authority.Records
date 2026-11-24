@@ -87,6 +87,21 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .Must(v => NameDuplicateStrongMatchModes.All.Contains(v?.Trim()))
             .When(x => x.Key == ConfigurationKeys.NameDuplicateStrongMatch)
             .WithMessage($"NameDuplicateStrongMatch must be one of: {string.Join(", ", NameDuplicateStrongMatchModes.All)}.");
+
+        RuleFor(x => x.Value)
+            .Custom((v, context) =>
+            {
+                if (string.IsNullOrWhiteSpace(v))
+                    context.AddFailure($"CitationIssueRequiredFields must list citation elements, or {CitationIssueRequirements.None}.");
+                else if (!CitationIssueRequirements.TryParseOptional(v, out _, out var error))
+                    context.AddFailure($"CitationIssueRequiredFields: {error}");
+            })
+            .When(x => x.Key == ConfigurationKeys.CitationIssueRequiredFields);
+
+        RuleFor(x => x.Value)
+            .Must(v => int.TryParse(v?.Trim(), out var days) && days is >= 0 and <= 60)
+            .When(x => x.Key == ConfigurationKeys.CitationMinimumDaysToAppearance)
+            .WithMessage("CitationMinimumDaysToAppearance must be a whole number of days between 0 and 60.");
     }
 
     private static bool BeAKnownTimeZone(string? value)

@@ -45,7 +45,7 @@ public sealed class IncidentCloseDomainServiceTests
     private static Citation MakeIssuedCitation()
     {
         var citation = new Citation(TestJurisdictionId, TestAgencyId, "Speeding", DateTime.UtcNow.AddDays(-1), "CT-001");
-        citation.Issue(new UserModificationContext(Guid.NewGuid()));
+        citation.IssueComplete(new UserModificationContext(Guid.NewGuid()));
         return citation;
     }
 

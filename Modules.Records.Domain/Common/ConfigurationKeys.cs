@@ -191,6 +191,31 @@ public static class ConfigurationKeys
     /// receiving office's own rule, not the statutory release periods, so the agency sets it.
     /// </summary>
     public const string CaseFilingInCustodyDays = "CaseFilingInCustodyDays";
+
+    /// <summary>
+    /// Which citation elements, beyond the ones the law requires, must be filled in before a citation
+    /// can be issued: codes from <see cref="CitationIssueRequirements.Optional"/> separated by commas
+    /// (for example "ViolationStatute,OfficerIdentifier"), or "None". The legal minimum (defendant
+    /// name and address, offense, its date, time and place, officer, court and court address, and the
+    /// appearance date and time) is always required and cannot be removed here. Unset means
+    /// <see cref="CitationIssueRequirements.RecommendedOptional"/>.
+    /// </summary>
+    public const string CitationIssueRequiredFields = "CitationIssueRequiredFields";
+
+    /// <summary>
+    /// The fewest days between a citation's issue date and the court appearance it sets. A whole
+    /// number from 0 to 60; 0 only requires the appearance to be after the issue time. Defaults to
+    /// <see cref="DefaultCitationMinimumDaysToAppearance"/> when unset or unparsable.
+    /// </summary>
+    public const string CitationMinimumDaysToAppearance = "CitationMinimumDaysToAppearance";
+
+    /// <summary>
+    /// Fallback for <see cref="CitationMinimumDaysToAppearance"/>: 10 days, the minimum Texas sets for a
+    /// traffic notice to appear unless the person demands an earlier hearing (Transportation Code
+    /// sec. 543.006(a), verified 2026-11-22). Applied to every citation, which is stricter than the law
+    /// for non-traffic citations.
+    /// </summary>
+    public const int DefaultCitationMinimumDaysToAppearance = 10;
 }
 
 /// <summary>Values for <see cref="ConfigurationKeys.CaseIntakeMode"/>.</summary>

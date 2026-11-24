@@ -28,7 +28,7 @@ public sealed class CitationsMustBeIssuedInvariantTests
     public void Check_AllCitations_Issued_ReturnsValid()
     {
         var citation = MakeCitation();
-        citation.Issue(new UserModificationContext(Guid.NewGuid()));
+        citation.IssueComplete(new UserModificationContext(Guid.NewGuid()));
 
         var result = _sut.Check(ContextWith(citation));
 
@@ -51,7 +51,7 @@ public sealed class CitationsMustBeIssuedInvariantTests
     public void Check_MixedIssuance_ReturnsViolation()
     {
         var issued = MakeCitation();
-        issued.Issue(new UserModificationContext(Guid.NewGuid()));
+        issued.IssueComplete(new UserModificationContext(Guid.NewGuid()));
         var unissued = MakeCitation();
 
         var result = _sut.Check(ContextWith(issued, unissued));

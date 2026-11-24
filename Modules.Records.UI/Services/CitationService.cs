@@ -12,6 +12,7 @@ using Modules.Records.Application.Citations.Commands.UnlinkCitationFromIncident;
 using Modules.Records.Application.Citations.Commands.UpdateCitationDetails;
 using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.Citations.Queries.GetCitationByRecordNumber;
+using Modules.Records.Application.Citations.Queries.GetCitationIssueProblems;
 using Modules.Records.Application.Citations.Queries.GetCitationsByIncident;
 using Modules.Records.Application.Citations.Queries.GetCitationsByJurisdiction;
 using Modules.Records.Application.Citations.Queries.GetCitationsPage;
@@ -19,6 +20,7 @@ using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Citations.Queries.GetIncidentsByCitation;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Violations;
 
 namespace Modules.Records.UI.Services;
@@ -70,6 +72,9 @@ public sealed class CitationService : ICitationService
 
     public Task IssueAsync(Guid id) =>
         _sender.Send(new IssueCitationCommand(id));
+
+    public Task<IReadOnlyList<CitationIssueProblem>?> GetIssueProblemsAsync(Guid id) =>
+        _sender.Send(new GetCitationIssueProblemsQuery(id));
 
     public Task UpdateDetailsAsync(Guid id, Guid? defendantNameId, string description, DateTime issueDate, Guid? courtId = null, string citationNum = "", Guid? locationId = null, NameSnapshotInput? atTimeOfName = null, CitationOfficerProfileInput? officerProfile = null, CitationTexasDetailsInput? texasDetails = null, CitationVehicleInput? vehicle = null) =>
         _sender.Send(new UpdateCitationDetailsCommand(id, defendantNameId, description, issueDate, courtId, citationNum, locationId, atTimeOfName, officerProfile, texasDetails, vehicle));

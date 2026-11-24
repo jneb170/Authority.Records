@@ -1,4 +1,5 @@
 using Modules.Records.Application.DTOs;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Violations;
 using Modules.Records.UI.Services;
 
@@ -9,7 +10,15 @@ namespace Modules.Records.UI.Tests.Printing;
 internal sealed class FakeCitationService : ICitationService
 {
     private readonly CitationDto? _citation;
-    public FakeCitationService(CitationDto? citation) => _citation = citation;
+    private readonly IReadOnlyList<CitationIssueProblem> _issueProblems;
+    public FakeCitationService(CitationDto? citation, IReadOnlyList<CitationIssueProblem>? issueProblems = null)
+    {
+        _citation = citation;
+        _issueProblems = issueProblems ?? [];
+    }
+
+    public Task<IReadOnlyList<CitationIssueProblem>?> GetIssueProblemsAsync(Guid id)
+        => Task.FromResult<IReadOnlyList<CitationIssueProblem>?>(_citation is null ? null : _issueProblems);
 
     public Task<CitationDto?> GetByRecordNumberAsync(long recordNumber) => Task.FromResult(_citation);
 
