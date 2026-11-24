@@ -33,8 +33,13 @@ public sealed record ChargeDto(
     /// <summary>"PC 30.02(c)(2)", or null when the row has no statute.</summary>
     public string? StatuteLabel => ChargeLabels.Statute(StatuteCode, StatuteCitation);
 
-    /// <summary>"13B", "13A or 13B", "not reportable (999)", or null when the row has no NIBRS classification.</summary>
-    public string? NibrsLabel => ChargeLabels.Nibrs(UcrCode, NibrsMappingKind, NibrsCandidateCodes);
+    /// <summary>
+    /// "13B", "13A or 13B", "not reportable (999)", "not reportable" for an agency-defined row with no
+    /// NIBRS code (traffic offenses), or null when a DPS row has not been mapped.
+    /// </summary>
+    public string? NibrsLabel => IsAgencyDefined && string.IsNullOrWhiteSpace(UcrCode)
+        ? "not reportable"
+        : ChargeLabels.Nibrs(UcrCode, NibrsMappingKind, NibrsCandidateCodes);
 }
 
 public static class ChargeLabels

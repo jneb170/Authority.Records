@@ -65,5 +65,13 @@ public static class ChargeCodeCorrections
         new("Public Intoxication", "90E", "Part II", "Society", "Public Intoxication", "90Z"),
         // 90J Trespass of Real Property is a Crime Against Society.
         new("Criminal Trespass", "90J", "Part II", "Property", "Criminal Trespass", "90J"),
+        // Texas UCR Offense Code Table maps Harassment, PC 42.07(c) (Class B), to 13C Intimidation.
+        new("Harassment", "90Z", "Part II", "Person", "Harassment", "13C"),
+        // The UCR Program does not collect traffic offenses (other than DUI, hit and run of a person and
+        // vehicular manslaughter), so these carry no NIBRS code. The Texas table maps TRC 545.401(b)
+        // Reckless Driving and TRC 521.025 to 999, not reportable.
+        new("Reckless Driving", "90Z", "Part II", "Society", "Reckless Driving", ""),
+        new("Driving Without License", "90Z", "Part II", "Society", "Driving Without License", ""),
+        new("No Insurance (FMFR)", "90Z", "Part II", "Society", "No Insurance (FMFR)", ""),
     ];
 }
