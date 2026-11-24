@@ -5,9 +5,11 @@
 #   deploy.sh deploy     Start the image named by APP_IMAGE in .env. Before stopping the
 #                        running app it snapshots the databases, and if the new version
 #                        does not report healthy within the wait it rolls back by itself.
+#                        Then it applies the Caddyfile the workflow copied (see reload_caddy).
 #   deploy.sh rollback   Return to the image that was running before the last deploy and
-#                        restore the snapshot taken by that deploy. The workflow calls this
-#                        when the check it runs from outside fails.
+#                        restore the snapshot taken by that deploy, and put back the
+#                        Caddyfile from before it. The workflow calls this when the check
+#                        it runs from outside fails.
 #
 # Why the snapshot: migrations apply when the app starts, and redeploying an older image
 # does not reverse them. Restoring the files taken just before the deploy returns the
@@ -107,6 +109,90 @@ restore_snapshot_for() {
     echo 'Databases restored.'"
 }
 
+# Caddy. The workflow copies the Caddyfile next to this script, but `docker compose up -d`
+# leaves a running Caddy container alone when only its mounted Caddyfile changed, so a proxy
+# change (HSTS, issue #133) would wait for the next host restart. These functions apply it,
+# and keep two copies so that neither a bad Caddyfile nor a rollback leaves the wrong one:
+#   Caddyfile.applied   the Caddyfile Caddy last loaded successfully
+#   Caddyfile.rollback  the one before it, kept only when the current deploy changed it
+# A Caddyfile Caddy rejects never fails a deploy or rolls back a healthy app: Caddy keeps its
+# running config, the last working file is put back on disk (so a restart can't load the bad
+# one), and the run shows a warning. One that Caddy accepts but that breaks the site fails the
+# visitor check; the rollback then puts the previous Caddyfile back along with the app.
+
+caddy_container() { docker compose ps -q caddy 2>/dev/null || true; }
+
+# Makes the running Caddy use ./Caddyfile. Returns 0 when Caddy serves it.
+apply_caddyfile() {
+  local id
+  id="$(caddy_container)"
+  # Normal case: Caddy is running and sees this file, so a reload applies it. `caddy reload`
+  # validates first and keeps the running config if the new one fails.
+  if [ -n "$id" ] && [ "$(docker inspect --format '{{.State.Running}}' "$id" 2>/dev/null)" = true ] &&
+     docker compose exec -T caddy cat /etc/caddy/Caddyfile 2>/dev/null | cmp -s - Caddyfile; then
+    docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+    return
+  fi
+  # Caddy is not running, or still sees an old file: the Caddyfile is a single-file bind
+  # mount, and a copy that replaced the file rather than writing over it is not seen. Validate
+  # in a one-off container and recreate Caddy only if that passes.
+  log "Caddy is not running or does not see the current Caddyfile; validating it."
+  docker compose run --rm --no-deps -T caddy \
+    caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile || return 1
+  if docker compose up -d --no-deps --force-recreate caddy; then
+    return 0
+  fi
+  docker compose up -d --no-deps caddy || true
+  return 1
+}
+
+# After a healthy deploy: apply the Caddyfile the workflow copied, if it changed.
+reload_caddy() {
+  if [ -z "$(caddy_container)" ]; then
+    log "Caddy is not running; it starts with the current Caddyfile."
+    return 0
+  fi
+  if [ -f Caddyfile.applied ] && cmp -s Caddyfile.applied Caddyfile; then
+    log "The Caddyfile has not changed."
+    return 0
+  fi
+  if apply_caddyfile; then
+    if [ -f Caddyfile.applied ]; then cp Caddyfile.applied Caddyfile.rollback; fi
+    cp Caddyfile Caddyfile.applied
+    log "Caddy now uses the new Caddyfile."
+    return 0
+  fi
+  if [ -f Caddyfile.applied ]; then
+    cat Caddyfile.applied > Caddyfile   # written over, not replaced: see the bind mount above
+    echo "::warning::Caddy did not take the new Caddyfile; the last working one is back on disk. A running Caddy keeps its previous config."
+  else
+    echo "::warning::Caddy did not take the new Caddyfile, and there is no earlier working copy to put back. Fix it before Caddy next restarts."
+  fi
+  docker compose up -d --no-deps caddy || true
+  return 0
+}
+
+# On rollback: put back the Caddyfile from before the deploy (or the last one Caddy accepted,
+# when the deploy never applied its own) and apply it.
+restore_caddyfile() {
+  local target=Caddyfile.rollback
+  [ -f "$target" ] || target=Caddyfile.applied
+  [ -f "$target" ] || return 0
+  if cmp -s "$target" Caddyfile; then
+    rm -f Caddyfile.rollback
+    return 0
+  fi
+  log "Putting back the Caddyfile from before the deploy."
+  cat "$target" > Caddyfile
+  if [ -z "$(caddy_container)" ] || apply_caddyfile; then
+    cp Caddyfile Caddyfile.applied
+    rm -f Caddyfile.rollback
+  else
+    echo "::warning::Caddy did not take the earlier Caddyfile; check the proxy."
+  fi
+  return 0
+}
+
 # Keeps the current and previous app images and removes older ones, so the disk does not
 # fill with one image per deploy. Images still in use are skipped by docker.
 prune_images() {
@@ -132,6 +218,7 @@ do_rollback() {
   set_env_image "$target"
   restore_snapshot_for "$failed_image"
   docker compose up -d --remove-orphans
+  restore_caddyfile
 
   # The earlier image may predate /health, so wait for the sign-in page instead.
   if wait_until_up /account/login; then
@@ -149,6 +236,8 @@ do_deploy() {
   new_image="$(env_image)"
   [ -n "$new_image" ] || { log "APP_IMAGE is not set in .env."; exit 1; }
   revision="${new_image##*:}"
+  # A Caddyfile.rollback from an earlier deploy must not be restored by this one's rollback.
+  rm -f Caddyfile.rollback
 
   prev="$(running_image)"
   # Re-running a deploy of the same image keeps the real rollback target.
@@ -174,6 +263,7 @@ do_deploy() {
   if wait_until_up "/health" "$revision"; then
     printf '%s\n' "$new_image" > current-image
     prune_images "$new_image" "$(cat previous-image 2>/dev/null || echo none)"
+    reload_caddy
     docker compose ps
     return 0
   fi
