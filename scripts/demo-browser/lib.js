@@ -9,8 +9,6 @@
 // Handles the cloud-session quirks:
 //  * Chromium is pre-installed; require('playwright') works from any directory.
 //  * Outbound traffic must go through $HTTPS_PROXY (localhost bypassed).
-//  * cdn.jsdelivr.net is blocked, so Bootstrap requests are answered from the npm-registry
-//    cache that run-local-demo.sh writes to $DEMO_WORK_DIR/cdn.
 //  * The layout scrolls an inner container, so `fullPage` screenshots stop at the viewport.
 //    Use a tall viewport (default 1440x2200) to capture whole pages.
 //  * Blazor Server keeps a websocket open: never wait for 'networkidle'; wait for 'load'
@@ -34,12 +32,6 @@ async function start({ width = 1440, height = 2200, login = 'demo' } = {}) {
   const proxy = process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY, bypass: '127.0.0.1,localhost' } : undefined;
   const browser = await chromium.launch({ proxy });
   const ctx = await browser.newContext({ viewport: { width, height }, acceptDownloads: true });
-
-  await ctx.route(/cdn\.jsdelivr\.net\/npm\/([a-z-]+)@([\d.]+)\/(.*)$/, (route) => {
-    const m = route.request().url().match(/npm\/([a-z-]+)@([\d.]+)\/([^?#]*)/);
-    const file = path.join(WORK, 'cdn', `${m[1]}-${m[2]}`, 'package', m[3]);
-    return fs.existsSync(file) ? route.fulfill({ path: file }) : route.continue();
-  });
 
   const page = await ctx.newPage();
   const events = [];

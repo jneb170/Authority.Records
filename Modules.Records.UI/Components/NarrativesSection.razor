@@ -64,7 +64,13 @@
                     {
                         <div class="d-flex justify-content-between align-items-start">
                             <div class="flex-grow-1">
-                                <div class="fw-semibold">@n.Title</div>
+                                <div class="fw-semibold">
+                                    @n.Title
+                                    @if (n.IsSupplement)
+                                    {
+                                        <span class="badge text-bg-light border ms-1" title="Added to the report after it was opened, from the case page">Supplement</span>
+                                    }
+                                </div>
                                 <div class="small text-muted" style="white-space: pre-wrap;">@n.Content</div>
                                 <div class="small text-muted mt-1">#@n.RecordNumber · updated @Clock.Format(n.UpdatedAtUtc, "g")</div>
                             </div>
@@ -106,6 +112,9 @@
     [Parameter] public Func<NarrativeDto, bool>? CanEditItem { get; set; }
 
     [Parameter] public bool AllowDelete { get; set; } = true;
+
+    /// <summary>New narratives are saved as supplements to the incident (the case page; issue #123).</summary>
+    [Parameter] public bool AsSupplement { get; set; }
 
     /// <summary>Raised after a narrative is added, edited or deleted.</summary>
     [Parameter] public EventCallback OnChanged { get; set; }
@@ -174,7 +183,7 @@
         _error = null;
         try
         {
-            await NarrativeService.CreateAsync(OwnerType, OwnerId, _draftTitle, _draftContent);
+            await NarrativeService.CreateAsync(OwnerType, OwnerId, _draftTitle, _draftContent, AsSupplement);
             _adding = false;
             await LoadAsync();
             await OnChanged.InvokeAsync();

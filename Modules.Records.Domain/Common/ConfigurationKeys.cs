@@ -216,6 +216,15 @@ public static class ConfigurationKeys
     /// for non-traffic citations.
     /// </summary>
     public const int DefaultCitationMinimumDaysToAppearance = 10;
+
+    /// <summary>
+    /// What an incident report must contain before it can be opened (leave Draft) and again before
+    /// it can be closed: a comma-separated list of <see cref="IncidentReportRequirements"/> codes
+    /// (OccurredOn, Location, Description, Narrative, Charge), or "None". Defaults to
+    /// <see cref="IncidentReportRequirements.Default"/> (occurred time, location and a narrative)
+    /// when unset or invalid.
+    /// </summary>
+    public const string IncidentRequiredFields = "IncidentRequiredFields";
 }
 
 /// <summary>Values for <see cref="ConfigurationKeys.CaseIntakeMode"/>.</summary>

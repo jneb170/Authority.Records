@@ -126,10 +126,14 @@ builder.Services.AddScoped<IRelationshipService, RelationshipService>();
 
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddRecordsHealthChecks();
+builder.Services.AddOptions<SecurityHeadersOptions>().BindConfiguration(SecurityHeadersOptions.SectionName);
 
 RecordsAuthorizationPolicies.RegisterPolicies(builder.Services);
 
 var app = builder.Build();
+
+// First, so every response (error pages, static files, redirects) carries the headers (issue #133).
+app.UseMiddleware<SecurityHeadersMiddleware>();
 
 if (!app.Environment.IsDevelopment())
 {

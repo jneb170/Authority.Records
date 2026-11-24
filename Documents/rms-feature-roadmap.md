@@ -342,7 +342,9 @@ Item 1.6 was split into 1.6D (PostgreSQL), 1.6I (the AWS platform as code) and 1
 Effort M · Value 5 · Status: not built · Depends on: builds on #123; later stage with 1.3
 
 **Why.** Every RMS routes reports to a supervisor before they become official. Today an
-incident moves Draft → Open → Closed → Archived with no review step. Cases already have
+incident moves Draft → Open → Closed → Archived with no review step. Since #123 it can't leave
+Draft or close without the agency's required fields, and a supervisor reopens a closed report
+in one step with a reason; a request-and-approve reopen belongs here. Cases already have
 approval of suspension and closure, so the pattern exists.
 
 **Scope.**

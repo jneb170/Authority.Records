@@ -27,8 +27,8 @@ public sealed class NarrativeService : INarrativeService
     public Task<NarrativeDto?> GetByIdAsync(Guid id) =>
         _sender.Send(new GetNarrativeByIdQuery(id));
 
-    public Task<long> CreateAsync(string ownerType, Guid ownerId, string title, string content) =>
-        _sender.Send(new CreateNarrativeCommand(ownerType, ownerId, title, content));
+    public Task<long> CreateAsync(string ownerType, Guid ownerId, string title, string content, bool asSupplement = false) =>
+        _sender.Send(new CreateNarrativeCommand(ownerType, ownerId, title, content, asSupplement));
 
     public Task UpdateContentAsync(Guid id, string title, string content) =>
         _sender.Send(new UpdateNarrativeContentCommand(id, title, content));

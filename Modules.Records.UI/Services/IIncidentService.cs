@@ -1,3 +1,4 @@
+using Modules.Records.Application.Incidents.Queries.GetIncidentReadiness;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.ValueObjects;
 
@@ -27,5 +28,7 @@ public interface IIncidentService
     Task SoftDeleteAsync(Guid id);
     Task RestoreAsync(Guid id);
     Task VoidAsync(Guid id, string reason);
+    Task ReopenAsync(Guid id, string reason);
+    Task<IncidentReadinessDto> GetReadinessAsync(Guid id);
     Task<IReadOnlyList<IncidentDto>> GetDeletedAsync();
 }

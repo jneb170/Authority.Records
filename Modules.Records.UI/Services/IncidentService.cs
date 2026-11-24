@@ -6,6 +6,7 @@ using Modules.Records.Application.Incidents.Commands.CloseIncident;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
 using Modules.Records.Application.Incidents.Commands.OpenIncident;
 using Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock;
+using Modules.Records.Application.Incidents.Commands.ReopenIncident;
 using Modules.Records.Application.Incidents.Commands.RenewIncidentLock;
 using Modules.Records.Application.Incidents.Commands.RestoreIncident;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
@@ -15,6 +16,7 @@ using Modules.Records.Application.Incidents.Commands.VoidIncident;
 using Modules.Records.Application.Incidents.Queries.GetDeletedIncidents;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber;
+using Modules.Records.Application.Incidents.Queries.GetIncidentReadiness;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsByJurisdiction;
 using Modules.Records.Application.Incidents.Queries.SearchIncidents;
 using Modules.Records.Domain.Abstractions;
@@ -86,6 +88,12 @@ public sealed class IncidentService : IIncidentService
 
     public Task VoidAsync(Guid id, string reason) =>
         _sender.Send(new VoidIncidentCommand(id, reason));
+
+    public Task ReopenAsync(Guid id, string reason) =>
+        _sender.Send(new ReopenIncidentCommand(id, reason));
+
+    public Task<IncidentReadinessDto> GetReadinessAsync(Guid id) =>
+        _sender.Send(new GetIncidentReadinessQuery(id));
 
     public Task<IReadOnlyList<IncidentDto>> GetDeletedAsync() =>
         _sender.Send(new GetDeletedIncidentsQuery(_tenantProvider.GetJurisdictionId()));

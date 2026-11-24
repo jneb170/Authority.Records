@@ -1,6 +1,6 @@
 ---
 name: run-demo
-description: Start a local, production-equivalent instance of the Authority Records demo (Blazor UI host, Production env, SQLite, seeded demo agency) and drive it with Playwright. Use when asked to run, demo, smoke-test, screenshot, QA or "click through" the app, to reproduce a UI bug, or to verify a UI change in the real app. Includes cloud-session gotchas (blocked hosts, SDK install, CDN, headless browser) learned the hard way.
+description: Start a local, production-equivalent instance of the Authority Records demo (Blazor UI host, Production env, SQLite, seeded demo agency) and drive it with Playwright. Use when asked to run, demo, smoke-test, screenshot, QA or "click through" the app, to reproduce a UI bug, or to verify a UI change in the real app. Includes cloud-session gotchas (blocked hosts, SDK install, headless browser) learned the hard way.
 ---
 
 # Run and drive the local demo
@@ -18,7 +18,7 @@ node scripts/demo-browser/smoke.js         # crawl key pages at desktop + phone 
 scripts/run-local-demo.sh --stop           # stop it
 ```
 
-* Work dir: `/tmp/authority-demo` (`DEMO_WORK_DIR`): `pub/`, `data/` (SQLite DBs, keys, mugshots), `app.log`, `shots/`, `cdn/`.
+* Work dir: `/tmp/authority-demo` (`DEMO_WORK_DIR`): `pub/`, `data/` (SQLite DBs, keys, mugshots), `app.log`, `shots/`.
 * `--fresh` wipes the databases, so the demo dataset is re-seeded on start. Without it, data persists between runs.
 * First run takes ~2-3 min (apt SDK install + restore); later runs take ~20 s.
 * Screenshots: open them with the Read tool (`/tmp/authority-demo/shots/*.png`).
@@ -109,10 +109,10 @@ For create-heavy testing start with `DEMO_CREATE_LIMIT=1000 scripts/run-local-de
    `Modules.Records.UI/wwwroot/_framework`), so no page becomes interactive. `dotnet publish` fixes it.
 3. **Don't wait on log lines.** Production logging is `Warning`, so the "Demo account ready" line never
    appears. Poll `GET /Account/Login` for 200 (the script does this).
-4. **cdn.jsdelivr.net is blocked**, so Bootstrap and Bootstrap Icons don't load and pages render unstyled.
-   That makes visual review meaningless and adds console errors that aren't real bugs.
-   The script caches the exact versions from `registry.npmjs.org` (reachable), and `lib.js` serves them by
-   intercepting the CDN requests. If you see `ERR_TUNNEL_CONNECTION_FAILED` for jsdelivr, the cache is missing.
+4. **Every page carries a Content-Security-Policy** (`Middleware/SecurityHeadersMiddleware.cs`, issue #133).
+   Bootstrap and Bootstrap Icons are self-hosted under `wwwroot/lib`, so pages render styled with no CDN.
+   A console error starting `Refused to load` or `Refused to execute` is a real bug: something the
+   policy doesn't allow, such as an inline `onclick="..."` or a script from a new host.
 5. **Playwright:** Chromium is preinstalled and `require('playwright')` works anywhere. Don't run
    `playwright install`. Launch with `proxy: { server: process.env.HTTPS_PROXY, bypass: '127.0.0.1,localhost' }`.
 6. **Blazor Server keeps a websocket open.** Don't use `waitUntil: 'networkidle'`; use `'load'` plus about 2 s.

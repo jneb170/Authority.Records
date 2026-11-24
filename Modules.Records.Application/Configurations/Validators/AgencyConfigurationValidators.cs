@@ -102,6 +102,14 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .Must(v => int.TryParse(v?.Trim(), out var days) && days is >= 0 and <= 60)
             .When(x => x.Key == ConfigurationKeys.CitationMinimumDaysToAppearance)
             .WithMessage("CitationMinimumDaysToAppearance must be a whole number of days between 0 and 60.");
+
+        RuleFor(x => x.Value)
+            .Custom((v, context) =>
+            {
+                if (!IncidentReportRequirements.TryParse(v, out _, out var error))
+                    context.AddFailure($"IncidentRequiredFields: {error}");
+            })
+            .When(x => x.Key == ConfigurationKeys.IncidentRequiredFields);
     }
 
     private static bool BeAKnownTimeZone(string? value)

@@ -12,5 +12,13 @@
 
 {$SITE_ADDRESS} {
 	encode zstd gzip
+	# HSTS is set here, not in the app: the app sees plain HTTP from Caddy, so ASP.NET Core's
+	# UseHsts never sends it. Browsers ignore the header on plain HTTP (SITE_ADDRESS=:80).
+	# No includeSubDomains or preload: both are hard to undo for every subdomain of the domain.
+	# The app sets the other security headers (SecurityHeadersMiddleware, issue #133).
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
 	reverse_proxy app:8080
 }

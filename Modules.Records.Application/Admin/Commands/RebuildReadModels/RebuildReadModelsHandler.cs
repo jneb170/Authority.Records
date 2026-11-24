@@ -248,6 +248,8 @@ public sealed class RebuildReadModelsHandler
             if (i.IsDeleted) rm.ApplyDeleted();
             if (i.Status == RecordStatus.Voided)
                 rm.ApplyVoided(i.VoidReason ?? string.Empty, i.VoidedAtUtc ?? i.ModifiedAt ?? i.CreatedAt, i.VoidedByUserId ?? Guid.Empty);
+            if (i.ReopenedAtUtc.HasValue)
+                rm.ApplyReopened(i.ReopenReason ?? string.Empty, i.ReopenedAtUtc.Value, i.ReopenedByUserId ?? Guid.Empty);
             rm.ApplyModifiedAudit(i.ModifiedBy, i.ModifiedAt);
 
             // Set denormalised counts directly via multiple increments would be slow;

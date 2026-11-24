@@ -4,10 +4,15 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Narratives.Commands.CreateNarrative;
 
-/// <summary>Creates a narrative document and links it to an owner (Incident/Arrest/Citation).</summary>
+/// <summary>
+/// Creates a narrative document and links it to an owner (Incident/Arrest/Citation).
+/// <paramref name="AsSupplement"/> marks it as a supplement to an opened incident, which the case
+/// page writes and which is still allowed once the report is closed (issue #123).
+/// </summary>
 [RequiresRole(RoleGroups.RecordWriters)]
 public sealed record CreateNarrativeCommand(
     string OwnerType,
     Guid OwnerId,
     string Title,
-    string Content) : IRequest<long>, IRateLimitedCommand;
+    string Content,
+    bool AsSupplement = false) : IRequest<long>, IRateLimitedCommand;
