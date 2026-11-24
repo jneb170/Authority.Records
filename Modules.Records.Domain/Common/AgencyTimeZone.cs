@@ -21,6 +21,16 @@ public static class AgencyTimeZone
         return TimeZoneInfo.Utc;
     }
 
+    /// <summary>
+    /// The agency wall-clock time of a UTC instant. A <see cref="DateTimeKind.Unspecified"/> value
+    /// (as EF materializes from SQLite) is read as UTC; a <see cref="DateTimeKind.Local"/> one is
+    /// converted to UTC first.
+    /// </summary>
+    public static DateTime ToAgencyTime(DateTime utc, TimeZoneInfo zone) =>
+        TimeZoneInfo.ConvertTimeFromUtc(
+            utc.Kind == DateTimeKind.Local ? utc.ToUniversalTime() : DateTime.SpecifyKind(utc, DateTimeKind.Utc),
+            zone);
+
     private static bool TryResolve(string id, out TimeZoneInfo zone)
     {
         try

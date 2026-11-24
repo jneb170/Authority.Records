@@ -149,7 +149,7 @@ public static class DependencyInjection
 
             var policies = new IClosePolicy<Arrest>[]
             {
-                new ArrestClosePolicy(jurisdictionRules)
+                new ArrestClosePolicy(jurisdictionRules, sp.GetRequiredService<IAgencyTimeZoneProvider>())
                 //,new ArrestRequiredFieldsClosePolicy()
             };
 
@@ -162,7 +162,7 @@ public static class DependencyInjection
 
             var policies = new IClosePolicy<Citation>[]
             {
-                new CitationClosePolicy(jurisdictionRules)
+                new CitationClosePolicy(jurisdictionRules, sp.GetRequiredService<IAgencyTimeZoneProvider>())
                 //,new CitationRequiredFieldsClosePolicy()
             };
 

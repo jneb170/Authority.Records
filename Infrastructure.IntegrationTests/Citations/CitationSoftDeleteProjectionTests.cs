@@ -83,7 +83,7 @@ public sealed class CitationSoftDeleteProjectionTests : IDisposable
 
     private async Task<(long recordNumber, Guid id)> CreateCitationAsync()
     {
-        var recordNumber = await Send(new CreateCitationCommand("Traffic stop", DateTime.UtcNow.AddMinutes(-15), []));
+        var recordNumber = await Send(new CreateCitationCommand("Traffic stop", TestAgencyTime.Now.AddMinutes(-15), []));
         var dto = await Query(recordNumber);
         return (recordNumber, dto!.Id);
     }

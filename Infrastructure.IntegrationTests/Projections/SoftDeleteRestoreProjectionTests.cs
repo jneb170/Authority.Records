@@ -127,7 +127,7 @@ public sealed class ArrestSoftDeleteProjectionTests : ProjectionHarness
             null, null, null, null, null, false, null))).RecordNumber;
         var name = await Send(new GetNameByRecordNumberQuery(nameRecord));
 
-        var recordNumber = await Send(new CreateArrestCommand(name!.Id, DateTime.UtcNow.AddMinutes(-30), []));
+        var recordNumber = await Send(new CreateArrestCommand(name!.Id, TestAgencyTime.Now.AddMinutes(-30), []));
         var dto = await Query(recordNumber);
         return (recordNumber, dto!.Id);
     }

@@ -8,11 +8,14 @@ namespace Modules.Records.Domain.Tests.Common;
 
 public sealed class ArrestClosePolicyTests
 {
+    // 18:00 UTC on 24 Nov 2026 is 12:00 CST (UTC-6) in a Central agency.
+    private static readonly DateTime NowUtc = new(2026, 11, 24, 18, 0, 0, DateTimeKind.Utc);
+
     [Fact]
     public void ValidateCanClose_WithoutLinkedName_ThrowsAggregateDomainException()
     {
         var arrest = new Arrest(Guid.NewGuid(), Guid.NewGuid(), null, DateTime.UtcNow.AddDays(-1), string.Empty, null);
-        var sut = new ArrestClosePolicy(new StubJurisdictionRules());
+        var sut = new ArrestClosePolicy(new StubJurisdictionRules(), new CentralTimeZones());
 
         var ex = Assert.Throws<AggregateDomainException>(() => sut.ValidateCanClose(arrest, isForced: false));
 
@@ -23,11 +26,46 @@ public sealed class ArrestClosePolicyTests
     public void ValidateCanClose_WithLinkedName_DoesNotThrow()
     {
         var arrest = new Arrest(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow.AddDays(-1), string.Empty, null);
-        var sut = new ArrestClosePolicy(new StubJurisdictionRules());
+        var sut = new ArrestClosePolicy(new StubJurisdictionRules(), new CentralTimeZones());
 
         var ex = Record.Exception(() => sut.ValidateCanClose(arrest, isForced: false));
 
         Assert.Null(ex);
+    }
+
+    [Fact]
+    public void ValidateCanClose_CentralAgency_ArrestAnHourAheadOfAgencyClock_Throws()
+    {
+        // 13:00 local is an hour in the agency's future, though still five hours before UTC "now" (#134).
+        var arrest = new Arrest(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new DateTime(2026, 11, 24, 13, 0, 0), string.Empty, null);
+        var sut = new ArrestClosePolicy(new StubJurisdictionRules(), new CentralTimeZones(), new FixedClock(NowUtc));
+
+        var ex = Assert.Throws<AggregateDomainException>(() => sut.ValidateCanClose(arrest, isForced: false));
+
+        Assert.Contains(ex.Errors, e => e.Code == "arrest.date.invalid");
+    }
+
+    [Fact]
+    public void ValidateCanClose_CentralAgency_ArrestJustBeforeAgencyClock_DoesNotThrow()
+    {
+        var arrest = new Arrest(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new DateTime(2026, 11, 24, 11, 59, 0), string.Empty, null);
+        var sut = new ArrestClosePolicy(new StubJurisdictionRules(), new CentralTimeZones(), new FixedClock(NowUtc));
+
+        Assert.Null(Record.Exception(() => sut.ValidateCanClose(arrest, isForced: false)));
+    }
+
+    [Fact]
+    public void ValidateCanClose_CentralAgency_UsesDaylightTimeInSummer()
+    {
+        // 17:00 UTC on 1 Jul 2026 is 12:00 CDT (UTC-5).
+        var nowUtc = new DateTime(2026, 7, 1, 17, 0, 0, DateTimeKind.Utc);
+        var sut = new ArrestClosePolicy(new StubJurisdictionRules(), new CentralTimeZones(), new FixedClock(nowUtc));
+
+        var future = new Arrest(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new DateTime(2026, 7, 1, 12, 1, 0), string.Empty, null);
+        var present = new Arrest(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new DateTime(2026, 7, 1, 12, 0, 0), string.Empty, null);
+
+        Assert.Throws<AggregateDomainException>(() => sut.ValidateCanClose(future, isForced: false));
+        Assert.Null(Record.Exception(() => sut.ValidateCanClose(present, isForced: false)));
     }
 
     private sealed class StubJurisdictionRules : IJurisdictionRulesService
@@ -35,4 +73,14 @@ public sealed class ArrestClosePolicyTests
         public bool MustCloseAllArrests(Guid jurisdictionId) => false;
         public bool MustCloseAllCitations(Guid jurisdictionId) => false;
     }
+}
+
+internal sealed class CentralTimeZones : IAgencyTimeZoneProvider
+{
+    public TimeZoneInfo GetTimeZone(Guid agencyId) => TimeZoneInfo.FindSystemTimeZoneById("America/Chicago");
+}
+
+internal sealed class FixedClock(DateTime utcNow) : IClock
+{
+    public DateTime UtcNow { get; } = utcNow;
 }

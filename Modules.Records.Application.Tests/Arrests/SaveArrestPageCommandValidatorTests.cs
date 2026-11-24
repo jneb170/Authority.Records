@@ -1,4 +1,5 @@
 using FluentValidation;
+using Modules.Records.Application.Tests.Common;
 using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 using Modules.Records.Application.Arrests.Validators;
 
@@ -6,7 +7,7 @@ namespace Modules.Records.Application.Tests.Arrests;
 
 public sealed class SaveArrestPageCommandValidatorTests
 {
-    private readonly IValidator<SaveArrestPageCommand> _validator = new SaveArrestPageCommandValidator();
+    private readonly IValidator<SaveArrestPageCommand> _validator = new SaveArrestPageCommandValidator(TestAgencyClocks.Utc());
 
     [Fact]
     public void Validate_WithValidPayload_IsValid()

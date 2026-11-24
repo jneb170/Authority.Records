@@ -1,11 +1,12 @@
 using FluentValidation;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Citations.Commands.SaveCitationPage;
 
 namespace Modules.Records.Application.Citations.Validators;
 
 public sealed class SaveCitationPageCommandValidator : AbstractValidator<SaveCitationPageCommand>
 {
-    public SaveCitationPageCommandValidator()
+    public SaveCitationPageCommandValidator(IAgencyWallClock agencyClock)
     {
         RuleFor(x => x.CitationId)
             .NotEmpty().WithMessage("Citation is required.");
@@ -15,7 +16,7 @@ public sealed class SaveCitationPageCommandValidator : AbstractValidator<SaveCit
 
         RuleFor(x => x.IssueDate)
             .NotEmpty().WithMessage("Issue date is required.")
-            .LessThanOrEqualTo(_ => DateTime.UtcNow).WithMessage("Issue date cannot be in the future.");
+            .LessThanOrEqualTo(_ => agencyClock.Now).WithMessage("Issue date cannot be in the future.");
 
         RuleFor(x => x.IncidentIdsToAdd)
             .Must(ids => ids is null || ids.All(id => id != Guid.Empty))
