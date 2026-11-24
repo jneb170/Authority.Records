@@ -101,6 +101,7 @@ builder.Services.AddScoped<IArrestService, ArrestService>();
 builder.Services.AddScoped<ICitationService, CitationService>();
 builder.Services.AddScoped<IActiveAgencyContext, ActiveAgencyContext>();
 builder.Services.AddScoped<IAgencyClock, AgencyClock>();
+builder.Services.AddScoped<IAgencyStateService, AgencyStateService>();
 builder.Services.AddScoped<IAgencyConfigurationService, AgencyConfigurationService>();
 builder.Services.AddScoped<IPicklistService, PicklistService>();
 builder.Services.AddScoped<IChargeService, ChargeService>();

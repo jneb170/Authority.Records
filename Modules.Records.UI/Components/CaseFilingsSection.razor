@@ -3,9 +3,11 @@
 @using Modules.Records.Application.Cases.Commands.UpdateCaseFiling
 @using Modules.Records.Application.Cases.Filing
 @using Modules.Records.Domain.Entities
+@using Modules.Records.Application.Configurations
 @inject ICaseService CaseService
 @inject IAgencyClock Clock
 @inject IPicklistService PicklistService
+@inject IAgencyStateService AgencyState
 
 @*
     The case's filings with the prosecutor: start a filing (a draft), answer the packet checklist,
@@ -360,8 +362,11 @@
 
     private Guid _loadedFor;
 
+    private AgencyStateSettings _state = AgencyStateSettings.From(null, null, null);
+
     protected override async Task OnParametersSetAsync()
     {
+        _state = await AgencyState.GetAsync();
         if (_loadedFor == CaseId && _data is not null)
             return;
         _loadedFor = CaseId;
@@ -510,7 +515,15 @@
             <input id="filing-certify" type="checkbox" class="form-check-input" @bind="_certified" />
             <label class="form-check-label small" for="filing-certify">
                 I have knowledge of this case and acknowledge that everything in the agency's possession that is required to be disclosed
-                (Code of Criminal Procedure art. 39.14) is being given to the prosecutor. <span class="text-muted">(art. 2A.209)</span>
+                @if (_state.DisclosureLaw is { } law)
+                {
+                    <text>(@law)</text>
+                }
+                is being given to the prosecutor.
+                @if (_state.State.IsTexas)
+                {
+                    <span class="text-muted">(art. 2A.209)</span>
+                }
             </label>
         </div>
     };

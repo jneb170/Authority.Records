@@ -14,6 +14,7 @@
 @inject NavigationManager Nav
 @inject IKeyboardShortcutService ShortcutService
 @inject ILocationService LocationService
+@inject IAgencyStateService AgencyState
 @using Modules.Records.Domain.Common
 @using Modules.Records.Domain.Common.Violations
 @using Modules.Records.Application.DTOs
@@ -56,6 +57,8 @@ else if (_citation is not null)
             </div>
         </div>
         <div class="d-flex gap-2 align-items-center record-header-meta">
+            @if (_hasTexasCitationForm)
+            {
             <details class="print-dropdown">
                 <summary class="btn btn-outline-secondary btn-sm">
                     <i class="bi bi-printer-fill me-1"></i>Print Texas Citation
@@ -74,6 +77,7 @@ else if (_citation is not null)
                     </a>
                 </div>
             </details>
+            }
             <span class="record-pill @(_citation.IsIssued ? "record-pill-success" : "record-pill-warning")">
                 <i class="bi @(_citation.IsIssued ? "bi-check2-circle" : "bi-hourglass-split")" aria-hidden="true"></i>
                 <span>@(_citation.IsIssued ? "Issued" : "Pending")</span>
@@ -507,7 +511,7 @@ else if (_citation is not null)
             <div class="d-flex justify-content-between align-items-start gap-3 mb-3">
                 <div>
                     <h6 class="card-title mb-1">Vehicle</h6>
-                    <div class="text-muted small">Texas citation vehicle details stored directly on this citation.</div>
+                    <div class="text-muted small">Vehicle details stored directly on this citation.</div>
                 </div>
             </div>
 
@@ -519,7 +523,7 @@ else if (_citation is not null)
                         <div class="fw-medium">No vehicle data stored.</div>
                         @if (_canWrite)
                         {
-                            <div class="small mt-1">Enter modify mode to add the plate, state, make, style, and commercial flags needed for Texas printing.</div>
+                            <div class="small mt-1">Enter modify mode to add the plate, state, make, style, and commercial flags printed on the citation.</div>
                         }
                     </div>
                 </div>
@@ -595,8 +599,8 @@ else if (_citation is not null)
         <div class="card-body">
             <div class="d-flex justify-content-between align-items-start gap-3 mb-3">
                 <div>
-                    <h6 class="card-title mb-1">Texas Citation Mapping</h6>
-                    <div class="text-muted small">Core Texas offense, appearance, bond, and signature fields used by the printable UTC layout.</div>
+                    <h6 class="card-title mb-1">Citation Form Fields</h6>
+                    <div class="text-muted small">Offense, appearance, bond, and signature fields printed on the citation.</div>
                 </div>
             </div>
 
@@ -605,10 +609,10 @@ else if (_citation is not null)
                 <div class="record-related-empty-state">
                     <div class="empty-state">
                         <i class="bi bi-journal-text"></i>
-                        <div class="fw-medium">No Texas citation mapping data stored.</div>
+                        <div class="fw-medium">No citation form data stored.</div>
                         @if (_canWrite)
                         {
-                            <div class="small mt-1">Enter modify mode to capture violation, appearance, and signature fields for Texas printing.</div>
+                            <div class="small mt-1">Enter modify mode to capture violation, appearance, and signature fields printed on the citation.</div>
                         }
                     </div>
                 </div>
@@ -616,6 +620,9 @@ else if (_citation is not null)
             else
             {
                 <div class="row g-3">
+                    @* Docket and page number are fields of the Texas UTC form only. *@
+                    @if (_hasTexasCitationForm || HasTexasDetailsData)
+                    {
                     <div class="col-sm-6 col-md-3">
                         <label class="form-label mb-1">Docket Number</label>
                         <input type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
@@ -630,6 +637,7 @@ else if (_citation is not null)
                                @bind="_editTexasPageNumber"
                                placeholder="—" />
                     </div>
+                    }
                     <div class="col-sm-6 col-md-3">
                         <label class="form-label mb-1">Violation Source</label>
                         @if (_modifyMode)
@@ -1068,8 +1076,12 @@ else if (_citation is not null)
     // ?autoModify don't send a command the server will refuse. The buttons use <AuthorizeView>.
     private bool _canWrite;
 
+    /// <summary>The agency's state prints the Texas Uniform Traffic Citation (see <see cref="StateProfile"/>).</summary>
+    private bool _hasTexasCitationForm;
+
     protected override async Task OnInitializedAsync()
     {
+        _hasTexasCitationForm = (await AgencyState.GetAsync()).State.HasTexasCitationForm;
         _editContext = new EditContext(_editVm);
         await ActiveAgencyContext.EnsureLoadedAsync();
         _currentUserId = TenantProvider.GetUserId();

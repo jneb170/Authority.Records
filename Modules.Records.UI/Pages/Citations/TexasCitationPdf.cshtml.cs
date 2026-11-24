@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Net.Http.Headers;
 using Modules.Records.UI.Printing;
+using Modules.Records.UI.Services;
 using QuestPDF.Fluent;
 
 namespace Modules.Records.UI.Pages.Citations;
@@ -11,17 +12,26 @@ namespace Modules.Records.UI.Pages.Citations;
 /// <summary>
 /// Serves the Texas UTC citation as a server-generated PDF. The form opens this inline (so the
 /// browser's PDF viewer provides the native Save-as-PDF + printer-selection dialog); appending
-/// <c>?download=1</c> returns it as a file attachment instead.
+/// <c>?download=1</c> returns it as a file attachment instead. Only agencies whose state is Texas
+/// (<see cref="Modules.Records.Domain.Common.ConfigurationKeys.AgencyState"/>) print this form.
 /// </summary>
 [Authorize(Roles = RoleGroups.AgencyStaff)]
 public class TexasCitationPdfModel : PageModel
 {
     private readonly ICitationTexasPrintModelBuilder _builder;
+    private readonly IAgencyStateService _agencyState;
 
-    public TexasCitationPdfModel(ICitationTexasPrintModelBuilder builder) => _builder = builder;
+    public TexasCitationPdfModel(ICitationTexasPrintModelBuilder builder, IAgencyStateService agencyState)
+    {
+        _builder = builder;
+        _agencyState = agencyState;
+    }
 
     public async Task<IActionResult> OnGetAsync(long recordNumber, bool download = false, string? size = null, CancellationToken cancellationToken = default)
     {
+        if (!(await _agencyState.GetAsync()).State.HasTexasCitationForm)
+            return NotFound();
+
         var model = await _builder.BuildAsync(recordNumber, cancellationToken);
         if (model is null)
             return NotFound();

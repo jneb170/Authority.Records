@@ -139,6 +139,8 @@ public sealed class FilingPacketPdfDocument : IDocument
         ]));
 
         col.Item().Element(x => Section(x, "Charges"));
+        // The DPS offense code is Texas's; packets from agencies whose charges carry none leave the column out.
+        var showDpsCode = _p.Charges.Any(c => c.DpsOffenseCode is not null);
         col.Item().Table(t =>
         {
             t.ColumnsDefinition(cd =>
@@ -147,14 +149,21 @@ public sealed class FilingPacketPdfDocument : IDocument
                 cd.RelativeColumn(4);
                 cd.RelativeColumn(2);
                 cd.RelativeColumn(2);
-                cd.RelativeColumn(1.4f);
+                if (showDpsCode)
+                    cd.RelativeColumn(1.4f);
                 cd.ConstantColumn(40);
             });
-            HeaderRow(t, "#", "Offense", "Statute", "Level", "DPS code", "Counts");
+            if (showDpsCode)
+                HeaderRow(t, "#", "Offense", "Statute", "Level", "DPS code", "Counts");
+            else
+                HeaderRow(t, "#", "Offense", "Statute", "Level", "Counts");
             foreach (var charge in _p.Charges)
             {
                 var label = charge.Stage == "As accepted" ? $"{charge.Offense} (as accepted)" : charge.Offense;
-                Cells(t, charge.Sequence.ToString(), label, charge.Statute ?? "—", charge.Level ?? "—", charge.DpsOffenseCode ?? "—", charge.Counts.ToString());
+                if (showDpsCode)
+                    Cells(t, charge.Sequence.ToString(), label, charge.Statute ?? "—", charge.Level ?? "—", charge.DpsOffenseCode ?? "—", charge.Counts.ToString());
+                else
+                    Cells(t, charge.Sequence.ToString(), label, charge.Statute ?? "—", charge.Level ?? "—", charge.Counts.ToString());
             }
         });
 
@@ -288,7 +297,8 @@ public sealed class FilingPacketPdfDocument : IDocument
         }
 
         col.Item().Text(_p.Statement.Text).LineHeight(1.3f);
-        col.Item().PaddingTop(4).Text(_p.Statement.Authority).FontSize(SmallSize).FontColor(Muted);
+        if (!string.IsNullOrWhiteSpace(_p.Statement.Authority))
+            col.Item().PaddingTop(4).Text(_p.Statement.Authority).FontSize(SmallSize).FontColor(Muted);
         col.Item().PaddingTop(18).Row(row =>
         {
             row.RelativeItem().Column(s =>

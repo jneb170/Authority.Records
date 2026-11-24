@@ -1,0 +1,70 @@
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.Domain.Tests.Common;
+
+public class StateProfileTests
+{
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("Texas")]
+    [InlineData("ZZ")]
+    public void FromConfigValue_FallsBackToTexas_WhenUnsetOrUnknown(string? value)
+    {
+        var state = StateProfile.FromConfigValue(value);
+
+        Assert.Equal(UsStates.Texas, state.Code);
+        Assert.Equal(ConfigurationKeys.DefaultAgencyState, state.Code);
+    }
+
+    [Fact]
+    public void FromConfigValue_NormalizesTheCode()
+    {
+        var state = StateProfile.FromConfigValue(" ok ");
+
+        Assert.Equal(("OK", "Oklahoma"), (state.Code, state.Name));
+    }
+
+    [Fact]
+    public void Texas_HasItsFormsCodeListsAndLaw()
+    {
+        var texas = StateProfile.Texas;
+
+        Assert.True(texas.HasTexasCitationForm);
+        Assert.True(texas.HasDpsOffenseCodeList);
+        Assert.Equal(17, texas.DefaultAdultCriminalAge);
+        Assert.Equal("Article 39.14, Code of Criminal Procedure", texas.DefaultDisclosureLaw);
+        Assert.Equal(StateProfile.TexasFilingStatementAuthority, texas.FilingStatementAuthority(texas.DefaultDisclosureLaw));
+    }
+
+    [Fact]
+    public void AnotherState_GetsNoTexasFormCodeListOrStatute()
+    {
+        var other = StateProfile.FromConfigValue("CA");
+
+        Assert.False(other.HasTexasCitationForm);
+        Assert.False(other.HasDpsOffenseCodeList);
+        Assert.Equal(StateProfile.CommonAdultCriminalAge, other.DefaultAdultCriminalAge);
+        Assert.Null(other.DefaultDisclosureLaw);
+        Assert.Null(other.FilingStatementAuthority(null));
+        Assert.Equal("Disclosure under Penal Code section 1054.1.", other.FilingStatementAuthority("Penal Code section 1054.1"));
+    }
+
+    [Theory]
+    [InlineData("TX", null, 17)]
+    [InlineData("TX", "18", 18)]
+    [InlineData("CA", null, 18)]
+    [InlineData("CA", "17", 17)]
+    [InlineData("CA", "15", 18)]
+    [InlineData("CA", "abc", 18)]
+    public void AdultCriminalAge_UsesAValidSetting_ElseTheStateDefault(string state, string? setting, int expected)
+        => Assert.Equal(expected, StateProfile.FromConfigValue(state).AdultCriminalAge(setting));
+
+    [Fact]
+    public void DisclosureLaw_UsesTheSetting_ElseTheStateDefault()
+    {
+        Assert.Equal("Article 39.14, Code of Criminal Procedure", StateProfile.Texas.DisclosureLaw(" "));
+        Assert.Equal("Rule 16", StateProfile.FromConfigValue("NM").DisclosureLaw(" Rule 16 "));
+        Assert.Null(StateProfile.FromConfigValue("NM").DisclosureLaw(null));
+    }
+}

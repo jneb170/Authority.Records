@@ -92,18 +92,52 @@ public static class ConfigurationKeys
 
     /// <summary>
     /// IANA (e.g. "America/Chicago") or Windows (e.g. "Central Standard Time") time-zone id used to
-    /// render dates and times on printed documents — notably the Texas UTC citation, which is a legal
-    /// document and must show local wall-clock time, not the server's. Stored timestamps are UTC; the
-    /// print converts them into this zone. .NET resolves both id forms on Windows and Linux. If unset
-    /// or unrecognized, falls back to <see cref="DefaultTimeZoneId"/>.
+    /// show and print dates and times — printed documents such as a citation are legal documents and
+    /// must show local wall-clock time, not the server's. Stored timestamps are UTC and are converted
+    /// into this zone. .NET resolves both id forms on Windows and Linux. If unset or unrecognized,
+    /// falls back to <see cref="DefaultTimeZoneId"/>.
     /// </summary>
     public const string TimeZoneId = "TimeZoneId";
 
     /// <summary>
     /// System default time zone used when no agency-specific <see cref="TimeZoneId"/> is configured.
-    /// Central time, the zone of the Texas UTC citation form this defaults for.
+    /// Central time, where most Texas agencies (the default <see cref="AgencyState"/>) are. A state can
+    /// span zones, so this is not derived from the state.
     /// </summary>
     public const string DefaultTimeZoneId = "America/Chicago";
+
+    /// <summary>
+    /// Two-letter USPS code of the state whose law the agency works under. It switches on the features
+    /// built for one state (see <see cref="StateProfile"/>): for Texas, the Uniform Traffic Citation
+    /// print, the DPS offense code list and UCR Offense Code Table imports, and the Texas prosecutor
+    /// filing statement. It also supplies the defaults of <see cref="AdultCriminalAge"/> and
+    /// <see cref="CaseFilingDisclosureLaw"/>. Defaults to <see cref="DefaultAgencyState"/> when unset
+    /// or not a known state.
+    /// </summary>
+    public const string AgencyState = "AgencyState";
+
+    /// <summary>Fallback for <see cref="AgencyState"/>: Texas, the first state the product supports.</summary>
+    public const string DefaultAgencyState = UsStates.Texas;
+
+    /// <summary>
+    /// Age from which a person is prosecuted as an adult: anyone younger on the offense date is a
+    /// juvenile, and documents carrying their information say so. A whole number from
+    /// <see cref="MinAdultCriminalAge"/> to <see cref="MaxAdultCriminalAge"/>; defaults to the
+    /// state's age (<see cref="StateProfile.DefaultAdultCriminalAge"/>: 17 in Texas, otherwise 18)
+    /// when unset or invalid. Set it when the state's law differs or changes.
+    /// </summary>
+    public const string AdultCriminalAge = "AdultCriminalAge";
+
+    public const int MinAdultCriminalAge = 16;
+    public const int MaxAdultCriminalAge = 21;
+
+    /// <summary>
+    /// The law the prosecutor-filing statement cites as the agency's disclosure duty, worded to follow
+    /// "required to be disclosed to the defendant under", e.g. "Article 39.14, Code of Criminal
+    /// Procedure". Defaults to the state's law when one is known (<see cref="StateProfile.DefaultDisclosureLaw"/>);
+    /// otherwise the statement cites no law.
+    /// </summary>
+    public const string CaseFilingDisclosureLaw = "CaseFilingDisclosureLaw";
 
     /// <summary>
     /// What happens when an incident report is opened. One of <see cref="CaseIntakeModes"/>:

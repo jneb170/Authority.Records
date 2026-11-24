@@ -2,6 +2,7 @@
 @layout PrintLayout
 @attribute [Authorize(Roles = RoleGroups.AgencyStaff)]
 @inject IJSRuntime JS
+@inject IAgencyStateService AgencyState
 @implements IAsyncDisposable
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.JSInterop
@@ -9,6 +10,13 @@
 
 <AppPageTitle Title="@($"Citation #{RecordNumber}")" />
 
+@if (_available == false)
+{
+    <p class="p-3">The Texas Uniform Traffic Citation form is printed only by agencies whose state is Texas
+        (setting <code>@ConfigurationKeys.AgencyState</code>).</p>
+}
+else
+{
 <div class="pdf-launcher">
     <div class="pdf-toolbar">
         <a class="pdf-btn pdf-btn-primary" href="@DownloadUrl">⬇ Download PDF</a>
@@ -19,6 +27,7 @@
 
     <iframe class="pdf-frame" src="@ViewUrl" title="Citation #@RecordNumber PDF"></iframe>
 </div>
+}
 
 <style>
     .pdf-launcher {
@@ -78,6 +87,12 @@
     [SupplyParameterFromQuery] public string? Size { get; set; }
 
     private IJSObjectReference? _printModule;
+
+    /// <summary>Null until known; the launcher renders meanwhile so the PDF starts loading at once.</summary>
+    private bool? _available;
+
+    protected override async Task OnInitializedAsync()
+        => _available = (await AgencyState.GetAsync()).State.HasTexasCitationForm;
 
     private string SizeQuery => string.IsNullOrWhiteSpace(Size) ? string.Empty : $"&size={Uri.EscapeDataString(Size)}";
 

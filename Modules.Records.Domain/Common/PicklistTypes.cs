@@ -31,7 +31,7 @@ public static class PicklistTypes
     public const string StreetType = "StreetType";  // St, Ave, Blvd, Dr, Ct, Ln, Pl, Rd, Way, Hwy, Pkwy
     public const string Country    = "Country";     // US, CA, MX, etc.
 
-    // Texas citation mapping picklist types
+    // Citation form picklist types (offense details printed on the citation; first used by the Texas UTC form)
     public const string ViolationSourceType = "ViolationSourceType";
     public const string ViolationGroup = "ViolationGroup";
     public const string SpeedBand = "SpeedBand";

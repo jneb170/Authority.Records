@@ -38,6 +38,8 @@ public sealed partial class ImportDpsOffenseCodesHandler
 
     public async Task<DpsOffenseCodeImportResult> Handle(ImportDpsOffenseCodesCommand request, CancellationToken cancellationToken)
     {
+        await DpsListAvailability.EnsureAsync(_dbContext, _tenantProvider.GetAgencyId(), cancellationToken);
+
         DpsOffenseCodeFile file;
         using (var stream = new MemoryStream(request.Content, writable: false))
             file = _reader.Read(stream);
