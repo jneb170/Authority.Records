@@ -11,10 +11,14 @@ public sealed record NibrsNameDescriptors(string? Age, string? Sex, string? Race
     /// The value to report after the segment is relinked from the person who gave
     /// <paramref name="previous"/> to the person who gives <paramref name="next"/>: the new person's
     /// when the reported value is blank or is just the previous person's carried over, otherwise
-    /// what was reported (an officer's own entry wins).
+    /// what was reported (an officer's own entry wins). When the new person's record has no value
+    /// the reported one stays, since it may have been observed and a blank would fail the
+    /// mandatory-element checks.
     /// </summary>
     public static string? Refill(string? reported, string? previous, string? next)
     {
+        if (string.IsNullOrWhiteSpace(next))
+            return reported;
         if (string.IsNullOrWhiteSpace(reported))
             return next;
         if (string.Equals(reported.Trim(), previous?.Trim(), StringComparison.OrdinalIgnoreCase))

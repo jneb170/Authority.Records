@@ -219,4 +219,30 @@ public sealed class IncidentNibrsNameRelinkTests : MasterIndexHarness
 
         Assert.Equal((survivor, other), await NameIdsAsync(incidentId, victimId, offenderId));
     }
+
+    [Fact]
+    public async Task Relink_refuses_a_victim_when_another_victim_is_the_target_under_a_retired_number()
+    {
+        var survivor = await CreateNameAsync("Carter", "Marcus", Dob);
+        var retired = await CreateNameAsync("Karter", "Marcus", Dob);
+        var x = await CreateNameAsync("Lopez", "Ana", new DateTime(1990, 1, 1));
+        var y = await CreateNameAsync("Nguyen", "Bao", new DateTime(1992, 2, 2));
+
+        var incidentId = await IncidentWithOffenseAsync();
+        var onRetired = await AddVictimAsync(incidentId, retired);
+        var onSurvivor = await AddVictimAsync(incidentId, survivor);
+        var onX = await AddVictimAsync(incidentId, x);
+
+        // The incident already lists the survivor, so the merge leaves the first victim on the retired number.
+        await Send(new MergeNamesCommand(survivor, retired, [], "Same person: fingerprints match"));
+        Assert.Equal((retired, (Guid?)null), await NameIdsAsync(incidentId, onRetired, Guid.Empty));
+        await RelinkAsync(NameLinkRecordTypes.IncidentVictim, onSurvivor, survivor, y);
+
+        var ex = await Assert.ThrowsAsync<DomainException>(() =>
+            RelinkAsync(NameLinkRecordTypes.IncidentVictim, onX, x, survivor));
+
+        Assert.Equal("name.link.duplicate", ex.Code);
+        Assert.Equal((retired, (Guid?)null), await NameIdsAsync(incidentId, onRetired, Guid.Empty));
+        Assert.Equal((x, (Guid?)null), await NameIdsAsync(incidentId, onX, Guid.Empty));
+    }
 }

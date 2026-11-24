@@ -9,8 +9,12 @@ namespace Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 /// <summary>
 /// Moves one of the user's agency's records from one master name to another, when the wrong person
 /// was chosen: an arrest's arrested person, a citation's or filing's defendant, a report
-/// involvement, or a NIBRS victim or offender on an incident. The report's snapshot of the person as recorded at the time is not changed; only
-/// the index link moves. <see cref="RecordType"/> is one of <see cref="NameLinkRecordTypes.Relinkable"/>.
+/// involvement, or a NIBRS victim or offender on an incident. For an arrest, citation, filing or
+/// involvement, the report's snapshot of the person as recorded at the time is not changed; only
+/// the index link moves. A NIBRS victim's or offender's age, sex, race and ethnicity carried over
+/// from the previous person are replaced by the new person's, which is an edit of the report (see
+/// <see cref="Modules.Records.Domain.Entities.Incident.MoveVictimNameLink"/>).
+/// <see cref="RecordType"/> is one of <see cref="NameLinkRecordTypes.Relinkable"/>.
 /// </summary>
 [RequiresRole(RoleGroups.NameIndexReviewers)]
 public sealed record RelinkNameRecordCommand(

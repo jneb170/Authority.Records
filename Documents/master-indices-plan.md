@@ -467,8 +467,12 @@ retired record as an ordinary name.
   victim or offender of the reviewer's own agency moves to another name with a reason; an
   involvement is refused when the report already lists the target in that role. A NIBRS victim or
   offender moves only to a person, and is refused when the incident already has the target in that
-  segment, is voided, or is locked by another user. Its age, sex, race and ethnicity that are blank
-  or equal to the previous person's are replaced by the new person's; what an officer entered stays.
+  segment (following merges, so a segment left on a retired number of the target counts), is
+  voided, or is locked by another user. Its age, sex, race and ethnicity that are blank or equal to
+  the previous person's record are replaced by the new person's where the new record has a value;
+  what an officer entered stays. A move that changes them is an edit of the report: refused on an
+  archived incident, and on a non-draft unless the reviewer holds its lock. The previous person's
+  values are read from their record as it is now, so one corrected since the prefill is kept.
   A draft is edited without a lock, so the victim and offender forms send the name they were
   opened with, and a save is refused when a reviewer has moved the link since (a merge does not
   count: the retired name resolves to the survivor).
