@@ -136,6 +136,24 @@ public sealed partial class CaseManagementFlowTests
     }
 
     [Fact]
+    public async Task A_narrative_shared_with_another_record_stays_frozen_with_its_closed_report()
+    {
+        var incident = await CreateClosedIncidentAsync();
+        ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
+        var original = Assert.Single(await Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id)));
+
+        // Also attached to an arrest (no command does this today; the rule is decided now).
+        await using (var db = CreateDb())
+        {
+            db.NarrativeLinks.Add(new NarrativeLink(JurisdictionId, original.Id, NarrativeOwnerTypes.Arrest, Guid.NewGuid(), ReportingOfficer, 0));
+            await db.SaveChangesAsync();
+        }
+
+        var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new AcquireNarrativeLockCommand(original.Id)));
+        Assert.Equal("incident.narrative.closed", ex.Code);
+    }
+
+    [Fact]
     public async Task A_supplement_needs_an_opened_report()
     {
         var incident = await CreateDraftIncidentAsync();

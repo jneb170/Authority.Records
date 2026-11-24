@@ -108,7 +108,7 @@ public sealed class SecurityHeadersTests : IAsyncDisposable
 
         var policy = Header(await client.GetAsync("/Error/404"), "Content-Security-Policy");
 
-        Assert.Contains("connect-src 'self' https://*.googleapis.com https://*.google.com https://*.gstatic.com ws://localhost:* wss://localhost:*", policy);
+        Assert.Contains("connect-src 'self' https://*.googleapis.com https://*.google.com https://*.gstatic.com data: blob: ws://localhost:* wss://localhost:*", policy);
     }
 
     [Fact]

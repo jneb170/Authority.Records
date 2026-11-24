@@ -20,8 +20,9 @@ public sealed class SecurityHeadersMiddleware
     /// <item><c>connect-src 'self'</c> covers the Blazor Server websocket (CSP Level 3 matches
     /// same-host <c>wss:</c> against <c>'self'</c>).</item>
     /// <item><c>frame-src 'self'</c> is for the PDF print frames.</item>
-    /// <item>The Google hosts are for the Maps JavaScript API and Places Autocomplete, which load
-    /// only when a jurisdiction has a Maps API key.</item>
+    /// <item>The Google hosts, and <c>blob:</c> and <c>data:</c> for scripts, workers and fetches, follow
+    /// Google's allowlist for the Maps JavaScript API and Places Autocomplete, which load only when a
+    /// jurisdiction has a Maps API key.</item>
     /// </list>
     /// </summary>
     public const string DefaultContentSecurityPolicy =
@@ -30,11 +31,11 @@ public sealed class SecurityHeadersMiddleware
         "object-src 'none'; " +
         "frame-ancestors 'self'; " +
         "form-action 'self'; " +
-        "script-src 'self' https://*.googleapis.com https://*.gstatic.com; " +
+        "script-src 'self' https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.ggpht.com https://*.googleusercontent.com blob:; " +
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
         "img-src 'self' data: blob: https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.googleusercontent.com https://*.ggpht.com; " +
         "font-src 'self' https://fonts.gstatic.com; " +
-        "connect-src 'self' https://*.googleapis.com https://*.google.com https://*.gstatic.com; " +
+        "connect-src 'self' https://*.googleapis.com https://*.google.com https://*.gstatic.com data: blob:; " +
         "frame-src 'self' https://*.google.com; " +
         "worker-src 'self' blob:";
 

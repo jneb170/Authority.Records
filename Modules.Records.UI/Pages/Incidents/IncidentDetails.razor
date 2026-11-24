@@ -473,7 +473,7 @@ else if (_incident is not null)
 
     <IncidentNibrsSection IncidentId="_incident.Id" CanModify="@(_modifyMode && !_incident.IsVoided)" Revision="_nibrsRevision" />
 
-    <NarrativesSection OwnerType="@NarrativeOwnerTypes.Incident" OwnerId="_incident.Id" CanModify="_modifyMode" />
+    <NarrativesSection OwnerType="@NarrativeOwnerTypes.Incident" OwnerId="_incident.Id" CanModify="_modifyMode" OnChanged="RefreshReadinessAsync" />
 
     <AuditInfoSection CreatedAt="@_incident.CreatedAtUtc"
                       CreatedByName="@_createdByName"
@@ -881,6 +881,18 @@ else if (_incident is not null)
     {
         var cfg = await ConfigService.GetAsync(ConfigurationKeys.LockTimeoutSeconds);
         _lockTimeout = LockTimeout.FromConfigValue(cfg?.Value);
+    }
+
+    /// <summary>
+    /// Narratives save on their own, not through Save, so the Open and Close check is asked again
+    /// whenever one is added, edited or deleted.
+    /// </summary>
+    private async Task RefreshReadinessAsync()
+    {
+        if (_incident is null || !CanModifyReport)
+            return;
+        try { _readiness = await IncidentService.GetReadinessAsync(_incident.Id); }
+        catch (Exception ex) { _actionError = ex.Message; }
     }
 
     /// <summary>Open and Close act on the saved report, so unsaved edits are saved first.</summary>

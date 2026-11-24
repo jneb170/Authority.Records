@@ -7,7 +7,12 @@ namespace Modules.Records.Application.Narratives;
 /// <summary>
 /// Applies <see cref="IncidentNarrativeRules"/> in the narrative commands (issue #123): adding a
 /// narrative to an incident, and taking the lock on, editing, deleting or restoring one that is
-/// attached to an incident. Narratives on arrests and citations are not affected.
+/// attached to an incident. Narratives that belong only to arrests or citations are not affected.
+/// A narrative attached to an incident is part of that report, so a closed (or archived, or void)
+/// report freezes it wherever it is opened, including from another record it is also linked to;
+/// otherwise the finished report's text could change through a side door. Today every narrative
+/// has one owner (only <c>CreateNarrativeCommand</c> links them), so this matters once narratives
+/// are shared.
 /// </summary>
 public static class IncidentNarrativeGuard
 {
