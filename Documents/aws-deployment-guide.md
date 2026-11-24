@@ -169,7 +169,8 @@ Push to `master` (or run **Actions → Build & Deploy (AWS Lightsail) → Run wo
 2. ✅ Publish Image (`ghcr.io/<owner>/<repo>:<commit sha>`)
 3. ✅ Deploy to Lightsail: copies the compose stack and `deploy.sh`, writes `.env`, then
    runs `deploy.sh deploy`, which snapshots the databases, restarts on the new image and
-   waits for `/health` to report the new commit. It then signs in from outside as a demo
+   waits for `/health` to report the new commit, then reloads Caddy so a changed Caddyfile
+   takes effect (a Caddyfile Caddy rejects only raises a warning). It then signs in from outside as a demo
    visitor. If either check fails, the deploy rolls back by itself and the run fails (see
    [Monitoring and rollback](#monitoring-and-rollback)).
 
