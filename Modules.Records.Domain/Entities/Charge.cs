@@ -40,7 +40,7 @@ public sealed class Charge : AggregateRoot, IMultiTenant
     /// <summary>Level and degree. Null only on legacy rows whose free-text level could not be read.</summary>
     public OffenseLevel? OffenseLevel { get; private set; }
 
-    /// <summary>DPS statute abbreviation: PC (Penal Code), HSC, TRC, ABC and so on.</summary>
+    /// <summary>Statute abbreviation, letters only. Texas DPS rows use the DPS abbreviations: PC (Penal Code), HSC, TRC, ABC and so on.</summary>
     public string? StatuteCode { get; private set; }
 
     /// <summary>Section and subsection, such as 30.02(c)(2).</summary>

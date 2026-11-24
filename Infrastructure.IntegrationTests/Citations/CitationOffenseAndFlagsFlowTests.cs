@@ -110,7 +110,7 @@ public sealed class CitationOffenseAndFlagsFlowTests : IDisposable
         CitationId: citationId,
         DefendantNameId: null,
         Description: "Traffic stop",
-        IssueDate: DateTime.UtcNow.AddMinutes(-10),
+        IssueDate: TestAgencyTime.Now.AddMinutes(-10),
         CourtId: null,
         CitationNum: "CT-1",
         TexasDetails: new CitationTexasDetailsInput("DKT-1", "1"),
@@ -123,7 +123,7 @@ public sealed class CitationOffenseAndFlagsFlowTests : IDisposable
 
     private async Task<Guid> CreateCitationAsync()
     {
-        var recordNumber = await Send(new CreateCitationCommand("Traffic stop", DateTime.UtcNow.AddMinutes(-15), []));
+        var recordNumber = await Send(new CreateCitationCommand("Traffic stop", TestAgencyTime.Now.AddMinutes(-15), []));
         var dto = await Query(recordNumber);
         return dto!.Id;
     }

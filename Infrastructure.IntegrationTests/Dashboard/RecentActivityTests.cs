@@ -1,3 +1,4 @@
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Infrastructure.IntegrationTests.Projections;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Common.Queries.GetRecentActivity;
@@ -20,7 +21,7 @@ public sealed class RecentActivityTests : ProjectionHarness
             "Person", "Smith", "John", null, null, null, null, null, null, null, null, null, null,
             null, null, null, null, null, false, null))).RecordNumber;
         var name = await Send(new GetNameByRecordNumberQuery(nameRecord));
-        await Send(new CreateArrestCommand(name!.Id, DateTime.UtcNow.AddMinutes(-30), []));
+        await Send(new CreateArrestCommand(name!.Id, TestAgencyTime.Now.AddMinutes(-30), []));
 
         var someoneElse = Guid.NewGuid();
 

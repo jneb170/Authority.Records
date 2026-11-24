@@ -24,8 +24,12 @@ public sealed class ValidationBehavior<TRequest, TResponse>
 
         var context = new ValidationContext<TRequest>(request);
 
-        var failures = _validators
-            .Select(v => v.Validate(context))
+        // Asynchronous, so a validator may read stored state (see UpdateChargeCommandValidator).
+        var results = new List<FluentValidation.Results.ValidationResult>();
+        foreach (var validator in _validators)
+            results.Add(await validator.ValidateAsync(context, cancellationToken));
+
+        var failures = results
             .SelectMany(r => r.Errors)
             .Where(f => f is not null)
             .ToList();

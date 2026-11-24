@@ -31,8 +31,12 @@ public sealed class GetDashboardCountsHandler : IRequestHandler<GetDashboardCoun
             .WhereAgencyScoped(agencyId)
             .Where(r => r.JurisdictionId == jurisdictionId && !r.IsDeleted);
 
-        var newIncidents = await incidents.CountAsync(r => r.CreatedAtUtc >= since, cancellationToken);
-        var openIncidents = await incidents.CountAsync(r => r.Status == OpenStatus, cancellationToken);
+        // The tile reads "5 new, past 7 days, 3 open", so "open" is the part of those new incidents whose
+        // status is Open now: not drafts, closed, archived or voided ones, and not older open incidents
+        // (issue #135). Status comes from the read model, which the rebuild repopulates from the aggregate.
+        var newIncidents = incidents.Where(r => r.CreatedAtUtc >= since);
+        var newIncidentCount = await newIncidents.CountAsync(cancellationToken);
+        var newOpenIncidents = await newIncidents.CountAsync(r => r.Status == OpenStatus, cancellationToken);
 
         var newArrests = await _dbContext.ArrestReadModels.AsNoTracking()
             .WhereAgencyScoped(agencyId)
@@ -42,6 +46,6 @@ public sealed class GetDashboardCountsHandler : IRequestHandler<GetDashboardCoun
             .WhereAgencyScoped(agencyId)
             .CountAsync(r => r.JurisdictionId == jurisdictionId && r.CreatedAtUtc >= since, cancellationToken);
 
-        return new DashboardCountsDto(newIncidents, openIncidents, newArrests, newCitations);
+        return new DashboardCountsDto(newIncidentCount, newOpenIncidents, newArrests, newCitations);
     }
 }

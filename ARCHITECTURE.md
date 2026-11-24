@@ -280,6 +280,8 @@ Each handler is **idempotent** — it checks for prior existence before insertin
 - `LockAcquiredDomainEvent<Arrest>` → sets `IsLocked = true`, `LockedByUserId`
 - `LockReleasedDomainEvent<Arrest>` → clears lock fields
 
+The read model's lock flag is only cleared by a release or the `LockCleanupService` sweep, and it never sees renewals. So `LockExpiryBehavior` (below) re-reads the lock columns of the record for every DTO that reports a lock, and applies the viewer's agency timeout: a lock past its timeout is shown as free before the sweep runs, and pressing Modify over it succeeds (issue #127). `LockableAggregateRoot.IsLockActive(timeout)` and `LockTimeout.IsActive` hold the one expiry rule.
+
 Charges are the intentional exception: application queries read directly from `Charges` rather than through a projected `ChargeReadModel`. Revisit that decision only if denormalized usage metrics, external synchronization hooks, or charge-query performance become a real need.
 
 ### Read Models (`ReadModels/`)
@@ -299,6 +301,8 @@ Denormalized projections optimized for UI queries. They are **not** aggregate ro
 ### Pipeline Behaviors (`Common/Behaviors/`)
 
 `ValidationBehavior<TRequest, TResponse>` — MediatR open pipeline behavior. Collects all registered `IValidator<TRequest>` implementations and throws `ValidationException` if any fail. Registered globally via `cfg.AddOpenBehavior(typeof(ValidationBehavior<,>))`.
+
+`LockExpiryBehavior<TRequest, TResponse>` — innermost behavior. For queries returning an incident, arrest, citation, name, location or narrative DTO (or a list of them), reports the lock as it stands now, so an expired lock reads as not held (`Common/Locks/RecordLockStateResolver`).
 
 ### Assembly Registration (`AssemblyReference.cs`)
 

@@ -230,6 +230,23 @@ public sealed class AuthorizationBehaviorTests
         Assert.True(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.CaseFilingInCustodyDays, "0")).IsValid);
         Assert.True(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.CaseFilingInCustodyDays, "3")).IsValid);
         Assert.False(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.CaseFilingInCustodyDays, "31")).IsValid);
+
+        // The agency's state is a USPS code; the settings that default from it have their own ranges.
+        Assert.True(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "TX")).IsValid);
+        Assert.True(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, " ok ")).IsValid);
+        Assert.False(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "Texas")).IsValid);
+        Assert.False(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "ZZ")).IsValid);
+        Assert.True(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.AdultCriminalAge, "18")).IsValid);
+        Assert.False(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.AdultCriminalAge, "15")).IsValid);
+        Assert.False(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.AdultCriminalAge, "22")).IsValid);
+        Assert.True(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.CaseFilingDisclosureLaw, "Penal Code section 1054.1")).IsValid);
+        Assert.False(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.CaseFilingDisclosureLaw, " ")).IsValid);
+        Assert.False(set.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.CaseFilingDisclosureLaw, new string('x', 201))).IsValid);
+
+        // Deleting the state would quietly switch the agency back to Texas.
+        var delete = new DeleteAgencyConfigurationCommandValidator();
+        Assert.False(delete.Validate(new DeleteAgencyConfigurationCommand(ConfigurationKeys.AgencyState)).IsValid);
+        Assert.True(delete.Validate(new DeleteAgencyConfigurationCommand(ConfigurationKeys.AdultCriminalAge)).IsValid);
     }
 
     private static async Task<bool> Run(IRequest request, string role, bool demo = true)

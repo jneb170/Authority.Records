@@ -39,6 +39,8 @@ public sealed partial class ImportDpsNibrsMappingHandler
 
     public async Task<DpsNibrsMappingImportResult> Handle(ImportDpsNibrsMappingCommand request, CancellationToken cancellationToken)
     {
+        await DpsListAvailability.EnsureAsync(_dbContext, _tenantProvider.GetAgencyId(), cancellationToken);
+
         DpsNibrsMappingFile file;
         using (var stream = new MemoryStream(request.Content, writable: false))
             file = _reader.Read(stream);

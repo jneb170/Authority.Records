@@ -17,6 +17,7 @@ public class CitationTexasPdfDocumentTests
     {
         RecordNumber = 10000,
         DocumentTitle = "Citation CT-2026-000001",
+        IsIssued = true,
         CaseNo = "CT-2026-000001",
         DocketNo = "DK-99",
         PageNo = "8-8",
@@ -136,6 +137,83 @@ public class CitationTexasPdfDocumentTests
         Assert.True(pdf.Length > 1000);
     }
 
+    // ---- Issue #124 ----
+
+    [Theory]
+    [InlineData(CitationPrintSize.Letter)]
+    [InlineData(CitationPrintSize.FourInch)]
+    public void DraftCitation_RendersWithWatermarkAndBanner_WithoutThrowing(CitationPrintSize size)
+    {
+        var model = SampleModel() with
+        {
+            IsIssued = false,
+            MissingElements = ["Court", "Officer's name", "Court appearance date and time", "Statute or ordinance, and section"],
+        };
+
+        Assert.True(model.IsDraft);
+        Assert.Single(new CitationTexasPdfDocument(model, size).GenerateImages());
+    }
+
+    [Theory]
+    [InlineData("Failure to control speed")]
+    [InlineData("Open container of alcohol in a vehicle parked on E 15th St outside The Fillmore Pub.")]
+    public void OffenseLayout_ShortText_PrintsInFull_AtTheFormSize(string text)
+    {
+        var layout = CitationTexasPdfDocument.OffenseLayout.For(text);
+
+        Assert.Equal(text, layout.FormText);
+        Assert.False(layout.NeedsContinuation);
+        Assert.Equal(6.6f, layout.FontSize);
+    }
+
+    [Fact]
+    public void OffenseLayout_LongerText_ShrinksRatherThanCuts()
+    {
+        var text = new string('x', 200);
+
+        var layout = CitationTexasPdfDocument.OffenseLayout.For(text);
+
+        Assert.Equal(text, layout.FormText);
+        Assert.False(layout.NeedsContinuation);
+        Assert.True(layout.FontSize < 6.6f);
+    }
+
+    [Fact]
+    public void OffenseLayout_TextTooLongForTheBox_GoesToAContinuationSheet()
+    {
+        var layout = CitationTexasPdfDocument.OffenseLayout.For(new string('x', 600));
+
+        Assert.True(layout.NeedsContinuation);
+        Assert.Equal(CitationTexasPdfDocument.OffenseLayout.ContinuationPointer, layout.FormText);
+    }
+
+    [Theory]
+    [InlineData(CitationPrintSize.Letter)]
+    [InlineData(CitationPrintSize.FourInch)]
+    public void LongOffense_AddsAContinuationPage(CitationPrintSize size)
+    {
+        var longProse = string.Join(" ", Enumerable.Repeat("failure to maintain a single marked lane and control of speed", 20));
+
+        var pages = new CitationTexasPdfDocument(SampleModel() with { OtherViolations = longProse }, size).GenerateImages().Count();
+
+        Assert.Equal(2, pages);
+    }
+
+    [Theory]
+    [InlineData(CitationPrintSize.Letter)]
+    [InlineData(CitationPrintSize.FourInch)]
+    public void OffenseAtEachSizeStep_FitsOnTheFormPage(CitationPrintSize size)
+    {
+        // Real prose at the upper bound of each step, so a wrong threshold overflows or adds a page.
+        const string words = "Open container of alcohol in a motor vehicle on a public highway, with the driver seated behind the wheel; ";
+        foreach (var length in new[] { 138, 228, 330 })
+        {
+            var text = string.Concat(Enumerable.Repeat(words, 5))[..length];
+            var pages = new CitationTexasPdfDocument(SampleModel() with { OtherViolations = text }, size).GenerateImages().Count();
+            Assert.Equal(1, pages);
+        }
+    }
+
     [Fact]
     public void GeneratePdf_WritesSamplesToTemp_ForVisualInspection()
     {
@@ -146,9 +224,18 @@ public class CitationTexasPdfDocumentTests
         {
             (CitationPrintSize.Letter, "citation-texas-letter.pdf"),
             (CitationPrintSize.FourInch, "citation-texas-4in.pdf"),
+            (CitationPrintSize.Letter, "citation-texas-letter-draft.pdf"),
         })
         {
-            var pdf = new CitationTexasPdfDocument(SampleModel(), size).GeneratePdf();
+            var model = name.Contains("draft")
+                ? SampleModel() with
+                {
+                    IsIssued = false,
+                    MissingElements = ["Court", "Officer's name"],
+                    OtherViolations = string.Join(" ", Enumerable.Repeat("Failure to maintain a single marked lane.", 12)),
+                }
+                : SampleModel();
+            var pdf = new CitationTexasPdfDocument(model, size).GeneratePdf();
             var path = Path.Combine(Path.GetTempPath(), name);
             File.WriteAllBytes(path, pdf);
 

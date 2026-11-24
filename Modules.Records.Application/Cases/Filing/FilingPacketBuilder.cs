@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
@@ -13,13 +14,8 @@ namespace Modules.Records.Application.Cases.Filing;
 /// </summary>
 public static class FilingPacketBuilder
 {
-    /// <summary>Under 17 on the offense date: in Texas a juvenile for criminal responsibility.</summary>
-    private const int AdultAge = 17;
-
     private const string DateFormat = "MM/dd/yyyy";
     private const string DateTimeFormat = "MM/dd/yyyy HH:mm";
-
-    public const string StatementAuthority = "Texas Code of Criminal Procedure art. 2A.209 (formerly art. 2.1397); disclosure under art. 39.14.";
 
     /// <param name="disclosure">The disclosure being sent; null for a draft's preview.</param>
     /// <param name="items">What this disclosure carries: everything at filing, the new and changed items later.</param>
@@ -37,6 +33,9 @@ public static class FilingPacketBuilder
     {
         var clock = await CaseCommandSupport.GetClockAsync(db, caseRecord.AgencyId, nowUtc, cancellationToken);
         var zone = clock.TimeZone;
+        // Juvenile age and the disclosure law cited depend on the agency's state.
+        var state = await AgencyStateSettings.GetAsync(db, caseRecord.AgencyId, cancellationToken);
+        var adultAge = state.AdultCriminalAge;
         string Local(DateTime utc, string format = DateTimeFormat)
             => TimeZoneInfo.ConvertTimeFromUtc(CaseCommandSupport.AsUtc(utc), zone).ToString(format, CultureInfo.InvariantCulture);
 
@@ -107,7 +106,7 @@ public static class FilingPacketBuilder
             if (!names.TryGetValue(nameId, out var n))
                 return new FilingPacketPerson(role, "Unknown person", null, null, null, null, null, null, null, null, null, isProtected, false);
 
-            var juvenile = n.NameType != NameTypes.Business && n.DateOfBirth is { } dob && offenseDate is { } on && AgeOn(dob, on) < AdultAge;
+            var juvenile = n.NameType != NameTypes.Business && n.DateOfBirth is { } dob && offenseDate is { } on && AgeOn(dob, on) < adultAge;
             var identifiers = string.Join("; ", new[]
                 {
                     string.IsNullOrWhiteSpace(n.FbiNumber) ? null : $"FBI {n.FbiNumber}",
@@ -144,7 +143,7 @@ public static class FilingPacketBuilder
         if (persons.Any(p => p.IsProtected))
             notices.Add("Victim contact details are given to the prosecutor and are not for release.");
         if (persons.Any(p => p.IsJuvenile) || defendant.IsJuvenile)
-            notices.Add("Contains information about a person under 17 on the offense date: juvenile information is handled under its own confidentiality rules.");
+            notices.Add($"Contains information about a person under {adultAge} on the offense date: juvenile information is handled under its own confidentiality rules.");
         var pending = filing.Checklist.Where(c => c.Answer == CaseFilings.ChecklistPending).ToList();
         if (pending.Count > 0)
             notices.Add($"To follow: {string.Join("; ", pending.Select(p => p.Label))}.");
@@ -205,8 +204,8 @@ public static class FilingPacketBuilder
             var officer = UserName(disclosure.CertifiedByUserId);
             var text = disclosure.IsSupplemental
                 ? $"I, {officer}, an employee of {agencyName} with knowledge of this case, acknowledge that the documents, items and information listed in this supplemental disclosure were discovered or acquired by {agencyName} after filing {filing.Number} of case {incident.IncidentNum}, and are being disclosed to the {office}."
-                : $"I, {officer}, an employee of {agencyName} with knowledge of this case, acknowledge that all documents, items and information in the possession of {agencyName} that are required to be disclosed to the defendant under Article 39.14, Code of Criminal Procedure, have been disclosed to the {office} with this filing.";
-            statement = new FilingPacketStatement(text, officer, Local(disclosure.DisclosedAtUtc), StatementAuthority);
+                : $"I, {officer}, an employee of {agencyName} with knowledge of this case, acknowledge that all documents, items and information in the possession of {agencyName} that are required to be disclosed to the defendant{(state.DisclosureLaw is { } law ? $" under {law}," : "")} have been disclosed to the {office} with this filing.";
+            statement = new FilingPacketStatement(text, officer, Local(disclosure.DisclosedAtUtc), state.FilingStatementAuthority);
         }
 
         var refiles = filing.RefilesFilingId is { } refId

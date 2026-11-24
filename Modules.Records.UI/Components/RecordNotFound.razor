@@ -1,0 +1,47 @@
+@* The not-found state of every record page (issue #129); see Helpers/RecordNotFoundText.cs. A full page load
+   gets a 404 whose body is Pages/Error.cshtml showing this same message. In-app navigation shows it here. *@
+@inject IHttpContextAccessor HttpContextAccessor
+
+<AppPageTitle Title="@Text.Title" />
+
+<div class="empty-state record-not-found" role="alert" data-record-not-found="@RecordType">
+    <i class="bi bi-search" aria-hidden="true"></i>
+    <h1 class="h4">@Text.Title</h1>
+    <p>@Text.Message</p>
+    <a href="@Text.ButtonUrl" class="btn btn-primary">@Text.ButtonText</a>
+</div>
+
+@code {
+    /// <summary>What was looked for, capitalised as a heading: "Incident", "Arrest".</summary>
+    [Parameter, EditorRequired] public string RecordType { get; set; } = "Record";
+
+    /// <summary>The number from the URL, shown in the message when given.</summary>
+    [Parameter] public long? RecordNumber { get; set; }
+
+    /// <summary>Where the button goes, usually the record type's list. Without it, the dashboard.</summary>
+    [Parameter] public string? ListUrl { get; set; }
+
+    /// <summary>The button's destination as words: "incidents" gives "Back to incidents".</summary>
+    [Parameter] public string? ListLabel { get; set; }
+
+    private RecordNotFoundText Text => new(RecordType, RecordNumber, ListUrl, ListLabel);
+
+    protected override void OnInitialized()
+    {
+        // HttpContext is the real request only while prerendering. In an interactive circuit the accessor
+        // can return a stale context whose response finished long ago, so leave it alone there.
+        if (!RendererInfo.IsInteractive)
+            MarkResponseNotFound(HttpContextAccessor.HttpContext, Text);
+    }
+
+    /// <summary>Turns a prerendered response that hasn't started into a 404 carrying this message.</summary>
+    internal static bool MarkResponseNotFound(HttpContext? httpContext, RecordNotFoundText text)
+    {
+        if (httpContext is null || httpContext.Response.HasStarted)
+            return false;
+
+        httpContext.Response.StatusCode = StatusCodes.Status404NotFound;
+        text.Attach(httpContext);
+        return true;
+    }
+}

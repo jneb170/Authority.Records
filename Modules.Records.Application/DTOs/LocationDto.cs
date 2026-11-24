@@ -23,4 +23,12 @@ public sealed record LocationDto(
     Guid CreatedBy,
     Guid? ModifiedBy,
     DateTime CreatedAtUtc,
-    DateTime UpdatedAtUtc);
+    DateTime UpdatedAtUtc)
+{
+    /// <summary>
+    /// "4521 N Maple Ave": number, directions, street name and street type, with the picklist ids resolved
+    /// (issue #135). Filled in by the location queries; format with
+    /// <see cref="Locations.LocationAddressFormatter"/> rather than reading it directly.
+    /// </summary>
+    public string? StreetLine { get; init; }
+}

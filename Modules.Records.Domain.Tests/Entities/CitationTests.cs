@@ -47,7 +47,7 @@ public sealed class CitationTests
         var context = new UserModificationContext(TestUserId);
         citation.ClearDomainEvents();
 
-        citation.Issue(context);
+        citation.IssueComplete(context);
 
         Assert.True(citation.IsIssued);
 

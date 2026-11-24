@@ -367,7 +367,35 @@ public sealed class GenerateTestArrestsHandler : IRequestHandler<GenerateTestArr
     private static async Task<ResolvedRecord> CreateNewResolvedAsync(Func<Task<Guid>> createAsync)
         => new(await createAsync(), true, false);
 
+    /// <summary>
+    /// A fake person. A random name, date of birth and licence can collide with a name already
+    /// in the index, which the duplicate check refuses (issue #128); a fresh one is drawn then.
+    /// </summary>
     private async Task<Guid> CreateNameAsync(
+        ICollection<Guid> currentRunIds,
+        Dictionary<Guid, int> usageCounts,
+        IReadOnlyList<Guid> stateIds,
+        IReadOnlyList<Guid> hairColorIds,
+        IReadOnlyList<Guid> eyeColorIds,
+        Guid jurisdictionId,
+        Guid agencyId,
+        CancellationToken cancellationToken)
+    {
+        const int attempts = 5;
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await CreateFakeNameOnceAsync(
+                    currentRunIds, usageCounts, stateIds, hairColorIds, eyeColorIds, jurisdictionId, agencyId, cancellationToken);
+            }
+            catch (PossibleDuplicateNameException) when (attempt < attempts)
+            {
+            }
+        }
+    }
+
+    private async Task<Guid> CreateFakeNameOnceAsync(
         ICollection<Guid> currentRunIds,
         Dictionary<Guid, int> usageCounts,
         IReadOnlyList<Guid> stateIds,

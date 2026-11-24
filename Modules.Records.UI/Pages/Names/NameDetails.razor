@@ -26,6 +26,10 @@ else if (_error is not null)
 {
     <div class="alert alert-danger">@_error</div>
 }
+else if (_name is null)
+{
+    <RecordNotFound RecordType="Name" RecordNumber="RecordNumber" ListUrl="/names" ListLabel="names" />
+}
 else if (_name is not null)
 {
     <div style="display:contents" @onchange="OnEditActivity">
@@ -97,7 +101,7 @@ else if (_name is not null)
             <div class="card-header bg-warning-subtle">
                 <strong><i class="bi bi-inbox me-1"></i>Proposed update</strong>
                 <span class="small text-muted ms-2">
-                    Entered @proposal.ProposedAtUtc.ToLocalTime().ToString("g")@(ProposerName(proposal) is { } who ? $" by {who}" : "")
+                    Entered @Clock.Format(proposal.ProposedAtUtc, "g")@(ProposerName(proposal) is { } who ? $" by {who}" : "")
                 </span>
             </div>
             <div class="card-body">
@@ -1223,7 +1227,7 @@ else if (_name is not null)
         try
         {
             _name = await NameService.GetByRecordNumberAsync(RecordNumber);
-            if (_name is null) { _error = "Name not found."; return; }
+            if (_name is null) return; // rendered by <RecordNotFound> (#129)
             _nameId = _name.Id;
 
             if (!_modifyMode)
@@ -1537,14 +1541,8 @@ else if (_name is not null)
             _createdForeignRecords.Add(message);
     }
 
-    private static string FormatLocationDisplay(LocationDto loc)
-    {
-        var parts = new List<string>();
-        if (!string.IsNullOrWhiteSpace(loc.StreetNumber))  parts.Add(loc.StreetNumber);
-        if (!string.IsNullOrWhiteSpace(loc.StreetAddress)) parts.Add(loc.StreetAddress);
-        if (!string.IsNullOrWhiteSpace(loc.City))          parts.Add(loc.City);
-        return string.Join(" ", parts);
-    }
+    // Shared address format, street type included (#135).
+    private static string FormatLocationDisplay(LocationDto loc) => Modules.Records.Application.Locations.LocationAddressFormatter.ShortAddress(loc);
 
     private void StartLockTimer()
     {

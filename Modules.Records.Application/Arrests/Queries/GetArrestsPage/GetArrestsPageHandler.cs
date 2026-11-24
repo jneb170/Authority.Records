@@ -1,0 +1,107 @@
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Application.ReadModels;
+using Modules.Records.Domain.Abstractions;
+
+namespace Modules.Records.Application.Arrests.Queries.GetArrestsPage;
+
+public sealed class GetArrestsPageHandler : IRequestHandler<GetArrestsPageQuery, PagedResult<ArrestDto>>
+{
+    private readonly IApplicationDbContext _dbContext;
+    private readonly ITenantProvider _tenantProvider;
+
+    public GetArrestsPageHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    {
+        _dbContext = dbContext;
+        _tenantProvider = tenantProvider;
+    }
+
+    public async Task<PagedResult<ArrestDto>> Handle(GetArrestsPageQuery request, CancellationToken cancellationToken)
+    {
+        var jurisdictionId = _tenantProvider.GetJurisdictionId();
+        var arrests = _dbContext.ArrestReadModels
+            .AsNoTracking()
+            .WhereAgencyScoped(_tenantProvider.GetAgencyId())
+            .Where(a => a.JurisdictionId == jurisdictionId);
+
+        if (request.ArrestedFrom.HasValue)
+        {
+            var from = request.ArrestedFrom.Value.Date;
+            arrests = arrests.Where(a => a.ArrestedAt >= from);
+        }
+
+        if (request.ArrestedTo.HasValue)
+        {
+            var toExclusive = request.ArrestedTo.Value.Date.AddDays(1);
+            arrests = arrests.Where(a => a.ArrestedAt < toExclusive);
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.StatusContains))
+        {
+            var status = request.StatusContains.Trim().ToLower();
+            arrests = arrests.Where(a => a.Status.ToLower().Contains(status));
+        }
+
+        // The suspect's name lives on the name read model; join it so the suspect filter and
+        // sort run in the database too. An arrest with no linked name keeps its row.
+        var rows =
+            from a in arrests
+            join n in _dbContext.NameReadModels.AsNoTracking() on a.NameId equals (Guid?)n.Id into linked
+            from n in linked.DefaultIfEmpty()
+            select new ArrestRow
+            {
+                Arrest = a,
+                SuspectLast = n == null ? null : n.LastOrBusinessName,
+                SuspectFirst = n == null ? null : n.FirstName
+            };
+
+        if (!string.IsNullOrWhiteSpace(request.SuspectContains))
+        {
+            var term = request.SuspectContains.Trim().ToLower();
+            rows = rows.Where(r =>
+                (r.SuspectLast != null && r.SuspectLast.ToLower().Contains(term)) ||
+                (r.SuspectFirst != null && r.SuspectFirst.ToLower().Contains(term)) ||
+                (r.SuspectLast != null && r.SuspectFirst != null &&
+                    (r.SuspectLast + ", " + r.SuspectFirst).ToLower().Contains(term)));
+        }
+
+        var (page, totalCount, pageNumber) = await Sort(rows, request.SortField, request.SortDescending)
+            .Select(r => r.Arrest)
+            .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
+
+        var dtos = await ArrestDtoMapper.ToDtosAsync(page, _dbContext, cancellationToken);
+        return new PagedResult<ArrestDto>(dtos, totalCount, pageNumber, request.PageSize);
+    }
+
+    private static IOrderedQueryable<ArrestRow> Sort(IQueryable<ArrestRow> rows, string field, bool descending)
+    {
+        IOrderedQueryable<ArrestRow> ordered = (field, descending) switch
+        {
+            (ArrestListSortFields.ArrestNum,  false) => rows.OrderBy(r => r.Arrest.ArrestNum),
+            (ArrestListSortFields.ArrestNum,  true)  => rows.OrderByDescending(r => r.Arrest.ArrestNum),
+            (ArrestListSortFields.Suspect,    false) => rows.OrderBy(r => r.SuspectLast).ThenBy(r => r.SuspectFirst),
+            (ArrestListSortFields.Suspect,    true)  => rows.OrderByDescending(r => r.SuspectLast).ThenByDescending(r => r.SuspectFirst),
+            (ArrestListSortFields.ArrestedAt, false) => rows.OrderBy(r => r.Arrest.ArrestedAt),
+            (ArrestListSortFields.ArrestedAt, true)  => rows.OrderByDescending(r => r.Arrest.ArrestedAt),
+            (ArrestListSortFields.Status,     false) => rows.OrderBy(r => r.Arrest.Status),
+            (ArrestListSortFields.Status,     true)  => rows.OrderByDescending(r => r.Arrest.Status),
+            (_,                               false) => rows.OrderBy(r => r.Arrest.RecordNumber),
+            _                                        => rows.OrderByDescending(r => r.Arrest.RecordNumber),
+        };
+
+        return descending
+            ? ordered.ThenByDescending(r => r.Arrest.RecordNumber).ThenBy(r => r.Arrest.Id)
+            : ordered.ThenBy(r => r.Arrest.RecordNumber).ThenBy(r => r.Arrest.Id);
+    }
+
+    private sealed class ArrestRow
+    {
+        public required ArrestReadModel Arrest { get; init; }
+        public string? SuspectLast { get; init; }
+        public string? SuspectFirst { get; init; }
+    }
+}

@@ -1,4 +1,7 @@
+using Modules.Records.Application.Citations.Queries.GetCitationsPage;
+using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Violations;
 
 namespace Modules.Records.UI.Services;
@@ -8,6 +11,8 @@ public interface ICitationService
     Task<CitationDto?> GetByIdAsync(Guid id);
     Task<CitationDto?> GetByRecordNumberAsync(long recordNumber);
     Task<IReadOnlyList<CitationDto>> GetByJurisdictionAsync();
+    /// <summary>One page of the Citations list, filtered and sorted in the database (issue #130).</summary>
+    Task<PagedResult<CitationDto>> GetPageAsync(GetCitationsPageQuery query);
     Task<IReadOnlyList<CitationDto>> GetByIncidentAsync(Guid incidentId);
     Task<IReadOnlyList<IncidentCitationLinkDto>> GetLinkedIncidentsAsync(Guid citationId);
     Task<long> CreateAsync(string description, DateTime issueDate, IReadOnlyList<long> incidentRecordNumbers, string citationNum = "");
@@ -15,6 +20,9 @@ public interface ICitationService
     Task LinkToIncidentAsync(Guid citationId, Guid incidentId);
     Task UnlinkFromIncidentAsync(Guid citationId, Guid incidentId);
     Task IssueAsync(Guid id);
+
+    /// <summary>What keeps the citation from being issued (empty when it can be); null when not found.</summary>
+    Task<IReadOnlyList<CitationIssueProblem>?> GetIssueProblemsAsync(Guid id);
     Task UpdateDetailsAsync(Guid id, Guid? defendantNameId, string description, DateTime issueDate, Guid? courtId = null, string citationNum = "", Guid? locationId = null, NameSnapshotInput? atTimeOfName = null, CitationOfficerProfileInput? officerProfile = null, CitationTexasDetailsInput? texasDetails = null, CitationVehicleInput? vehicle = null);
     Task SavePageAsync(
         Guid id,

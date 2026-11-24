@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Common.Violations;
 using Modules.Records.Domain.Entities;
@@ -102,6 +103,12 @@ internal static class CitationSupplementalDataWriter
         CitationTexasDetailsInput? input,
         CancellationToken cancellationToken)
     {
+        // Docket and page number belong to the Texas UTC form. Outside Texas they are neither written
+        // nor removed: rows from when the agency was in Texas are kept as they were.
+        var settings = await AgencyStateSettings.GetAsync(dbContext, citation.AgencyId, cancellationToken);
+        if (!settings.State.HasTexasCitationForm)
+            return;
+
         var existing = await dbContext.CitationTexasDetails
             .FirstOrDefaultAsync(details => details.CitationId == citation.Id, cancellationToken);
 

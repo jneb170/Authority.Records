@@ -51,10 +51,16 @@ public static class DateTimeLocalInputHelper
             return false;
         }
 
-        parsedUtc = parsedLocal.HasValue
-            ? DateTime.SpecifyKind(clock.ToUtc(parsedLocal.Value), DateTimeKind.Utc)
-            : null;
-
+        parsedUtc = ToUtc(parsedLocal, clock);
         return true;
     }
+
+    /// <summary>
+    /// Converts a value bound to a datetime-local input, entered in the agency's time zone, to UTC.
+    /// Not <see cref="DateTime.ToUniversalTime"/>, which reads it in the server's zone (UTC in production).
+    /// </summary>
+    public static DateTime? ToUtc(DateTime? agencyLocal, IAgencyClock clock) =>
+        agencyLocal.HasValue
+            ? DateTime.SpecifyKind(clock.ToUtc(agencyLocal.Value), DateTimeKind.Utc)
+            : null;
 }

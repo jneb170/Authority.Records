@@ -100,6 +100,18 @@ public sealed partial class CaseManagementFlowTests
     }
 
     [Fact]
+    public async Task AgencyState_is_stored_as_its_upper_case_code()
+    {
+        ActAs(Sergeant, AgencyA, RoleNames.Admin);
+        await Send(new Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration.SetAgencyConfigurationCommand(
+            ConfigurationKeys.AgencyState, " ok "));
+
+        await using var db = CreateDb();
+        var stored = await db.AgencyConfigurations.SingleAsync(c => c.AgencyId == AgencyA && c.Key == ConfigurationKeys.AgencyState);
+        Assert.Equal("OK", stored.Value);
+    }
+
+    [Fact]
     public async Task Closing_rechecks_the_required_fields()
     {
         // Opened while the agency required nothing; the agency then tightens the rule.

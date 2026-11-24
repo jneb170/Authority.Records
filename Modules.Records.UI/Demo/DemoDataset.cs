@@ -59,7 +59,7 @@ namespace Modules.Records.UI.Demo;
 /// there. Each record is created independently, so one failure is logged and
 /// the rest still seed.
 /// </summary>
-internal static class DemoDataset
+internal static partial class DemoDataset
 {
     private const string City = "Plano";
     private const string StateCode = "TX";
@@ -182,6 +182,8 @@ internal static class DemoDataset
         {
             // Databases seeded before case management get their cases here.
             await EnsureCasesSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
+            // Databases seeded before citations had to carry a court, officer and appearance (issue #124).
+            await CompleteSeededCitationsSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoNibrs.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             return;
         }
@@ -233,6 +235,8 @@ internal static class DemoDataset
     [
         (ConfigurationKeys.IncidentFormat, "yy-xxxxxx"),
         (ConfigurationKeys.TimeZoneId, ConfigurationKeys.DefaultTimeZoneId),
+        // A Texas agency: the UTC citation print, DPS offense code list and Texas filing statement apply.
+        (ConfigurationKeys.AgencyState, UsStates.Texas),
         (ConfigurationKeys.LockTimeoutSeconds, "600"),
         (ConfigurationKeys.NarrativeLockTimeoutSeconds, "3600"),
         (ConfigurationKeys.MapStartCoordinates, "33.0200,-96.6990"),
@@ -340,9 +344,11 @@ internal static class DemoDataset
         string Key, string PersonKey, string IncidentKey, string PlaceKey, string ArrestType,
         TimeSpan Ago, string[] Charges, string? Narrative, bool Close);
 
+    /// <param name="Statute">Printed in the "Sec." blank beside the State Statute box.</param>
+    /// <param name="OfficerKey">Key into <see cref="Officers"/>.</param>
     private sealed record CitationSeed(
         string Key, string PersonKey, string? IncidentKey, string PlaceKey, TimeSpan Ago,
-        string Description, string[] Charges);
+        string Description, string[] Charges, string Statute, string OfficerKey);
 
     private static TimeSpan Days(double d) => TimeSpan.FromDays(d);
     private static TimeSpan Hours(double h) => TimeSpan.FromHours(h);
@@ -365,6 +371,14 @@ internal static class DemoDataset
         new("pecan610",  "1200", "15th",  "St",   "@15th Apartments",               33.0225, -96.6965, Apt: "214", PreDirection: "E"),
         new("willow1450","1045", "15th",  "Pl",   "Link at Plano Apartments",       33.0212, -96.6945, Apt: "208"),
         new("lakeview88","1200", "15th",  "St",   "@15th Apartments",               33.0240, -96.7008, Apt: "327", PreDirection: "E"),
+        // Homes for the people the seeded citations are written to: a citation must carry the defendant's address.
+        new("junction118", "930", "15th", "St",  "Junction 15 Apartments",         33.0183, -96.7000, Apt: "118", PreDirection: "E"),
+        new("junction226", "930", "15th", "St",  "Junction 15 Apartments",         33.0183, -96.7000, Apt: "226", PreDirection: "E"),
+        new("at15th109", "1200", "15th",  "St",   "@15th Apartments",               33.0225, -96.6965, Apt: "109", PreDirection: "E"),
+        new("at15th412", "1200", "15th",  "St",   "@15th Apartments",               33.0225, -96.6965, Apt: "412", PreDirection: "E"),
+        new("link301",   "1045", "15th",  "Pl",   "Link at Plano Apartments",       33.0212, -96.6945, Apt: "301"),
+        // Where the seeded citations tell defendants to appear.
+        new(CourtPlaceKey, "909", "14th", "St",   "Plano Municipal Court",          33.0191, -96.6983, PreDirection: "E"),
     ];
 
     /// <summary>
@@ -490,12 +504,12 @@ internal static class DemoDataset
         new("whitaker", "Whitaker", "Eleanor", "Mae",     "F", "W", "N", new(1941, 9, 9),   62, 120, "WHI", "HAZ", null,       "oak22",      "972-555-0107"),
         new("reyes",    "Reyes",    "Anthony", "Michael", "M", "W", "H", new(1998, 12, 4),  69, 175, "BLK", "BRO", "48812037", "elm415",     null),
         new("patel",    "Patel",    "Priya",   null,      "F", "A", "N", new(1990, 2, 14),  63, 125, "BLK", "BRO", "39904418", null,         "972-555-0166"),
-        new("doyle",    "Doyle",    "Kevin",   "Patrick", "M", "W", "N", new(1985, 6, 27),  73, 230, "RED", "GRN", "33671205", null,         "972-555-0121"),
-        new("simmons",  "Simmons",  "Tyler",   "Ray",     "M", "B", "N", new(1996, 8, 19),  72, 190, "BLK", "BRO", "46120987", null,         "972-555-0154"),
-        new("foster",   "Foster",   "Jessica", "Lynn",    "F", "W", "N", new(2004, 10, 11), 65, 130, "BRO", "GRN", "50017733", null,         null),
+        new("doyle",    "Doyle",    "Kevin",   "Patrick", "M", "W", "N", new(1985, 6, 27),  73, 230, "RED", "GRN", "33671205", "junction118", "972-555-0121"),
+        new("simmons",  "Simmons",  "Tyler",   "Ray",     "M", "B", "N", new(1996, 8, 19),  72, 190, "BLK", "BRO", "46120987", "at15th109", "972-555-0154"),
+        new("foster",   "Foster",   "Jessica", "Lynn",    "F", "W", "N", new(2004, 10, 11), 65, 130, "BRO", "GRN", "50017733", "link301", null),
         new("kim",      "Kim",      "Jason",   "Ho",      "M", "A", "N", new(1975, 4, 3),   67, 165, "BLK", "BRO", "25548861", null,         "972-555-0139"),
-        new("morales",  "Morales",  "Luis",    "Antonio", "M", "W", "H", new(2003, 1, 25),  68, 155, "BLK", "BRO", null,       null,         null),
-        new("bennett",  "Bennett",  "Chloe",   "Anne",    "F", "W", "N", new(2006, 3, 8),   64, 120, "BLN", "BLU", "52230419", null,         null),
+        new("morales",  "Morales",  "Luis",    "Antonio", "M", "W", "H", new(2003, 1, 25),  68, 155, "BLK", "BRO", null, "junction226", null),
+        new("bennett",  "Bennett",  "Chloe",   "Anne",    "F", "W", "N", new(2006, 3, 8),   64, 120, "BLN", "BLU", "52230419", "at15th412", null),
     ];
 
     private const string DpsPrefix = "dps:";
@@ -634,17 +648,23 @@ internal static class DemoDataset
     private static readonly CitationSeed[] CitationSeeds =
     [
         new("brooks-insurance", "brooks", "collision", "5th-main", Days(12) + Hours(6),
-            "No proof of financial responsibility after a collision at 15th St & K Ave.", ["No Insurance (FMFR)"]),
+            "No proof of financial responsibility after a collision at 15th St & K Ave.", ["No Insurance (FMFR)"],
+            "TC 601.191", "ramirez"),
         new("simmons-pi", "simmons", "taproom", "taproom", Days(4),
-            "Public intoxication: subject unsteady with slurred speech following a disturbance at The Fillmore Pub.", ["Public Intoxication"]),
+            "Public intoxication: subject unsteady with slurred speech following a disturbance at The Fillmore Pub.", ["Public Intoxication"],
+            "PC 49.02", "chen"),
         new("foster-theft", "foster", "shoplift", "mall", Days(1) + Hours(1),
-            "Theft of merchandise valued at $64.18 from Walmart Neighborhood Market.", ["Theft Under $100"]),
+            "Theft of merchandise valued at $64.18 from Walmart Neighborhood Market.", ["Theft Under $100"],
+            "PC 31.03(e)(1)", "ramirez"),
         new("morales-stop", "morales", null, "oak-center", Days(5) + Hours(9),
-            "Traffic stop for a stop sign violation at 14th St & H Ave. Driver unlicensed and uninsured.", ["Driving Without License", "No Insurance (FMFR)"]),
+            "Traffic stop for a stop sign violation at 14th St & H Ave. Driver unlicensed and uninsured.", ["Driving Without License", "No Insurance (FMFR)"],
+            "TC 544.010; TC 521.021; TC 601.191", "chen"),
         new("bennett-mip", "bennett", null, "park", Days(10) + Hours(3),
-            "Minor in possession of alcohol at Haggard Park after hours.", ["Minor in Possession of Alcohol"]),
+            "Minor in possession of alcohol at Haggard Park after hours.", ["Minor in Possession of Alcohol"],
+            "ABC 106.05", "ramirez"),
         new("doyle-container", "doyle", null, "taproom", Days(18) + Hours(2),
-            "Open container of alcohol in a vehicle parked on E 15th St outside The Fillmore Pub.", ["Open Container"]),
+            "Open container of alcohol in a vehicle parked on E 15th St outside The Fillmore Pub.", ["Open Container"],
+            "PC 49.031", "chen"),
     ];
 
     // ------------------------------------------------------------------
@@ -720,6 +740,8 @@ internal static class DemoDataset
             await EnsurePicklistAsync(PicklistTypes.Suffix, FakeNameData.SuffixDefaults);
             await EnsurePicklistAsync(PicklistTypes.State,
                 FakeNameData.States.Select((s, i) => (s.Value, s.Label, i + 1)).ToArray());
+            // Courts are agency-defined; citations need one (issue #124).
+            await EnsurePicklistAsync(PicklistTypes.Court, [(CourtCode, CourtLabel, 1)]);
         }
 
         private async Task EnsurePicklistAsync(string type, (string Value, string Label, int SortOrder)[] defaults)
@@ -749,7 +771,7 @@ internal static class DemoDataset
                          PicklistTypes.Sex, PicklistTypes.Race, PicklistTypes.HairColor, PicklistTypes.EyeColor,
                          PicklistTypes.State, PicklistTypes.StreetType, PicklistTypes.Direction,
                          PicklistTypes.Country, PicklistTypes.ArrestType,
-                         PicklistTypes.Ethnicity,
+                         PicklistTypes.Ethnicity, PicklistTypes.Court, PicklistTypes.ViolationSourceType,
                      })
             {
                 _picklistIds[type] = (await _picklists.GetItemsAsync(type, activeOnly: false))
@@ -956,14 +978,21 @@ internal static class DemoDataset
                 .SingleAsync();
             Citations[s.Key] = citation.Id;
 
+            // Everything a citation must carry before it is issued (issue #124): the defendant's
+            // snapshot (with the home address) comes from the linked name.
             await _sender.Send(new SaveCitationPageCommand(
                 citation.Id,
                 DefendantNameId: Names[s.PersonKey],
                 Description: s.Description,
                 IssueDate: issuedAt,
-                CourtId: null,
+                CourtId: Pick(PicklistTypes.Court, CourtCode),
                 CitationNum: citation.CitationNum ?? string.Empty,
                 LocationId: Locations[s.PlaceKey],
+                OfficerProfile: OfficerInput(s),
+                OffenseDetails: CompleteOffenseDetails(
+                    null, s, issuedAt,
+                    Pick(PicklistTypes.ViolationSourceType, StateStatuteCode),
+                    Locations.TryGetValue(CourtPlaceKey, out var court) ? court : null),
                 ChargeIdsToAdd: ChargeIds(s.Charges)));
 
             await _sender.Send(new IssueCitationCommand(citation.Id));

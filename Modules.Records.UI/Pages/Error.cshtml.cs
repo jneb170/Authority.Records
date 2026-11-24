@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Modules.Records.UI.Helpers;
 using System.Diagnostics;
 
 namespace Modules.Records.UI.Pages;
@@ -25,6 +26,8 @@ public sealed class ErrorModel : PageModel
     public string Title { get; private set; } = "Something went wrong";
     public string Message { get; private set; } = "";
     public string Icon { get; private set; } = "bi-exclamation-octagon";
+    public string BackUrl { get; private set; } = "/";
+    public string BackText { get; private set; } = "Back to the dashboard";
     public string RequestId { get; private set; } = "";
     public bool ShowRequestId { get; private set; }
 
@@ -36,10 +39,12 @@ public sealed class ErrorModel : PageModel
     {
         var isException = HttpContext.Features.Get<IExceptionHandlerPathFeature>() is not null;
 
-        // Only honour the route value for real error codes; /Error/200 etc. render as a generic error.
+        // Only honour the route value for real error codes. A visit to /Error itself (or /Error/200 etc.)
+        // has no error behind it: it is not a page anyone should land on, so it renders as the friendly
+        // "Page not found" with a 404, not as a 500 that looks like an outage to a monitor (issue #129).
         StatusCode = isException
             ? StatusCodes.Status500InternalServerError
-            : statusCode is >= 400 and <= 599 ? statusCode.Value : StatusCodes.Status500InternalServerError;
+            : statusCode is >= 400 and <= 599 ? statusCode.Value : StatusCodes.Status404NotFound;
 
         // Re-executed status code pages keep the original status; a direct visit to /Error must not return 200.
         Response.StatusCode = StatusCode;
@@ -48,6 +53,15 @@ public sealed class ErrorModel : PageModel
 
         switch (StatusCode)
         {
+            case StatusCodes.Status404NotFound when RecordNotFoundText.From(HttpContext) is { } record:
+                // A record page whose record doesn't resolve (issue #129): Blazor drops the body of a 404, so
+                // the page's own not-found message comes through here.
+                Title = record.Title;
+                Message = record.Message;
+                Icon = "bi-search";
+                BackUrl = record.ButtonUrl;
+                BackText = record.ButtonText;
+                break;
             case StatusCodes.Status404NotFound:
                 Title = "Page not found";
                 Message = "There's nothing at this address. Check the link, or head back to the dashboard.";

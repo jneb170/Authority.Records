@@ -87,14 +87,15 @@ vehicle theft `10007` has none, so "Add from charges" offers 240.
 
 Seeded record numbers on a fresh DB: incidents `10000-10011` (incident #s like `26-004102`; `10007`
 is the draft vehicle theft, `10010` and `10011` the two thefts added for screening),
-arrests `10000-10003`, citations `10000-10005`, names `10000-10013`, locations `20000-20013`.
+arrests `10000-10003`, citations `10000-10005`, names `10000-10013`, locations `20000-20019` (the last six are the citation defendants' homes and the municipal court).
 Routes: `/incidents/{n}`, `/arrests/{n}`, `/citations/{n}`, `/names/{n}`, `/locations/{n}`, plus
 `/relationships` on each; `/citations/{n}/texas-pdf`, `/citations/{n}/texas-print`, `/names/{n}/print`.
 
 **Each "Explore the live demo" click creates a separate visitor account** ("Demo Visitor NNNN", Supervisor,
 claim `ar:demo-visitor`; see `Demo/DemoVisitorAccounts.cs`), so two `start()` calls are two different users
 and locking works between them. The create limit (30 per hour) is per visitor; all visitors together are
-capped at 600 per hour. Test Data → "Generate 50 Name Records" stops at 30 with "Stopped after 30 of 50
+capped at 600 per hour (only records made by demo accounts count, so an Admin's /admin/test-data run doesn't
+use it up). Test Data → "Generate 50 Name Records" stops at 30 with "Stopped after 30 of 50
 records: demo limit reached". Signing in with the `demo@…` password form still uses the shared account.
 For create-heavy testing start with `DEMO_CREATE_LIMIT=1000 scripts/run-local-demo.sh --fresh`.
 

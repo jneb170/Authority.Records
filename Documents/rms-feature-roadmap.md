@@ -99,6 +99,15 @@ feature of its own:
   its own local codes mapped to them; and CJIS Security Policy controls such as MFA stay on.
   Where the law sets a range, such as a session timeout, the setting accepts values inside
   it.
+- **The state is configuration too.** Texas is the first state and the default, but every agency
+  sets the state it works under (`AgencyState`). A feature built for one state's forms, code lists
+  or statutes (the Texas Uniform Traffic Citation, the DPS offense code list, the CCP art. 2A.209
+  filing statement) is switched on by that setting, and any value that differs between states
+  (the age of adult criminal responsibility, the disclosure law cited) is a setting whose default
+  comes from the state. Logic is baked in for a state only where it can't conflict with another
+  state's. Still Texas-shaped and to be generalised: the offense level and degree picklist
+  (`OffenseLevel`: Class A/B/C misdemeanors, state jail felony), which needs a per-state
+  classification before a non-Texas agency can enter charges with the right levels.
 - **Prefer a few settings with named modes over many on-off switches.** Each setting is a
   branch that needs tests for every value, so add one only where agencies really differ.
   Agency-defined custom fields (4.11) are the far end of this and need the most care.

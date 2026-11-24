@@ -21,7 +21,7 @@ else if (_error is not null)
 }
 else if (_incident is null)
 {
-    <div class="alert alert-warning">Incident #@RecordNumber was not found.</div>
+    <RecordNotFound RecordType="Incident" RecordNumber="RecordNumber" ListUrl="/cases" ListLabel="cases" />
 }
 else
 {
