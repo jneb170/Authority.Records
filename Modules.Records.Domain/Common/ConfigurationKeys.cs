@@ -173,6 +173,15 @@ public static class ConfigurationKeys
     /// receiving office's own rule, not the statutory release periods, so the agency sets it.
     /// </summary>
     public const string CaseFilingInCustodyDays = "CaseFilingInCustodyDays";
+
+    /// <summary>
+    /// What an incident report must contain before it can be opened (leave Draft) and again before
+    /// it can be closed: a comma-separated list of <see cref="IncidentReportRequirements"/> codes
+    /// (OccurredOn, Location, Description, Narrative, Charge), or "None". Defaults to
+    /// <see cref="IncidentReportRequirements.Default"/> (occurred time, location and a narrative)
+    /// when unset or invalid.
+    /// </summary>
+    public const string IncidentRequiredFields = "IncidentRequiredFields";
 }
 
 /// <summary>Values for <see cref="ConfigurationKeys.CaseIntakeMode"/>.</summary>

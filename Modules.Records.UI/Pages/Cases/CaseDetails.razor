@@ -777,13 +777,14 @@ else
 
         <NarrativesSection OwnerType="@NarrativeOwnerTypes.Incident"
                            OwnerId="_incident.Id"
-                           CanModify="CanLog"
+                           CanModify="CanWriteSupplement"
+                           AsSupplement="true"
                            Title="Report and supplements"
                            AddLabel="Write supplement"
                            DefaultTitle="Follow-up supplement"
                            EmptyText="No report narrative or supplements yet."
                            Help="The original report and every supplement on the incident. A supplement written here counts as activity on the case."
-                           CanEditItem="n => n.CreatedBy == _currentUserId"
+                           CanEditItem="CanEditNarrative"
                            AllowDelete="false"
                            OnChanged="LoadAsync" />
 
@@ -897,6 +898,18 @@ else
 
     /// <summary>Logging activity and writing supplements: the primary investigator, or a supervisor, on any case not closed.</summary>
     private bool CanLog => _case is not null && _case.Summary.Status != nameof(CaseStatus.Closed) && (IsManager || IsPrimary);
+
+    /// <summary>
+    /// Supplements follow the report while it is open or closed, not once it is archived or void
+    /// (issue #123; the server applies the same rule in IncidentNarrativeRules).
+    /// </summary>
+    private bool CanWriteSupplement =>
+        CanLog && _incident is { IsDeleted: false, Status: nameof(RecordStatus.Open) or nameof(RecordStatus.Closed) };
+
+    /// <summary>Your own narratives; once the report is closed, only your supplements.</summary>
+    private bool CanEditNarrative(NarrativeDto n) =>
+        n.CreatedBy == _currentUserId &&
+        (n.IsSupplement || _incident?.Status != nameof(RecordStatus.Closed));
 
     /// <summary>Assigning tasks: the primary investigator or a supervisor, on a case that is not suspended or closed.</summary>
     private bool CanAssignTask => _case is not null &&

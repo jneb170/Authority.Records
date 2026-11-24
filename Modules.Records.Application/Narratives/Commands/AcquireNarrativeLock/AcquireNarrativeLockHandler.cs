@@ -33,6 +33,7 @@ public sealed class AcquireNarrativeLockHandler : IRequestHandler<AcquireNarrati
             ?? throw new InvalidOperationException("Narrative record not found.");
 
         await AgencyRecordAccess.EnsureCanAccessNarrativeAsync(_dbContext, narrative.Id, cancellationToken);
+        await IncidentNarrativeGuard.EnsureCanChangeAsync(_dbContext, narrative.Id, cancellationToken);
 
         var lockingAgencyId = _tenantProvider.GetAgencyId();
         // Narratives use a deliberately long timeout so a long-form composer isn't timed out.

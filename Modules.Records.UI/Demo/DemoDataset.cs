@@ -246,6 +246,8 @@ internal static class DemoDataset
         // The prosecutor's intake deadline for a defendant in custody; unanswered checklist items warn.
         (ConfigurationKeys.CaseFilingInCustodyDays, "3"),
         (ConfigurationKeys.CaseFilingChecklistMode, CaseFilingChecklistModes.Warn),
+        // The recommended default, written out so it shows on the demo agency's settings page.
+        (ConfigurationKeys.IncidentRequiredFields, IncidentReportRequirements.DefaultValue),
     ];
 
     /// <summary>

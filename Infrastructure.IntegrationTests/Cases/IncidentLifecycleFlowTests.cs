@@ -1,0 +1,282 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.Incidents.Commands.ArchiveIncident;
+using Modules.Records.Application.Incidents.Commands.CloseIncident;
+using Modules.Records.Application.Incidents.Commands.OpenIncident;
+using Modules.Records.Application.Incidents.Commands.ReopenIncident;
+using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
+using Modules.Records.Application.Incidents.Queries.GetIncidentReadiness;
+using Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock;
+using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
+using Modules.Records.Domain.ValueObjects;
+
+namespace Infrastructure.IntegrationTests.Cases;
+
+/// <summary>
+/// Issue #123 end to end: the agency's required fields on Open and Close, narratives and
+/// supplements by status, supervisor reopen and archive, through the real handlers, validators,
+/// authorization behavior and projections on SQLite.
+/// </summary>
+public sealed partial class CaseManagementFlowTests
+{
+    [Fact]
+    public async Task An_empty_draft_cannot_be_opened_and_the_page_is_told_what_is_missing()
+    {
+        var incident = await CreateDraftIncidentAsync();
+        ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
+
+        var readiness = await Send(new GetIncidentReadinessQuery(incident.Id));
+        Assert.Equal(IncidentReportRequirements.Default, readiness.Missing);
+        Assert.Equal("the occurred date and time, a location and a narrative", readiness.MissingText);
+
+        var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new OpenIncidentCommand(incident.Id)));
+        Assert.Equal("incident.incomplete", ex.Code);
+        Assert.Equal("Before you open this incident, add the occurred date and time, a location and a narrative.", ex.Message);
+        Assert.Equal(RecordStatus.Draft, await StatusAsync(incident.Id));
+        await using var db = CreateDb();
+        Assert.Empty(await db.Cases.IgnoreQueryFilters().Where(c => c.IncidentId == incident.Id).ToListAsync());
+    }
+
+    [Fact]
+    public async Task A_complete_draft_opens()
+    {
+        var incident = await CreateDraftIncidentAsync();
+        await CompleteAsync(incident.Id);
+
+        Assert.True((await Send(new GetIncidentReadinessQuery(incident.Id))).IsComplete);
+        await Send(new OpenIncidentCommand(incident.Id));
+
+        Assert.Equal(RecordStatus.Open, await StatusAsync(incident.Id));
+    }
+
+    [Fact]
+    public async Task A_blank_narrative_does_not_satisfy_the_rule()
+    {
+        var incident = await CreateDraftIncidentAsync();
+        await CompleteAsync(incident.Id, narrative: "   ");
+
+        var readiness = await Send(new GetIncidentReadinessQuery(incident.Id));
+
+        Assert.Equal([IncidentReportRequirements.Narrative], readiness.Missing);
+    }
+
+    [Fact]
+    public async Task The_agency_setting_decides_what_is_required()
+    {
+        // An agency that wants an offense on every report.
+        await SetRequiredFieldsAsync("Narrative,Charge");
+        var incident = await CreateDraftIncidentAsync();
+        await CompleteAsync(incident.Id);
+
+        var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new OpenIncidentCommand(incident.Id)));
+        Assert.Equal("Before you open this incident, add a charge.", ex.Message);
+
+        // An agency that requires nothing opens an empty draft.
+        await SetRequiredFieldsAsync(IncidentReportRequirements.None);
+        var empty = await CreateDraftIncidentAsync();
+        await Send(new OpenIncidentCommand(empty.Id));
+        Assert.Equal(RecordStatus.Open, await StatusAsync(empty.Id));
+    }
+
+    [Fact]
+    public async Task An_invalid_setting_is_refused()
+    {
+        ActAs(Sergeant, AgencyA, RoleNames.Admin);
+
+        var ex = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(
+            new Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration.SetAgencyConfigurationCommand(
+                ConfigurationKeys.IncidentRequiredFields, "Narrative,Offense")));
+        Assert.Contains("'Offense' is not a known field", ex.Message);
+    }
+
+    [Fact]
+    public async Task Closing_rechecks_the_required_fields()
+    {
+        // Opened while the agency required nothing; the agency then tightens the rule.
+        await SetRequiredFieldsAsync(IncidentReportRequirements.None);
+        var incident = await CreateDraftIncidentAsync();
+        await Send(new OpenIncidentCommand(incident.Id));
+        await SetRequiredFieldsAsync(IncidentReportRequirements.DefaultValue);
+
+        var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new CloseIncidentCommand(incident.Id)));
+        Assert.Equal("incident.incomplete", ex.Code);
+        Assert.StartsWith("Before you close this incident, add", ex.Message);
+        Assert.Equal(RecordStatus.Open, await StatusAsync(incident.Id));
+    }
+
+    [Fact]
+    public async Task A_closed_report_takes_supplements_but_not_report_narratives()
+    {
+        var incident = await CreateClosedIncidentAsync();
+        ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
+
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(
+            new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Late addition", "Text")));
+        Assert.Equal("incident.narrative.closed", refused.Code);
+
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Follow-up", "Canvass done", AsSupplement: true));
+
+        var narratives = await Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id));
+        Assert.Equal(
+            [("Initial report", false), ("Follow-up", true)],
+            narratives.Select(n => (n.Title, n.IsSupplement)).ToList());
+
+        // The original report narrative is frozen; the supplement can still be edited.
+        var original = narratives.Single(n => !n.IsSupplement);
+        var supplement = narratives.Single(n => n.IsSupplement);
+        var editOriginal = await Assert.ThrowsAsync<DomainException>(() => Send(new AcquireNarrativeLockCommand(original.Id)));
+        Assert.Equal("incident.narrative.closed", editOriginal.Code);
+        await Send(new AcquireNarrativeLockCommand(supplement.Id));
+    }
+
+    [Fact]
+    public async Task A_supplement_needs_an_opened_report()
+    {
+        var incident = await CreateDraftIncidentAsync();
+        ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
+
+        var ex = await Assert.ThrowsAsync<DomainException>(() => Send(
+            new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Follow-up", "Text", AsSupplement: true)));
+        Assert.Equal("incident.supplement.draft", ex.Code);
+    }
+
+    [Fact]
+    public async Task An_archived_report_takes_no_narratives_at_all()
+    {
+        var incident = await CreateClosedIncidentAsync();
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        await Send(new ArchiveIncidentCommand(incident.Id));
+
+        ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
+        var narrative = await Assert.ThrowsAsync<DomainException>(() => Send(
+            new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Late", "Text")));
+        var supplement = await Assert.ThrowsAsync<DomainException>(() => Send(
+            new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Late", "Text", AsSupplement: true)));
+
+        Assert.Equal("incident.narrative.archived", narrative.Code);
+        Assert.Equal("incident.narrative.archived", supplement.Code);
+    }
+
+    [Fact]
+    public async Task Only_a_supervisor_archives()
+    {
+        var incident = await CreateClosedIncidentAsync();
+
+        ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new ArchiveIncidentCommand(incident.Id)));
+
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        await Send(new ArchiveIncidentCommand(incident.Id));
+        Assert.Equal(RecordStatus.Archived, await StatusAsync(incident.Id));
+    }
+
+    [Fact]
+    public async Task A_supervisor_reopens_a_closed_report_with_a_reason_that_survives_a_rebuild()
+    {
+        var incident = await CreateClosedIncidentAsync();
+
+        ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new ReopenIncidentCommand(incident.Id, "Typo")));
+
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new ReopenIncidentCommand(incident.Id, "  ")));
+        await Send(new ReopenIncidentCommand(incident.Id, "Wrong victim address"));
+
+        await using (var db = CreateDb())
+        {
+            var rm = await db.IncidentReadModels.SingleAsync(i => i.Id == incident.Id);
+            Assert.Equal((nameof(RecordStatus.Open), "Wrong victim address", Sergeant),
+                (rm.Status, rm.ReopenReason, rm.ReopenedByUserId));
+        }
+
+        // Reopened, the report takes narratives again.
+        ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Correction", "Address is 2310 Park"));
+
+        ActAs(Sergeant, AgencyA, RoleNames.Admin);
+        await Send(new RebuildReadModelsCommand());
+        await using (var db = CreateDb())
+        {
+            var rm = await db.IncidentReadModels.SingleAsync(i => i.Id == incident.Id);
+            Assert.Equal((nameof(RecordStatus.Open), "Wrong victim address", Sergeant),
+                (rm.Status, rm.ReopenReason, rm.ReopenedByUserId));
+            Assert.NotNull(rm.ReopenedAtUtc);
+        }
+    }
+
+    // ---- helpers ----
+
+    private async Task<Incident> CreateDraftIncidentAsync()
+    {
+        ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
+        var incident = new IncidentFactory().Create(new CreateIncidentRequest
+        {
+            JurisdictionId = JurisdictionId,
+            AgencyId = AgencyA,
+            Details = new IncidentDetails
+            {
+                IncidentNum = "26-" + Random.Shared.Next(100000, 999999),
+                LocalNum = "",
+                Description = "Burglary of a business",
+                CFSNum = "",
+            }
+        });
+
+        await using var db = CreateDb();
+        db.Incidents.Add(incident);
+        await db.SaveChangesAsync();
+        return incident;
+    }
+
+    /// <summary>Gives a draft an occurred time, a location and a narrative, the default requirements.</summary>
+    private async Task CompleteAsync(Guid incidentId, string narrative = "Rear door forced overnight.")
+    {
+        ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
+        var location = new Location(JurisdictionId, "2300 Park", "Plano");
+        await using (var db = CreateDb())
+        {
+            db.Locations.Add(location);
+            await db.SaveChangesAsync();
+        }
+
+        await Send(new SaveIncidentPageCommand(
+            incidentId,
+            new IncidentDetails { IncidentNum = "26-" + Random.Shared.Next(100000, 999999), LocalNum = "", Description = "Burglary of a business", CFSNum = "" },
+            LocationId: location.Id,
+            OccurredOn: new DateTime(2026, 11, 17, 18, 43, 0)));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incidentId, "Initial report", narrative));
+    }
+
+    private async Task<Incident> CreateClosedIncidentAsync()
+    {
+        var incident = await CreateDraftIncidentAsync();
+        await CompleteAsync(incident.Id);
+        await Send(new OpenIncidentCommand(incident.Id));
+        await Send(new CloseIncidentCommand(incident.Id));
+        Assert.Equal(RecordStatus.Closed, await StatusAsync(incident.Id));
+        return incident;
+    }
+
+    private async Task SetRequiredFieldsAsync(string value)
+    {
+        await using var db = CreateDb();
+        var existing = await db.AgencyConfigurations
+            .SingleOrDefaultAsync(c => c.AgencyId == AgencyA && c.Key == ConfigurationKeys.IncidentRequiredFields);
+        if (existing is not null)
+            db.AgencyConfigurations.Remove(existing);
+        db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.IncidentRequiredFields, value));
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<RecordStatus> StatusAsync(Guid incidentId)
+    {
+        await using var db = CreateDb();
+        return await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incidentId).Select(i => i.Status).SingleAsync();
+    }
+}

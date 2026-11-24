@@ -34,7 +34,9 @@ turning a slice of it into a feature.
 - Supplements are the existing `Narrative` on the incident: the case page lists the report
   and supplements and lets the investigator write one without taking the incident lock
   (they may edit only their own there; deleting stays a supervisor action on the incident).
-  Narratives have no supplement type or review state yet.
+  Narratives written there are flagged as supplements (`NarrativeLink.IsSupplement`, issue #123)
+  and are the only narratives a closed report still accepts; an archived or void report takes
+  none. There is no review state yet.
 - `CaseReadModel.LastActivityAtUtc`: latest non-struck entry or narrative written on the
   incident since the case opened (`CaseActivityClock`, used by the projection and the
   rebuild). The "No recent activity" queue (`CaseQueue.Stalled`) holds assigned, open cases
@@ -198,7 +200,8 @@ them (owned by the `nibrs-ucr-reporting` skill; see its "Applying this in Author
 What the code has at the time of writing:
 
 - `Incident` (`Modules.Records.Domain/Entities/Incident.cs`): a lockable aggregate with
-  `RecordStatus` Draft, Open, Closed, Archived. No assignee, no review state, no
+  `RecordStatus` Draft, Open, Closed, Archived, with supervisor reopen from Closed and the
+  agency's required fields checked on Open and Close (issue #123). No assignee, no review state, no
   disposition, no clearance fields.
 - `Narrative` with `NarrativeLink` and `NarrativeOwnerTypes`: narratives attached to
   records.

@@ -76,6 +76,13 @@
             <strong>@VisibleCount</strong> @(_showDeleted ? "deleted " : string.Empty)incident record@(VisibleCount == 1 ? string.Empty : "s")
         </div>
         <div class="list-results-flags">
+            @if (HiddenArchivedCount > 0)
+            {
+                <span class="list-summary-chip" title="Archived reports are final. Filter Status for &quot;Archived&quot; to list them.">
+                    <i class="bi bi-archive"></i>
+                    <span>@HiddenArchivedCount archived hidden</span>
+                </span>
+            }
             @if (ActiveFilterCount > 0)
             {
                 <span class="list-summary-chip">
@@ -204,9 +211,21 @@ else if (_incidents is not null)
         (_filterDateFrom.HasValue ? 1 : 0) +
         (_filterDateTo.HasValue ? 1 : 0);
 
+    /// <summary>
+    /// Archived reports are final and leave the working list (issue #123). Filtering the status
+    /// for "Archived" brings them back.
+    /// </summary>
+    private bool ShowArchived =>
+        !string.IsNullOrWhiteSpace(_filterStatus) &&
+        nameof(RecordStatus.Archived).Contains(_filterStatus.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    private int HiddenArchivedCount =>
+        ShowArchived || _incidents is null ? 0 : _incidents.Count(i => i.Status == nameof(RecordStatus.Archived));
+
     private IEnumerable<IncidentDto> FilteredIncidents =>
         _incidents is null ? [] :
         _incidents.Where(i =>
+            (ShowArchived || i.Status != nameof(RecordStatus.Archived)) &&
             (string.IsNullOrWhiteSpace(_filterIncidentNum) || (i.Details.IncidentNum?.Contains(_filterIncidentNum, StringComparison.OrdinalIgnoreCase) ?? false)) &&
             (string.IsNullOrWhiteSpace(_filterStatus)      || (i.Status?.Contains(_filterStatus, StringComparison.OrdinalIgnoreCase) ?? false)) &&
             (!_filterDateFrom.HasValue || i.CreatedAtUtc.Date >= _filterDateFrom.Value.Date) &&

@@ -35,9 +35,9 @@ public sealed class GetNarrativesByOwnerHandler
             join narrative in _dbContext.NarrativeReadModels.AsNoTracking()
                 on link.NarrativeId equals narrative.Id
             orderby link.DisplayOrder
-            select narrative;
+            select new { narrative, link.IsSupplement };
 
         var results = await query.ToListAsync(cancellationToken);
-        return results.Select(n => n.ToDto()).ToList();
+        return results.Select(r => r.narrative.ToDto() with { IsSupplement = r.IsSupplement }).ToList();
     }
 }

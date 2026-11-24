@@ -77,6 +77,14 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .Must(v => int.TryParse(v?.Trim(), out var days) && days is >= 0 and <= 30)
             .When(x => x.Key == ConfigurationKeys.CaseFilingInCustodyDays)
             .WithMessage("CaseFilingInCustodyDays must be a whole number of days between 0 (off) and 30.");
+
+        RuleFor(x => x.Value)
+            .Custom((v, context) =>
+            {
+                if (!IncidentReportRequirements.TryParse(v, out _, out var error))
+                    context.AddFailure($"IncidentRequiredFields: {error}");
+            })
+            .When(x => x.Key == ConfigurationKeys.IncidentRequiredFields);
     }
 
     private static bool BeAKnownTimeZone(string? value)

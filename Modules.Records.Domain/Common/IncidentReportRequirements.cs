@@ -1,0 +1,129 @@
+using Modules.Records.Domain.Common.Exceptions;
+
+namespace Modules.Records.Domain.Common;
+
+/// <summary>
+/// What an incident report must contain before it leaves Draft, and again before it is closed
+/// (issue #123). Each agency chooses the list with <see cref="ConfigurationKeys.IncidentRequiredFields"/>;
+/// <see cref="Default"/> applies when the setting is unset. The same check decides what the
+/// incident page offers and what the Open and Close commands accept.
+/// </summary>
+public static class IncidentReportRequirements
+{
+    public const string OccurredOn  = "OccurredOn";
+    public const string Location    = "Location";
+    public const string Description = "Description";
+    public const string Narrative   = "Narrative";
+    public const string Charge      = "Charge";
+
+    /// <summary>Setting value that requires nothing.</summary>
+    public const string None = "None";
+
+    public static readonly IReadOnlyList<string> All = [OccurredOn, Location, Description, Narrative, Charge];
+
+    /// <summary>
+    /// Occurred time, location and a narrative. A charge is not required by default because
+    /// agencies take reports with no offense (collisions, welfare checks, found property);
+    /// an agency that wants one switches it on.
+    /// </summary>
+    public static readonly IReadOnlyList<string> Default = [OccurredOn, Location, Narrative];
+
+    public static string DefaultValue => string.Join(",", Default);
+
+    public static string Label(string code) => code switch
+    {
+        OccurredOn  => "the occurred date and time",
+        Location    => "a location",
+        Description => "a description",
+        Narrative   => "a narrative",
+        Charge      => "a charge",
+        _           => code,
+    };
+
+    /// <summary>
+    /// Parses a comma-separated list of codes, or <see cref="None"/>. Codes are matched without
+    /// regard to case and returned in <see cref="All"/> order.
+    /// </summary>
+    public static bool TryParse(string? value, out IReadOnlyList<string> codes, out string? error)
+    {
+        codes = [];
+        error = null;
+
+        var trimmed = value?.Trim() ?? string.Empty;
+        if (trimmed.Length == 0)
+        {
+            error = $"Give a comma-separated list of {string.Join(", ", All)}, or {None}.";
+            return false;
+        }
+
+        if (string.Equals(trimmed, None, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        var parsed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var part in trimmed.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            var code = All.FirstOrDefault(c => string.Equals(c, part, StringComparison.OrdinalIgnoreCase));
+            if (code is null)
+            {
+                error = $"'{part}' is not a known field. Use {string.Join(", ", All)}, or {None}.";
+                return false;
+            }
+            parsed.Add(code);
+        }
+
+        codes = All.Where(parsed.Contains).ToList();
+        return true;
+    }
+
+    /// <summary>The agency's list, or <see cref="Default"/> when the value is unset or invalid.</summary>
+    public static IReadOnlyList<string> FromSetting(string? value) =>
+        value is not null && TryParse(value, out var codes, out _) ? codes : Default;
+
+    public static IReadOnlyList<string> Missing(IEnumerable<string> required, IncidentReportFacts facts) =>
+        required.Where(code => !IsPresent(code, facts)).ToList();
+
+    /// <summary>Throws when something required is missing. <paramref name="action"/> is "open" or "close".</summary>
+    public static void EnsureComplete(IEnumerable<string> required, IncidentReportFacts facts, string action)
+    {
+        var missing = Missing(required, facts);
+        if (missing.Count == 0)
+            return;
+
+        throw new DomainException(
+            "incident.incomplete",
+            $"Before you {action} this incident, add {JoinLabels(missing)}.");
+    }
+
+    /// <summary>"a, b and c".</summary>
+    public static string JoinLabels(IReadOnlyList<string> codes)
+    {
+        var labels = codes.Select(Label).ToList();
+        return labels.Count switch
+        {
+            0 => string.Empty,
+            1 => labels[0],
+            _ => string.Join(", ", labels.Take(labels.Count - 1)) + " and " + labels[^1],
+        };
+    }
+
+    private static bool IsPresent(string code, IncidentReportFacts facts) => code switch
+    {
+        OccurredOn  => facts.HasOccurredOn,
+        Location    => facts.HasLocation,
+        Description => facts.HasDescription,
+        Narrative   => facts.WrittenNarrativeCount > 0,
+        Charge      => facts.ChargeCount > 0,
+        _           => true,
+    };
+}
+
+/// <summary>
+/// What an incident report contains, for <see cref="IncidentReportRequirements"/>.
+/// <paramref name="WrittenNarrativeCount"/> counts narratives with text, not empty ones.
+/// </summary>
+public sealed record IncidentReportFacts(
+    bool HasOccurredOn,
+    bool HasLocation,
+    bool HasDescription,
+    int WrittenNarrativeCount,
+    int ChargeCount);

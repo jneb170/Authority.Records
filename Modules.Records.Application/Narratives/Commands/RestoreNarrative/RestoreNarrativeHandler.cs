@@ -29,6 +29,7 @@ public sealed class RestoreNarrativeHandler : IRequestHandler<RestoreNarrativeCo
             ?? throw new InvalidOperationException("Narrative record not found.");
 
         await AgencyRecordAccess.EnsureCanAccessNarrativeAsync(_dbContext, narrative.Id, cancellationToken);
+        await IncidentNarrativeGuard.EnsureCanChangeAsync(_dbContext, narrative.Id, cancellationToken);
 
         narrative.Restore(_tenantProvider.GetUserId());
 

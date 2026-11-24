@@ -11,4 +11,5 @@ public sealed record NarrativeDto(
     Guid CreatedBy,
     Guid? ModifiedBy,
     DateTime CreatedAtUtc,
-    DateTime UpdatedAtUtc);
+    DateTime UpdatedAtUtc,
+    bool IsSupplement = false);
