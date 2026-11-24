@@ -105,7 +105,7 @@ public sealed class NarrativeProjectionHandler :
             if (!linkExists)
                 _dbContext.NarrativeLinkReadModels.Add(NarrativeLinkReadModel.Create(
                     link.Id, link.JurisdictionId, link.NarrativeId,
-                    link.OwnerType, link.OwnerId, link.DisplayOrder, link.LinkedAtUtc));
+                    link.OwnerType, link.OwnerId, link.DisplayOrder, link.LinkedAtUtc, link.IsSupplement));
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);
@@ -119,7 +119,8 @@ public sealed class NarrativeProjectionHandler :
 
         _dbContext.NarrativeLinkReadModels.Add(NarrativeLinkReadModel.Create(
             notification.LinkId, notification.JurisdictionId, notification.NarrativeId,
-            notification.OwnerType, notification.OwnerId, notification.DisplayOrder, notification.OccurredOnUtc));
+            notification.OwnerType, notification.OwnerId, notification.DisplayOrder, notification.OccurredOnUtc,
+            notification.IsSupplement));
 
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

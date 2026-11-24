@@ -35,6 +35,11 @@ public sealed class IncidentReadModel
     public DateTime? VoidedAtUtc    { get; private set; }
     public Guid?     VoidedByUserId { get; private set; }
 
+    // The latest reopen of a closed incident (issue #123).
+    public string?   ReopenReason     { get; private set; }
+    public DateTime? ReopenedAtUtc    { get; private set; }
+    public Guid?     ReopenedByUserId { get; private set; }
+
     private IncidentReadModel() { } // EF
 
     public static IncidentReadModel Create(
@@ -77,7 +82,8 @@ public sealed class IncidentReadModel
             CFSNum = CFSNum },
         Status, IsDeleted, IsLocked, LockedByUserId, ArrestCount, CitationCount,
         CreatedBy, ModifiedBy, CreatedAtUtc, UpdatedAtUtc, LocationId, OccurredOn,
-        VoidReason, VoidedAtUtc, VoidedByUserId);
+        VoidReason, VoidedAtUtc, VoidedByUserId,
+        ReopenReason, ReopenedAtUtc, ReopenedByUserId);
 
     public void ApplyDetailsChanged(IncidentDetails d) { 
         IncidentNum = d.IncidentNum; 
@@ -103,6 +109,14 @@ public sealed class IncidentReadModel
         VoidedAtUtc    = voidedAtUtc;
         VoidedByUserId = voidedByUserId;
         UpdatedAtUtc   = DateTime.UtcNow;
+    }
+
+    public void ApplyReopened(string reason, DateTime reopenedAtUtc, Guid reopenedByUserId)
+    {
+        ReopenReason     = reason;
+        ReopenedAtUtc    = reopenedAtUtc;
+        ReopenedByUserId = reopenedByUserId;
+        UpdatedAtUtc     = DateTime.UtcNow;
     }
 
     public void ApplyDeleted()                             { IsDeleted = true;  UpdatedAtUtc = DateTime.UtcNow; }

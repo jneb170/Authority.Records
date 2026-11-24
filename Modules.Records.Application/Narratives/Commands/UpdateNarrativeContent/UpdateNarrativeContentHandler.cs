@@ -32,6 +32,7 @@ public sealed class UpdateNarrativeContentHandler : IRequestHandler<UpdateNarrat
             ?? throw new InvalidOperationException("Narrative record not found.");
 
         await AgencyRecordAccess.EnsureCanAccessNarrativeAsync(_dbContext, narrative.Id, cancellationToken);
+        await IncidentNarrativeGuard.EnsureCanChangeAsync(_dbContext, narrative.Id, cancellationToken);
 
         narrative.UpdateContent(request.Title, request.Content, _modificationContext);
 

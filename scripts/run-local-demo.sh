@@ -77,22 +77,7 @@ if [[ "$FRESH" == 1 && -d "$WORK/data" ]]; then
 fi
 mkdir -p "$WORK/data/db" "$WORK/data/keys" "$WORK/data/uploads/mugshots"
 
-# 4. Cache the CDN stylesheets the pages load (Bootstrap, Bootstrap Icons) from the npm
-#    registry. cdn.jsdelivr.net is blocked in cloud sessions; scripts/demo-browser/lib.js
-#    serves these files instead so screenshots render with real styling. Best effort.
-mkdir -p "$WORK/cdn"
-grep -rhoE 'cdn\.jsdelivr\.net/npm/[a-z-]+@[0-9.]+' "$ROOT/Modules.Records.UI" --include=*.razor --include=*.cshtml \
-  | sort -u | while read -r ref; do
-    pkg="${ref#cdn.jsdelivr.net/npm/}"; name="${pkg%@*}"; ver="${pkg#*@}"
-    dest="$WORK/cdn/${name}-${ver}"
-    if [[ ! -d "$dest/package" ]]; then
-      mkdir -p "$dest"
-      curl -fsSL "https://registry.npmjs.org/${name}/-/${name}-${ver}.tgz" | tar xz -C "$dest" \
-        || echo "warning: could not cache ${name}@${ver} (pages will render unstyled in headless runs)"
-    fi
-  done
-
-# 5. Start in the background with production-equivalent configuration.
+# 4. Start in the background with production-equivalent configuration.
 stop_app
 echo "Starting on $BASE (log: $WORK/app.log)"
 (
@@ -111,7 +96,7 @@ echo "Starting on $BASE (log: $WORK/app.log)"
   echo $! >"$WORK/app.pid"
 )
 
-# 6. Wait for readiness. Poll HTTP rather than grepping the log: at the production log
+# 5. Wait for readiness. Poll HTTP rather than grepping the log: at the production log
 #    level (Warning) the "Demo account ready" Information line is never written.
 for _ in $(seq 1 90); do
   if curl -fs -o /dev/null "$BASE/Account/Login"; then

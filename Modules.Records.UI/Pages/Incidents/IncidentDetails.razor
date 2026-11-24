@@ -86,6 +86,26 @@ else if (_incident is not null)
         </div>
         <div class="record-print-watermark" aria-hidden="true">VOID</div>
     }
+    else if (_incident.Status == nameof(RecordStatus.Closed))
+    {
+        <div class="alert alert-secondary py-2 mb-3 record-closed-banner" role="status">
+            <i class="bi bi-lock me-1"></i><strong>Closed report</strong> — read only. Follow-up goes in supplements on the
+            <a href="@($"/incidents/{RecordNumber}/case")">case page</a>@(_canSupervise ? "; reopen the report to change the report itself." : ". A supervisor can reopen the report.")
+        </div>
+    }
+    else if (_incident.Status == nameof(RecordStatus.Archived))
+    {
+        <div class="alert alert-secondary py-2 mb-3 record-archived-banner" role="status">
+            <i class="bi bi-archive me-1"></i><strong>Archived report</strong> — final and read only.
+        </div>
+    }
+    else if (_incident.Status == nameof(RecordStatus.Open) && _incident.ReopenedAtUtc.HasValue)
+    {
+        <div class="alert alert-info py-2 mb-3 record-reopened-banner" role="status">
+            <i class="bi bi-arrow-counterclockwise me-1"></i><strong>Reopened</strong>@(_reopenedByName is null ? "" : $" by {_reopenedByName}") on @Clock.Format(_incident.ReopenedAtUtc.Value, "MM/dd/yyyy HH:mm").
+            Reason: <span class="record-reopen-reason">@_incident.ReopenReason</span>
+        </div>
+    }
 
     <!-- Modify Mode Bar -->
     <div class="record-toolbar mb-3">
@@ -114,9 +134,22 @@ else if (_incident is not null)
         else
         {
             <div class="d-flex flex-wrap gap-2">
-                <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="modifyAuth">
-                    <button class="btn btn-outline-primary btn-sm" @onclick="EnterModifyModeAsync"><i class="bi bi-pencil-fill me-1"></i>Modify</button>
-                </AuthorizeView>
+                @if (CanModifyReport)
+                {
+                    <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="modifyAuth">
+                        <button class="btn btn-outline-primary btn-sm" @onclick="EnterModifyModeAsync"><i class="bi bi-pencil-fill me-1"></i>Modify</button>
+                    </AuthorizeView>
+                }
+                @if (_incident.Status == nameof(RecordStatus.Closed) && _canSupervise)
+                {
+                    @* Closed reports are read only; a supervisor reopens or archives them (#123). *@
+                    <button class="btn btn-outline-primary btn-sm" @onclick="() => _showReopenDialog = true">
+                        <i class="bi bi-arrow-counterclockwise me-1"></i>Reopen
+                    </button>
+                    <button class="btn btn-outline-secondary btn-sm" @onclick="() => _showArchiveConfirm = true">
+                        <i class="bi bi-archive me-1"></i>Archive
+                    </button>
+                }
                 @if (CanVoid)
                 {
                     @* Opened incidents are part of the record: they are voided, not deleted (#122). *@
@@ -132,17 +165,21 @@ else if (_incident is not null)
     @if (_modifyMode && !_incident.IsDeleted)
     {
         <div class="action-bar record-action-bar mb-4 d-flex flex-wrap gap-2">
-            @if (_incident.Status == "Draft")
+            @if (_incident.Status is nameof(RecordStatus.Draft) or nameof(RecordStatus.Open))
             {
-                <BusyButton Class="btn btn-success btn-sm" OnClick="OpenAsync" BusyText="Opening…">Open</BusyButton>
-            }
-            @if (_incident.Status == "Open")
-            {
-                <BusyButton Class="btn btn-warning btn-sm" OnClick="CloseAsync" BusyText="Closing…">Close</BusyButton>
-            }
-            @if (_incident.Status is "Closed")
-            {
-                <BusyButton Class="btn btn-secondary btn-sm" OnClick="ArchiveAsync" BusyText="Archiving…">Archive</BusyButton>
+                var opening = _incident.Status == nameof(RecordStatus.Draft);
+                @* Same check as the Open and Close commands: the agency's IncidentRequiredFields (#123). *@
+                <button class="btn btn-sm @(opening ? "btn-success" : "btn-warning")"
+                        disabled="@(!(_readiness?.IsComplete ?? false))"
+                        @onclick="() => RequestTransition(opening)">
+                    @(opening ? "Open" : "Close")
+                </button>
+                @if (_readiness is { IsComplete: false })
+                {
+                    <span class="small text-muted align-self-center record-readiness-hint">
+                        To @(opening ? "open" : "close") this report, add @_readiness.MissingText@(HasPendingChanges ? " and save" : "").
+                    </span>
+                }
             }
             @if (!_incident.IsDeleted && _incident.Status == "Draft" && _canSupervise)
             {
@@ -157,6 +194,32 @@ else if (_incident is not null)
                    Message="Delete this draft incident? It can be restored afterwards."
                    OnConfirm="SoftDeleteAsync"
                    OnCancel="() => _showDeleteConfirm = false" />
+
+    <ConfirmDialog Visible="_showOpenConfirm"
+                   Title="Open Incident"
+                   Message="Open this report? It becomes part of the record: it can no longer be deleted, only voided by a supervisor."
+                   OnConfirm="ConfirmOpenAsync"
+                   OnCancel="() => _showOpenConfirm = false" />
+
+    <ConfirmDialog Visible="_showCloseConfirm"
+                   Title="Close Incident"
+                   Message="Close this report? Closing finalises it: its details and narratives become read only. Follow-up goes in supplements on the case page, and only a supervisor can reopen it."
+                   OnConfirm="ConfirmCloseAsync"
+                   OnCancel="() => _showCloseConfirm = false" />
+
+    <ConfirmDialog Visible="_showArchiveConfirm"
+                   Title="Archive Incident"
+                   Message="Archive this report? Archived reports are final: they can't be reopened or changed, and they leave the incidents list."
+                   OnConfirm="ConfirmArchiveAsync"
+                   OnCancel="() => _showArchiveConfirm = false" />
+
+    <VoidReasonDialog Visible="_showReopenDialog"
+                      Title="Reopen Incident"
+                      Message="Why is this closed report being reopened? The reason is kept on the report and in the audit log."
+                      ConfirmLabel="Reopen"
+                      MaxLength="Modules.Records.Domain.Entities.Incident.ReopenReasonMaxLength"
+                      OnConfirm="ReopenAsync"
+                      OnCancel="() => _showReopenDialog = false" />
 
     <VoidReasonDialog Visible="_showVoidDialog"
                       Title="Void Incident"
@@ -410,7 +473,7 @@ else if (_incident is not null)
 
     <IncidentNibrsSection IncidentId="_incident.Id" CanModify="@(_modifyMode && !_incident.IsVoided)" Revision="_nibrsRevision" />
 
-    <NarrativesSection OwnerType="@NarrativeOwnerTypes.Incident" OwnerId="_incident.Id" CanModify="_modifyMode" />
+    <NarrativesSection OwnerType="@NarrativeOwnerTypes.Incident" OwnerId="_incident.Id" CanModify="_modifyMode" OnChanged="RefreshReadinessAsync" />
 
     <AuditInfoSection CreatedAt="@_incident.CreatedAtUtc"
                       CreatedByName="@_createdByName"
@@ -435,6 +498,17 @@ else if (_incident is not null)
     private string? _actionError;
     private bool _showDeleteConfirm;
     private bool _showVoidDialog;
+    private bool _showOpenConfirm;
+    private bool _showCloseConfirm;
+    private bool _showArchiveConfirm;
+    private bool _showReopenDialog;
+    private string? _reopenedByName;
+    private Modules.Records.Application.Incidents.Queries.GetIncidentReadiness.IncidentReadinessDto? _readiness;
+
+    /// <summary>Only drafts and open reports can be edited; closed ones are reopened first (#123).</summary>
+    private bool CanModifyReport =>
+        _incident is { IsDeleted: false, IsVoided: false } &&
+        _incident.Status is nameof(RecordStatus.Draft) or nameof(RecordStatus.Open);
     private bool _canSupervise;
     private string? _voidedByName;
 
@@ -583,6 +657,12 @@ else if (_incident is not null)
                     : null;
                 _voidedByName = _incident.VoidedByUserId.HasValue
                     ? await UserLookupService.GetDisplayNameAsync(_incident.VoidedByUserId.Value)
+                    : null;
+                _reopenedByName = _incident.ReopenedByUserId.HasValue
+                    ? await UserLookupService.GetDisplayNameAsync(_incident.ReopenedByUserId.Value)
+                    : null;
+                _readiness = CanModifyReport
+                    ? await IncidentService.GetReadinessAsync(_incident.Id)
                     : null;
 
                 // Bulk-resolve lock names for linked arrests and citations
@@ -803,9 +883,60 @@ else if (_incident is not null)
         _lockTimeout = LockTimeout.FromConfigValue(cfg?.Value);
     }
 
-    private Task OpenAsync()    => RunActionAsync(() => IncidentService.OpenAsync(_incidentId), "Incident opened.");
-    private Task CloseAsync()   => RunActionAsync(() => IncidentService.CloseAsync(_incidentId), "Incident closed.");
-    private Task ArchiveAsync() => RunActionAsync(() => IncidentService.ArchiveAsync(_incidentId), "Incident archived.");
+    /// <summary>
+    /// Narratives save on their own, not through Save, so the Open and Close check is asked again
+    /// whenever one is added, edited or deleted.
+    /// </summary>
+    private async Task RefreshReadinessAsync()
+    {
+        if (_incident is null || !CanModifyReport)
+            return;
+        try { _readiness = await IncidentService.GetReadinessAsync(_incident.Id); }
+        catch (Exception ex) { _actionError = ex.Message; }
+    }
+
+    /// <summary>Open and Close act on the saved report, so unsaved edits are saved first.</summary>
+    private void RequestTransition(bool opening)
+    {
+        _actionError = null;
+        if (HasPendingChanges)
+        {
+            _actionError = $"Save your changes before you {(opening ? "open" : "close")} the report.";
+            return;
+        }
+
+        if (opening) _showOpenConfirm = true;
+        else _showCloseConfirm = true;
+    }
+
+    private async Task ConfirmOpenAsync()
+    {
+        _showOpenConfirm = false;
+        await RunActionAsync(() => IncidentService.OpenAsync(_incidentId), "Incident opened.");
+    }
+
+    private async Task ConfirmCloseAsync()
+    {
+        _showCloseConfirm = false;
+        await RunActionAsync(async () =>
+        {
+            await IncidentService.CloseAsync(_incidentId);
+            // A closed report is read only, so modify mode ends with it.
+            await ExitModifyModeAsync();
+        }, "Incident closed.");
+    }
+
+    private async Task ConfirmArchiveAsync()
+    {
+        _showArchiveConfirm = false;
+        await RunActionAsync(() => IncidentService.ArchiveAsync(_incidentId), "Incident archived.");
+    }
+
+    private async Task ReopenAsync(string reason)
+    {
+        _showReopenDialog = false;
+        await RunActionAsync(() => IncidentService.ReopenAsync(_incidentId, reason), "Incident reopened.");
+    }
     private Task LinkChargeAsync(ChargeDto charge)
     {
         if (_pendingChargeRemoves.Remove(charge.Id))

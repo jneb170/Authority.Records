@@ -227,8 +227,9 @@ Design points:
   Aging on each queue is a management measure.
 - An approver should not approve their own report.
 - Reassignment when an officer or supervisor is away.
-- This project's `Incident` lifecycle is Draft, Open, Closed, Archived. Draft to Open is
-  the natural home of submit-and-approve; decide explicitly whether review is a new
+- This project's `Incident` lifecycle is Draft, Open, Closed, Archived, with supervisor
+  reopen from Closed. Draft to Open and Open to Closed already check the agency's
+  `IncidentRequiredFields` (issue #123). Draft to Open is the natural home of submit-and-approve; decide explicitly whether review is a new
   status, a sub-state or a separate review record before adding it, and use the lifecycle
   and close policies already in the domain layer.
 
