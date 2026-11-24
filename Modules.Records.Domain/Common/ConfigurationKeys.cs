@@ -106,6 +106,24 @@ public static class ConfigurationKeys
     public const string DefaultTimeZoneId = "America/Chicago";
 
     /// <summary>
+    /// What creating a person does when an existing person in the jurisdiction holds the same
+    /// FBI number, SID, or driver licence number and state, the name matches too, and nothing
+    /// contradicts the match (issue #128). One of <see cref="NameDuplicateIdentifierModes"/>:
+    /// "Block" (default) refuses the create and offers the existing record; "RequireReason" lets
+    /// the user create anyway after giving a reason, which is audited.
+    /// </summary>
+    public const string NameDuplicateIdentifierMatch = "NameDuplicateIdentifierMatch";
+
+    /// <summary>
+    /// What creating a name does when an existing name is a strong match that an identifier does
+    /// not settle, such as the same last name, first name and date of birth (issue #128). One of
+    /// <see cref="NameDuplicateStrongMatchModes"/>: "Confirm" (default) lists the candidates and
+    /// creates only once the user confirms the entry is a different person; "RequireReason" also
+    /// asks for a reason. The confirmation is audited either way.
+    /// </summary>
+    public const string NameDuplicateStrongMatch = "NameDuplicateStrongMatch";
+
+    /// <summary>
     /// What happens when an incident report is opened. One of <see cref="CaseIntakeModes"/>:
     /// "Queue" (default) opens an unassigned case for a supervisor to screen and assign;
     /// "ReportingOfficer" opens it already assigned to the officer who wrote the report, which

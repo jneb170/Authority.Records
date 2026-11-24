@@ -85,7 +85,9 @@ public sealed class NameService : INameService
         Guid? skinToneId = null,
         bool isUnidentified = false,
         string? fingerprintClassification = null,
-        string? modusOperandi = null) =>
+        string? modusOperandi = null,
+        IReadOnlyList<Guid>? reviewedMatchNameIds = null,
+        string? notDuplicateReason = null) =>
         _sender.Send(new CreateNameCommand(
             nameType, lastOrBusinessName, firstName, middleName,
             sexId, raceId, dateOfBirth,
@@ -94,7 +96,8 @@ public sealed class NameService : INameService
             suffixId, placeOfBirth, fbiNumber, localNumber,
             socialSecurityNumber, isCitizen, deceasedDate,
             primaryPhone, primaryPhoneExtension, workPhone, workPhoneExtension, otherPhone, otherPhoneExtension,
-            ethnicityId, skinToneId, isUnidentified, fingerprintClassification, modusOperandi));
+            ethnicityId, skinToneId, isUnidentified, fingerprintClassification, modusOperandi,
+            reviewedMatchNameIds, notDuplicateReason));
 
     public Task UpdateDetailsAsync(
         Guid id,

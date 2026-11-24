@@ -673,7 +673,19 @@ else
         {
             try
             {
-                await CreateOneFakeNameAsync();
+                // A random name can collide with one already in the index, which the duplicate
+                // check refuses (issue #128): draw another a few times before counting an error.
+                for (var attempt = 1; ; attempt++)
+                {
+                    try
+                    {
+                        await CreateOneFakeNameAsync();
+                        break;
+                    }
+                    catch (Modules.Records.Application.Names.Commands.CreateName.PossibleDuplicateNameException) when (attempt < 5)
+                    {
+                    }
+                }
             }
             catch (Modules.Records.Application.Common.Exceptions.DemoLimitExceededException ex)
             {

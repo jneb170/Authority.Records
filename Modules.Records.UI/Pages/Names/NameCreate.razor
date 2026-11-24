@@ -7,6 +7,7 @@
 @inject NavigationManager Nav
 @inject NameAutoLinkNotice AutoLinkNotice
 @using Modules.Records.Domain.Common
+@using Modules.Records.Application.Names.Commands.CreateName
 
 <AppPageTitle Title="New Name" />
 
@@ -233,6 +234,12 @@
         </div>
     }
 
+    <NameDuplicateReview Duplicate="_duplicate"
+                         Busy="_submitting"
+                         IdPrefix="name-create-dup"
+                         OnUseExisting="UseExisting"
+                         OnCreateAnyway="CreateAnywayAsync" />
+
     <div class="record-form-actions">
         <button type="submit" class="btn btn-primary" disabled="@_submitting">
             @(_submitting ? "Creating…" : "Create Name")
@@ -294,7 +301,19 @@
         return ValueTask.CompletedTask;
     }
 
-    private async Task SubmitAsync()
+    // The existing names that stopped the last create (issue #128), until the user acts on them.
+    private PossibleDuplicateNameException? _duplicate;
+
+    private void UseExisting(NameMatchCandidateDto match) => Nav.NavigateTo($"/names/{match.RecordNumber}");
+
+    private Task CreateAnywayAsync(string? reason) =>
+        _duplicate is null
+            ? Task.CompletedTask
+            : SubmitCoreAsync(_duplicate.Matches.Select(m => m.Candidate.NameId).ToList(), reason);
+
+    private Task SubmitAsync() => SubmitCoreAsync(null, null);
+
+    private async Task SubmitCoreAsync(IReadOnlyList<Guid>? reviewedMatchNameIds, string? notDuplicateReason)
     {
         _submitting = true;
         _vm.ErrorMessage = null;
@@ -329,7 +348,10 @@
                 _vm.OtherPhoneExtension,
                 _vm.IsPerson ? _vm.EthnicityId : null,
                 _vm.IsPerson ? _vm.SkinToneId : null,
-                _vm.IsPerson && _vm.IsUnidentified);
+                _vm.IsPerson && _vm.IsUnidentified,
+                reviewedMatchNameIds: reviewedMatchNameIds,
+                notDuplicateReason: notDuplicateReason);
+            _duplicate = null;
 
             // Automatic linking (if an administrator switched it on) used an existing person
             // instead of creating a duplicate: open that record read-only and say why, once.
@@ -342,6 +364,11 @@
             {
                 Nav.NavigateTo($"/names/{result.RecordNumber}?autoModify=true");
             }
+        }
+        catch (PossibleDuplicateNameException ex)
+        {
+            // Nothing was saved: the review panel above the buttons lists the matches.
+            _duplicate = ex;
         }
         catch (Exception ex)
         {

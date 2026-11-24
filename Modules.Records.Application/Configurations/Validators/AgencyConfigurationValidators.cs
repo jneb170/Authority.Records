@@ -77,6 +77,16 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .Must(v => int.TryParse(v?.Trim(), out var days) && days is >= 0 and <= 30)
             .When(x => x.Key == ConfigurationKeys.CaseFilingInCustodyDays)
             .WithMessage("CaseFilingInCustodyDays must be a whole number of days between 0 (off) and 30.");
+
+        RuleFor(x => x.Value)
+            .Must(v => NameDuplicateIdentifierModes.All.Contains(v?.Trim()))
+            .When(x => x.Key == ConfigurationKeys.NameDuplicateIdentifierMatch)
+            .WithMessage($"NameDuplicateIdentifierMatch must be one of: {string.Join(", ", NameDuplicateIdentifierModes.All)}.");
+
+        RuleFor(x => x.Value)
+            .Must(v => NameDuplicateStrongMatchModes.All.Contains(v?.Trim()))
+            .When(x => x.Key == ConfigurationKeys.NameDuplicateStrongMatch)
+            .WithMessage($"NameDuplicateStrongMatch must be one of: {string.Join(", ", NameDuplicateStrongMatchModes.All)}.");
     }
 
     private static bool BeAKnownTimeZone(string? value)
