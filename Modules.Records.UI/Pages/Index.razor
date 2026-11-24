@@ -35,7 +35,7 @@
             <span class="dashboard-metric-label">New incidents</span>
             <strong>@(_counts?.NewIncidents ?? 0)</strong>
             <span class="dashboard-metric-detail">@CountsWindowLabel</span>
-            <span class="dashboard-metric-detail">@(_counts?.OpenIncidents ?? 0) open</span>
+            <span class="dashboard-metric-detail">@(_counts?.NewIncidentsOpen ?? 0) still open</span>
         </div>
         <div class="dashboard-metric-card">
             <span class="dashboard-metric-label">New arrests</span>

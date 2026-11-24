@@ -27,7 +27,7 @@ public sealed class DashboardCountsTests : ProjectionHarness
         Assert.Equal(22, counts.NewArrests); // more than the feed's 20 rows
         Assert.Equal(0, counts.NewIncidents);
         Assert.Equal(0, counts.NewCitations);
-        Assert.Equal(0, counts.OpenIncidents);
+        Assert.Equal(0, counts.NewIncidentsOpen);
     }
 
     [Fact]

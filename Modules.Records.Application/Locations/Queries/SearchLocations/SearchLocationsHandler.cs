@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Locations;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Locations.Queries.SearchLocations;
@@ -50,6 +51,7 @@ public sealed class SearchLocationsHandler
             .Take(100)
             .ToListAsync(cancellationToken);
 
-        return results.Select(r => r.ToDto()).ToList();
+        return await LocationAddressFormatter.ToDtosAsync(
+            _dbContext, _tenantProvider.GetJurisdictionId(), results, cancellationToken);
     }
 }

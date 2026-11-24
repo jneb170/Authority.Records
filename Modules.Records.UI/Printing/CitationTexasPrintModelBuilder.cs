@@ -494,9 +494,7 @@ public sealed class CitationTexasPrintModelBuilder : ICitationTexasPrintModelBui
         if (!string.IsNullOrWhiteSpace(location.Address))
             return TrimCountry(location.Address.Trim());
 
-        var street = string.Join(' ', new[] { location.StreetNumber, location.StreetAddress }
-            .Where(p => !string.IsNullOrWhiteSpace(p))
-            .Select(p => p!.Trim()));
+        var street = Modules.Records.Application.Locations.LocationAddressFormatter.StreetLine(location); // #135
         if (!string.IsNullOrWhiteSpace(location.AptSuite))
             street = $"{street} {location.AptSuite.Trim()}".Trim();
 

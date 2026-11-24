@@ -717,7 +717,7 @@
     {
         _showLocationModal = false;
         _addressLocationId = location.Id;
-        _addressLocationText = location.Address ?? $"{location.StreetNumber} {location.StreetAddress}, {location.City}".Trim();
+        _addressLocationText = location.Address ?? Modules.Records.Application.Locations.LocationAddressFormatter.ShortAddress(location);
     }
 
     private void OnEmployerChosen(NameDto employer)
