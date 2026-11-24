@@ -225,11 +225,13 @@ in `/opt/authority-records`.
 | Apply `app.env` changes | `docker compose up -d` |
 | Health | `curl -s https://authorityrecords.dev/health` (`{"status":"Healthy","revision":"<commit>"}`) |
 | Roll back the last deploy | `bash deploy.sh rollback` (previous image and the pre-deploy database snapshot) |
+| Reset the demo data now | **Actions → Demo reset → Run workflow**, or `bash deploy.sh reset` on the host |
 | Deploy an older commit | Re-run that commit's successful workflow run (**Actions → run → Re-run all jobs**) |
 
 ### Monitoring and rollback
 
-The demo is public and can be opened at any time, so three things guard it.
+The demo is public and can be opened at any time, so three things guard it, and a nightly
+reset keeps its data in the seeded state.
 
 **Automatic rollback.** `deploy/aws/deploy.sh deploy` records the running image in
 `previous-image`, stops the app, copies the SQLite files to `/data/db/predeploy` on the
@@ -250,6 +252,19 @@ each successful deploy.
 another address). A failed run emails you and appears in the GitHub mobile app. Run it on
 demand from **Actions → Demo check → Run workflow**. GitHub turns scheduled workflows off
 after 60 days without repository activity; turn it back on from the same page.
+
+**Nightly reset.** `.github/workflows/demo-reset.yml` runs `deploy.sh reset` on the host
+at 09:07 UTC (03:07 in Texas in winter, 04:07 in summer), then runs the visitor check.
+The script stops the app, moves `app.db` to `/data/db/prereset` and the uploaded mugshots
+to `/data/uploads/prereset`, and starts the app, whose migrations and demo seeder build
+the dataset again with dates relative to that day. `auth.db` is kept, so accounts,
+passwords, MFA enrolments and the roles you set in Admin, Users stay; any other change to
+the demo agency (records, settings, picklists) goes back to the seeded set. The app is down
+for under a minute. If it does not come back healthy, the script moves the earlier
+files back and the run fails, which emails you. The set-aside files stay until the next
+reset. The script refuses to run when the app is not healthy beforehand or when
+`app.env` has `Demo__Enabled=false`. To stop the nightly reset, set the repository variable
+`DEMO_RESET` to `off`.
 
 **Uptime alert within minutes (one-time setup).** The hourly check catches a site that is up
 but broken; an uptime service catches an outage quickly and can alert your phone. Use any
@@ -287,9 +302,9 @@ The dataset is seeded once and skipped once any Name exists in the demo jurisdic
 - **About panel links:** `About__AuthorName`, `About__LinkedInUrl`, `About__WebsiteUrl`
   and `About__GitHubUrl`. Set `About__Enabled=false` to hide the panel.
 - **Turn the demo off:** `Demo__Enabled=false`.
-- **Re-seed after visitors have changed the data:** stop the app, delete the demo
-  agency's records, and restart. The simplest way is to restore an instance snapshot.
-  A nightly automatic reset is planned (roadmap item 0.1).
+- **Re-seed after visitors have changed the data:** this happens every night (see
+  "Nightly reset" under [Monitoring and rollback](#monitoring-and-rollback)). To do it now,
+  run **Actions → Demo reset → Run workflow**.
 
 ### Backups
 

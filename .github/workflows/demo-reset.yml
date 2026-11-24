@@ -1,0 +1,78 @@
+name: Demo reset
+
+# Returns the public demo to its seeded state every night (roadmap item 0.1), so the
+# next visitor sees the curated dataset instead of what earlier visitors changed, with
+# dates that stay relative to today. On the server, deploy/aws/deploy.sh reset sets
+# app.db and the uploaded mugshots aside and restarts the app; migrations and the demo
+# seeder then build the dataset again. Accounts (auth.db) are kept. If the app does not
+# come back healthy, the script puts the earlier data back and this run fails.
+#
+# Afterwards the site is checked as a visitor, as after a deploy. A failed run is the
+# alert: GitHub emails the owner.
+#
+# 09:07 UTC is 03:07 in Texas in winter and 04:07 in summer. GitHub may start scheduled
+# runs late at busy times. To stop the nightly reset without editing this file, set the
+# repository variable DEMO_RESET to "off" (a repository variable, not a production-
+# environment one: the job condition is checked before the environment's are loaded).
+# GitHub turns scheduled workflows off after 60 days without repository activity;
+# re-enable it from the Actions tab if that happens.
+#
+# Uses the same secrets as the deploy job (production environment) and shares its
+# concurrency group, so a reset never runs during a deploy.
+
+on:
+  schedule:
+    - cron: '7 9 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  reset:
+    name: Reset the demo data
+    runs-on: ubuntu-latest
+    if: vars.DEMO_RESET != 'off'
+    environment: production
+    timeout-minutes: 20
+    env:
+      DEPLOY_DIR: /opt/authority-records
+      SSH_TARGET: ubuntu@${{ secrets.LIGHTSAIL_HOST }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure SSH
+        uses: ./.github/actions/lightsail-ssh
+        with:
+          host: ${{ secrets.LIGHTSAIL_HOST }}
+          ssh-key: ${{ secrets.LIGHTSAIL_SSH_KEY }}
+          known-hosts: ${{ secrets.LIGHTSAIL_KNOWN_HOSTS }}
+
+      # Runs the deploy.sh the last deploy copied to the server, so the reset always
+      # matches the version that is running.
+      - name: Reset
+        run: ssh "$SSH_TARGET" "cd '$DEPLOY_DIR' && bash ./deploy.sh reset"
+
+      - name: Install Playwright
+        run: |
+          npm install --no-save --no-package-lock playwright@1.63.0
+          npx playwright install --with-deps chromium
+
+      - name: Check the site as a visitor
+        env:
+          DEMO_BASE_URL: ${{ vars.DEMO_URL || 'https://authorityrecords.dev' }}
+          DEMO_SHOTS_DIR: ${{ runner.temp }}/shots
+        run: node scripts/demo-browser/check-deploy.js
+
+      - name: Upload screenshots
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: demo-reset-screenshots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore

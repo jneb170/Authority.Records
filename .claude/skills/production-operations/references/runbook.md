@@ -47,7 +47,9 @@ prints the app's logs and rolls back by itself. The job then runs
 `scripts/demo-browser/check-deploy.js` from the runner against the public site (sign in as
 a demo visitor, open the incident list and one incident) and runs `deploy.sh rollback` if
 that fails. Deploys are serialised by a concurrency group and are not cancelled
-mid-flight. `.github/workflows/demo-check.yml` repeats the visitor check every hour.
+mid-flight. `.github/workflows/demo-check.yml` repeats the visitor check every hour, and
+`.github/workflows/demo-reset.yml` resets the demo data every night (see "Reset the demo
+data").
 
 Things to know before merging:
 
@@ -97,6 +99,27 @@ the schema the new code migrated to. That is safe only if the migration was addi
 everything entered since is lost. `deploy.sh rollback` makes that restore automatically,
 which is right for the demo's fictional data and wrong for an agency's records. Decide
 which kind of release it is before merging, not during the outage.
+
+## Reset the demo data
+
+`.github/workflows/demo-reset.yml` runs `deploy.sh reset` every night (09:07 UTC) and
+then the visitor check; run it on demand from **Actions, Demo reset, Run workflow**. The
+script stops the app, moves `app.db` (with its `-wal` and `-shm` files) to
+`/data/db/prereset` and the mugshot directory to `/data/uploads/prereset`, and starts the
+app on an empty `app.db`, so migrations and `DemoSeeder` rebuild the dataset as on a
+first start. `auth.db` and the Data Protection keys are untouched. If `/health` does not
+answer within the usual wait, it moves the files back and exits 1. It refuses when the app
+is unhealthy beforehand (no working state to return to) and when `app.env` sets
+`Demo__Enabled=false`, because it discards everything in `app.db`, which is right only for
+the public demo. Setting the repository variable `DEMO_RESET` to `off` skips the nightly
+run. `deploy.sh` holds a lock (`.deploy.lock`), so a reset started by hand waits for a
+deploy or rollback and the other way round; the workflow also shares the deploy job's
+concurrency group.
+
+Two consequences when changing the seeder or a migration: whatever a fresh database
+needs must come from migrations or the seeder, because the reset tests the first-start
+path every night; and a visitor's session survives the reset while the records they
+created do not.
 
 ## Migrations
 
