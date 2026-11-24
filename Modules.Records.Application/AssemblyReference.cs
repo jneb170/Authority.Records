@@ -37,6 +37,10 @@ namespace Modules.Records.Application
             // and background services that don't have a current user.
             services.TryAddScoped<ICurrentUserContext, NullCurrentUserContext>();
 
+            // Shared.Infrastructure replaces this with the Identity-backed directory. The fallback
+            // counts every user as a demo account, so the all-visitors cap stays as strict as before.
+            services.TryAddScoped<IDemoAccountDirectory, AllUsersAreDemoAccounts>();
+
             return services;
         }
     }
