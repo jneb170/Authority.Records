@@ -12,10 +12,12 @@ public interface IIncidentNibrsService
     Task RemoveOffenseAsync(Guid incidentId, Guid offenseId);
     Task<IReadOnlyList<string>> AddOffensesFromChargesAsync(Guid incidentId);
 
-    Task<Guid> SaveVictimAsync(Guid incidentId, Guid? victimId, IncidentVictimDetails details);
+    /// <param name="openedNameId">The name the victim was linked to when the form was opened; the save is refused if it has since moved.</param>
+    Task<Guid> SaveVictimAsync(Guid incidentId, Guid? victimId, IncidentVictimDetails details, Guid? openedNameId = null);
     Task RemoveVictimAsync(Guid incidentId, Guid victimId);
 
-    Task<Guid> SaveOffenderAsync(Guid incidentId, Guid? offenderId, IncidentOffenderDetails details);
+    /// <param name="openedNameId">The name the offender was linked to when the form was opened; the save is refused if it has since moved.</param>
+    Task<Guid> SaveOffenderAsync(Guid incidentId, Guid? offenderId, IncidentOffenderDetails details, Guid? openedNameId = null);
     Task<Guid> AddUnknownOffenderAsync(Guid incidentId);
     Task RemoveOffenderAsync(Guid incidentId, Guid offenderId);
 }

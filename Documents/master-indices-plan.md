@@ -463,9 +463,19 @@ retired record as an ordinary name.
   merge, rows and links go back if they are still on the survivor, aliases and dates of birth the
   merge added are removed, and the queue pair returns to Open. Anything added to the survivor since
   stays. Refused while the survivor has itself been merged into a third record.
-- **Relink** (`Commands/RelinkNameRecord`): one arrest, citation, filing or involvement of the
-  reviewer's own agency moves to another name with a reason; an involvement is refused when the
-  report already lists the target in that role.
+- **Relink** (`Commands/RelinkNameRecord`): one arrest, citation, filing, involvement, or NIBRS
+  victim or offender of the reviewer's own agency moves to another name with a reason; an
+  involvement is refused when the report already lists the target in that role. A NIBRS victim or
+  offender moves only to a person, and is refused when the incident already has the target in that
+  segment (following merges, so a segment left on a retired number of the target counts), is
+  voided, or is locked by another user. Its age, sex, race and ethnicity that are blank or equal to
+  the previous person's record are replaced by the new person's where the new record has a value;
+  what an officer entered stays. A move that changes them is an edit of the report: refused on an
+  archived incident, and on a non-draft unless the reviewer holds its lock. The previous person's
+  values are read from their record as it is now, so one corrected since the prefill is kept.
+  A draft is edited without a lock, so the victim and offender forms send the name they were
+  opened with, and a save is refused when a reviewer has moved the link since (a merge does not
+  count: the retired name resolves to the survivor).
 - **Retired numbers resolve**: `GetNameByRecordNumber`/`GetNameById` return a retired name with
   the survivor's number; commands that link a report to a name, prosecutor filings included, follow
   a retired id to its survivor (`Names/Merging/ActiveNames.cs`), so a form opened before the merge

@@ -3,6 +3,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Names.Merging;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
 
@@ -20,15 +21,12 @@ public static class IncidentNibrsSupport
         await db.Incidents.FirstOrDefaultAsync(i => i.Id == incidentId && i.JurisdictionId == tenant.GetJurisdictionId(), cancellationToken)
         ?? throw new InvalidOperationException("Incident not found.");
 
-    /// <summary>The descriptors on a name record, as NIBRS codes, for prefilling a victim or offender.</summary>
-    public sealed record NameDescriptors(string? Age, string? Sex, string? Race, string? Ethnicity);
-
     /// <summary>
     /// Reads a name record's sex, race and ethnicity (stored as NCIC codes, the same letters NIBRS
     /// uses) and its age on the incident date. A value that is not a valid NIBRS code is left out.
     /// Throws when the name is not in this agency's index or is not a person.
     /// </summary>
-    public static async Task<NameDescriptors> ReadNameAsync(
+    public static async Task<NibrsNameDescriptors> ReadNameAsync(
         IApplicationDbContext db,
         Guid nameId,
         DateTime? incidentDate,
@@ -53,7 +51,7 @@ public static class IncidentNibrsSupport
             ? NibrsAge.FromDateOfBirth(dob, on, allowInfantCodes)?.Value
             : null;
 
-        return new NameDescriptors(age, Code(name.SexId, NibrsCodes.Sex), Code(name.RaceId, NibrsCodes.Race), Code(name.EthnicityId, NibrsCodes.Ethnicity));
+        return new NibrsNameDescriptors(age, Code(name.SexId, NibrsCodes.Sex), Code(name.RaceId, NibrsCodes.Race), Code(name.EthnicityId, NibrsCodes.Ethnicity));
     }
 
     /// <summary>
@@ -86,6 +84,29 @@ public static class IncidentNibrsSupport
     public static async Task<Guid> ActiveNameIdAsync(IApplicationDbContext db, Incident incident, Guid nameId, CancellationToken cancellationToken) =>
         (await ActiveNames.FindAsync(db, nameId, incident.JurisdictionId, cancellationToken))?.Id
         ?? throw new InvalidOperationException("That name is not in the name index.");
+
+    /// <summary>
+    /// Refuses saving a victim or offender form when the segment's name link changed after the form
+    /// was opened with <paramref name="openedNameId"/>: a reviewer relinked it to another person,
+    /// and saving the form would quietly put the wrong person back. A draft is edited without a
+    /// lock, so nothing else stops that save. A link moved by a merge is not a change: the retired
+    /// name the form carries resolves to the survivor now stored. No check when
+    /// <paramref name="openedNameId"/> is null.
+    /// </summary>
+    public static async Task EnsureLinkUnchangedAsync(
+        IApplicationDbContext db, Incident incident, Guid? storedNameId, Guid? openedNameId, string label,
+        CancellationToken cancellationToken)
+    {
+        if (openedNameId is not { } opened || opened == Guid.Empty || storedNameId == opened)
+            return;
+
+        var resolved = (await ActiveNames.FindAsync(db, opened, incident.JurisdictionId, cancellationToken))?.Id;
+        if (storedNameId != resolved)
+        {
+            throw new DomainException("nibrs.name.changed",
+                $"{label} was linked to another name after you opened it. Reload the incident and make your change again.");
+        }
+    }
 
     /// <summary>
     /// Fills blank victim descriptors from the linked name; what the officer entered wins. When the

@@ -2,10 +2,13 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Application.Involvements;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 
@@ -13,11 +16,13 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
 {
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
+    private readonly IModificationContext _modificationContext;
 
-    public RelinkNameRecordHandler(IApplicationDbContext db, ITenantProvider tenantProvider)
+    public RelinkNameRecordHandler(IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext)
     {
         _db = db;
         _tenantProvider = tenantProvider;
+        _modificationContext = modificationContext;
     }
 
     public async Task<RelinkNameRecordResult> Handle(RelinkNameRecordCommand request, CancellationToken cancellationToken)
@@ -69,11 +74,88 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                 await InvolvementRules.SaveAsync(_db, cancellationToken);
                 break;
 
+            case NameLinkRecordTypes.IncidentVictim:
+                var victimIncident = await _db.Incidents
+                    .FirstOrDefaultAsync(i => i.Victims.Any(v => v.Id == request.RecordId), cancellationToken)
+                    ?? throw NotFound();
+                var (victimFrom, victimTo) = await NibrsDescriptorsAsync(victimIncident, request.FromNameId, target, allowInfantCodes: true, cancellationToken);
+                await EnsureNoOtherSegmentIsAsync(target.Id, jurisdictionId,
+                    victimIncident.Victims.Where(v => v.Id != request.RecordId).Select(v => v.NameId),
+                    "That person is already a victim on this incident.", cancellationToken);
+                victimIncident.MoveVictimNameLink(request.RecordId, request.FromNameId, target.Id, victimFrom, victimTo, reason, _modificationContext, lockTimeout);
+                await _db.SaveChangesAsync(cancellationToken);
+                break;
+
+            case NameLinkRecordTypes.IncidentOffender:
+                var offenderIncident = await _db.Incidents
+                    .FirstOrDefaultAsync(i => i.Offenders.Any(o => o.Id == request.RecordId), cancellationToken)
+                    ?? throw NotFound();
+                var (offenderFrom, offenderTo) = await NibrsDescriptorsAsync(offenderIncident, request.FromNameId, target, allowInfantCodes: false, cancellationToken);
+                await EnsureNoOtherSegmentIsAsync(target.Id, jurisdictionId,
+                    offenderIncident.Offenders.Where(o => o.Id != request.RecordId).Select(o => o.NameId),
+                    "That person is already an offender on this incident.", cancellationToken);
+                offenderIncident.MoveOffenderNameLink(request.RecordId, request.FromNameId, target.Id, offenderFrom, offenderTo, reason, _modificationContext, lockTimeout);
+                await _db.SaveChangesAsync(cancellationToken);
+                break;
+
             default:
                 throw new DomainException("name.link.type", "That kind of record cannot be moved to another name.");
         }
 
         return new RelinkNameRecordResult(target.RecordNumber);
+    }
+
+    /// <summary>
+    /// Refuses the move when another segment of the same kind is the target person under a retired
+    /// number: a merge leaves a segment on the retired name when the incident already lists the
+    /// survivor there, so that segment and the target are one person. The domain checks the exact
+    /// id; this follows the merge chain.
+    /// </summary>
+    private async Task EnsureNoOtherSegmentIsAsync(
+        Guid targetId, Guid jurisdictionId, IEnumerable<Guid?> otherNameIds, string message, CancellationToken cancellationToken)
+    {
+        var others = otherNameIds.OfType<Guid>().Where(id => id != targetId).Distinct().ToList();
+        if (others.Count == 0)
+            return;
+
+        var retired = await _db.Names
+            .AsNoTracking()
+            .Where(n => others.Contains(n.Id) && n.MergedIntoNameId != null)
+            .Select(n => n.Id)
+            .ToListAsync(cancellationToken);
+        foreach (var id in retired)
+        {
+            if ((await ActiveNames.FindAsync(_db, id, jurisdictionId, cancellationToken))?.Id == targetId)
+                throw new DomainException("name.link.duplicate", message);
+        }
+    }
+
+    /// <summary>
+    /// The previous and the new person's descriptors on the incident date, so the move can replace
+    /// what was prefilled from the wrong person. Only a person can be a linked victim or offender.
+    /// The previous person's values come from their record as it is now (see
+    /// <see cref="Incident.MoveVictimNameLink"/>).
+    /// </summary>
+    private async Task<(NibrsNameDescriptors? From, NibrsNameDescriptors To)> NibrsDescriptorsAsync(
+        Incident incident, Guid fromNameId, Name target, bool allowInfantCodes, CancellationToken cancellationToken)
+    {
+        if (target.NameType != NameTypes.Person)
+            throw new DomainException("name.link.person", "Only a person can be linked as a NIBRS victim or offender.");
+
+        var incidentDate = await IncidentNibrsSupport.IncidentLocalDateAsync(_db, incident, cancellationToken);
+        var to = await IncidentNibrsSupport.ReadNameAsync(_db, target.Id, incidentDate, allowInfantCodes, cancellationToken);
+        NibrsNameDescriptors? from;
+        try
+        {
+            from = await IncidentNibrsSupport.ReadNameAsync(_db, fromNameId, incidentDate, allowInfantCodes, cancellationToken);
+        }
+        catch (InvalidOperationException)
+        {
+            // The previous name is gone from the index: only blank descriptors are filled.
+            from = null;
+        }
+
+        return (from, to);
     }
 
     private static DomainException NotFound() =>
