@@ -20,7 +20,11 @@ namespace Modules.Records.Application
                 cfg.AddOpenBehavior(typeof(AuthorizationBehavior<,>));
                 cfg.AddOpenBehavior(typeof(DemoRateLimitBehavior<,>));
                 cfg.AddOpenBehavior(typeof(ValidationBehavior<,>));
+                // Innermost: record queries report a timed-out lock as free (issue #127).
+                cfg.AddOpenBehavior(typeof(LockExpiryBehavior<,>));
             });
+
+            services.AddTransient<Common.Locks.RecordLockStateResolver>();
 
             services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
 
