@@ -7,18 +7,22 @@ name: Demo reset
 # seeder then build the dataset again. Accounts (auth.db) are kept. If the app does not
 # come back healthy, the script puts the earlier data back and this run fails.
 #
-# Afterwards the site is checked as a visitor, as after a deploy. A failed run is the
-# alert: GitHub emails the owner.
+# Afterwards the site is checked as a visitor, as after a deploy. If that check fails
+# (for example, the app came up but the seeder did not fill app.db), deploy.sh undo-reset
+# puts the earlier data back. A failed run is the alert: GitHub emails the owner.
 #
 # 09:07 UTC is 03:07 in Texas in winter and 04:07 in summer. GitHub may start scheduled
 # runs late at busy times. To stop the nightly reset without editing this file, set the
-# repository variable DEMO_RESET to "off" (a repository variable, not a production-
-# environment one: the job condition is checked before the environment's are loaded).
+# repository variable DEMO_RESET to "off", in any case (a repository variable, not a
+# production-environment one: the job condition is checked before the environment's are
+# loaded). A run started by hand from the Actions tab ignores it.
 # GitHub turns scheduled workflows off after 60 days without repository activity;
 # re-enable it from the Actions tab if that happens.
 #
-# Uses the same secrets as the deploy job (production environment) and shares its
-# concurrency group, so a reset never runs during a deploy.
+# Uses the same secrets as the deploy job (production environment). It has its own
+# concurrency group on purpose: GitHub keeps one pending run per group, so sharing the
+# deploy job's group would let a queued reset cancel a queued deploy, or the other way
+# round. The host's lock (deploy.sh, .deploy.lock) keeps a reset and a deploy apart.
 
 on:
   schedule:
@@ -29,14 +33,15 @@ permissions:
   contents: read
 
 concurrency:
-  group: production-deploy
+  group: demo-reset
   cancel-in-progress: false
 
 jobs:
   reset:
     name: Reset the demo data
     runs-on: ubuntu-latest
-    if: vars.DEMO_RESET != 'off'
+    # Expression string comparison ignores case, so OFF and Off also stop it.
+    if: github.event_name == 'workflow_dispatch' || vars.DEMO_RESET != 'off'
     environment: production
     timeout-minutes: 20
     env:
@@ -64,10 +69,15 @@ jobs:
           npx playwright install --with-deps chromium
 
       - name: Check the site as a visitor
+        id: check
         env:
           DEMO_BASE_URL: ${{ vars.DEMO_URL || 'https://authorityrecords.dev' }}
           DEMO_SHOTS_DIR: ${{ runner.temp }}/shots
         run: node scripts/demo-browser/check-deploy.js
+
+      - name: Undo the reset (the visitor check failed)
+        if: failure() && steps.check.outcome == 'failure'
+        run: ssh "$SSH_TARGET" "cd '$DEPLOY_DIR' && bash ./deploy.sh undo-reset"
 
       - name: Upload screenshots
         if: failure()

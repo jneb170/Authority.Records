@@ -14,6 +14,9 @@
 #                        auth.db is kept, so accounts, passwords and MFA stay. If the app
 #                        does not come back healthy, the set-aside files are put back.
 #                        Run nightly by .github/workflows/demo-reset.yml.
+#   deploy.sh undo-reset Put back the data the last reset set aside, discarding the reseeded
+#                        data. The reset workflow calls this when its visitor check fails
+#                        (for example, the app came up but the seeder did not fill app.db).
 #
 # Why the snapshot: migrations apply when the app starts, and redeploying an older image
 # does not reverse them. Restoring the files taken just before the deploy returns the
@@ -28,16 +31,22 @@
 # The snapshot lives on the app-db volume at /data/db/predeploy, with a for-image file
 # naming the deploy it was taken for, so a rollback never restores a snapshot from an
 # older deploy. A reset sets the previous data aside in /data/db/prereset and
-# /data/uploads/prereset, kept until the next reset.
+# /data/uploads/prereset, kept until the next reset or an undo-reset. The file
+# /data/db/prereset/complete, written last and naming the image, marks a set-aside that
+# finished.
 set -euo pipefail
 
 cd "$(dirname "$0")"
 
-# One deploy, rollback or reset at a time, including ones started by hand over SSH.
-exec 9>.deploy.lock
-if ! flock -w "${LOCK_WAIT:-600}" 9; then
-  echo "Another deploy, rollback or reset is still running; giving up." >&2
-  exit 1
+# One deploy, rollback or reset at a time, including ones started by hand over SSH. The
+# deploy workflow takes this lock itself before it moves the uploaded files into place, then
+# runs this script with DEPLOY_LOCK_HELD=1 and the lock still held.
+if [ "${DEPLOY_LOCK_HELD:-}" != 1 ]; then
+  exec 9>.deploy.lock
+  if ! flock -w "${LOCK_WAIT:-600}" 9; then
+    echo "Another deploy, rollback or reset is still running; giving up." >&2
+    exit 1
+  fi
 fi
 
 HEALTH_TRIES="${HEALTH_TRIES:-45}"       # x HEALTH_INTERVAL seconds; startup runs migrations
@@ -198,23 +207,65 @@ do_deploy() {
   exit 1
 }
 
-# Puts the set-aside data back after a reset that did not come up.
+# Puts the data a reset set aside back, then always starts the app again, so a failure here
+# never leaves the demo down. Works after a set-aside that stopped part way: only files with a
+# set-aside copy are moved back, and the files in place are deleted first only when the
+# set-aside finished (they are then the reseeded database, not originals that never moved).
 undo_reset() {
+  local status=0
   log "Putting the data from before the reset back."
-  docker compose stop app
-  in_app_volumes "set -e
-    # Only replace app.db when the set-aside copy exists: if setting aside failed
-    # before app.db moved, the file in place is still the original.
-    if [ -e /data/db/prereset/app.db ]; then
+  docker compose stop app || true
+  if ! in_app_volumes "set -e
+    if [ -e /data/db/prereset/complete ]; then
       rm -f /data/db/app.db /data/db/app.db-wal /data/db/app.db-shm
-      for f in /data/db/prereset/app.db*; do mv \"\$f\" /data/db/; done
     fi
+    for f in app.db app.db-wal app.db-shm; do
+      if [ -e /data/db/prereset/\$f ]; then mv -f /data/db/prereset/\$f /data/db/\$f; fi
+    done
     if [ -d /data/uploads/prereset/mugshots ]; then
       rm -rf /data/uploads/mugshots
       mv /data/uploads/prereset/mugshots /data/uploads/mugshots
-    fi"
-  docker compose up -d --remove-orphans
-  wait_until_up /health || true
+    fi
+    rm -f /data/db/prereset/complete"; then
+    log "Putting the data back failed; the set-aside files are still in /data/db/prereset and /data/uploads/prereset."
+    status=1
+  fi
+  docker compose up -d --remove-orphans || status=1
+  wait_until_up /health || status=1
+  return "$status"
+}
+
+# The workflow's undo after a reset whose visitor check failed. Acts only on a finished
+# set-aside taken for the image now in .env, so it never puts back data from before a later
+# deploy.
+do_undo_reset() {
+  local image marker
+  image="$(env_image)"
+  marker="$(in_app_volumes "cat /data/db/prereset/complete 2>/dev/null || true" | tail -n 1)"
+  if [ -z "$marker" ]; then
+    log "No finished reset to undo."
+    exit 1
+  fi
+  if [ "$marker" != "$image" ]; then
+    log "The last reset was taken for $marker, not the running $image; not undoing it."
+    exit 1
+  fi
+  undo_reset || exit 1
+  log "Undid the reset."
+}
+
+# True when any configuration the app reads turns the demo off. Generous on purpose: a
+# false positive only skips a reset, a false negative wipes a non-demo app.db.
+demo_turned_off() {
+  local f
+  for f in app.env .env docker-compose.yml; do
+    [ -f "$f" ] || continue
+    if grep -qiE "Demo__Enabled[\"']?[[:space:]]*[=:][[:space:]]*[\"']?(false|0|no|off)\b" "$f"; then
+      log "The demo is turned off in $f (Demo__Enabled); not resetting."
+      return 0
+    fi
+  done
+  return 1
 }
 
 do_reset() {
@@ -222,8 +273,7 @@ do_reset() {
   image="$(env_image)"
   [ -n "$image" ] || { log "APP_IMAGE is not set in .env; nothing has been deployed here."; exit 1; }
   # The reset discards everything in app.db, which is only right for the public demo.
-  if [ -f app.env ] && grep -qiE '^[[:space:]]*Demo__Enabled[[:space:]]*=[[:space:]]*"?false' app.env; then
-    log "The demo is turned off in app.env (Demo__Enabled=false); not resetting."
+  if demo_turned_off; then
     exit 1
   fi
   if ! probe /health >/dev/null; then
@@ -240,9 +290,10 @@ do_reset() {
       if [ -e \"\$f\" ]; then mv \"\$f\" /data/db/prereset/; fi
     done
     if [ -d /data/uploads/mugshots ]; then mv /data/uploads/mugshots /data/uploads/prereset/mugshots; fi
-    mkdir -p /data/uploads/mugshots"; then
+    mkdir -p /data/uploads/mugshots
+    printf '%s\n' '$image' > /data/db/prereset/complete"; then
     log "Could not set the data aside."
-    undo_reset
+    undo_reset || true
     exit 1
   fi
 
@@ -254,7 +305,7 @@ do_reset() {
 
   log "The app did not come back healthy after the reset. Recent logs:"
   docker compose logs --tail 100 app || true
-  undo_reset
+  undo_reset || true
   exit 1
 }
 
@@ -262,5 +313,6 @@ case "${1:-}" in
   deploy)   do_deploy ;;
   rollback) do_rollback ;;
   reset)    do_reset ;;
-  *) echo "usage: $0 deploy|rollback|reset" >&2; exit 2 ;;
+  undo-reset) do_undo_reset ;;
+  *) echo "usage: $0 deploy|rollback|reset|undo-reset" >&2; exit 2 ;;
 esac

@@ -108,13 +108,21 @@ script stops the app, moves `app.db` (with its `-wal` and `-shm` files) to
 `/data/db/prereset` and the mugshot directory to `/data/uploads/prereset`, and starts the
 app on an empty `app.db`, so migrations and `DemoSeeder` rebuild the dataset as on a
 first start. `auth.db` and the Data Protection keys are untouched. If `/health` does not
-answer within the usual wait, it moves the files back and exits 1. It refuses when the app
-is unhealthy beforehand (no working state to return to) and when `app.env` sets
-`Demo__Enabled=false`, because it discards everything in `app.db`, which is right only for
-the public demo. Setting the repository variable `DEMO_RESET` to `off` skips the nightly
-run. `deploy.sh` holds a lock (`.deploy.lock`), so a reset started by hand waits for a
-deploy or rollback and the other way round; the workflow also shares the deploy job's
-concurrency group.
+answer within the usual wait, it moves the files back and exits 1. If the app comes up but
+the visitor check then fails (for example, the seeder did not fill `app.db`), the workflow
+runs `deploy.sh undo-reset`, which puts the set-aside data back. `undo-reset` acts only on a
+finished set-aside (`/data/db/prereset/complete`) taken for the image now in `.env`. Either
+undo always starts the app again, even if putting the files back fails; the set-aside copy
+then stays in `prereset`. The reset refuses when the app is unhealthy beforehand (no working
+state to return to) and when `app.env`, `.env` or `docker-compose.yml` turns the demo off
+(`Demo__Enabled` set to false, 0, no or off), because it discards everything in `app.db`,
+which is right only for the public demo. Setting the repository variable `DEMO_RESET` to
+`off` skips the nightly run; a run started by hand ignores it. `deploy.sh` holds a lock
+(`.deploy.lock`), so a reset started by hand waits for a deploy or rollback and the other
+way round. The deploy job uploads into `incoming/` and moves the files into place only
+once it holds that lock, so a running reset never has its script or `.env` changed under
+it. The reset workflow has its own concurrency group: sharing the deploy job's would let a
+queued reset cancel a queued deploy, because GitHub keeps one pending run per group.
 
 Two consequences when changing the seeder or a migration: whatever a fresh database
 needs must come from migrations or the seeder, because the reset tests the first-start

@@ -156,11 +156,15 @@ jobs:
           fi
           printf 'APP_IMAGE=%s\nSITE_ADDRESS=%s\nACME_EMAIL=%s\n' \
             "$APP_IMAGE" "$SITE_ADDRESS" "$ACME_EMAIL" > deploy/aws/.env
+          # Into incoming/: the Deploy step moves them into place under deploy.sh's lock,
+          # so a reset or rollback running on the host never has its files changed mid-run.
+          ssh "$SSH_TARGET" "mkdir -p '$DEPLOY_DIR/incoming'"
           scp deploy/aws/docker-compose.yml deploy/aws/Caddyfile deploy/aws/.env deploy/aws/deploy.sh \
-            "$SSH_TARGET:$DEPLOY_DIR/"
+            "$SSH_TARGET:$DEPLOY_DIR/incoming/"
 
       # Snapshot, restart, wait for /health to report this commit; rolls back by itself
-      # if it does not (see deploy/aws/deploy.sh).
+      # if it does not (see deploy/aws/deploy.sh). Takes the host lock first, so it waits
+      # for a reset or rollback already running there.
       - name: Deploy
         env:
           GHCR_USER: ${{ github.actor }}
@@ -169,9 +173,16 @@ jobs:
           ssh "$SSH_TARGET" "GHCR_USER='$GHCR_USER' GHCR_TOKEN='$GHCR_TOKEN' DEPLOY_DIR='$DEPLOY_DIR' bash -s" <<'REMOTE'
           set -euo pipefail
           cd "$DEPLOY_DIR"
+          exec 9>.deploy.lock
+          flock -w 600 9 || { echo "::error::Another deploy, rollback or reset is still running on the host."; exit 1; }
+          # mv gives the scripts new files, so a deploy.sh waiting for the lock keeps reading
+          # its own copy. The Caddyfile is written over in place: it is a single-file bind
+          # mount, and a new file would not be seen by the running Caddy container.
+          mv -f incoming/deploy.sh incoming/docker-compose.yml incoming/.env .
+          cat incoming/Caddyfile > Caddyfile && rm -f incoming/Caddyfile
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
           trap 'docker logout ghcr.io >/dev/null' EXIT
-          bash ./deploy.sh deploy
+          DEPLOY_LOCK_HELD=1 bash ./deploy.sh deploy
           REMOTE
 
       - name: Public URL

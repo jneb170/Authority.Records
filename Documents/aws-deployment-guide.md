@@ -226,6 +226,7 @@ in `/opt/authority-records`.
 | Health | `curl -s https://authorityrecords.dev/health` (`{"status":"Healthy","revision":"<commit>"}`) |
 | Roll back the last deploy | `bash deploy.sh rollback` (previous image and the pre-deploy database snapshot) |
 | Reset the demo data now | **Actions → Demo reset → Run workflow**, or `bash deploy.sh reset` on the host |
+| Undo the last reset | `bash deploy.sh undo-reset` on the host (puts back the data the reset set aside; only for the image now running) |
 | Deploy an older commit | Re-run that commit's successful workflow run (**Actions → run → Re-run all jobs**) |
 
 ### Monitoring and rollback
@@ -260,11 +261,13 @@ to `/data/uploads/prereset`, and starts the app, whose migrations and demo seede
 the dataset again with dates relative to that day. `auth.db` is kept, so accounts,
 passwords, MFA enrolments and the roles you set in Admin, Users stay; any other change to
 the demo agency (records, settings, picklists) goes back to the seeded set. The app is down
-for under a minute. If it does not come back healthy, the script moves the earlier
-files back and the run fails, which emails you. The set-aside files stay until the next
-reset. The script refuses to run when the app is not healthy beforehand or when
-`app.env` has `Demo__Enabled=false`. To stop the nightly reset, set the repository variable
-`DEMO_RESET` to `off`.
+for under a minute. If it does not come back healthy, or the visitor check afterwards
+fails, the earlier files are moved back (`deploy.sh undo-reset`) and the run fails, which
+emails you. The set-aside files stay until the next reset. The script refuses to run when
+the app is not healthy beforehand or when `app.env`, `.env` or `docker-compose.yml` turns
+the demo off (`Demo__Enabled=false`). A reset and a deploy never run at the same time on
+the host: both take the lock in `deploy.sh`. To stop the nightly reset, set the repository
+variable `DEMO_RESET` to `off`; a run started by hand still runs.
 
 **Uptime alert within minutes (one-time setup).** The hourly check catches a site that is up
 but broken; an uptime service catches an outage quickly and can alert your phone. Use any
