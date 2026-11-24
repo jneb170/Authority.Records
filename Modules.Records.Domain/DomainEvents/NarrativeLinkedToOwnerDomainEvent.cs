@@ -6,4 +6,5 @@ public sealed record NarrativeLinkedToOwnerDomainEvent(
     Guid JurisdictionId,
     string OwnerType,
     Guid OwnerId,
-    int DisplayOrder) : DomainEvent;
+    int DisplayOrder,
+    bool IsSupplement = false) : DomainEvent;

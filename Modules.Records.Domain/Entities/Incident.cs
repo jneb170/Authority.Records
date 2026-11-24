@@ -38,6 +38,17 @@ public sealed partial class Incident
     /// <summary>The user who voided the incident.</summary>
     public Guid? VoidedByUserId { get; private set; }
 
+    public const int ReopenReasonMaxLength = 500;
+
+    /// <summary>Why the incident was last reopened after being closed. Null if it never was.</summary>
+    public string? ReopenReason { get; private set; }
+
+    /// <summary>When the incident was last reopened (UTC).</summary>
+    public DateTime? ReopenedAtUtc { get; private set; }
+
+    /// <summary>Who last reopened the incident.</summary>
+    public Guid? ReopenedByUserId { get; private set; }
+
     // Flat EF-mapped columns— kept separate so no migration is needed
     public string IncidentNum { get; private set; } = string.Empty;
     public string LocalNum { get; private set; } = string.Empty;
@@ -237,6 +248,76 @@ public sealed partial class Incident
         VoidedByUserId = context.UserId;
 
         AddDomainEvent(new IncidentVoidedDomainEvent(Id, context.UserId, trimmedReason, previousStatus));
+    }
+
+    // -------------------------------------------------------
+    // Reopen (issue #123)
+    // -------------------------------------------------------
+
+    /// <summary>
+    /// Returns a closed incident to Open, for example when a report was closed with a mistake
+    /// or new information has to go into the report itself rather than a supplement. A reason
+    /// is required and kept, with who reopened it and when, and the audit trail records every
+    /// reopen. Archived incidents are final and are not reopened. Like voiding, reopening
+    /// respects another user's active lock.
+    /// </summary>
+    public void Reopen(string reason, IModificationContext context, TimeSpan lockTimeout)
+    {
+        if (IsDeleted)
+        {
+            throw new DomainException(
+                "incident.reopen.deleted",
+                "Deleted incidents can't be reopened.");
+        }
+
+        if (Status != RecordStatus.Closed)
+        {
+            throw new DomainException(
+                "incident.reopen.not-closed",
+                Status == RecordStatus.Archived
+                    ? "Archived incidents are final and can't be reopened."
+                    : "Only closed incidents can be reopened.");
+        }
+
+        var trimmedReason = reason?.Trim() ?? string.Empty;
+        if (trimmedReason.Length == 0)
+        {
+            throw new DomainException(
+                "incident.reopen.reason-required",
+                "A reason is required to reopen an incident.");
+        }
+
+        if (trimmedReason.Length > ReopenReasonMaxLength)
+        {
+            throw new DomainException(
+                "incident.reopen.reason-too-long",
+                $"The reopen reason can't be longer than {ReopenReasonMaxLength} characters.");
+        }
+
+        if (IsLocked &&
+            LockedByUserId != context.UserId &&
+            !context.CanOverrideLocks &&
+            LockExpirationStrategy.IsLockActive(this, lockTimeout, Clock))
+        {
+            throw new DomainException(
+                "record.locked",
+                "This incident is being edited by another user. It can't be reopened until they release it.");
+        }
+
+        var previousStatus = Status;
+
+        Status           = RecordStatus.Open;
+        ReopenReason     = trimmedReason;
+        ReopenedAtUtc    = Clock.UtcNow;
+        ReopenedByUserId = context.UserId;
+
+        AddDomainEvent(new LifecycleStatusChangedDomainEvent<Incident>(
+            aggregateId: Id,
+            previousStatus: previousStatus,
+            newStatus: RecordStatus.Open,
+            changedByUserId: context.UserId,
+            isForced: false));
+        AddDomainEvent(new IncidentReopenedDomainEvent(Id, context.UserId, trimmedReason));
     }
 
     // -------------------------------------------------------

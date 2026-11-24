@@ -1,3 +1,5 @@
+using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
+using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
 
 namespace Modules.Records.UI.Services;
@@ -7,6 +9,8 @@ public interface IArrestService
     Task<ArrestDto?> GetByIdAsync(Guid id);
     Task<ArrestDto?> GetByRecordNumberAsync(long recordNumber);
     Task<IReadOnlyList<ArrestDto>> GetByJurisdictionAsync();
+    /// <summary>One page of the Arrests list, filtered and sorted in the database (issue #130).</summary>
+    Task<PagedResult<ArrestDto>> GetPageAsync(GetArrestsPageQuery query);
     Task<IReadOnlyList<ArrestDto>> GetByIncidentAsync(Guid incidentId);
     Task<IReadOnlyList<IncidentArrestLinkDto>> GetLinkedIncidentsAsync(Guid arrestId);
     Task<long> CreateAsync(Guid nameId, DateTime arrestedAt, IReadOnlyList<long> incidentRecordNumbers, string arrestNum = "", Guid? primaryIncidentId = null);

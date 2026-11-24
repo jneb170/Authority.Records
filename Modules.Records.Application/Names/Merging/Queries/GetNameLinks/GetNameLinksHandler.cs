@@ -65,29 +65,6 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
                     f.DraftedAtUtc)));
         }
 
-        // NIBRS victims and offenders. The agency filter limits them to the reader's agency.
-        var victims = await _db.Incidents
-            .AsNoTracking()
-            .SelectMany(i => i.Victims, (i, v) => new { v.Id, v.NameId, v.SequenceNumber, i.RecordNumber, i.IncidentNum, i.OccurredOn })
-            .Where(x => x.NameId == request.NameId)
-            .ToListAsync(cancellationToken);
-        links.AddRange(victims.Select(v => new NameLinkDto(
-            NameLinkRecordTypes.IncidentVictim, v.Id,
-            $"NIBRS victim {v.SequenceNumber:000} on incident {v.IncidentNum}",
-            $"/incidents/{v.RecordNumber}",
-            v.OccurredOn)));
-
-        var offenders = await _db.Incidents
-            .AsNoTracking()
-            .SelectMany(i => i.Offenders, (i, o) => new { o.Id, o.NameId, o.SequenceNumber, i.RecordNumber, i.IncidentNum, i.OccurredOn })
-            .Where(x => x.NameId == request.NameId)
-            .ToListAsync(cancellationToken);
-        links.AddRange(offenders.Select(o => new NameLinkDto(
-            NameLinkRecordTypes.IncidentOffender, o.Id,
-            $"NIBRS offender {o.SequenceNumber:00} on incident {o.IncidentNum}",
-            $"/incidents/{o.RecordNumber}",
-            o.OccurredOn)));
-
         var involvementRows = await _db.InvolvementReadModels
             .AsNoTracking()
             .Where(i => i.JurisdictionId == jurisdictionId && i.IndexType == MasterIndexTypes.Name && i.IndexEntryId == request.NameId)

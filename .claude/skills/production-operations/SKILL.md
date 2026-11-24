@@ -6,8 +6,9 @@ description: Running Authority.Records as a system a police department depends o
 # Production operations
 
 The live site is a public demo with fictional data. That shapes what exists today: one
-small instance, SQLite on a Docker volume, daily snapshots, migrations on startup, no
-alerting. All of that is reasonable for a demo and none of it is negligent. The work of
+small instance, SQLite on a Docker volume, daily snapshots, migrations on startup, a
+`/health` endpoint, automatic rollback of a failed deploy, an hourly visitor check whose
+failure emails the owner, and a nightly reset of the demo data. All of that is reasonable for a demo and none of it is negligent. The work of
 this skill is knowing exactly which parts would have to change before a department put
 real records in it, and operating what exists without losing data in the meantime.
 

@@ -1,0 +1,111 @@
+name: Demo reset
+
+# Returns the public demo to its seeded state every night (roadmap item 0.1), so the
+# next visitor sees the curated dataset instead of what earlier visitors changed, with
+# dates that stay relative to today. On the server, deploy/aws/deploy.sh reset sets
+# app.db and the uploaded mugshots aside and restarts the app; migrations and the demo
+# seeder then build the dataset again. Accounts (auth.db) are kept. If the app does not
+# come back healthy, the script puts the earlier data back and this run fails.
+#
+# Afterwards the site is checked as a visitor, as after a deploy. If that check fails
+# (for example, the app came up but the seeder did not fill app.db), deploy.sh undo-reset
+# puts the earlier data back. A failed run is the alert: GitHub emails the owner.
+#
+# 09:07 UTC is 03:07 in Texas in winter and 04:07 in summer. GitHub may start scheduled
+# runs late at busy times. To stop the nightly reset without editing this file, set the
+# repository variable DEMO_RESET to "off", in any case (a repository variable, not a
+# production-environment one: the job condition is checked before the environment's are
+# loaded). A run started by hand from the Actions tab ignores it.
+# GitHub turns scheduled workflows off after 60 days without repository activity;
+# re-enable it from the Actions tab if that happens.
+#
+# Uses the same secrets as the deploy job (production environment). It has its own
+# concurrency group on purpose: GitHub keeps one pending run per group, so sharing the
+# deploy job's group would let a queued reset cancel a queued deploy, or the other way
+# round. The host's lock (deploy.sh, .deploy.lock) keeps a reset and a deploy apart.
+
+on:
+  schedule:
+    - cron: '7 9 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-reset
+  cancel-in-progress: false
+
+jobs:
+  reset:
+    name: Reset the demo data
+    runs-on: ubuntu-latest
+    # Expression string comparison ignores case, so OFF and Off also stop it.
+    if: github.event_name == 'workflow_dispatch' || vars.DEMO_RESET != 'off'
+    environment: production
+    # Room for the host lock (up to 10 minutes behind a deploy), the health wait, an undo
+    # and the visitor check.
+    timeout-minutes: 30
+    env:
+      DEPLOY_DIR: /opt/authority-records
+      SSH_TARGET: ubuntu@${{ secrets.LIGHTSAIL_HOST }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure SSH
+        uses: ./.github/actions/lightsail-ssh
+        with:
+          host: ${{ secrets.LIGHTSAIL_HOST }}
+          ssh-key: ${{ secrets.LIGHTSAIL_SSH_KEY }}
+          known-hosts: ${{ secrets.LIGHTSAIL_KNOWN_HOSTS }}
+
+      # Runs the deploy.sh the last deploy copied to the server, so the reset always
+      # matches the version that is running. Detached from the SSH session (setsid, output
+      # to a log file), so cancelling this run or a dropped connection cannot kill it
+      # between setting the data aside and starting the app; the log is streamed here.
+      - name: Reset
+        run: ssh "$SSH_TARGET" "cd '$DEPLOY_DIR' && bash -s reset" < deploy/aws/run-detached.sh
+
+      - name: Install Playwright
+        run: |
+          npm install --no-save --no-package-lock playwright@1.63.0
+          npx playwright install --with-deps chromium
+
+      # The same URL the deploy job checks: DEMO_URL, else the first SITE_ADDRESS.
+      - name: Public URL
+        id: url
+        env:
+          DEMO_URL: ${{ vars.DEMO_URL }}
+          SITE_ADDRESS: ${{ vars.SITE_ADDRESS }}
+          HOST: ${{ secrets.LIGHTSAIL_HOST }}
+        run: |
+          url="$DEMO_URL"
+          if [ -z "$url" ]; then
+            first="$(printf '%s' "${SITE_ADDRESS%%,*}" | xargs)"
+            case "$first" in
+              :*)     url="http://$HOST$first" ;;   # e.g. ":80" before DNS is set up
+              http*)  url="$first" ;;
+              *)      url="https://$first" ;;
+            esac
+          fi
+          echo "url=${url%/}" >> "$GITHUB_OUTPUT"
+
+      - name: Check the site as a visitor
+        id: check
+        env:
+          DEMO_BASE_URL: ${{ steps.url.outputs.url }}
+          DEMO_SHOTS_DIR: ${{ runner.temp }}/shots
+        run: node scripts/demo-browser/check-deploy.js
+
+      - name: Undo the reset (the visitor check failed)
+        if: failure() && steps.check.outcome == 'failure'
+        run: ssh "$SSH_TARGET" "cd '$DEPLOY_DIR' && bash -s undo-reset" < deploy/aws/run-detached.sh"
+
+      - name: Upload screenshots
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: demo-reset-screenshots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore

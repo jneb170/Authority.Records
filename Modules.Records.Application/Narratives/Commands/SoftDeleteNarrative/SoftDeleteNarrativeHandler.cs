@@ -27,6 +27,7 @@ public sealed class SoftDeleteNarrativeHandler : IRequestHandler<SoftDeleteNarra
             ?? throw new InvalidOperationException("Narrative record not found.");
 
         await AgencyRecordAccess.EnsureCanAccessNarrativeAsync(_dbContext, narrative.Id, cancellationToken);
+        await IncidentNarrativeGuard.EnsureCanChangeAsync(_dbContext, narrative.Id, cancellationToken);
 
         narrative.SoftDelete(_tenantProvider.GetUserId());
 

@@ -55,6 +55,12 @@ ENV ASPNETCORE_ENVIRONMENT=Production \
     DataProtection__KeysPath=/data/keys \
     Mugshots__StoragePath=/data/uploads/mugshots
 
+# The commit the image was built from, reported by GET /health so the deploy can confirm
+# the new version is the one answering. Last, so a new commit does not invalidate the
+# layers above.
+ARG SOURCE_REVISION=unknown
+ENV App__Revision=$SOURCE_REVISION
+
 USER $APP_UID
 EXPOSE 8080
 ENTRYPOINT ["dotnet", "Modules.Records.UI.dll"]

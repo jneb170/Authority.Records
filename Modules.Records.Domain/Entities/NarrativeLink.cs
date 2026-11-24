@@ -21,6 +21,13 @@ public sealed class NarrativeLink : AggregateRoot, IMultiTenant
     public DateTime LinkedAtUtc { get; private set; }
     public Guid LinkedByUserId { get; private set; }
 
+    /// <summary>
+    /// True when the narrative was added to an opened incident as a supplement (written from the
+    /// case page) rather than as part of the report itself (issue #123). Supplements can still be
+    /// written once the report is closed.
+    /// </summary>
+    public bool IsSupplement { get; private set; }
+
     private NarrativeLink() { }
 
     public NarrativeLink(
@@ -29,7 +36,8 @@ public sealed class NarrativeLink : AggregateRoot, IMultiTenant
         string ownerType,
         Guid ownerId,
         Guid linkedByUserId,
-        int displayOrder)
+        int displayOrder,
+        bool isSupplement = false)
     {
         if (!NarrativeOwnerTypes.IsSupported(ownerType))
             throw new InvalidOperationException($"Unsupported narrative owner type '{ownerType}'.");
@@ -42,9 +50,10 @@ public sealed class NarrativeLink : AggregateRoot, IMultiTenant
         LinkedByUserId = linkedByUserId;
         LinkedAtUtc    = DateTime.UtcNow;
         DisplayOrder   = displayOrder;
+        IsSupplement   = isSupplement;
 
         AddDomainEvent(new NarrativeLinkedToOwnerDomainEvent(
-            Id, NarrativeId, JurisdictionId, OwnerType, OwnerId, DisplayOrder));
+            Id, NarrativeId, JurisdictionId, OwnerType, OwnerId, DisplayOrder, IsSupplement));
     }
 
     public void Unlink(Guid userId)

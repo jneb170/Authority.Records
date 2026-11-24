@@ -5,6 +5,7 @@ namespace Modules.Records.Domain.Common.Nibrs;
 /// <summary>
 /// A problem the NIBRS check found: the FBI error number, where it is and what to do.
 /// <paramref name="ItemId"/> is the offense, victim or offender, or null for the incident.
+/// <paramref name="ErrorNumber"/> is empty for an RMS check that is not an FBI edit.
 /// </summary>
 public sealed record NibrsFinding(
     string ErrorNumber,

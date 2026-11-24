@@ -14,6 +14,7 @@
 @inject NavigationManager Nav
 @inject IKeyboardShortcutService ShortcutService
 @inject ILocationService LocationService
+@inject IAgencyStateService AgencyState
 @using Modules.Records.Domain.Common
 @using Modules.Records.Domain.Common.Violations
 @using Modules.Records.Application.DTOs
@@ -29,6 +30,10 @@
 else if (_error is not null)
 {
     <div class="alert alert-danger">@_error</div>
+}
+else if (_citation is null)
+{
+    <RecordNotFound RecordType="Citation" RecordNumber="RecordNumber" ListUrl="/citations" ListLabel="citations" />
 }
 else if (_citation is not null)
 {
@@ -56,6 +61,8 @@ else if (_citation is not null)
             </div>
         </div>
         <div class="d-flex gap-2 align-items-center record-header-meta">
+            @if (_hasTexasCitationForm)
+            {
             <details class="print-dropdown">
                 <summary class="btn btn-outline-secondary btn-sm">
                     <i class="bi bi-printer-fill me-1"></i>Print Texas Citation
@@ -74,6 +81,7 @@ else if (_citation is not null)
                     </a>
                 </div>
             </details>
+            }
             <span class="record-pill @(_citation.IsIssued ? "record-pill-success" : "record-pill-warning")">
                 <i class="bi @(_citation.IsIssued ? "bi-check2-circle" : "bi-hourglass-split")" aria-hidden="true"></i>
                 <span>@(_citation.IsIssued ? "Issued" : "Pending")</span>
@@ -88,6 +96,27 @@ else if (_citation is not null)
 
     <StatusMessage Kind="error" Message="@_actionError" OnDismiss="() => _actionError = null" />
     <StatusMessage Kind="success" Message="@_saveSuccessMessage" OnDismiss="() => _saveSuccessMessage = null" />
+
+    @if (_issueProblems is { Count: > 0 })
+    {
+        <div class="alert @(_citation.IsIssued ? "alert-danger" : "alert-warning") py-2" role="status" data-testid="citation-issue-checklist">
+            @if (_citation.IsIssued)
+            {
+                <strong><i class="bi bi-exclamation-octagon-fill me-1" aria-hidden="true"></i>This citation was issued without everything a citation must carry.</strong>
+                <span> It prints marked "Draft — not valid". Missing:</span>
+            }
+            else
+            {
+                <strong><i class="bi bi-list-check me-1" aria-hidden="true"></i>Before this citation can be issued:</strong>
+            }
+            <ul class="mb-0 mt-1">
+                @foreach (var problem in _issueProblems)
+                {
+                    <li>@problem.Message</li>
+                }
+            </ul>
+        </div>
+    }
 
     <!-- Modify Mode Bar -->
     <div class="record-toolbar mb-3">
@@ -507,7 +536,7 @@ else if (_citation is not null)
             <div class="d-flex justify-content-between align-items-start gap-3 mb-3">
                 <div>
                     <h6 class="card-title mb-1">Vehicle</h6>
-                    <div class="text-muted small">Texas citation vehicle details stored directly on this citation.</div>
+                    <div class="text-muted small">Vehicle details stored directly on this citation.</div>
                 </div>
             </div>
 
@@ -519,7 +548,7 @@ else if (_citation is not null)
                         <div class="fw-medium">No vehicle data stored.</div>
                         @if (_canWrite)
                         {
-                            <div class="small mt-1">Enter modify mode to add the plate, state, make, style, and commercial flags needed for Texas printing.</div>
+                            <div class="small mt-1">Enter modify mode to add the plate, state, make, style, and commercial flags printed on the citation.</div>
                         }
                     </div>
                 </div>
@@ -595,8 +624,8 @@ else if (_citation is not null)
         <div class="card-body">
             <div class="d-flex justify-content-between align-items-start gap-3 mb-3">
                 <div>
-                    <h6 class="card-title mb-1">Texas Citation Mapping</h6>
-                    <div class="text-muted small">Core Texas offense, appearance, bond, and signature fields used by the printable UTC layout.</div>
+                    <h6 class="card-title mb-1">Citation Form Fields</h6>
+                    <div class="text-muted small">Offense, appearance, bond, and signature fields printed on the citation.</div>
                 </div>
             </div>
 
@@ -605,10 +634,10 @@ else if (_citation is not null)
                 <div class="record-related-empty-state">
                     <div class="empty-state">
                         <i class="bi bi-journal-text"></i>
-                        <div class="fw-medium">No Texas citation mapping data stored.</div>
+                        <div class="fw-medium">No citation form data stored.</div>
                         @if (_canWrite)
                         {
-                            <div class="small mt-1">Enter modify mode to capture violation, appearance, and signature fields for Texas printing.</div>
+                            <div class="small mt-1">Enter modify mode to capture violation, appearance, and signature fields printed on the citation.</div>
                         }
                     </div>
                 </div>
@@ -616,20 +645,24 @@ else if (_citation is not null)
             else
             {
                 <div class="row g-3">
+                    @* Docket and page number are fields of the Texas UTC form only. *@
+                    @if (_hasTexasCitationForm || HasTexasDetailsData)
+                    {
                     <div class="col-sm-6 col-md-3">
                         <label class="form-label mb-1">Docket Number</label>
                         <input type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
-                               readonly="@(!_modifyMode)"
+                               readonly="@(!_modifyMode || !_hasTexasCitationForm)"
                                @bind="_editTexasDocketNumber"
                                placeholder="—" />
                     </div>
                     <div class="col-sm-6 col-md-2">
                         <label class="form-label mb-1">Page Number</label>
                         <input type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
-                               readonly="@(!_modifyMode)"
+                               readonly="@(!_modifyMode || !_hasTexasCitationForm)"
                                @bind="_editTexasPageNumber"
                                placeholder="—" />
                     </div>
+                    }
                     <div class="col-sm-6 col-md-3">
                         <label class="form-label mb-1">Violation Source</label>
                         @if (_modifyMode)
@@ -930,6 +963,7 @@ else if (_citation is not null)
 
     private Guid _citationId;
     private CitationDto? _citation;
+    private IReadOnlyList<CitationIssueProblem>? _issueProblems;
     private IReadOnlyList<IncidentCitationLinkDto>? _linkedIncidents;
     private IReadOnlyList<RecordChargeDto>? _charges;
     private IReadOnlyList<IncidentDto>? _allIncidents;
@@ -1068,10 +1102,15 @@ else if (_citation is not null)
     // ?autoModify don't send a command the server will refuse. The buttons use <AuthorizeView>.
     private bool _canWrite;
 
+    /// <summary>The agency's state prints the Texas Uniform Traffic Citation (see <see cref="StateProfile"/>).</summary>
+    private bool _hasTexasCitationForm;
+
     protected override async Task OnInitializedAsync()
     {
         _editContext = new EditContext(_editVm);
         await ActiveAgencyContext.EnsureLoadedAsync();
+        // After the active agency is known, so the tenant provider answers for the selected agency.
+        _hasTexasCitationForm = (await AgencyState.GetAsync()).State.HasTexasCitationForm;
         _currentUserId = TenantProvider.GetUserId();
         await LoadAsync();
         await LoadLockTimeoutAsync();
@@ -1134,7 +1173,6 @@ else if (_citation is not null)
             _citation = await CitationService.GetByRecordNumberAsync(RecordNumber);
             if (_citation is not null)
                 _citationId = _citation.Id;
-            if (_citation is null) _error = "Citation not found.";
 
             if (_citation is not null && !_modifyMode)
             {
@@ -1166,6 +1204,7 @@ else if (_citation is not null)
 
                 _linkedIncidents = await CitationService.GetLinkedIncidentsAsync(_citationId);
                 _charges = await ChargeService.GetByCitationAsync(_citationId);
+                _issueProblems = await CitationService.GetIssueProblemsAsync(_citationId);
 
                 if (_modifyMode)
                     _allIncidents = await IncidentService.GetByJurisdictionAsync();
@@ -1535,7 +1574,15 @@ else if (_citation is not null)
         _lockTimeout = LockTimeout.FromConfigValue(cfg?.Value);
     }
 
-    private Task IssueAsync() => RunActionAsync(() => CitationService.IssueAsync(_citationId));
+    // Issuing checks the saved record, so unsaved edits are saved first (issue #124).
+    private async Task IssueAsync()
+    {
+        if (HasPendingChanges && !await TrySaveAsync())
+            return;
+
+        _saveSuccessMessage = null;
+        await RunActionAsync(() => CitationService.IssueAsync(_citationId));
+    }
 
     private async Task SoftDeleteAsync()
     {
@@ -2247,14 +2294,8 @@ else if (_citation is not null)
         }
     }
 
-    private static string FormatLocationDisplay(LocationDto loc)
-    {
-        var parts = new List<string>();
-        if (!string.IsNullOrWhiteSpace(loc.StreetNumber))  parts.Add(loc.StreetNumber);
-        if (!string.IsNullOrWhiteSpace(loc.StreetAddress)) parts.Add(loc.StreetAddress);
-        if (!string.IsNullOrWhiteSpace(loc.City))          parts.Add(loc.City);
-        return string.Join(" ", parts);
-    }
+    // Shared address format, street type included (#135).
+    private static string FormatLocationDisplay(LocationDto loc) => Modules.Records.Application.Locations.LocationAddressFormatter.ShortAddress(loc);
 
     private static string? NullIfWhiteSpace(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

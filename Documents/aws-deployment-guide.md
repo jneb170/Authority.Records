@@ -167,8 +167,13 @@ Push to `master` (or run **Actions → Build & Deploy (AWS Lightsail) → Run wo
 
 1. ✅ Build & Test
 2. ✅ Publish Image (`ghcr.io/<owner>/<repo>:<commit sha>`)
-3. ✅ Deploy to Lightsail: copies the compose stack, writes `.env`, pulls, restarts, and
-   waits for the app to answer before reporting success (prints app logs if it doesn't)
+3. ✅ Deploy to Lightsail: copies the compose stack and `deploy.sh`, writes `.env`, then
+   runs `deploy.sh deploy`, which snapshots the databases, restarts on the new image and
+   waits for `/health` to report the new commit, then reloads Caddy so a changed Caddyfile
+   takes effect. A Caddyfile Caddy rejects only raises a warning, and the last working one
+   is put back on disk; a rollback also puts back the Caddyfile from before the deploy. It then signs in from outside as a demo
+   visitor. If either check fails, the deploy rolls back by itself and the run fails (see
+   [Monitoring and rollback](#monitoring-and-rollback)).
 
 On first boot against the empty volume the app applies all SQLite migrations, seeds the
 demo account, and is ready at https://authorityrecords.dev.
@@ -220,7 +225,68 @@ in `/opt/authority-records`.
 | Proxy / TLS logs | `docker compose logs -f caddy` |
 | Restart | `docker compose restart app` |
 | Apply `app.env` changes | `docker compose up -d` |
-| Roll back | Re-run an earlier successful workflow run (**Actions → run → Re-run all jobs**), or edit `APP_IMAGE` in `.env` to an older `:<sha>` tag and `docker compose up -d` |
+| Health | `curl -s https://authorityrecords.dev/health` (`{"status":"Healthy","revision":"<commit>"}`) |
+| Roll back the last deploy | `bash deploy.sh rollback` (previous image and the pre-deploy database snapshot) |
+| Reset the demo data now | **Actions → Demo reset → Run workflow**, or `bash deploy.sh reset` on the host |
+| Undo the last reset | `bash deploy.sh undo-reset` on the host (puts back the data the reset set aside; only for the image now running) |
+| Deploy an older commit | Re-run that commit's successful workflow run (**Actions → run → Re-run all jobs**) |
+
+### Monitoring and rollback
+
+The demo is public and can be opened at any time, so three things guard it, and a nightly
+reset keeps its data in the seeded state.
+
+**Automatic rollback.** `deploy/aws/deploy.sh deploy` records the running image in
+`previous-image`, stops the app, copies the SQLite files to `/data/db/predeploy` on the
+`app-db` volume, and starts the new image. If `/health` does not report the new commit
+within about three minutes, it starts the previous image again and copies the snapshot back.
+The deploy job then opens the site from a GitHub runner, signs in with **Explore the live
+demo** and opens an incident (`scripts/demo-browser/check-deploy.js`). If that fails, the
+job runs `deploy.sh rollback`. Either way the workflow run fails and GitHub emails you.
+
+The snapshot is restored because migrations apply at startup and the older image may not
+run against the newer schema. Records visitors created between the deploy and the
+rollback are lost, which is acceptable only because the demo's data is fictional. The host
+keeps two app images, the current one and the previous one; older ones are removed after
+each successful deploy.
+
+**Hourly check.** `.github/workflows/demo-check.yml` runs the same visitor check against
+`https://authorityrecords.dev` every hour (set the repository variable `DEMO_URL` to check
+another address). A failed run emails you and appears in the GitHub mobile app. Run it on
+demand from **Actions → Demo check → Run workflow**. GitHub turns scheduled workflows off
+after 60 days without repository activity; turn it back on from the same page.
+
+**Nightly reset.** `.github/workflows/demo-reset.yml` runs `deploy.sh reset` on the host
+at 09:07 UTC (03:07 in Texas in winter, 04:07 in summer), then runs the visitor check.
+The script stops the app, moves `app.db` to `/data/db/prereset` and the uploaded mugshots
+to `/data/uploads/prereset`, and starts the app, whose migrations and demo seeder build
+the dataset again with dates relative to that day. `auth.db` is kept, so accounts,
+passwords, MFA enrolments and the roles you set in Admin, Users stay; any other change to
+the demo agency (records, settings, picklists) goes back to the seeded set. The app is down
+for under a minute. If it does not come back healthy, or the visitor check afterwards
+fails, the earlier files are moved back (`deploy.sh undo-reset`) and the run fails, which
+emails you. The set-aside files stay until the next reset. If putting them back fails,
+the script leaves `reset-undo-failed` in `/opt/authority-records` and refuses later resets
+until you recover the data from `/data/db/prereset` and remove that file. The script refuses
+to run when the app is not healthy beforehand or when the running app's environment turns
+the demo off (`Demo__Enabled=false`). A reset and a deploy never run at the same time on
+the host: both take the lock in `deploy.sh`. To stop the nightly reset, set the repository
+variable `DEMO_RESET` to `off`; a run started by hand still runs.
+
+**Uptime alert within minutes (one-time setup).** The hourly check catches a site that is up
+but broken; an uptime service catches an outage quickly and can alert your phone. Use any
+free service that checks a URL every few minutes and has a mobile app, for example
+UptimeRobot or Better Stack:
+
+1. Create an HTTP(S) monitor for `https://authorityrecords.dev/health`, interval 5
+   minutes, alerting when the status is not 200. Add a keyword check for `Healthy` if
+   the service offers one.
+2. Turn on push alerts in the service's phone app, and email as a fallback.
+3. Test it: on the host run `docker compose stop app`, wait for the alert, then
+   `docker compose start app`.
+
+`/health` is anonymous and returns only the status and the commit the image was built
+from. It queries both databases, so it fails if either is missing or unreadable.
 
 ### App settings & secrets
 
@@ -243,8 +309,9 @@ The dataset is seeded once and skipped once any Name exists in the demo jurisdic
 - **About panel links:** `About__AuthorName`, `About__LinkedInUrl`, `About__WebsiteUrl`
   and `About__GitHubUrl`. Set `About__Enabled=false` to hide the panel.
 - **Turn the demo off:** `Demo__Enabled=false`.
-- **Re-seed after visitors have changed the data:** stop the app, delete the demo
-  agency's records, and restart. The simplest way is to restore an instance snapshot.
+- **Re-seed after visitors have changed the data:** this happens every night (see
+  "Nightly reset" under [Monitoring and rollback](#monitoring-and-rollback)). To do it now,
+  run **Actions → Demo reset → Run workflow**.
 
 ### Backups
 

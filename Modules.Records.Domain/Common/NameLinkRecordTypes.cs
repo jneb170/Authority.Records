@@ -18,10 +18,10 @@ public static class NameLinkRecordTypes
     /// <summary>A person or business involved in a report in a role (victim, witness ...).</summary>
     public const string Involvement = "Involvement";
 
-    /// <summary>A victim on an incident's NIBRS victim segment (DE 25 type I or L).</summary>
+    /// <summary>A NIBRS victim segment on an incident. Moved by a merge or unmerge only.</summary>
     public const string IncidentVictim = "IncidentVictim";
 
-    /// <summary>An offender on an incident's NIBRS offender segment.</summary>
+    /// <summary>A NIBRS offender segment on an incident. Moved by a merge or unmerge only.</summary>
     public const string IncidentOffender = "IncidentOffender";
 
     /// <summary>A photo of the name. Moved by a merge only.</summary>
@@ -31,7 +31,7 @@ public static class NameLinkRecordTypes
     public const string Employer = "Employer";
 
     /// <summary>The records a reviewer can relink one at a time.</summary>
-    public static readonly IReadOnlyList<string> Relinkable = [Arrest, Citation, CaseFiling, Involvement, IncidentVictim, IncidentOffender];
+    public static readonly IReadOnlyList<string> Relinkable = [Arrest, Citation, CaseFiling, Involvement];
 
     public static bool IsRelinkable(string? recordType) => recordType is not null && Relinkable.Contains(recordType);
 

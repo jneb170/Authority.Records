@@ -15,6 +15,9 @@ public sealed class NarrativeLinkReadModel
     public int DisplayOrder { get; private set; }
     public DateTime LinkedAtUtc { get; private set; }
 
+    /// <summary>See <c>NarrativeLink.IsSupplement</c> (issue #123).</summary>
+    public bool IsSupplement { get; private set; }
+
     private NarrativeLinkReadModel() { } // EF Core materialization
 
     public static NarrativeLinkReadModel Create(
@@ -24,7 +27,8 @@ public sealed class NarrativeLinkReadModel
         string ownerType,
         Guid ownerId,
         int displayOrder,
-        DateTime linkedAtUtc)
+        DateTime linkedAtUtc,
+        bool isSupplement = false)
     {
         return new NarrativeLinkReadModel
         {
@@ -35,6 +39,7 @@ public sealed class NarrativeLinkReadModel
             OwnerId        = ownerId,
             DisplayOrder   = displayOrder,
             LinkedAtUtc    = linkedAtUtc,
+            IsSupplement   = isSupplement,
         };
     }
 }

@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -17,7 +17,9 @@ namespace Modules.Records.Application.Common.Behaviors;
 /// unbounded narrative/description fields); and</item>
 /// <item>a rolling per-window cap on how many records the account may create; and</item>
 /// <item>a rolling per-window cap on how many records all demo visitors together may create in the
-/// jurisdiction, so fresh per-visitor quotas can't be used to flood the demo.</item>
+/// jurisdiction, so fresh per-visitor quotas can't be used to flood the demo. Only records created
+/// by demo accounts count toward it (<see cref="IDemoAccountDirectory"/>), so an Admin's test-data
+/// run or the demo seeder doesn't use up the visitors' allowance (#131).</item>
 /// </list>
 /// </summary>
 public sealed class DemoRateLimitBehavior<TRequest, TResponse>
@@ -27,17 +29,20 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
     private readonly ICurrentUserContext _currentUser;
     private readonly ITenantProvider _tenantProvider;
     private readonly IApplicationDbContext _db;
+    private readonly IDemoAccountDirectory _demoAccounts;
     private readonly DemoRateLimitOptions _options;
 
     public DemoRateLimitBehavior(
         ICurrentUserContext currentUser,
         ITenantProvider tenantProvider,
         IApplicationDbContext db,
+        IDemoAccountDirectory demoAccounts,
         IOptions<DemoRateLimitOptions> options)
     {
         _currentUser = currentUser;
         _tenantProvider = tenantProvider;
         _db = db;
+        _demoAccounts = demoAccounts;
         _options = options.Value;
     }
 
@@ -115,19 +120,47 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
         if (sharedLimit <= 0)
             return;
 
+        // Count the window's records per creator, then keep only the creators that are demo
+        // accounts (#131): records made by an Admin's test-data run, the seeder or real users
+        // are not visitor traffic and must not lock visitors out.
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
-        var createdByEveryone =
-            await _db.Incidents.IgnoreQueryFilters().CountAsync(e => e.JurisdictionId == jurisdictionId && e.CreatedAt >= cutoff, cancellationToken)
-            + await _db.Arrests.IgnoreQueryFilters().CountAsync(e => e.JurisdictionId == jurisdictionId && e.CreatedAt >= cutoff, cancellationToken)
-            + await _db.Citations.IgnoreQueryFilters().CountAsync(e => e.JurisdictionId == jurisdictionId && e.CreatedAt >= cutoff, cancellationToken)
-            + await _db.Names.IgnoreQueryFilters().CountAsync(e => e.JurisdictionId == jurisdictionId && e.CreatedAt >= cutoff, cancellationToken)
-            + await _db.Locations.IgnoreQueryFilters().CountAsync(e => e.JurisdictionId == jurisdictionId && e.CreatedAt >= cutoff, cancellationToken)
-            + await _db.Mugshots.IgnoreQueryFilters().CountAsync(e => e.JurisdictionId == jurisdictionId && e.CreatedAt >= cutoff, cancellationToken);
+        var perCreator = new Dictionary<Guid, int>();
+        await AddCountsByCreator(_db.Incidents, jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddCountsByCreator(_db.Arrests, jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddCountsByCreator(_db.Citations, jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddCountsByCreator(_db.Names, jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddCountsByCreator(_db.Locations, jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddCountsByCreator(_db.Mugshots, jurisdictionId, cutoff, perCreator, cancellationToken);
 
-        if (createdByEveryone >= sharedLimit)
+        // Under the cap even counting everyone: no need to ask who the creators are.
+        if (perCreator.Values.Sum() < sharedLimit)
+            return;
+
+        var demoCreators = await _demoAccounts.FindDemoAccountsAsync(perCreator.Keys, cancellationToken);
+        var createdByVisitors = perCreator
+            .Where(p => demoCreators.Contains(p.Key))
+            .Sum(p => p.Value);
+
+        if (createdByVisitors >= sharedLimit)
             throw new DemoLimitExceededException(
                 $"The demo is busy: visitors have created {sharedLimit} records in the last {_options.WindowMinutes} minutes. " +
                 "Please try again a little later.");
+    }
+
+    private static async Task AddCountsByCreator<T>(
+        DbSet<T> set, Guid jurisdictionId, DateTime cutoff, Dictionary<Guid, int> perCreator,
+        CancellationToken cancellationToken)
+        where T : Domain.Common.Primitives.AggregateRoot, IMultiTenant
+    {
+        // IgnoreQueryFilters so soft-deleted records still count, as in the per-account cap.
+        var rows = await set.IgnoreQueryFilters()
+            .Where(e => e.JurisdictionId == jurisdictionId && e.CreatedAt >= cutoff)
+            .GroupBy(e => e.CreatedBy)
+            .Select(g => new { CreatedBy = g.Key, Count = g.Count() })
+            .ToListAsync(cancellationToken);
+
+        foreach (var row in rows)
+            perCreator[row.CreatedBy] = perCreator.GetValueOrDefault(row.CreatedBy) + row.Count;
     }
 
     private static Task<int> CountSince<T>(

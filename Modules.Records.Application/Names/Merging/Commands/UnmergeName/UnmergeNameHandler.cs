@@ -90,42 +90,6 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
             Count(moved);
         }
 
-        // A NIBRS victim or offender removed since the merge, or relinked away from the survivor,
-        // or whose incident has since gained the retired person in the same segment, stays.
-        var victimIds = Ids(merge, NameMergeEntryKinds.IncidentVictim);
-        var offenderIds = Ids(merge, NameMergeEntryKinds.IncidentOffender);
-        var nibrsFound = 0;
-        if (victimIds.Count + offenderIds.Count > 0)
-        {
-            var incidents = await _db.Incidents
-                .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
-                .Where(i => i.JurisdictionId == jurisdictionId
-                            && (i.Victims.Any(v => victimIds.Contains(v.Id)) || i.Offenders.Any(o => offenderIds.Contains(o.Id))))
-                .ToListAsync(cancellationToken);
-            foreach (var incident in incidents)
-            {
-                var timeout = await locks.TimeoutForAsync(incident.AgencyId, cancellationToken);
-                foreach (var victim in incident.Victims.Where(v => victimIds.Contains(v.Id)))
-                {
-                    nibrsFound++;
-                    var moved = victim.NameId == survivorId && !incident.HasVictimNamed(retiredId);
-                    if (moved)
-                        locks.Move(incident.AgencyId, () => incident.MoveVictimNameLink(victim.Id, survivorId, retiredId, merge.Id, null, userId, timeout));
-                    Count(moved);
-                }
-
-                foreach (var offender in incident.Offenders.Where(o => offenderIds.Contains(o.Id)))
-                {
-                    nibrsFound++;
-                    var moved = offender.NameId == survivorId && !incident.HasOffenderNamed(retiredId);
-                    if (moved)
-                        locks.Move(incident.AgencyId, () => incident.MoveOffenderNameLink(offender.Id, survivorId, retiredId, merge.Id, null, userId, timeout));
-                    Count(moved);
-                }
-            }
-        }
-        kept += victimIds.Count + offenderIds.Count - nibrsFound;
-
         // An involvement unlinked since the merge stays as history with the survivor.
         var involvementIds = Ids(merge, NameMergeEntryKinds.Involvement);
         var involvements = await _db.NameInvolvements
@@ -140,6 +104,32 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
             Count(moved);
         }
         kept += involvementIds.Count - involvements.Count;
+
+        // A segment removed since the merge, relinked to someone else, or whose incident now lists
+        // the retired name in the same segment, stays as it is.
+        var victimIds = Ids(merge, NameMergeEntryKinds.IncidentVictim);
+        var offenderIds = Ids(merge, NameMergeEntryKinds.IncidentOffender);
+        var segmentIds = victimIds.Concat(offenderIds).ToHashSet();
+        var nibrsIncidentIds = merge.EntriesOf(NameMergeEntryKinds.IncidentVictim)
+            .Concat(merge.EntriesOf(NameMergeEntryKinds.IncidentOffender))
+            .Select(e => Guid.TryParse(e.Detail, out var id) ? id : Guid.Empty)
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .ToList();
+        var nibrsMovedBack = 0;
+        foreach (var incident in await _db.Incidents
+                     .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+                     .Where(i => i.JurisdictionId == jurisdictionId && nibrsIncidentIds.Contains(i.Id))
+                     .ToListAsync(cancellationToken))
+        {
+            var timeout = await locks.TimeoutForAsync(incident.AgencyId, cancellationToken);
+            IncidentNibrsNameLinkMove? back = null;
+            locks.Move(incident.AgencyId,
+                () => back = incident.MoveNibrsNameLinks(survivorId, retiredId, merge.Id, userId, timeout, segmentIds));
+            nibrsMovedBack += (back!.VictimId is null ? 0 : 1) + (back.OffenderId is null ? 0 : 1);
+        }
+        movedBack += nibrsMovedBack;
+        kept += segmentIds.Count - nibrsMovedBack;
 
         var photoEntries = merge.EntriesOf(NameMergeEntryKinds.Mugshot).ToDictionary(e => e.ItemId!.Value);
         var photoIds = photoEntries.Keys.ToList();

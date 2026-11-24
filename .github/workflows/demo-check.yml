@@ -1,0 +1,51 @@
+name: Demo check
+
+# The public demo can be opened at any time (by a prospective client or employer
+# following a link), so it is checked every hour the way a visitor uses it: /health,
+# "Explore the live demo", the incident list, one incident. A failed run is GitHub's
+# alert: it emails the owner and shows in the GitHub mobile app. For alerts within
+# minutes, also point an external uptime monitor at /health (see
+# Documents/aws-deployment-guide.md, "Monitoring and rollback").
+#
+# Each run signs in one demo visitor account, which expires like any other.
+# GitHub turns scheduled workflows off after 60 days without repository activity;
+# re-enable it from the Actions tab if that happens.
+
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-check
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check the demo as a visitor
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Playwright
+        run: |
+          npm install --no-save --no-package-lock playwright@1.63.0
+          npx playwright install --with-deps chromium
+
+      - name: Check the site
+        env:
+          DEMO_BASE_URL: ${{ vars.DEMO_URL || 'https://authorityrecords.dev' }}
+          DEMO_SHOTS_DIR: ${{ runner.temp }}/shots
+        run: node scripts/demo-browser/check-deploy.js
+
+      - name: Upload screenshots
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: demo-check-screenshots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore

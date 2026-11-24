@@ -19,6 +19,7 @@ public sealed class IncidentReadModelConfiguration : IEntityTypeConfiguration<In
         builder.Property(x => x.Status).IsRequired().HasMaxLength(50);
 
         builder.Property(x => x.VoidReason).HasMaxLength(Incident.VoidReasonMaxLength).IsRequired(false);
+        builder.Property(x => x.ReopenReason).HasMaxLength(Incident.ReopenReasonMaxLength).IsRequired(false);
 
         builder.HasIndex(x => x.JurisdictionId);
         builder.HasIndex(x => x.Status);

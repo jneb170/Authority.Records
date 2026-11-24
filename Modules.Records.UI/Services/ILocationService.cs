@@ -1,4 +1,6 @@
+using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 
 namespace Modules.Records.UI.Services;
 
@@ -7,6 +9,8 @@ public interface ILocationService
     Task<LocationDto?> GetByIdAsync(Guid id);
     Task<LocationDto?> GetByRecordNumberAsync(long recordNumber);
     Task<IReadOnlyList<LocationDto>> GetByJurisdictionAsync();
+    /// <summary>One page of the Locations list, filtered and sorted in the database (issue #130).</summary>
+    Task<PagedResult<LocationDto>> GetPageAsync(GetLocationsPageQuery query);
     Task<IReadOnlyList<LocationDto>> SearchAsync(
         string? addressContains = null,
         string? city            = null,

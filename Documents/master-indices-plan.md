@@ -387,6 +387,20 @@ job feeding a review queue.
   as the identity fields are filled (300 ms after the last change; an SSN only once it has nine
   digits) and lists up to ten candidates with their evidence and links that open in a new tab.
   It only reads.
+- **Duplicate check on create** (issue #128): the panel only advises, so `CreateNameHandler` runs
+  `NameMatchFinder` again on save and `NameCreateDuplicateCheck` decides per candidate. The same
+  FBI number, SID, or licence number and state, with the name agreeing and no conflict, blocks
+  (agency setting `NameDuplicateIdentifierMatch`: `Block` default, or `RequireReason`). The same
+  identifier with a conflict or another name, or the same SSN, needs a reason. Any other strong
+  match (same name and date of birth) needs confirmation (`NameDuplicateStrongMatch`: `Confirm`
+  default, or `RequireReason`). A stopped create throws `PossibleDuplicateNameException` with the
+  candidates; the caller sends it again with `ReviewedMatchNameIds` (a confirmation covers only
+  the candidates shown) and `NotDuplicateReason`, and the create is audited as
+  `NameCreatedDespiteMatches` with evidence codes and the reason. `Components/NameDuplicateReview.razor`
+  shows the candidates on `NameCreate.razor` and in the quick create of `NameSearchModal.razor`
+  (arrests, citations, incident persons), with "use this record" and "create anyway". No unique
+  index on licence number and state: the override, merged-away records and existing data would
+  all break it.
 - **Duplicate job and queue**: `NameDuplicateCandidate` (one row per pair, smaller id first) with
   Open, Dismissed ("not the same") and Closed (no longer matches, or a name was deleted). The scan
   (`Names/Duplicates/Commands/ScanNameDuplicates`) runs `NameMatchFinder` for each name created or
@@ -435,12 +449,10 @@ retired record as an ordinary name.
   date of birth added or removed, and each report link, photo and employer row moved.
 - **Links** (`Names/Merging/Commands/MergeNames`): arrests (`Arrest.MoveNameLink`), citation and
   filing defendants (`MoveDefendantLink`), current report involvements (`NameInvolvement.MoveToName`,
-  keeping role and sequence number), NIBRS victims and offenders (`Incident.MoveVictimNameLink`,
-  `MoveOffenderNameLink`, keeping the age, sex, race and ethnicity reported), photos (`MugshotLink.MoveToOwner`) and other names' employer
+  keeping role and sequence number), photos (`MugshotLink.MoveToOwner`) and other names' employer
   rows naming a merged business (`Name.MoveEmployerLink`) move in every agency of the jurisdiction,
   deleted reports and deleted employees included, in one save. An involvement whose report already
-  lists the survivor in the same role stays on the retired name and is counted, as does a NIBRS
-  victim or offender whose incident already has the survivor in that segment. A report someone
+  lists the survivor in the same role stays on the retired name and is counted. A report someone
   else has open for editing stops the merge; a lock past its agency's timeout counts as free, and
   another agency's report is not named in the message (issue #118). Snapshots on reports (`ArrestNameSnapshot`, `CitationNameSnapshot`,
   stored filing packets) are not touched. Each move raises `NameLinkMovedDomainEvent` from the
@@ -451,13 +463,11 @@ retired record as an ordinary name.
   merge, rows and links go back if they are still on the survivor, aliases and dates of birth the
   merge added are removed, and the queue pair returns to Open. Anything added to the survivor since
   stays. Refused while the survivor has itself been merged into a third record.
-- **Relink** (`Commands/RelinkNameRecord`): one arrest, citation, filing, involvement or NIBRS
-  victim or offender of the reviewer's own agency moves to another name with a reason; an
-  involvement is refused when the report already lists the target in that role, and a victim or
-  offender when the incident already has the target in that segment.
+- **Relink** (`Commands/RelinkNameRecord`): one arrest, citation, filing or involvement of the
+  reviewer's own agency moves to another name with a reason; an involvement is refused when the
+  report already lists the target in that role.
 - **Retired numbers resolve**: `GetNameByRecordNumber`/`GetNameById` return a retired name with
-  the survivor's number; commands that link a report to a name, prosecutor filings and NIBRS
-  victims and offenders included, follow
+  the survivor's number; commands that link a report to a name, prosecutor filings included, follow
   a retired id to its survivor (`Names/Merging/ActiveNames.cs`), so a form opened before the merge
   saves cleanly. Retired names
   are left out of name lists, search, matching and match keys; the scan closes their open pairs

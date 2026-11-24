@@ -29,6 +29,10 @@ else if (_error is not null)
 {
     <div class="alert alert-danger">@_error</div>
 }
+else if (_location is null)
+{
+    <RecordNotFound RecordType="Location" RecordNumber="RecordNumber" ListUrl="/locations" ListLabel="locations" />
+}
 else if (_location is not null)
 {
     <div style="display:contents" @onchange="OnEditActivity">
@@ -694,7 +698,7 @@ else if (_location is not null)
         try
         {
             _location = await LocationService.GetByRecordNumberAsync(RecordNumber);
-            if (_location is null) { _error = "Location not found."; return; }
+            if (_location is null) return; // rendered by <RecordNotFound> (#129)
             _locationId = _location.Id;
 
             if (!_modifyMode)
@@ -890,22 +894,9 @@ else if (_location is not null)
         await MapsInterop.DisposeAsync();
     }
 
-    private static string FormatAddressTitle(LocationDto loc)
-    {
-        var parts = new List<string>();
-        if (!string.IsNullOrWhiteSpace(loc.StreetNumber)) parts.Add(loc.StreetNumber);
-        parts.Add(loc.StreetAddress);
-        parts.Add(loc.City);
-        return string.Join(" ", parts);
-    }
+    // Shared address format, street type included (#135).
+    private static string FormatAddressTitle(LocationDto loc) => Modules.Records.Application.Locations.LocationAddressFormatter.ShortAddress(loc);
 
-    private static string FormatFullAddress(LocationDto loc)
-    {
-        var parts = new List<string>();
-        if (!string.IsNullOrWhiteSpace(loc.StreetNumber)) parts.Add(loc.StreetNumber);
-        parts.Add(loc.StreetAddress);
-        if (!string.IsNullOrWhiteSpace(loc.City)) parts.Add($"{loc.City},");
-        if (!string.IsNullOrWhiteSpace(loc.Zip)) parts.Add(loc.Zip);
-        return string.Join(" ", parts);
-    }
+    // Shared address format, street type included (#135).
+    private static string FormatFullAddress(LocationDto loc) => Modules.Records.Application.Locations.LocationAddressFormatter.FullAddress(loc);
 }

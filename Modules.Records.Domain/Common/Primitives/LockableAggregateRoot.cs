@@ -14,9 +14,28 @@ public abstract class LockableAggregateRoot<TAggregate>
 
     public Guid? LockedByUserId { get; protected set; }
     public DateTime? LockedAtUtc { get; protected set; }
+    /// <summary>
+    /// True while lock columns are set. This is the stored state only: a lock past its timeout
+    /// stays set until its owner releases it, someone acquires over it, or the cleanup sweep
+    /// clears it. Use <see cref="IsLockActive"/> to ask whether the lock is still held (#127).
+    /// </summary>
     public bool IsLocked =>
         LockedByUserId.HasValue &&
         LockedAtUtc.HasValue;
+
+    /// <summary>
+    /// True while a lock is held and has not yet passed <paramref name="lockTimeout"/>. An expired
+    /// lock counts as free whether or not the cleanup sweep has cleared it yet (#127).
+    /// </summary>
+    public bool IsLockActive(TimeSpan lockTimeout) =>
+        LockExpirationStrategy.IsLockActive((TAggregate)this, lockTimeout, Clock);
+
+    /// <summary>
+    /// The user holding a lock that has not timed out, or null when the record is unlocked or the
+    /// lock has expired.
+    /// </summary>
+    public Guid? GetActiveLockHolder(TimeSpan lockTimeout) =>
+        IsLockActive(lockTimeout) ? LockedByUserId : null;
 
     // ----------------------------------------------------
     // Public Lock API
@@ -48,7 +67,7 @@ public abstract class LockableAggregateRoot<TAggregate>
         }
 
         LockedByUserId = context.UserId;
-        LockedAtUtc = DateTime.UtcNow;
+        LockedAtUtc = Clock.UtcNow;
 
         AddDomainEvent(new LockAcquiredDomainEvent<TAggregate>(Id, context.UserId));
     }
@@ -66,7 +85,7 @@ public abstract class LockableAggregateRoot<TAggregate>
                 "User must own the lock to renew it.");
         }
 
-        LockedAtUtc = DateTime.UtcNow;
+        LockedAtUtc = Clock.UtcNow;
     }
 
     public virtual void ReleaseLock(IModificationContext context)
@@ -117,7 +136,7 @@ public abstract class LockableAggregateRoot<TAggregate>
 
     /// <summary>True while another user holds a lock that has not yet timed out.</summary>
     public bool IsLockedByAnother(Guid userId, TimeSpan lockTimeout) =>
-        IsLocked && LockedByUserId != userId && LockExpirationStrategy.IsLockActive((TAggregate)this, lockTimeout, Clock);
+        IsLocked && LockedByUserId != userId && IsLockActive(lockTimeout);
 
     protected virtual void EnsureCanLock(IModificationContext context)
     {

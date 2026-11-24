@@ -7,6 +7,9 @@
 @inject IKeyboardShortcutService ShortcutService
 @inject IUserLookupService UserLookupService
 @using Modules.Records.Application.DTOs
+@using Modules.Records.Application.Common.Paging
+@using Modules.Records.Application.Names.Queries.GetNamesPage
+@using Modules.Records.Application.Names.Queries.SearchNames
 @using Modules.Records.Domain.Common
 @using Modules.Records.UI.Services
 
@@ -101,7 +104,7 @@
 }
 </div>
 
-@if (!_loading && _error is null && _names is not null)
+@if (!_loading && _error is null && _page is not null)
 {
     <div class="list-results-summary">
         <div class="list-results-count">
@@ -126,7 +129,7 @@
 {
     <LoadingSpinner />
 }
-else if (_names is not null)
+else if (_page is not null)
 {
         <div class="table-responsive list-table-shell">
         <table class="table table-hover list-page-table">
@@ -156,13 +159,13 @@ else if (_names is not null)
                 </tr>
             </thead>
             <tbody>
-                @if (!SortedNames.Any())
+                @if (Rows.Count == 0)
                 {
                     <EmptyState Columns="@(_canDelete ? 9 : 8)"
                                 Message="@(ActiveFilterCount > 0 ? "No names match your filters." : "No names recorded.")"
                                 SubMessage="@(ActiveFilterCount > 0 ? "Adjust or clear the filters above to see more results." : "Create a name record to build your Master Name Index.")" />
                 }
-                @foreach (var n in SortedNames)
+                @foreach (var n in Rows)
                 {
                     <tr>
                         @if (_canDelete)
@@ -189,6 +192,9 @@ else if (_names is not null)
             </tbody>
         </table>
         </div>
+        <ListPager PageNumber="@_page.PageNumber" PageSize="@_page.PageSize" TotalCount="@_page.TotalCount"
+                   ItemCount="@Rows.Count" Disabled="@_paging" AriaLabel="Name list pages"
+                   OnPageChanged="GoToPageAsync" OnPageSizeChanged="ChangePageSizeAsync" />
 }
 
 <ConfirmDialog Visible="_showDeleteConfirm"
@@ -199,9 +205,10 @@ else if (_names is not null)
 
 @code {
     private bool _filterExpanded = false;
-    private IReadOnlyList<NameDto>? _names;
+    private PagedResult<NameDto>? _page;
     private Dictionary<Guid, string> _lockUserNames = [];
     private bool _loading = true;
+    private bool _paging;
     private string? _error;
     private string? _successMessage;
 
@@ -210,33 +217,38 @@ else if (_names is not null)
     private Guid   _deleteTargetId;
     private string _deleteTargetName = string.Empty;
 
-    // Sort state
-    private string _sortColumn    = "num";
+    // Sort and page state. Filtering, sorting and paging all run in the database (issue #130),
+    // so the circuit holds one page of names, not the whole index.
+    private string _sortColumn    = NameListSortFields.RecordNumber;
     private bool   _sortAscending = false;
+    private int    _pageNumber    = 1;
+    private int    _pageSize      = ListPaging.DefaultPageSize;
 
-    private IEnumerable<NameDto> SortedNames =>
-        _names is null ? [] :
-        (_sortColumn, _sortAscending) switch
-        {
-            ("num",       true)  => _names.OrderBy(x => x.RecordNumber),
-            ("num",       false) => _names.OrderByDescending(x => x.RecordNumber),
-            ("type",      true)  => _names.OrderBy(x => x.NameType),
-            ("type",      false) => _names.OrderByDescending(x => x.NameType),
-            ("lastname",  true)  => _names.OrderBy(x => x.LastOrBusinessName),
-            ("lastname",  false) => _names.OrderByDescending(x => x.LastOrBusinessName),
-            ("firstname", true)  => _names.OrderBy(x => x.FirstName),
-            ("firstname", false) => _names.OrderByDescending(x => x.FirstName),
-            ("dob",       true)  => _names.OrderBy(x => x.DateOfBirth),
-            ("dob",       false) => _names.OrderByDescending(x => x.DateOfBirth),
-            ("age",       true)  => _names.OrderByDescending(x => x.DateOfBirth),   // older DOB = greater age
-            ("age",       false) => _names.OrderBy(x => x.DateOfBirth),
-            _                    => _names.OrderByDescending(x => x.DateOfBirth),
-        };
+    // The filters last applied with Search. Paging and sorting use these, not filter fields
+    // edited since and not yet searched.
+    private NameSearchCriteria? _appliedCriteria;
 
-    private void SortBy(string column)
+    private IReadOnlyList<NameDto> Rows => _page?.Items ?? [];
+
+    private async Task SortBy(string column)
     {
         if (_sortColumn == column) _sortAscending = !_sortAscending;
         else { _sortColumn = column; _sortAscending = true; }
+        _pageNumber = 1;
+        await LoadPageAsync(showSpinner: false);
+    }
+
+    private async Task GoToPageAsync(int page)
+    {
+        _pageNumber = page;
+        await LoadPageAsync(showSpinner: false);
+    }
+
+    private async Task ChangePageSizeAsync(int size)
+    {
+        _pageSize = size;
+        _pageNumber = 1;
+        await LoadPageAsync(showSpinner: false);
     }
 
     private void ToggleFilter() => _filterExpanded = !_filterExpanded;
@@ -260,7 +272,7 @@ else if (_names is not null)
     private Guid? _filterEyeColorId;
     private string _filterDlNumber = string.Empty;
     private Guid? _filterDlStateId;
-    private int VisibleCount => _names?.Count ?? 0;
+    private int VisibleCount => _page?.TotalCount ?? 0;
     private int ActiveFilterCount =>
         (string.IsNullOrWhiteSpace(_filterNameType) ? 0 : 1) +
         (string.IsNullOrWhiteSpace(_filterNameContains) ? 0 : 1) +
@@ -287,19 +299,7 @@ else if (_names is not null)
         _canDelete = await AuthState.IsInRoleGroupAsync(RoleGroups.AdminOrSupervisor);
         _canWrite = await AuthState.IsInRoleGroupAsync(RoleGroups.RecordWriters);
         ShortcutService.OnNew += HandleShortcutNew;
-        try
-        {
-            _names = await NameService.GetByJurisdictionAsync();
-            await ResolveLockedNamesAsync();
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
-        }
-        finally
-        {
-            _loading = false;
-        }
+        await LoadPageAsync(showSpinner: true);
     }
 
     private void HandleShortcutNew() => InvokeAsync(() => { if (_canWrite) Nav.NavigateTo("/names/create"); });
@@ -309,11 +309,38 @@ else if (_names is not null)
     private string? GetLockName(Guid? userId) =>
         userId.HasValue ? _lockUserNames.GetValueOrDefault(userId.Value) : null;
 
+    /// <summary>Reads the current page with the applied filters and sort.</summary>
+    private async Task LoadPageAsync(bool showSpinner)
+    {
+        if (showSpinner) _loading = true;
+        _paging = true;
+        _error = null;
+        try
+        {
+            _page = await NameService.GetPageAsync(new GetNamesPageQuery(
+                Criteria: _appliedCriteria,
+                SortField: _sortColumn,
+                SortDescending: !_sortAscending,
+                PageNumber: _pageNumber,
+                PageSize: _pageSize));
+            _pageNumber = _page.PageNumber; // a page past the end comes back as the last page
+            await ResolveLockedNamesAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+            _paging = false;
+        }
+    }
+
     private async Task ResolveLockedNamesAsync()
     {
-        if (_names is null) return;
-        var ids = _names.Where(n => n.IsLocked && n.LockedByUserId.HasValue)
-                        .Select(n => n.LockedByUserId!.Value).Distinct();
+        var ids = Rows.Where(n => n.IsLocked && n.LockedByUserId.HasValue)
+                      .Select(n => n.LockedByUserId!.Value).Distinct();
         _lockUserNames = await UserLookupService.GetDisplayNamesAsync(ids);
     }
 
@@ -332,50 +359,45 @@ else if (_names is not null)
         try
         {
             await NameService.SoftDeleteAsync(_deleteTargetId);
-            _names = await NameService.GetByJurisdictionAsync();
-            await ResolveLockedNamesAsync();
-            _successMessage = string.IsNullOrWhiteSpace(_deleteTargetName)
-                ? "Name deleted."
-                : $"Name \"{_deleteTargetName}\" deleted.";
-        }
-        catch (Exception ex) { _error = ex.Message; }
-    }
-
-    private async Task RunSearchAsync()
-    {
-        _loading = true;
-        _error = null;
-        try
-        {
-            var today      = Clock.Today;
-            var dobFrom    = _filterDobFrom;
-            var dobTo      = _filterDobTo;
-
-            // Age filters override DOB filters when provided
-            if (_filterAgeMin.HasValue) dobTo   = today.AddYears(-_filterAgeMin.Value);
-            if (_filterAgeMax.HasValue) dobFrom = today.AddYears(-(_filterAgeMax.Value + 1)).AddDays(1);
-
-            _names = await NameService.SearchAsync(
-                nameType:              string.IsNullOrWhiteSpace(_filterNameType) ? null : _filterNameType,
-                nameContains:          string.IsNullOrWhiteSpace(_filterNameContains) ? null : _filterNameContains,
-                sexId:                 _filterSexId,
-                raceId:                _filterRaceId,
-                dateOfBirthFrom:       dobFrom,
-                dateOfBirthTo:         dobTo,
-                hairColorId:           _filterHairColorId,
-                eyeColorId:            _filterEyeColorId,
-                driversLicenseNumber:  string.IsNullOrWhiteSpace(_filterDlNumber) ? null : _filterDlNumber,
-                driversLicenseStateId: _filterDlStateId);
-            await ResolveLockedNamesAsync();
         }
         catch (Exception ex)
         {
             _error = ex.Message;
+            return;
         }
-        finally
+
+        await LoadPageAsync(showSpinner: false);
+        if (_error is null)
         {
-            _loading = false;
+            _successMessage = string.IsNullOrWhiteSpace(_deleteTargetName)
+                ? "Name deleted."
+                : $"Name \"{_deleteTargetName}\" deleted.";
         }
+    }
+
+    private async Task RunSearchAsync()
+    {
+        var today      = Clock.Today;
+        var dobFrom    = _filterDobFrom;
+        var dobTo      = _filterDobTo;
+
+        // Age filters override DOB filters when provided
+        if (_filterAgeMin.HasValue) dobTo   = today.AddYears(-_filterAgeMin.Value);
+        if (_filterAgeMax.HasValue) dobFrom = today.AddYears(-(_filterAgeMax.Value + 1)).AddDays(1);
+
+        _appliedCriteria = new NameSearchCriteria(
+            NameType:              string.IsNullOrWhiteSpace(_filterNameType) ? null : _filterNameType,
+            NameContains:          string.IsNullOrWhiteSpace(_filterNameContains) ? null : _filterNameContains,
+            SexId:                 _filterSexId,
+            RaceId:                _filterRaceId,
+            DateOfBirthFrom:       dobFrom,
+            DateOfBirthTo:         dobTo,
+            HairColorId:           _filterHairColorId,
+            EyeColorId:            _filterEyeColorId,
+            DriversLicenseNumber:  string.IsNullOrWhiteSpace(_filterDlNumber) ? null : _filterDlNumber,
+            DriversLicenseStateId: _filterDlStateId);
+        _pageNumber = 1;
+        await LoadPageAsync(showSpinner: true);
     }
 
     private async Task ClearFiltersAsync()
@@ -392,21 +414,9 @@ else if (_names is not null)
         _filterEyeColorId = null;
         _filterDlNumber = string.Empty;
         _filterDlStateId = null;
-        _loading = true;
-        _error = null;
-        try
-        {
-            _names = await NameService.GetByJurisdictionAsync();
-            await ResolveLockedNamesAsync();
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
-        }
-        finally
-        {
-            _loading = false;
-        }
+        _appliedCriteria = null;
+        _pageNumber = 1;
+        await LoadPageAsync(showSpinner: true);
     }
 
     private int? ComputeAge(DateTime? dob)

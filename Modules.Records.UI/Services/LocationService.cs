@@ -11,6 +11,8 @@ using Modules.Records.Application.Locations.Queries.GetLocationById;
 using Modules.Records.Application.Locations.Queries.GetLocationByRecordNumber;
 using Modules.Records.Application.Locations.Queries.GetLocationsByJurisdiction;
 using Modules.Records.Application.Locations.Queries.SearchLocations;
+using Modules.Records.Application.Locations.Queries.GetLocationsPage;
+using Modules.Records.Application.Common.Paging;
 
 namespace Modules.Records.UI.Services;
 
@@ -28,6 +30,9 @@ public sealed class LocationService : ILocationService
 
     public Task<IReadOnlyList<LocationDto>> GetByJurisdictionAsync() =>
         _sender.Send(new GetLocationsByJurisdictionQuery());
+
+    public Task<PagedResult<LocationDto>> GetPageAsync(GetLocationsPageQuery query) =>
+        _sender.Send(query);
 
     public Task<IReadOnlyList<LocationDto>> SearchAsync(
         string? addressContains = null,

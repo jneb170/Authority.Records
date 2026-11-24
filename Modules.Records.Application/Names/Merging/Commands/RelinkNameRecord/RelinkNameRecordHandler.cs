@@ -69,22 +69,6 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                 await InvolvementRules.SaveAsync(_db, cancellationToken);
                 break;
 
-            case NameLinkRecordTypes.IncidentVictim:
-                var victimIncident = await _db.Incidents
-                    .FirstOrDefaultAsync(i => i.Victims.Any(v => v.Id == request.RecordId), cancellationToken)
-                    ?? throw NotFound();
-                victimIncident.MoveVictimNameLink(request.RecordId, request.FromNameId, target.Id, null, reason, userId, lockTimeout);
-                await _db.SaveChangesAsync(cancellationToken);
-                break;
-
-            case NameLinkRecordTypes.IncidentOffender:
-                var offenderIncident = await _db.Incidents
-                    .FirstOrDefaultAsync(i => i.Offenders.Any(o => o.Id == request.RecordId), cancellationToken)
-                    ?? throw NotFound();
-                offenderIncident.MoveOffenderNameLink(request.RecordId, request.FromNameId, target.Id, null, reason, userId, lockTimeout);
-                await _db.SaveChangesAsync(cancellationToken);
-                break;
-
             default:
                 throw new DomainException("name.link.type", "That kind of record cannot be moved to another name.");
         }

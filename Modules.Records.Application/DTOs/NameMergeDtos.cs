@@ -28,9 +28,9 @@ public sealed record NameMergeSideDto(
     int Citations,
     int Filings,
     int Involvements,
+    int NibrsSegments,
     int Photos,
-    int DetailRows,
-    int NibrsPersons = 0);
+    int DetailRows);
 
 /// <summary>
 /// A field the two names hold differently, as shown to the reviewer. The Social Security Number

@@ -67,3 +67,14 @@ A1–A6 and B1–B5 are layout-correctness defects against the State master. Thi
 rewrite of `ComposeForm`, keeping the shared-block / two-page-size architecture. C1 is a parallel
 font-bundling change. Recommend a new branch off master; re-verify by emitting both PDFs and overlaying
 against `UTC Texas.gif`.
+
+## Later changes (issue #124, 2026-11-24)
+
+- The State master's forms-printer imprint and stock number ("G.A. THOMPSON, P.O. BOX 720254, DALLAS,
+  TEXAS 75372", "TX17-4R (NCR)") are deliberately **not** reproduced: a generated citation is not that
+  vendor's form.
+- OTHER VIOLATIONS wraps instead of clamping to two lines, steps down in type size for longer text, and
+  moves to a continuation sheet past that. This departs from B6 (single type size) on purpose: a
+  charging document must never cut the offense off.
+- A citation that is not issued, or lacks a required element, prints with a "DRAFT — NOT VALID"
+  watermark and a banner listing what is missing.

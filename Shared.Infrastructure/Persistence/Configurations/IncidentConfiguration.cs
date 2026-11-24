@@ -44,6 +44,10 @@ public sealed class IncidentConfiguration : IEntityTypeConfiguration<Incident>
                .HasMaxLength(Incident.VoidReasonMaxLength)
                .IsRequired(false);
 
+        builder.Property(x => x.ReopenReason)
+               .HasMaxLength(Incident.ReopenReasonMaxLength)
+               .IsRequired(false);
+
         builder.Property(x => x.OccurredOn)
                .HasColumnType("datetime2")
                .IsRequired(false);

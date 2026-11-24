@@ -212,10 +212,10 @@ public static class NameMergeEntryKinds
     public const string CaseFiling = "CaseFiling";
     public const string Involvement = "Involvement";
 
-    /// <summary>A NIBRS victim on an incident. Item is the victim's id.</summary>
+    /// <summary>An incident's NIBRS victim moved to the survivor. Detail holds the incident's id.</summary>
     public const string IncidentVictim = "IncidentVictim";
 
-    /// <summary>A NIBRS offender on an incident. Item is the offender's id.</summary>
+    /// <summary>An incident's NIBRS offender moved to the survivor. Detail holds the incident's id.</summary>
     public const string IncidentOffender = "IncidentOffender";
 
     /// <summary>A photo link moved to the survivor. Detail holds whether it was primary and its order.</summary>

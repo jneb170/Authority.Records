@@ -17,6 +17,12 @@ namespace Modules.Records.UI.Printing;
 /// flanked by the same rotated vertical margin fields (ACCIDENT CASE / Leading Causes of Accidents and
 /// Conditions that Increased Seriousness of Violation on the left; Arrest-Delivered to, Accepted
 /// Bond-Amt. or Type, Receipt No., NAME, Occupation, Social Security Number on the right).
+/// <para>
+/// Issue #124: a citation that is not issued, or lacks an element a valid citation must carry, prints
+/// with a "DRAFT — NOT VALID" watermark and a banner naming what is missing. The offense text is never
+/// cut off: it wraps, shrinks in two steps, and past that moves to a continuation sheet. The forms
+/// vendor's imprint and stock number that the State master carries are not reproduced.
+/// </para>
 /// </summary>
 public sealed class CitationTexasPdfDocument : IDocument
 {
@@ -73,50 +79,81 @@ public sealed class CitationTexasPdfDocument : IDocument
 
     public void Compose(IDocumentContainer container)
     {
+        var offense = OffenseLayout.For(_model.OtherViolations);
+
         container.Page(page =>
         {
-            page.Margin(MarginInches, Unit.Inch);
-            page.DefaultTextStyle(t => t.FontSize(FillSize).FontColor(Colors.Black).FontFamily(FontFamily));
+            SetUpPage(page);
 
             if (_size == CitationPrintSize.FourInch)
             {
                 // Patrol-car thermal printer: a single 4in-wide page with unbounded height (no page
                 // breaks), so the whole ticket prints as one continuous strip.
-                page.ContinuousSize(4f, Unit.Inch);
-                page.Content().Element(ComposeForm);
+                page.Content().Element(c => ComposeForm(c, offense));
             }
             else
             {
                 // Letter: the SAME fixed-width form block anchored left; the empty RelativeItem is the
                 // blank right half reserved for printing the back of the ticket on the same page later.
                 // AutoItem (not RelativeItem) so the form keeps its pinned width and cannot stretch.
-                page.Size(PageSizes.Letter);
                 page.Content().Row(row =>
                 {
-                    row.AutoItem().Element(ComposeForm);
+                    row.AutoItem().Element(c => ComposeForm(c, offense));
                     row.RelativeItem();
                 });
             }
         });
+
+        if (offense.NeedsContinuation)
+        {
+            container.Page(page =>
+            {
+                SetUpPage(page);
+                page.Content().Element(ComposeContinuation);
+            });
+        }
+    }
+
+    private void SetUpPage(PageDescriptor page)
+    {
+        page.Margin(MarginInches, Unit.Inch);
+        page.DefaultTextStyle(t => t.FontSize(FillSize).FontColor(Colors.Black).FontFamily(FontFamily));
+
+        if (_size == CitationPrintSize.FourInch)
+            page.ContinuousSize(4f, Unit.Inch);
+        else
+            page.Size(PageSizes.Letter);
     }
 
     /// <summary>
     /// Builds the form into a fixed-width block. Rendered identically for both page sizes — the only
     /// difference between 4-inch and Letter output is the page wrapper around this block.
     /// </summary>
-    private void ComposeForm(IContainer container)
+    private void ComposeForm(IContainer container, OffenseLayout offense)
     {
-        container.Width(FormWidthInches, Unit.Inch).Border(0.8f).Padding(4).Column(root =>
+        container.Width(FormWidthInches, Unit.Inch).Layers(layers =>
+        {
+            layers.PrimaryLayer().Element(c => ComposeFormBody(c, offense));
+            if (_model.IsDraft)
+                layers.Layer().Element(DraftWatermark);
+        });
+    }
+
+    private void ComposeFormBody(IContainer container, OffenseLayout offense)
+    {
+        container.Border(0.8f).Padding(4).Column(root =>
         {
             root.Spacing(2);
 
+            if (_model.IsDraft)
+                ComposeDraftBanner(root);
             ComposeHeader(root);
             ComposeAffidavitIntro(root);
             ComposeTimeRow(root);
             ComposeDefendant(root);
             ComposeVehicle(root);
             ComposeOffenseLocation(root);
-            ComposeOffenseBox(root);
+            ComposeOffenseBox(root, offense);
             ComposeParking(root);
             ComposeConditionsBox(root);
             ComposeAreaAndHighway(root);
@@ -128,12 +165,9 @@ public sealed class CitationTexasPdfDocument : IDocument
 
     private void ComposeHeader(ColumnDescriptor col)
     {
-        col.Item().Row(row =>
-        {
-            row.RelativeItem().AlignLeft().Text("Authority Records").FontSize(5.5f);
-            row.RelativeItem().AlignCenter().Text("G.A. THOMPSON, P.O. BOX 720254, DALLAS, TEXAS 75372").FontSize(5.5f);
-            row.RelativeItem().AlignRight().Text("TX17-4R (NCR)").FontSize(5.5f);
-        });
+        // The State master carries its forms printer's imprint and stock number here. A generated
+        // citation is not that vendor's form, so neither is printed (issue #124).
+        col.Item().AlignLeft().Text("Authority Records").FontSize(5.5f);
 
         col.Item().LineHorizontal(0.5f).LineColor(Colors.Grey.Darken1);
 
@@ -288,7 +322,7 @@ public sealed class CitationTexasPdfDocument : IDocument
 
     // ---- Offense box (flanked by vertical margin fields) ------------------------------------
 
-    private void ComposeOffenseBox(ColumnDescriptor col)
+    private void ComposeOffenseBox(ColumnDescriptor col, OffenseLayout offense)
     {
         // The main offense box is flanked the way the master form is: ACCIDENT CASE / Leading Causes of
         // Accidents reads up the left edge; the right edge carries the Arrest-Delivered to / Accepted
@@ -296,7 +330,7 @@ public sealed class CitationTexasPdfDocument : IDocument
         col.Item().Row(row =>
         {
             row.ConstantItem(20).Element(c => LeftAccidentStrip(c));
-            row.RelativeItem().Border(0.7f).Padding(3).Column(ComposeOffensePanel);
+            row.RelativeItem().Border(0.7f).Padding(3).Column(panel => ComposeOffensePanel(panel, offense));
             row.ConstantItem(58).Element(c => RightMarginStrip(c));
         });
     }
@@ -344,7 +378,7 @@ public sealed class CitationTexasPdfDocument : IDocument
         });
     }
 
-    private void ComposeOffensePanel(ColumnDescriptor panel)
+    private void ComposeOffensePanel(ColumnDescriptor panel, OffenseLayout offense)
     {
         panel.Spacing(2);
 
@@ -419,8 +453,12 @@ public sealed class CitationTexasPdfDocument : IDocument
         // Other violations
         panel.Item().PaddingTop(2).BorderTop(0.6f).PaddingTop(3).Column(c =>
         {
-            // Two lines: a typical offense description ("Open container of alcohol in a vehicle…") doesn't fit one.
-            c.Item().Element(x => Field(x, "OTHER VIOLATIONS (describe)", _model.OtherViolations, maxLines: 2));
+            // The offense is never cut off (issue #124): the caption sits above a fill that wraps to as many
+            // lines as the text needs, in a smaller size for longer text, and text too long for the box
+            // goes to a continuation sheet with a pointer here.
+            c.Item().Text("OTHER VIOLATIONS (describe)").FontSize(LabelSize);
+            c.Item().BorderBottom(LineThickness).MinHeight(9).PaddingHorizontal(1).PaddingBottom(1).AlignBottom()
+                .Text(offense.FormText).FontSize(offense.FontSize).LineHeight(1.05f);
             c.Item().PaddingTop(2).Row(row =>
             {
                 row.Spacing(8);
@@ -557,6 +595,86 @@ public sealed class CitationTexasPdfDocument : IDocument
 
         col.Item().Text("NOTICE, UNDERSTANDING THAT FAILURE TO APPEAR CONSTITUTES A SEPARATE OFFENSE.")
             .FontSize(5.6f);
+    }
+
+    // ---- Draft marking and continuation sheet ----------------------------------------------
+
+    private const string DraftText = "DRAFT — NOT VALID";
+    private const string DraftColor = "#B91C1C";
+    private const string WatermarkColor = "#40B91C1C";
+
+    private void ComposeDraftBanner(ColumnDescriptor col)
+    {
+        var reason = _model.MissingElements.Count > 0
+            ? "Missing: " + string.Join("; ", _model.MissingElements) + "."
+            : "This citation has not been issued.";
+
+        col.Item().Border(0.8f).BorderColor(DraftColor).Padding(2).Column(banner =>
+        {
+            banner.Item().AlignCenter().Text(DraftText + " AS A CITATION").FontSize(7f).Bold().FontColor(DraftColor);
+            banner.Item().Text(reason).FontSize(5.4f).FontColor(DraftColor);
+        });
+    }
+
+    /// <summary>Diagonal watermark across the form block. Semi-transparent so the entries stay legible.</summary>
+    private static void DraftWatermark(IContainer container)
+    {
+        container.AlignCenter().AlignMiddle().Rotate(-55).Column(mark =>
+        {
+            mark.Item().AlignCenter().Text("DRAFT").FontSize(44).Bold().FontColor(WatermarkColor);
+            mark.Item().AlignCenter().Text("NOT VALID").FontSize(34).Bold().FontColor(WatermarkColor);
+        });
+    }
+
+    /// <summary>
+    /// The full offense text when it is too long for the box on the form. The form points here, so
+    /// nothing on the charging document is silently dropped.
+    /// </summary>
+    private void ComposeContinuation(IContainer container)
+    {
+        container.Column(col =>
+        {
+            col.Spacing(4);
+            col.Item().Text("CONTINUATION SHEET").FontSize(10).Bold();
+            col.Item().Text(t =>
+            {
+                t.DefaultTextStyle(x => x.FontSize(BodySize + 1));
+                t.Span("UNIFORM TRAFFIC TICKET AND COMPLAINT, CASE NO. ");
+                t.Span(Blank(_model.CaseNo)).Bold();
+                if (!string.IsNullOrWhiteSpace(_model.FullName))
+                {
+                    t.Span("   DEFENDANT: ");
+                    t.Span(_model.FullName).Bold();
+                }
+            });
+            if (_model.IsDraft)
+                col.Item().Text(DraftText).FontSize(10).Bold().FontColor(DraftColor);
+            col.Item().PaddingTop(4).Text("OTHER VIOLATIONS (describe), continued from the citation:").FontSize(LabelSize + 1);
+            col.Item().Text(_model.OtherViolations).FontSize(8.5f).LineHeight(1.2f);
+        });
+    }
+
+    /// <summary>
+    /// How the OTHER VIOLATIONS text fits the offense box: full size for up to about three lines,
+    /// smaller sizes for longer text, and a continuation sheet past that. The thresholds assume an
+    /// average character of 0.55 em in the box's ~169 pt width, which errs towards a smaller size or
+    /// the continuation sheet rather than an overfull box.
+    /// </summary>
+    internal sealed record OffenseLayout(string FormText, float FontSize, bool NeedsContinuation)
+    {
+        public const string ContinuationPointer = "SEE CONTINUATION SHEET ATTACHED FOR THE FULL OFFENSE DESCRIPTION.";
+
+        public static OffenseLayout For(string? text)
+        {
+            var value = text?.Trim() ?? string.Empty;
+            return value.Length switch
+            {
+                <= 138 => new OffenseLayout(value, FillSize, false),
+                <= 228 => new OffenseLayout(value, 5.4f, false),
+                <= 330 => new OffenseLayout(value, 4.6f, false),
+                _ => new OffenseLayout(ContinuationPointer, FillSize, true),
+            };
+        }
     }
 
     // ---- Reusable primitives ----------------------------------------------------------------

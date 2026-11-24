@@ -5,6 +5,10 @@ using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Citations.Commands.IssueCitation;
 
+/// <summary>
+/// Issues a citation. The aggregate refuses unless every element the law and the agency's
+/// <c>CitationIssueRequiredFields</c> setting require is present (issue #124).
+/// </summary>
 public sealed class IssueCitationHandler : IRequestHandler<IssueCitationCommand>
 {
     private readonly IApplicationDbContext _dbContext;
@@ -30,7 +34,10 @@ public sealed class IssueCitationHandler : IRequestHandler<IssueCitationCommand>
                 cancellationToken)
             ?? throw new InvalidOperationException("Citation not found.");
 
-        citation.Issue(_modificationContext);
+        var facts = await CitationIssueReadiness.LoadFactsAsync(_dbContext, citation, cancellationToken);
+        var policy = await CitationIssueReadiness.LoadPolicyAsync(_dbContext, citation.AgencyId, cancellationToken);
+
+        citation.Issue(_modificationContext, facts, policy);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

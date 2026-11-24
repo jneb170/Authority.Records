@@ -84,6 +84,31 @@ public sealed class AgencyClockTests : IDisposable
     }
 
     [Fact]
+    public async Task AuditLogFilterBounds_AreReadInTheAgencyZone_NotTheServerZone()
+    {
+        // The audit log's From/To inputs bind a datetime-local DateTime (Kind=Unspecified). ToUniversalTime()
+        // read it in the server's zone, which on the UTC production host left a Central filter 6 hours off (#134).
+        var clock = await CreateClockAsync("America/Chicago");
+        var enteredLocal = new DateTime(2026, 11, 1, 21, 6, 0, DateTimeKind.Unspecified);
+
+        var utc = DateTimeLocalInputHelper.ToUtc(enteredLocal, clock);
+
+        Assert.Equal(EveningUtc, utc);
+        Assert.Equal(DateTimeKind.Utc, utc!.Value.Kind);
+        Assert.Null(DateTimeLocalInputHelper.ToUtc(null, clock));
+    }
+
+    [Fact]
+    public async Task AuditLogFilterBounds_UseTheConfiguredZone()
+    {
+        var clock = await CreateClockAsync("America/New_York");
+
+        Assert.Equal(
+            new DateTime(2026, 7, 1, 13, 0, 0, DateTimeKind.Utc),
+            DateTimeLocalInputHelper.ToUtc(new DateTime(2026, 7, 1, 9, 0, 0), clock));
+    }
+
+    [Fact]
     public async Task FormatsNullAsTheEmptyValue()
     {
         var clock = await CreateClockAsync(null);

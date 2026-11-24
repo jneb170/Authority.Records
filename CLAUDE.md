@@ -37,11 +37,13 @@ node scripts/demo-browser/smoke.js      # Playwright crawl: errors + screenshots
 scripts/run-local-demo.sh --stop
 ```
 
-In Claude Code cloud sessions the live site and the GHCR image are unreachable, `dotnet` isn't preinstalled (unless the session runs in the owner's `Authority.Records` cloud environment, whose setup script installs the .NET 10 SDK), and the Bootstrap CDN is blocked. The script and `scripts/demo-browser/lib.js` work around all of these. Read `.claude/skills/run-demo/SKILL.md` (the `run-demo` skill) before driving the app. It covers accounts, seeded record numbers, the per-visitor demo create quota, and Playwright gotchas.
+In Claude Code cloud sessions the live site and the GHCR image are unreachable, `dotnet` isn't preinstalled (unless the session runs in the owner's `Authority.Records` cloud environment, whose setup script installs the .NET 10 SDK). The script and `scripts/demo-browser/lib.js` work around both. Read `.claude/skills/run-demo/SKILL.md` (the `run-demo` skill) before driving the app. It covers accounts, seeded record numbers, the per-visitor demo create quota, and Playwright gotchas.
 
 ## Deployment
 
 Production runs on a single AWS Lightsail instance: the UI host is built into a container image (`Dockerfile`), pushed to GHCR, and run with Docker Compose behind Caddy (`deploy/aws/`). Production uses the SQLite provider; databases, Data Protection keys, and mugshot uploads live on Docker volumes, and migrations apply on app startup. See `Documents/aws-deployment-guide.md`. Configuration that would have been an App Service setting is an environment variable (`deploy/aws/app.env` on the host).
+
+The site is a public demo that may be opened at any time, so `master` must always be demo-ready. `deploy/aws/deploy.sh` snapshots the databases before each deploy and rolls back by itself if `GET /health` does not report the new commit; the workflow then signs in as a visitor with `scripts/demo-browser/check-deploy.js` and rolls back if that fails. `.github/workflows/demo-check.yml` runs the same check hourly. `.github/workflows/demo-reset.yml` resets the demo data every night by restarting on an empty `app.db` (`deploy.sh reset`; `auth.db` is kept), so the seeder runs as on a first start. A migration must still let the app start against the seeded demo data, and a fresh database must get everything it needs from migrations and `DemoSeeder`.
 
 ## Architecture overview
 
@@ -60,7 +62,7 @@ Authority.Records is a law-enforcement records management system (RMS) for incid
 UI service → MediatR command/query → domain aggregate(s) via IApplicationDbContext and factories → EF Core persistence → domain event dispatch → read-model/projector updates
 ```
 
-**Core aggregates:** `Incident` (Draft → Open → Closed → Archived), `Arrest`, `Citation`, `Charge` (reference data). Cross-aggregate relationships are `IncidentArrestLink` and `IncidentCitationLink`.
+**Core aggregates:** `Incident` (Draft → Open → Closed → Archived, with supervisor reopen from Closed), `Arrest`, `Citation`, `Charge` (reference data). Cross-aggregate relationships are `IncidentArrestLink` and `IncidentCitationLink`.
 
 ## Key conventions
 
@@ -75,6 +77,7 @@ UI service → MediatR command/query → domain aggregate(s) via IApplicationDbC
 - **Soft delete and tenant isolation** are enforced via EF Core global query filters. Use `IgnoreQueryFilters()` only when a test or admin flow truly needs deleted or cross-tenant data.
 - **Pessimistic record locking** is a first-class feature. Check aggregate methods before bypassing lock ownership or lifecycle rules in handlers or UI flows.
 - **Configurable, with defaults.** Agencies differ, so any agency-specific choice a feature makes (routing, numbering, required fields, deadlines, templates, which roles can do what) is a per-agency setting or picklist with a recommended default, not a hard-coded rule. Today settings live in `AgencyConfiguration` (`ConfigurationKeys` plus a validator in `AgencyConfigurationValidators.cs`), read with a code default when unset. Only what law or the CJIS Security Policy fixes stays fixed, and configuration may be stricter than the law but never looser. See "Configurable, with defaults" in `Documents/rms-feature-roadmap.md`.
+- **Texas first, any state.** Texas is the first state supported and the default (`ConfigurationKeys.AgencyState` = `TX`), but the product must work in any state. Bake in state-specific logic only where it can't conflict with another state's law (a Texas form, the DPS code list, a Texas statute cited on a Texas document), and switch it on through `StateProfile` (`Modules.Records.Domain/Common/AgencyStates.cs`) rather than checking for Texas where it's used. Anything that differs between states, such as an age, deadline, statute citation or offense classification, is a per-agency setting whose default comes from the state profile. Agencies outside Texas must never see a Texas form or have a Texas statute cited for them. Server-side handlers enforce the gate, not just the UI (see `DpsListAvailability`).
 - **No database credentials in tracked files.** The committed `DefaultConnection` uses integrated security. Developers supply SQL logins through user secrets (shared by `Modules.Records.UI` and `Shared.Infrastructure`) or `ConnectionStrings__DefaultConnection`. See the README's "SQL Server connection" section.
 - **Tests use xUnit.** Domain tests construct aggregates directly and assert on both state and raised domain events. Integration tests use in-memory SQLite with real DI wiring rather than heavy mocking.
 

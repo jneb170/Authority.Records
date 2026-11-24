@@ -39,11 +39,24 @@ and so on.
 A merge to `master` deploys. The workflow restores with NuGet audit failing on high and
 critical advisories, builds, runs every test project (integration tests included), builds and
 pushes the image tagged with the commit SHA, copies the compose file, Caddyfile and `.env`
-to the host, then runs `docker compose pull` and `docker compose up -d`.
-
-The deploy job waits up to about two minutes for `/account/login` to answer from inside
-the compose network and prints the app's logs if it does not. Deploys are serialised by a
-concurrency group and are not cancelled mid-flight.
+and `deploy/aws/deploy.sh` to the host, and runs `deploy.sh deploy` there: record the
+running image as the rollback target, pull, stop the app, snapshot the SQLite files to
+`/data/db/predeploy`, start the new image, and wait up to about three minutes for `/health`
+(from inside the compose network) to report the new commit. If it does not, the script
+prints the app's logs and rolls back by itself. Once the app is healthy, if the Caddyfile
+changed, it applies it with `caddy reload` (or, if Caddy is not running or still sees the old
+file, validates the new one and recreates Caddy). A Caddyfile Caddy rejects shows as a
+workflow warning, never as a failed deploy or a rollback: Caddy keeps its running config and
+the last working Caddyfile (`Caddyfile.applied`) is put back on disk, so a later restart cannot
+load the bad one. A Caddyfile Caddy accepts but that breaks the site fails the visitor check
+below, and `deploy.sh rollback` then puts back the Caddyfile from before the deploy
+(`Caddyfile.rollback`) as well as the app image and databases. The job then runs
+`scripts/demo-browser/check-deploy.js` from the runner against the public site (sign in as
+a demo visitor, open the incident list and one incident) and runs `deploy.sh rollback` if
+that fails. Deploys are serialised by a concurrency group and are not cancelled
+mid-flight. `.github/workflows/demo-check.yml` repeats the visitor check every hour, and
+`.github/workflows/demo-reset.yml` resets the demo data every night (see "Reset the demo
+data").
 
 Things to know before merging:
 
@@ -57,7 +70,8 @@ Things to know before merging:
 
 ## Verify a deploy
 
-1. The workflow's deploy job is green and printed `App is responding.`
+1. The workflow's deploy job is green: `deploy.sh` printed `App is up (/health, revision
+   <sha>)` and the visitor check printed `Deploy check passed.`
 2. On the host: `docker compose ps` shows both containers up, and
    `docker compose logs --since 10m app` shows no exception after startup and no
    migration error.
@@ -72,17 +86,60 @@ merge; see the `run-demo` skill.
 
 ## Roll back
 
-Two documented ways (`Documents/aws-deployment-guide.md`):
+A failed deploy rolls back by itself (see "Deploy"). By hand, three ways
+(`Documents/aws-deployment-guide.md`):
 
-- Re-run an earlier successful workflow run (**Actions, the run, Re-run all jobs**).
+- On the host, `bash deploy.sh rollback`: returns to the image in `previous-image` and
+  copies back the database snapshot taken by the deploy being undone. It refuses to
+  restore a snapshot taken for another deploy, and does nothing when the previous image
+  is already running.
+- Re-run an earlier successful workflow run (**Actions, the run, Re-run all jobs**). This
+  is a normal deploy of the older image: it does not restore any snapshot.
 - On the host, set `APP_IMAGE` in `.env` to an older `:<sha>` tag and run
-  `docker compose up -d`. The next deploy overwrites `.env`.
+  `docker compose up -d`. Only the current and previous images are kept on the host, so
+  an older one is pulled from GHCR (`docker login ghcr.io` first). The next deploy
+  overwrites `.env`.
 
 **Rolling back the image does not roll back the database.** The old code will run against
 the schema the new code migrated to. That is safe only if the migration was additive
 (next section). If it was not, the rollback is a restore from the pre-deploy backup, and
-everything entered since is lost. Decide which kind of release it is before merging, not
-during the outage.
+everything entered since is lost. `deploy.sh rollback` makes that restore automatically,
+which is right for the demo's fictional data and wrong for an agency's records. Decide
+which kind of release it is before merging, not during the outage.
+
+## Reset the demo data
+
+`.github/workflows/demo-reset.yml` runs `deploy.sh reset` every night (09:07 UTC) and
+then the visitor check; run it on demand from **Actions, Demo reset, Run workflow**. The
+script stops the app, moves `app.db` (with its `-wal` and `-shm` files) to
+`/data/db/prereset` and the mugshot directory to `/data/uploads/prereset`, and starts the
+app on an empty `app.db`, so migrations and `DemoSeeder` rebuild the dataset as on a
+first start. `auth.db` and the Data Protection keys are untouched. If `/health` does not
+answer within the usual wait, it moves the files back and exits 1. If the app comes up but
+the visitor check then fails (for example, the seeder did not fill `app.db`), the workflow
+runs `deploy.sh undo-reset`, which puts the set-aside data back. `undo-reset` acts only on a
+finished set-aside (`/data/db/prereset/complete`) taken for the image now in `.env`. Either
+undo always starts the app again, even if putting the files back fails; the set-aside copy
+then stays in `prereset`, and the script writes `reset-undo-failed` next to `deploy.sh`.
+Resets refuse to run while that file exists, so the next night cannot delete the only copy:
+recover the data from `prereset` by hand, then remove the file. The reset also refuses when
+the app is unhealthy beforehand (no working state to return to) and when the running app
+container's environment turns the demo off (`Demo__Enabled` or `Demo:Enabled` set to false,
+0, no or off, from any source compose merges), because it discards everything in `app.db`,
+which is right only for the public demo. The workflow runs `deploy.sh` detached from the SSH
+session (`deploy/aws/run-detached.sh`), so cancelling the run cannot stop it halfway; its log
+is in `deploy-reset.log` on the host. Setting the repository variable `DEMO_RESET` to
+`off` skips the nightly run; a run started by hand ignores it. `deploy.sh` holds a lock
+(`.deploy.lock`), so a reset started by hand waits for a deploy or rollback and the other
+way round. The deploy job uploads into `incoming/` and moves the files into place only
+once it holds that lock, so a running reset never has its script or `.env` changed under
+it. The reset workflow has its own concurrency group: sharing the deploy job's would let a
+queued reset cancel a queued deploy, because GitHub keeps one pending run per group.
+
+Two consequences when changing the seeder or a migration: whatever a fresh database
+needs must come from migrations or the seeder, because the reset tests the first-start
+path every night; and a visitor's session survives the reset while the records they
+created do not.
 
 ## Migrations
 

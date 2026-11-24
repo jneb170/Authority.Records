@@ -147,6 +147,23 @@ public sealed class DpsOffenseCodeImportTests : IDisposable
     // ------------------------------------------------------------------ versioning
 
     [Fact]
+    public async Task Import_IsRefused_ForAnAgencyOutsideTexas()
+    {
+        await using (var db = NewDb())
+        {
+            db.AgencyConfigurations.Add(new AgencyConfiguration(_jurisdictionId, _agencyId, ConfigurationKeys.AgencyState, "OK"));
+            await db.SaveChangesAsync();
+        }
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => ImportAsync(v: 20, Row("22990001", "BURGLARY OF BUILDING", "30.02(c)(1)", "PC", "FS")));
+        Assert.Contains("Oklahoma", ex.Message);
+
+        await using (var db = NewDb())
+            Assert.False(await db.Charges.AnyAsync());
+    }
+
+    [Fact]
     public async Task NewerList_ClosesChangedAndDroppedCodes_AndAddsNewRows()
     {
         await ImportAsync(v: 20, Row("22990001", "BURGLARY OF BUILDING", "30.02(c)(1)", "PC", "FS"),

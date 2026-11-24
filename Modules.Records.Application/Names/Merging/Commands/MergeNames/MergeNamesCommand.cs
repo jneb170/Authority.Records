@@ -24,13 +24,9 @@ public sealed record MergeNamesCommand(
 
 /// <summary>What a merge moved. Counts cover every agency, since the reviewer moved them all.</summary>
 /// <param name="InvolvementsLeft">
-/// Report involvements left on the retired name because the same report already lists the survivor
-/// in that role; the retired record still opens and points at the survivor.
-/// </param>
-/// <param name="NibrsLinksLeft">
-/// NIBRS victims and offenders left on the retired name because the same incident already has the
-/// survivor as a victim (or as an offender): the incident reports one person twice, which only
-/// the incident's officer can correct.
+/// Report involvements, and NIBRS victims and offenders, left on the retired name because the same
+/// report already lists the survivor in that role; the retired record still opens and points at the
+/// survivor.
 /// </param>
 public sealed record MergeNamesResult(
     Guid MergeId,
@@ -40,8 +36,7 @@ public sealed record MergeNamesResult(
     int DetailRowsMoved,
     int ReportLinksMoved,
     int PhotosMoved,
-    int InvolvementsLeft,
-    int NibrsLinksLeft = 0);
+    int InvolvementsLeft);
 
 public sealed class MergeNamesCommandValidator : AbstractValidator<MergeNamesCommand>
 {

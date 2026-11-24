@@ -101,6 +101,7 @@ builder.Services.AddScoped<IArrestService, ArrestService>();
 builder.Services.AddScoped<ICitationService, CitationService>();
 builder.Services.AddScoped<IActiveAgencyContext, ActiveAgencyContext>();
 builder.Services.AddScoped<IAgencyClock, AgencyClock>();
+builder.Services.AddScoped<IAgencyStateService, AgencyStateService>();
 builder.Services.AddScoped<IAgencyConfigurationService, AgencyConfigurationService>();
 builder.Services.AddScoped<IPicklistService, PicklistService>();
 builder.Services.AddScoped<IChargeService, ChargeService>();
@@ -125,10 +126,15 @@ builder.Services.AddScoped<IUserManagementService, UserManagementService>();
 builder.Services.AddScoped<IRelationshipService, RelationshipService>();
 
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddRecordsHealthChecks();
+builder.Services.AddOptions<SecurityHeadersOptions>().BindConfiguration(SecurityHeadersOptions.SectionName);
 
 RecordsAuthorizationPolicies.RegisterPolicies(builder.Services);
 
 var app = builder.Build();
+
+// First, so every response (error pages, static files, redirects) carries the headers (issue #133).
+app.UseMiddleware<SecurityHeadersMiddleware>();
 
 if (!app.Environment.IsDevelopment())
 {
@@ -156,6 +162,7 @@ app.UseAntiforgery();
 
 app.MapRazorPages();
 app.MapMugshotEndpoints();
+app.MapRecordsHealthChecks();
 app.MapRazorComponents<Modules.Records.UI.App>()
     .AddInteractiveServerRenderMode();
 

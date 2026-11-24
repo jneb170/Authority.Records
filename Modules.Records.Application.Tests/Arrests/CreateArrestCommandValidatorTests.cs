@@ -1,4 +1,5 @@
 using FluentValidation;
+using Modules.Records.Application.Tests.Common;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Arrests.Validators;
 
@@ -6,7 +7,7 @@ namespace Modules.Records.Application.Tests.Arrests;
 
 public sealed class CreateArrestCommandValidatorTests
 {
-    private readonly IValidator<CreateArrestCommand> _validator = new CreateArrestCommandValidator();
+    private readonly IValidator<CreateArrestCommand> _validator = new CreateArrestCommandValidator(TestAgencyClocks.Utc());
 
     [Fact]
     public void Validate_WithNameIdAndPastArrestDate_IsValid()

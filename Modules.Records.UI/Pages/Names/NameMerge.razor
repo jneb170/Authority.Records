@@ -48,16 +48,8 @@
         @if (_result.InvolvementsLeft > 0)
         {
             <div class="mt-1">
-                @_result.InvolvementsLeft report @(_result.InvolvementsLeft == 1 ? "involvement stays" : "involvements stay")
+                @_result.InvolvementsLeft report @(_result.InvolvementsLeft == 1 ? "link stays" : "links stay")
                 on No. @_result.RetiredRecordNumber because the same report already lists No. @_result.SurvivorRecordNumber in that role.
-            </div>
-        }
-        @if (_result.NibrsLinksLeft > 0)
-        {
-            <div class="mt-1">
-                @_result.NibrsLinksLeft NIBRS @(_result.NibrsLinksLeft == 1 ? "victim or offender stays" : "victims or offenders stay")
-                on No. @_result.RetiredRecordNumber because the same incident already has No. @_result.SurvivorRecordNumber
-                as a victim or offender there. The incident reports this person twice; its officer should remove one.
             </div>
         }
         <div class="mt-2 d-flex gap-2">
@@ -120,7 +112,8 @@ else
                             </div>
                             <div class="text-muted small mt-1">
                                 In your agency: @side.Arrests arrests, @side.Citations citations, @side.Filings filings,
-                                @side.Involvements report involvements, @side.NibrsPersons NIBRS victims or offenders. @side.Photos photos, @side.DetailRows detail rows.
+                                @side.Involvements report involvements, @side.NibrsSegments NIBRS victims and offenders.
+                                @side.Photos photos, @side.DetailRows detail rows.
                             </div>
                         </div>
                     </label>

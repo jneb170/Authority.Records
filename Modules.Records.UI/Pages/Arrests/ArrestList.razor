@@ -5,6 +5,8 @@
 @inject IKeyboardShortcutService ShortcutService
 @inject IUserLookupService UserLookupService
 @using Modules.Records.UI.Services
+@using Modules.Records.Application.Arrests.Queries.GetArrestsPage
+@using Modules.Records.Application.Common.Paging
 
 <AppPageTitle Title="Arrests" />
 
@@ -59,7 +61,7 @@
 }
 </div>
 
-@if (!_loading && _error is null && _arrests is not null)
+@if (!_loading && _error is null && _page is not null)
 {
     <div class="list-results-summary">
         <div class="list-results-count">
@@ -84,7 +86,7 @@
 {
     <LoadingSpinner />
 }
-else if (_arrests is not null)
+else if (_page is not null)
 {
         <div class="table-responsive list-table-shell">
         <table class="table table-hover list-page-table">
@@ -112,13 +114,13 @@ else if (_arrests is not null)
                 </tr>
             </thead>
             <tbody>
-                @if (!SortedArrests.Any())
+                @if (Rows.Count == 0)
                 {
                     <EmptyState Columns="@(_canDelete ? 8 : 7)"
                                 Message="@(ActiveFilterCount > 0 ? "No arrests match your filters." : "No arrests recorded.")"
                                 SubMessage="@(ActiveFilterCount > 0 ? "Adjust or clear the filters above to see more results." : "Create an arrest record to begin tracking custodial actions.")" />
                 }
-                @foreach (var a in SortedArrests)
+                @foreach (var a in Rows)
                 {
                     <tr>
                         @if (_canDelete)
@@ -144,6 +146,9 @@ else if (_arrests is not null)
             </tbody>
         </table>
         </div>
+        <ListPager PageNumber="@_page.PageNumber" PageSize="@_page.PageSize" TotalCount="@_page.TotalCount"
+                   ItemCount="@Rows.Count" Disabled="@_paging" AriaLabel="Arrest list pages"
+                   OnPageChanged="GoToPageAsync" OnPageSizeChanged="ChangePageSizeAsync" />
 }
 
 <ConfirmDialog Visible="_showDeleteConfirm"
@@ -154,9 +159,10 @@ else if (_arrests is not null)
 
 @code {
     private bool _filterExpanded = false;
-    private IReadOnlyList<ArrestDto>? _arrests;
+    private PagedResult<ArrestDto>? _page;
     private Dictionary<Guid, string> _lockUserNames = [];
     private bool _loading = true;
+    private bool _paging;
     private string? _error;
     private string? _successMessage;
 
@@ -165,48 +171,54 @@ else if (_arrests is not null)
     private Guid   _deleteTargetId;
     private string _deleteTargetName = string.Empty;
 
-    private string _sortColumn    = "num";
+    // Sort and page state. Filtering, sorting and paging all run in the database (issue #130),
+    // so the circuit holds one page of arrests, not every arrest.
+    private string _sortColumn    = ArrestListSortFields.RecordNumber;
     private bool   _sortAscending = false;
+    private int    _pageNumber    = 1;
+    private int    _pageSize      = ListPaging.DefaultPageSize;
 
     // Filter state
     private string    _filterSuspect  = string.Empty;
     private DateTime? _filterDateFrom;
     private DateTime? _filterDateTo;
     private string    _filterStatus   = string.Empty;
-    private int VisibleCount => FilteredArrests.Count();
+
+    // The filters last applied with Search. Paging and sorting use these, not filter fields
+    // edited since and not yet searched.
+    private string?   _appliedSuspect;
+    private DateTime? _appliedDateFrom;
+    private DateTime? _appliedDateTo;
+    private string?   _appliedStatus;
+
+    private int VisibleCount => _page?.TotalCount ?? 0;
     private int ActiveFilterCount =>
         (string.IsNullOrWhiteSpace(_filterSuspect) ? 0 : 1) +
         (_filterDateFrom.HasValue ? 1 : 0) +
         (_filterDateTo.HasValue ? 1 : 0) +
         (string.IsNullOrWhiteSpace(_filterStatus) ? 0 : 1);
 
-    private IEnumerable<ArrestDto> FilteredArrests =>
-        _arrests is null ? [] :
-        _arrests.Where(a =>
-            (string.IsNullOrWhiteSpace(_filterSuspect)  || (a.SuspectName?.Contains(_filterSuspect, StringComparison.OrdinalIgnoreCase) ?? false)) &&
-            (!_filterDateFrom.HasValue || a.ArrestedAt.Date >= _filterDateFrom.Value.Date) &&
-            (!_filterDateTo.HasValue   || a.ArrestedAt.Date <= _filterDateTo.Value.Date) &&
-            (string.IsNullOrWhiteSpace(_filterStatus)   || (a.Status?.Contains(_filterStatus, StringComparison.OrdinalIgnoreCase) ?? false)));
+    private IReadOnlyList<ArrestDto> Rows => _page?.Items ?? [];
 
-    private IEnumerable<ArrestDto> SortedArrests =>
-        (_sortColumn, _sortAscending) switch
-        {
-            ("num",        true)  => FilteredArrests.OrderBy(x => x.RecordNumber),
-            ("num",        false) => FilteredArrests.OrderByDescending(x => x.RecordNumber),
-            ("arrestnum",  true)  => FilteredArrests.OrderBy(x => x.ArrestNum),
-            ("arrestnum",  false) => FilteredArrests.OrderByDescending(x => x.ArrestNum),
-            ("suspect",    true)  => FilteredArrests.OrderBy(x => x.SuspectName),
-            ("suspect",    false) => FilteredArrests.OrderByDescending(x => x.SuspectName),
-            ("arrestedat", true)  => FilteredArrests.OrderBy(x => x.ArrestedAt),
-            ("arrestedat", false) => FilteredArrests.OrderByDescending(x => x.ArrestedAt),
-            ("status",     true)  => FilteredArrests.OrderBy(x => x.Status),
-            _                     => FilteredArrests.OrderByDescending(x => x.Status),
-        };
-
-    private void SortBy(string column)
+    private async Task SortBy(string column)
     {
         if (_sortColumn == column) _sortAscending = !_sortAscending;
         else { _sortColumn = column; _sortAscending = true; }
+        _pageNumber = 1;
+        await LoadPageAsync(showSpinner: false);
+    }
+
+    private async Task GoToPageAsync(int page)
+    {
+        _pageNumber = page;
+        await LoadPageAsync(showSpinner: false);
+    }
+
+    private async Task ChangePageSizeAsync(int size)
+    {
+        _pageSize = size;
+        _pageNumber = 1;
+        await LoadPageAsync(showSpinner: false);
     }
 
     private void ToggleFilter() => _filterExpanded = !_filterExpanded;
@@ -229,19 +241,7 @@ else if (_arrests is not null)
         _canDelete = await AuthState.IsInRoleGroupAsync(RoleGroups.AdminOrSupervisor);
         _canWrite = await AuthState.IsInRoleGroupAsync(RoleGroups.RecordWriters);
         ShortcutService.OnNew += HandleShortcutNew;
-        try
-        {
-            _arrests = await ArrestService.GetByJurisdictionAsync();
-            await ResolveLockedNamesAsync();
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
-        }
-        finally
-        {
-            _loading = false;
-        }
+        await LoadPageAsync(showSpinner: true);
     }
 
     private void HandleShortcutNew() => InvokeAsync(() => { if (_canWrite) Nav.NavigateTo("/arrests/create"); });
@@ -251,11 +251,41 @@ else if (_arrests is not null)
     private string? GetLockName(Guid? userId) =>
         userId.HasValue ? _lockUserNames.GetValueOrDefault(userId.Value) : null;
 
+    /// <summary>Reads the current page with the applied filters and sort.</summary>
+    private async Task LoadPageAsync(bool showSpinner)
+    {
+        if (showSpinner) _loading = true;
+        _paging = true;
+        _error = null;
+        try
+        {
+            _page = await ArrestService.GetPageAsync(new GetArrestsPageQuery(
+                SuspectContains: _appliedSuspect,
+                ArrestedFrom: _appliedDateFrom,
+                ArrestedTo: _appliedDateTo,
+                StatusContains: _appliedStatus,
+                SortField: _sortColumn,
+                SortDescending: !_sortAscending,
+                PageNumber: _pageNumber,
+                PageSize: _pageSize));
+            _pageNumber = _page.PageNumber; // a page past the end comes back as the last page
+            await ResolveLockedNamesAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+            _paging = false;
+        }
+    }
+
     private async Task ResolveLockedNamesAsync()
     {
-        if (_arrests is null) return;
-        var ids = _arrests.Where(a => a.IsLocked && a.LockedByUserId.HasValue)
-                          .Select(a => a.LockedByUserId!.Value).Distinct();
+        var ids = Rows.Where(a => a.IsLocked && a.LockedByUserId.HasValue)
+                      .Select(a => a.LockedByUserId!.Value).Distinct();
         _lockUserNames = await UserLookupService.GetDisplayNamesAsync(ids);
     }
 
@@ -274,23 +304,38 @@ else if (_arrests is not null)
         try
         {
             await ArrestService.SoftDeleteAsync(_deleteTargetId);
-            _arrests = await ArrestService.GetByJurisdictionAsync();
-            await ResolveLockedNamesAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            return;
+        }
+
+        await LoadPageAsync(showSpinner: false);
+        if (_error is null)
+        {
             _successMessage = string.IsNullOrWhiteSpace(_deleteTargetName)
                 ? "Arrest deleted."
                 : $"Arrest \"{_deleteTargetName}\" deleted.";
         }
-        catch (Exception ex) { _error = ex.Message; }
     }
 
-    private void ApplySearch() => StateHasChanged();
+    private async Task ApplySearch()
+    {
+        _appliedSuspect  = string.IsNullOrWhiteSpace(_filterSuspect) ? null : _filterSuspect;
+        _appliedDateFrom = _filterDateFrom;
+        _appliedDateTo   = _filterDateTo;
+        _appliedStatus   = string.IsNullOrWhiteSpace(_filterStatus) ? null : _filterStatus;
+        _pageNumber = 1;
+        await LoadPageAsync(showSpinner: true);
+    }
 
-    private void ClearFilters()
+    private async Task ClearFilters()
     {
         _filterSuspect  = string.Empty;
         _filterDateFrom = null;
         _filterDateTo   = null;
         _filterStatus   = string.Empty;
-        StateHasChanged();
+        await ApplySearch();
     }
 }

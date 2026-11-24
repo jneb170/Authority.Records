@@ -1,6 +1,6 @@
 ---
 name: run-demo
-description: Start a local, production-equivalent instance of the Authority Records demo (Blazor UI host, Production env, SQLite, seeded demo agency) and drive it with Playwright. Use when asked to run, demo, smoke-test, screenshot, QA or "click through" the app, to reproduce a UI bug, or to verify a UI change in the real app. Includes cloud-session gotchas (blocked hosts, SDK install, CDN, headless browser) learned the hard way.
+description: Start a local, production-equivalent instance of the Authority Records demo (Blazor UI host, Production env, SQLite, seeded demo agency) and drive it with Playwright. Use when asked to run, demo, smoke-test, screenshot, QA or "click through" the app, to reproduce a UI bug, or to verify a UI change in the real app. Includes cloud-session gotchas (blocked hosts, SDK install, headless browser) learned the hard way.
 ---
 
 # Run and drive the local demo
@@ -18,7 +18,7 @@ node scripts/demo-browser/smoke.js         # crawl key pages at desktop + phone 
 scripts/run-local-demo.sh --stop           # stop it
 ```
 
-* Work dir: `/tmp/authority-demo` (`DEMO_WORK_DIR`): `pub/`, `data/` (SQLite DBs, keys, mugshots), `app.log`, `shots/`, `cdn/`.
+* Work dir: `/tmp/authority-demo` (`DEMO_WORK_DIR`): `pub/`, `data/` (SQLite DBs, keys, mugshots), `app.log`, `shots/`.
 * `--fresh` wipes the databases, so the demo dataset is re-seeded on start. Without it, data persists between runs.
 * First run takes ~2-3 min (apt SDK install + restore); later runs take ~20 s.
 * Screenshots: open them with the Read tool (`/tmp/authority-demo/shots/*.png`).
@@ -87,14 +87,15 @@ vehicle theft `10007` has none, so "Add from charges" offers 240.
 
 Seeded record numbers on a fresh DB: incidents `10000-10011` (incident #s like `26-004102`; `10007`
 is the draft vehicle theft, `10010` and `10011` the two thefts added for screening),
-arrests `10000-10003`, citations `10000-10005`, names `10000-10013`, locations `20000-20013`.
+arrests `10000-10003`, citations `10000-10005`, names `10000-10013`, locations `20000-20019` (the last six are the citation defendants' homes and the municipal court).
 Routes: `/incidents/{n}`, `/arrests/{n}`, `/citations/{n}`, `/names/{n}`, `/locations/{n}`, plus
 `/relationships` on each; `/citations/{n}/texas-pdf`, `/citations/{n}/texas-print`, `/names/{n}/print`.
 
 **Each "Explore the live demo" click creates a separate visitor account** ("Demo Visitor NNNN", Supervisor,
 claim `ar:demo-visitor`; see `Demo/DemoVisitorAccounts.cs`), so two `start()` calls are two different users
 and locking works between them. The create limit (30 per hour) is per visitor; all visitors together are
-capped at 600 per hour. Test Data → "Generate 50 Name Records" stops at 30 with "Stopped after 30 of 50
+capped at 600 per hour (only records made by demo accounts count, so an Admin's /admin/test-data run doesn't
+use it up). Test Data → "Generate 50 Name Records" stops at 30 with "Stopped after 30 of 50
 records: demo limit reached". Signing in with the `demo@…` password form still uses the shared account.
 For create-heavy testing start with `DEMO_CREATE_LIMIT=1000 scripts/run-local-demo.sh --fresh`.
 
@@ -108,10 +109,10 @@ For create-heavy testing start with `DEMO_CREATE_LIMIT=1000 scripts/run-local-de
    `Modules.Records.UI/wwwroot/_framework`), so no page becomes interactive. `dotnet publish` fixes it.
 3. **Don't wait on log lines.** Production logging is `Warning`, so the "Demo account ready" line never
    appears. Poll `GET /Account/Login` for 200 (the script does this).
-4. **cdn.jsdelivr.net is blocked**, so Bootstrap and Bootstrap Icons don't load and pages render unstyled.
-   That makes visual review meaningless and adds console errors that aren't real bugs.
-   The script caches the exact versions from `registry.npmjs.org` (reachable), and `lib.js` serves them by
-   intercepting the CDN requests. If you see `ERR_TUNNEL_CONNECTION_FAILED` for jsdelivr, the cache is missing.
+4. **Every page carries a Content-Security-Policy** (`Middleware/SecurityHeadersMiddleware.cs`, issue #133).
+   Bootstrap and Bootstrap Icons are self-hosted under `wwwroot/lib`, so pages render styled with no CDN.
+   A console error starting `Refused to load` or `Refused to execute` is a real bug: something the
+   policy doesn't allow, such as an inline `onclick="..."` or a script from a new host.
 5. **Playwright:** Chromium is preinstalled and `require('playwright')` works anywhere. Don't run
    `playwright install`. Launch with `proxy: { server: process.env.HTTPS_PROXY, bypass: '127.0.0.1,localhost' }`.
 6. **Blazor Server keeps a websocket open.** Don't use `waitUntil: 'networkidle'`; use `'load'` plus about 2 s.

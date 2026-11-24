@@ -90,6 +90,12 @@ with each other; they are not a calendar.
 
 ## Decision D0: the technology stack
 
+> **Decided 2026-11-24: option B.** Keep the .NET back end; if the Blazor front end is
+> rewritten, it moves to a React + TypeScript single-page app (Vite, TanStack Query, React
+> Hook Form + Zod) over an ASP.NET Core API, with a new visual theme and workflows where
+> they improve the app. See `Documents/frontend-stack-decision.md`. The analysis below is
+> kept as the record of how the options compared.
+
 You have said you are open to moving away from Blazor and C#. That choice affects every
 screen built from here on, so it is decision D0, made before D1 (the field client) and
 before phase 2, which adds the most new entry screens.
@@ -438,8 +444,8 @@ an item mostly touches:
   `DependencyInjection.cs` and the read-model rebuild list are touched by most new
   modules. Keep those edits small and merge `master` often.
 - **Merge the in-flight PRs first.** #180, #181 and #183 are the base of the Indices and
-  NIBRS tracks. The gap #181 noted (a name merge did not move NIBRS victims and offenders to
-  the surviving name) is closed.
+  NIBRS tracks. The gap #181 noted, that a name merge did not move NIBRS victims and
+  offenders to the surviving name, is closed: merge and unmerge now move them.
 - **Master is always demo-ready.** The public demo deploys from every merge to `master`,
   and anyone may open it at any time. Unfinished features merge switched off for the demo
   agency and are switched on when presentable; migrations must keep the seeded demo data
