@@ -173,7 +173,8 @@ jobs:
           ssh "$SSH_TARGET" "GHCR_USER='$GHCR_USER' GHCR_TOKEN='$GHCR_TOKEN' DEPLOY_DIR='$DEPLOY_DIR' bash -s" <<'REMOTE'
           set -euo pipefail
           cd "$DEPLOY_DIR"
-          exec 9>.deploy.lock
+          [ -e .deploy.lock ] || : > .deploy.lock
+          exec 9<.deploy.lock
           flock -w 600 9 || { echo "::error::Another deploy, rollback or reset is still running on the host."; exit 1; }
           # mv gives the scripts new files, so a deploy.sh waiting for the lock keeps reading
           # its own copy. The Caddyfile is written over in place: it is a single-file bind

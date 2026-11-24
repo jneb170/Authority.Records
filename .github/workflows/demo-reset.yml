@@ -43,7 +43,9 @@ jobs:
     # Expression string comparison ignores case, so OFF and Off also stop it.
     if: github.event_name == 'workflow_dispatch' || vars.DEMO_RESET != 'off'
     environment: production
-    timeout-minutes: 20
+    # Room for the host lock (up to 10 minutes behind a deploy), the health wait, an undo
+    # and the visitor check.
+    timeout-minutes: 30
     env:
       DEPLOY_DIR: /opt/authority-records
       SSH_TARGET: ubuntu@${{ secrets.LIGHTSAIL_HOST }}
@@ -59,25 +61,46 @@ jobs:
           known-hosts: ${{ secrets.LIGHTSAIL_KNOWN_HOSTS }}
 
       # Runs the deploy.sh the last deploy copied to the server, so the reset always
-      # matches the version that is running.
+      # matches the version that is running. Detached from the SSH session (setsid, output
+      # to a log file), so cancelling this run or a dropped connection cannot kill it
+      # between setting the data aside and starting the app; the log is streamed here.
       - name: Reset
-        run: ssh "$SSH_TARGET" "cd '$DEPLOY_DIR' && bash ./deploy.sh reset"
+        run: ssh "$SSH_TARGET" "cd '$DEPLOY_DIR' && bash -s reset" < deploy/aws/run-detached.sh
 
       - name: Install Playwright
         run: |
           npm install --no-save --no-package-lock playwright@1.63.0
           npx playwright install --with-deps chromium
 
+      # The same URL the deploy job checks: DEMO_URL, else the first SITE_ADDRESS.
+      - name: Public URL
+        id: url
+        env:
+          DEMO_URL: ${{ vars.DEMO_URL }}
+          SITE_ADDRESS: ${{ vars.SITE_ADDRESS }}
+          HOST: ${{ secrets.LIGHTSAIL_HOST }}
+        run: |
+          url="$DEMO_URL"
+          if [ -z "$url" ]; then
+            first="$(printf '%s' "${SITE_ADDRESS%%,*}" | xargs)"
+            case "$first" in
+              :*)     url="http://$HOST$first" ;;   # e.g. ":80" before DNS is set up
+              http*)  url="$first" ;;
+              *)      url="https://$first" ;;
+            esac
+          fi
+          echo "url=${url%/}" >> "$GITHUB_OUTPUT"
+
       - name: Check the site as a visitor
         id: check
         env:
-          DEMO_BASE_URL: ${{ vars.DEMO_URL || 'https://authorityrecords.dev' }}
+          DEMO_BASE_URL: ${{ steps.url.outputs.url }}
           DEMO_SHOTS_DIR: ${{ runner.temp }}/shots
         run: node scripts/demo-browser/check-deploy.js
 
       - name: Undo the reset (the visitor check failed)
         if: failure() && steps.check.outcome == 'failure'
-        run: ssh "$SSH_TARGET" "cd '$DEPLOY_DIR' && bash ./deploy.sh undo-reset"
+        run: ssh "$SSH_TARGET" "cd '$DEPLOY_DIR' && bash -s undo-reset" < deploy/aws/run-detached.sh"
 
       - name: Upload screenshots
         if: failure()

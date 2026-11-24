@@ -33,7 +33,8 @@
 # older deploy. A reset sets the previous data aside in /data/db/prereset and
 # /data/uploads/prereset, kept until the next reset or an undo-reset. The file
 # /data/db/prereset/complete, written last and naming the image, marks a set-aside that
-# finished.
+# finished. reset-undo-failed in this directory marks an undo that could not put the data
+# back; resets refuse to run while it exists, so they never delete the only copy.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -41,8 +42,11 @@ cd "$(dirname "$0")"
 # One deploy, rollback or reset at a time, including ones started by hand over SSH. The
 # deploy workflow takes this lock itself before it moves the uploaded files into place, then
 # runs this script with DEPLOY_LOCK_HELD=1 and the lock still held.
+# Opened read-only (flock does not need write access), so a lock file first created by a
+# run under sudo does not lock the ubuntu user out.
 if [ "${DEPLOY_LOCK_HELD:-}" != 1 ]; then
-  exec 9>.deploy.lock
+  [ -e .deploy.lock ] || : > .deploy.lock
+  exec 9<.deploy.lock
   if ! flock -w "${LOCK_WAIT:-600}" 9; then
     echo "Another deploy, rollback or reset is still running; giving up." >&2
     exit 1
@@ -228,6 +232,7 @@ undo_reset() {
     fi
     rm -f /data/db/prereset/complete"; then
     log "Putting the data back failed; the set-aside files are still in /data/db/prereset and /data/uploads/prereset."
+    date -u +%FT%TZ > reset-undo-failed || true
     status=1
   fi
   docker compose up -d --remove-orphans || status=1
@@ -241,7 +246,10 @@ undo_reset() {
 do_undo_reset() {
   local image marker
   image="$(env_image)"
-  marker="$(in_app_volumes "cat /data/db/prereset/complete 2>/dev/null || true" | tail -n 1)"
+  if ! marker="$(in_app_volumes "cat /data/db/prereset/complete 2>/dev/null || true" | tail -n 1)"; then
+    log "Could not read /data/db/prereset/complete (the one-off app container failed); nothing was changed."
+    exit 1
+  fi
   if [ -z "$marker" ]; then
     log "No finished reset to undo."
     exit 1
@@ -254,17 +262,21 @@ do_undo_reset() {
   log "Undid the reset."
 }
 
-# True when any configuration the app reads turns the demo off. Generous on purpose: a
-# false positive only skips a reset, a false negative wipes a non-demo app.db.
+# True when the running app's configuration turns the demo off, or when that cannot be
+# read. Reads the environment of the running container, so every source compose merges
+# counts (env_file, environment, override files), in either spelling of the key. Generous
+# on purpose: a false positive only skips a reset, a false negative wipes a non-demo app.db.
 demo_turned_off() {
-  local f
-  for f in app.env .env docker-compose.yml; do
-    [ -f "$f" ] || continue
-    if grep -qiE "Demo__Enabled[\"']?[[:space:]]*[=:][[:space:]]*[\"']?(false|0|no|off)\b" "$f"; then
-      log "The demo is turned off in $f (Demo__Enabled); not resetting."
-      return 0
-    fi
-  done
+  local id env
+  id="$(docker compose ps -q app 2>/dev/null || true)"
+  if [ -z "$id" ] || ! env="$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$id" 2>/dev/null)"; then
+    log "Could not read the running app's environment; not resetting."
+    return 0
+  fi
+  if grep -qiE '^Demo(__|:)Enabled=["'"'"']?(false|0|no|off)' <<<"$env"; then
+    log "The demo is turned off in the app's environment (Demo:Enabled); not resetting."
+    return 0
+  fi
   return 1
 }
 
@@ -278,6 +290,10 @@ do_reset() {
   fi
   if ! probe /health >/dev/null; then
     log "The app is not healthy before the reset; not resetting, so there is a working state to return to."
+    exit 1
+  fi
+  if [ -e reset-undo-failed ]; then
+    log "An earlier undo could not put the data back (reset-undo-failed); not resetting, which would delete /data/db/prereset. Recover it by hand, then remove reset-undo-failed."
     exit 1
   fi
 
@@ -297,8 +313,8 @@ do_reset() {
     exit 1
   fi
 
-  docker compose up -d --remove-orphans
-  if wait_until_up /health; then
+  # Guarded: under set -e a failed `up` would exit with the data set aside and the app down.
+  if docker compose up -d --remove-orphans && wait_until_up /health; then
     log "Demo data reset to the seeded set."
     return 0
   fi

@@ -113,10 +113,15 @@ the visitor check then fails (for example, the seeder did not fill `app.db`), th
 runs `deploy.sh undo-reset`, which puts the set-aside data back. `undo-reset` acts only on a
 finished set-aside (`/data/db/prereset/complete`) taken for the image now in `.env`. Either
 undo always starts the app again, even if putting the files back fails; the set-aside copy
-then stays in `prereset`. The reset refuses when the app is unhealthy beforehand (no working
-state to return to) and when `app.env`, `.env` or `docker-compose.yml` turns the demo off
-(`Demo__Enabled` set to false, 0, no or off), because it discards everything in `app.db`,
-which is right only for the public demo. Setting the repository variable `DEMO_RESET` to
+then stays in `prereset`, and the script writes `reset-undo-failed` next to `deploy.sh`.
+Resets refuse to run while that file exists, so the next night cannot delete the only copy:
+recover the data from `prereset` by hand, then remove the file. The reset also refuses when
+the app is unhealthy beforehand (no working state to return to) and when the running app
+container's environment turns the demo off (`Demo__Enabled` or `Demo:Enabled` set to false,
+0, no or off, from any source compose merges), because it discards everything in `app.db`,
+which is right only for the public demo. The workflow runs `deploy.sh` detached from the SSH
+session (`deploy/aws/run-detached.sh`), so cancelling the run cannot stop it halfway; its log
+is in `deploy-reset.log` on the host. Setting the repository variable `DEMO_RESET` to
 `off` skips the nightly run; a run started by hand ignores it. `deploy.sh` holds a lock
 (`.deploy.lock`), so a reset started by hand waits for a deploy or rollback and the other
 way round. The deploy job uploads into `incoming/` and moves the files into place only

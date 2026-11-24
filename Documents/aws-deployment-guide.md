@@ -263,8 +263,10 @@ passwords, MFA enrolments and the roles you set in Admin, Users stay; any other 
 the demo agency (records, settings, picklists) goes back to the seeded set. The app is down
 for under a minute. If it does not come back healthy, or the visitor check afterwards
 fails, the earlier files are moved back (`deploy.sh undo-reset`) and the run fails, which
-emails you. The set-aside files stay until the next reset. The script refuses to run when
-the app is not healthy beforehand or when `app.env`, `.env` or `docker-compose.yml` turns
+emails you. The set-aside files stay until the next reset. If putting them back fails,
+the script leaves `reset-undo-failed` in `/opt/authority-records` and refuses later resets
+until you recover the data from `/data/db/prereset` and remove that file. The script refuses
+to run when the app is not healthy beforehand or when the running app's environment turns
 the demo off (`Demo__Enabled=false`). A reset and a deploy never run at the same time on
 the host: both take the lock in `deploy.sh`. To stop the nightly reset, set the repository
 variable `DEMO_RESET` to `off`; a run started by hand still runs.
