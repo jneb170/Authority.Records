@@ -1,3 +1,4 @@
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Common.Queries.GetDashboardCounts;
 using Modules.Records.Application.Names.Commands.CreateName;
@@ -19,14 +20,14 @@ public sealed class DashboardCountsTests : ProjectionHarness
             null, null, null, null, null, false, null))).RecordNumber;
         var name = await Send(new GetNameByRecordNumberQuery(nameRecord));
         for (var i = 0; i < 22; i++)
-            await Send(new CreateArrestCommand(name!.Id, DateTime.UtcNow.AddMinutes(-30 - i), []));
+            await Send(new CreateArrestCommand(name!.Id, TestAgencyTime.Now.AddMinutes(-30 - i), []));
 
         var counts = await Send(new GetDashboardCountsQuery(DateTime.UtcNow.AddDays(-7)));
 
         Assert.Equal(22, counts.NewArrests); // more than the feed's 20 rows
         Assert.Equal(0, counts.NewIncidents);
         Assert.Equal(0, counts.NewCitations);
-        Assert.Equal(0, counts.OpenIncidents);
+        Assert.Equal(0, counts.NewIncidentsOpen);
     }
 
     [Fact]
@@ -36,7 +37,7 @@ public sealed class DashboardCountsTests : ProjectionHarness
             "Person", "Doe", "Jane", null, null, null, null, null, null, null, null, null, null,
             null, null, null, null, null, false, null))).RecordNumber;
         var name = await Send(new GetNameByRecordNumberQuery(nameRecord));
-        await Send(new CreateArrestCommand(name!.Id, DateTime.UtcNow.AddMinutes(-30), []));
+        await Send(new CreateArrestCommand(name!.Id, TestAgencyTime.Now.AddMinutes(-30), []));
 
         var counts = await Send(new GetDashboardCountsQuery(DateTime.UtcNow.AddMinutes(5)));
 

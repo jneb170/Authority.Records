@@ -1,4 +1,5 @@
 using Modules.Records.Application.DTOs;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Violations;
 using Modules.Records.UI.Services;
 
@@ -9,12 +10,22 @@ namespace Modules.Records.UI.Tests.Printing;
 internal sealed class FakeCitationService : ICitationService
 {
     private readonly CitationDto? _citation;
-    public FakeCitationService(CitationDto? citation) => _citation = citation;
+    private readonly IReadOnlyList<CitationIssueProblem> _issueProblems;
+    public FakeCitationService(CitationDto? citation, IReadOnlyList<CitationIssueProblem>? issueProblems = null)
+    {
+        _citation = citation;
+        _issueProblems = issueProblems ?? [];
+    }
+
+    public Task<IReadOnlyList<CitationIssueProblem>?> GetIssueProblemsAsync(Guid id)
+        => Task.FromResult<IReadOnlyList<CitationIssueProblem>?>(_citation is null ? null : _issueProblems);
 
     public Task<CitationDto?> GetByRecordNumberAsync(long recordNumber) => Task.FromResult(_citation);
 
     public Task<CitationDto?> GetByIdAsync(Guid id) => throw new NotImplementedException();
     public Task<IReadOnlyList<CitationDto>> GetByJurisdictionAsync() => throw new NotImplementedException();
+    public Task<Modules.Records.Application.Common.Paging.PagedResult<CitationDto>> GetPageAsync(
+        Modules.Records.Application.Citations.Queries.GetCitationsPage.GetCitationsPageQuery query) => throw new NotImplementedException();
     public Task<IReadOnlyList<CitationDto>> GetByIncidentAsync(Guid incidentId) => throw new NotImplementedException();
     public Task<IReadOnlyList<IncidentCitationLinkDto>> GetLinkedIncidentsAsync(Guid citationId) => throw new NotImplementedException();
     public Task<long> CreateAsync(string description, DateTime issueDate, IReadOnlyList<long> incidentRecordNumbers, string citationNum = "") => throw new NotImplementedException();
@@ -77,6 +88,8 @@ internal sealed class FakeLocationService : ILocationService
 
     public Task<LocationDto?> GetByRecordNumberAsync(long recordNumber) => throw new NotImplementedException();
     public Task<IReadOnlyList<LocationDto>> GetByJurisdictionAsync() => throw new NotImplementedException();
+    public Task<Modules.Records.Application.Common.Paging.PagedResult<LocationDto>> GetPageAsync(
+        Modules.Records.Application.Locations.Queries.GetLocationsPage.GetLocationsPageQuery query) => throw new NotImplementedException();
     public Task<IReadOnlyList<LocationDto>> SearchAsync(string? addressContains = null, string? city = null, Guid? stateId = null, string? zip = null, string? commonPlaceName = null) => throw new NotImplementedException();
     public Task<long> CreateAsync(string streetAddress, string city, string? streetNumber = null, Guid? preDirectionId = null, Guid? streetTypeId = null, Guid? postDirectionId = null, Guid? stateId = null, Guid? countryId = null, string? zip = null, string? aptSuite = null, string? coordinates = null, string? commonPlaceName = null, string? comments = null, string? address = null) => throw new NotImplementedException();
     public Task UpdateDetailsAsync(Guid locationId, string streetAddress, string city, string? streetNumber = null, Guid? preDirectionId = null, Guid? streetTypeId = null, Guid? postDirectionId = null, Guid? stateId = null, Guid? countryId = null, string? zip = null, string? aptSuite = null, string? coordinates = null, string? commonPlaceName = null, string? comments = null, string? address = null) => throw new NotImplementedException();

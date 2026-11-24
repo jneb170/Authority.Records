@@ -1,0 +1,174 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Primitives;
+
+namespace Modules.Records.Application.Common.Locks;
+
+/// <summary>
+/// Works out, at read time, whether the locks on a set of record DTOs are still held (issue #127).
+/// </summary>
+/// <remarks>
+/// <para>
+/// A read model's <c>IsLocked</c> flag is set when a lock is acquired and cleared when it is
+/// released or the cleanup sweep clears it. It never learns that a lock has timed out, and it does
+/// not see renewals (they raise no event). So for every DTO that reports a lock, this reads the
+/// lock columns from the record itself and applies the timeout: an expired lock is reported as not
+/// held, and a live one names the user who holds it now.
+/// </para>
+/// <para>
+/// The timeout is the viewer's agency setting (<see cref="ConfigurationKeys.LockTimeoutSeconds"/>,
+/// or <see cref="ConfigurationKeys.NarrativeLockTimeoutSeconds"/> for narratives), because that is
+/// the timeout the Acquire*Lock handlers pass to <c>AcquireLock</c> when this viewer presses
+/// Modify. What is shown therefore matches what pressing Modify will do.
+/// </para>
+/// <para>
+/// Only DTOs that already report a lock cost anything: one small query per record type, plus one
+/// configuration read per request.
+/// </para>
+/// </remarks>
+internal sealed class RecordLockStateResolver(IApplicationDbContextFactory dbFactory, ITenantProvider tenantProvider)
+{
+    private TimeSpan? _recordTimeout;
+    private TimeSpan? _narrativeTimeout;
+
+    private static readonly HashSet<Type> HandledTypes =
+    [
+        typeof(IncidentDto), typeof(ArrestDto), typeof(CitationDto),
+        typeof(NameDto), typeof(LocationDto), typeof(NarrativeDto),
+        typeof(IReadOnlyList<IncidentDto>), typeof(IReadOnlyList<ArrestDto>), typeof(IReadOnlyList<CitationDto>),
+        typeof(IReadOnlyList<NameDto>), typeof(IReadOnlyList<LocationDto>), typeof(IReadOnlyList<NarrativeDto>),
+        // The paged list queries (issue #130): only the rows on the page are checked.
+        typeof(PagedResult<IncidentDto>), typeof(PagedResult<ArrestDto>), typeof(PagedResult<CitationDto>),
+        typeof(PagedResult<NameDto>), typeof(PagedResult<LocationDto>), typeof(PagedResult<NarrativeDto>),
+    ];
+
+    /// <summary>True when a query response of this declared type carries record lock state.</summary>
+    public static bool Handles(Type responseType) => HandledTypes.Contains(responseType);
+
+    public Task<IReadOnlyList<IncidentDto>> ApplyAsync(IReadOnlyList<IncidentDto> dtos, CancellationToken ct) =>
+        ApplyAsync(dtos, d => d.Id, d => d.IsLocked,
+            (d, holder) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
+            db => db.Incidents, narrative: false, ct);
+
+    public Task<IReadOnlyList<ArrestDto>> ApplyAsync(IReadOnlyList<ArrestDto> dtos, CancellationToken ct) =>
+        ApplyAsync(dtos, d => d.Id, d => d.IsLocked,
+            (d, holder) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
+            db => db.Arrests, narrative: false, ct);
+
+    public Task<IReadOnlyList<CitationDto>> ApplyAsync(IReadOnlyList<CitationDto> dtos, CancellationToken ct) =>
+        ApplyAsync(dtos, d => d.Id, d => d.IsLocked,
+            (d, holder) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
+            db => db.Citations, narrative: false, ct);
+
+    public Task<IReadOnlyList<NameDto>> ApplyAsync(IReadOnlyList<NameDto> dtos, CancellationToken ct) =>
+        ApplyAsync(dtos, d => d.Id, d => d.IsLocked,
+            (d, holder) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
+            db => db.Names, narrative: false, ct);
+
+    public Task<IReadOnlyList<LocationDto>> ApplyAsync(IReadOnlyList<LocationDto> dtos, CancellationToken ct) =>
+        ApplyAsync(dtos, d => d.Id, d => d.IsLocked,
+            (d, holder) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
+            db => db.Locations, narrative: false, ct);
+
+    public Task<IReadOnlyList<NarrativeDto>> ApplyAsync(IReadOnlyList<NarrativeDto> dtos, CancellationToken ct) =>
+        ApplyAsync(dtos, d => d.Id, d => d.IsLocked,
+            (d, holder) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
+            db => db.Narratives, narrative: true, ct);
+
+    public async Task<PagedResult<IncidentDto>> ApplyAsync(PagedResult<IncidentDto> page, CancellationToken ct) =>
+        page with { Items = await ApplyAsync(page.Items, ct) };
+
+    public async Task<PagedResult<ArrestDto>> ApplyAsync(PagedResult<ArrestDto> page, CancellationToken ct) =>
+        page with { Items = await ApplyAsync(page.Items, ct) };
+
+    public async Task<PagedResult<CitationDto>> ApplyAsync(PagedResult<CitationDto> page, CancellationToken ct) =>
+        page with { Items = await ApplyAsync(page.Items, ct) };
+
+    public async Task<PagedResult<NameDto>> ApplyAsync(PagedResult<NameDto> page, CancellationToken ct) =>
+        page with { Items = await ApplyAsync(page.Items, ct) };
+
+    public async Task<PagedResult<LocationDto>> ApplyAsync(PagedResult<LocationDto> page, CancellationToken ct) =>
+        page with { Items = await ApplyAsync(page.Items, ct) };
+
+    public async Task<PagedResult<NarrativeDto>> ApplyAsync(PagedResult<NarrativeDto> page, CancellationToken ct) =>
+        page with { Items = await ApplyAsync(page.Items, ct) };
+
+    private async Task<IReadOnlyList<TDto>> ApplyAsync<TDto, TEntity>(
+        IReadOnlyList<TDto> dtos,
+        Func<TDto, Guid> idOf,
+        Func<TDto, bool> isLocked,
+        Func<TDto, Guid?, TDto> withHolder,
+        Func<IApplicationDbContext, IQueryable<TEntity>> records,
+        bool narrative,
+        CancellationToken ct)
+        where TEntity : LockableAggregateRoot<TEntity>
+    {
+        var lockedIds = dtos.Where(isLocked).Select(idOf).Distinct().ToList();
+        if (lockedIds.Count == 0)
+            return dtos;
+
+        // The DTOs came from a query that already applied tenant and visibility rules; this only
+        // reads the lock columns of those same rows. IgnoreQueryFilters so a soft-deleted record
+        // (the deleted-incidents list) is still found.
+        await using var lease = dbFactory.Create();
+        var db = lease.Context;
+
+        var locks = await records(db)
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(r => lockedIds.Contains(r.Id))
+            .Select(r => new LockRow(r.Id, r.LockedByUserId, r.LockedAtUtc))
+            .ToDictionaryAsync(r => r.Id, ct);
+
+        var timeout = await TimeoutAsync(db, narrative, ct);
+        var now = DateTime.UtcNow;
+
+        var result = new List<TDto>(dtos.Count);
+        foreach (var dto in dtos)
+        {
+            if (isLocked(dto) && locks.TryGetValue(idOf(dto), out var row))
+            {
+                var holder = row.LockedByUserId.HasValue && LockTimeout.IsActive(row.LockedAtUtc, timeout, now)
+                    ? row.LockedByUserId
+                    : null;
+                result.Add(withHolder(dto, holder));
+            }
+            else
+            {
+                result.Add(dto);
+            }
+        }
+
+        return result;
+    }
+
+    private async Task<TimeSpan> TimeoutAsync(IApplicationDbContext db, bool narrative, CancellationToken ct)
+    {
+        if (narrative)
+            return _narrativeTimeout ??= await LockTimeoutResolver.ResolveAsync(
+                db, ViewerAgencyId(), ConfigurationKeys.NarrativeLockTimeoutSeconds,
+                ConfigurationKeys.DefaultNarrativeLockTimeoutSeconds, ct);
+
+        return _recordTimeout ??= await LockTimeoutResolver.ResolveAsync(db, ViewerAgencyId(), ct);
+    }
+
+    private Guid ViewerAgencyId()
+    {
+        try
+        {
+            return tenantProvider.GetAgencyId();
+        }
+        catch (InvalidOperationException)
+        {
+            // No agency on the current principal (a background or system read). Guid.Empty has no
+            // configuration row, so the system default timeout applies.
+            return Guid.Empty;
+        }
+    }
+
+    private sealed record LockRow(Guid Id, Guid? LockedByUserId, DateTime? LockedAtUtc);
+}

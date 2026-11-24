@@ -96,6 +96,32 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .WithMessage("CaseFilingInCustodyDays must be a whole number of days between 0 (off) and 30.");
 
         RuleFor(x => x.Value)
+            .Must(v => NameDuplicateIdentifierModes.All.Contains(v?.Trim()))
+            .When(x => x.Key == ConfigurationKeys.NameDuplicateIdentifierMatch)
+            .WithMessage($"NameDuplicateIdentifierMatch must be one of: {string.Join(", ", NameDuplicateIdentifierModes.All)}.");
+
+        RuleFor(x => x.Value)
+            .Must(v => NameDuplicateStrongMatchModes.All.Contains(v?.Trim()))
+            .When(x => x.Key == ConfigurationKeys.NameDuplicateStrongMatch)
+            .WithMessage($"NameDuplicateStrongMatch must be one of: {string.Join(", ", NameDuplicateStrongMatchModes.All)}.");
+
+        RuleFor(x => x.Value)
+            .Custom((v, context) =>
+            {
+                if (string.IsNullOrWhiteSpace(v))
+                    context.AddFailure($"CitationIssueRequiredFields must list citation elements, or {CitationIssueRequirements.None}.");
+                else if (!CitationIssueRequirements.TryParseOptional(v, out _, out var error))
+                    context.AddFailure($"CitationIssueRequiredFields: {error}");
+            })
+            .When(x => x.Key == ConfigurationKeys.CitationIssueRequiredFields);
+
+        RuleFor(x => x.Value)
+            .Must(v => int.TryParse(v?.Trim(), out var days) && days is >= 0 and <= 60)
+            .When(x => x.Key == ConfigurationKeys.CitationMinimumDaysToAppearance)
+            .WithMessage("CitationMinimumDaysToAppearance must be a whole number of days between 0 and 60.");
+        // The state's legal floor needs the agency's state, so SetAgencyConfigurationHandler checks it.
+
+        RuleFor(x => x.Value)
             .Custom((v, context) =>
             {
                 if (!IncidentReportRequirements.TryParse(v, out _, out var error))

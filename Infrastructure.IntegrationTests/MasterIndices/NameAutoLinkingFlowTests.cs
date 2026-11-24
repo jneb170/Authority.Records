@@ -15,11 +15,16 @@ namespace Infrastructure.IntegrationTests.MasterIndices;
 /// </summary>
 public sealed class NameAutoLinkingFlowTests : MasterIndexHarness
 {
+    private static CreateNameCommand Command(string last, string first, string? fbi, string nameType = NameTypes.Person,
+        bool unidentified = false, DateTime? dob = null, int? height = null, string? phone = null) =>
+        new(nameType, last, nameType == NameTypes.Person ? first : null, null, null, null, dob, null, null, height, null, null, null,
+            null, null, fbi, null, null, false, null, PrimaryPhone: phone, IsUnidentified: unidentified);
+
+    // These tests are about linking, so a create that linking leaves alone goes past the
+    // duplicate check on create (issue #128), which NameCreateDuplicateFlowTests covers.
     private Task<CreateNameResult> Create(string last, string first, string? fbi, string nameType = NameTypes.Person,
         bool unidentified = false, DateTime? dob = null, int? height = null, string? phone = null) =>
-        Send(new CreateNameCommand(
-            nameType, last, nameType == NameTypes.Person ? first : null, null, null, null, dob, null, null, height, null, null, null,
-            null, null, fbi, null, null, false, null, PrimaryPhone: phone, IsUnidentified: unidentified));
+        CreateNamePastDuplicateCheckAsync(Command(last, first, fbi, nameType, unidentified, dob, height, phone));
 
     private async Task<int> NameCountAsync()
     {
@@ -28,16 +33,22 @@ public sealed class NameAutoLinkingFlowTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task Default_IsOff_AndAMatchingFbiNumberStillCreatesARecord()
+    public async Task Default_IsOff_AndAMatchingFbiNumberIsNotLinked_TheDuplicateCheckOffersTheRecordInstead()
     {
         Assert.False((await Send(new GetNameIndexSettingsQuery())).AutoLinkOnDefinitiveIdentifier);
 
         var first = await Create("Garza", "Luis", "123456AB7");
-        var second = await Create("Garza", "Luis", "123456AB7");
 
-        Assert.False(second.LinkedToExisting);
-        Assert.NotEqual(first.RecordNumber, second.RecordNumber);
-        Assert.Equal(2, await NameCountAsync());
+        // Not linked automatically: the duplicate check on create (issue #128) refuses it and
+        // names the existing record for the user to open.
+        var refused = await Assert.ThrowsAsync<PossibleDuplicateNameException>(
+            () => Send(Command("Garza", "Luis", "123456AB7")));
+        Assert.True(refused.IsBlocked);
+        Assert.Equal(first.RecordNumber, Assert.Single(refused.Matches).Candidate.RecordNumber);
+        Assert.Equal(1, await NameCountAsync());
+
+        await using var db = CreateDb();
+        Assert.False(await db.AuditLogReadModels.AnyAsync(a => a.EventType == NameAutoLinkAudit.EventType));
     }
 
     [Fact]

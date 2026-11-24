@@ -12,6 +12,8 @@ using Modules.Records.Application.Names.Queries.GetNameById;
 using Modules.Records.Application.Names.Queries.GetNameByRecordNumber;
 using Modules.Records.Application.Names.Queries.GetNameProposedUpdates;
 using Modules.Records.Application.Names.Queries.GetNamesByJurisdiction;
+using Modules.Records.Application.Names.Queries.GetNamesPage;
+using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Names.Queries.SearchNames;
 
 namespace Modules.Records.UI.Services;
@@ -30,6 +32,9 @@ public sealed class NameService : INameService
 
     public Task<IReadOnlyList<NameDto>> GetByJurisdictionAsync() =>
         _sender.Send(new GetNamesByJurisdictionQuery());
+
+    public Task<PagedResult<NameDto>> GetPageAsync(GetNamesPageQuery query) =>
+        _sender.Send(query);
 
     public Task<IReadOnlyList<NameDto>> SearchAsync(
         string? nameType              = null,
@@ -85,7 +90,9 @@ public sealed class NameService : INameService
         Guid? skinToneId = null,
         bool isUnidentified = false,
         string? fingerprintClassification = null,
-        string? modusOperandi = null) =>
+        string? modusOperandi = null,
+        IReadOnlyList<Guid>? reviewedMatchNameIds = null,
+        string? notDuplicateReason = null) =>
         _sender.Send(new CreateNameCommand(
             nameType, lastOrBusinessName, firstName, middleName,
             sexId, raceId, dateOfBirth,
@@ -94,7 +101,8 @@ public sealed class NameService : INameService
             suffixId, placeOfBirth, fbiNumber, localNumber,
             socialSecurityNumber, isCitizen, deceasedDate,
             primaryPhone, primaryPhoneExtension, workPhone, workPhoneExtension, otherPhone, otherPhoneExtension,
-            ethnicityId, skinToneId, isUnidentified, fingerprintClassification, modusOperandi));
+            ethnicityId, skinToneId, isUnidentified, fingerprintClassification, modusOperandi,
+            reviewedMatchNameIds, notDuplicateReason));
 
     public Task UpdateDetailsAsync(
         Guid id,

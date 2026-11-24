@@ -28,6 +28,10 @@ else if (_error is not null)
 {
     <div class="alert alert-danger">@_error</div>
 }
+else if (_incident is null)
+{
+    <RecordNotFound RecordType="Incident" RecordNumber="RecordNumber" ListUrl="/incidents" ListLabel="incidents" />
+}
 else if (_incident is not null)
 {
     <div style="display:contents" @onchange="OnEditActivity">
@@ -1156,14 +1160,8 @@ else if (_incident is not null)
         _createdForeignRecords.Clear();
     }
 
-    private static string FormatLocationDisplay(LocationDto loc)
-    {
-        var parts = new List<string>();
-        if (!string.IsNullOrWhiteSpace(loc.StreetNumber))  parts.Add(loc.StreetNumber);
-        if (!string.IsNullOrWhiteSpace(loc.StreetAddress)) parts.Add(loc.StreetAddress);
-        if (!string.IsNullOrWhiteSpace(loc.City))          parts.Add(loc.City);
-        return string.Join(" ", parts);
-    }
+    // Shared address format, street type included (#135).
+    private static string FormatLocationDisplay(LocationDto loc) => Modules.Records.Application.Locations.LocationAddressFormatter.ShortAddress(loc);
 
     public ValueTask DisposeAsync()
     {

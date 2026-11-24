@@ -75,6 +75,14 @@ public sealed record StateProfile(string Code)
     public bool HasDpsOffenseCodeList => IsTexas;
 
     /// <summary>
+    /// The fewest days the law allows between issuing a citation and the court appearance it sets:
+    /// Texas, 10 (Transportation Code sec. 543.006(a); see
+    /// <see cref="ConfigurationKeys.TexasMinimumCitationDaysToAppearance"/>). Zero where no floor is on
+    /// file. <see cref="ConfigurationKeys.CitationMinimumDaysToAppearance"/> may be higher, never lower.
+    /// </summary>
+    public int MinimumCitationDaysToAppearance => IsTexas ? ConfigurationKeys.TexasMinimumCitationDaysToAppearance : 0;
+
+    /// <summary>
     /// Default age at which a person is prosecuted as an adult. Texas: 17 (Family Code 51.02(2) and
     /// Penal Code 8.07). Other states default to 18; an agency whose state uses another age sets
     /// <see cref="ConfigurationKeys.AdultCriminalAge"/>.

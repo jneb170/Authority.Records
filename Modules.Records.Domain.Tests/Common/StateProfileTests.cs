@@ -33,6 +33,7 @@ public class StateProfileTests
         Assert.True(texas.HasTexasCitationForm);
         Assert.True(texas.HasDpsOffenseCodeList);
         Assert.Equal(17, texas.DefaultAdultCriminalAge);
+        Assert.Equal(10, texas.MinimumCitationDaysToAppearance);
         Assert.Equal("Article 39.14, Code of Criminal Procedure", texas.DefaultDisclosureLaw);
         Assert.Equal(StateProfile.TexasFilingStatementAuthority, texas.FilingStatementAuthority(texas.DefaultDisclosureLaw));
     }
@@ -45,6 +46,7 @@ public class StateProfileTests
         Assert.False(other.HasTexasCitationForm);
         Assert.False(other.HasDpsOffenseCodeList);
         Assert.Equal(StateProfile.CommonAdultCriminalAge, other.DefaultAdultCriminalAge);
+        Assert.Equal(0, other.MinimumCitationDaysToAppearance);
         Assert.Null(other.DefaultDisclosureLaw);
         Assert.Null(other.FilingStatementAuthority(null));
         Assert.Equal("Disclosure under Penal Code section 1054.1.", other.FilingStatementAuthority("Penal Code section 1054.1"));
