@@ -33,7 +33,13 @@ public sealed class GetCitationIssueProblemsHandler : IRequestHandler<GetCitatio
             return null;
 
         var facts = await CitationIssueReadiness.LoadFactsAsync(_dbContext, citation, cancellationToken);
-        var policy = await CitationIssueReadiness.LoadPolicyAsync(_dbContext, citation.AgencyId, cancellationToken);
+        // An issued citation was checked against the agency's settings when it was issued, and those
+        // settings are not recorded with it. Re-checking it against today's settings would mark a
+        // citation the defendant already holds "not valid" after the agency tightened a setting, so
+        // only the legal minimum is checked once it is issued.
+        var policy = citation.IsIssued
+            ? CitationIssuePolicy.LegalMinimum
+            : await CitationIssueReadiness.LoadPolicyAsync(_dbContext, citation.AgencyId, cancellationToken);
         return citation.GetIssueProblems(facts, policy);
     }
 }

@@ -207,6 +207,16 @@ public sealed record CitationIssuePolicy(IReadOnlySet<string> AdditionalRequired
     public static CitationIssuePolicy Default { get; } = new(
         new HashSet<string>(CitationIssueRequirements.RecommendedOptional, StringComparer.Ordinal),
         ConfigurationKeys.DefaultCitationMinimumDaysToAppearance);
+
+    /// <summary>
+    /// Only what no setting can remove: the <see cref="CitationIssueRequirements.Legal"/> elements and an
+    /// appearance after the issue time, with no agency-chosen elements and no minimum days. Used to
+    /// re-check a citation that has already been issued: the agency's settings when it was issued are
+    /// not recorded, so its current settings (which may have been tightened since) cannot be held
+    /// against a citation the defendant already holds. The days check is left out too because whether
+    /// the 10-day traffic floor applied cannot be told reliably from the record.
+    /// </summary>
+    public static CitationIssuePolicy LegalMinimum { get; } = new(new HashSet<string>(StringComparer.Ordinal), 0);
 }
 
 /// <summary>One thing missing or wrong on a citation that is not ready to issue.</summary>

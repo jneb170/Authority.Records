@@ -143,6 +143,47 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
         Assert.True(await IsIssuedAsync(citationId));
     }
 
+    [Fact]
+    public async Task IssuedCitation_IsNotRecheckedAgainstSettingsTightenedAfterIssue()
+    {
+        var issuedId = await CreateCitationAsync();
+        await Send(CompleteSave(issuedId));
+        await Send(new IssueCitationCommand(issuedId));
+        var draftId = await CreateCitationAsync();
+        await Send(CompleteSave(draftId));
+
+        // Tighten both settings after the citation was handed to the defendant (its appearance is 21 days out).
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationIssueRequiredFields, "ViolationStatute,OfficerIdentifier,VehiclePlate,DefendantSignature"));
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationMinimumDaysToAppearance, "30"));
+
+        Assert.Empty((await Send(new GetCitationIssueProblemsQuery(issuedId)))!);
+
+        // A draft with the same content is held to the new settings.
+        var draftCodes = (await Send(new GetCitationIssueProblemsQuery(draftId)))!.Select(p => p.Code).ToList();
+        Assert.Contains(CitationIssueRequirements.VehiclePlate, draftCodes);
+        Assert.Contains(CitationIssueRequirements.DefendantSignature, draftCodes);
+        Assert.Contains(CitationIssueRequirements.AppearanceTooSoon, draftCodes);
+    }
+
+    [Fact]
+    public async Task IssuedCitation_StillReportsAMissingLegalElement()
+    {
+        var citationId = await CreateCitationAsync();
+        await Send(CompleteSave(citationId));
+        await Send(new IssueCitationCommand(citationId));
+
+        // Simulates a citation issued before the rule existed: the court is gone from the record.
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await db.Citations.IgnoreQueryFilters().Where(c => c.Id == citationId)
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.CourtId, (Guid?)null));
+        }
+
+        var problem = Assert.Single((await Send(new GetCitationIssueProblemsQuery(citationId)))!);
+        Assert.Equal(CitationIssueRequirements.Court, problem.Code);
+    }
+
     [Theory]
     [InlineData(ConfigurationKeys.CitationIssueRequiredFields, "ShoeSize")]
     [InlineData(ConfigurationKeys.CitationIssueRequiredFields, "")]
