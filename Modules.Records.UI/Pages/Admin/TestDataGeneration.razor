@@ -5,6 +5,7 @@
 @inject IChargeService ChargeService
 @inject IGoogleMapsConfigService GoogleMapsConfig
 @inject MediatR.ISender Sender
+@inject IAgencyClock Clock
 @inject IWebHostEnvironment HostEnvironment
 @inject Microsoft.Extensions.Options.IOptions<Modules.Records.Application.Abstractions.DemoModeOptions> DemoMode
 @using Modules.Records.Application.Arrests.Commands.GenerateTestArrests
@@ -457,6 +458,14 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        // Arrest dates are agency wall-clock times and the arrest validators reject any after the
+        // agency's "now", so default the window from the agency's clock, not the server's (UTC in
+        // production, which would put the last hours of the window in the agency's future).
+        await Clock.EnsureLoadedAsync();
+        var agencyNow = Clock.Now;
+        _arrestFromInput = agencyNow.AddDays(-30).ToString(ArrestWindowFormat);
+        _arrestToInput = agencyNow.ToString(ArrestWindowFormat);
+
         if (!DemoMode.Value.Enabled)
             return;
 
@@ -770,8 +779,10 @@ else
 
     // ── Arrest generation state ──────────────────────────────────────────────
     private int _arrestCount = 25;
-    private string _arrestFromInput = DateTime.Now.AddDays(-30).ToString("yyyy-MM-ddTHH:mm");
-    private string _arrestToInput = DateTime.Now.ToString("yyyy-MM-ddTHH:mm");
+    private const string ArrestWindowFormat = "yyyy-MM-ddTHH:mm";
+    // Set from the agency clock in OnInitializedAsync.
+    private string _arrestFromInput = string.Empty;
+    private string _arrestToInput = string.Empty;
     private TestDataRecordLinkStrategy _arrestNameStrategy = TestDataRecordLinkStrategy.RecentlyCreatedOrCreateNew;
     private TestDataRecordLinkStrategy _arrestLocationStrategy = TestDataRecordLinkStrategy.RecentlyCreatedOrCreateNew;
     private int _arrestNameMaxUses = 3;
@@ -927,9 +938,9 @@ else
 
     private bool TryParseArrestWindow(out DateTime arrestedFrom, out DateTime arrestedTo, out string error)
     {
-        if (!DateTime.TryParseExact(_arrestFromInput, "yyyy-MM-ddTHH:mm",
+        if (!DateTime.TryParseExact(_arrestFromInput, ArrestWindowFormat,
                 System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.AssumeLocal,
+                System.Globalization.DateTimeStyles.None,
                 out arrestedFrom))
         {
             arrestedTo = default;
@@ -937,9 +948,9 @@ else
             return false;
         }
 
-        if (!DateTime.TryParseExact(_arrestToInput, "yyyy-MM-ddTHH:mm",
+        if (!DateTime.TryParseExact(_arrestToInput, ArrestWindowFormat,
                 System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.AssumeLocal,
+                System.Globalization.DateTimeStyles.None,
                 out arrestedTo))
         {
             error = "Enter a valid 'Arrested To' date and time.";
