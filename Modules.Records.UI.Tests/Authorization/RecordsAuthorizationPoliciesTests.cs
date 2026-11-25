@@ -49,6 +49,13 @@ public sealed class RecordsAuthorizationPoliciesTests
     }
 
     [Fact]
+    public async Task An_any_of_name_with_an_empty_part_is_not_a_permission()
+    {
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Authorize(User(RoleNames.Admin), Permissions.IncidentRead + PermissionPolicyProvider.AnySeparator));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Authorize(User(RoleNames.Admin), PermissionPolicyProvider.AnySeparator));
+    }
+
+    [Fact]
     public async Task Dispatcher_reads_but_does_not_write()
     {
         Assert.True(await Authorize(User(RoleNames.Dispatcher), Permissions.IncidentRead));

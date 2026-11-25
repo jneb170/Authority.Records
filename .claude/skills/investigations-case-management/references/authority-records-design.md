@@ -328,9 +328,9 @@ Until permissions replace roles (see `agency-structure-and-permissions`):
 | Create and mark filings | own cases | own cases | yes | yes |
 | Open a restricted case | only if named on it | only if named on it | only if named or holding the restricted-case permission | no, unless granted |
 
-Adding an `Investigator` role touches `RoleNames`, the role seeding in
-`Modules.Records.UI/Program.cs`, the demo seeder, the user admin page and every
-`[Authorize(Roles = ...)]` list that should include it. Grep for `"Officer"` to find them.
+The `Investigator` role exists (`RoleNames.Investigator`). What a role may do is its bundle in
+`RolePermissions` (roadmap 1.3): giving it a new power means adding a permission to its bundle, not
+editing request or page attributes, which name permissions rather than roles.
 
 ## Build order
 

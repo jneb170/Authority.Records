@@ -10,7 +10,7 @@
 </a>
 
 <nav class="nav flex-column px-0 pb-2 sidebar-nav" aria-label="Primary">
-    <AuthorizeView Policy="@Permissions.RecordsRead">
+    <AuthorizeView Policy="@OperationsPolicy">
         <div class="sidebar-section">
             <button type="button"
                     class="sidebar-section-toggle"
@@ -21,48 +21,60 @@
             </button>
 
             <div class="@GetSectionContentClass(_operationsExpanded)">
-                <NavLink class="nav-link" href="" Match="NavLinkMatch.All" @onclick="OnNavClicked" title="Home">
-                    <i class="bi bi-house-fill"></i>
-                    <span class="nav-link-label">
-                        <span class="nav-label-full">Home</span>
-                        <span class="nav-label-short">Home</span>
-                    </span>
-                </NavLink>
-                <NavLink class="nav-link" href="incidents" @onclick="OnNavClicked" title="Incidents">
-                    <i class="bi bi-clipboard2-pulse-fill"></i>
-                    <span class="nav-link-label">
-                        <span class="nav-label-full">Incidents</span>
-                        <span class="nav-label-short">Incidents</span>
-                    </span>
-                </NavLink>
-                <NavLink class="nav-link" href="cases" @onclick="OnNavClicked" title="Cases">
-                    <i class="bi bi-folder2-open"></i>
-                    <span class="nav-link-label">
-                        <span class="nav-label-full">Cases</span>
-                        <span class="nav-label-short">Cases</span>
-                    </span>
-                </NavLink>
-                <NavLink class="nav-link" href="arrests" @onclick="OnNavClicked" title="Arrests">
-                    <i class="bi bi-person-badge-fill"></i>
-                    <span class="nav-link-label">
-                        <span class="nav-label-full">Arrests</span>
-                        <span class="nav-label-short">Arrests</span>
-                    </span>
-                </NavLink>
-                <NavLink class="nav-link" href="citations" @onclick="OnNavClicked" title="Citations">
-                    <i class="bi bi-file-earmark-text-fill"></i>
-                    <span class="nav-link-label">
-                        <span class="nav-label-full">Citations</span>
-                        <span class="nav-label-short">Citations</span>
-                    </span>
-                </NavLink>
-                <NavLink class="nav-link" href="names" @onclick="OnNavClicked" title="Names (MNI)">
-                    <i class="bi bi-people-fill"></i>
-                    <span class="nav-link-label">
-                        <span class="nav-label-full">Names (MNI)</span>
-                        <span class="nav-label-short">Names</span>
-                    </span>
-                </NavLink>
+                <AuthorizeView Policy="@Permissions.RecordsRead" Context="navHomeAuth">
+                    <NavLink class="nav-link" href="" Match="NavLinkMatch.All" @onclick="OnNavClicked" title="Home">
+                        <i class="bi bi-house-fill"></i>
+                        <span class="nav-link-label">
+                            <span class="nav-label-full">Home</span>
+                            <span class="nav-label-short">Home</span>
+                        </span>
+                    </NavLink>
+                </AuthorizeView>
+                <AuthorizeView Policy="@Permissions.IncidentRead" Context="navIncidentsAuth">
+                    <NavLink class="nav-link" href="incidents" @onclick="OnNavClicked" title="Incidents">
+                        <i class="bi bi-clipboard2-pulse-fill"></i>
+                        <span class="nav-link-label">
+                            <span class="nav-label-full">Incidents</span>
+                            <span class="nav-label-short">Incidents</span>
+                        </span>
+                    </NavLink>
+                </AuthorizeView>
+                <AuthorizeView Policy="@Permissions.CaseRead" Context="navCasesAuth">
+                    <NavLink class="nav-link" href="cases" @onclick="OnNavClicked" title="Cases">
+                        <i class="bi bi-folder2-open"></i>
+                        <span class="nav-link-label">
+                            <span class="nav-label-full">Cases</span>
+                            <span class="nav-label-short">Cases</span>
+                        </span>
+                    </NavLink>
+                </AuthorizeView>
+                <AuthorizeView Policy="@Permissions.ArrestRead" Context="navArrestsAuth">
+                    <NavLink class="nav-link" href="arrests" @onclick="OnNavClicked" title="Arrests">
+                        <i class="bi bi-person-badge-fill"></i>
+                        <span class="nav-link-label">
+                            <span class="nav-label-full">Arrests</span>
+                            <span class="nav-label-short">Arrests</span>
+                        </span>
+                    </NavLink>
+                </AuthorizeView>
+                <AuthorizeView Policy="@Permissions.CitationRead" Context="navCitationsAuth">
+                    <NavLink class="nav-link" href="citations" @onclick="OnNavClicked" title="Citations">
+                        <i class="bi bi-file-earmark-text-fill"></i>
+                        <span class="nav-link-label">
+                            <span class="nav-label-full">Citations</span>
+                            <span class="nav-label-short">Citations</span>
+                        </span>
+                    </NavLink>
+                </AuthorizeView>
+                <AuthorizeView Policy="@Permissions.NameRead" Context="navNamesAuth">
+                    <NavLink class="nav-link" href="names" @onclick="OnNavClicked" title="Names (MNI)">
+                        <i class="bi bi-people-fill"></i>
+                        <span class="nav-link-label">
+                            <span class="nav-label-full">Names (MNI)</span>
+                            <span class="nav-label-short">Names</span>
+                        </span>
+                    </NavLink>
+                </AuthorizeView>
                 <AuthorizeView Policy="@Permissions.NameMerge" Context="nameReviewContext">
                     <NavLink class="nav-link" href="names/duplicates" @onclick="OnNavClicked" title="Possible Duplicate Names">
                         <i class="bi bi-people"></i>
@@ -72,13 +84,15 @@
                         </span>
                     </NavLink>
                 </AuthorizeView>
-                <NavLink class="nav-link" href="locations" @onclick="OnNavClicked" title="Locations (MLI)">
-                    <i class="bi bi-geo-alt-fill"></i>
-                    <span class="nav-link-label">
-                        <span class="nav-label-full">Locations (MLI)</span>
-                        <span class="nav-label-short">Locations</span>
-                    </span>
-                </NavLink>
+                <AuthorizeView Policy="@Permissions.LocationRead" Context="navLocationsAuth">
+                    <NavLink class="nav-link" href="locations" @onclick="OnNavClicked" title="Locations (MLI)">
+                        <i class="bi bi-geo-alt-fill"></i>
+                        <span class="nav-link-label">
+                            <span class="nav-label-full">Locations (MLI)</span>
+                            <span class="nav-label-short">Locations</span>
+                        </span>
+                    </NavLink>
+                </AuthorizeView>
             </div>
         </div>
     </AuthorizeView>
@@ -259,6 +273,10 @@
 
 @code {
     // A menu section shows to anyone who can open one of its pages (roadmap 1.3).
+    /// <summary>The Operations section: the dashboard and the record areas, each link guarded by its own read permission.</summary>
+    private static readonly string OperationsPolicy = PermissionPolicyProvider.AnyOf(
+        Permissions.RecordsRead, Permissions.IncidentRead, Permissions.CaseRead, Permissions.ArrestRead,
+        Permissions.CitationRead, Permissions.NameRead, Permissions.LocationRead);
     private static readonly string ChargesPolicy = PermissionPolicyProvider.AnyOf(Permissions.ChargeSeed, Permissions.AdminCharges);
     private static readonly string AdministrationPolicy = PermissionPolicyProvider.AnyOf(
         Permissions.AdminPicklists, Permissions.ChargeSeed, Permissions.AdminCharges, Permissions.DemoTestData,

@@ -15,7 +15,7 @@ namespace Modules.Records.UI.Pages.Cases;
 /// draft's preview without it. Every request is an audited export (see <see cref="ExportFilingPacketCommand"/>),
 /// which also decides who may have it. Opens inline; <c>?download=1</c> returns a file.
 /// </summary>
-[Authorize(Policy = Permissions.CaseRead)]
+[Authorize(Policy = Permissions.CaseWork)]
 public class FilingPacketPdfModel(ISender sender) : PageModel
 {
     public async Task<IActionResult> OnGetAsync(Guid filingId, int? disclosure = null, bool download = false, CancellationToken cancellationToken = default)

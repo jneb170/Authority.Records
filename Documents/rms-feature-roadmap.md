@@ -397,7 +397,7 @@ it for resubmission.
 
 ### 1.3 Permissions model
 
-Effort L · Value 5 · Status: a fixed permission catalogue checked on every request and page, mapped from six flat roles in code (migration step 2) · Depends on: builds on decision D5; later stage with 1.12
+Effort L · Value 5 · Status: a fixed permission catalogue checked on every request and on the pages and links that narrow access, mapped from six flat roles in code (migration step 2) · Depends on: builds on decision D5; later stage with 1.12
 
 **Why.** The CJIS Security Policy requires least privilege, and any agency larger than a
 handful of officers needs to keep juvenile, sealed, sensitive and internal affairs records

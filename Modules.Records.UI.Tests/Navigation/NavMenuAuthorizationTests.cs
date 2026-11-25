@@ -48,6 +48,28 @@ public sealed partial class NavMenuAuthorizationTests
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
     }
 
+    [Fact]
+    public void EveryRoleAPageAdmits_SeesItsNavLink()
+    {
+        var links = ParseNavLinks(File.ReadAllText(FindNavMenuPath()));
+        var routes = DiscoverPageRoles();
+        var problems = new List<string>();
+
+        foreach (var (href, visibleTo) in links)
+        {
+            var route = "/" + href.TrimStart('/');
+            // Pages that do not narrow (null) are checked by the test above; a link hidden from no one is fine.
+            if (!routes.TryGetValue(route, out var pageRoles) || pageRoles is null || visibleTo is null)
+                continue;
+
+            var hidden = pageRoles.Except(visibleTo, StringComparer.OrdinalIgnoreCase).ToList();
+            if (hidden.Count > 0)
+                problems.Add($"NavLink '{href}' is hidden from {string.Join(",", hidden)}, who can open the page.");
+        }
+
+        Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
+    }
+
     /// <summary>
     /// Returns each NavLink href with the roles allowed to see it (intersection of nested AuthorizeViews;
     /// null when not inside any role-restricted AuthorizeView).

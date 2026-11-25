@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
@@ -24,17 +25,25 @@ public sealed class PermissionPolicyProvider(IOptions<AuthorizationOptions> opti
 
     private readonly DefaultAuthorizationPolicyProvider _fallback = new(options);
 
+    // Only names made entirely of known permissions are cached, so the cache is bounded by the policy
+    // names the code uses. Every AuthorizeView render asks for its policy.
+    private readonly ConcurrentDictionary<string, Task<AuthorizationPolicy?>> _built = new(StringComparer.Ordinal);
+
     public Task<AuthorizationPolicy?> GetPolicyAsync(string policyName)
     {
-        var permissions = policyName.Split(AnySeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (permissions.Length == 0 || !permissions.All(Known.Contains))
+        if (_built.TryGetValue(policyName, out var cached))
+            return cached;
+
+        // An empty part ("incident.read|") is a mistake, not a permission: it falls through and fails as unknown.
+        var permissions = policyName.Split(AnySeparator, StringSplitOptions.TrimEntries);
+        if (!permissions.All(Known.Contains))
             return _fallback.GetPolicyAsync(policyName);
 
         var policy = new AuthorizationPolicyBuilder()
             .RequireAuthenticatedUser()
             .RequireAssertion(context => permissions.Any(context.User.HasPermission))
             .Build();
-        return Task.FromResult<AuthorizationPolicy?>(policy);
+        return _built.GetOrAdd(policyName, Task.FromResult<AuthorizationPolicy?>(policy));
     }
 
     public Task<AuthorizationPolicy> GetDefaultPolicyAsync() => _fallback.GetDefaultPolicyAsync();

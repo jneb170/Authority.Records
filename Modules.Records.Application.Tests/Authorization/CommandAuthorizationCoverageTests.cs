@@ -114,6 +114,20 @@ public sealed class CommandAuthorizationCoverageTests
         Assert.DoesNotContain(RolePermissions.For(RoleNames.Super), p => !p.StartsWith("super.", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void Only_the_known_roles_grant_permissions_and_each_grants_what_the_tests_see()
+    {
+        // The baselines read the map through RolesWith, which walks RoleNames.All; the runtime check walks the
+        // map itself. They agree only if the map holds no role outside RoleNames.All.
+        foreach (var permission in Permissions.All)
+        {
+            Assert.False(RolePermissions.IsGranted(permission, role => !RoleNames.All.Contains(role)),
+                $"A role outside RoleNames.All is granted '{permission}'.");
+            foreach (var role in RoleNames.All)
+                Assert.Equal(RolePermissions.For(role).Contains(permission), RolePermissions.IsGranted(permission, r => r == role));
+        }
+    }
+
     internal static string? PermissionOf(Type request) =>
         request.GetCustomAttributes(typeof(RequiresPermissionAttribute), inherit: false)
             .Cast<RequiresPermissionAttribute>()

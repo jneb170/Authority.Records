@@ -117,9 +117,12 @@
                             <div class="d-flex flex-wrap gap-2 case-task-actions">
                                 @if (f.IsDraft)
                                 {
-                                    <a class="btn btn-sm btn-outline-secondary" href="@PacketUrl(f.Id, null)" target="_blank" rel="noopener">
-                                        <i class="bi bi-file-earmark-pdf me-1" aria-hidden="true"></i>Preview packet
-                                    </a>
+                                    @* A packet is an audited export: ExportFilingPacketCommand needs case.work. *@
+                                    <AuthorizeView Policy="@Permissions.CaseWork" Context="previewPacketAuth">
+                                        <a class="btn btn-sm btn-outline-secondary" href="@PacketUrl(f.Id, null)" target="_blank" rel="noopener">
+                                            <i class="bi bi-file-earmark-pdf me-1" aria-hidden="true"></i>Preview packet
+                                        </a>
+                                    </AuthorizeView>
                                     @if (CanWork)
                                     {
                                         <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => StartEdit(f)">Edit</button>
@@ -163,10 +166,17 @@
                             <span class="text-muted">Sent:</span>
                             @foreach (var d in f.Disclosures)
                             {
-                                <a class="ms-2 text-nowrap" href="@PacketUrl(f.Id, d.Number)" target="_blank" rel="noopener">
-                                    <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>
-                                    @(d.IsSupplemental ? $"Disclosure {d.Number}" : "Filing packet")
-                                </a>
+                                <AuthorizeView Policy="@Permissions.CaseWork" Context="disclosurePacketAuth">
+                                    <Authorized>
+                                        <a class="ms-2 text-nowrap" href="@PacketUrl(f.Id, d.Number)" target="_blank" rel="noopener">
+                                            <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>
+                                            @(d.IsSupplemental ? $"Disclosure {d.Number}" : "Filing packet")
+                                        </a>
+                                    </Authorized>
+                                    <NotAuthorized>
+                                        <span class="ms-2 text-nowrap">@(d.IsSupplemental ? $"Disclosure {d.Number}" : "Filing packet")</span>
+                                    </NotAuthorized>
+                                </AuthorizeView>
                                 <span class="text-muted"> (@Clock.Format(d.DisclosedAtUtc, "MM/dd/yyyy"), @d.ItemCount @(d.ItemCount == 1 ? "item" : "items"), certified by @(d.CertifiedByName ?? "Unknown user"))</span>
                             }
                         </div>

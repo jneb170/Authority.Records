@@ -54,9 +54,14 @@ is a visible edit to that file.
 signed-in user can reach any page that does not narrow it. Pages narrow with
 `[Authorize(Policy = Permissions.X)]`; `PermissionPolicyProvider` makes every permission name a policy,
 and a name of several joined by `|` (`PermissionPolicyProvider.AnyOf`) is met by any of them (the
-Charges page and the nav menu's Administration section). `NavMenu.razor` guards each link with the
-permission of the page it opens, and `NavMenuAuthorizationTests` checks that every role that sees a link
-can open its page.
+Charges page and the nav menu's sections). The dashboard and the incident, arrest, citation, name and
+location pages do not narrow: any signed-in user can open them, and their queries refuse a user without
+the area's read permission, so a Super or role-less user sees errors rather than records.
+`NavMenu.razor` guards each link with the permission of the page it opens, or for those record pages
+with the area's read permission. `NavMenuAuthorizationTests` checks both ways: every role that sees a
+link can open its page, and every role a narrowed page admits sees its link.
+`PagePermissionBaselineTests` records the roles each page admits in `PageRolesBaseline.tsv`, as the
+request baseline does for requests.
 
 **Request guards (every command and query).** `AuthorizationBehavior` runs first in the
 MediatR pipeline and enforces `[RequiresPermission(...)]` and `[DemoOnly]` on request types
@@ -107,7 +112,8 @@ log viewers. It records changes. It does not record views, searches, prints or e
 
 The demo signs visitors in as `Supervisor`. Any change here must keep the public demo
 usable: seed the demo role bundle with enough permissions to explore, and none of the
-`admin.*` or `restricted.*` ones.
+`admin.*` or `restricted.*` ones except `admin.picklists`, which supervisors held before
+permissions existed.
 
 ## Migration path
 
