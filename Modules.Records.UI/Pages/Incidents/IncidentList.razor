@@ -206,11 +206,17 @@ else if (_page is not null)
     private IReadOnlyList<IncidentDto> Rows => _page?.Page.Items ?? [];
     private int VisibleCount => _page?.Page.TotalCount ?? 0;
     private int HiddenArchivedCount => _page?.HiddenArchivedCount ?? 0;
-    private int ActiveFilterCount =>
-        (string.IsNullOrWhiteSpace(_filterIncidentNum) ? 0 : 1) +
-        (string.IsNullOrWhiteSpace(_filterStatus) ? 0 : 1) +
-        (_filterDateFrom.HasValue ? 1 : 0) +
-        (_filterDateTo.HasValue ? 1 : 0);
+    // A newer load cancels one still running, and the older one's result is dropped, so quick sort
+    // clicks or a page-size change never leave rows that don't match the sort or page size shown.
+    private CancellationTokenSource? _loadCts;
+
+    // The filters applied with Search, not the ones typed since: the chip and the empty message
+    // describe the rows on screen.
+    private int ActiveFilterCount => _appliedFilter is not { } f ? 0 :
+        (f.IncidentNumContains is null ? 0 : 1) +
+        (f.StatusContains is null ? 0 : 1) +
+        (f.CreatedFrom.HasValue ? 1 : 0) +
+        (f.CreatedTo.HasValue ? 1 : 0);
 
     private async Task SortBy(string column)
     {
@@ -243,7 +249,11 @@ else if (_page is not null)
 
     private void HandleShortcutNew() => InvokeAsync(() => { if (_canWrite) Nav.NavigateTo("/incidents/create"); });
 
-    public void Dispose() => ShortcutService.OnNew -= HandleShortcutNew;
+    public void Dispose()
+    {
+        ShortcutService.OnNew -= HandleShortcutNew;
+        _loadCts?.Cancel();
+    }
 
     // The incident number, or the record number when a draft has none yet.
     private static string IncidentLabel(IncidentDto i) =>
@@ -252,37 +262,51 @@ else if (_page is not null)
     private string? GetLockName(Guid? userId) =>
         userId.HasValue ? _lockUserNames.GetValueOrDefault(userId.Value) : null;
 
-    private async Task ResolveLockedNamesAsync()
+    private Task<Dictionary<Guid, string>> ResolveLockedNamesAsync(IEnumerable<IncidentDto> rows, CancellationToken cancellationToken)
     {
-        var ids = Rows.Where(i => i.IsLocked && i.LockedByUserId.HasValue)
+        var ids = rows.Where(i => i.IsLocked && i.LockedByUserId.HasValue)
                       .Select(i => i.LockedByUserId!.Value).Distinct();
-        _lockUserNames = await UserLookupService.GetDisplayNamesAsync(ids);
+        return UserLookupService.GetDisplayNamesAsync(ids, cancellationToken);
     }
 
     /// <summary>Reads the current page of current or deleted incidents with the applied filters and sort.</summary>
     private async Task LoadPageAsync(bool showSpinner)
     {
+        // A newer load replaces any still running; the older one's result is dropped.
+        _loadCts?.Cancel();
+        var load = new CancellationTokenSource();
+        _loadCts = load;
+
         if (showSpinner) _loading = true;
         _paging = true;
         _error = null;
         try
         {
-            _page = _showDeleted
+            var page = _showDeleted
                 ? await IncidentService.GetDeletedPageAsync(new GetDeletedIncidentsPageQuery(
-                    _appliedFilter, _sortColumn, !_sortAscending, _pageNumber, _pageSize))
+                    _appliedFilter, _sortColumn, !_sortAscending, _pageNumber, _pageSize), load.Token)
                 : await IncidentService.GetPageAsync(new GetIncidentsPageQuery(
-                    _appliedFilter, _sortColumn, !_sortAscending, _pageNumber, _pageSize));
-            _pageNumber = _page.Page.PageNumber; // a page past the end comes back as the last page
-            await ResolveLockedNamesAsync();
+                    _appliedFilter, _sortColumn, !_sortAscending, _pageNumber, _pageSize), load.Token);
+            var lockNames = await ResolveLockedNamesAsync(page.Page.Items, load.Token);
+            if (load.IsCancellationRequested)
+                return;
+
+            _page = page;
+            _lockUserNames = lockNames;
+            _pageNumber = page.Page.PageNumber; // a page past the end comes back as the last page
         }
         catch (Exception ex)
         {
-            _error = ex.Message;
+            if (!load.IsCancellationRequested)
+                _error = ex.Message;
         }
         finally
         {
-            _loading = false;
-            _paging = false;
+            if (ReferenceEquals(_loadCts, load))
+            {
+                _loading = false;
+                _paging = false;
+            }
         }
     }
 

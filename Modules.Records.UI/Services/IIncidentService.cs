@@ -9,9 +9,9 @@ public interface IIncidentService
 {
     Task<IReadOnlyList<IncidentDto>> GetByJurisdictionAsync();
     /// <summary>One page of the Incidents list, filtered and sorted in the database (issue #130).</summary>
-    Task<IncidentsPage> GetPageAsync(GetIncidentsPageQuery query);
+    Task<IncidentsPage> GetPageAsync(GetIncidentsPageQuery query, CancellationToken cancellationToken = default);
     /// <summary>One page of the deleted incidents a supervisor can restore (issues #122, #130).</summary>
-    Task<IncidentsPage> GetDeletedPageAsync(GetDeletedIncidentsPageQuery query);
+    Task<IncidentsPage> GetDeletedPageAsync(GetDeletedIncidentsPageQuery query, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<IncidentDto>> SearchAsync(string? term);
     Task<IncidentDto?> GetByIdAsync(Guid id);
     Task<IncidentDto?> GetByRecordNumberAsync(long recordNumber);
