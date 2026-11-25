@@ -149,6 +149,25 @@ public sealed class ReadinessEndpointTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Ready_BacklogFromWhileIdle_GetsTheLimitToDrain_AfterActivityResumes()
+    {
+        // Events written while nobody was signed in (the seeder's after the nightly reset) are already older than
+        // the limit when someone signs in; they are lag only once the processor has had the limit to drain them.
+        var client = await StartAsync(Databases.Migrated);
+        await AddOutboxMessageAsync();
+
+        _time.Advance(TimeSpan.FromHours(3));
+        _activity.RecordActivity(_time.GetUtcNow().UtcDateTime);
+        _time.Advance(TimeSpan.FromMinutes(4));
+        _activity.RecordActivity(_time.GetUtcNow().UtcDateTime);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(HealthEndpoints.ReadyPath)).StatusCode);
+
+        _time.Advance(TimeSpan.FromMinutes(2));
+        _activity.RecordActivity(_time.GetUtcNow().UtcDateTime);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync(HealthEndpoints.ReadyPath)).StatusCode);
+    }
+
+    [Fact]
     public async Task Ready_DeadLetteredEvent_IsNotLag()
     {
         var client = await StartAsync(Databases.Migrated);

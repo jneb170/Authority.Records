@@ -176,7 +176,10 @@ public sealed class PendingMigrationsHealthCheck(AppDbContext appDb, AuthDbConte
 /// <see cref="ReadinessOptions.MaxOutboxLag"/>. Events that failed for good are dead letters and
 /// do not count. The processor deliberately stops polling while nobody is signed in
 /// (<see cref="ApplicationMaintenanceOptions.InactivityThreshold"/>) and catches up on the next
-/// activity, so while the instance is idle a waiting event is not lag and the check passes.
+/// activity, so while the instance is idle a waiting event is not lag and the check passes. Once it
+/// wakes, lag is counted from the later of the event and the wake-up: events written while it was idle
+/// (the demo seeder's ~6,000 after a start or the nightly reset) get <see cref="ReadinessOptions.MaxOutboxLag"/>
+/// to drain before they count as lag.
 /// </summary>
 public sealed class OutboxLagHealthCheck(
     AppDbContext appDb,
@@ -195,6 +198,9 @@ public sealed class OutboxLagHealthCheck(
                 return HealthCheckResult.Healthy("The outbox processor is idle.");
 
             var cutoff = now - readiness.Value.MaxOutboxLag;
+            if (activity.ActiveSinceUtc >= cutoff)
+                return HealthCheckResult.Healthy("The outbox processor is catching up after being idle.");
+
             var lagging = await appDb.OutboxMessages
                 .AsNoTracking()
                 .AnyAsync(m => m.ProcessedOnUtc == null && !m.IsFailedPermanently && m.OccurredOnUtc < cutoff, cancellationToken);
