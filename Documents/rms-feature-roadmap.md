@@ -200,7 +200,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 0.1 | Always-on public demo: automatic rollback, uptime alerts, nightly reset, feature switches, landing page | 0 | M | 4 | In progress: health endpoint, automatic rollback, hourly check and nightly reset done |
 | 1.1 | Supervisor report review and approval | 1 | M | 5 | Not built |
 | 1.2 | NIBRS completion: clearance, arrestee, Group B, Texas segments, resubmission | 1 | L | 5 | Partly in #181 |
-| 1.3 | Permissions model: units, assignments, module access, scoped permissions, record restrictions, default roles | 1 | L | 5 | Six flat roles |
+| 1.3 | Permissions model: units, assignments, module access, scoped permissions, record restrictions, default roles | 1 | L | 5 | Permission catalogue, roles mapped in code |
 | 1.3R | Role editor and unit setup: agencies change the default roles or create their own | 1 | M | 4 | Not built |
 | 1.4 | Complete audit: views, searches, prints, exports, sign-ins | 1 | M | 5 | Changes and filing-packet exports only |
 | 1.5 | Session and password hardening | 1 | S | 4 | Partial |
@@ -397,7 +397,7 @@ it for resubmission.
 
 ### 1.3 Permissions model
 
-Effort L · Value 5 · Status: six flat roles, a role check on every request · Depends on: builds on decision D5; later stage with 1.12
+Effort L · Value 5 · Status: a fixed permission catalogue checked on every request and page, mapped from six flat roles in code (migration step 2) · Depends on: builds on decision D5; later stage with 1.12
 
 **Why.** The CJIS Security Policy requires least privilege, and any agency larger than a
 handful of officers needs to keep juvenile, sealed, sensitive and internal affairs records

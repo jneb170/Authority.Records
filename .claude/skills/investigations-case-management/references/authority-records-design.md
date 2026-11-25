@@ -290,8 +290,8 @@ Feature folders under `Modules.Records.Application/Cases`:
 | `CreateCaseFiling`, `MarkCaseFiled`, `RecordFilingDecision` | |
 
 Each is a `record` implementing `IRequest<T>` with a sealed handler and a FluentValidation
-validator beside it. Commands that only supervisors may run carry `[RequiresRole]` until a
-permission model replaces roles.
+validator beside it. Commands that only supervisors may run carry
+`[RequiresPermission(Permissions.CaseSupervise)]`; the rest of the case work needs `case.work`.
 
 Queries: `GetCaseByIncident`, `GetMyCases`, `GetUnassignedCases`, `GetUnitCaseload`,
 `GetStalledCases(days)`, `GetOverdueTasks`, `GetPendingApprovals`,

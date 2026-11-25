@@ -4,10 +4,10 @@ Verified against the code when this file was written. The project is moving; re-
 with the greps below before relying on any line.
 
 ```bash
-grep -rn "Authorize(Roles" --include=*.razor --include=*.cs Modules.Records.UI
-grep -rn "RequiresRole(" --include=*.cs Modules.Records.Application
-grep -rn "AuthorizeView Roles" --include=*.razor Modules.Records.UI
-grep -rn "IsInRole(" --include=*.cs --include=*.razor .
+grep -rn "Authorize(Policy" --include=*.razor --include=*.cs Modules.Records.UI
+grep -rn "RequiresPermission(" --include=*.cs Modules.Records.Application
+grep -rn "AuthorizeView Policy" --include=*.razor Modules.Records.UI
+grep -rn "HasPermission\|IsInRole(" --include=*.cs --include=*.razor .
 ```
 
 ## Contents
@@ -37,37 +37,43 @@ through `UserManagementService` and the Admin Users page. `Records` was added fo
 unit staff; today it can reach exactly what `Officer` and `Dispatcher` can, and nothing
 gives it the merge, release or sealing duties the permission model assigns to it.
 
+**Permissions (fixed catalogue, mapped from roles in code).** `Permissions`
+(`Modules.Records.Application/Abstractions/Permissions.cs`) is the catalogue, named `area.action`:
+`incident.read`/`write`/`delete`/`reopen`/`archive`/`void`, the same read, write and delete for
+arrests, citations, names and locations, `name.merge`, `records.read`/`write`/`delete` for what hangs off
+any record (narratives, people on reports, mugshots, related records, dashboard and map), `case.read`,
+`case.work` and `case.supervise`, `charge.read`, `charge.seed`, `picklist.read`, `config.read`, the
+`admin.*` set (charges, picklists, code tables, config, name index, maintenance, users, agencies),
+`audit.read`, `demo.test-data`, and `super.audit-read` and `super.jurisdictions` for the Super role.
+`RolePermissions` says which of today's roles holds each one. It reproduces exactly the access the old
+role lists gave (migration step 2): `RequestPermissionBaselineTests` checks every request against
+`RequestRolesBaseline.tsv`, the roles each request admitted before, so changing who may send a request
+is a visible edit to that file.
+
 **Page guards.** `Pages/_Imports.razor` applies `[Authorize]` to every page, so any
-signed-in user can reach any page that does not narrow it. Admin pages narrow to `Admin`
-or `Admin,Supervisor`; Super pages to `Super`; a few print pages list the five agency
-roles. The incident, arrest, citation, name and location pages do not narrow by role.
-`NavMenu.razor` hides sections with `AuthorizeView Roles=...`.
+signed-in user can reach any page that does not narrow it. Pages narrow with
+`[Authorize(Policy = Permissions.X)]`; `PermissionPolicyProvider` makes every permission name a policy,
+and a name of several joined by `|` (`PermissionPolicyProvider.AnyOf`) is met by any of them (the
+Charges page and the nav menu's Administration section). `NavMenu.razor` guards each link with the
+permission of the page it opens, and `NavMenuAuthorizationTests` checks that every role that sees a link
+can open its page.
 
-**Request guards (every command and query, coarse).** `AuthorizationBehavior` runs first in the
-MediatR pipeline and enforces `[RequiresRole(...)]` and `[DemoOnly]` on request types
-(issue #125). Every command and query now carries `RequiresRole`, and
-`CommandAuthorizationCoverageTests` fails the build's tests when a new one does not. The
-attribute accepts comma-separated lists, and `RoleGroups` holds the shared ones:
+**Request guards (every command and query).** `AuthorizationBehavior` runs first in the
+MediatR pipeline and enforces `[RequiresPermission(...)]` and `[DemoOnly]` on request types
+(issue #125) through `ICurrentUserContext.HasPermission`. Every command and query carries
+`RequiresPermission`, and `CommandAuthorizationCoverageTests` fails the build's tests when a new one
+does not, names an unknown permission, or admits `Super` to agency records.
 
-| Group | Roles | Requests |
-|---|---|---|
-| `RoleGroups.RecordWriters` | Admin, Supervisor, Officer, Records | Create and edit: locks, open, close, archive, links, narratives, mugshots, record numbers. The five create pages carry the same group in `[Authorize(Roles = ...)]` |
-| `RoleGroups.AdminOrSupervisor` | Admin, Supervisor | Every `SoftDelete*` and `Restore*` command, `VoidIncidentCommand` and `GetDeletedIncidentsQuery`; picklist item and setting changes, charge seeding, test-data generators |
-| `RoleGroups.AgencyStaff` | Admin, Supervisor, Officer, Dispatcher, Records | Every other records query (records, dashboard, map, picklists, charges, configuration reads, mugshot content), plus picklist default seeding, which `GetPicklistItemsQuery` sends while any reader views a form. The `/mugshots/{id}` endpoint requires the same group |
-| `RoleNames.Admin` | Admin | Charge catalog changes, agency configuration, jurisdiction hotkeys and maps key, read-model rebuild, the jurisdiction audit log query |
-| `RoleNames.Super` | Super | The cross-jurisdiction audit log query only |
+`Dispatcher` holds only the reads. `Super` and users with no role are refused every command and
+every records query. The record pages hide what the server would refuse, asking the same permission:
+`<AuthorizeView Policy="@Permissions.X">` in markup, and `HasPermissionAsync` from
+`Modules.Records.UI/Helpers/PermissionExtensions.cs` in code paths (shortcuts, `?autoModify`, the list
+actions column). Hiding is a convenience; `AuthorizationBehavior` remains the guard. Never branch on a
+role name in a component or handler: case handlers ask `HasPermission(Permissions.CaseSupervise)`.
 
-`Dispatcher` is read-only. `Super` and users with no role are refused every command and
-every records query. The record pages hide what the server would refuse: Modify,
-"+ Add" and the New links (dashboard, list headers, the New shortcut) need `RecordWriters`;
-Delete, Delete draft, Void, Restore, "Show deleted", list-row actions and narrative Delete need
-`AdminOrSupervisor`. Empty-state hints that tell the user to enter modify mode (or upload a
-mugshot) are shown only to `RecordWriters`; a read-only user sees just the "No … linked/stored"
-title. Markup uses `<AuthorizeView Roles="@RoleGroups.X">`; code paths (shortcuts,
-`?autoModify`, the list actions column, `_canSupervise`) use `RoleGroupExtensions.IsInRoleGroup`
-in `Modules.Records.UI/Helpers`. Both read the same `RoleGroups` constant as the request's
-`[RequiresRole]`, so change the group in one place. Hiding is a convenience;
-`AuthorizationBehavior` remains the guard.
+Role names remain where a role, not a permission, is the subject: assigning users, the
+`LockTakeoverRoles` setting, `RoleNames.CaseHolders` (who can be made primary investigator), and the
+Super checks that choose the tenant context.
 
 **Aggregate policies (lifecycle, not identity).** `DefaultAuthorizationPolicy<T>` and its
 per-aggregate subclasses check lock ownership and record status. `IModificationContext`
@@ -89,8 +95,7 @@ log viewers. It records changes. It does not record views, searches, prints or e
 
 | Gap | Consequence |
 |---|---|
-| Requests are checked by coarse role group only | Any agency user can read every record in the agency; the UI hides refused actions by the same role groups |
-| Roles are hard-coded strings in attributes | An agency cannot tailor access; a new role means a code change in many files |
+| Role-to-permission bundles are fixed in code (`RolePermissions`) | Any agency user can read every record in the agency, and an agency cannot tailor access without a code change |
 | No scope: no "own", no unit | A supervisor is a supervisor of the whole agency |
 | No organisation structure | No routing of approvals, no unit queues |
 | No record-level restriction | Juvenile, sensitive and internal records are visible to every user in the agency |
@@ -108,14 +113,16 @@ usable: seed the demo role bundle with enough permissions to explore, and none o
 
 Each step leaves the app working and the demo unchanged in behaviour.
 
-1. **Close the request-guard gap with roles first.** *(Done for commands and queries: `RoleGroups`,
+1. **Close the request-guard gap with roles first.** *(Done for commands and queries, then replaced by step 2: `RoleGroups`,
    `CommandAuthorizationCoverageTests`.)* Add `[RequiresRole]` to every
    mutating command, using today's role names, so the server refuses what the UI already
    hides. Add an architecture test that fails when a command in
    `Modules.Records.Application` has neither a `RequiresRole` nor an explicit
    `[AllowAnyRole]` marker. This is the cheapest large improvement and needs no schema
    change.
-2. **Introduce permissions behind the roles.** Add a `Permissions` constants class and a
+2. **Introduce permissions behind the roles.** *(Done: `Permissions`, `RolePermissions`,
+   `[RequiresPermission]`, `ICurrentUserContext.HasPermission`, the UI's permission policies, and
+   `RequestPermissionBaselineTests`.)* Add a `Permissions` constants class and a
    `[RequiresPermission]` attribute; map the six roles to permission sets in code.
    `ICurrentUserContext` gains `HasPermission(permission)`. Convert attributes from roles
    to permissions. Behaviour is identical; names are now right.
@@ -159,10 +166,10 @@ one shared `IRecordAccessService`. Do not scatter ad hoc `IsInRole` calls in han
 user. A filter that reads user permissions must default to "system: sees all" only when
 there is genuinely no user, never when the user lookup merely failed.
 
-**Blazor UI.** Keep `[Authorize]` on pages and `AuthorizeView` in menus as conveniences,
-switching to named policies (`[Authorize(Policy = "incident.approve")]`) backed by one
-`IAuthorizationPolicyProvider` that maps policy names to permission requirements. Buttons
-ask the same service the handlers use. Never branch on role names in components.
+**Blazor UI.** Keep `[Authorize]` on pages and `AuthorizeView` in menus as conveniences. They use
+named policies (`[Authorize(Policy = Permissions.IncidentWrite)]`) backed by `PermissionPolicyProvider`,
+which maps policy names to permission requirements. Buttons ask the same map the handlers use. Never
+branch on role names in components.
 
 **Domain.** Separation-of-duties and state rules belong in aggregates and their policies
 (`IncidentAuthorizationPolicy` and friends are the place). Pass facts in through

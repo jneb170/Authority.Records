@@ -419,7 +419,7 @@ an item mostly touches:
 | NIBRS | NIBRS segments and rules, charge catalog, reporting projections | #126, #134, #181, 1.2, 1.10N, 1.15, 1.21, 2.8, 3.7, 4.1, 4.9 |
 | Indices | Name, location, vehicle, property and organization aggregates | #128, #135, #180, #183, 1.9, 1.10, 1.12, 1.13, 1.14, 5.8 |
 | Evidence | New evidence module | 1.11, 4.7 |
-| Security | Identity, `AuthorizationBehavior`, `RoleGroups`, audit | #133, 1.3, 1.3R, 1.4, 1.5, 2.3, 4.3, 4.5, 4.10 |
+| Security | Identity, `AuthorizationBehavior`, `Permissions` and `RolePermissions`, audit | #133, 1.3, 1.3R, 1.4, 1.5, 2.3, 4.3, 4.5, 4.10 |
 | Platform | Hosting, deployment, layout, error handling | #129, #130, #131, #132, 1.6, 1.23, 2.9, 3.9, 3.10 |
 | Records unit | Release, sealing and expunction | 1.19, 1.20, 3.3, 3.4 |
 | New modules | New aggregates for field records | 1.16, 1.17, 1.18, 1.22, 1.24, 4.2, 4.8 |
