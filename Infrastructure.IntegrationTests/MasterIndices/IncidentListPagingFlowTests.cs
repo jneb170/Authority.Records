@@ -133,8 +133,9 @@ public sealed class IncidentListPagingFlowTests : MasterIndexHarness
     [Fact]
     public void DeletedIncidentsPage_IsLimitedToTheRolesThatCanRestore()
     {
-        var roles = typeof(GetDeletedIncidentsPageQuery).GetCustomAttribute<RequiresRoleAttribute>()!.Roles;
-        Assert.Equal([RoleNames.Admin, RoleNames.Supervisor], roles.Order());
+        var permission = typeof(GetDeletedIncidentsPageQuery).GetCustomAttribute<RequiresPermissionAttribute>()!.Permission;
+        Assert.Equal(Permissions.IncidentDelete, permission);
+        Assert.Equal([RoleNames.Admin, RoleNames.Supervisor], RolePermissions.RolesWith(permission));
     }
 
     [Fact]

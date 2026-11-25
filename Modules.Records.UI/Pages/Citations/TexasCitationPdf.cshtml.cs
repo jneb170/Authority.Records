@@ -16,7 +16,7 @@ namespace Modules.Records.UI.Pages.Citations;
 /// <c>?download=1</c> returns it as a file attachment instead. Only agencies whose state is Texas
 /// (<see cref="Modules.Records.Domain.Common.ConfigurationKeys.AgencyState"/>) print this form.
 /// </summary>
-[Authorize(Roles = RoleGroups.AgencyStaff)]
+[Authorize(Policy = Permissions.CitationRead)]
 public class TexasCitationPdfModel : PageModel
 {
     private readonly ICitationTexasPrintModelBuilder _builder;

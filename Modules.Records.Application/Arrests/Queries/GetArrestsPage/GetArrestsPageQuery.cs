@@ -13,7 +13,7 @@ namespace Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 /// <param name="ArrestedFrom">Arrests on or after this date (the time of day is ignored).</param>
 /// <param name="ArrestedTo">Arrests on or before this date (the whole day is included).</param>
 /// <param name="StatusContains">Case-insensitive contains on the status.</param>
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.ArrestRead)]
 public sealed record GetArrestsPageQuery(
     string? SuspectContains = null,
     DateTime? ArrestedFrom = null,

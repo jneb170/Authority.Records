@@ -15,7 +15,7 @@ namespace Modules.Records.Application.Cases.Commands.LogCaseActivity;
 /// <param name="TypeCode">Value of an active <c>CaseActivityType</c> picklist item.</param>
 /// <param name="PerformedOnUtc">When the work was done, which may be earlier than now.</param>
 /// <param name="NarrativeId">A supplement on the case's incident with the full account. Optional.</param>
-[RequiresRole(RoleNames.Investigator, RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresPermission(Permissions.CaseWork)]
 public sealed record LogCaseActivityCommand(
     Guid CaseId,
     string TypeCode,

@@ -13,7 +13,7 @@ namespace Modules.Records.Application.Names.Queries.FindNameMatches;
 /// <see cref="IsUnidentified"/> says the name being entered stands for an unidentified person,
 /// which is then matched on identifiers only.
 /// </summary>
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.NameRead)]
 public sealed record FindNameMatchesQuery(
     string NameType,
     string LastOrBusinessName,

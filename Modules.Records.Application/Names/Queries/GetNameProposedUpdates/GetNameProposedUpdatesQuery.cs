@@ -10,7 +10,7 @@ namespace Modules.Records.Application.Names.Queries.GetNameProposedUpdates;
 /// another is read only, so its proposals show on the record it was merged into (following
 /// merges of merges) and none show on the retired record itself; an unmerge puts them back.
 /// </summary>
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.NameRead)]
 public sealed record GetNameProposedUpdatesQuery(Guid NameId) : IRequest<IReadOnlyList<NameProposedUpdateDto>>;
 
 public sealed record NameProposedUpdateDto(

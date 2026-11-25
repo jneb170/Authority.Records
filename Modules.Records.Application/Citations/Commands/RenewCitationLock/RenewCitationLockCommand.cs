@@ -4,6 +4,6 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Citations.Commands.RenewCitationLock
 {
-    [RequiresRole(RoleGroups.RecordWriters)]
+    [RequiresPermission(Permissions.CitationWrite)]
     public sealed record RenewCitationLockCommand(Guid CitationId) : IRequest;
 }

@@ -96,7 +96,7 @@
         if (_loadedFor == NameId)
             return;
         _loadedFor = NameId;
-        _canReview = await AuthState.IsInRoleGroupAsync(RoleGroups.NameIndexReviewers);
+        _canReview = await AuthState.HasPermissionAsync(Permissions.NameMerge);
         await LoadAsync();
     }
 

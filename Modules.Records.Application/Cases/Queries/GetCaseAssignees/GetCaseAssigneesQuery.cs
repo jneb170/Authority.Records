@@ -10,7 +10,7 @@ namespace Modules.Records.Application.Cases.Queries.GetCaseAssignees;
 /// directory leaves them out. Open to everyone who can assign tasks, since an investigator hands
 /// tasks to colleagues.
 /// </summary>
-[RequiresRole(RoleNames.Investigator, RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresPermission(Permissions.CaseWork)]
 public sealed record GetCaseAssigneesQuery : IRequest<IReadOnlyList<CaseAssigneeDto>>;
 
 public sealed class GetCaseAssigneesHandler(

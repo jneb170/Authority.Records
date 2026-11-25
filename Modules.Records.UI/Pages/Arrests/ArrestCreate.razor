@@ -1,6 +1,6 @@
 @page "/arrests/create"
 @page "/incidents/{IncidentRecordNumber:long}/arrests/create"
-@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = Modules.Records.Application.Abstractions.RoleGroups.RecordWriters)]
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Modules.Records.Application.Abstractions.Permissions.ArrestWrite)]
 @inject IAgencyClock Clock
 @implements IAsyncDisposable
 @inject IArrestService ArrestService

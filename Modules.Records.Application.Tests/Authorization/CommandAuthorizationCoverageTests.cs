@@ -4,18 +4,12 @@ using Modules.Records.Application.Abstractions;
 namespace Modules.Records.Application.Tests.Authorization;
 
 /// <summary>
-/// Architecture guard: every command and query in the application layer names the roles that may
-/// send it, so the server, not a page attribute or a hidden button, decides who can change or read
-/// records. A new request without <see cref="RequiresRoleAttribute"/> fails this test.
+/// Architecture guard: every command and query in the application layer names the permission it needs, so the
+/// server, not a page attribute or a hidden button, decides who can change or read records (issue #125, roadmap
+/// 1.3). A new request without <see cref="RequiresPermissionAttribute"/> fails this test.
 /// </summary>
 public sealed class CommandAuthorizationCoverageTests
 {
-    private static readonly HashSet<string> KnownRoles =
-    [
-        RoleNames.Super, RoleNames.Admin, RoleNames.Supervisor,
-        RoleNames.Officer, RoleNames.Investigator, RoleNames.Dispatcher, RoleNames.Records,
-    ];
-
     public static TheoryData<Type> Commands()
     {
         var data = new TheoryData<Type>();
@@ -47,16 +41,14 @@ public sealed class CommandAuthorizationCoverageTests
 
     [Theory]
     [MemberData(nameof(Queries))]
-    public void Every_query_requires_a_known_role(Type query) => Every_command_requires_a_known_role(query);
+    public void Every_query_requires_a_known_permission(Type query) => Every_command_requires_a_known_permission(query);
 
     [Theory]
     [MemberData(nameof(Queries))]
     public void Only_the_super_audit_log_admits_Super(Type query)
     {
         // Super's only read is the cross-jurisdiction audit log; agency records stay with agency staff.
-        var roles = query.GetCustomAttributes(typeof(RequiresRoleAttribute), inherit: false)
-            .Cast<RequiresRoleAttribute>()
-            .SingleOrDefault()?.Roles ?? [];
+        var roles = RolePermissions.RolesWith(PermissionOf(query) ?? "");
         if (query.Name == "GetSuperAuditLogsQuery")
             Assert.Equal([RoleNames.Super], roles);
         else
@@ -65,15 +57,13 @@ public sealed class CommandAuthorizationCoverageTests
 
     [Theory]
     [MemberData(nameof(Commands))]
-    public void Every_command_requires_a_known_role(Type command)
+    public void Every_command_requires_a_known_permission(Type command)
     {
-        var attribute = command.GetCustomAttributes(typeof(RequiresRoleAttribute), inherit: false)
-            .Cast<RequiresRoleAttribute>()
-            .SingleOrDefault();
+        var permission = PermissionOf(command);
 
-        Assert.True(attribute is not null, $"{command.FullName} has no [RequiresRole]. Add one (see RoleGroups).");
-        Assert.NotEmpty(attribute!.Roles);
-        Assert.All(attribute.Roles, role => Assert.Contains(role, KnownRoles));
+        Assert.True(permission is not null, $"{command.FullName} has no [RequiresPermission]. Add one (see Permissions).");
+        Assert.Contains(permission, Permissions.All);
+        Assert.NotEmpty(RolePermissions.RolesWith(permission!));
     }
 
     [Theory]
@@ -81,17 +71,74 @@ public sealed class CommandAuthorizationCoverageTests
     public void No_command_admits_Super(Type command)
     {
         // Super provisions jurisdictions; it has no agency records access of its own.
-        var roles = command.GetCustomAttributes(typeof(RequiresRoleAttribute), inherit: false)
-            .Cast<RequiresRoleAttribute>()
-            .SingleOrDefault()?.Roles ?? [];
-        Assert.DoesNotContain(RoleNames.Super, roles);
+        Assert.DoesNotContain(RoleNames.Super, RolePermissions.RolesWith(PermissionOf(command) ?? ""));
     }
+
+    public static TheoryData<Type> AllRequests()
+    {
+        var data = new TheoryData<Type>();
+        foreach (var type in RequestTypes())
+            data.Add(type);
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(AllRequests))]
+    public void Every_request_in_any_folder_requires_a_known_permission_and_keeps_Super_out(Type request)
+    {
+        // The command and query theories above only see the .Commands. and .Queries. folders; requests such as
+        // the lock-takeover and driver-licence-scan ones live elsewhere and must meet the same rules.
+        Every_command_requires_a_known_permission(request);
+        if (request.Name != "GetSuperAuditLogsQuery")
+            Assert.DoesNotContain(RoleNames.Super, RolePermissions.RolesWith(PermissionOf(request)!));
+    }
+
+    [Fact]
+    public void Every_permission_is_held_by_a_role_and_named_once()
+    {
+        Assert.Equal(Permissions.All.Count, Permissions.All.Distinct(StringComparer.Ordinal).Count());
+        Assert.All(Permissions.All, p => Assert.NotEmpty(RolePermissions.RolesWith(p)));
+        var catalogued = typeof(Permissions).GetFields()
+            .Where(f => f.IsLiteral)
+            .Select(f => (string)f.GetRawConstantValue()!);
+        Assert.Equal(catalogued.Order(StringComparer.Ordinal), Permissions.All.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Agency_administration_is_separate_from_supervising_records()
+    {
+        // CJIS separates privileged administration from ordinary use: a supervisor holds none of the admin.*
+        // permissions except picklists, which supervisors manage today.
+        var supervisor = RolePermissions.For(RoleNames.Supervisor);
+        Assert.Equal([Permissions.AdminPicklists], supervisor.Where(p => p.StartsWith("admin.", StringComparison.Ordinal)));
+        Assert.DoesNotContain(RolePermissions.For(RoleNames.Super), p => !p.StartsWith("super.", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Only_the_known_roles_grant_permissions_and_each_grants_what_the_tests_see()
+    {
+        // The baselines read the map through RolesWith, which walks RoleNames.All; the runtime check walks the
+        // map itself. They agree only if the map holds no role outside RoleNames.All.
+        foreach (var permission in Permissions.All)
+        {
+            Assert.False(RolePermissions.IsGranted(permission, role => !RoleNames.All.Contains(role)),
+                $"A role outside RoleNames.All is granted '{permission}'.");
+            foreach (var role in RoleNames.All)
+                Assert.Equal(RolePermissions.For(role).Contains(permission), RolePermissions.IsGranted(permission, r => r == role));
+        }
+    }
+
+    internal static string? PermissionOf(Type request) =>
+        request.GetCustomAttributes(typeof(RequiresPermissionAttribute), inherit: false)
+            .Cast<RequiresPermissionAttribute>()
+            .SingleOrDefault()?.Permission;
 
     private static IEnumerable<Type> CommandTypes() => RequestTypes(".Commands.");
 
-    private static IEnumerable<Type> RequestTypes(string namespaceSegment) =>
+    internal static IEnumerable<Type> RequestTypes(string? namespaceSegment = null) =>
         typeof(DependencyInjection).Assembly.GetTypes()
-            .Where(t => t is { IsClass: true, IsAbstract: false } && t.Namespace?.Contains(namespaceSegment) == true)
+            .Where(t => t is { IsClass: true, IsAbstract: false })
+            .Where(t => namespaceSegment is null || t.Namespace?.Contains(namespaceSegment) == true)
             .Where(t => t.GetInterfaces().Any(i =>
                 i == typeof(IRequest) || (i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IRequest<>))))
             .OrderBy(t => t.FullName);

@@ -11,7 +11,7 @@ namespace Modules.Records.Application.Cases.Commands.RequestCaseClosure;
 /// The case's investigator asks for it to be closed with a disposition. The closing rules apply
 /// now and again on approval. Returns the request id.
 /// </summary>
-[RequiresRole(RoleNames.Investigator, RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresPermission(Permissions.CaseWork)]
 public sealed record RequestCaseClosureCommand(Guid CaseId, string Disposition, string Reason) : IRequest<Guid>;
 
 public sealed class RequestCaseClosureValidator : AbstractValidator<RequestCaseClosureCommand>

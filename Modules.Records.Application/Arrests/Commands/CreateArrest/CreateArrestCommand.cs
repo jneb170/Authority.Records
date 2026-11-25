@@ -5,7 +5,7 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Arrests.Commands.CreateArrest;
 
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.ArrestWrite)]
 public sealed record CreateArrestCommand(
     Guid NameId,
     DateTime ArrestedAt,

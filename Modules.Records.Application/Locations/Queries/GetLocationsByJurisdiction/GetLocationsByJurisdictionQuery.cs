@@ -4,5 +4,5 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Locations.Queries.GetLocationsByJurisdiction;
 
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.LocationRead)]
 public sealed record GetLocationsByJurisdictionQuery : IRequest<IReadOnlyList<LocationDto>>;

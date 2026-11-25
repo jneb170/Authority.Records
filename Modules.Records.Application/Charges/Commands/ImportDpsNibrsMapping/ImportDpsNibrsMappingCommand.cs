@@ -8,7 +8,7 @@ namespace Modules.Records.Application.Charges.Commands.ImportDpsNibrsMapping;
 /// Documentation page) to the current DPS rows of the agency's charge catalog: each DPS offense code gets
 /// the NIBRS offense code or codes DPS assigns to it.
 /// </summary>
-[RequiresRole(RoleNames.Admin)]
+[RequiresPermission(Permissions.AdminCharges)]
 public sealed record ImportDpsNibrsMappingCommand(byte[] Content) : IRequest<DpsNibrsMappingImportResult>;
 
 /// <param name="Mapped">Current DPS rows whose NIBRS mapping was set or changed.</param>

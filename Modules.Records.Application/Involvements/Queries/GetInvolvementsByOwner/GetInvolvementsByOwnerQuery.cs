@@ -8,6 +8,6 @@ namespace Modules.Records.Application.Involvements.Queries.GetInvolvementsByOwne
 /// Every index entry involved in a report, grouped by index, role and sequence number.
 /// <paramref name="IndexType"/> limits the list to one index (names only, locations only).
 /// </summary>
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.RecordsRead)]
 public sealed record GetInvolvementsByOwnerQuery(string OwnerType, Guid OwnerId, string? IndexType = null)
     : IRequest<IReadOnlyList<InvolvementDto>>;

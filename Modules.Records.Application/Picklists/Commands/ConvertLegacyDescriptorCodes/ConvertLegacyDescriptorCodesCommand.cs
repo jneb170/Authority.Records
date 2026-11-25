@@ -14,5 +14,5 @@ namespace Modules.Records.Application.Picklists.Commands.ConvertLegacyDescriptor
 /// an admin has edited is left alone. Arrest and citation name snapshots keep the value they
 /// recorded. Idempotent. Returns the number of name records changed.
 /// </summary>
-[RequiresRole(RoleNames.Admin)]
+[RequiresPermission(Permissions.AdminCodeTables)]
 public sealed record ConvertLegacyDescriptorCodesCommand : IRequest<int>;

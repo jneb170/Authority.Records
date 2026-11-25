@@ -3,5 +3,5 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Arrests.Commands.OpenArrest;
 
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.ArrestWrite)]
 public sealed record OpenArrestCommand(Guid ArrestId) : IRequest;

@@ -9,6 +9,7 @@ using Modules.Records.Application.Configurations.Commands.DeleteAgencyConfigurat
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Configurations.Validators;
 using Modules.Records.Application.Names.Commands.CreateName;
+using Modules.Records.Application.Names.Commands.SoftDeleteName;
 using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Modules.Records.Application.Charges.Commands.DeleteCharge;
 using Modules.Records.Application.Charges.Commands.LinkChargeToIncident;
@@ -166,7 +167,7 @@ public sealed class AuthorizationBehaviorTests
         Assert.NotEmpty(commands);
         Assert.All(commands, t => Assert.Equal(
             [RoleNames.Admin, RoleNames.Supervisor],
-            ((RequiresRoleAttribute)Attribute.GetCustomAttribute(t, typeof(RequiresRoleAttribute))!).Roles));
+            RolePermissions.RolesWith(((RequiresPermissionAttribute)Attribute.GetCustomAttribute(t, typeof(RequiresPermissionAttribute))!).Permission)));
     }
 
     [Theory]
@@ -191,10 +192,12 @@ public sealed class AuthorizationBehaviorTests
     }
 
     [Fact]
-    public void A_comma_separated_role_list_is_split_into_roles()
+    public async Task A_request_is_checked_against_the_permission_not_a_role_name()
     {
-        var attribute = new RequiresRoleAttribute(RoleGroups.AdminOrSupervisor, RoleNames.Admin);
-        Assert.Equal([RoleNames.Admin, RoleNames.Supervisor], attribute.Roles);
+        // Records holds name.merge but not name.delete: the check follows the permission each request names.
+        Assert.True(RolePermissions.For(RoleNames.Records).Contains(Permissions.NameMerge));
+        Assert.False(RolePermissions.For(RoleNames.Records).Contains(Permissions.NameDelete));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new SoftDeleteNameCommand(Guid.NewGuid()), RoleNames.Records, demo: false));
     }
 
     private static CreateNameCommand SampleCreateName() =>

@@ -4,5 +4,5 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Arrests.Queries.GetArrestsByJurisdiction;
 
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.ArrestRead)]
 public sealed record GetArrestsByJurisdictionQuery : IRequest<IReadOnlyList<ArrestDto>>;

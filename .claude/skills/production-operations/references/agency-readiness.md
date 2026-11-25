@@ -65,11 +65,12 @@ accounts for small agencies and add MFA to them (authenticator app first).
 
 Covered by `agency-structure-and-permissions`
 (`references/authority-records-today.md`). In short: every command and query carries
-`[RequiresRole(...)]`, which `AuthorizationBehavior` enforces first in the MediatR
-pipeline (issue #125), and `CommandAuthorizationCoverageTests` fails when a new request
-lacks it. The check is by coarse role group (`RoleGroups`) only: there are no
-permissions, no scope by unit or owner, and no record-level restrictions for juvenile,
-sealed or sensitive records, so every agency user can read every record in the agency.
+`[RequiresPermission(...)]`, which `AuthorizationBehavior` enforces first in the MediatR
+pipeline (issue #125, roadmap 1.3), and `CommandAuthorizationCoverageTests` fails when a new request
+lacks it. Permissions are a fixed catalogue (`Permissions`), but which role holds which is still
+fixed in code (`RolePermissions`, from the six roles): there are no agency-editable roles, no scope
+by unit or owner, and no record-level restrictions for juvenile, sealed or sensitive records, so
+every agency user can read every record in the agency.
 The audit trail records changes (and prosecutor filing-packet exports, which are
 disclosure events) but not views, searches, prints, sign-ins or other exports.
 

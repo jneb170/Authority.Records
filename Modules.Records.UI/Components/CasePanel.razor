@@ -34,7 +34,7 @@
                     else
                     {
                         <div class="fw-medium">No case is open on this incident.</div>
-                        <AuthorizeView Roles="Supervisor,Admin">
+                        <AuthorizeView Policy="@Permissions.CaseSupervise">
                             <Authorized>
                                 <div class="small mt-1 mb-2">Open one to screen it and assign follow-up.</div>
                                 <BusyButton Class="btn btn-sm btn-primary" OnClick="OpenCaseAsync" BusyText="Opening…">

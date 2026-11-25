@@ -8,5 +8,5 @@ namespace Modules.Records.Application.Involvements.Commands.RefreshReportPerson;
 /// was corrected while the report was being written. Refused on a closed, archived or voided
 /// incident, which keep what they said.
 /// </summary>
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.RecordsWrite)]
 public sealed record RefreshReportPersonCommand(Guid InvolvementId) : IRequest;

@@ -3,5 +3,5 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.ArrestWrite)]
 public sealed record AcquireArrestLockCommand(Guid ArrestId) : IRequest;

@@ -8,7 +8,7 @@ namespace Modules.Records.Application.Incidents.Queries.GetIncidentReadiness;
 /// <c>IncidentRequiredFields</c> setting (issue #123). The page uses it to explain a disabled Open or
 /// Close button; the commands apply the same check.
 /// </summary>
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.IncidentRead)]
 public sealed record GetIncidentReadinessQuery(Guid IncidentId) : IRequest<IncidentReadinessDto>;
 
 /// <param name="Missing">Requirement codes not yet met, in display order.</param>

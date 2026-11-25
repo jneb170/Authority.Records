@@ -14,7 +14,7 @@ namespace Modules.Records.Application.Citations.Queries.GetCitationPrintNotices;
 /// or the state default) and the firearm admonishment (art. 14.06(b)(5), fixed by law). Both are null
 /// outside Texas, so another state's citation never carries a Texas notice.
 /// </summary>
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.CitationRead)]
 public sealed record GetCitationPrintNoticesQuery : IRequest<CitationPrintNoticesDto>;
 
 /// <summary>Notices printed on a citation; a null notice is not printed.</summary>

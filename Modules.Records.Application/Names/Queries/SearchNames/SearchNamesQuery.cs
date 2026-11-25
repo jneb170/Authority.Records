@@ -8,7 +8,7 @@ namespace Modules.Records.Application.Names.Queries.SearchNames;
 /// Flexible MNI search. All filter parameters are optional — provide any combination.
 /// Name search uses case-insensitive contains on LastOrBusinessName, FirstName, and MiddleName.
 /// </summary>
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.NameRead)]
 public sealed record SearchNamesQuery(
     string? NameType             = null,
     string? NameContains         = null,

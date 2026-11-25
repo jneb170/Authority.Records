@@ -1,5 +1,5 @@
 @page "/admin/test-data"
-@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = RoleGroups.AdminOrSupervisor)]
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Permissions.DemoTestData)]
 @inject INameService NameService
 @inject IPicklistService PicklistService
 @inject IChargeService ChargeService

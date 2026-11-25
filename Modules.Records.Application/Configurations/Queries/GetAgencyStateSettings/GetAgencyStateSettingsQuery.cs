@@ -8,7 +8,7 @@ namespace Modules.Records.Application.Configurations.Queries.GetAgencyStateSetti
 /// The current agency's state and the settings that default from it, read from the database. Throws
 /// when they can't be read; callers gating a state's feature must treat that as "not available".
 /// </summary>
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.ConfigRead)]
 public sealed record GetAgencyStateSettingsQuery : IRequest<AgencyStateSettings>;
 
 public sealed class GetAgencyStateSettingsHandler(IApplicationDbContext db, ITenantProvider tenantProvider)

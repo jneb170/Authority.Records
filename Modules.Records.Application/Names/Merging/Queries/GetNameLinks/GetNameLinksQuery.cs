@@ -9,5 +9,5 @@ namespace Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
 /// citations, prosecutor filings and report involvements. Another agency's records are not listed
 /// (issue #118).
 /// </summary>
-[RequiresRole(RoleGroups.NameIndexReviewers)]
+[RequiresPermission(Permissions.NameMerge)]
 public sealed record GetNameLinksQuery(Guid NameId) : IRequest<IReadOnlyList<NameLinkDto>>;

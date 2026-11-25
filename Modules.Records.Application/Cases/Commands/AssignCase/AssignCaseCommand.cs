@@ -12,7 +12,7 @@ namespace Modules.Records.Application.Cases.Commands.AssignCase;
 /// only. On a reassignment the open tasks the previous investigator held move to the new one with
 /// their due dates; tasks given to anyone else stay where they are.
 /// </summary>
-[RequiresRole(RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresPermission(Permissions.CaseSupervise)]
 public sealed record AssignCaseCommand(Guid CaseId, Guid InvestigatorUserId, Guid? UnitId, string? Reason) : IRequest;
 
 public sealed class AssignCaseValidator : AbstractValidator<AssignCaseCommand>

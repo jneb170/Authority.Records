@@ -9,7 +9,7 @@ using Modules.Records.Domain.Common;
 namespace Modules.Records.Application.Cases.Queries.GetCaseByIncident;
 
 /// <summary>The case on an incident (by the incident's record number), with its history, activity log and tasks; null when none is open.</summary>
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.CaseRead)]
 public sealed record GetCaseByIncidentQuery(long IncidentRecordNumber) : IRequest<CaseDetailDto?>;
 
 public sealed class GetCaseByIncidentHandler(

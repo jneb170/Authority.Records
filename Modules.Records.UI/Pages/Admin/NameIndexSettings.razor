@@ -1,5 +1,5 @@
 @page "/admin/name-index-settings"
-@attribute [Authorize(Roles = RoleNames.Admin)]
+@attribute [Authorize(Policy = Permissions.AdminNameIndex)]
 @inject IMediator Mediator
 @using MediatR
 @using Microsoft.AspNetCore.Authorization

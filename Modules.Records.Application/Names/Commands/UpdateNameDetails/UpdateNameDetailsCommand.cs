@@ -10,7 +10,7 @@ namespace Modules.Records.Application.Names.Commands.UpdateNameDetails;
 /// with the candidates the user reviewed in <see cref="ReviewedMatchNameIds"/> and, where asked for,
 /// <see cref="NotDuplicateReason"/>. A blocking match cannot be saved past.
 /// </summary>
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.NameWrite)]
 public sealed record UpdateNameDetailsCommand(
     Guid NameId,
     string NameType,

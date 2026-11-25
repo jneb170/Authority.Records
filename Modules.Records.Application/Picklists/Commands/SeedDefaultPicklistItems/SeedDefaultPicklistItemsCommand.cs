@@ -7,5 +7,5 @@ namespace Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItem
 /// Seeds system default items for the given picklist type for the current agency,
 /// skipping any that already exist (by Value). Safe to call multiple times.
 /// </summary>
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.PicklistRead)]
 public sealed record SeedDefaultPicklistItemsCommand(string PicklistType) : IRequest;

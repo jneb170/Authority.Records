@@ -13,7 +13,7 @@ namespace Modules.Records.Application.Cases.Commands.CloseCase;
 /// Otherwise the investigator uses <c>RequestCaseClosureCommand</c>. Records the disposition only:
 /// it does not set a NIBRS clearance.
 /// </summary>
-[RequiresRole(RoleNames.Investigator, RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresPermission(Permissions.CaseWork)]
 public sealed record CloseCaseCommand(Guid CaseId, string Disposition, string Reason) : IRequest;
 
 public sealed class CloseCaseValidator : AbstractValidator<CloseCaseCommand>

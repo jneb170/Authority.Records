@@ -11,7 +11,7 @@ namespace Modules.Records.Application.Cases.Commands.CancelCaseTask;
 /// Withdraws a task that is no longer needed, with a reason. The task stays on the case. For
 /// whoever assigned it, the case's primary investigator, or a supervisor or admin.
 /// </summary>
-[RequiresRole(RoleNames.Investigator, RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresPermission(Permissions.CaseWork)]
 public sealed record CancelCaseTaskCommand(Guid TaskId, string Reason) : IRequest;
 
 public sealed class CancelCaseTaskValidator : AbstractValidator<CancelCaseTaskCommand>

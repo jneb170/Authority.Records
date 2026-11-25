@@ -11,5 +11,5 @@ namespace Modules.Records.Application.Citations.Queries.GetCitationIssueProblems
 /// valid; the agency's current settings are not applied to it, see <see cref="CitationIssuePolicy.LegalMinimum"/>.
 /// Null when the citation is not found.
 /// </summary>
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.CitationRead)]
 public sealed record GetCitationIssueProblemsQuery(Guid CitationId) : IRequest<IReadOnlyList<CitationIssueProblem>?>;

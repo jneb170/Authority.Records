@@ -8,6 +8,6 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Incidents.Commands.AcquireIncidentLock
 {
-    [RequiresRole(RoleGroups.RecordWriters)]
+    [RequiresPermission(Permissions.IncidentWrite)]
     public sealed record AcquireIncidentLockCommand(Guid IncidentId) : IRequest;
 }

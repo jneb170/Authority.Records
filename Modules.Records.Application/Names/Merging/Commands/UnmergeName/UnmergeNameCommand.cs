@@ -11,7 +11,7 @@ namespace Modules.Records.Application.Names.Merging.Commands.UnmergeName;
 /// values from before the merge. Anything changed or added after the merge stays where it is now,
 /// and the result says how much.
 /// </summary>
-[RequiresRole(RoleGroups.NameIndexReviewers)]
+[RequiresPermission(Permissions.NameMerge)]
 public sealed record UnmergeNameCommand(Guid MergeId, string Reason) : IRequest<UnmergeNameResult>;
 
 /// <param name="FieldsKept">Fields left as they are because they were changed after the merge.</param>

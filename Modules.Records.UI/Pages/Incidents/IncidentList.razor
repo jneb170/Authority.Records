@@ -14,14 +14,14 @@
 <PageHeader Icon="bi-clipboard2-pulse-fill" Title="Incidents" Subtitle="Incident Reports">
     <Actions>
         <div class="d-flex flex-wrap gap-2 page-header-actions">
-        @if (_canSupervise)
+        @if (_canSeeDeleted)
         {
             @* Deleted drafts are listed separately so they can be found and restored (#122). *@
             <button class="btn btn-outline-secondary" aria-pressed="@(_showDeleted ? "true" : "false")" @onclick="ToggleDeletedAsync">
                 <i class="bi @(_showDeleted ? "bi-list-ul" : "bi-trash3") me-1"></i>@(_showDeleted ? "Show current" : "Show deleted")
             </button>
         }
-        <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="createAuth">
+        <AuthorizeView Policy="@Permissions.IncidentWrite" Context="createAuth">
             <a class="btn btn-primary" href="/incidents/create"><i class="bi bi-plus-lg me-1"></i>New Incident</a>
         </AuthorizeView>
         </div>
@@ -176,7 +176,7 @@ else if (_page is not null)
 @code {
     private bool _filterExpanded = false;
     [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
-    private bool _canSupervise;
+    private bool _canSeeDeleted;
     private bool _canWrite;
     private bool _showDeleted;
     private IncidentsPage? _page;
@@ -242,8 +242,8 @@ else if (_page is not null)
     protected override async Task OnInitializedAsync()
     {
         ShortcutService.OnNew += HandleShortcutNew;
-        _canSupervise = await AuthState.IsInRoleGroupAsync(RoleGroups.AdminOrSupervisor);
-        _canWrite = await AuthState.IsInRoleGroupAsync(RoleGroups.RecordWriters);
+        _canSeeDeleted = await AuthState.HasPermissionAsync(Permissions.IncidentDelete);
+        _canWrite = await AuthState.HasPermissionAsync(Permissions.IncidentWrite);
         await LoadPageAsync(showSpinner: true);
     }
 

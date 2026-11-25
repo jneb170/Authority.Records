@@ -13,7 +13,7 @@ namespace Modules.Records.Application.Cases.Commands.CompleteCaseTask;
 /// performed by the signed-in user, which the task then points to. For the task's assignee, the
 /// case's primary investigator, or a supervisor or admin. Returns the new entry's id.
 /// </summary>
-[RequiresRole(RoleNames.Investigator, RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresPermission(Permissions.CaseWork)]
 public sealed record CompleteCaseTaskCommand(
     Guid TaskId,
     DateTime PerformedOnUtc,

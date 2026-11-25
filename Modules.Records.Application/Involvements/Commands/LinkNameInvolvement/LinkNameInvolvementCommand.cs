@@ -11,7 +11,7 @@ namespace Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 /// other identifiers). Leave <paramref name="InvolvedOn"/> empty to go by the report's own date,
 /// which keeps the age at the time right when that date is corrected.
 /// </summary>
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.RecordsWrite)]
 public sealed record LinkNameInvolvementCommand(
     string OwnerType,
     Guid OwnerId,

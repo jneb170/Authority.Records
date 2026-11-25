@@ -15,7 +15,7 @@ namespace Modules.Records.Application.Cases.Commands.AssignCaseTask;
 /// </summary>
 /// <param name="TypeCode">Value of an active <c>CaseActivityType</c> picklist item; completing the task logs an entry of this type.</param>
 /// <param name="DueOn">Last day to do it, in the agency's calendar. Today or later.</param>
-[RequiresRole(RoleNames.Investigator, RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresPermission(Permissions.CaseWork)]
 public sealed record AssignCaseTaskCommand(
     Guid CaseId,
     string TypeCode,

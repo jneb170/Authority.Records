@@ -11,7 +11,7 @@ namespace Modules.Records.Application.Cases.Commands.ChangeCaseTask;
 /// Hands an open task to someone else or moves its due date. For whoever assigned it, the case's
 /// primary investigator, or a supervisor or admin.
 /// </summary>
-[RequiresRole(RoleNames.Investigator, RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresPermission(Permissions.CaseWork)]
 public sealed record ChangeCaseTaskCommand(Guid TaskId, Guid AssigneeUserId, DateOnly DueOn) : IRequest;
 
 public sealed class ChangeCaseTaskValidator : AbstractValidator<ChangeCaseTaskCommand>

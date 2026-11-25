@@ -1,5 +1,5 @@
 @page "/names/create"
-@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = Modules.Records.Application.Abstractions.RoleGroups.RecordWriters)]
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Modules.Records.Application.Abstractions.Permissions.NameWrite)]
 @inject IAgencyClock Clock
 @implements IAsyncDisposable
 @inject INameService NameService

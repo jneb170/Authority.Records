@@ -10,7 +10,7 @@
 </a>
 
 <nav class="nav flex-column px-0 pb-2 sidebar-nav" aria-label="Primary">
-    <AuthorizeView Roles="@RoleGroups.AgencyStaff">
+    <AuthorizeView Policy="@OperationsPolicy">
         <div class="sidebar-section">
             <button type="button"
                     class="sidebar-section-toggle"
@@ -21,49 +21,61 @@
             </button>
 
             <div class="@GetSectionContentClass(_operationsExpanded)">
-                <NavLink class="nav-link" href="" Match="NavLinkMatch.All" @onclick="OnNavClicked" title="Home">
-                    <i class="bi bi-house-fill"></i>
-                    <span class="nav-link-label">
-                        <span class="nav-label-full">Home</span>
-                        <span class="nav-label-short">Home</span>
-                    </span>
-                </NavLink>
-                <NavLink class="nav-link" href="incidents" @onclick="OnNavClicked" title="Incidents">
-                    <i class="bi bi-clipboard2-pulse-fill"></i>
-                    <span class="nav-link-label">
-                        <span class="nav-label-full">Incidents</span>
-                        <span class="nav-label-short">Incidents</span>
-                    </span>
-                </NavLink>
-                <NavLink class="nav-link" href="cases" @onclick="OnNavClicked" title="Cases">
-                    <i class="bi bi-folder2-open"></i>
-                    <span class="nav-link-label">
-                        <span class="nav-label-full">Cases</span>
-                        <span class="nav-label-short">Cases</span>
-                    </span>
-                </NavLink>
-                <NavLink class="nav-link" href="arrests" @onclick="OnNavClicked" title="Arrests">
-                    <i class="bi bi-person-badge-fill"></i>
-                    <span class="nav-link-label">
-                        <span class="nav-label-full">Arrests</span>
-                        <span class="nav-label-short">Arrests</span>
-                    </span>
-                </NavLink>
-                <NavLink class="nav-link" href="citations" @onclick="OnNavClicked" title="Citations">
-                    <i class="bi bi-file-earmark-text-fill"></i>
-                    <span class="nav-link-label">
-                        <span class="nav-label-full">Citations</span>
-                        <span class="nav-label-short">Citations</span>
-                    </span>
-                </NavLink>
-                <NavLink class="nav-link" href="names" @onclick="OnNavClicked" title="Names (MNI)">
-                    <i class="bi bi-people-fill"></i>
-                    <span class="nav-link-label">
-                        <span class="nav-label-full">Names (MNI)</span>
-                        <span class="nav-label-short">Names</span>
-                    </span>
-                </NavLink>
-                <AuthorizeView Roles="@RoleGroups.NameIndexReviewers" Context="nameReviewContext">
+                <AuthorizeView Policy="@Permissions.RecordsRead" Context="navHomeAuth">
+                    <NavLink class="nav-link" href="" Match="NavLinkMatch.All" @onclick="OnNavClicked" title="Home">
+                        <i class="bi bi-house-fill"></i>
+                        <span class="nav-link-label">
+                            <span class="nav-label-full">Home</span>
+                            <span class="nav-label-short">Home</span>
+                        </span>
+                    </NavLink>
+                </AuthorizeView>
+                <AuthorizeView Policy="@Permissions.IncidentRead" Context="navIncidentsAuth">
+                    <NavLink class="nav-link" href="incidents" @onclick="OnNavClicked" title="Incidents">
+                        <i class="bi bi-clipboard2-pulse-fill"></i>
+                        <span class="nav-link-label">
+                            <span class="nav-label-full">Incidents</span>
+                            <span class="nav-label-short">Incidents</span>
+                        </span>
+                    </NavLink>
+                </AuthorizeView>
+                <AuthorizeView Policy="@Permissions.CaseRead" Context="navCasesAuth">
+                    <NavLink class="nav-link" href="cases" @onclick="OnNavClicked" title="Cases">
+                        <i class="bi bi-folder2-open"></i>
+                        <span class="nav-link-label">
+                            <span class="nav-label-full">Cases</span>
+                            <span class="nav-label-short">Cases</span>
+                        </span>
+                    </NavLink>
+                </AuthorizeView>
+                <AuthorizeView Policy="@Permissions.ArrestRead" Context="navArrestsAuth">
+                    <NavLink class="nav-link" href="arrests" @onclick="OnNavClicked" title="Arrests">
+                        <i class="bi bi-person-badge-fill"></i>
+                        <span class="nav-link-label">
+                            <span class="nav-label-full">Arrests</span>
+                            <span class="nav-label-short">Arrests</span>
+                        </span>
+                    </NavLink>
+                </AuthorizeView>
+                <AuthorizeView Policy="@Permissions.CitationRead" Context="navCitationsAuth">
+                    <NavLink class="nav-link" href="citations" @onclick="OnNavClicked" title="Citations">
+                        <i class="bi bi-file-earmark-text-fill"></i>
+                        <span class="nav-link-label">
+                            <span class="nav-label-full">Citations</span>
+                            <span class="nav-label-short">Citations</span>
+                        </span>
+                    </NavLink>
+                </AuthorizeView>
+                <AuthorizeView Policy="@Permissions.NameRead" Context="navNamesAuth">
+                    <NavLink class="nav-link" href="names" @onclick="OnNavClicked" title="Names (MNI)">
+                        <i class="bi bi-people-fill"></i>
+                        <span class="nav-link-label">
+                            <span class="nav-label-full">Names (MNI)</span>
+                            <span class="nav-label-short">Names</span>
+                        </span>
+                    </NavLink>
+                </AuthorizeView>
+                <AuthorizeView Policy="@Permissions.NameMerge" Context="nameReviewContext">
                     <NavLink class="nav-link" href="names/duplicates" @onclick="OnNavClicked" title="Possible Duplicate Names">
                         <i class="bi bi-people"></i>
                         <span class="nav-link-label">
@@ -72,18 +84,20 @@
                         </span>
                     </NavLink>
                 </AuthorizeView>
-                <NavLink class="nav-link" href="locations" @onclick="OnNavClicked" title="Locations (MLI)">
-                    <i class="bi bi-geo-alt-fill"></i>
-                    <span class="nav-link-label">
-                        <span class="nav-label-full">Locations (MLI)</span>
-                        <span class="nav-label-short">Locations</span>
-                    </span>
-                </NavLink>
+                <AuthorizeView Policy="@Permissions.LocationRead" Context="navLocationsAuth">
+                    <NavLink class="nav-link" href="locations" @onclick="OnNavClicked" title="Locations (MLI)">
+                        <i class="bi bi-geo-alt-fill"></i>
+                        <span class="nav-link-label">
+                            <span class="nav-label-full">Locations (MLI)</span>
+                            <span class="nav-label-short">Locations</span>
+                        </span>
+                    </NavLink>
+                </AuthorizeView>
             </div>
         </div>
     </AuthorizeView>
 
-    <AuthorizeView Roles="@RoleGroups.AdminOrSupervisor" Context="supervisorContext">
+    <AuthorizeView Policy="@AdministrationPolicy" Context="supervisorContext">
         <div class="sidebar-section">
             <button type="button"
                     class="sidebar-section-toggle"
@@ -94,34 +108,40 @@
             </button>
 
             <div class="@GetSectionContentClass(_administrationExpanded)">
-                <NavLink class="nav-link" href="admin/picklists" @onclick="OnNavClicked" title="Picklist Items">
-                    <i class="bi bi-list-ul"></i>
-                    <span class="nav-link-label">
-                        <span class="nav-label-full">Picklist Items</span>
-                        <span class="nav-label-short">Picklists</span>
-                    </span>
-                </NavLink>
-                <NavLink class="nav-link" href="admin/charges" @onclick="OnNavClicked" title="Charges">
-                    <i class="bi bi-exclamation-diamond-fill"></i>
-                    <span class="nav-link-label">
-                        <span class="nav-label-full">Charges</span>
-                        <span class="nav-label-short">Charges</span>
-                    </span>
-                </NavLink>
+                <AuthorizeView Policy="@Permissions.AdminPicklists" Context="navAdminPicklistsAuth">
+                    <NavLink class="nav-link" href="admin/picklists" @onclick="OnNavClicked" title="Picklist Items">
+                        <i class="bi bi-list-ul"></i>
+                        <span class="nav-link-label">
+                            <span class="nav-label-full">Picklist Items</span>
+                            <span class="nav-label-short">Picklists</span>
+                        </span>
+                    </NavLink>
+                </AuthorizeView>
+                <AuthorizeView Policy="@ChargesPolicy" Context="navAdminChargesAuth">
+                    <NavLink class="nav-link" href="admin/charges" @onclick="OnNavClicked" title="Charges">
+                        <i class="bi bi-exclamation-diamond-fill"></i>
+                        <span class="nav-link-label">
+                            <span class="nav-label-full">Charges</span>
+                            <span class="nav-label-short">Charges</span>
+                        </span>
+                    </NavLink>
+                </AuthorizeView>
                 @* Test data is demo-only (#125). *@
                 @if (DemoMode.Value.Enabled)
                 {
-                    <NavLink class="nav-link" href="admin/test-data" @onclick="OnNavClicked" title="Test Data">
-                        <i class="bi bi-database-fill-gear"></i>
-                        <span class="nav-link-label">
-                            <span class="nav-label-full">Test Data</span>
-                            <span class="nav-label-short">Test Data</span>
-                        </span>
-                    </NavLink>
+                    <AuthorizeView Policy="@Permissions.DemoTestData" Context="navAdminTestDataAuth">
+                        <NavLink class="nav-link" href="admin/test-data" @onclick="OnNavClicked" title="Test Data">
+                            <i class="bi bi-database-fill-gear"></i>
+                            <span class="nav-link-label">
+                                <span class="nav-label-full">Test Data</span>
+                                <span class="nav-label-short">Test Data</span>
+                            </span>
+                        </NavLink>
+                    </AuthorizeView>
                 }
 
-                @* Settings and the read-model rebuild are Admin-only (#125). *@
-                <AuthorizeView Roles="@RoleNames.Admin">
+                @* Each link shows to holders of its page's permission (roadmap 1.3). *@
+                <AuthorizeView Policy="@Permissions.AdminConfig" Context="navAdminConfigurationsAuth">
                     <NavLink class="nav-link" href="admin/configurations" @onclick="OnNavClicked" title="Configurations">
                         <i class="bi bi-gear-fill"></i>
                         <span class="nav-link-label">
@@ -129,6 +149,8 @@
                             <span class="nav-label-short">Config</span>
                         </span>
                     </NavLink>
+                </AuthorizeView>
+                <AuthorizeView Policy="@Permissions.AdminMaintenance" Context="navAdminReadModelRebuildAuth">
                     <NavLink class="nav-link" href="admin/read-model-rebuild" @onclick="OnNavClicked" title="Read Model Rebuild">
                         <i class="bi bi-arrow-repeat"></i>
                         <span class="nav-link-label">
@@ -136,6 +158,8 @@
                             <span class="nav-label-short">Rebuild</span>
                         </span>
                     </NavLink>
+                </AuthorizeView>
+                <AuthorizeView Policy="@Permissions.AdminAgencies" Context="navAdminAgenciesAuth">
                     <NavLink class="nav-link" href="admin/agencies" @onclick="OnNavClicked" title="Agencies">
                         <i class="bi bi-building-fill"></i>
                         <span class="nav-link-label">
@@ -143,6 +167,8 @@
                             <span class="nav-label-short">Agencies</span>
                         </span>
                     </NavLink>
+                </AuthorizeView>
+                <AuthorizeView Policy="@Permissions.AdminUsers" Context="navAdminUsersAuth">
                     <NavLink class="nav-link" href="admin/users" @onclick="OnNavClicked" title="Users">
                         <i class="bi bi-person-lines-fill"></i>
                         <span class="nav-link-label">
@@ -150,6 +176,8 @@
                             <span class="nav-label-short">Users</span>
                         </span>
                     </NavLink>
+                </AuthorizeView>
+                <AuthorizeView Policy="@Permissions.AdminConfig" Context="navAdminHotkeysAuth">
                     <NavLink class="nav-link" href="admin/hotkeys" @onclick="OnNavClicked" title="Hotkey Settings">
                         <i class="bi bi-keyboard"></i>
                         <span class="nav-link-label">
@@ -157,6 +185,8 @@
                             <span class="nav-label-short">Hotkeys</span>
                         </span>
                     </NavLink>
+                </AuthorizeView>
+                <AuthorizeView Policy="@Permissions.AdminNameIndex" Context="navAdminNicknamesAuth">
                     <NavLink class="nav-link" href="admin/nicknames" @onclick="OnNavClicked" title="Nicknames">
                         <i class="bi bi-person-vcard"></i>
                         <span class="nav-link-label">
@@ -164,6 +194,8 @@
                             <span class="nav-label-short">Nicknames</span>
                         </span>
                     </NavLink>
+                </AuthorizeView>
+                <AuthorizeView Policy="@Permissions.AdminNameIndex" Context="navAdminNameIndexSettingsAuth">
                     <NavLink class="nav-link" href="admin/name-index-settings" @onclick="OnNavClicked" title="Name Index Settings">
                         <i class="bi bi-person-lines-fill"></i>
                         <span class="nav-link-label">
@@ -171,6 +203,8 @@
                             <span class="nav-label-short">Name Index</span>
                         </span>
                     </NavLink>
+                </AuthorizeView>
+                <AuthorizeView Policy="@Permissions.AdminConfig" Context="navAdminLocationSettingsAuth">
                     <NavLink class="nav-link" href="admin/location-settings" @onclick="OnNavClicked" title="Location Settings">
                         <i class="bi bi-geo-alt-fill"></i>
                         <span class="nav-link-label">
@@ -178,6 +212,8 @@
                             <span class="nav-label-short">Location</span>
                         </span>
                     </NavLink>
+                </AuthorizeView>
+                <AuthorizeView Policy="@Permissions.AuditRead" Context="navAdminLogsAuth">
                     <NavLink class="nav-link" href="admin/logs" @onclick="OnNavClicked" title="Logs">
                         <i class="bi bi-journal-text"></i>
                         <span class="nav-link-label">
@@ -190,7 +226,7 @@
         </div>
     </AuthorizeView>
 
-    <AuthorizeView Roles="@RoleNames.Super">
+    <AuthorizeView Policy="@SuperPolicy">
         <div class="sidebar-section">
             <button type="button"
                     class="sidebar-section-toggle"
@@ -201,20 +237,24 @@
             </button>
 
             <div class="@GetSectionContentClass(_superAdminExpanded)">
-                <NavLink class="nav-link" href="super/jurisdictions" @onclick="OnNavClicked" title="Jurisdictions">
-                    <i class="bi bi-bank"></i>
-                    <span class="nav-link-label">
-                        <span class="nav-label-full">Jurisdictions</span>
-                        <span class="nav-label-short">Jurisdictions</span>
-                    </span>
-                </NavLink>
-                <NavLink class="nav-link" href="super/logs" @onclick="OnNavClicked" title="Logs">
-                    <i class="bi bi-journal-richtext"></i>
-                    <span class="nav-link-label">
-                        <span class="nav-label-full">Logs</span>
-                        <span class="nav-label-short">Logs</span>
-                    </span>
-                </NavLink>
+                <AuthorizeView Policy="@Permissions.SuperJurisdictions" Context="navSuperJurisdictionsAuth">
+                    <NavLink class="nav-link" href="super/jurisdictions" @onclick="OnNavClicked" title="Jurisdictions">
+                        <i class="bi bi-bank"></i>
+                        <span class="nav-link-label">
+                            <span class="nav-label-full">Jurisdictions</span>
+                            <span class="nav-label-short">Jurisdictions</span>
+                        </span>
+                    </NavLink>
+                </AuthorizeView>
+                <AuthorizeView Policy="@Permissions.SuperAuditRead" Context="navSuperLogsAuth">
+                    <NavLink class="nav-link" href="super/logs" @onclick="OnNavClicked" title="Logs">
+                        <i class="bi bi-journal-richtext"></i>
+                        <span class="nav-link-label">
+                            <span class="nav-label-full">Logs</span>
+                            <span class="nav-label-short">Logs</span>
+                        </span>
+                    </NavLink>
+                </AuthorizeView>
             </div>
         </div>
     </AuthorizeView>
@@ -232,6 +272,18 @@
 </div>
 
 @code {
+    // A menu section shows to anyone who can open one of its pages (roadmap 1.3).
+    /// <summary>The Operations section: the dashboard and the record areas, each link guarded by its own read permission.</summary>
+    private static readonly string OperationsPolicy = PermissionPolicyProvider.AnyOf(
+        Permissions.RecordsRead, Permissions.IncidentRead, Permissions.CaseRead, Permissions.ArrestRead,
+        Permissions.CitationRead, Permissions.NameRead, Permissions.LocationRead);
+    private static readonly string ChargesPolicy = PermissionPolicyProvider.AnyOf(Permissions.ChargeSeed, Permissions.AdminCharges);
+    private static readonly string AdministrationPolicy = PermissionPolicyProvider.AnyOf(
+        Permissions.AdminPicklists, Permissions.ChargeSeed, Permissions.AdminCharges, Permissions.DemoTestData,
+        Permissions.AdminConfig, Permissions.AdminMaintenance, Permissions.AdminAgencies, Permissions.AdminUsers,
+        Permissions.AdminNameIndex, Permissions.AuditRead);
+    private static readonly string SuperPolicy = PermissionPolicyProvider.AnyOf(Permissions.SuperJurisdictions, Permissions.SuperAuditRead);
+
     [Parameter] public EventCallback OnNavLinkClicked { get; set; }
 
     private bool _operationsExpanded = true;

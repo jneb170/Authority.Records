@@ -4,7 +4,7 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails;
 
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.IncidentWrite)]
 public sealed record UpdateIncidentDetailsCommand(
     Guid            IncidentId,
     IncidentDetails Details,

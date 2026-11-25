@@ -3,5 +3,5 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Charges.Queries.CountCharges;
 
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.ChargeRead)]
 public sealed record CountChargesQuery(bool IncludeInactive = false) : IRequest<int>;

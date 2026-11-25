@@ -10,5 +10,5 @@ namespace Modules.Records.Application.Incidents.Commands.ReopenIncident;
 /// become agency data (roadmap 1.3 and 1.3R, decision D5); it moves to the agency's role editor
 /// then rather than getting a one-off setting now.
 /// </summary>
-[RequiresRole(RoleGroups.AdminOrSupervisor)]
+[RequiresPermission(Permissions.IncidentReopen)]
 public sealed record ReopenIncidentCommand(Guid IncidentId, string Reason) : IRequest;

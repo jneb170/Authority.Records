@@ -16,7 +16,7 @@ public static class MugshotEndpoints
 {
     public static IEndpointConventionBuilder MapMugshotEndpoints(this IEndpointRouteBuilder endpoints) =>
         endpoints.MapGet(MugshotUrls.RouteTemplate, GetMugshotAsync)
-            .RequireAuthorization(new AuthorizeAttribute { Roles = RoleGroups.AgencyStaff });
+            .RequireAuthorization(new AuthorizeAttribute { Policy = Permissions.RecordsRead });
 
     /// <summary>
     /// Mugshots used to be written to <c>wwwroot/uploads</c> and served as public static

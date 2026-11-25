@@ -12,7 +12,7 @@ namespace Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 /// by record number, then id. Archived reports are left out unless the status filter asks for
 /// them (issue #123); the result says how many the other filters would also have listed.
 /// </summary>
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.IncidentRead)]
 public sealed record GetIncidentsPageQuery(
     IncidentListFilter? Filter = null,
     string SortField = IncidentListSortFields.Created,
@@ -25,7 +25,7 @@ public sealed record GetIncidentsPageQuery(
 /// The same page over the agency's soft-deleted incidents, so a supervisor can find a deleted
 /// draft to restore (issue #122). Limited to the roles that can restore.
 /// </summary>
-[RequiresRole(RoleGroups.AdminOrSupervisor)]
+[RequiresPermission(Permissions.IncidentDelete)]
 public sealed record GetDeletedIncidentsPageQuery(
     IncidentListFilter? Filter = null,
     string SortField = IncidentListSortFields.Created,

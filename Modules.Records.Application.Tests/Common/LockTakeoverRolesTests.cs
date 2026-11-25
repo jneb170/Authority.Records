@@ -49,8 +49,8 @@ public sealed class LockTakeoverRolesTests
     public void EligibleRoles_AreTheRecordWriters()
     {
         Assert.Equal(
-            RoleGroups.RecordWriters.Split(',').OrderBy(r => r),
-            LockTakeoverRoles.Eligible.OrderBy(r => r));
+            [RoleNames.Admin, RoleNames.Supervisor, RoleNames.Officer, RoleNames.Investigator, RoleNames.Records],
+            LockTakeoverRoles.Eligible);
     }
 
     [Theory]

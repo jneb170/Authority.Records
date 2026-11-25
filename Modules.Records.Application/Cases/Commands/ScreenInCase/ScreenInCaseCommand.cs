@@ -11,7 +11,7 @@ namespace Modules.Records.Application.Cases.Commands.ScreenInCase;
 /// becomes active; without one it stays in the unassigned queue (routed to the unit, if given)
 /// for whoever hands out the unit's cases. Supervisors and admins only.
 /// </summary>
-[RequiresRole(RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresPermission(Permissions.CaseSupervise)]
 public sealed record ScreenInCaseCommand(Guid CaseId, Guid? UnitId, Guid? InvestigatorUserId, string? Reason = null) : IRequest;
 
 public sealed class ScreenInCaseValidator : AbstractValidator<ScreenInCaseCommand>

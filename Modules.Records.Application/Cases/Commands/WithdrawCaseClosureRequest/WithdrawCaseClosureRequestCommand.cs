@@ -9,7 +9,7 @@ namespace Modules.Records.Application.Cases.Commands.WithdrawCaseClosureRequest;
 /// Takes back a waiting suspension or closure request: for whoever asked, or the case's
 /// investigator. A supervisor who disagrees returns it instead.
 /// </summary>
-[RequiresRole(RoleNames.Investigator, RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresPermission(Permissions.CaseWork)]
 public sealed record WithdrawCaseClosureRequestCommand(Guid CaseId) : IRequest;
 
 public sealed class WithdrawCaseClosureRequestValidator : AbstractValidator<WithdrawCaseClosureRequestCommand>

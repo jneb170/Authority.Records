@@ -9,6 +9,6 @@ namespace Modules.Records.Application.Involvements.Queries.GetInvolvementsByInde
 /// the entry is shared by the jurisdiction, but another agency's reports are not (issue #118).
 /// Involvements on a deleted report are left out until the report is restored.
 /// </summary>
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.RecordsRead)]
 public sealed record GetInvolvementsByIndexEntryQuery(string IndexType, Guid IndexEntryId)
     : IRequest<IReadOnlyList<InvolvementDto>>;

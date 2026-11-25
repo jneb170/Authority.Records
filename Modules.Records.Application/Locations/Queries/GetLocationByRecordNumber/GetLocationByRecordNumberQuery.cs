@@ -4,5 +4,5 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Locations.Queries.GetLocationByRecordNumber;
 
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.LocationRead)]
 public sealed record GetLocationByRecordNumberQuery(long RecordNumber) : IRequest<LocationDto?>;

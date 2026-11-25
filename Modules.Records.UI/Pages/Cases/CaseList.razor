@@ -1,5 +1,5 @@
 @page "/cases"
-@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Modules.Records.UI.Authorization.RecordsAuthorizationPolicies.RecordsRead)]
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Modules.Records.Application.Abstractions.Permissions.CaseRead)]
 @using Modules.Records.Application.Cases.Queries.GetCases
 @inject ICaseService CaseService
 @inject IAgencyClock Clock
@@ -497,7 +497,7 @@
     private string? _search;
     private string? _lastSearch;
 
-    private bool IsManager => RoleNames.CaseManagers.Any(CurrentUser.IsInRole);
+    private bool IsManager => CurrentUser.HasPermission(Permissions.CaseSupervise);
     private Guid _currentUserId;
 
     /// <summary>A queue tab; <see cref="Queue"/> is null for "My tasks", which lists tasks rather than cases.</summary>

@@ -1,5 +1,5 @@
 @page "/admin/configurations"
-@attribute [Authorize(Roles = RoleNames.Admin)]
+@attribute [Authorize(Policy = Permissions.AdminConfig)]
 @inject IAgencyConfigurationService ConfigService
 @inject NavigationManager Nav
 @inject IAgencyClock Clock

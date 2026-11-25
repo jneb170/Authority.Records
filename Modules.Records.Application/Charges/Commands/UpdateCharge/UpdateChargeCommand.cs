@@ -5,7 +5,7 @@ using Modules.Records.Domain.Common;
 namespace Modules.Records.Application.Charges.Commands.UpdateCharge;
 
 /// <summary>Edits an agency-defined catalog row. Rows imported from the DPS list are read-only.</summary>
-[RequiresRole(RoleNames.Admin)]
+[RequiresPermission(Permissions.AdminCharges)]
 public sealed record UpdateChargeCommand(
     Guid ChargeId,
     string OffenseName,

@@ -111,8 +111,8 @@ source report); and the picklist types later phases need, with NCIC or NIBRS cod
   and locations, until they are restored.
 - Application: `Modules.Records.Application/Involvements`. Commands
   `LinkNameInvolvement`, `LinkLocationInvolvement`, and the index-generic
-  `UpdateInvolvement` and `UnlinkInvolvement` (`RoleGroups.RecordWriters`). Queries
-  `GetInvolvementsByIndexEntry` and `GetInvolvementsByOwner` (`RoleGroups.AgencyStaff`)
+  `UpdateInvolvement` and `UnlinkInvolvement` (`records.write`). Queries
+  `GetInvolvementsByIndexEntry` and `GetInvolvementsByOwner` (`records.read`)
   return `DTOs/InvolvementDto.cs` with the report number and role label resolved at query
   time. Shared checks are in `Involvements/InvolvementRules.cs`.
 - Read model: one `ReadModels/InvolvementReadModel.cs` table for every index, keyed by
@@ -156,7 +156,7 @@ source report); and the picklist types later phases need, with NCIC or NIBRS cod
   `Names/DomainEventHandlers/NameMatchKeyProjectionHandler.cs` rebuilds a name's keys from the
   current `Name` on create, update, delete and restore, and writes nothing when they already
   match. The rebuild covers it.
-- Query: `Names/Queries/FindNameMatches` (`RoleGroups.AgencyStaff`, with a validator using the
+- Query: `Names/Queries/FindNameMatches` (`name.read`, with a validator using the
   existing SSN rule). It narrows the index with indexed lookups, most specific first
   (identifiers, then exact name or swapped name, then sound-alike with the same date of birth,
   then any sound-alike, at most 500 candidates), scores them and returns
@@ -290,8 +290,8 @@ rows only when their description next changes.
 - **Application**: commands `SaveNameAlias`, `SaveNameAdditionalDateOfBirth`,
   `SaveNameIdentifier`, `SaveNameScarMarkTattoo`, `SaveNameAddress`, `SaveNameEmail`,
   `SaveNameEmployer` (add without an item id, correct with one), `RemoveNameProfileItem` and
-  `RecordNameDescriptors` (`RoleGroups.RecordWriters`); query `GetNameProfile`
-  (`RoleGroups.AgencyStaff`) returns `DTOs/NameProfileDto.cs` with labels, addresses, employer and
+  `RecordNameDescriptors` (`name.write`); query `GetNameProfile`
+  (`name.read`) returns `DTOs/NameProfileDto.cs` with labels, addresses, employer and
   report numbers resolved. Shared checks are in `Names/Profile/NameProfileRules.cs`: picklist
   values must be active items of the right type in the user's agency (an unchanged value may be
   inactive); a source report must be visible to the user's agency, and another agency's report
@@ -412,7 +412,7 @@ job feeding a review queue.
   `Shared.Infrastructure/Names/NameDuplicateScanService.cs` runs it for every jurisdiction every
   hour (settings `NameDuplicateScan:Enabled`, `InitialDelay`, `Interval`), registered only in the
   UI host. Queue page `Pages/Names/NameDuplicates.razor` and "Scan now" for
-  `RoleGroups.NameIndexReviewers` (Admin, Supervisor, Records, the group 2c's merge will use).
+  `name.merge` (held by Admin, Supervisor and Records; group 2c's merge uses it too).
 - **Tests**: domain `Matching/NameMatcherDetailTests.cs`, `Matching/NicknameTableTests.cs`,
   `Entities/NameNicknameTests.cs`, `Entities/NameDuplicateCandidateTests.cs`; application
   `Names/NameIndexReviewValidatorTests.cs`, `Names/StandardNicknameListTests.cs`; integration
@@ -485,7 +485,7 @@ retired record as an ordinary name.
 - **Queries**: `GetNameMergePreview` (two record numbers; fields that differ, the SSN masked;
   counts of the reviewer's agency's links; evidence; what blocks the merge), `GetNameMerges` (a
   name's merge history, for agency staff) and `GetNameLinks` (the reviewer's agency's records on a
-  name). Merge, unmerge, relink, preview and links are `RoleGroups.NameIndexReviewers`.
+  name). Merge, unmerge, relink, preview and links are `name.merge`.
 - **Audit**: `NameMergedDomainEvent` and `NameUnmergedDomainEvent` carry ids, the reason, evidence
   codes and a count, never values; `AuditLogEntryFactory` words all three events.
 - **UI**: `Pages/Names/NameMerge.razor` (`/names/merge?first=&second=`): choose the survivor
@@ -541,11 +541,11 @@ time; injuries wait for the NIBRS victim work, where they are tied to offenses.
   agency's calendar (the incident's UTC occurred time converted with the agency time zone; arrest
   and issue times as entered), so a draft's later occurred date and a corrected one are followed.
   `UpdateReportPerson` saves the role and the details in one go (a role change and refused details
-  never leave half a save) and `RefreshReportPerson` replaces the copy (`RoleGroups.RecordWriters`,
+  never leave half a save) and `RefreshReportPerson` replaces the copy (`records.write`,
   no lock, like the other report links); both are refused on a voided or archived incident, and
   refreshing also on a closed one, which keeps what it was closed with
   (`Involvements/ReportPersons/ReportPersonRules.cs`).
-  `GetReportPersons` (`RoleGroups.AgencyStaff`) returns the report's people by role and number
+  `GetReportPersons` (`records.read`) returns the report's people by role and number
   with labels resolved, the age, and `NameRecordDiffers` when the name record no longer matches
   the copy. A person whose name record was deleted stays on the report from its copy, marked
   `NameRecordDeleted` (its number is never reused, so dropping it would leave a gap); and, for an incident, the arrestees and cited people of its linked arrests and

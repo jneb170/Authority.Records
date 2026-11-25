@@ -11,7 +11,7 @@ namespace Modules.Records.Application.Names.Duplicates.Queries.GetNameDuplicateC
 /// when the scan last ran. The evidence says what matched, never the values (no SSN, licence
 /// or other identifier numbers).
 /// </summary>
-[RequiresRole(RoleGroups.NameIndexReviewers)]
+[RequiresPermission(Permissions.NameMerge)]
 public sealed record GetNameDuplicateCandidatesQuery(
     string Status = NameDuplicateStatuses.Open,
     int Skip = 0,

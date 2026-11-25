@@ -19,7 +19,7 @@ namespace Modules.Records.Application.Cases.Commands.RecordFilingDecision;
 /// </summary>
 /// <param name="AcceptedCharges">For an acceptance on different charges: the charges as accepted, from the catalog.</param>
 /// <param name="TaskTypeCode">For a return: when given with <paramref name="TaskDueOn"/>, the request becomes a task of this type for the investigator.</param>
-[RequiresRole(RoleNames.Investigator, RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresPermission(Permissions.CaseWork)]
 public sealed record RecordFilingDecisionCommand(
     Guid FilingId,
     string Decision,

@@ -11,7 +11,7 @@ using Modules.Records.Domain.Entities;
 namespace Modules.Records.Application.Incidents.Nibrs.Queries;
 
 /// <summary>The incident's NIBRS offense, victim and offender segments, the problems the NIBRS check finds, and what the linked charges suggest.</summary>
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.IncidentRead)]
 public sealed record GetIncidentNibrsQuery(Guid IncidentId) : IRequest<IncidentNibrsDto>;
 
 public sealed record IncidentNibrsDto(

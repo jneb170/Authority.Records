@@ -70,11 +70,11 @@ public sealed class NameMergeValidatorTests
     public void ChangingTheIndex_IsForAdminSupervisorAndRecords(Type request) =>
         Assert.Equal(
             [RoleNames.Admin, RoleNames.Supervisor, RoleNames.Records],
-            request.GetCustomAttribute<RequiresRoleAttribute>()!.Roles);
+            RolePermissions.RolesWith(request.GetCustomAttribute<RequiresPermissionAttribute>()!.Permission));
 
     [Fact]
     public void MergeHistory_IsVisibleToAgencyStaff() =>
         Assert.Equal(
-            new RequiresRoleAttribute(RoleGroups.AgencyStaff).Roles,
-            typeof(GetNameMergesQuery).GetCustomAttribute<RequiresRoleAttribute>()!.Roles);
+            Permissions.NameRead,
+            typeof(GetNameMergesQuery).GetCustomAttribute<RequiresPermissionAttribute>()!.Permission);
 }

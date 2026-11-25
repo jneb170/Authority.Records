@@ -8,5 +8,5 @@ namespace Modules.Records.Application.Arrests.Commands.TakeOverArrestLock;
 /// The record writers' role check runs here; who may take over is the agency's
 /// <c>LockTakeoverRoles</c> setting, which the handler enforces.
 /// </summary>
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.ArrestWrite)]
 public sealed record TakeOverArrestLockCommand(Guid ArrestId, string Reason) : IRequest;

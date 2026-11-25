@@ -11,5 +11,5 @@ namespace Modules.Records.Application.Citations.Queries.GetCitationIssueWarnings
 /// citation not yet issued, where issuing refuses the same appearance (see
 /// <c>GetCitationIssueProblemsQuery</c>). Null when the citation is not found.
 /// </summary>
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.CitationRead)]
 public sealed record GetCitationIssueWarningsQuery(Guid CitationId) : IRequest<IReadOnlyList<CitationIssueProblem>?>;

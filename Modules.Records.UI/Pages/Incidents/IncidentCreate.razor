@@ -1,5 +1,5 @@
 @page "/incidents/create"
-@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = Modules.Records.Application.Abstractions.RoleGroups.RecordWriters)]
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Modules.Records.Application.Abstractions.Permissions.IncidentWrite)]
 @implements IAsyncDisposable
 @inject IIncidentService IncidentService
 @inject IChargeService ChargeService

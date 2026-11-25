@@ -9,5 +9,5 @@ namespace Modules.Records.Application.Citations.Queries.GetCitationChargeStatute
 /// which the Texas citation prints when the citation's own section is blank and which the issue rule
 /// counts for the statute element. Null when no linked charge gives one or the citation is not found.
 /// </summary>
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.CitationRead)]
 public sealed record GetCitationChargeStatuteQuery(Guid CitationId) : IRequest<CitationChargeStatuteDto?>;

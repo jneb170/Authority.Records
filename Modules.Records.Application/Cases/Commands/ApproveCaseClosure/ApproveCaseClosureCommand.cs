@@ -12,7 +12,7 @@ namespace Modules.Records.Application.Cases.Commands.ApproveCaseClosure;
 /// whoever asked, unless the agency allows self-approval.
 /// </summary>
 /// <param name="Note">An optional comment for the investigator.</param>
-[RequiresRole(RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresPermission(Permissions.CaseSupervise)]
 public sealed record ApproveCaseClosureCommand(Guid CaseId, string? Note = null) : IRequest;
 
 public sealed class ApproveCaseClosureValidator : AbstractValidator<ApproveCaseClosureCommand>

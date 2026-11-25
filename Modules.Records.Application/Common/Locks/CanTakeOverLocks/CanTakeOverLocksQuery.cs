@@ -8,7 +8,7 @@ namespace Modules.Records.Application.Common.Locks.CanTakeOverLocks;
 /// Whether the current user's roles are among the agency's <c>LockTakeoverRoles</c> (issue #127).
 /// Pages use it to show "Take over lock"; the TakeOver*Lock handlers check the same setting again.
 /// </summary>
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.RecordsRead)]
 public sealed record CanTakeOverLocksQuery : IRequest<bool>;
 
 public sealed class CanTakeOverLocksHandler(

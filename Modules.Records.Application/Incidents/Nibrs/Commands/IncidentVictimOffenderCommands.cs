@@ -15,7 +15,7 @@ namespace Modules.Records.Application.Incidents.Nibrs.Commands;
 /// when given, the save is refused if the link has since moved to someone else (see
 /// <see cref="IncidentNibrsSupport.EnsureLinkUnchangedAsync"/>).
 /// </summary>
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.IncidentWrite)]
 public sealed record SaveIncidentVictimCommand(
     Guid IncidentId,
     Guid? VictimId,
@@ -65,7 +65,7 @@ public sealed class SaveIncidentVictimHandler(
     }
 }
 
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.IncidentWrite)]
 public sealed record RemoveIncidentVictimCommand(Guid IncidentId, Guid VictimId) : IRequest;
 
 public sealed class RemoveIncidentVictimValidator : AbstractValidator<RemoveIncidentVictimCommand>
@@ -95,7 +95,7 @@ public sealed class RemoveIncidentVictimHandler(
 /// age, sex, race and ethnicity fill blank fields, as for victims. Returns the offender id.
 /// <paramref name="OpenedNameId"/> works as for <see cref="SaveIncidentVictimCommand"/>.
 /// </summary>
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.IncidentWrite)]
 public sealed record SaveIncidentOffenderCommand(
     Guid IncidentId,
     Guid? OffenderId,
@@ -143,7 +143,7 @@ public sealed class SaveIncidentOffenderHandler(
 }
 
 /// <summary>Records that nothing is known about the offenders: the single offender 00.</summary>
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.IncidentWrite)]
 public sealed record AddUnknownOffenderCommand(Guid IncidentId) : IRequest<Guid>;
 
 public sealed class AddUnknownOffenderValidator : AbstractValidator<AddUnknownOffenderCommand>
@@ -166,7 +166,7 @@ public sealed class AddUnknownOffenderHandler(
 }
 
 /// <summary>Removes an offender and every victim's relationship to them.</summary>
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.IncidentWrite)]
 public sealed record RemoveIncidentOffenderCommand(Guid IncidentId, Guid OffenderId) : IRequest;
 
 public sealed class RemoveIncidentOffenderValidator : AbstractValidator<RemoveIncidentOffenderCommand>

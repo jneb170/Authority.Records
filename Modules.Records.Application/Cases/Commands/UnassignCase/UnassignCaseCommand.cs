@@ -7,7 +7,7 @@ using Modules.Records.Domain.Entities;
 namespace Modules.Records.Application.Cases.Commands.UnassignCase;
 
 /// <summary>Returns a case to the unassigned queue. Supervisors and admins only.</summary>
-[RequiresRole(RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresPermission(Permissions.CaseSupervise)]
 public sealed record UnassignCaseCommand(Guid CaseId, string Reason) : IRequest;
 
 public sealed class UnassignCaseValidator : AbstractValidator<UnassignCaseCommand>

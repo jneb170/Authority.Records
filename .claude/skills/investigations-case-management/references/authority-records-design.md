@@ -290,8 +290,8 @@ Feature folders under `Modules.Records.Application/Cases`:
 | `CreateCaseFiling`, `MarkCaseFiled`, `RecordFilingDecision` | |
 
 Each is a `record` implementing `IRequest<T>` with a sealed handler and a FluentValidation
-validator beside it. Commands that only supervisors may run carry `[RequiresRole]` until a
-permission model replaces roles.
+validator beside it. Commands that only supervisors may run carry
+`[RequiresPermission(Permissions.CaseSupervise)]`; the rest of the case work needs `case.work`.
 
 Queries: `GetCaseByIncident`, `GetMyCases`, `GetUnassignedCases`, `GetUnitCaseload`,
 `GetStalledCases(days)`, `GetOverdueTasks`, `GetPendingApprovals`,
@@ -328,9 +328,9 @@ Until permissions replace roles (see `agency-structure-and-permissions`):
 | Create and mark filings | own cases | own cases | yes | yes |
 | Open a restricted case | only if named on it | only if named on it | only if named or holding the restricted-case permission | no, unless granted |
 
-Adding an `Investigator` role touches `RoleNames`, the role seeding in
-`Modules.Records.UI/Program.cs`, the demo seeder, the user admin page and every
-`[Authorize(Roles = ...)]` list that should include it. Grep for `"Officer"` to find them.
+The `Investigator` role exists (`RoleNames.Investigator`). What a role may do is its bundle in
+`RolePermissions` (roadmap 1.3): giving it a new power means adding a permission to its bundle, not
+editing request or page attributes, which name permissions rather than roles.
 
 ## Build order
 

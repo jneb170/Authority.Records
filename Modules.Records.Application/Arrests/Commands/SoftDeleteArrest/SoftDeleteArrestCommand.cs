@@ -3,5 +3,5 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
 
-[RequiresRole(RoleGroups.AdminOrSupervisor)]
+[RequiresPermission(Permissions.ArrestDelete)]
 public sealed record SoftDeleteArrestCommand(Guid ArrestId) : IRequest;

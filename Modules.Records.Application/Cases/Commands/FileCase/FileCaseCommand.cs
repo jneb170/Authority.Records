@@ -19,7 +19,7 @@ namespace Modules.Records.Application.Cases.Commands.FileCase;
 /// </summary>
 /// <param name="Method">How it was delivered: one of <see cref="CaseFilings.Methods"/>.</param>
 /// <param name="ProsecutorCaseNumber">The prosecutor's intake or cause number, when given at filing.</param>
-[RequiresRole(RoleNames.Investigator, RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresPermission(Permissions.CaseWork)]
 public sealed record FileCaseCommand(
     Guid FilingId,
     string Method,

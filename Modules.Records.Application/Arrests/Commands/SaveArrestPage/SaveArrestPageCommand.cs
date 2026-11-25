@@ -5,7 +5,7 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.ArrestWrite)]
 public sealed record SaveArrestPageCommand(
     Guid ArrestId,
     Guid NameId,

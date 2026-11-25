@@ -9,7 +9,7 @@ namespace Modules.Records.Application.Names.Commands.SaveNameAddress;
 /// Without <see cref="ItemId"/> it adds a row (the same value already on the name is
 /// returned instead); with it, it corrects that row. Returns the row's id.
 /// </summary>
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.NameWrite)]
 public sealed record SaveNameAddressCommand(
     Guid NameId,
     Guid? ItemId,

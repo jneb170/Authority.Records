@@ -10,7 +10,7 @@ namespace Modules.Records.Application.Common.Locks.GetLockTakeoverNotice;
 /// former holder learns what happened instead of losing their work silently. Null when the
 /// current user's lock on the record was not taken over (or they have taken it back since).
 /// </summary>
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.RecordsRead)]
 public sealed record GetLockTakeoverNoticeQuery(Guid RecordId) : IRequest<LockTakeoverNoticeDto?>;
 
 /// <param name="TakenByUserId">The user who took the lock over.</param>

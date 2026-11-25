@@ -14,7 +14,7 @@ namespace Modules.Records.Application.Cases.Commands.ExportFilingPacket;
 /// case's primary investigator, or a supervisor or admin.
 /// </summary>
 /// <param name="DisclosureNumber">Which disclosure's packet; null for a draft's preview.</param>
-[RequiresRole(RoleNames.Investigator, RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresPermission(Permissions.CaseWork)]
 public sealed record ExportFilingPacketCommand(Guid FilingId, int? DisclosureNumber) : IRequest<FilingPacket>;
 
 public sealed class ExportFilingPacketValidator : AbstractValidator<ExportFilingPacketCommand>

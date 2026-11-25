@@ -15,11 +15,10 @@ public static class LockTakeoverRoles
     public const string None = "None";
 
     /// <summary>
-    /// Roles the setting may name: the ones that edit records (<see cref="RoleGroups.RecordWriters"/>).
+    /// Roles the setting may name: the ones that edit records (they hold <see cref="Permissions.RecordsWrite"/>).
     /// A takeover puts the record in modify mode, so a read-only role cannot hold it.
     /// </summary>
-    public static readonly IReadOnlyList<string> Eligible =
-        [RoleNames.Admin, RoleNames.Supervisor, RoleNames.Officer, RoleNames.Investigator, RoleNames.Records];
+    public static readonly IReadOnlyList<string> Eligible = RolePermissions.RolesWith(Permissions.RecordsWrite);
 
     /// <summary>Who may take over when the agency has not chosen: supervisors and administrators.</summary>
     public static readonly IReadOnlyList<string> Default = [RoleNames.Supervisor, RoleNames.Admin];

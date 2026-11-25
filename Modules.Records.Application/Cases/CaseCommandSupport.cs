@@ -22,7 +22,7 @@ internal static class CaseCommandSupport
     /// </summary>
     public static void EnsureCanWork(Case caseRecord, Guid userId, ICurrentUserContext currentUser, string action)
     {
-        if (RoleNames.CaseManagers.Any(currentUser.IsInRole))
+        if (currentUser.HasPermission(Permissions.CaseSupervise))
             return;
         if (caseRecord.PrimaryInvestigatorUserId != userId)
             throw new UnauthorizedAccessException($"Only the case's investigator or a supervisor can {action} this case.");
@@ -101,7 +101,7 @@ internal static class CaseCommandSupport
     public static void EnsureCanDoTask(Case caseRecord, CaseTask task, Guid userId, ICurrentUserContext currentUser)
     {
         if (task.AssigneeUserId == userId || caseRecord.PrimaryInvestigatorUserId == userId ||
-            RoleNames.CaseManagers.Any(currentUser.IsInRole))
+            currentUser.HasPermission(Permissions.CaseSupervise))
             return;
         throw new UnauthorizedAccessException("Only the person the task is for, the case's investigator or a supervisor can complete this task.");
     }
@@ -113,7 +113,7 @@ internal static class CaseCommandSupport
     public static void EnsureCanManageTask(Case caseRecord, CaseTask task, Guid userId, ICurrentUserContext currentUser, string action)
     {
         if (task.AssignedByUserId == userId || caseRecord.PrimaryInvestigatorUserId == userId ||
-            RoleNames.CaseManagers.Any(currentUser.IsInRole))
+            currentUser.HasPermission(Permissions.CaseSupervise))
             return;
         throw new UnauthorizedAccessException($"Only whoever assigned the task, the case's investigator or a supervisor can {action} it.");
     }
@@ -158,7 +158,7 @@ internal static class CaseCommandSupport
     public static async Task EnsureCanAssessSolvabilityAsync(
         IApplicationDbContext db, Case caseRecord, Guid userId, ICurrentUserContext currentUser, CancellationToken cancellationToken)
     {
-        if (caseRecord.PrimaryInvestigatorUserId == userId || RoleNames.CaseManagers.Any(currentUser.IsInRole))
+        if (caseRecord.PrimaryInvestigatorUserId == userId || currentUser.HasPermission(Permissions.CaseSupervise))
             return;
 
         var reportedBy = await db.Incidents.AsNoTracking()
@@ -210,7 +210,7 @@ internal static class CaseCommandSupport
     /// </summary>
     public static void EnsureCanEndInOneStep(Case caseRecord, Guid userId, ICurrentUserContext currentUser, bool selfApprovalAllowed, string action)
     {
-        if (RoleNames.CaseManagers.Any(currentUser.IsInRole))
+        if (currentUser.HasPermission(Permissions.CaseSupervise))
             return;
         if (caseRecord.PrimaryInvestigatorUserId != userId)
             throw new UnauthorizedAccessException($"Only the case's investigator or a supervisor can {action} this case.");

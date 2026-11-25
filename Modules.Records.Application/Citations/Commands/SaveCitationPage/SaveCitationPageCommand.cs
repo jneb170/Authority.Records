@@ -6,7 +6,7 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Citations.Commands.SaveCitationPage;
 
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.CitationWrite)]
 public sealed record SaveCitationPageCommand(
     Guid CitationId,
     Guid? DefendantNameId,

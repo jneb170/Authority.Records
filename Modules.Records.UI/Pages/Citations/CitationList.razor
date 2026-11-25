@@ -12,7 +12,7 @@
 
 <PageHeader Icon="bi-file-earmark-text-fill" Title="Citations" Subtitle="Citation Records">
     <Actions>
-        <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="createAuth">
+        <AuthorizeView Policy="@Permissions.CitationWrite" Context="createAuth">
             <a class="btn btn-primary" href="/citations/create"><i class="bi bi-plus-lg me-1"></i>New Citation</a>
         </AuthorizeView>
     </Actions>
@@ -222,13 +222,13 @@ else if (_page is not null)
 
     [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
 
-    // Mirror the command's [RequiresRole]: the New shortcut is for RecordWriters (Create*). The
+    // Mirror the Create command's [RequiresPermission] (the record's write permission) for the New shortcut. The
     // header link uses <AuthorizeView>. Delete is on the record's own page, not on list rows (#132).
     private bool _canWrite;
 
     protected override async Task OnInitializedAsync()
     {
-        _canWrite = await AuthState.IsInRoleGroupAsync(RoleGroups.RecordWriters);
+        _canWrite = await AuthState.HasPermissionAsync(Permissions.CitationWrite);
         ShortcutService.OnNew += HandleShortcutNew;
         if (string.Equals(IssuedQuery, NeedsCorrectionValue, StringComparison.OrdinalIgnoreCase))
         {

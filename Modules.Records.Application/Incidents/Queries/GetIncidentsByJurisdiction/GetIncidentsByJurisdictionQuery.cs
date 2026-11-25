@@ -4,5 +4,5 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Incidents.Queries.GetIncidentsByJurisdiction;
 
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.IncidentRead)]
 public sealed record GetIncidentsByJurisdictionQuery(Guid JurisdictionId) : IRequest<IReadOnlyList<IncidentDto>>;

@@ -9,7 +9,7 @@ namespace Modules.Records.Application.Narratives.Commands.CreateNarrative;
 /// <paramref name="AsSupplement"/> marks it as a supplement to an opened incident, which the case
 /// page writes and which is still allowed once the report is closed (issue #123).
 /// </summary>
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.RecordsWrite)]
 public sealed record CreateNarrativeCommand(
     string OwnerType,
     Guid OwnerId,

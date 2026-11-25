@@ -12,7 +12,7 @@
 
 <PageHeader Icon="bi-person-badge-fill" Title="Arrests" Subtitle="Arrest Records">
     <Actions>
-        <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="createAuth">
+        <AuthorizeView Policy="@Permissions.ArrestWrite" Context="createAuth">
             <a class="btn btn-primary" href="/arrests/create"><i class="bi bi-plus-lg me-1"></i>New Arrest</a>
         </AuthorizeView>
     </Actions>
@@ -212,13 +212,13 @@ else if (_page is not null)
 
     [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
 
-    // Mirror the command's [RequiresRole]: the New shortcut is for RecordWriters (Create*). The
+    // Mirror the Create command's [RequiresPermission] (the record's write permission) for the New shortcut. The
     // header link uses <AuthorizeView>. Delete is on the record's own page, not on list rows (#132).
     private bool _canWrite;
 
     protected override async Task OnInitializedAsync()
     {
-        _canWrite = await AuthState.IsInRoleGroupAsync(RoleGroups.RecordWriters);
+        _canWrite = await AuthState.HasPermissionAsync(Permissions.ArrestWrite);
         ShortcutService.OnNew += HandleShortcutNew;
         await LoadPageAsync(showSpinner: true);
     }

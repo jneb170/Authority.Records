@@ -7,7 +7,7 @@ namespace Modules.Records.Application.Mugshots.Commands.UploadMugshot;
 // Counts against the demo creation-rate cap, but exempt from the demo per-write
 // size cap: it carries image bytes (its validator enforces a 5 MB / image-type
 // limit), which the text-calibrated 64 KB cap would otherwise reject.
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.RecordsWrite)]
 public sealed record UploadMugshotCommand(
     string OwnerType,
     Guid OwnerId,

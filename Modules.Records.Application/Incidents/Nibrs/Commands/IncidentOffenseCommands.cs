@@ -14,7 +14,7 @@ namespace Modules.Records.Application.Incidents.Nibrs.Commands;
 /// reclassifying it when the code differs. Required fields may be left blank; the incident's
 /// NIBRS check lists them. Returns the offense id.
 /// </summary>
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.IncidentWrite)]
 public sealed record SaveIncidentOffenseCommand(
     Guid IncidentId,
     Guid? OffenseId,
@@ -58,7 +58,7 @@ public sealed class SaveIncidentOffenseHandler(
 }
 
 /// <summary>Removes a NIBRS offense from an incident and disconnects its victims.</summary>
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.IncidentWrite)]
 public sealed record RemoveIncidentOffenseCommand(Guid IncidentId, Guid OffenseId) : IRequest;
 
 public sealed class RemoveIncidentOffenseValidator : AbstractValidator<RemoveIncidentOffenseCommand>
@@ -89,7 +89,7 @@ public sealed class RemoveIncidentOffenseHandler(
 /// complete. Charges with several candidate codes, a conditional mapping or no Group A code are
 /// left for the officer to classify. Returns the codes added.
 /// </summary>
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.IncidentWrite)]
 public sealed record AddOffensesFromChargesCommand(Guid IncidentId) : IRequest<IReadOnlyList<string>>;
 
 public sealed class AddOffensesFromChargesValidator : AbstractValidator<AddOffensesFromChargesCommand>

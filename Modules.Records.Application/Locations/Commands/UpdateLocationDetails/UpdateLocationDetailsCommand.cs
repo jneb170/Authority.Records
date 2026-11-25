@@ -3,7 +3,7 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Locations.Commands.UpdateLocationDetails;
 
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.LocationWrite)]
 public sealed record UpdateLocationDetailsCommand(
     Guid LocationId,
     string StreetAddress,
