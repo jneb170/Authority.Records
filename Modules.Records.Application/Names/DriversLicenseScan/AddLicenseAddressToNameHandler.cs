@@ -1,0 +1,119 @@
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Locations;
+using Modules.Records.Application.Names.Profile;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Names.DriversLicenseScan;
+
+public sealed class AddLicenseAddressToNameHandler : IRequestHandler<AddLicenseAddressToNameCommand, AddLicenseAddressResult>
+{
+    private readonly IApplicationDbContext _dbContext;
+    private readonly ITenantProvider _tenantProvider;
+    private readonly IModificationContext _modificationContext;
+
+    public AddLicenseAddressToNameHandler(
+        IApplicationDbContext dbContext,
+        ITenantProvider tenantProvider,
+        IModificationContext modificationContext)
+    {
+        _dbContext           = dbContext;
+        _tenantProvider      = tenantProvider;
+        _modificationContext = modificationContext;
+    }
+
+    public async Task<AddLicenseAddressResult> Handle(AddLicenseAddressToNameCommand request, CancellationToken cancellationToken)
+    {
+        var jurisdictionId = _tenantProvider.GetJurisdictionId();
+        var agencyId = _tenantProvider.GetAgencyId();
+        var name = await NameProfileRules.LoadAsync(_dbContext, _tenantProvider, request.NameId, NameProfileItemKinds.Address, cancellationToken);
+
+        var directions = await LocationSeedPlaceCommandFactory.LoadPicklistAsync(_dbContext, PicklistTypes.Direction, jurisdictionId, agencyId, cancellationToken);
+        var streetTypes = await LocationSeedPlaceCommandFactory.LoadPicklistAsync(_dbContext, PicklistTypes.StreetType, jurisdictionId, agencyId, cancellationToken);
+
+        var street = LicenseStreet.Parse(request.Street1, directions, streetTypes);
+        var city = request.City.Trim();
+        var apt = string.IsNullOrWhiteSpace(request.Street2) ? null : request.Street2.Trim();
+        var zip = string.IsNullOrWhiteSpace(request.PostalCode) ? null : request.PostalCode.Trim();
+
+        var location = await FindExistingAsync(jurisdictionId, street, city, apt, zip, cancellationToken);
+        var created = location is null;
+        if (location is null)
+        {
+            location = new Location(
+                jurisdictionId: jurisdictionId,
+                streetAddress: street.Name,
+                city: city,
+                streetNumber: street.Number,
+                preDirectionId: street.PreDirectionId,
+                streetTypeId: street.StreetTypeId,
+                postDirectionId: street.PostDirectionId,
+                stateId: request.StateId,
+                countryId: request.CountryId,
+                zip: zip,
+                aptSuite: apt);
+            _dbContext.Locations.Add(location);
+        }
+
+        var address = name.AddAddress(location.Id, addressTypeId: null, request.AsOf?.Date, toDate: null, source: null, _modificationContext);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        return new AddLicenseAddressResult(address.Id, location.RecordNumber, created);
+    }
+
+    /// <summary>
+    /// A location in the index with the same street number, street name, directions, street type,
+    /// unit and city, and the same five-digit ZIP where both have one. Spelling differences are
+    /// not matched: a near miss adds a location, which the location index's review can merge,
+    /// rather than attaching the person to someone else's address.
+    /// </summary>
+    private async Task<Location?> FindExistingAsync(
+        Guid jurisdictionId, LicenseStreet street, string city, string? apt, string? zip, CancellationToken cancellationToken)
+    {
+        var upperName = street.Name.ToUpperInvariant();
+        var upperCity = city.ToUpperInvariant();
+        var candidates = await _dbContext.Locations
+            .Where(l => l.JurisdictionId == jurisdictionId
+                        && l.StreetNumber == street.Number
+                        && l.StreetAddress.ToUpper() == upperName
+                        && l.City.ToUpper() == upperCity)
+            .ToListAsync(cancellationToken);
+
+        static string? Zip5(string? z) => z is { Length: >= 5 } ? z[..5] : null;
+
+        return candidates
+            .Where(l => l.PreDirectionId == street.PreDirectionId
+                        && l.PostDirectionId == street.PostDirectionId
+                        && l.StreetTypeId == street.StreetTypeId
+                        && string.Equals(l.AptSuite?.Trim() ?? string.Empty, apt ?? string.Empty, StringComparison.OrdinalIgnoreCase)
+                        && (Zip5(l.Zip) is null || Zip5(zip) is null || Zip5(l.Zip) == Zip5(zip)))
+            .OrderBy(l => l.RecordNumber)
+            .FirstOrDefault();
+    }
+}
+
+/// <summary>A licence's street line split into the location index's parts: "123 N Main St" is 123, N, Main, St.</summary>
+internal sealed record LicenseStreet(string? Number, Guid? PreDirectionId, string Name, Guid? PostDirectionId, Guid? StreetTypeId)
+{
+    public static LicenseStreet Parse(string line, Dictionary<string, Guid> directions, Dictionary<string, Guid> streetTypes)
+    {
+        var text = string.Join(' ', line.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        var space = text.IndexOf(' ');
+        string? number = null;
+        var rest = text;
+        // A leading house number ("123", "123A", "12-14"); "PO BOX 1" has none.
+        if (space > 0 && char.IsAsciiDigit(text[0]) && text[..space].Length <= 20)
+        {
+            number = text[..space];
+            rest = text[(space + 1)..];
+        }
+
+        var (pre, name, post, type) = StreetParser.Parse(rest, directions, streetTypes);
+        return string.IsNullOrWhiteSpace(name)
+            ? new LicenseStreet(number, null, rest, null, null)
+            : new LicenseStreet(number, pre, name, post, type);
+    }
+}
