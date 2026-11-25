@@ -49,6 +49,12 @@ public sealed class GetCitationsPageHandler : IRequestHandler<GetCitationsPageQu
         if (request.IsIssued.HasValue)
             query = query.Where(c => c.IsIssued == request.IsIssued.Value);
 
+        if (request.NeedsCorrection)
+        {
+            var needingCorrection = CitationIssueReadiness.IssuedNeedingCorrection(_dbContext);
+            query = query.Where(c => c.IsIssued && needingCorrection.Contains(c.Id));
+        }
+
         var (page, totalCount, pageNumber) = await Sort(query, request.SortField, request.SortDescending)
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
 

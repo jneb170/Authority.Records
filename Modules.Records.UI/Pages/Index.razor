@@ -46,6 +46,10 @@
             <span class="dashboard-metric-label">New citations</span>
             <strong>@(_counts?.NewCitations ?? 0)</strong>
             <span class="dashboard-metric-detail">@CountsWindowLabel</span>
+            @if (_counts?.CitationsNeedingCorrection > 0)
+            {
+                <a class="dashboard-metric-detail" href="/citations?issued=correction" data-testid="citations-needing-correction">@_counts!.CitationsNeedingCorrection issued need correction</a>
+            }
         </div>
         <div class="dashboard-metric-card">
             <span class="dashboard-metric-label">Mapped events</span>

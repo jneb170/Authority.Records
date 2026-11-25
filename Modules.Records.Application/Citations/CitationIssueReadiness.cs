@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Common;
@@ -10,57 +11,83 @@ namespace Modules.Records.Application.Citations;
 /// the aggregate and the agency's settings. Shared by the issue command and the readiness query, so
 /// the checklist the officer sees is the rule that blocks issuing.
 /// </summary>
+/// <remarks>
+/// The facts are read through one projection, <see cref="FactsRows"/>, that the database evaluates. The
+/// issue command and the readiness query read one citation's row from it; the Citations list's "needs
+/// correction" filter applies <see cref="FailsLegalMinimum"/> to every issued citation's row in the same
+/// query, so the list is paged in the database. The rule itself is <see cref="CitationIssueRequirements.Evaluate"/>;
+/// <see cref="FailsLegalMinimum"/> restates its <see cref="CitationIssuePolicy.LegalMinimum"/> part as an
+/// expression the database can run, and the integration tests hold the two to the same answer for every
+/// legal element.
+/// </remarks>
 internal static class CitationIssueReadiness
 {
+    /// <summary>One row per citation in scope (tenant and soft-delete filters apply) with what the rule checks.</summary>
+    public static IQueryable<CitationIssueFactsRow> FactsRows(IApplicationDbContext db) =>
+        from c in db.Citations
+        select new CitationIssueFactsRow
+        {
+            CitationId = c.Id,
+            IsIssued = c.IsIssued,
+            CourtId = c.CourtId,
+            IssueDate = c.IssueDate,
+            HasDefendantName = db.CitationNameSnapshots.Any(s => s.CitationId == c.Id && !string.IsNullOrWhiteSpace(s.LastOrBusinessName)),
+            HasDefendantAddress = db.CitationNameSnapshots.Any(s => s.CitationId == c.Id && !string.IsNullOrWhiteSpace(s.PrimaryLocationAddress)),
+            HasOffense = db.CitationViolationFlags.Any(f => f.CitationId == c.Id)
+                         || db.CitationOffenseDetails.Any(o => o.CitationId == c.Id &&
+                                (o.SpeedMph != null
+                                 || !string.IsNullOrWhiteSpace(o.PrimaryViolationDescription)
+                                 || !string.IsNullOrWhiteSpace(o.NarrativeOtherViolations)))
+                         || !string.IsNullOrWhiteSpace(c.Description),
+            HasOffenseLocation = c.LocationId != null
+                                 || db.CitationOffenseDetails.Any(o => o.CitationId == c.Id && !string.IsNullOrWhiteSpace(o.OccurredAtText)),
+            HasOfficerName = db.CitationOfficerProfiles.Any(o => o.CitationId == c.Id && !string.IsNullOrWhiteSpace(o.OfficerName)),
+            HasCourtAddress = db.CitationOffenseDetails.Any(o => o.CitationId == c.Id && o.CourtAppearanceLocationId != null),
+            CourtAppearanceDateTime = db.CitationOffenseDetails.Where(o => o.CitationId == c.Id).Select(o => o.CourtAppearanceDateTime).FirstOrDefault(),
+            HasViolationStatute = db.CitationOffenseDetails.Any(o => o.CitationId == c.Id && o.ViolationSourceTypeId != null && !string.IsNullOrWhiteSpace(o.ViolationSection)),
+            HasOfficerIdentifier = db.CitationOfficerProfiles.Any(o => o.CitationId == c.Id && !string.IsNullOrWhiteSpace(o.BadgeOrIdentifier)),
+            HasOfficerUnit = db.CitationOfficerProfiles.Any(o => o.CitationId == c.Id && !string.IsNullOrWhiteSpace(o.UnitNumber)),
+            HasDefendantDateOfBirth = db.CitationNameSnapshots.Any(s => s.CitationId == c.Id && s.DateOfBirth != null),
+            HasDriversLicense = db.CitationNameSnapshots.Any(s => s.CitationId == c.Id && !string.IsNullOrWhiteSpace(s.DriversLicenseNumber) && s.DriversLicenseStateId != null),
+            HasVehiclePlate = db.CitationVehicles.Any(v => v.CitationId == c.Id && !string.IsNullOrWhiteSpace(v.PlateNumber)),
+            HasDefendantSignature = db.CitationOffenseDetails.Any(o => o.CitationId == c.Id && !string.IsNullOrWhiteSpace(o.DefendantSignatureText)),
+            DefendantIsBusiness = db.CitationNameSnapshots.Any(s => s.CitationId == c.Id && s.NameType == NameTypes.Business),
+        };
+
+    /// <summary>
+    /// True when the row fails <see cref="CitationIssueRequirements.Evaluate"/> under
+    /// <see cref="CitationIssuePolicy.LegalMinimum"/>: a legal element is missing, or the appearance is not
+    /// after the issue time. That is what an issued citation is re-checked against, and what makes it print
+    /// "DRAFT - NOT VALID". Keep it in step with <see cref="CitationIssueRequirements.Evaluate"/>.
+    /// </summary>
+    public static readonly Expression<Func<CitationIssueFactsRow, bool>> FailsLegalMinimum = r =>
+        !r.HasDefendantName
+        || !r.HasDefendantAddress
+        || !r.HasOffense
+        || r.IssueDate == DateTime.MinValue
+        || !r.HasOffenseLocation
+        || !r.HasOfficerName
+        || r.CourtId == null
+        || r.CourtId == Guid.Empty
+        || !r.HasCourtAddress
+        || r.CourtAppearanceDateTime == null
+        || r.CourtAppearanceDateTime <= r.IssueDate;
+
+    /// <summary>
+    /// The ids of issued citations in scope that fail the legal minimum: the ones that print as drafts and
+    /// belong in the "needs correction" queue. The owner chose (#196) that they stay Issued.
+    /// </summary>
+    public static IQueryable<Guid> IssuedNeedingCorrection(IApplicationDbContext db) =>
+        FactsRows(db).Where(r => r.IsIssued).Where(FailsLegalMinimum).Select(r => r.CitationId);
+
     public static async Task<CitationIssueFacts> LoadFactsAsync(IApplicationDbContext db, Citation citation, CancellationToken cancellationToken)
     {
-        var snapshot = await db.CitationNameSnapshots.AsNoTracking()
-            .Where(s => s.CitationId == citation.Id)
-            .Select(s => new { s.NameType, s.LastOrBusinessName, s.PrimaryLocationAddress, s.DateOfBirth, s.DriversLicenseNumber, s.DriversLicenseStateId })
+        var row = await FactsRows(db).AsNoTracking()
+            .Where(r => r.CitationId == citation.Id)
             .FirstOrDefaultAsync(cancellationToken);
 
-        var offense = await db.CitationOffenseDetails.AsNoTracking()
-            .Where(o => o.CitationId == citation.Id)
-            .Select(o => new
-            {
-                o.ViolationSourceTypeId, o.ViolationSection, o.PrimaryViolationDescription, o.NarrativeOtherViolations,
-                o.SpeedMph, o.OccurredAtText, o.CourtAppearanceDateTime, o.CourtAppearanceLocationId, o.DefendantSignatureText,
-            })
-            .FirstOrDefaultAsync(cancellationToken);
-
-        var officer = await db.CitationOfficerProfiles.AsNoTracking()
-            .Where(o => o.CitationId == citation.Id)
-            .Select(o => new { o.OfficerName, o.BadgeOrIdentifier, o.UnitNumber })
-            .FirstOrDefaultAsync(cancellationToken);
-
-        var plate = await db.CitationVehicles.AsNoTracking()
-            .Where(v => v.CitationId == citation.Id)
-            .Select(v => v.PlateNumber)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        var hasFlags = await db.CitationViolationFlags.AsNoTracking()
-            .AnyAsync(f => f.CitationId == citation.Id, cancellationToken);
-
-        return new CitationIssueFacts(
-            HasDefendantName: Has(snapshot?.LastOrBusinessName),
-            HasDefendantAddress: Has(snapshot?.PrimaryLocationAddress),
-            HasOffense: hasFlags
-                        || offense?.SpeedMph is not null
-                        || Has(offense?.PrimaryViolationDescription)
-                        || Has(offense?.NarrativeOtherViolations)
-                        || Has(citation.Description),
-            HasOffenseLocation: citation.LocationId is not null || Has(offense?.OccurredAtText),
-            HasOfficerName: Has(officer?.OfficerName),
-            HasCourtAddress: offense?.CourtAppearanceLocationId is not null,
-            CourtAppearanceDateTime: offense?.CourtAppearanceDateTime,
-            HasViolationStatute: offense?.ViolationSourceTypeId is not null && Has(offense.ViolationSection),
-            HasOfficerIdentifier: Has(officer?.BadgeOrIdentifier),
-            HasOfficerUnit: Has(officer?.UnitNumber),
-            HasDefendantDateOfBirth: snapshot?.DateOfBirth is not null,
-            HasDriversLicense: Has(snapshot?.DriversLicenseNumber) && snapshot?.DriversLicenseStateId is not null,
-            HasVehiclePlate: Has(plate),
-            HasDefendantSignature: Has(offense?.DefendantSignatureText),
-            DefendantIsBusiness: snapshot?.NameType == NameTypes.Business);
+        // A citation outside the filters has nothing the rule can count.
+        return row?.ToFacts() ?? new CitationIssueFacts(false, false, false, false, false, false, null);
     }
 
     /// <summary>The agency's citation-issue settings, falling back to the recommended defaults.</summary>
@@ -84,6 +111,33 @@ internal static class CitationIssueReadiness
 
         return new CitationIssuePolicy(required, days);
     }
+}
 
-    private static bool Has(string? value) => !string.IsNullOrWhiteSpace(value);
+/// <summary>What <see cref="CitationIssueReadiness.FactsRows"/> projects for one citation.</summary>
+internal sealed class CitationIssueFactsRow
+{
+    public Guid CitationId { get; init; }
+    public bool IsIssued { get; init; }
+    public Guid? CourtId { get; init; }
+    public DateTime IssueDate { get; init; }
+    public bool HasDefendantName { get; init; }
+    public bool HasDefendantAddress { get; init; }
+    public bool HasOffense { get; init; }
+    public bool HasOffenseLocation { get; init; }
+    public bool HasOfficerName { get; init; }
+    public bool HasCourtAddress { get; init; }
+    public DateTime? CourtAppearanceDateTime { get; init; }
+    public bool HasViolationStatute { get; init; }
+    public bool HasOfficerIdentifier { get; init; }
+    public bool HasOfficerUnit { get; init; }
+    public bool HasDefendantDateOfBirth { get; init; }
+    public bool HasDriversLicense { get; init; }
+    public bool HasVehiclePlate { get; init; }
+    public bool HasDefendantSignature { get; init; }
+    public bool DefendantIsBusiness { get; init; }
+
+    public CitationIssueFacts ToFacts() => new(
+        HasDefendantName, HasDefendantAddress, HasOffense, HasOffenseLocation, HasOfficerName, HasCourtAddress,
+        CourtAppearanceDateTime, HasViolationStatute, HasOfficerIdentifier, HasOfficerUnit, HasDefendantDateOfBirth,
+        HasDriversLicense, HasVehiclePlate, HasDefendantSignature, DefendantIsBusiness);
 }
