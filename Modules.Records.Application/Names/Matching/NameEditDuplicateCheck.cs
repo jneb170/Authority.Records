@@ -14,7 +14,7 @@ namespace Modules.Records.Application.Names.Matching;
 /// The duplicate check on create (<see cref="NameCreateDuplicateCheck"/>, issue #128) applied to an
 /// edit that changes what a name is matched on, so that editing an existing record is not a way
 /// around it. It runs only when the edit changes an identifier (driver licence number or state, SSN,
-/// FBI number, SID) or the name or date of birth, and with the same rules and agency settings as a
+/// FBI number, SID) or the name, date of birth or sex, and with the same rules and agency settings as a
 /// create: the same identifier and the same name blocks by default, the same SSN needs a reason, the
 /// same name and date of birth needs confirming.
 /// <para>
@@ -49,6 +49,7 @@ internal sealed class NameEditDuplicateCheck
                || MatchNormalizer.Name(before.LastOrBusinessName) != MatchNormalizer.Name(after.LastOrBusinessName)
                || MatchNormalizer.Name(before.FirstName) != MatchNormalizer.Name(after.FirstName)
                || before.DateOfBirth?.Date != after.DateOfBirth?.Date
+               || before.SexId != after.SexId // a sex conflict lowers a match, so changing it can make one
                || MatchNormalizer.Identifier(before.DriversLicenseNumber) != MatchNormalizer.Identifier(after.DriversLicenseNumber)
                || before.DriversLicenseStateId != after.DriversLicenseStateId
                || MatchNormalizer.Digits(before.SocialSecurityNumber) != MatchNormalizer.Digits(after.SocialSecurityNumber)

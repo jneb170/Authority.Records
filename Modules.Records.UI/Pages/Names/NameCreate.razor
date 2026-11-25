@@ -38,7 +38,7 @@
     <DataAnnotationsValidator />
     <ValidationSummary class="record-validation-summary" />
 
-    <DriversLicenseScanPanel IdPrefix="name-create-scan" OnScanned="ApplyScan" @bind-AddAddress="_addScannedAddress" />
+    <DriversLicenseScanPanel IdPrefix="name-create-scan" OnScanned="ApplyScan" OnCleared="ForgetScan" @bind-AddAddress="_addScannedAddress" />
 
     <div class="card record-form-card mb-3">
         <div class="card-body">
@@ -347,6 +347,12 @@
         if (scan.DriversLicenseNumber is not null) _vm.DriversLicenseNumber = scan.DriversLicenseNumber;
         if (scan.DriversLicenseStateId is not null) _vm.DriversLicenseStateId = scan.DriversLicenseStateId;
     }
+
+    /// <summary>
+    /// The panel dropped its scan (cleared, or a later scan failed): forget it, so the card's address is
+    /// not added to whoever is created next. The fields it filled stay for the user to keep or change.
+    /// </summary>
+    private void ForgetScan() => _scan = null;
 
     // The existing names that stopped the last create (issue #128), until the user acts on them.
     private PossibleDuplicateNameException? _duplicate;

@@ -196,6 +196,68 @@ public sealed class NameEditDuplicateCheckFlowTests : MasterIndexHarness
             ReviewedMatchNameIds: [existing], NotDuplicateReason: "SID reissued after an expunction"));
     }
 
+    [Fact]
+    public async Task ChangingTheSex_IsChecked_BecauseADifferentSexWeakensAMatch()
+    {
+        var texas = Guid.NewGuid();
+        var male = await RoleAsync(PicklistTypes.Sex, "M");
+        var female = await RoleAsync(PicklistTypes.Sex, "F");
+        var existing = await CreatePersonAsync("Carter", "Marcus", Dob, male, "41872256", texas);
+        // The same licence and name, but recorded as another sex: a conflict, so a reason was enough.
+        var edited = await CreatePersonAsync("Carter", "Marcus", Dob, female, "41872256", texas);
+
+        // Correcting the sex removes the conflict, and the same licence and name block.
+        var ex = await Assert.ThrowsAsync<PossibleDuplicateNameException>(() =>
+            EditAsync(edited, "Carter", "Marcus", Dob, dl: "41872256", dlState: texas, sex: male));
+
+        Assert.True(ex.IsBlocked);
+        Assert.Equal(existing, Assert.Single(ex.Matches).Candidate.NameId);
+        Assert.Equal(female, (await NameAsync(edited)).SexId);
+    }
+
+    [Fact]
+    public async Task NoIndexEntry_AnEditThatChangesNothingMatched_IsNotChecked()
+    {
+        // A name whose index row is missing (a rebuild in progress) is compared with its own fields,
+        // so a match it already had is not raised again by an unrelated edit.
+        await CreateNameAsync("Carter", "Marcus", Dob);
+        var edited = await CreateNameAsync("Carter", "Marcus", Dob);
+        await RemoveFromIndexAsync(edited);
+
+        await EditAsync(edited, "Carter", "Marcus", Dob, weight: 185);
+
+        Assert.Equal(185, (await NameAsync(edited)).WeightLbs);
+    }
+
+    [Fact]
+    public async Task NoIndexEntry_AddingASid_DoesNotRaiseAMatchTheNameAlreadyHad()
+    {
+        var sid = await RoleAsync(PicklistTypes.NameIdentifierType, "SID");
+        await CreateNameAsync("Carter", "Marcus", Dob);
+        var edited = await CreateNameAsync("Carter", "Marcus", Dob);
+        await RemoveFromIndexAsync(edited);
+
+        await Send(new SaveNameIdentifierCommand(edited, null, sid, "TX7777777", "TX"));
+
+        await using var db = CreateDb();
+        Assert.Single(await db.Names.Where(n => n.Id == edited).SelectMany(n => n.Identifiers).ToListAsync());
+    }
+
+    private async Task<Guid> CreatePersonAsync(string last, string first, DateTime dob, Guid sexId, string dl, Guid dlState)
+    {
+        var recordNumber = (await CreateNamePastDuplicateCheckAsync(new CreateNameCommand(
+            NameTypes.Person, last, first, null, sexId, null, dob, dl, dlState, null, null, null, null,
+            null, null, null, null, null, false, null))).RecordNumber;
+        await using var db = CreateDb();
+        return await db.Names.Where(n => n.RecordNumber == recordNumber).Select(n => n.Id).SingleAsync();
+    }
+
+    private async Task RemoveFromIndexAsync(Guid nameId)
+    {
+        await using var db = CreateDb();
+        await db.NameReadModels.Where(n => n.Id == nameId).ExecuteDeleteAsync();
+    }
+
     private async Task<Name> NameAsync(Guid id)
     {
         await using var db = CreateDb();
@@ -212,11 +274,11 @@ public sealed class NameEditDuplicateCheckFlowTests : MasterIndexHarness
     private async Task EditAsync(
         Guid nameId, string last, string first, DateTime dob,
         string? dl = null, Guid? dlState = null, string? fbi = null, string? ssn = null, int? weight = null,
-        IReadOnlyList<Guid>? reviewed = null, string? reason = null)
+        IReadOnlyList<Guid>? reviewed = null, string? reason = null, Guid? sex = null)
     {
         await Send(new AcquireNameLockCommand(nameId));
         await Send(new UpdateNameDetailsCommand(
-            nameId, NameTypes.Person, last, first, null, null, null, dob, dl, dlState, null, weight, null, null,
+            nameId, NameTypes.Person, last, first, null, sex, null, dob, dl, dlState, null, weight, null, null,
             null, null, fbi, null, ssn, false, null,
             ReviewedMatchNameIds: reviewed, NotDuplicateReason: reason));
     }

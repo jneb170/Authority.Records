@@ -47,6 +47,6 @@ public sealed class TakeOverNameLockHandler : IRequestHandler<TakeOverNameLockCo
             _users, name.GetActiveLockHolder(lockTimeout), agencyId, cancellationToken);
         name.TakeOverLock(context, request.Reason, lockTimeout);
 
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        await LockTakeover.SaveAsync(_dbContext, cancellationToken);
     }
 }

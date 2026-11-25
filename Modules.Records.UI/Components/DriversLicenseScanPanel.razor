@@ -143,6 +143,12 @@
     /// <summary>Raised with each scan that could be read, for the page to prefill its form.</summary>
     [Parameter] public EventCallback<DriversLicenseScanDto> OnScanned { get; set; }
 
+    /// <summary>
+    /// Raised when the panel drops the scan it was showing: the user cleared it, or a later scan could
+    /// not be read. The page must forget the earlier scan too, or it would still add that card's address.
+    /// </summary>
+    [Parameter] public EventCallback OnCleared { get; set; }
+
     /// <summary>Whether the card's address is to be added once the record exists.</summary>
     [Parameter] public bool AddAddress { get; set; } = true;
     [Parameter] public EventCallback<bool> AddAddressChanged { get; set; }
@@ -153,6 +159,10 @@
     private DriversLicenseScanDto? _result;
     private string? _error;
     private bool _reading;
+
+    // Each scan takes the next number; a scan's result is used only if no later scan (or Clear) has
+    // started since, so a slow read of an earlier card cannot land on top of a later one.
+    private int _scanSequence;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -173,15 +183,19 @@
     [JSInvokable]
     public async Task OnScanCaptured(string text)
     {
+        var sequence = ++_scanSequence;
         _reading = true;
         _error = null;
         StateHasChanged();
         try
         {
             var result = await ScanService.ReadAsync(text);
+            if (sequence != _scanSequence)
+                return; // a later scan, or Clear, replaced this one while it was read
+
             if (!result.Success)
             {
-                _result = null;
+                await DropResultAsync();
                 _error = result.Error;
                 return;
             }
@@ -193,14 +207,24 @@
         }
         catch (Exception ex)
         {
-            _result = null;
+            if (sequence != _scanSequence)
+                return;
+            await DropResultAsync();
             _error = "The scan could not be read: " + ex.Message;
         }
         finally
         {
-            _reading = false;
+            if (sequence == _scanSequence)
+                _reading = false;
             StateHasChanged();
         }
+    }
+
+    /// <summary>Forgets the scan shown, here and on the page.</summary>
+    private async Task DropResultAsync()
+    {
+        _result = null;
+        await OnCleared.InvokeAsync();
     }
 
     private async Task ReadNowAsync()
@@ -215,10 +239,12 @@
         }
     }
 
-    private async Task ClearAsync()
+    internal async Task ClearAsync()
     {
-        _result = null;
+        _scanSequence++; // a scan still being read is dropped too
+        _reading = false;
         _error = null;
+        await DropResultAsync();
         if (_module is not null)
         {
             await _module.InvokeVoidAsync("clear", _input);

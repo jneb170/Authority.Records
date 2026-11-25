@@ -39,11 +39,11 @@ public sealed class IncidentService : IIncidentService
     public Task<IReadOnlyList<IncidentDto>> GetByJurisdictionAsync() =>
         _sender.Send(new GetIncidentsByJurisdictionQuery(_tenantProvider.GetJurisdictionId()));
 
-    public Task<IncidentsPage> GetPageAsync(GetIncidentsPageQuery query) =>
-        _sender.Send(query);
+    public Task<IncidentsPage> GetPageAsync(GetIncidentsPageQuery query, CancellationToken cancellationToken = default) =>
+        _sender.Send(query, cancellationToken);
 
-    public Task<IncidentsPage> GetDeletedPageAsync(GetDeletedIncidentsPageQuery query) =>
-        _sender.Send(query);
+    public Task<IncidentsPage> GetDeletedPageAsync(GetDeletedIncidentsPageQuery query, CancellationToken cancellationToken = default) =>
+        _sender.Send(query, cancellationToken);
 
     public Task<IncidentDto?> GetByIdAsync(Guid id) =>
         _sender.Send(new GetIncidentByIdQuery(id));

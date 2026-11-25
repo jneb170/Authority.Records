@@ -255,12 +255,14 @@ else if (_page is not null)
                 PageNumber = _pageNumber,
                 PageSize = _pageSize
             }, load.Token);
+            // Checked after the names too: a newer load may have started while they were looked up.
+            var lockNames = await ResolveLockedNamesAsync(page.Items, load.Token);
             if (load.IsCancellationRequested)
                 return;
 
             _page = page;
+            _lockUserNames = lockNames;
             _pageNumber = page.PageNumber; // a page past the end comes back as the last page
-            await ResolveLockedNamesAsync();
         }
         catch (Exception ex)
         {
@@ -277,11 +279,11 @@ else if (_page is not null)
         }
     }
 
-    private async Task ResolveLockedNamesAsync()
+    private Task<Dictionary<Guid, string>> ResolveLockedNamesAsync(IEnumerable<ArrestDto> rows, CancellationToken cancellationToken)
     {
-        var ids = Rows.Where(a => a.IsLocked && a.LockedByUserId.HasValue)
+        var ids = rows.Where(a => a.IsLocked && a.LockedByUserId.HasValue)
                       .Select(a => a.LockedByUserId!.Value).Distinct();
-        _lockUserNames = await UserLookupService.GetDisplayNamesAsync(ids);
+        return UserLookupService.GetDisplayNamesAsync(ids, cancellationToken);
     }
 
 

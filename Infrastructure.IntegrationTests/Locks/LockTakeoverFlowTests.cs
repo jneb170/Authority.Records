@@ -2,6 +2,7 @@ using FluentValidation;
 using MediatR;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application;
 using Modules.Records.Application.Abstractions;
@@ -56,6 +57,7 @@ public sealed class LockTakeoverFlowTests : IDisposable
     private readonly Guid _supervisor = Guid.NewGuid();
     private readonly Guid _otherAgencyOfficer = Guid.NewGuid();
     private Guid _currentUser;
+    private readonly RaceAhead _race = new();
     private string[] _currentRoles = [RoleNames.Officer];
 
     private const string Reason = "Officer went off shift with the report open";
@@ -75,7 +77,7 @@ public sealed class LockTakeoverFlowTests : IDisposable
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IUserLookupService>(users);
-        services.AddDbContext<AppDbContext, SqliteTestAppDbContext>(o => o.UseSqlite(_connection));
+        services.AddDbContext<AppDbContext, SqliteTestAppDbContext>(o => o.UseSqlite(_connection).AddInterceptors(_race));
         services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
         services.AddScoped<ITenantProvider>(_ => new SwitchableTenant(_jurisdictionId, _agencyId, () => _currentUser));
         services.AddScoped<IModificationContext>(_ => new UserModificationContext(_currentUser));
@@ -279,6 +281,23 @@ public sealed class LockTakeoverFlowTests : IDisposable
         Assert.Contains("another agency", ex.Message);
     }
 
+    [Fact]
+    public async Task TheLoserOfTwoSimultaneousTakeovers_IsToldInWords()
+    {
+        var incidentId = await SeedIncidentAsync();
+        AsOfficer();
+        await Send(new AcquireIncidentLockCommand(incidentId));
+
+        // Another supervisor's takeover lands between this one reading the incident and saving it.
+        AsSupervisor();
+        _race.Arm(incidentId);
+        var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new TakeOverIncidentLockCommand(incidentId, Reason)));
+
+        Assert.Equal("record.lock.takeover.conflict", ex.Code);
+        Assert.Equal("Someone else took over or changed this lock first. Reload and try again.", ex.Message);
+        await AssertNoTakeoverAudited(incidentId);
+    }
+
     // ---------------------------------------------------------------------------------------
 
     private void AsOfficer() => As(_officer, RoleNames.Officer);
@@ -420,6 +439,29 @@ public sealed class LockTakeoverFlowTests : IDisposable
     {
         _provider.Dispose();
         _connection.Dispose();
+    }
+
+    /// <summary>
+    /// When armed, changes the incident's row version just before the next save, as another user's save
+    /// committed in the meantime would, so that save fails its concurrency check.
+    /// </summary>
+    private sealed class RaceAhead : SaveChangesInterceptor
+    {
+        private Guid? _incidentId;
+
+        public void Arm(Guid incidentId) => _incidentId = incidentId;
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (_incidentId is { } id && eventData.Context is { } db)
+            {
+                _incidentId = null;
+                await db.Database.ExecuteSqlRawAsync(
+                    "UPDATE Incidents SET RowVersion = randomblob(16) WHERE Id = {0}", [id], cancellationToken);
+            }
+            return result;
+        }
     }
 
     private sealed class SwitchableTenant(Guid jurisdiction, Guid agency, Func<Guid> user) : ITenantProvider

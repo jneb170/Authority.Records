@@ -44,6 +44,6 @@ public sealed class TakeOverLocationLockHandler : IRequestHandler<TakeOverLocati
             LockTakeover.EnsureHolderInAgency(location.LockedByAgencyId, agencyId);
         location.TakeOverLock(context, request.Reason, lockTimeout, agencyId);
 
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        await LockTakeover.SaveAsync(_dbContext, cancellationToken);
     }
 }

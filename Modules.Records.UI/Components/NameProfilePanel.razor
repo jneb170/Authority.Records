@@ -433,7 +433,8 @@
                     }
                     else
                     {
-                        <div class="table-responsive"><table class="table table-sm align-middle mb-0">
+                        @* Seven columns and no link or button: on a phone it scrolls sideways, so the region itself takes focus. *@
+                        <div class="table-responsive" tabindex="0" role="region" aria-label="Description history"><table class="table table-sm align-middle mb-0">
                             <thead><tr><th>As of</th><th>Height</th><th>Weight</th><th>Hair</th><th>Eyes</th><th>Skin</th><th>Recorded</th></tr></thead>
                             <tbody>
                                 @foreach (var d in _profile.DescriptorHistory)

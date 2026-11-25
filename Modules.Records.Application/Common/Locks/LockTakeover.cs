@@ -1,6 +1,8 @@
 using FluentValidation;
+using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Common.Primitives;
 
@@ -60,6 +62,26 @@ internal static class LockTakeover
             return;
 
         EnsureHolderInAgency(await users.GetAgencyIdAsync(holder, cancellationToken), agencyId);
+    }
+
+    /// <summary>Code of the refusal when another save to the record won the race.</summary>
+    public const string ConflictCode = "record.lock.takeover.conflict";
+
+    /// <summary>
+    /// Saves a takeover. When two people take the same lock over at once, or the holder saves at that
+    /// moment, the record's concurrency check stops the later save; that user is told so in words,
+    /// not with EF's exception text.
+    /// </summary>
+    public static async Task SaveAsync(IApplicationDbContext db, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            throw new DomainException(ConflictCode, "Someone else took over or changed this lock first. Reload and try again.", ex);
+        }
     }
 
     /// <summary>The reason rules every TakeOver*Lock validator applies.</summary>

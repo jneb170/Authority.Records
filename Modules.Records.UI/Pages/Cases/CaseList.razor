@@ -448,7 +448,8 @@
                     }
                     else
                     {
-                        <div class="table-responsive">
+                        @* Holds no link or button, so on a phone, where it scrolls sideways, the region itself takes focus. *@
+                        <div class="table-responsive" tabindex="0" role="region" aria-label="Open caseload">
                             <table class="table table-sm mb-0 case-caseload-table">
                                 <thead>
                                     <tr>
