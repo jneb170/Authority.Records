@@ -64,7 +64,8 @@ public sealed class UpdateCaseFilingHandler(
 
         var details = await CaseFilingSupport.ResolveDetailsAsync(
             db, caseRecord, request.DefendantNameId, request.ArrestId, request.ProsecutorOfficeId,
-            request.CustodyStatus, request.Charges, cancellationToken);
+            request.CustodyStatus, request.Charges, cancellationToken,
+            alreadyOnFiling: filing.Charges.Select(c => c.ChargeId).ToHashSet());
 
         var now = DateTime.UtcNow;
         filing.UpdateDraft(details, userId, now);

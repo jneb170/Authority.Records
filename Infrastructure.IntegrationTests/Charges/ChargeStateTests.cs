@@ -11,6 +11,7 @@ using Modules.Records.Application.Charges.Queries.SearchCharges;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
@@ -79,7 +80,8 @@ public sealed class ChargeStateTests : IDisposable
     {
         await SetAgencyStateAsync("CA");
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        // CreateChargeCommandValidator refuses it first; the row refuses it as well.
+        var ex = await Assert.ThrowsAsync<DomainException>(() =>
             CreateAsync("Disorderly Conduct", "90C", OffenseLevel.ClassCMisdemeanor));
         Assert.Contains("Texas offense level", ex.Message);
 

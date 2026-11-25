@@ -193,7 +193,7 @@
                     <label class="form-label">Level / degree</label>
                     <select class="form-select form-select-sm" @bind="_editLevel">
                         <option value="">Choose...</option>
-                        @foreach (var level in EditorState.OffenseLevels)
+                        @foreach (var level in EditorLevels)
                         {
                             <option value="@level">@level.Label()</option>
                         }
@@ -398,6 +398,11 @@
 
     private StateProfile EditorState => _editingId.HasValue ? _editState : _state;
 
+    // When the agency's state could not be read, a new row offers every level, as the server reads an unset state as
+    // Texas; the server still refuses a Texas level for another state.
+    private IReadOnlyList<OffenseLevel> EditorLevels =>
+        EditorState.Code.Length == 0 ? OffenseLevels.All : EditorState.OffenseLevels;
+
     // When the agency's state could not be read nothing is flagged; the server still refuses other states' links.
     private bool IsOtherState(ChargeDto charge) => _state.Code.Length > 0 && charge.State != _state.Code;
 
@@ -468,6 +473,9 @@
         _editCrimeAgainst = charge.CrimeAgainst;
         _editUcrCode = charge.UcrCode;
         _editLevel = charge.OffenseLevel ?? OffenseLevels.FromLegacy(charge.ChargeLevel, charge.StateClass);
+        // A legacy row's text can read as a Texas level its state does not use; the administrator chooses again.
+        if (_editLevel is { } level && !_editState.AllowsOffenseLevel(level))
+            _editLevel = null;
         _editStatuteCode = charge.StatuteCode;
         _editStatuteCitation = charge.StatuteCitation;
         _editDpsOffenseCode = charge.DpsOffenseCode;

@@ -214,6 +214,22 @@ public sealed class ChargeCodeCorrectionTests : IDisposable
         Assert.True((await db.Charges.SingleAsync(c => c.Id == currentId)).IsActive);
     }
 
+    /// <summary>The corrections are to the Texas seed's rows; another state's rows of the same name are the agency's own.</summary>
+    [Fact]
+    public async Task CorrectChargeCodes_TouchesOnlyTheSeedStatesRows()
+    {
+        var staleId = await AddChargeAsync("Bad Checks", "Part II", "Property", "90A");
+        var californiaId = await AddChargeAsync("Bad Checks", "Part II", "Property", "90Z", state: "CA");
+        var californiaStaleId = await AddChargeAsync("Simple Assault", "Part II", "Person", "13C", state: "CA");
+
+        Assert.Equal(1, await CorrectAsync());
+        await using var db = NewDb();
+        var corrected = await db.Charges.SingleAsync(c => c.Id == staleId);
+        Assert.Equal(("90Z", true), (corrected.UcrCode, corrected.IsActive));
+        Assert.True((await db.Charges.SingleAsync(c => c.Id == californiaId)).IsActive);
+        Assert.Equal("13C", (await db.Charges.SingleAsync(c => c.Id == californiaStaleId)).UcrCode);
+    }
+
     [Fact]
     public async Task SeedCharges_UpdatesStaleRowInPlace_InsteadOfInsertingDuplicate()
     {
@@ -240,11 +256,12 @@ public sealed class ChargeCodeCorrectionTests : IDisposable
     }
 
     private async Task<Guid> AddChargeAsync(
-        string name, string category, string crimeAgainst, string code, string? stateClass = null, bool isActive = true)
+        string name, string category, string crimeAgainst, string code, string? stateClass = null, bool isActive = true,
+        string state = UsStates.Texas)
     {
         await using var db = NewDb();
         var group = code.StartsWith("90") ? "Group B" : "Group A";
-        var charge = new Charge(_jurisdictionId, _agencyId, UsStates.Texas, name, category, group, crimeAgainst, code, OffenseLevels.FromLegacy("Misdemeanor", stateClass)!.Value, false);
+        var charge = new Charge(_jurisdictionId, _agencyId, state, name, category, group, crimeAgainst, code, OffenseLevels.FromLegacy("Misdemeanor", stateClass)!.Value, false);
         if (!isActive) charge.Deactivate();
         db.Charges.Add(charge);
         await db.SaveChangesAsync();

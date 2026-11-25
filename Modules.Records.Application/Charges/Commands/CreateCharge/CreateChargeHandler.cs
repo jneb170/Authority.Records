@@ -23,11 +23,9 @@ public sealed class CreateChargeHandler : IRequestHandler<CreateChargeCommand, G
     {
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var agencyId = _tenantProvider.GetAgencyId();
-        // The row follows the law of the agency's state as it is now.
+        // The row follows the law of the agency's state as it is now. CreateChargeCommandValidator checks the level
+        // against it; Charge.SetLevel refuses one the state does not use as well.
         var state = (await AgencyStateSettings.GetAsync(_dbContext, agencyId, cancellationToken)).State;
-        if (!state.AllowsOffenseLevel(request.OffenseLevel))
-            throw new InvalidOperationException(
-                $"\"{request.OffenseLevel.Label()}\" is a Texas offense level. A {state.Name} charge records only felony or misdemeanor.");
 
         var exists = await _dbContext.Charges.AnyAsync(
             c => c.JurisdictionId == jurisdictionId &&

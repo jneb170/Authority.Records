@@ -32,23 +32,34 @@ public sealed class ChargeStateMigrationTests : IDisposable
     [InlineData(null, "MisdemeanorUnspecified", false, "TX")]  // no setting: Texas, the default
     public async Task Migration_BackfillsTheState(string? agencyState, string? level, bool dpsRow, string expected)
     {
-        await using var db = NewDb();
-        var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync(Before);
-
-        var agencyId = Guid.NewGuid();
-        if (agencyState is not null)
-            Insert("AgencyConfigurations", new() { ["AgencyId"] = agencyId, ["Key"] = "AgencyState", ["Value"] = agencyState });
-        var chargeId = Guid.NewGuid();
-        Insert("Charges", new()
+        var chargeId = await MigrateChargeAsync(agencyState, new()
         {
-            ["Id"] = chargeId, ["AgencyId"] = agencyId, ["OffenseName"] = "Disorderly Conduct", ["UcrCode"] = "90C",
-            ["OffenseLevel"] = level, ["DpsListVersion"] = dpsRow ? 20 : null, ["DpsOffenseCode"] = dpsRow ? "73990001" : null,
+            ["OffenseName"] = "Disturbing the Peace", ["UcrCode"] = "90C", ["OffenseLevel"] = level,
+            ["DpsListVersion"] = dpsRow ? 20 : null, ["DpsOffenseCode"] = dpsRow ? "73990001" : null,
         });
 
-        await migrator.MigrateAsync();
+        Assert.Equal(expected, State(chargeId));
+    }
 
-        Assert.Equal(expected, Scalar($"SELECT State FROM Charges WHERE Id = '{chargeId.ToString().ToUpperInvariant()}'"));
+    /// <summary>
+    /// The Texas seed's unclassed entries read as FelonyUnspecified or MisdemeanorUnspecified, the same levels an
+    /// administrator outside Texas records, so the row's other Texas markers decide.
+    /// </summary>
+    [Theory]
+    [InlineData("Murder / Nonnegligent Manslaughter", "09A", "FelonyUnspecified", null, null)] // the current seed
+    [InlineData("Forcible Rape", "11A", null, null, null)]                                      // an older seed
+    [InlineData("Disturbing the Peace", "90C", null, "Class C", null)]                          // a Texas class
+    [InlineData("Disturbing the Peace", "90C", "MisdemeanorUnspecified", null, "PC 42.01")]    // a statute
+    public async Task Migration_KeepsTexasRowsTexas_InAnAgencyNowElsewhere(
+        string name, string ucrCode, string? level, string? stateClass, string? statute)
+    {
+        var chargeId = await MigrateChargeAsync("CA", new()
+        {
+            ["OffenseName"] = name, ["UcrCode"] = ucrCode, ["OffenseLevel"] = level,
+            ["StateClass"] = stateClass, ["StatuteCitation"] = statute,
+        });
+
+        Assert.Equal("TX", State(chargeId));
     }
 
     [Fact]
@@ -66,6 +77,28 @@ public sealed class ChargeStateMigrationTests : IDisposable
 
         Assert.Equal("TX", Scalar("SELECT State FROM Charges"));
     }
+
+    /// <summary>Migrates to just before the change, adds one agency's charge row, and migrates to the latest.</summary>
+    private async Task<Guid> MigrateChargeAsync(string? agencyState, Dictionary<string, object?> charge)
+    {
+        await using var db = NewDb();
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync(Before);
+
+        var agencyId = Guid.NewGuid();
+        if (agencyState is not null)
+            Insert("AgencyConfigurations", new() { ["AgencyId"] = agencyId, ["Key"] = "AgencyState", ["Value"] = agencyState });
+        var chargeId = Guid.NewGuid();
+        charge["Id"] = chargeId;
+        charge["AgencyId"] = agencyId;
+        Insert("Charges", charge);
+
+        await migrator.MigrateAsync();
+        return chargeId;
+    }
+
+    private string? State(Guid chargeId) =>
+        Scalar($"SELECT State FROM Charges WHERE Id = '{chargeId.ToString().ToUpperInvariant()}'");
 
     /// <summary>
     /// Inserts a row with raw SQL, as the schema stood before the migration: <paramref name="values"/> plus a
