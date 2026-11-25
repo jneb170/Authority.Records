@@ -13,7 +13,7 @@ Modules.Records.UI/App_Data/
 .github/
 # Docs stay out of the image, except the charge catalog files the demo seeder loads.
 Documents/*
-!Documents/charges.json
+!Documents/charges.*.json
 !Documents/dps/
 deploy/
 scripts/

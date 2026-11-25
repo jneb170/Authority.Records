@@ -3,8 +3,11 @@ using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Charges.Commands.SeedCharges;
 
-/// <summary>Parsed contents of a charge catalog seed file (<c>Documents/charges.json</c>).</summary>
-internal sealed record ChargeSeedDocument(IReadOnlyList<ChargeSeedItem> Offenses)
+/// <summary>
+/// Parsed contents of a charge catalog seed file (<c>Documents/charges.{state}.json</c>).
+/// <see cref="State"/> is the state whose law the levels, classes and citation eligibility follow.
+/// </summary>
+internal sealed record ChargeSeedDocument(string? State, IReadOnlyList<ChargeSeedItem> Offenses)
 {
     private static readonly JsonSerializerOptions Options = new()
     {

@@ -111,7 +111,8 @@ internal static partial class DemoDataset
         // still hold the old codes. Fix those rows in place on every start (idempotent).
         try
         {
-            var path = ChargeSeedFile.Locate(sp.GetRequiredService<IWebHostEnvironment>());
+            // The demo agency is a Texas agency (AgencyState is seeded as TX).
+            var path = ChargeSeedFile.Locate(sp.GetRequiredService<IWebHostEnvironment>(), UsStates.Texas);
             if (path is not null)
             {
                 var corrected = await sp.GetRequiredService<ISender>()
@@ -140,7 +141,7 @@ internal static partial class DemoDataset
         }
 
         // Real Texas charges: import the DPS offense code list once (existing demo databases too).
-        // The generic charges.json rows stay for Class C citations the DPS list does not itemise.
+        // The charges.tx.json rows stay for Class C citations the DPS list does not itemise.
         try
         {
             var path = DpsOffenseCodeSeedFile.Locate(sp.GetRequiredService<IWebHostEnvironment>(), DpsOffenseCodeSeedFile.FileName);
@@ -515,7 +516,7 @@ internal static partial class DemoDataset
     private const string DpsPrefix = "dps:";
 
     // DPS offense codes (list version 20) used by the seeded incidents and arrests, with the generic
-    // charges.json row to fall back on. Class C offenses (disorderly conduct, theft under $100,
+    // charges.tx.json row to fall back on. Class C offenses (disorderly conduct, theft under $100,
     // paraphernalia) are not itemised in the DPS list and keep the generic rows.
     private const string BurglaryOfBuilding = "dps:22990001|Burglary";          // PC 30.02(c)(1), state jail felony
     private const string CriminalTrespass = "dps:57070020|Criminal Trespass";   // PC 30.05(d)(1), Class B
@@ -761,8 +762,8 @@ internal static partial class DemoDataset
             // DPS rows may already be imported; this seeds the generic agency-defined rows.
             if (await db.Charges.AnyAsync(c => c.DpsListVersion == null)) return;
 
-            var path = ChargeSeedFile.Locate(sp.GetRequiredService<IWebHostEnvironment>())
-                ?? throw new FileNotFoundException("charges.json seed file not found.");
+            var path = ChargeSeedFile.Locate(sp.GetRequiredService<IWebHostEnvironment>(), UsStates.Texas)
+                ?? throw new FileNotFoundException($"{ChargeSeedFile.FileName(UsStates.Texas)} seed file not found.");
             await _sender.Send(new SeedChargesCommand(await File.ReadAllTextAsync(path)));
         }
 
@@ -1152,17 +1153,26 @@ internal static class DpsOffenseCodeSeedFile
     }
 }
 
-/// <summary>Finds the charge catalog seed file shipped with the app.</summary>
+/// <summary>
+/// Finds the charge catalog seed file shipped with the app for a state, <c>charges.{state}.json</c>
+/// (today only <c>charges.tx.json</c>). Null when there is no seed for that state.
+/// </summary>
 internal static class ChargeSeedFile
 {
-    public static string? Locate(IWebHostEnvironment env)
+    public static string FileName(string stateCode) => $"charges.{stateCode.Trim().ToLowerInvariant()}.json";
+
+    public static string? Locate(IWebHostEnvironment env, string stateCode)
     {
+        if (string.IsNullOrWhiteSpace(stateCode))
+            return null;
+
+        var fileName = FileName(stateCode);
         string[] candidates =
         [
             // Published / Docker: copied next to the app (see the UI .csproj).
-            Path.Combine(AppContext.BaseDirectory, "SeedData", "charges.json"),
+            Path.Combine(AppContext.BaseDirectory, "SeedData", fileName),
             // Running from the source tree.
-            Path.GetFullPath(Path.Combine(env.ContentRootPath, "..", "Documents", "charges.json")),
+            Path.GetFullPath(Path.Combine(env.ContentRootPath, "..", "Documents", fileName)),
         ];
         return candidates.FirstOrDefault(File.Exists);
     }

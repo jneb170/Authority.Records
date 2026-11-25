@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -24,6 +25,16 @@ public sealed class SeedChargesHandler : IRequestHandler<SeedChargesCommand, Cha
 
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var agencyId = _tenantProvider.GetAgencyId();
+
+        // A seed's levels and citation rules are one state's law, so only that state's agencies get it.
+        var seedState = UsStates.Normalize(document.State)
+            ?? throw new InvalidOperationException(
+                "The charge seed file does not say which state's law it follows (its \"state\" field).");
+        var agencyState = (await AgencyStateSettings.GetAsync(_dbContext, agencyId, cancellationToken)).State;
+        if (agencyState.Code != seedState)
+            throw new InvalidOperationException(
+                $"This charge seed follows {UsStates.NameOf(seedState)} law and applies only to {UsStates.NameOf(seedState)} agencies. " +
+                $"This agency's state is {agencyState.Name} (setting {ConfigurationKeys.AgencyState}).");
         var offenseNames = document.Offenses.Select(x => x.OffenseName.Trim())
             .Concat(ChargeCodeCorrections.All.Select(c => c.OldOffenseName))
             .Distinct().ToList();

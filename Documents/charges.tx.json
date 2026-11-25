@@ -1,4 +1,8 @@
 {
+  /* The Texas demo and test charge catalog. Levels, classes and citation eligibility follow
+     Texas law, so SeedChargesHandler refuses this file unless the agency's state (setting
+     AgencyState) is Texas. A real Texas agency's catalog comes from the DPS offense code import. */
+  "state": "TX",
   "offenses": [
     /* ------------------------------------------------------------- */
     /* --------------------- UCR PART I OFFENSES ------------------- */

@@ -36,7 +36,7 @@
   <!-- Charge catalog used by the demo seeder and the Test Data page; shipped next to the app
        so it is available in the published output / container (see ChargeSeedFile). -->
   <ItemGroup>
-    <None Include="..\Documents\charges.json" Link="SeedData\charges.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\Documents\charges.*.json" Link="SeedData\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- Texas DPS offense code list (Appendix K), imported into the demo agency's catalog (see DpsOffenseCodeSeedFile). -->
     <None Include="..\Documents\dps\v20offensecodes.xls" Link="SeedData\dps\v20offensecodes.xls" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="..\Documents\dps\txucroffensecodetable.xlsx" Link="SeedData\dps\txucroffensecodetable.xlsx" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

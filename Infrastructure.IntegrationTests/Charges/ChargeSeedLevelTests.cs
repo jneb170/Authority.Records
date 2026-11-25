@@ -14,8 +14,9 @@ using Shared.Infrastructure.Persistence;
 namespace Infrastructure.IntegrationTests.Charges;
 
 /// <summary>
-/// Offense levels and citation eligibility in the charge catalog seed (<c>Documents/charges.json</c>),
-/// checked against the Texas Penal Code and the DPS offense code list (version 20) on 2026-11-25.
+/// Offense levels and citation eligibility in the charge catalog seed (<c>Documents/charges.tx.json</c>),
+/// checked against the Texas Penal Code and the DPS offense code list (version 20) on 2026-11-25,
+/// and the state gate that keeps the Texas seed to Texas agencies.
 /// </summary>
 public sealed class ChargeSeedLevelTests : IDisposable
 {
@@ -94,7 +95,7 @@ public sealed class ChargeSeedLevelTests : IDisposable
     {
         var stateClassJson = stateClass is null ? "null" : $"\"{stateClass}\"";
         var json = $$"""
-            { "offenses": [ {
+            { "state": "TX", "offenses": [ {
               "offenseName": "Test Offense", "ucrCategory": "Part II", "nibrsGroup": "Group B",
               "crimeAgainst": "Society", "ucrCode": "90Z", "chargeLevel": "{{chargeLevel}}",
               "level": "{{level}}", "stateClass": {{stateClassJson}}, "isCitationEligible": false } ] }
@@ -107,7 +108,7 @@ public sealed class ChargeSeedLevelTests : IDisposable
     public async Task Seed_AcceptsALevelWhoseClassAgrees()
     {
         const string json = """
-            { "offenses": [ {
+            { "state": "TX", "offenses": [ {
               "offenseName": "Test Offense", "ucrCategory": "Part II", "nibrsGroup": "Group B",
               "crimeAgainst": "Society", "ucrCode": "90Z", "chargeLevel": "Misdemeanor",
               "level": "MA", "stateClass": "Class A", "isCitationEligible": false } ] }
@@ -117,6 +118,57 @@ public sealed class ChargeSeedLevelTests : IDisposable
 
         await using var db = NewDb();
         Assert.Equal(OffenseLevel.ClassAMisdemeanor, (await db.Charges.SingleAsync(c => c.OffenseName == "Test Offense")).OffenseLevel);
+    }
+
+    [Fact]
+    public async Task Seed_RefusesTheTexasSeed_ForAnAgencyInAnotherState()
+    {
+        await SetAgencyStateAsync("CA");
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => SeedAsync(File.ReadAllText(SeedFilePath())));
+        Assert.Contains("Texas", ex.Message);
+
+        await using var db = NewDb();
+        Assert.False(await db.Charges.AnyAsync());
+    }
+
+    [Fact]
+    public async Task Seed_AcceptsASeed_ForTheAgencysOwnState()
+    {
+        await SetAgencyStateAsync("CA");
+        const string json = """
+            { "state": "CA", "offenses": [ {
+              "offenseName": "Test Offense", "ucrCategory": "Part II", "nibrsGroup": "Group B",
+              "crimeAgainst": "Society", "ucrCode": "90Z", "chargeLevel": "Misdemeanor",
+              "stateClass": null, "isCitationEligible": false } ] }
+            """;
+
+        await SeedAsync(json);
+
+        await using var db = NewDb();
+        Assert.True(await db.Charges.AnyAsync(c => c.OffenseName == "Test Offense"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("\"state\": \"XX\",")]
+    public async Task Seed_RefusesASeedThatDoesNotNameAKnownState(string stateField)
+    {
+        var json = $$"""
+            { {{stateField}} "offenses": [ {
+              "offenseName": "Test Offense", "ucrCategory": "Part II", "nibrsGroup": "Group B",
+              "crimeAgainst": "Society", "ucrCode": "90Z", "chargeLevel": "Misdemeanor",
+              "stateClass": null, "isCitationEligible": false } ] }
+            """;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => SeedAsync(json));
+    }
+
+    private async Task SetAgencyStateAsync(string state)
+    {
+        await using var db = NewDb();
+        db.AgencyConfigurations.Add(new AgencyConfiguration(_jurisdictionId, _agencyId, ConfigurationKeys.AgencyState, state));
+        await db.SaveChangesAsync();
     }
 
     private async Task SeedAsync(string json)
@@ -132,10 +184,10 @@ public sealed class ChargeSeedLevelTests : IDisposable
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
-            var candidate = Path.Combine(dir.FullName, "Documents", "charges.json");
+            var candidate = Path.Combine(dir.FullName, "Documents", "charges.tx.json");
             if (File.Exists(candidate)) return candidate;
         }
-        throw new FileNotFoundException("Documents/charges.json not found above the test output directory.");
+        throw new FileNotFoundException("Documents/charges.tx.json not found above the test output directory.");
     }
 
     public void Dispose()
