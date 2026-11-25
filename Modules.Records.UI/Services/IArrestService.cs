@@ -10,7 +10,7 @@ public interface IArrestService
     Task<ArrestDto?> GetByRecordNumberAsync(long recordNumber);
     Task<IReadOnlyList<ArrestDto>> GetByJurisdictionAsync();
     /// <summary>One page of the Arrests list, filtered and sorted in the database (issue #130).</summary>
-    Task<PagedResult<ArrestDto>> GetPageAsync(GetArrestsPageQuery query);
+    Task<PagedResult<ArrestDto>> GetPageAsync(GetArrestsPageQuery query, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<ArrestDto>> GetByIncidentAsync(Guid incidentId);
     Task<IReadOnlyList<IncidentArrestLinkDto>> GetLinkedIncidentsAsync(Guid arrestId);
     Task<long> CreateAsync(Guid nameId, DateTime arrestedAt, IReadOnlyList<long> incidentRecordNumbers, string arrestNum = "", Guid? primaryIncidentId = null);

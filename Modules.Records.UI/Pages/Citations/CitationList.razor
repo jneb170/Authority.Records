@@ -31,26 +31,28 @@
 @if (_filterExpanded)
 {
     <div class="card-body" id="citation-filter-body">
+        @* The list filters as you type, once typing pauses (#130); Search and Enter apply at once.
+           A new filter control binds its field with @bind:after="FilterChangedAsync" and adds
+           itself to BuildFilters() and ActiveFilterCount. *@
         <div class="row g-2">
             <div class="col-sm-6 col-md-4">
-                <label class="form-label mb-1">Description contains</label>
-                <input class="form-control form-control-sm" @bind="_filterDescription" placeholder="Description…" />
+                <label class="form-label mb-1" for="citation-filter-description">Description contains</label>
+                <input id="citation-filter-description" class="form-control form-control-sm" placeholder="Description…"
+                       @bind="_filterDescription" @bind:event="oninput" @bind:after="FilterChangedAsync" @onkeydown="FilterKeyDownAsync" />
             </div>
             <div class="col-sm-6 col-md-3">
-                <label class="form-label mb-1">Issue date from</label>
-                <input type="date" class="form-control form-control-sm"
-                       value="@(_filterDateFrom.HasValue ? _filterDateFrom.Value.ToString("yyyy-MM-dd") : "")"
-                       @onchange="@(e => _filterDateFrom = DateTime.TryParse(e.Value?.ToString(), out var d) ? d : null)" />
+                <label class="form-label mb-1" for="citation-filter-from">Issue date from</label>
+                <input id="citation-filter-from" type="date" class="form-control form-control-sm"
+                       @bind="_filterDateFrom" @bind:format="yyyy-MM-dd" @bind:after="FilterChangedAsync" @onkeydown="FilterKeyDownAsync" />
             </div>
             <div class="col-sm-6 col-md-3">
-                <label class="form-label mb-1">Issue date to</label>
-                <input type="date" class="form-control form-control-sm"
-                       value="@(_filterDateTo.HasValue ? _filterDateTo.Value.ToString("yyyy-MM-dd") : "")"
-                       @onchange="@(e => _filterDateTo = DateTime.TryParse(e.Value?.ToString(), out var d) ? d : null)" />
+                <label class="form-label mb-1" for="citation-filter-to">Issue date to</label>
+                <input id="citation-filter-to" type="date" class="form-control form-control-sm"
+                       @bind="_filterDateTo" @bind:format="yyyy-MM-dd" @bind:after="FilterChangedAsync" @onkeydown="FilterKeyDownAsync" />
             </div>
             <div class="col-sm-6 col-md-2">
-                <label class="form-label mb-1">Issued</label>
-                <select class="form-select form-select-sm" @bind="_filterIsIssued">
+                <label class="form-label mb-1" for="citation-filter-issued">Issued</label>
+                <select id="citation-filter-issued" class="form-select form-select-sm" @bind="_filterIsIssued" @bind:after="FilterChangedAsync">
                     <option value="">All</option>
                     <option value="true">Issued</option>
                     <option value="false">Pending</option>
@@ -165,12 +167,14 @@ else if (_page is not null)
     private DateTime? _filterDateTo;
     private string    _filterIsIssued     = string.Empty;
 
-    // The filters last applied with Search. Paging and sorting use these, not filter fields
-    // edited since and not yet searched.
-    private string?   _appliedDescription;
-    private DateTime? _appliedDateFrom;
-    private DateTime? _appliedDateTo;
-    private bool?     _appliedIsIssued;
+    // The filters last applied. Paging and sorting use these, not filter fields edited since
+    // and not yet applied. Only the filters are set here; sort and page come from the fields above.
+    private GetCitationsPageQuery _appliedFilters = new();
+
+    // Filter as you type (#130): one search once typing pauses, and a newer search cancels an
+    // older one still running, so a burst of keystrokes is one request and the last one wins.
+    private readonly Debouncer _filterDebounce = new(Debouncer.TypingPause);
+    private CancellationTokenSource? _loadCts;
 
     private int VisibleCount => _page?.TotalCount ?? 0;
     private int ActiveFilterCount =>
@@ -225,7 +229,12 @@ else if (_page is not null)
 
     private void HandleShortcutNew() => InvokeAsync(() => { if (_canWrite) Nav.NavigateTo("/citations/create"); });
 
-    public void Dispose() => ShortcutService.OnNew -= HandleShortcutNew;
+    public void Dispose()
+    {
+        ShortcutService.OnNew -= HandleShortcutNew;
+        _filterDebounce.Dispose();
+        _loadCts?.Cancel();
+    }
 
     private string? GetLockName(Guid? userId) =>
         userId.HasValue ? _lockUserNames.GetValueOrDefault(userId.Value) : null;
@@ -233,31 +242,42 @@ else if (_page is not null)
     /// <summary>Reads the current page with the applied filters and sort.</summary>
     private async Task LoadPageAsync(bool showSpinner)
     {
+        // A newer load replaces any still running; the older one's result is dropped.
+        _loadCts?.Cancel();
+        var load = new CancellationTokenSource();
+        _loadCts = load;
+
         if (showSpinner) _loading = true;
         _paging = true;
         _error = null;
         try
         {
-            _page = await CitationService.GetPageAsync(new GetCitationsPageQuery(
-                DescriptionContains: _appliedDescription,
-                IssuedFrom: _appliedDateFrom,
-                IssuedTo: _appliedDateTo,
-                IsIssued: _appliedIsIssued,
-                SortField: _sortColumn,
-                SortDescending: !_sortAscending,
-                PageNumber: _pageNumber,
-                PageSize: _pageSize));
-            _pageNumber = _page.PageNumber; // a page past the end comes back as the last page
+            var page = await CitationService.GetPageAsync(_appliedFilters with
+            {
+                SortField = _sortColumn,
+                SortDescending = !_sortAscending,
+                PageNumber = _pageNumber,
+                PageSize = _pageSize
+            }, load.Token);
+            if (load.IsCancellationRequested)
+                return;
+
+            _page = page;
+            _pageNumber = page.PageNumber; // a page past the end comes back as the last page
             await ResolveLockedNamesAsync();
         }
         catch (Exception ex)
         {
-            _error = ex.Message;
+            if (!load.IsCancellationRequested)
+                _error = ex.Message;
         }
         finally
         {
-            _loading = false;
-            _paging = false;
+            if (ReferenceEquals(_loadCts, load))
+            {
+                _loading = false;
+                _paging = false;
+            }
         }
     }
 
@@ -270,14 +290,39 @@ else if (_page is not null)
 
 
 
-    private async Task ApplySearch()
+    /// <summary>The filter fields as a query, without sort or page. Add a new filter here.</summary>
+    private GetCitationsPageQuery BuildFilters() => new(
+        DescriptionContains: string.IsNullOrWhiteSpace(_filterDescription) ? null : _filterDescription.Trim(),
+        IssuedFrom:          _filterDateFrom,
+        IssuedTo:            _filterDateTo,
+        IsIssued:            bool.TryParse(_filterIsIssued, out var issued) ? issued : null);
+
+    /// <summary>A filter field changed: search once the user stops typing.</summary>
+    private Task FilterChangedAsync() => _filterDebounce.RunAsync(() => ApplyFiltersAsync(onlyIfChanged: true));
+
+    private async Task FilterKeyDownAsync(KeyboardEventArgs e)
     {
-        _appliedDescription = string.IsNullOrWhiteSpace(_filterDescription) ? null : _filterDescription;
-        _appliedDateFrom    = _filterDateFrom;
-        _appliedDateTo      = _filterDateTo;
-        _appliedIsIssued    = bool.TryParse(_filterIsIssued, out var issued) ? issued : null;
+        if (e.Key is "Enter" or "NumpadEnter")
+            await ApplySearch();
+    }
+
+    /// <summary>Search button and Enter: apply the filters now.</summary>
+    private Task ApplySearch()
+    {
+        _filterDebounce.Cancel();
+        return ApplyFiltersAsync(onlyIfChanged: false);
+    }
+
+    private async Task ApplyFiltersAsync(bool onlyIfChanged)
+    {
+        var filters = BuildFilters();
+        if (onlyIfChanged && filters == _appliedFilters)
+            return; // e.g. a letter typed and deleted again: nothing new to ask the server
+
+        _appliedFilters = filters;
         _pageNumber = 1;
-        await LoadPageAsync(showSpinner: true);
+        // Typing keeps the current rows on screen until the new ones arrive; Search shows the spinner.
+        await LoadPageAsync(showSpinner: !onlyIfChanged);
     }
 
     private async Task ClearFilters()

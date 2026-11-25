@@ -31,26 +31,27 @@
 @if (_filterExpanded)
 {
     <div class="card-body" id="arrest-filter-body">
+        @* The list filters as you type, once typing pauses (#130); Search and Enter apply at once. *@
         <div class="row g-2">
             <div class="col-sm-6 col-md-4">
-                <label class="form-label mb-1">Suspect name contains</label>
-                <input class="form-control form-control-sm" @bind="_filterSuspect" placeholder="Suspect name…" />
+                <label class="form-label mb-1" for="arrest-filter-suspect">Suspect name contains</label>
+                <input id="arrest-filter-suspect" class="form-control form-control-sm" placeholder="Suspect name…"
+                       @bind="_filterSuspect" @bind:event="oninput" @bind:after="FilterChangedAsync" @onkeydown="FilterKeyDownAsync" />
             </div>
             <div class="col-sm-6 col-md-3">
-                <label class="form-label mb-1">Arrested from</label>
-                <input type="date" class="form-control form-control-sm"
-                       value="@(_filterDateFrom.HasValue ? _filterDateFrom.Value.ToString("yyyy-MM-dd") : "")"
-                       @onchange="@(e => _filterDateFrom = DateTime.TryParse(e.Value?.ToString(), out var d) ? d : null)" />
+                <label class="form-label mb-1" for="arrest-filter-from">Arrested from</label>
+                <input id="arrest-filter-from" type="date" class="form-control form-control-sm"
+                       @bind="_filterDateFrom" @bind:format="yyyy-MM-dd" @bind:after="FilterChangedAsync" @onkeydown="FilterKeyDownAsync" />
             </div>
             <div class="col-sm-6 col-md-3">
-                <label class="form-label mb-1">Arrested to</label>
-                <input type="date" class="form-control form-control-sm"
-                       value="@(_filterDateTo.HasValue ? _filterDateTo.Value.ToString("yyyy-MM-dd") : "")"
-                       @onchange="@(e => _filterDateTo = DateTime.TryParse(e.Value?.ToString(), out var d) ? d : null)" />
+                <label class="form-label mb-1" for="arrest-filter-to">Arrested to</label>
+                <input id="arrest-filter-to" type="date" class="form-control form-control-sm"
+                       @bind="_filterDateTo" @bind:format="yyyy-MM-dd" @bind:after="FilterChangedAsync" @onkeydown="FilterKeyDownAsync" />
             </div>
             <div class="col-sm-6 col-md-2">
-                <label class="form-label mb-1">Status</label>
-                <input class="form-control form-control-sm" @bind="_filterStatus" placeholder="Status…" />
+                <label class="form-label mb-1" for="arrest-filter-status">Status</label>
+                <input id="arrest-filter-status" class="form-control form-control-sm" placeholder="Status…"
+                       @bind="_filterStatus" @bind:event="oninput" @bind:after="FilterChangedAsync" @onkeydown="FilterKeyDownAsync" />
             </div>
         </div>
         <div class="list-filter-actions">
@@ -162,12 +163,14 @@ else if (_page is not null)
     private DateTime? _filterDateTo;
     private string    _filterStatus   = string.Empty;
 
-    // The filters last applied with Search. Paging and sorting use these, not filter fields
-    // edited since and not yet searched.
-    private string?   _appliedSuspect;
-    private DateTime? _appliedDateFrom;
-    private DateTime? _appliedDateTo;
-    private string?   _appliedStatus;
+    // The filters last applied. Paging and sorting use these, not filter fields edited since
+    // and not yet applied. Only the filters are set here; sort and page come from the fields above.
+    private GetArrestsPageQuery _appliedFilters = new();
+
+    // Filter as you type (#130): one search once typing pauses, and a newer search cancels an
+    // older one still running, so a burst of keystrokes is one request and the last one wins.
+    private readonly Debouncer _filterDebounce = new(Debouncer.TypingPause);
+    private CancellationTokenSource? _loadCts;
 
     private int VisibleCount => _page?.TotalCount ?? 0;
     private int ActiveFilterCount =>
@@ -222,7 +225,12 @@ else if (_page is not null)
 
     private void HandleShortcutNew() => InvokeAsync(() => { if (_canWrite) Nav.NavigateTo("/arrests/create"); });
 
-    public void Dispose() => ShortcutService.OnNew -= HandleShortcutNew;
+    public void Dispose()
+    {
+        ShortcutService.OnNew -= HandleShortcutNew;
+        _filterDebounce.Dispose();
+        _loadCts?.Cancel();
+    }
 
     private string? GetLockName(Guid? userId) =>
         userId.HasValue ? _lockUserNames.GetValueOrDefault(userId.Value) : null;
@@ -230,31 +238,42 @@ else if (_page is not null)
     /// <summary>Reads the current page with the applied filters and sort.</summary>
     private async Task LoadPageAsync(bool showSpinner)
     {
+        // A newer load replaces any still running; the older one's result is dropped.
+        _loadCts?.Cancel();
+        var load = new CancellationTokenSource();
+        _loadCts = load;
+
         if (showSpinner) _loading = true;
         _paging = true;
         _error = null;
         try
         {
-            _page = await ArrestService.GetPageAsync(new GetArrestsPageQuery(
-                SuspectContains: _appliedSuspect,
-                ArrestedFrom: _appliedDateFrom,
-                ArrestedTo: _appliedDateTo,
-                StatusContains: _appliedStatus,
-                SortField: _sortColumn,
-                SortDescending: !_sortAscending,
-                PageNumber: _pageNumber,
-                PageSize: _pageSize));
-            _pageNumber = _page.PageNumber; // a page past the end comes back as the last page
+            var page = await ArrestService.GetPageAsync(_appliedFilters with
+            {
+                SortField = _sortColumn,
+                SortDescending = !_sortAscending,
+                PageNumber = _pageNumber,
+                PageSize = _pageSize
+            }, load.Token);
+            if (load.IsCancellationRequested)
+                return;
+
+            _page = page;
+            _pageNumber = page.PageNumber; // a page past the end comes back as the last page
             await ResolveLockedNamesAsync();
         }
         catch (Exception ex)
         {
-            _error = ex.Message;
+            if (!load.IsCancellationRequested)
+                _error = ex.Message;
         }
         finally
         {
-            _loading = false;
-            _paging = false;
+            if (ReferenceEquals(_loadCts, load))
+            {
+                _loading = false;
+                _paging = false;
+            }
         }
     }
 
@@ -267,14 +286,39 @@ else if (_page is not null)
 
 
 
-    private async Task ApplySearch()
+    /// <summary>The filter fields as a query, without sort or page. Add a new filter here.</summary>
+    private GetArrestsPageQuery BuildFilters() => new(
+        SuspectContains: string.IsNullOrWhiteSpace(_filterSuspect) ? null : _filterSuspect.Trim(),
+        ArrestedFrom:    _filterDateFrom,
+        ArrestedTo:      _filterDateTo,
+        StatusContains:  string.IsNullOrWhiteSpace(_filterStatus) ? null : _filterStatus.Trim());
+
+    /// <summary>A filter field changed: search once the user stops typing.</summary>
+    private Task FilterChangedAsync() => _filterDebounce.RunAsync(() => ApplyFiltersAsync(onlyIfChanged: true));
+
+    private async Task FilterKeyDownAsync(KeyboardEventArgs e)
     {
-        _appliedSuspect  = string.IsNullOrWhiteSpace(_filterSuspect) ? null : _filterSuspect;
-        _appliedDateFrom = _filterDateFrom;
-        _appliedDateTo   = _filterDateTo;
-        _appliedStatus   = string.IsNullOrWhiteSpace(_filterStatus) ? null : _filterStatus;
+        if (e.Key is "Enter" or "NumpadEnter")
+            await ApplySearch();
+    }
+
+    /// <summary>Search button and Enter: apply the filters now.</summary>
+    private Task ApplySearch()
+    {
+        _filterDebounce.Cancel();
+        return ApplyFiltersAsync(onlyIfChanged: false);
+    }
+
+    private async Task ApplyFiltersAsync(bool onlyIfChanged)
+    {
+        var filters = BuildFilters();
+        if (onlyIfChanged && filters == _appliedFilters)
+            return; // e.g. a letter typed and deleted again: nothing new to ask the server
+
+        _appliedFilters = filters;
         _pageNumber = 1;
-        await LoadPageAsync(showSpinner: true);
+        // Typing keeps the current rows on screen until the new ones arrive; Search shows the spinner.
+        await LoadPageAsync(showSpinner: !onlyIfChanged);
     }
 
     private async Task ClearFilters()

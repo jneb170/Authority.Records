@@ -43,8 +43,8 @@ public sealed class ArrestService : IArrestService
     public Task<IReadOnlyList<ArrestDto>> GetByJurisdictionAsync() =>
         _sender.Send(new GetArrestsByJurisdictionQuery());
 
-    public Task<PagedResult<ArrestDto>> GetPageAsync(GetArrestsPageQuery query) =>
-        _sender.Send(query);
+    public Task<PagedResult<ArrestDto>> GetPageAsync(GetArrestsPageQuery query, CancellationToken cancellationToken = default) =>
+        _sender.Send(query, cancellationToken);
 
     public Task<IReadOnlyList<ArrestDto>> GetByIncidentAsync(Guid incidentId) =>
         _sender.Send(new GetArrestsByIncidentQuery(incidentId));
