@@ -263,7 +263,7 @@
                 _vm.CitationNum,
                 // #134: the zone the time was entered in, the answer to any prompt, and "time unknown".
                 AgencyTimeZone.IanaId(Clock.TimeZone),
-                _vm.IssueTimeUnknown ? null : _vm.IssueDateChoice,
+                _vm.IssueTimeUnknown ? null : Clock.EntryChoice(_vm.IssueDate, _vm.IssueDateChoice),
                 _vm.IssueTimeUnknown);
 
             if (_selectedCharges.Count > 0)

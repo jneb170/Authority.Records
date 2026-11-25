@@ -275,7 +275,7 @@ else if (_citation is not null)
                     {
                         <EnteredTimePrompt IdPrefix="cit-issue" Local="IssueDateEntered"
                                            Choice="_issueDateChoice" ChoiceChanged="c => _issueDateChoice = c"
-                                           UseSuggested="t => { _editVm.IssueDate = t; _issueDateChoice = null; }" />
+                                           UseSuggested="t => { _editVm.IssueDate = t; _issueDateChoice = null; _issueDateTyped = true; }" />
                     }
                     <ValidationMessage For="() => _editVm.IssueDate" />
                 </FormField>
@@ -1191,6 +1191,8 @@ else if (_citation is not null)
             _editNameRecordNumber = _citation.DefendantNameRecordNumber;
             _editVm.Description = _citation.Description;
             _editVm.IssueDate   = _citation.IssueDate;
+            _issueDateTyped = false;
+            _issueDateChoice = null;
             _editVm.CitationNum = _citation.CitationNum;
             _editCourtId     = _citation.CourtId;
             _editLocationId  = _citation.LocationId;
@@ -1222,6 +1224,8 @@ else if (_citation is not null)
                 _editNameRecordNumber = _citation.DefendantNameRecordNumber;
                 _editVm.Description = _citation.Description;
                 _editVm.IssueDate   = _citation.IssueDate;
+                _issueDateTyped = false;
+                _issueDateChoice = null;
                 _editVm.CitationNum = _citation.CitationNum;
                 _editCourtId     = _citation.CourtId;
                 _editLocationId  = _citation.LocationId;
@@ -1329,6 +1333,8 @@ else if (_citation is not null)
             _editNameRecordNumber = _citation?.DefendantNameRecordNumber;
             _editVm.Description = _citation?.Description ?? string.Empty;
             _editVm.IssueDate   = _citation?.IssueDate ?? Clock.Now;
+            _issueDateTyped = false;
+            _issueDateChoice = null;
             _editVm.CitationNum = _citation?.CitationNum ?? string.Empty;
             _editCourtId     = _citation?.CourtId;
             _editLocationId  = _citation?.LocationId;
@@ -1372,6 +1378,7 @@ else if (_citation is not null)
             _editNameId,
             _editVm.Description,
             _editVm.IssueDate,
+            _issueDateChoice,
             _editVm.CitationNum,
             _editCourtId,
             _editLocationId,
@@ -1484,6 +1491,7 @@ else if (_citation is not null)
         {
             _editVm.IssueDate = issueDate;
             _issueDateChoice = null;
+            _issueDateTyped = true;
         }
     }
 
@@ -1491,9 +1499,13 @@ else if (_citation is not null)
     private AmbiguousTimeChoice? _issueDateChoice;
 
     /// <summary>The typed issue time when it differs from the stored one (only then is it read and checked again).</summary>
-    private DateTime? IssueDateEntered => _citation is null || _editVm.IssueDate != _citation.IssueDate ? _editVm.IssueDate : null;
+    // Set when the user types the issue time in this edit, even back to the stored value, so a repeated hour can be
+    // answered again (to correct CDT to CST, say).
+    private bool _issueDateTyped;
 
-    private bool IssueTimeUnknown => _citation is { IssuedAtTimeUnknown: true } && IssueDateEntered is null;
+    private DateTime? IssueDateEntered => _citation is null || _issueDateTyped || _editVm.IssueDate != _citation.IssueDate ? _editVm.IssueDate : null;
+
+    private bool IssueTimeUnknown => _citation is { IssuedAtTimeUnknown: true } && _editVm.IssueDate == _citation.IssueDate;
 
     /// <summary>
     /// The stored issue time carries the zone it was entered in (#134); a time being entered is read in the agency's
@@ -1557,7 +1569,7 @@ else if (_citation is not null)
                 // #134: the zone the issue and court appearance inputs are labelled with, which this circuit's
                 // clock may still hold after an admin changes the agency's zone; times entered are read in it.
                 AgencyTimeZone.IanaId(Clock.TimeZone),
-                IssueDateEntered is null ? null : _issueDateChoice);
+                IssueDateEntered is { } enteredTime ? Clock.EntryChoice(enteredTime, _issueDateChoice) : null);
             await LoadAsync();
             _editSnapshot = ComputeEditSnapshot();
             ClearPendingChanges();

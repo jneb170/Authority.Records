@@ -817,7 +817,10 @@ else if (_incident is not null)
     }
 
     private string ComputeEditSnapshot() =>
-        string.Join("§", _editVm.IncidentNum, _editVm.Description, _editVm.CFSNum, _editVm.LocalNum, _editLocationId, _editOccurredOn);
+        // An Occurred On typed but not yet readable (a repeated or skipped hour awaiting an answer) leaves
+        // _editOccurredOn as it was, so the typed time is part of the snapshot until it is resolved.
+        string.Join("§", _editVm.IncidentNum, _editVm.Description, _editVm.CFSNum, _editVm.LocalNum, _editLocationId, _editOccurredOn,
+            OccurredEntryPending ? _editOccurredLocal : null);
 
     private bool HasPendingChanges =>
         _modifyMode &&

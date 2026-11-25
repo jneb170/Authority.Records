@@ -63,6 +63,14 @@ public interface IAgencyClock
     LocalTimeEntryResult ReadEntry(DateTime agencyLocal, AmbiguousTimeChoice? choice);
 
     /// <summary>
+    /// The occurrence to send with a save for <paramref name="agencyLocal"/>: the user's <paramref name="choice"/>, or
+    /// the one this circuit's <see cref="EntryPolicy"/> assumed for a repeated hour. Sending it means the server stores
+    /// the time the screen labelled, even if the agency's setting changed after this circuit loaded it. Null for a
+    /// time that is not ambiguous.
+    /// </summary>
+    AmbiguousTimeChoice? EntryChoice(DateTime agencyLocal, AmbiguousTimeChoice? choice);
+
+    /// <summary>
     /// Formats a record's stored time in the zone it was entered in, followed by that zone's label (#134 step 4): the
     /// UTC instant plus the stored offset. A record the startup backfill has not reached (no offset) is formatted in
     /// the agency's zone, as before.
@@ -141,6 +149,9 @@ public sealed class AgencyClock(IAgencyConfigurationService configService, ILogg
 
     public LocalTimeEntryResult ReadEntry(DateTime agencyLocal, AmbiguousTimeChoice? choice)
         => LocalTimeEntry.Resolve(agencyLocal, TimeZone, choice, EntryPolicy);
+
+    public AmbiguousTimeChoice? EntryChoice(DateTime agencyLocal, AmbiguousTimeChoice? choice)
+        => choice ?? (ReadEntry(agencyLocal, null) is { IsResolved: true } read ? read.Time!.Value.ChoiceIn(TimeZone) : null);
 
     public string FormatRecordTime(DateTime utc, short? offsetMinutes, string? timeZoneId, string format)
     {

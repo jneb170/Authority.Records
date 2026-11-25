@@ -358,7 +358,7 @@
                 _primaryIncidentId,
                 // #134: the zone the time was entered in, the answer to any prompt, and "time unknown".
                 AgencyTimeZone.IanaId(Clock.TimeZone),
-                _vm.ArrestedAtTimeUnknown ? null : _vm.ArrestedAtChoice,
+                _vm.ArrestedAtTimeUnknown ? null : Clock.EntryChoice(_vm.ArrestedAt, _vm.ArrestedAtChoice),
                 _vm.ArrestedAtTimeUnknown);
 
             if (_selectedCharges.Count > 0)
