@@ -74,7 +74,7 @@ Check the current state before assuming; the project is growing. At the time of 
 | Persons on reports | `NameInvolvement` (role, sequence number, `ReportPersonSnapshot` copy of the person, statement taken, estimated age, description at the time); persons section on the incident page, which also lists linked arrests' and citations' people live |
 | Arrest | `Arrest` aggregate with `ArrestNameSnapshot` (the as-of-arrest copy of the person) and `ArrestChargeLink` |
 | Citation | `Citation` aggregate with `CitationNameSnapshot`, `CitationVehicle`, `CitationOffenseDetails`, `CitationTexasDetails`, `CitationViolationFlag` |
-| Charges and offense codes | `Charge` reference aggregate, seeded from `Documents/charges.json` |
+| Charges and offense codes | `Charge` reference aggregate, seeded from `Documents/charges.tx.json` |
 | Code tables | Agency-scoped picklists: `PicklistTypes` and `PicklistDefaults` in `Modules.Records.Domain/Common`, `PicklistItem` (value, label, sort order, active, system default) |
 | Narratives and supplements | `Narrative` and `NarrativeLink`, owner types in `NarrativeOwnerTypes` |
 | Photos | `Mugshot` and `MugshotLink` |

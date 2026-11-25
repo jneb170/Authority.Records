@@ -176,7 +176,7 @@ need more than a default:
    The FBI's guidance for where common offenses go is `offense-lookup-table.md`.
 
 In this repository the charge reference data is the `Charge` aggregate
-(`Modules.Records.Domain/Entities/Charge.cs`), seeded from `Documents/charges.json`.
+(`Modules.Records.Domain/Entities/Charge.cs`), seeded from `Documents/charges.tx.json`.
 Its `UcrCode` property holds the NIBRS offense code, `NibrsGroup` the group, and
 `CrimeAgainst` the category. Validate any change to the seed against the table above; a
 quick check is to compare each row's code, group and crime-against with

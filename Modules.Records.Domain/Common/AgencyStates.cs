@@ -75,6 +75,19 @@ public sealed record StateProfile(string Code)
     public bool HasDpsOffenseCodeList => IsTexas;
 
     /// <summary>
+    /// Offense levels in the Texas vocabulary: the DPS level and degree codes (FX, F1, F2, F3, FS, MA,
+    /// MB, MC), Class A, B and C misdemeanors and the state jail felony (Penal Code chapter 12). Other
+    /// states' charges record only felony or misdemeanor until the level model is state-neutral.
+    /// </summary>
+    public bool HasTexasOffenseLevels => IsTexas;
+
+    /// <summary>
+    /// A charge catalog seed ships for this state (<c>Documents/charges.{state}.json</c>), offered on the
+    /// Test Data page. Only Texas has one.
+    /// </summary>
+    public bool HasChargeSeed => IsTexas;
+
+    /// <summary>
     /// The fewest days the law allows between issuing a citation and the court appearance it sets:
     /// Texas, 10 (Transportation Code sec. 543.006(a); see
     /// <see cref="ConfigurationKeys.TexasMinimumCitationDaysToAppearance"/>). Zero where no floor is on

@@ -7,6 +7,7 @@
 @inject MediatR.ISender Sender
 @inject IAgencyClock Clock
 @inject IWebHostEnvironment HostEnvironment
+@inject IAgencyStateService AgencyState
 @inject Microsoft.Extensions.Options.IOptions<Modules.Records.Application.Abstractions.DemoModeOptions> DemoMode
 @using Modules.Records.Application.Arrests.Commands.GenerateTestArrests
 
@@ -119,13 +120,18 @@ else
                 <h6 class="card-title">Charge Catalog</h6>
                 <p class="card-text text-muted small">
                     Seeds the violations / charges master list used by incidents, arrests, and citations.
+                    Its offense levels and citation rules follow one state's law, so it is only offered to that state's agencies.
                 </p>
+                @if (_chargeSeedPath is null)
+                {
+                    <p class="small text-warning-emphasis mb-2">@_chargeSeedUnavailable</p>
+                }
                 <div class="d-flex gap-3 small text-muted mb-3">
                     <span>Charges: @_chargeCount item(s)</span>
                 </div>
             </div>
             <div class="card-footer bg-transparent">
-                <button class="btn btn-outline-primary btn-sm" @onclick="SeedChargesAsync" disabled="@_seeding">
+                <button class="btn btn-outline-primary btn-sm" @onclick="SeedChargesAsync" disabled="@(_seeding || _chargeSeedPath is null)">
                     @if (_seedingCharges) { <span class="spinner-border spinner-border-sm me-1"></span> } Seed Charges
                 </button>
                 @if (_chargesSeedResult is not null)
@@ -438,6 +444,10 @@ else
 
     // ── Seed state ───────────────────────────────────────────────────────────
     private bool    _seeding         = false;
+    // The seed file for the agency's state (charges.{state}.json), or null when there is none.
+    private string? _chargeSeedPath;
+    // Why there is no seed to offer, shown under the card and as the error if the seed runs anyway.
+    private string  _chargeSeedUnavailable = "The agency's state has not loaded yet.";
     private bool    _seedingMni      = false;
     private bool    _seedingStates   = false;
     private bool    _seedingSuffixes = false;
@@ -458,6 +468,13 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        var state = (await AgencyState.GetAsync()).State;
+        _chargeSeedPath = Modules.Records.UI.Demo.ChargeSeedFile.Locate(HostEnvironment, state.Code);
+        _chargeSeedUnavailable =
+            state.Code.Length == 0 ? "The agency's state could not be read, so no charge seed is offered." :
+            state.HasChargeSeed ? $"The {state.Name} charge seed file ({Modules.Records.UI.Demo.ChargeSeedFile.FileName(state.Code)}) is missing from this installation." :
+            $"There is no charge seed for {state.Name}.";
+
         // Arrest dates are agency wall-clock times and the arrest validators reject any after the
         // agency's "now", so default the window from the agency's clock, not the server's (UTC in
         // production, which would put the last hours of the window in the agency's future).
@@ -513,8 +530,8 @@ else
 
         try
         {
-            var path = Modules.Records.UI.Demo.ChargeSeedFile.Locate(HostEnvironment)
-                ?? throw new InvalidOperationException("Could not find the charges.json seed file.");
+            var path = _chargeSeedPath
+                ?? throw new InvalidOperationException(_chargeSeedUnavailable);
 
             var json = await File.ReadAllTextAsync(path);
             var result = await ChargeService.SeedFromJsonAsync(json);

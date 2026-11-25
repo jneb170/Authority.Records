@@ -10,7 +10,7 @@ namespace Modules.Records.Domain.Entities;
 /// A row of the charge catalog. Two kinds exist:
 /// <list type="bullet">
 /// <item><b>Agency-defined</b> rows (<see cref="DpsListVersion"/> is null): typed by an administrator or
-/// seeded from <c>Documents/charges.json</c>; editable.</item>
+/// seeded from <c>Documents/charges.tx.json</c>; editable.</item>
 /// <item><b>DPS list</b> rows: imported from the Texas DPS offense code list (Appendix K). They carry the
 /// DPS literal, statute and level exactly as published and are never edited. A later list that changes or
 /// drops a code closes the row (<see cref="EffectiveTo"/>) and adds a new one, so records linked to the old

@@ -316,7 +316,7 @@ public sealed class DpsOffenseCodeImportTests : IDisposable
 
     private static string RealFilePath() => FindAbove(Path.Combine("Documents", "dps", "v20offensecodes.xls"));
 
-    private static string GenericSeedPath() => FindAbove(Path.Combine("Documents", "charges.json"));
+    private static string GenericSeedPath() => FindAbove(Path.Combine("Documents", "charges.tx.json"));
 
     private static string FindAbove(string relative)
     {

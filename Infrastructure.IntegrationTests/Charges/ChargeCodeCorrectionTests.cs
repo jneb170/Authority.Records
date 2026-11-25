@@ -15,7 +15,7 @@ using Shared.Infrastructure.Persistence;
 namespace Infrastructure.IntegrationTests.Charges;
 
 /// <summary>
-/// The charge catalog seed (<c>Documents/charges.json</c>) had NIBRS codes corrected after
+/// The charge catalog seed (<c>Documents/charges.tx.json</c>) had NIBRS codes corrected after
 /// databases were seeded with it. These tests cover the real seed file and the in-place fix
 /// for rows seeded with the old values.
 /// </summary>
@@ -278,10 +278,10 @@ public sealed class ChargeCodeCorrectionTests : IDisposable
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
-            var candidate = Path.Combine(dir.FullName, "Documents", "charges.json");
+            var candidate = Path.Combine(dir.FullName, "Documents", "charges.tx.json");
             if (File.Exists(candidate)) return candidate;
         }
-        throw new FileNotFoundException("Documents/charges.json not found above the test output directory.");
+        throw new FileNotFoundException("Documents/charges.tx.json not found above the test output directory.");
     }
 
     public void Dispose()

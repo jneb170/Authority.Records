@@ -22,8 +22,8 @@ COPY Modules.Records.Application/ Modules.Records.Application/
 COPY Shared.Infrastructure/       Shared.Infrastructure/
 COPY Modules.Records.UI/          Modules.Records.UI/
 # Charge catalog files the UI project links into its output (SeedData/) for the demo
-# seeder and the Test Data page: the generic seed and the Texas DPS offense code list.
-COPY Documents/charges.json       Documents/
+# seeder and the Test Data page: the per-state charge seeds and the Texas DPS offense code list.
+COPY Documents/charges.*.json     Documents/
 COPY Documents/dps/               Documents/dps/
 RUN dotnet publish Modules.Records.UI/Modules.Records.UI.csproj \
       -c Release -o /app/publish --no-restore /p:UseAppHost=false
