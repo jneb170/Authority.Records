@@ -8,6 +8,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Citations.Commands.IssueCitation;
 using Modules.Records.Application.Citations.Commands.SaveCitationPage;
+using Modules.Records.Application.Citations.Queries.GetCitationChargeStatute;
 using Modules.Records.Application.Citations.Queries.GetCitationIssueProblems;
 using Modules.Records.Application.Citations.Queries.GetCitationIssueWarnings;
 using Modules.Records.Application.Citations.Queries.GetCitationsPage;
@@ -18,6 +19,7 @@ using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.Entities;
 using Shared.Infrastructure.DomainEvents;
 using Shared.Infrastructure.Persistence;
 
@@ -177,6 +179,79 @@ public sealed class CitationIssuedFollowUpFlowTests : IDisposable
         Assert.Equal(1, counts.CitationsNeedingCorrection);
     }
 
+    // ---- Statute from the linked charge -------------------------------------------------------
+
+    [Fact]
+    public async Task BlankSection_TheLinkedDpsChargesStatute_MeetsTheStatuteElement()
+    {
+        var citationId = await CreateWithoutOwnStatuteAsync(ownSourceTicked: false);
+        Assert.Contains(CitationIssueRequirements.ViolationStatute, await ProblemCodesAsync(citationId));
+
+        var charge = await AddChargeAsync(Charge.FromDpsList(_jurisdictionId, _agencyId, "53990011", "DISORDERLY CONDUCT - LANGUAGE",
+            "PC", "42.01(a)(1)", OffenseLevel.ClassCMisdemeanor, 20, new DateOnly(2025, 9, 1)));
+        await LinkAsync(citationId, charge);
+
+        Assert.Empty(await ProblemCodesAsync(citationId));
+        Assert.Equal(new CitationChargeStatuteDto("PC 42.01(a)(1)", IsStateStatute: true), await Send(new GetCitationChargeStatuteQuery(citationId)));
+
+        await Send(new IssueCitationCommand(citationId));
+        Assert.True(await IsIssuedAsync(citationId));
+    }
+
+    [Fact]
+    public async Task AgencyDefinedCharge_WithAStatuteCodeTheDpsListUses_IsAStateStatute()
+    {
+        await AddChargeAsync(Charge.FromDpsList(_jurisdictionId, _agencyId, "54040006", "DRIVING WHILE LICENSE INVALID",
+            "TRC", "521.457", OffenseLevel.ClassBMisdemeanor, 20, new DateOnly(2025, 9, 1)));
+        var speeding = await AddChargeAsync(AgencyCharge("Speeding", "trc", "545.351"));
+        var citationId = await CreateWithoutOwnStatuteAsync(ownSourceTicked: false);
+        await LinkAsync(citationId, speeding);
+
+        Assert.Equal(new CitationChargeStatuteDto("TRC 545.351", IsStateStatute: true), await Send(new GetCitationChargeStatuteQuery(citationId)));
+        Assert.Empty(await ProblemCodesAsync(citationId));
+    }
+
+    [Fact]
+    public async Task ChargeThatDoesNotSayWhichBox_CountsOnlyWhenTheOfficerTickedOne()
+    {
+        var ordinance = await AddChargeAsync(AgencyCharge("Noise after 10 PM", "CO", "12-34"));
+
+        var unticked = await CreateWithoutOwnStatuteAsync(ownSourceTicked: false);
+        await LinkAsync(unticked, ordinance);
+        Assert.Equal(new CitationChargeStatuteDto("CO 12-34", IsStateStatute: false), await Send(new GetCitationChargeStatuteQuery(unticked)));
+        Assert.Contains(CitationIssueRequirements.ViolationStatute, await ProblemCodesAsync(unticked));
+
+        var ticked = await CreateWithoutOwnStatuteAsync(ownSourceTicked: true);
+        await LinkAsync(ticked, ordinance);
+        Assert.Empty(await ProblemCodesAsync(ticked));
+    }
+
+    [Fact]
+    public async Task GenericClassCRow_GivesNoSection()
+    {
+        var generic = await AddChargeAsync(Charge.FromDpsList(_jurisdictionId, _agencyId, "23999999", "THEFT CLASS C",
+            "X", "CLASS C", OffenseLevel.ClassCMisdemeanor, 20, new DateOnly(2025, 9, 1)));
+        var citationId = await CreateWithoutOwnStatuteAsync(ownSourceTicked: true);
+        await LinkAsync(citationId, generic);
+
+        Assert.Null(await Send(new GetCitationChargeStatuteQuery(citationId)));
+        Assert.Contains(CitationIssueRequirements.ViolationStatute, await ProblemCodesAsync(citationId));
+    }
+
+    [Fact]
+    public async Task OwnSectionWithoutABox_IsNotCompletedByTheCharge()
+    {
+        var charge = await AddChargeAsync(Charge.FromDpsList(_jurisdictionId, _agencyId, "53990011", "DISORDERLY CONDUCT - LANGUAGE",
+            "PC", "42.01(a)(1)", OffenseLevel.ClassCMisdemeanor, 20, new DateOnly(2025, 9, 1)));
+        var citationId = await CreateCitationAsync();
+        var save = CompleteSave(citationId);
+        await Send(save with { OffenseDetails = save.OffenseDetails! with { ViolationSourceTypeId = null } });
+        await LinkAsync(citationId, charge);
+
+        // The form prints the officer's section, so the charge's box does not complete it.
+        Assert.Contains(CitationIssueRequirements.ViolationStatute, await ProblemCodesAsync(citationId));
+    }
+
     // ---- Helpers ------------------------------------------------------------------------------
 
     private SaveCitationPageCommand CompleteSave(Guid citationId) => new(
@@ -204,6 +279,44 @@ public sealed class CitationIssuedFollowUpFlowTests : IDisposable
         await Send(new IssueCitationCommand(citationId));
         return citationId;
     }
+
+    private async Task<Guid> CreateWithoutOwnStatuteAsync(bool ownSourceTicked)
+    {
+        var citationId = await CreateCitationAsync();
+        var save = CompleteSave(citationId);
+        await Send(save with
+        {
+            OffenseDetails = save.OffenseDetails! with
+            {
+                ViolationSourceTypeId = ownSourceTicked ? Guid.NewGuid() : null,
+                ViolationSection = null,
+            },
+        });
+        return citationId;
+    }
+
+    private Charge AgencyCharge(string name, string statuteCode, string section) =>
+        new(_jurisdictionId, _agencyId, "TX", name, "", "", "", "", OffenseLevel.ClassCMisdemeanor, true, statuteCode, section);
+
+    private async Task<Guid> AddChargeAsync(Charge charge)
+    {
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.Charges.Add(charge);
+        await db.SaveChangesAsync();
+        return charge.Id;
+    }
+
+    private async Task LinkAsync(Guid citationId, Guid chargeId)
+    {
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.CitationChargeLinks.Add(new CitationChargeLink(_jurisdictionId, citationId, chargeId, _userId));
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<List<string>> ProblemCodesAsync(Guid citationId)
+        => (await Send(new GetCitationIssueProblemsQuery(citationId)))!.Select(p => p.Code).ToList();
 
     private async Task<List<Guid>> NeedsCorrectionIdsAsync()
     {

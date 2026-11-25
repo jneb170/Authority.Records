@@ -25,6 +25,8 @@ public interface ICitationService
     Task<IReadOnlyList<CitationIssueProblem>?> GetIssueProblemsAsync(Guid id);
     /// <summary>Warnings on an issued citation that do not make it invalid, such as an appearance under the state's floor.</summary>
     Task<IReadOnlyList<CitationIssueProblem>?> GetIssueWarningsAsync(Guid id);
+    /// <summary>The statute and section the citation's linked charges give, printed when its own section is blank; null when none.</summary>
+    Task<CitationChargeStatuteDto?> GetChargeStatuteAsync(Guid id);
     Task UpdateDetailsAsync(Guid id, Guid? defendantNameId, string description, DateTime issueDate, Guid? courtId = null, string citationNum = "", Guid? locationId = null, NameSnapshotInput? atTimeOfName = null, CitationOfficerProfileInput? officerProfile = null, CitationTexasDetailsInput? texasDetails = null, CitationVehicleInput? vehicle = null);
     Task SavePageAsync(
         Guid id,

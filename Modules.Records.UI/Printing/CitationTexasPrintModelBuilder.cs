@@ -80,6 +80,17 @@ public sealed class CitationTexasPrintModelBuilder : ICitationTexasPrintModelBui
         var vehicle = citation.Vehicle;
         var issueProblems = await _citationService.GetIssueProblemsAsync(citation.Id) ?? [];
 
+        // A blank section falls back to the linked charge's statute and section; its box comes from the
+        // charge when the charge says (State Statute), otherwise from the officer's own tick. The issue rule
+        // counts the same fallback, so what prints is what was checked.
+        var chargeStatute = string.IsNullOrWhiteSpace(offense?.ViolationSection)
+            ? await _citationService.GetChargeStatuteAsync(citation.Id)
+            : null;
+        var sourceIsState = IsSource(violationSourceLabel, "state");
+        var sourceIsLocal = IsSource(violationSourceLabel, "local");
+        if (chargeStatute is { IsStateStatute: true })
+            (sourceIsState, sourceIsLocal) = (true, false);
+
         return new CitationTexasPrintModel
         {
             RecordNumber = recordNumber,
@@ -140,9 +151,9 @@ public sealed class CitationTexasPrintModelBuilder : ICitationTexasPrintModelBui
             ZoneMph = NumberDisplay(offense?.ZoneMph),
 
             OtherViolations = OtherViolationsDisplay(citation, offense, speedBandLabel),
-            SourceStateStatute = IsSource(violationSourceLabel, "state"),
-            SourceLocalOrdinance = IsSource(violationSourceLabel, "local"),
-            ViolationSection = Display(offense?.ViolationSection),
+            SourceStateStatute = sourceIsState,
+            SourceLocalOrdinance = sourceIsLocal,
+            ViolationSection = Display(offense?.ViolationSection, chargeStatute?.Text),
 
             IsParking = HasLabel(violationGroupLabel, "Parking"),
 

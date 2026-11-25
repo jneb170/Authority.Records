@@ -11,11 +11,15 @@ internal sealed class FakeCitationService : ICitationService
 {
     private readonly CitationDto? _citation;
     private readonly IReadOnlyList<CitationIssueProblem> _issueProblems;
-    public FakeCitationService(CitationDto? citation, IReadOnlyList<CitationIssueProblem>? issueProblems = null)
+    private readonly CitationChargeStatuteDto? _chargeStatute;
+    public FakeCitationService(CitationDto? citation, IReadOnlyList<CitationIssueProblem>? issueProblems = null, CitationChargeStatuteDto? chargeStatute = null)
     {
         _citation = citation;
         _issueProblems = issueProblems ?? [];
+        _chargeStatute = chargeStatute;
     }
+
+    public Task<CitationChargeStatuteDto?> GetChargeStatuteAsync(Guid id) => Task.FromResult(_chargeStatute);
 
     public Task<IReadOnlyList<CitationIssueProblem>?> GetIssueProblemsAsync(Guid id)
         => Task.FromResult<IReadOnlyList<CitationIssueProblem>?>(_citation is null ? null : _issueProblems);

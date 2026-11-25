@@ -22,8 +22,21 @@ namespace Modules.Records.Application.Citations;
 /// </remarks>
 internal static class CitationIssueReadiness
 {
-    /// <summary>One row per citation in scope (tenant and soft-delete filters apply) with what the rule checks.</summary>
-    public static IQueryable<CitationIssueFactsRow> FactsRows(IApplicationDbContext db) =>
+    /// <summary>
+    /// One row per citation in scope (tenant and soft-delete filters apply) with what the rule checks.
+    /// The statute element is met by the citation's own source and section or, when its own section is
+    /// blank, by a linked charge's statute (<see cref="CitationChargeStatutes"/>), which is what the Texas
+    /// citation then prints: it counts when the charge marks the State Statute box, or when the officer
+    /// ticked a box on the citation.
+    /// </summary>
+    public static IQueryable<CitationIssueFactsRow> FactsRows(IApplicationDbContext db)
+    {
+        var withOwnSection = db.CitationOffenseDetails.Where(o => !string.IsNullOrWhiteSpace(o.ViolationSection)).Select(o => o.CitationId);
+        var withOwnSource = db.CitationOffenseDetails.Where(o => o.ViolationSourceTypeId != null).Select(o => o.CitationId);
+        var withChargeStatute = CitationChargeStatutes.CitationsWithChargeStatute(db);
+        var withChargeStateStatute = CitationChargeStatutes.CitationsWithChargeStateStatute(db);
+
+        return
         from c in db.Citations
         select new CitationIssueFactsRow
         {
@@ -44,7 +57,10 @@ internal static class CitationIssueReadiness
             HasOfficerName = db.CitationOfficerProfiles.Any(o => o.CitationId == c.Id && !string.IsNullOrWhiteSpace(o.OfficerName)),
             HasCourtAddress = db.CitationOffenseDetails.Any(o => o.CitationId == c.Id && o.CourtAppearanceLocationId != null),
             CourtAppearanceDateTime = db.CitationOffenseDetails.Where(o => o.CitationId == c.Id).Select(o => o.CourtAppearanceDateTime).FirstOrDefault(),
-            HasViolationStatute = db.CitationOffenseDetails.Any(o => o.CitationId == c.Id && o.ViolationSourceTypeId != null && !string.IsNullOrWhiteSpace(o.ViolationSection)),
+            HasViolationStatute = db.CitationOffenseDetails.Any(o => o.CitationId == c.Id && o.ViolationSourceTypeId != null && !string.IsNullOrWhiteSpace(o.ViolationSection))
+                                  || (!withOwnSection.Contains(c.Id)
+                                      && (withChargeStateStatute.Contains(c.Id)
+                                          || (withOwnSource.Contains(c.Id) && withChargeStatute.Contains(c.Id)))),
             HasOfficerIdentifier = db.CitationOfficerProfiles.Any(o => o.CitationId == c.Id && !string.IsNullOrWhiteSpace(o.BadgeOrIdentifier)),
             HasOfficerUnit = db.CitationOfficerProfiles.Any(o => o.CitationId == c.Id && !string.IsNullOrWhiteSpace(o.UnitNumber)),
             HasDefendantDateOfBirth = db.CitationNameSnapshots.Any(s => s.CitationId == c.Id && s.DateOfBirth != null),
@@ -53,6 +69,7 @@ internal static class CitationIssueReadiness
             HasDefendantSignature = db.CitationOffenseDetails.Any(o => o.CitationId == c.Id && !string.IsNullOrWhiteSpace(o.DefendantSignatureText)),
             DefendantIsBusiness = db.CitationNameSnapshots.Any(s => s.CitationId == c.Id && s.NameType == NameTypes.Business),
         };
+    }
 
     /// <summary>
     /// True when the row fails <see cref="CitationIssueRequirements.Evaluate"/> under

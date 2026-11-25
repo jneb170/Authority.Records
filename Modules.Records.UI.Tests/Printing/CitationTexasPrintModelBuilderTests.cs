@@ -432,4 +432,61 @@ public class CitationTexasPrintModelBuilderTests
         Assert.True(model!.IsDraft);
         Assert.Equal(["Court", "Officer's name"], model.MissingElements);
     }
+    // ---- Statute fallback from the linked charge (#196) ----
+
+    private static readonly Guid StateSourceId = Guid.NewGuid();
+    private static readonly Guid LocalSourceId = Guid.NewGuid();
+
+    private static async Task<CitationTexasPrintModel> BuildWithChargeStatuteAsync(CitationOffenseDetailsDto? offense, CitationChargeStatuteDto? chargeStatute)
+    {
+        var citation = NewCitation(offense: offense);
+        var builder = new CitationTexasPrintModelBuilder(
+            new FakeCitationService(citation, chargeStatute: chargeStatute),
+            new FakePicklistService(new() { [StateSourceId] = "State Statute", [LocalSourceId] = "Local Ordinance" }),
+            new FakeLocationService());
+        return (await builder.BuildAsync(citation.RecordNumber))!;
+    }
+
+    [Fact]
+    public async Task BlankSection_PrintsTheLinkedChargesStatute_AndMarksStateStatute()
+    {
+        var model = await BuildWithChargeStatuteAsync(new CitationOffenseDetailsDto(), new CitationChargeStatuteDto("PC 42.01(a)(1)", IsStateStatute: true));
+
+        Assert.Equal("PC 42.01(a)(1)", model.ViolationSection);
+        Assert.True(model.SourceStateStatute);
+        Assert.False(model.SourceLocalOrdinance);
+    }
+
+    [Fact]
+    public async Task BlankSection_WithAChargeThatDoesNotSayWhichBox_KeepsTheOfficersTick()
+    {
+        var model = await BuildWithChargeStatuteAsync(
+            new CitationOffenseDetailsDto(ViolationSourceTypeId: LocalSourceId),
+            new CitationChargeStatuteDto("CO 12-34", IsStateStatute: false));
+
+        Assert.Equal("CO 12-34", model.ViolationSection);
+        Assert.False(model.SourceStateStatute);
+        Assert.True(model.SourceLocalOrdinance);
+    }
+
+    [Fact]
+    public async Task OwnSection_WinsOverTheLinkedCharge()
+    {
+        var model = await BuildWithChargeStatuteAsync(
+            new CitationOffenseDetailsDto(ViolationSourceTypeId: LocalSourceId, ViolationSection: "Sec. 8-12"),
+            new CitationChargeStatuteDto("PC 42.01(a)(1)", IsStateStatute: true));
+
+        Assert.Equal("Sec. 8-12", model.ViolationSection);
+        Assert.False(model.SourceStateStatute);
+        Assert.True(model.SourceLocalOrdinance);
+    }
+
+    [Fact]
+    public async Task BlankSection_WithNoChargeStatute_StaysBlank()
+    {
+        var model = await BuildWithChargeStatuteAsync(new CitationOffenseDetailsDto(), null);
+
+        Assert.Equal(string.Empty, model.ViolationSection);
+        Assert.False(model.SourceStateStatute);
+    }
 }

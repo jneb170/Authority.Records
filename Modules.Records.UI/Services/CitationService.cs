@@ -12,6 +12,7 @@ using Modules.Records.Application.Citations.Commands.UnlinkCitationFromIncident;
 using Modules.Records.Application.Citations.Commands.UpdateCitationDetails;
 using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.Citations.Queries.GetCitationByRecordNumber;
+using Modules.Records.Application.Citations.Queries.GetCitationChargeStatute;
 using Modules.Records.Application.Citations.Queries.GetCitationIssueProblems;
 using Modules.Records.Application.Citations.Queries.GetCitationIssueWarnings;
 using Modules.Records.Application.Citations.Queries.GetCitationsByIncident;
@@ -79,6 +80,9 @@ public sealed class CitationService : ICitationService
 
     public Task<IReadOnlyList<CitationIssueProblem>?> GetIssueWarningsAsync(Guid id) =>
         _sender.Send(new GetCitationIssueWarningsQuery(id));
+
+    public Task<CitationChargeStatuteDto?> GetChargeStatuteAsync(Guid id) =>
+        _sender.Send(new GetCitationChargeStatuteQuery(id));
 
     public Task UpdateDetailsAsync(Guid id, Guid? defendantNameId, string description, DateTime issueDate, Guid? courtId = null, string citationNum = "", Guid? locationId = null, NameSnapshotInput? atTimeOfName = null, CitationOfficerProfileInput? officerProfile = null, CitationTexasDetailsInput? texasDetails = null, CitationVehicleInput? vehicle = null) =>
         _sender.Send(new UpdateCitationDetailsCommand(id, defendantNameId, description, issueDate, courtId, citationNum, locationId, atTimeOfName, officerProfile, texasDetails, vehicle));
