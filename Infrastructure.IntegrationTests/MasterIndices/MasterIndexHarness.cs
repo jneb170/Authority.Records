@@ -37,6 +37,9 @@ public abstract class MasterIndexHarness : IDisposable
     protected static readonly Guid UserA = Guid.NewGuid();
     protected static readonly Guid UserB = Guid.NewGuid();
 
+    /// <summary>Display names the user lookup returns, by user id; empty unless a test fills it.</summary>
+    protected readonly Dictionary<Guid, string> UserNames = new();
+
     private readonly SqliteConnection _connection;
     private readonly Actor _actor = new();
     protected readonly ServiceProvider Provider;
@@ -61,6 +64,7 @@ public abstract class MasterIndexHarness : IDisposable
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddApplication();
         services.AddScoped<ArrestFactory>(); // CreateArrestHandler needs it; AddApplication() doesn't register domain factories
+        services.AddSingleton<IUserLookupService>(new TestUserNames(UserNames));
 
         Provider = services.BuildServiceProvider();
 

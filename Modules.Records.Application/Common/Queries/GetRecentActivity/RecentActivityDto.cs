@@ -12,4 +12,9 @@ public sealed record RecentActivityDto(
     string   NavigationUrl,     // e.g. "/incidents/{id}"
     string?  Status,            // null for Name records (no status field)
     string   ActivityKind,      // "Created" | "Modified"
-    DateTime LastActivityAt);
+    DateTime LastActivityAt,
+    Guid?    ActedByUserId = null)  // who created it, or last modified it when ActivityKind is "Modified"
+{
+    /// <summary>The acting user's display name; null when unknown or the account has no name (issue #135).</summary>
+    public string? ActedBy { get; init; }
+}
