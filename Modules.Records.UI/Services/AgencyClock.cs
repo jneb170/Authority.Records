@@ -85,14 +85,9 @@ public sealed class AgencyClock(IAgencyConfigurationService configService, ILogg
 
     public DateTime ToAgencyTime(DateTime utc) => ToAgencyTime(utc, TimeZone);
 
-    public DateTime ToUtc(DateTime agencyLocal)
-    {
-        var unspecified = DateTime.SpecifyKind(agencyLocal, DateTimeKind.Unspecified);
-        // A wall-clock time skipped by a DST jump has no UTC equivalent; nudge it forward an hour.
-        if (TimeZone.IsInvalidTime(unspecified))
-            unspecified = unspecified.AddHours(1);
-        return TimeZoneInfo.ConvertTimeToUtc(unspecified, TimeZone);
-    }
+    // Read exactly as the records read a wall-clock time (#134): a time in the spring-forward gap is moved forward
+    // by the length of the gap, which is not an hour in every zone, and a repeated time is read as standard time.
+    public DateTime ToUtc(DateTime agencyLocal) => AgencyLocalTime.FromLocal(agencyLocal, TimeZone).Utc;
 
     public string Format(DateTime utc, string format, bool withZone = false) => Format(utc, format, TimeZone, withZone);
 
@@ -101,13 +96,10 @@ public sealed class AgencyClock(IAgencyConfigurationService configService, ILogg
 
     public string ZoneLabel(DateTime agencyLocal)
     {
-        var local = DateTime.SpecifyKind(agencyLocal, DateTimeKind.Unspecified);
-        // A time in the hour skipped when daylight saving starts is saved an hour later, in daylight time
-        // (see ToUtc), so label it with the zone it will be saved in. An ambiguous fall-back time is read
-        // as standard time by both ToUtc and IsDaylightSavingTime, so it already agrees.
-        if (TimeZone.IsInvalidTime(local))
-            local = local.AddHours(1);
-        return Abbreviation(TimeZone.IsDaylightSavingTime(local), TimeZone.GetUtcOffset(local), TimeZone);
+        // Label the instant the time will be saved as (see ToUtc): a time skipped when daylight saving starts is
+        // saved after the gap, in daylight time, and a repeated fall-back time as standard time.
+        var instant = ToUtc(agencyLocal);
+        return Abbreviation(TimeZone.IsDaylightSavingTime(instant), TimeZone.GetUtcOffset(instant), TimeZone);
     }
 
     internal static DateTime ToAgencyTime(DateTime utc, TimeZoneInfo zone)
