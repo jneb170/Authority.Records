@@ -175,7 +175,84 @@ public sealed class RecordTimeBackfillTests : RecordTimeHarness
 
         await RecordTimeBackfill.RunAsync(provider, log);
 
-        Assert.Contains(log.Entries, e => e.Level == LogLevel.Error && e.Message.Contains("Continuing startup"));
+        Assert.Contains(log.Entries, e => e.Level == LogLevel.Error && e.Message.Contains("The app carries on"));
+    }
+
+    /// <summary>
+    /// The backfill must not hold up startup (a large database would keep the app from answering /health and the
+    /// deploy would roll back): the hosted service waits for the host to start, then fills the rows in the background.
+    /// </summary>
+    [Fact]
+    public async Task BackfillService_RunsInTheBackground_OnlyOnceTheHostHasStarted()
+    {
+        var arrest = await CreateArrestAsync(Local(2025, 7, 4, 14, 30));
+        await ForgetRecordTimesAsync();
+        var lifetime = new TestLifetime();
+        var log = new ListLogger();
+        using var service = new RecordTimeBackfillService(Provider, lifetime, new TypedLogger<RecordTimeBackfillService>(log));
+
+        await service.StartAsync(CancellationToken.None);   // returns at once, as the host's startup does
+        Assert.NotNull(service.ExecuteTask);
+        Assert.False(service.ExecuteTask!.IsCompleted);
+        Assert.Null((await ArrestAsync(arrest.Id)).ArrestedAtUtc);
+
+        lifetime.Start();
+        await service.ExecuteTask.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(Utc(2025, 7, 4, 19, 30), AsUtc((await ArrestAsync(arrest.Id)).ArrestedAtUtc));
+        Assert.NotNull((await Query(db => db.ArrestReadModels.AsNoTracking().SingleAsync(r => r.Id == arrest.Id))).ArrestedAtUtc);
+        Assert.DoesNotContain(log.Entries, e => e.Level >= LogLevel.Error);
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task BackfillService_StoppedBeforeTheHostStarts_DoesNothing_AndLogsNoError()
+    {
+        var arrest = await CreateArrestAsync(Local(2025, 7, 4, 14, 30));
+        await ForgetRecordTimesAsync();
+        var log = new ListLogger();
+        using var service = new RecordTimeBackfillService(Provider, new TestLifetime(), new TypedLogger<RecordTimeBackfillService>(log));
+
+        await service.StartAsync(CancellationToken.None);
+        await service.StopAsync(CancellationToken.None);
+
+        Assert.True(service.ExecuteTask!.IsCompleted);
+        Assert.False(service.ExecuteTask.IsFaulted);
+        Assert.Null((await ArrestAsync(arrest.Id)).ArrestedAtUtc);   // left for the next start
+        Assert.DoesNotContain(log.Entries, e => e.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task Backfill_CancelledAtShutdown_LogsThatItStopped_NotAnError()
+    {
+        await CreateArrestAsync(Local(2025, 7, 4, 14, 30));
+        await ForgetRecordTimesAsync();
+        var log = new ListLogger();
+
+        await RecordTimeBackfill.RunAsync(Provider, log, new CancellationToken(canceled: true));
+
+        Assert.Contains(log.Entries, e => e.Level == LogLevel.Information && e.Message.Contains("stopped at shutdown"));
+        Assert.DoesNotContain(log.Entries, e => e.Level >= LogLevel.Error);
+    }
+
+    private static DateTime AsUtc(DateTime? value) => DateTime.SpecifyKind(value!.Value, DateTimeKind.Utc);
+
+    private sealed class TestLifetime : Microsoft.Extensions.Hosting.IHostApplicationLifetime
+    {
+        private readonly CancellationTokenSource _started = new();
+        public CancellationToken ApplicationStarted => _started.Token;
+        public CancellationToken ApplicationStopping => CancellationToken.None;
+        public CancellationToken ApplicationStopped => CancellationToken.None;
+        public void Start() => _started.Cancel();
+        public void StopApplication() { }
+    }
+
+    private sealed class TypedLogger<T>(ILogger inner) : ILogger<T>
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => inner.BeginScope(state);
+        public bool IsEnabled(LogLevel logLevel) => inner.IsEnabled(logLevel);
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => inner.Log(logLevel, eventId, state, exception, formatter);
     }
 
     /// <summary>Empties the #134 columns, as on a row saved before step 2.</summary>

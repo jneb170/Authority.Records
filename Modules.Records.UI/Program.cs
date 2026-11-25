@@ -79,6 +79,11 @@ builder.Services.Configure<Shared.Infrastructure.Names.NameDuplicateScanOptions>
     builder.Configuration.GetSection(Shared.Infrastructure.Names.NameDuplicateScanOptions.SectionName));
 builder.Services.AddHostedService<Shared.Infrastructure.Names.NameDuplicateScanService>();
 
+// #134 step 3. Idempotent: fill the UTC, offset and zone columns of incidents, arrests and citations saved
+// before those columns existed, in each agency's current zone. It runs in the background once the app has
+// started (after migrations and the demo seeder), so a large database never delays /health. No-op once filled.
+builder.Services.AddHostedService<RecordTimeBackfillService>();
+
 // Test-data generation is refused outside demo mode (issue #125). Same default as above.
 builder.Services.Configure<Modules.Records.Application.Abstractions.DemoModeOptions>(
     o => o.Enabled = builder.Configuration.GetValue("Demo:Enabled", true));
@@ -203,12 +208,6 @@ else if (app.Environment.IsDevelopment())
 await LegacyMugshotUrlRepair.RepairAsync(
     app.Services,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(LegacyMugshotUrlRepair)));
-
-// #134 step 3. Idempotent: fill the UTC, offset and zone columns of incidents, arrests and citations saved
-// before those columns existed, in each agency's current zone. No-op once filled; never blocks startup.
-await RecordTimeBackfill.RunAsync(
-    app.Services,
-    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(RecordTimeBackfill)));
 
 if (app.Environment.IsDevelopment())
 {

@@ -20,17 +20,22 @@ namespace Shared.Infrastructure.Persistence;
 /// "time unknown" (<see cref="RecordTimeZone.IsTimeNotEntered"/>); its value is kept.
 /// </para>
 /// <para>
-/// Idempotent: it only touches rows whose new columns are empty, so a second run finds nothing. It runs in batches,
-/// logs and skips a row it cannot convert, and never throws: like <see cref="SqliteRecordNumberRepair"/> and the demo
-/// seeder, a failure is logged and startup carries on. It writes with <c>ExecuteUpdate</c>, so it raises no domain
-/// events, writes no audit rows and leaves <c>ModifiedAt</c> alone: filling a derived column is not an edit.
+/// Idempotent: it only touches rows whose new columns are empty, and each update re-checks that they still are, so
+/// a second run finds nothing, a record a user saves meanwhile keeps what its writer wrote, and two instances can run
+/// it at once. It runs in batches, one transaction each (if a batch fails it is written again row by row, so one bad
+/// row is logged and skipped), and never throws. It writes with <c>ExecuteUpdate</c>, so it raises no domain events,
+/// writes no audit rows and leaves <c>ModifiedAt</c> alone: filling a derived column is not an edit.
+/// </para>
+/// <para>
+/// <see cref="RecordTimeBackfillService"/> runs it in the background once the host has started, so a large database
+/// does not hold up startup or the deploy's health check.
 /// </para>
 /// </remarks>
 public static class RecordTimeBackfill
 {
     public const int DefaultBatchSize = 500;
 
-    /// <summary>Runs the backfill in its own scope. Never throws.</summary>
+    /// <summary>Runs the backfill in its own scope. Never throws, including when it is cancelled.</summary>
     public static async Task RunAsync(IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default)
     {
         try
@@ -39,10 +44,16 @@ public static class RecordTimeBackfill
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             await RunAsync(db, logger, DefaultBatchSize, cancellationToken);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            logger.LogInformation(
+                "Record time backfill (#134) stopped at shutdown. Rows it has not reached keep the old columns, " +
+                "which readers still use, and are filled on the next start.");
+        }
         catch (Exception ex)
         {
             logger.LogError(ex,
-                "Record time backfill (#134) failed. Continuing startup; records without UTC, offset or zone " +
+                "Record time backfill (#134) failed. The app carries on; records without UTC, offset or zone " +
                 "columns keep the old columns, which readers still use, and are retried on the next start.");
         }
     }

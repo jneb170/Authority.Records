@@ -235,8 +235,11 @@ in `Persistence/Migrations/Sqlite` and `…/SqlServer`.
    blocks startup. Readers fall back to the old column while the new one is null. An
    ambiguous historical time takes the standard offset, as the code does now, and is
    logged. Midnight values are kept, with a "time not entered" flag if question 4 says so.
-   *As built:* `RecordTimeBackfill` (`Shared.Infrastructure/Persistence`), run from
-   `Program.cs` on both providers after migrations and before the demo seeder. It also
+   *As built:* `RecordTimeBackfill` (`Shared.Infrastructure/Persistence`), run on both
+   providers by the hosted `RecordTimeBackfillService` (registered in the UI host's
+   `Program.cs`) in the background once the app has started, after migrations and the demo
+   seeder, so a large database never delays `/health` and the deploy's rollback check. It
+   stops at shutdown and resumes on the next start. It also
    copies the columns onto the read models, flags midnight as "time unknown", and writes with
    `ExecuteUpdate`, so no events, audit rows or `ModifiedAt` changes. Checked on a fresh demo
    database and on a seeded one with the columns emptied: it rebuilt exactly what the
