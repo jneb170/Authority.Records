@@ -172,7 +172,7 @@ else if (_result is not null)
                     @foreach (var item in _result.Items)
                     {
                         <tr>
-                            <td>@Clock.Format(item.OccurredOnUtc, "g", withZone: true)</td>
+                            <td>@Clock.Format(item.OccurredOnUtc, Clock.DateTimePattern, withZone: true)</td>
                             <td>
                                 <span class="badge @(item.Severity == AuditLogSeverities.Warning ? "text-bg-warning" : "text-bg-info")">
                                     @item.Severity
@@ -234,7 +234,7 @@ else if (_result is not null)
                         <div class="small text-muted">
                             @_selectedLogEntry.RecordType @(_selectedLogEntry.RecordNumber?.ToString() ?? string.Empty)
                             &middot; @_selectedLogEntry.ActionType
-                            &middot; @Clock.Format(_selectedLogEntry.OccurredOnUtc, "g", withZone: true)
+                            &middot; @Clock.Format(_selectedLogEntry.OccurredOnUtc, Clock.DateTimePattern, withZone: true)
                         </div>
                     </div>
                     <button type="button" class="btn-close" aria-label="Close" @onclick="ClosePayloadModal"></button>

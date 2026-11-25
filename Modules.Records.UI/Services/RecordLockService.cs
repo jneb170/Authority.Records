@@ -85,6 +85,6 @@ public sealed class RecordLockService(ISender sender, IAgencyClock clock) : IRec
 
     private string Describe(LockTakeoverNoticeDto notice) =>
         $"{notice.TakenByName ?? "Another user"} took over your lock on this record at " +
-        $"{clock.Format(notice.TakenAtUtc, "MM/dd/yyyy HH:mm", withZone: true)}. Reason: \"{notice.Reason.TrimEnd('.')}\". " +
+        $"{clock.Format(notice.TakenAtUtc, clock.DateTimePattern, withZone: true)}. Reason: \"{notice.Reason.TrimEnd('.')}\". " +
         "Changes you made since your last save were not saved.";
 }

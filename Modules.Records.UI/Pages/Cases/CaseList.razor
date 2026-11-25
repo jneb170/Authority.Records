@@ -140,7 +140,7 @@
                                     @if (c.PendingRequestedAtUtc is { } asked)
                                     {
                                         var waited = Math.Max(0, (int)(DateTime.UtcNow - asked).TotalDays);
-                                        <span class="@WaitClass(waited)" title="Asked @Clock.Format(asked, "MM/dd/yyyy HH:mm", withZone: true)">@CasePanel.AgeText(waited)</span>
+                                        <span class="@WaitClass(waited)" title="Asked @Clock.Format(asked, Clock.DateTimePattern, withZone: true)">@CasePanel.AgeText(waited)</span>
                                     }
                                 </td>
                                 <td class="text-end">

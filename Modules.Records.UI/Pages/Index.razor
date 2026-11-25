@@ -214,7 +214,7 @@
                                             <span class="text-muted" title="No name on record for this user">—</span>
                                         }
                                     </td>
-                                    <td class="text-nowrap">@Clock.Format(item.LastActivityAt, "MM/dd/yyyy h:mm tt", withZone: true)</td>
+                                    <td class="text-nowrap">@Clock.Format(item.LastActivityAt, Clock.DateTimePattern, withZone: true)</td>
                                 </tr>
                             }
                         </tbody>

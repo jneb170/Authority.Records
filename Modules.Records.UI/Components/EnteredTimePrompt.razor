@@ -7,16 +7,16 @@
 {
     var read = Clock.ReadEntry(local, Choice);
     var options = Clock.EntryPolicy.Ambiguous == AmbiguousLocalTimeModes.Ask
-        ? LocalTimeEntry.AmbiguousOptions(local, Clock.TimeZone)
+        ? LocalTimeEntry.AmbiguousOptions(local, Clock.TimeZone, Clock.TimePattern)
         : [];
 
     @if (options.Count == 2)
     {
         <fieldset class="entered-time-prompt border rounded p-2 mt-1" id="@($"{IdPrefix}-ambiguous")"
                   aria-describedby="@($"{IdPrefix}-ambiguous-help")">
-            <legend class="form-label small fw-semibold mb-1 float-none w-auto">Which @local.ToString("HH:mm")?</legend>
+            <legend class="form-label small fw-semibold mb-1 float-none w-auto">Which @local.ToString(Clock.TimePattern)?</legend>
             <div id="@($"{IdPrefix}-ambiguous-help")" class="form-text mt-0 mb-1">
-                @local.ToString("HH:mm") happened twice on @local.ToString("d MMMM"): the clocks went back an hour.
+                @local.ToString(Clock.TimePattern) happened twice on @local.ToString("d MMMM"): the clocks went back an hour.
             </div>
             @foreach (var option in options)
             {
@@ -36,7 +36,7 @@
             @read.Message
             <button type="button" class="btn btn-sm btn-outline-dark ms-2" id="@($"{IdPrefix}-use-suggested")"
                     @onclick="() => UseSuggested.InvokeAsync(suggested.Local)">
-                Use @LocalTimeEntry.Label(suggested, Clock.TimeZone)
+                Use @LocalTimeEntry.Label(suggested, Clock.TimeZone, Clock.TimePattern)
             </button>
         </div>
     }

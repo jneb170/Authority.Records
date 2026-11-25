@@ -148,7 +148,7 @@
         }
     }
 
-    private string FormatTime(DateTime utc) => Clock.Format(utc, "MM/dd/yyyy HH:mm", withZone: true);
+    private string FormatTime(DateTime utc) => Clock.Format(utc, Clock.DateTimePattern, withZone: true);
 
     private string Who(Guid? userId) => userId is { } id && _users.TryGetValue(id, out var name) ? $" by {name}" : "";
 }

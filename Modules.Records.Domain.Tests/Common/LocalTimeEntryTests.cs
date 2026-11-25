@@ -138,6 +138,40 @@ public class LocalTimeEntryTests
         Assert.Equal((AmbiguousTimeChoice.Standard, "01:30 CST"), (options[1].Choice, options[1].Label));
     }
 
+    [Theory]
+    [InlineData(null, TimeDisplayFormats.Hour24, "HH:mm", "MM/dd/yyyy HH:mm")]
+    [InlineData("bogus", TimeDisplayFormats.Hour24, "HH:mm", "MM/dd/yyyy HH:mm")]
+    [InlineData(" 12h ", TimeDisplayFormats.Hour12, "h:mm tt", "MM/dd/yyyy h:mm tt")]
+    [InlineData("24h", TimeDisplayFormats.Hour24, "HH:mm", "MM/dd/yyyy HH:mm")]
+    public void TimeDisplayFormats_DefaultToA24HourClock(string? value, string normalized, string time, string dateTime)
+    {
+        Assert.Equal(normalized, TimeDisplayFormats.Normalize(value));
+        Assert.Equal(time, TimeDisplayFormats.TimePattern(value));
+        Assert.Equal(dateTime, TimeDisplayFormats.DateTimePattern(value));
+        Assert.Equal(normalized, LocalTimeEntryPolicy.FromConfigValues(null, null, value).TimeDisplay);
+    }
+
+    [Fact]
+    public void Default_Policy_WritesTimesOnA24HourClock()
+        => Assert.Equal("HH:mm", Defaults.TimePattern);
+
+    [Fact]
+    public void Resolve_WritesItsPrompts_OnTheAgencys12HourClock()
+    {
+        var policy = LocalTimeEntryPolicy.FromConfigValues(null, null, TimeDisplayFormats.Hour12);
+
+        var gap = LocalTimeEntry.Resolve(Local(3, 8, 2, 30), Chicago, choice: null, policy);
+        Assert.Contains("2:30 AM does not exist on 8 March 2026", gap.Message);
+        Assert.Contains("3:30 AM CDT", gap.Message);
+
+        var twice = LocalTimeEntry.Resolve(Local(11, 1, 1, 30), Chicago, choice: null, policy);
+        Assert.Contains("1:30 AM on 1 November 2026 happened twice", twice.Message);
+        Assert.Contains("1:30 AM CDT (the first) or 1:30 AM CST (the second)", twice.Message);
+
+        var options = LocalTimeEntry.AmbiguousOptions(Local(11, 1, 1, 30), Chicago, policy.TimePattern);
+        Assert.Equal(("1:30 AM CDT", "the first 1:30 AM, before the clocks went back"), (options[0].Label, options[0].Description));
+    }
+
     [Fact]
     public void FromStored_RebuildsTheTimeAsEntered_WhateverTheAgencyZoneIsNow()
     {

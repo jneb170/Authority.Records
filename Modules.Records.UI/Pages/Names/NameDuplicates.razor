@@ -240,7 +240,7 @@ else
         _messageIsError = isError;
     }
 
-    private string FormatTime(DateTime utc) => Clock.Format(utc, "MM/dd/yyyy HH:mm", withZone: true);
+    private string FormatTime(DateTime utc) => Clock.Format(utc, Clock.DateTimePattern, withZone: true);
 
     private static string StatusTab(string status) => status switch
     {

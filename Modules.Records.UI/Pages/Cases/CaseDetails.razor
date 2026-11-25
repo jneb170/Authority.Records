@@ -124,7 +124,7 @@ else
                     </div>
                     <div>
                         <div class="case-field-label">Opened</div>
-                        <div>@Clock.Format(s.OpenedAtUtc, "MM/dd/yyyy HH:mm", withZone: true)</div>
+                        <div>@Clock.Format(s.OpenedAtUtc, Clock.DateTimePattern, withZone: true)</div>
                         <div class="small text-muted">@CasePanel.AgeText(s.AgeDays) @(s.ClosedAtUtc.HasValue ? "open" : "old")</div>
                     </div>
                     <div>
@@ -200,7 +200,7 @@ else
                     @(pending.RequestedByName ?? "Unknown user") asked to @(pending.Kind == CaseClosureRequests.Suspend ? "suspend" : "close") this case:
                     @pending.DispositionLabel
                 </div>
-                <div class="small text-muted mb-1">@Clock.Format(pending.RequestedAtUtc, "MM/dd/yyyy HH:mm", withZone: true) · waiting for a supervisor</div>
+                <div class="small text-muted mb-1">@Clock.Format(pending.RequestedAtUtc, Clock.DateTimePattern, withZone: true) · waiting for a supervisor</div>
                 <div class="case-reason">@pending.Reason</div>
                 @if (!CanApprove && IsManager && !SelfApproval)
                 {
@@ -218,7 +218,7 @@ else
                     <i class="bi bi-arrow-return-left me-1" aria-hidden="true"></i>
                     @(returned.DecidedByName ?? "A supervisor") returned the request to @(returned.Kind == CaseClosureRequests.Suspend ? "suspend" : "close") (@returned.DispositionLabel)
                 </div>
-                <div class="small text-muted mb-1">@(returned.DecidedAtUtc is { } at ? Clock.Format(at, "MM/dd/yyyy HH:mm", withZone: true) : "")</div>
+                <div class="small text-muted mb-1">@(returned.DecidedAtUtc is { } at ? Clock.Format(at, Clock.DateTimePattern, withZone: true) : "")</div>
                 <div class="case-reason">@returned.DecisionNote</div>
             </div>
         }
@@ -533,7 +533,7 @@ else
                                     @foreach (var e in sol.Earlier)
                                     {
                                         <li>
-                                            @Clock.Format(e.AssessedOnUtc, "MM/dd/yyyy HH:mm", withZone: true), @(e.AssessedByName ?? "Unknown user"):
+                                            @Clock.Format(e.AssessedOnUtc, Clock.DateTimePattern, withZone: true), @(e.AssessedByName ?? "Unknown user"):
                                             @(e.Factors.Count == 0 ? "none" : string.Join(", ", e.Factors.Select(SolvabilityFactors.Label)))
                                         </li>
                                     }
@@ -743,16 +743,16 @@ else
                                         <div class="small mt-1"><i class="bi bi-journal-text me-1" aria-hidden="true"></i>Supplement: @a.NarrativeTitle (#@a.NarrativeRecordNumber)</div>
                                     }
                                     <div class="small text-muted">
-                                        @Clock.Format(a.PerformedOnUtc, "MM/dd/yyyy HH:mm", withZone: true) · @(a.PerformedByName ?? "Unknown user")
+                                        @Clock.Format(a.PerformedOnUtc, Clock.DateTimePattern, withZone: true) · @(a.PerformedByName ?? "Unknown user")
                                         @if ((a.LoggedOnUtc - a.PerformedOnUtc).Duration() > TimeSpan.FromHours(1))
                                         {
-                                            <span> · logged @Clock.Format(a.LoggedOnUtc, "MM/dd/yyyy HH:mm", withZone: true)</span>
+                                            <span> · logged @Clock.Format(a.LoggedOnUtc, Clock.DateTimePattern, withZone: true)</span>
                                         }
                                     </div>
                                     @if (a.IsStruck)
                                     {
                                         <div class="small text-muted mt-1">
-                                            Struck by @(a.StruckByName ?? "Unknown user") on @Clock.Format(a.StruckOnUtc, "MM/dd/yyyy HH:mm", withZone: true): @a.StrikeReason
+                                            Struck by @(a.StruckByName ?? "Unknown user") on @Clock.Format(a.StruckOnUtc, Clock.DateTimePattern, withZone: true): @a.StrikeReason
                                         </div>
                                     }
                                     @if (_strikingId == a.Id)
@@ -818,7 +818,7 @@ else
                                     <div class="case-reason">@h.Reason</div>
                                 }
                                 <div class="small text-muted">
-                                    @Clock.Format(h.OnUtc, "MM/dd/yyyy HH:mm", withZone: true) · @(h.ByName ?? "Unknown user")
+                                    @Clock.Format(h.OnUtc, Clock.DateTimePattern, withZone: true) · @(h.ByName ?? "Unknown user")
                                 </div>
                             </div>
                         </li>

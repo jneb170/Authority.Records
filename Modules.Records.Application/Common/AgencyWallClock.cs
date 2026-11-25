@@ -35,7 +35,7 @@ public sealed class AgencyWallClock(
 
 /// <summary>
 /// Reads an agency's <see cref="ConfigurationKeys.AmbiguousLocalTime"/> and
-/// <see cref="ConfigurationKeys.NonexistentLocalTime"/> settings from
+/// <see cref="ConfigurationKeys.NonexistentLocalTime"/> settings, with <see cref="ConfigurationKeys.TimeDisplayFormat"/>, from
 /// <see cref="IApplicationDbContext.AgencyConfigurations"/>, with the defaults when unset. Synchronous, with its own
 /// short-lived context, for the same reasons as <see cref="AgencyTimeZoneProvider"/>.
 /// </summary>
@@ -50,12 +50,14 @@ public sealed class LocalTimeEntryPolicyProvider(IApplicationDbContextFactory db
         var values = lease.Context.AgencyConfigurations
             .AsNoTracking()
             .Where(c => c.AgencyId == agencyId
-                        && (c.Key == ConfigurationKeys.AmbiguousLocalTime || c.Key == ConfigurationKeys.NonexistentLocalTime))
+                        && (c.Key == ConfigurationKeys.AmbiguousLocalTime || c.Key == ConfigurationKeys.NonexistentLocalTime
+                            || c.Key == ConfigurationKeys.TimeDisplayFormat))
             .Select(c => new { c.Key, c.Value })
             .ToList();
 
         string? Value(string key) => values.FirstOrDefault(v => v.Key == key)?.Value;
-        return LocalTimeEntryPolicy.FromConfigValues(Value(ConfigurationKeys.AmbiguousLocalTime), Value(ConfigurationKeys.NonexistentLocalTime));
+        return LocalTimeEntryPolicy.FromConfigValues(
+            Value(ConfigurationKeys.AmbiguousLocalTime), Value(ConfigurationKeys.NonexistentLocalTime), Value(ConfigurationKeys.TimeDisplayFormat));
     }
 }
 

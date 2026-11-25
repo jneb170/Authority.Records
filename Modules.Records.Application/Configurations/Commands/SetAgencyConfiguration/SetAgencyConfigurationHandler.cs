@@ -72,7 +72,8 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
         ConfigurationKeys.AgencyState => UsStates.Normalize(value) ?? value,
         ConfigurationKeys.TimeZoneId => AgencyTimeZone.TryGetIanaId(value, out var ianaId) ? ianaId : value,
         ConfigurationKeys.AdultCriminalAge or ConfigurationKeys.CaseFilingDisclosureLaw or ConfigurationKeys.CitationFineAlternativesNotice
-            or ConfigurationKeys.AmbiguousLocalTime or ConfigurationKeys.NonexistentLocalTime => value.Trim(),
+            or ConfigurationKeys.AmbiguousLocalTime or ConfigurationKeys.NonexistentLocalTime
+            or ConfigurationKeys.TimeDisplayFormat => value.Trim(),
         _ => value,
     };
 }

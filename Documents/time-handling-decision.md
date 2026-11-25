@@ -324,7 +324,9 @@ A record whose stored zone the host does not recognise is read in the agency's z
 default zone only when no agency zone is given), not in `America/Chicago`. The record keeps
 the id it has, and `RecordTimeZoneLogging` logs a warning.
 
-Still to do after step 4: `TimeDisplayFormat` (12- or 24-hour display) and step 5. Done in
+`TimeDisplayFormat` is done: `24h` (default) or `12h`, through `IAgencyClock.TimePattern` and
+`DateTimePattern` on screen and in prints, the filing packet, and the daylight-saving prompts. It does not change
+the Texas citation's AM and PM boxes or the browser's date-and-time entry boxes. Still to do: step 5. Done in
 step 4: the readers, the `Ask` and `Reject` prompts with their settings, "time unknown" on
 the create screens, and the settings page's warning that a zone change applies to new records
 only.

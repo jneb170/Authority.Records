@@ -57,6 +57,15 @@ public interface IAgencyClock
     LocalTimeEntryPolicy EntryPolicy { get; }
 
     /// <summary>
+    /// The pattern for a time of day under the agency's <see cref="ConfigurationKeys.TimeDisplayFormat"/>: "HH:mm"
+    /// (the default) or "h:mm tt". Pass it, or <see cref="DateTimePattern"/>, wherever a screen shows a time.
+    /// </summary>
+    string TimePattern { get; }
+
+    /// <summary>The pattern for a date and time: "MM/dd/yyyy" followed by <see cref="TimePattern"/>.</summary>
+    string DateTimePattern { get; }
+
+    /// <summary>
     /// Reads a wall-clock time typed on a screen labelled with <see cref="TimeZone"/>, under <see cref="EntryPolicy"/>,
     /// as the save will read it on the server (#134). A screen prompts when the result is not resolved.
     /// </summary>
@@ -92,6 +101,10 @@ public sealed class AgencyClock(IAgencyConfigurationService configService, ILogg
 
     public LocalTimeEntryPolicy EntryPolicy { get; private set; } = LocalTimeEntryPolicy.Default;
 
+    public string TimePattern => EntryPolicy.TimePattern;
+
+    public string DateTimePattern => TimeDisplayFormats.DateTimePattern(EntryPolicy.TimeDisplay);
+
     public Task EnsureLoadedAsync() => _loading ??= LoadAsync();
 
     public void Reset() => _loading = null;
@@ -115,11 +128,12 @@ public sealed class AgencyClock(IAgencyConfigurationService configService, ILogg
             // Separately, so a failed policy lookup keeps the zone that loaded (#134).
             var ambiguous = await configService.GetAsync(ConfigurationKeys.AmbiguousLocalTime);
             var nonexistent = await configService.GetAsync(ConfigurationKeys.NonexistentLocalTime);
-            EntryPolicy = LocalTimeEntryPolicy.FromConfigValues(ambiguous?.Value, nonexistent?.Value);
+            var timeDisplay = await configService.GetAsync(ConfigurationKeys.TimeDisplayFormat);
+            EntryPolicy = LocalTimeEntryPolicy.FromConfigValues(ambiguous?.Value, nonexistent?.Value, timeDisplay?.Value);
         }
         catch (Exception ex)
         {
-            logger.LogDebug(ex, "Could not load the agency's time entry settings; using the defaults.");
+            logger.LogDebug(ex, "Could not load the agency's time entry and display settings; using the defaults.");
             EntryPolicy = LocalTimeEntryPolicy.Default;
         }
     }

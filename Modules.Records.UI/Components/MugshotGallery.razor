@@ -107,7 +107,7 @@
                                 <div class="mugshot-card-meta">
                                     <span>@mugshot.ContentType</span>
                                     <span>@FormatFileSize(mugshot.FileSizeBytes)</span>
-                                    <span>@Clock.Format(mugshot.CapturedAtUtc, "g", withZone: true)</span>
+                                    <span>@Clock.Format(mugshot.CapturedAtUtc, Clock.DateTimePattern, withZone: true)</span>
                                 </div>
 
                                 @if (CanModify)
