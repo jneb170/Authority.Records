@@ -41,29 +41,29 @@
             <p class="record-form-note">Use the most accurate street address available. Supplemental place names, comments, and map-assisted details can be added below.</p>
             <div class="row g-3">
                 <div class="col-sm-6 col-md-2">
-                    <label class="form-label">Street #</label>
-                    <InputText class="form-control" @bind-Value="_vm.StreetNumber" placeholder="e.g. 123" />
+                    <label for="location-create-street" class="form-label">Street #</label>
+                    <InputText id="location-create-street" class="form-control" @bind-Value="_vm.StreetNumber" placeholder="e.g. 123" />
                 </div>
                 <div class="col-sm-6 col-md-2">
-                    <label class="form-label">Pre-Direction</label>
-                    <PicklistSelect PicklistType="@PicklistTypes.Direction" @bind-Value="_vm.PreDirectionId" />
+                    <label for="location-create-pre-direction" class="form-label">Pre-Direction</label>
+                    <PicklistSelect Id="location-create-pre-direction" PicklistType="@PicklistTypes.Direction" @bind-Value="_vm.PreDirectionId" />
                 </div>
                 <div class="col-sm-6 col-md-4">
-                    <label class="form-label">Street Name <span class="text-danger">*</span></label>
-                    <InputText class="form-control" @bind-Value="_vm.StreetAddress" placeholder="e.g. Main" />
+                    <label for="location-create-street-name" class="form-label">Street Name <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
+                    <InputText id="location-create-street-name" class="form-control" @bind-Value="_vm.StreetAddress" placeholder="e.g. Main" />
                     <ValidationMessage For="() => _vm.StreetAddress" />
                 </div>
                 <div class="col-sm-6 col-md-2">
-                    <label class="form-label">Street Type</label>
-                    <PicklistSelect PicklistType="@PicklistTypes.StreetType" @bind-Value="_vm.StreetTypeId" />
+                    <label for="location-create-street-type" class="form-label">Street Type</label>
+                    <PicklistSelect Id="location-create-street-type" PicklistType="@PicklistTypes.StreetType" @bind-Value="_vm.StreetTypeId" />
                 </div>
                 <div class="col-sm-6 col-md-2">
-                    <label class="form-label">Post-Direction</label>
-                    <PicklistSelect PicklistType="@PicklistTypes.Direction" @bind-Value="_vm.PostDirectionId" />
+                    <label for="location-create-post-direction" class="form-label">Post-Direction</label>
+                    <PicklistSelect Id="location-create-post-direction" PicklistType="@PicklistTypes.Direction" @bind-Value="_vm.PostDirectionId" />
                 </div>
                 <div class="col-sm-6 col-md-2">
-                    <label class="form-label">Apt / Suite</label>
-                    <InputText class="form-control" @bind-Value="_vm.AptSuite" placeholder="Apt, Suite, Unit…" />
+                    <label for="location-create-apt-suite" class="form-label">Apt / Suite</label>
+                    <InputText id="location-create-apt-suite" class="form-control" @bind-Value="_vm.AptSuite" placeholder="Apt, Suite, Unit…" />
                 </div>
             </div>
         </div>
@@ -74,21 +74,21 @@
             <h6 class="card-title">City / State / ZIP</h6>
             <div class="row g-3">
                 <div class="col-sm-6 col-md-4">
-                    <label class="form-label">City <span class="text-danger">*</span></label>
-                    <InputText class="form-control" @bind-Value="_vm.City" placeholder="City" />
+                    <label for="location-create-city" class="form-label">City <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
+                    <InputText id="location-create-city" class="form-control" @bind-Value="_vm.City" placeholder="City" />
                     <ValidationMessage For="() => _vm.City" />
                 </div>
                 <div class="col-sm-6 col-md-2">
-                    <label class="form-label">State</label>
-                    <StateSelect @bind-Value="_vm.StateId" />
+                    <label for="location-create-state" class="form-label">State</label>
+                    <StateSelect Id="location-create-state" @bind-Value="_vm.StateId" />
                 </div>
                 <div class="col-sm-6 col-md-2">
-                    <label class="form-label">ZIP</label>
-                    <InputText class="form-control" @bind-Value="_vm.Zip" placeholder="ZIP" maxlength="10" />
+                    <label for="location-create-zip" class="form-label">ZIP</label>
+                    <InputText id="location-create-zip" class="form-control" @bind-Value="_vm.Zip" placeholder="ZIP" maxlength="10" />
                 </div>
                 <div class="col-sm-6 col-md-2">
-                    <label class="form-label">Country</label>
-                    <PicklistSelect PicklistType="@PicklistTypes.Country" @bind-Value="_vm.CountryId" />
+                    <label for="location-create-country" class="form-label">Country</label>
+                    <PicklistSelect Id="location-create-country" PicklistType="@PicklistTypes.Country" @bind-Value="_vm.CountryId" />
                 </div>
             </div>
         </div>
@@ -99,20 +99,20 @@
             <h6 class="card-title">Additional Info</h6>
             <div class="row g-3">
                 <div class="col-sm-6 col-md-4">
-                    <label class="form-label">Common Place Name</label>
-                    <InputText class="form-control" @bind-Value="_vm.CommonPlaceName" placeholder="Park, school, business…" />
+                    <label for="location-create-common-place-name" class="form-label">Common Place Name</label>
+                    <InputText id="location-create-common-place-name" class="form-control" @bind-Value="_vm.CommonPlaceName" placeholder="Park, school, business…" />
                 </div>
                 <div class="col-sm-6 col-md-4">
-                    <label class="form-label">GPS Coordinates</label>
-                    <InputText class="form-control" @bind-Value="_vm.Coordinates" placeholder="lat,lng" />
+                    <label for="location-create-gps-coordinates" class="form-label">GPS Coordinates</label>
+                    <InputText id="location-create-gps-coordinates" class="form-control" @bind-Value="_vm.Coordinates" placeholder="lat,lng" />
                 </div>
                 <div class="col-12">
-                    <label class="form-label">Full Address <span class="text-muted small">(auto-filled from map)</span></label>
-                    <InputText class="form-control" @bind-Value="_vm.Address" placeholder="e.g. 3001 E Plano Pkwy #400, Plano, TX 75074, USA" />
+                    <label for="location-create-full-address-auto-filled" class="form-label">Full Address <span class="text-muted small">(auto-filled from map)</span></label>
+                    <InputText id="location-create-full-address-auto-filled" class="form-control" @bind-Value="_vm.Address" placeholder="e.g. 3001 E Plano Pkwy #400, Plano, TX 75074, USA" />
                 </div>
                 <div class="col-12">
-                    <label class="form-label">Comments</label>
-                    <InputTextArea class="form-control" @bind-Value="_vm.Comments" rows="3" />
+                    <label for="location-create-comments" class="form-label">Comments</label>
+                    <InputTextArea id="location-create-comments" class="form-control" @bind-Value="_vm.Comments" rows="3" />
                 </div>
             </div>
         </div>

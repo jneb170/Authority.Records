@@ -26,16 +26,16 @@
         <div class="card-body">
             <div class="row g-2">
                 <div class="col-md-5">
-                    <label class="form-label">Name <span class="text-danger">*</span></label>
-                    <input class="form-control" @bind="_formName" placeholder="e.g. Springfield City" />
+                    <label for="jurisdictions-name" class="form-label">Name <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
+                    <input id="jurisdictions-name" class="form-control" @bind="_formName" placeholder="e.g. Springfield City" />
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label">State</label>
-                    <input class="form-control" @bind="_formState" placeholder="e.g. IL" maxlength="50" />
+                    <label for="jurisdictions-state" class="form-label">State</label>
+                    <input id="jurisdictions-state" class="form-control" @bind="_formState" placeholder="e.g. IL" maxlength="50" />
                 </div>
                 <div class="col-md-2">
-                    <label class="form-label">Code</label>
-                    <input class="form-control" @bind="_formCode" placeholder="e.g. SFD" maxlength="20" />
+                    <label for="jurisdictions-code" class="form-label">Code</label>
+                    <input id="jurisdictions-code" class="form-control" @bind="_formCode" placeholder="e.g. SFD" maxlength="20" />
                 </div>
             </div>
             <div class="mt-3">

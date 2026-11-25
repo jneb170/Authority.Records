@@ -44,8 +44,8 @@
                 </div>
                 <div class="row g-2 align-items-end">
                     <div class="col-sm-6 col-md-4">
-                        <label class="form-label small mb-1">Role <span class="text-danger">*</span></label>
-                        <PicklistSelect PicklistType="@PicklistTypes.NameInvolvementRole" @bind-Value="_pendingRoleId" IsRequired="true" />
+                        <label for="@($"{_uid}-role")" class="form-label small mb-1">Role <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
+                        <PicklistSelect Id="@($"{_uid}-role")" PicklistType="@PicklistTypes.NameInvolvementRole" @bind-Value="_pendingRoleId" IsRequired="true" />
                     </div>
                     <div class="col-auto d-flex gap-2">
                         <BusyButton Class="btn btn-sm btn-primary"
@@ -139,8 +139,8 @@
                                             <div class="p-2 bg-light rounded">
                                                 <div class="row g-2">
                                                     <div class="col-sm-6 col-md-3">
-                                                        <label class="form-label small mb-1">Role</label>
-                                                        <PicklistSelect PicklistType="@PicklistTypes.NameInvolvementRole" @bind-Value="_editRoleId" IsRequired="true" />
+                                                        <label for="@($"{_uid}-edit-role")" class="form-label small mb-1">Role</label>
+                                                        <PicklistSelect Id="@($"{_uid}-edit-role")" PicklistType="@PicklistTypes.NameInvolvementRole" @bind-Value="_editRoleId" IsRequired="true" />
                                                     </div>
                                                     <div class="col-sm-6 col-md-3">
                                                         <label class="form-label small mb-1" for="person-statement">Statement taken</label>
@@ -281,6 +281,8 @@
                OnCancel="() => _confirmRemove = null" />
 
 @code {
+    private readonly string _uid = ElementIds.New("report-persons-section");
+
     [Parameter, EditorRequired] public string OwnerType { get; set; } = string.Empty;
     [Parameter, EditorRequired] public Guid OwnerId { get; set; }
 

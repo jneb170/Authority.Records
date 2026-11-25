@@ -63,7 +63,7 @@
                         <div class="row g-2">
                             <div class="col-md-3">
                                 <label class="form-label mb-1" for="np-alias-type">Type</label>
-                                <PicklistSelect PicklistType="@PicklistTypes.AliasType" @bind-Value="_aliasTypeId" />
+                                <PicklistSelect Id="np-alias-type" PicklistType="@PicklistTypes.AliasType" @bind-Value="_aliasTypeId" />
                             </div>
                             <div class="col-md-3">
                                 <label class="form-label mb-1" for="np-alias-last">@(IsPerson ? "Last name" : "Name")</label>
@@ -163,8 +163,8 @@
                     <div class="name-profile-form">
                         <div class="row g-2">
                             <div class="col-md-4">
-                                <label class="form-label mb-1">Type</label>
-                                <PicklistSelect PicklistType="@PicklistTypes.NameIdentifierType" @bind-Value="_idTypeId" IsRequired="true" />
+                                <label for="@($"{_uid}-identifier-type")" class="form-label mb-1">Type</label>
+                                <PicklistSelect Id="@($"{_uid}-identifier-type")" PicklistType="@PicklistTypes.NameIdentifierType" @bind-Value="_idTypeId" IsRequired="true" />
                             </div>
                             <div class="col-md-4">
                                 <label class="form-label mb-1" for="np-id-value">Number</label>
@@ -216,12 +216,12 @@
                         <div class="name-profile-form">
                             <div class="row g-2">
                                 <div class="col-md-3">
-                                    <label class="form-label mb-1">Type</label>
-                                    <PicklistSelect PicklistType="@PicklistTypes.ScarMarkTattooType" @bind-Value="_smtTypeId" />
+                                    <label for="@($"{_uid}-smt-type")" class="form-label mb-1">Type</label>
+                                    <PicklistSelect Id="@($"{_uid}-smt-type")" PicklistType="@PicklistTypes.ScarMarkTattooType" @bind-Value="_smtTypeId" />
                                 </div>
                                 <div class="col-md-3">
-                                    <label class="form-label mb-1">Body location</label>
-                                    <PicklistSelect PicklistType="@PicklistTypes.ScarMarkTattooLocation" @bind-Value="_smtLocationId" />
+                                    <label for="@($"{_uid}-body-location")" class="form-label mb-1">Body location</label>
+                                    <PicklistSelect Id="@($"{_uid}-body-location")" PicklistType="@PicklistTypes.ScarMarkTattooLocation" @bind-Value="_smtLocationId" />
                                 </div>
                                 <div class="col-md-6">
                                     <label class="form-label mb-1" for="np-smt-desc">Description</label>
@@ -278,7 +278,7 @@
                     <div class="name-profile-form">
                         <div class="row g-2 align-items-end">
                             <div class="col-md-4">
-                                <label class="form-label mb-1">Location</label>
+                                <div class="form-label mb-1">Location</div>
                                 <div class="d-flex align-items-center gap-2">
                                     <span class="fw-semibold">@(_addressLocationText ?? "— None —")</span>
                                     <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _showLocationModal = true">
@@ -287,8 +287,8 @@
                                 </div>
                             </div>
                             <div class="col-md-3">
-                                <label class="form-label mb-1">Type</label>
-                                <PicklistSelect PicklistType="@PicklistTypes.NameAddressType" @bind-Value="_addressTypeId" />
+                                <label for="@($"{_uid}-address-type")" class="form-label mb-1">Type</label>
+                                <PicklistSelect Id="@($"{_uid}-address-type")" PicklistType="@PicklistTypes.NameAddressType" @bind-Value="_addressTypeId" />
                             </div>
                             @DateRangeInputs("np-address")
                         </div>
@@ -453,9 +453,9 @@
                                            value="@DateValue(_descDate)" @onchange="@(e => _descDate = ParseDate(e))" />
                                 </div>
                                 <div class="col-md-2">
-                                    <label class="form-label mb-1">Height</label>
+                                    <label for="@($"{_uid}-height")" class="form-label mb-1">Height</label>
                                     <div class="d-flex gap-1">
-                                        <input type="number" class="form-control form-control-sm" placeholder="ft" aria-label="Height, feet" @bind="_descFeet" />
+                                        <input id="@($"{_uid}-height")" type="number" class="form-control form-control-sm" placeholder="ft" aria-label="Height, feet" @bind="_descFeet" />
                                         <input type="number" class="form-control form-control-sm" placeholder="in" aria-label="Height, inches" @bind="_descInches" />
                                     </div>
                                 </div>
@@ -464,16 +464,16 @@
                                     <input id="np-desc-weight" type="number" class="form-control form-control-sm" @bind="_descWeight" />
                                 </div>
                                 <div class="col-md-2">
-                                    <label class="form-label mb-1">Hair</label>
-                                    <PicklistSelect PicklistType="@PicklistTypes.HairColor" @bind-Value="_descHairId" />
+                                    <label for="@($"{_uid}-hair")" class="form-label mb-1">Hair</label>
+                                    <PicklistSelect Id="@($"{_uid}-hair")" PicklistType="@PicklistTypes.HairColor" @bind-Value="_descHairId" />
                                 </div>
                                 <div class="col-md-2">
-                                    <label class="form-label mb-1">Eyes</label>
-                                    <PicklistSelect PicklistType="@PicklistTypes.EyeColor" @bind-Value="_descEyeId" />
+                                    <label for="@($"{_uid}-eyes")" class="form-label mb-1">Eyes</label>
+                                    <PicklistSelect Id="@($"{_uid}-eyes")" PicklistType="@PicklistTypes.EyeColor" @bind-Value="_descEyeId" />
                                 </div>
                                 <div class="col-md-2">
-                                    <label class="form-label mb-1">Skin tone</label>
-                                    <PicklistSelect PicklistType="@PicklistTypes.SkinTone" @bind-Value="_descSkinId" />
+                                    <label for="@($"{_uid}-skin-tone")" class="form-label mb-1">Skin tone</label>
+                                    <PicklistSelect Id="@($"{_uid}-skin-tone")" PicklistType="@PicklistTypes.SkinTone" @bind-Value="_descSkinId" />
                                 </div>
                             </div>
                             <div class="form-text">Fields left empty keep the description in effect on that date. An earlier date is kept in the history without replacing the current description.</div>
@@ -507,6 +507,8 @@
                OnCancel="() => _pendingRemoval = null" />
 
 @code {
+    private readonly string _uid = ElementIds.New("name-profile-panel");
+
     private const string DescriptorKind = "Descriptors";
 
     [Parameter, EditorRequired] public Guid NameId { get; set; }

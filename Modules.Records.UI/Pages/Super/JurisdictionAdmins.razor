@@ -38,20 +38,20 @@
         <div class="card-body">
             <div class="row g-2">
                 <div class="col-md-3">
-                    <label class="form-label">First Name <span class="text-danger">*</span></label>
-                    <input class="form-control" @bind="_newFirstName" />
+                    <label for="jurisdiction-admins-first-name" class="form-label">First Name <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
+                    <input id="jurisdiction-admins-first-name" class="form-control" @bind="_newFirstName" />
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label">Last Name <span class="text-danger">*</span></label>
-                    <input class="form-control" @bind="_newLastName" />
+                    <label for="jurisdiction-admins-last-name" class="form-label">Last Name <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
+                    <input id="jurisdiction-admins-last-name" class="form-control" @bind="_newLastName" />
                 </div>
                 <div class="col-md-4">
-                    <label class="form-label">Email <span class="text-danger">*</span></label>
-                    <input class="form-control" type="email" @bind="_newEmail" />
+                    <label for="jurisdiction-admins-email" class="form-label">Email <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
+                    <input id="jurisdiction-admins-email" class="form-control" type="email" @bind="_newEmail" />
                 </div>
                 <div class="col-md-2">
-                    <label class="form-label">Password <span class="text-danger">*</span></label>
-                    <input class="form-control" type="password" @bind="_newPassword" />
+                    <label for="jurisdiction-admins-password" class="form-label">Password <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
+                    <input id="jurisdiction-admins-password" class="form-control" type="password" @bind="_newPassword" />
                 </div>
             </div>
             <div class="mt-3">

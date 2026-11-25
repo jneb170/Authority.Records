@@ -20,8 +20,8 @@
         <div class="card-body">
             <div class="row g-2">
                 <div class="col-sm-6 col-lg-2">
-                    <label class="form-label mb-1">Level</label>
-                    <select class="form-select form-select-sm" @bind="_severity">
+                    <label for="@($"{_uid}-level")" class="form-label mb-1">Level</label>
+                    <select id="@($"{_uid}-level")" class="form-select form-select-sm" @bind="_severity">
                         <option value="">All</option>
                         @foreach (var severity in _availableSeverities)
                         {
@@ -30,8 +30,8 @@
                     </select>
                 </div>
                 <div class="col-sm-6 col-lg-2">
-                    <label class="form-label mb-1">Record Type</label>
-                    <select class="form-select form-select-sm" @bind="_recordType">
+                    <label for="@($"{_uid}-record-type")" class="form-label mb-1">Record Type</label>
+                    <select id="@($"{_uid}-record-type")" class="form-select form-select-sm" @bind="_recordType">
                         <option value="">All</option>
                         @foreach (var recordType in _availableRecordTypes)
                         {
@@ -40,8 +40,8 @@
                     </select>
                 </div>
                 <div class="col-sm-6 col-lg-2">
-                    <label class="form-label mb-1">Action</label>
-                    <select class="form-select form-select-sm" @bind="_actionType">
+                    <label for="@($"{_uid}-action")" class="form-label mb-1">Action</label>
+                    <select id="@($"{_uid}-action")" class="form-select form-select-sm" @bind="_actionType">
                         <option value="">All</option>
                         @foreach (var actionType in _availableActionTypes)
                         {
@@ -50,16 +50,16 @@
                     </select>
                 </div>
                 <div class="col-sm-6 col-lg-2">
-                    <label class="form-label mb-1">ID</label>
-                    <input class="form-control form-control-sm"
+                    <label for="@($"{_uid}-id")" class="form-label mb-1">ID</label>
+                    <input id="@($"{_uid}-id")" class="form-control form-control-sm"
                            type="number"
                            min="1"
                            @bind="_recordNumberText"
                            placeholder="Record ID" />
                 </div>
                 <div class="col-sm-6 col-lg-3">
-                    <label class="form-label mb-1">User</label>
-                    <select class="form-select form-select-sm" @bind="_selectedUserIdText">
+                    <label for="@($"{_uid}-user")" class="form-label mb-1">User</label>
+                    <select id="@($"{_uid}-user")" class="form-select form-select-sm" @bind="_selectedUserIdText">
                         <option value="">All</option>
                         @foreach (var user in _users)
                         {
@@ -70,8 +70,8 @@
                 @if (IsSuperView)
                 {
                     <div class="col-sm-6 col-lg-3">
-                        <label class="form-label mb-1">Scope</label>
-                        <select class="form-select form-select-sm" @bind="_scope">
+                        <label for="@($"{_uid}-scope")" class="form-label mb-1">Scope</label>
+                        <select id="@($"{_uid}-scope")" class="form-select form-select-sm" @bind="_scope">
                             <option value="@AuditLogScopes.All">All</option>
                             <option value="@AuditLogScopes.Jurisdiction">Jurisdiction</option>
                             <option value="@AuditLogScopes.System">System</option>
@@ -84,8 +84,8 @@
                 @if (IsSuperView)
                 {
                     <div class="col-sm-6 col-lg-3">
-                        <label class="form-label mb-1">Jurisdiction</label>
-                        <select class="form-select form-select-sm" @bind="_selectedJurisdictionIdText" disabled="@(_scope != AuditLogScopes.Jurisdiction)">
+                        <label for="@($"{_uid}-jurisdiction")" class="form-label mb-1">Jurisdiction</label>
+                        <select id="@($"{_uid}-jurisdiction")" class="form-select form-select-sm" @bind="_selectedJurisdictionIdText" disabled="@(_scope != AuditLogScopes.Jurisdiction)">
                             <option value="">All Jurisdictions</option>
                             @foreach (var jurisdiction in _jurisdictions)
                             {
@@ -95,16 +95,16 @@
                     </div>
                 }
                 <div class="col-sm-6 col-lg-3">
-                    <label class="form-label mb-1">From (@Clock.ZoneLabel(_fromLocal ?? Clock.Now))</label>
-                    <input class="form-control form-control-sm" type="datetime-local" @bind="_fromLocal" />
+                    <label for="@($"{_uid}-from")" class="form-label mb-1">From (@Clock.ZoneLabel(_fromLocal ?? Clock.Now))</label>
+                    <input id="@($"{_uid}-from")" class="form-control form-control-sm" type="datetime-local" @bind="_fromLocal" />
                 </div>
                 <div class="col-sm-6 col-lg-3">
-                    <label class="form-label mb-1">To (@Clock.ZoneLabel(_toLocal ?? Clock.Now))</label>
-                    <input class="form-control form-control-sm" type="datetime-local" @bind="_toLocal" />
+                    <label for="@($"{_uid}-to")" class="form-label mb-1">To (@Clock.ZoneLabel(_toLocal ?? Clock.Now))</label>
+                    <input id="@($"{_uid}-to")" class="form-control form-control-sm" type="datetime-local" @bind="_toLocal" />
                 </div>
                 <div class="col-sm-6 col-lg-@(IsSuperView ? "3" : "6")">
-                    <label class="form-label mb-1">Search</label>
-                    <input class="form-control form-control-sm" @bind="_searchText" placeholder="Message, event type, payload..." />
+                    <label for="@($"{_uid}-search")" class="form-label mb-1">Search</label>
+                    <input id="@($"{_uid}-search")" class="form-control form-control-sm" @bind="_searchText" placeholder="Message, event type, payload..." />
                 </div>
             </div>
 
@@ -287,6 +287,8 @@ else if (_result is not null)
 </style>
 
 @code {
+    private readonly string _uid = ElementIds.New("audit-log-viewer");
+
     [Parameter] public bool IsSuperView { get; set; }
 
     private bool _filterExpanded = true;

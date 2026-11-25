@@ -33,18 +33,18 @@
             <p class="record-form-note">Start with the primary identity fields. Additional descriptors can be completed now or added later during case work.</p>
             <div class="row g-3">
                 <div class="col-sm-6">
-                    <label class="form-label">Name Type <span class="text-danger">*</span></label>
-                    <select class="form-select" @bind="_vm.NameType">
+                    <label for="name-create-name-type" class="form-label">Name Type <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
+                    <select id="name-create-name-type" class="form-select" @bind="_vm.NameType">
                         <option value="@NameTypes.Person">Person</option>
                         <option value="@NameTypes.Business">Business</option>
                     </select>
                 </div>
                 <div class="col-sm-6">
-                    <label class="form-label">
+                    <label for="name-create-last-or-business-name" class="form-label">
                         @(_vm.IsPerson ? "Last Name" : "Business Name")
-                        <span class="text-danger">*</span>
+                        <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span>
                     </label>
-                    <InputText class="form-control" @bind-Value="_vm.LastOrBusinessName"
+                    <InputText id="name-create-last-or-business-name" class="form-control" @bind-Value="_vm.LastOrBusinessName"
                                @bind-Value:after="() => _vm.LastOrBusinessName = NameCaseConverter.ToNameCase(_vm.LastOrBusinessName) ?? string.Empty"
                                placeholder="@(_vm.IsPerson ? "Last name" : "Business name")" />
                     <ValidationMessage For="() => _vm.LastOrBusinessName" />
@@ -53,28 +53,28 @@
                 @if (_vm.IsPerson)
                 {
                     <div class="col-sm-6">
-                        <label class="form-label">First Name</label>
-                        <InputText class="form-control" @bind-Value="_vm.FirstName"
+                        <label for="name-create-first-name" class="form-label">First Name</label>
+                        <InputText id="name-create-first-name" class="form-control" @bind-Value="_vm.FirstName"
                                    @bind-Value:after="() => _vm.FirstName = NameCaseConverter.ToNameCase(_vm.FirstName)" />
                     </div>
                     <div class="col-sm-6">
-                        <label class="form-label">Middle Name</label>
-                        <InputText class="form-control" @bind-Value="_vm.MiddleName"
+                        <label for="name-create-middle-name" class="form-label">Middle Name</label>
+                        <InputText id="name-create-middle-name" class="form-control" @bind-Value="_vm.MiddleName"
                                    @bind-Value:after="() => _vm.MiddleName = NameCaseConverter.ToNameCase(_vm.MiddleName)" />
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label">Suffix</label>
-                        <PicklistSelect PicklistType="@PicklistTypes.Suffix" @bind-Value="_vm.SuffixId" />
+                        <label for="name-create-suffix" class="form-label">Suffix</label>
+                        <PicklistSelect Id="name-create-suffix" PicklistType="@PicklistTypes.Suffix" @bind-Value="_vm.SuffixId" />
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label">Place of Birth</label>
-                        <InputText class="form-control" @bind-Value="_vm.PlaceOfBirth"
+                        <label for="name-create-place-of-birth" class="form-label">Place of Birth</label>
+                        <InputText id="name-create-place-of-birth" class="form-control" @bind-Value="_vm.PlaceOfBirth"
                                    @bind-Value:after="() => _vm.PlaceOfBirth = NameCaseConverter.ToNameCase(_vm.PlaceOfBirth)"
                                    placeholder="City, State" />
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label">Deceased Date</label>
-                        <input type="date" class="form-control"
+                        <label for="name-create-deceased-date" class="form-label">Deceased Date</label>
+                        <input id="name-create-deceased-date" type="date" class="form-control"
                                value="@(_vm.DeceasedDate.HasValue ? _vm.DeceasedDate.Value.ToString("yyyy-MM-dd") : "")"
                                @onchange="@(e => _vm.DeceasedDate = DateTime.TryParse(e.Value?.ToString(), out var d) ? d : null)" />
                     </div>
@@ -146,52 +146,52 @@
                 <h6 class="card-title">Physical Description</h6>
                 <div class="row g-3">
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label">Sex</label>
-                        <PicklistSelect PicklistType="@PicklistTypes.Sex" @bind-Value="_vm.SexId" />
+                        <label for="name-create-sex" class="form-label">Sex</label>
+                        <PicklistSelect Id="name-create-sex" PicklistType="@PicklistTypes.Sex" @bind-Value="_vm.SexId" />
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label">Race</label>
-                        <PicklistSelect PicklistType="@PicklistTypes.Race" @bind-Value="_vm.RaceId" />
+                        <label for="name-create-race" class="form-label">Race</label>
+                        <PicklistSelect Id="name-create-race" PicklistType="@PicklistTypes.Race" @bind-Value="_vm.RaceId" />
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label">Ethnicity</label>
-                        <PicklistSelect PicklistType="@PicklistTypes.Ethnicity" @bind-Value="_vm.EthnicityId" />
+                        <label for="name-create-ethnicity" class="form-label">Ethnicity</label>
+                        <PicklistSelect Id="name-create-ethnicity" PicklistType="@PicklistTypes.Ethnicity" @bind-Value="_vm.EthnicityId" />
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label">Date of Birth</label>
-                        <input type="date" class="form-control"
+                        <label for="name-create-date-of-birth" class="form-label">Date of Birth</label>
+                        <input id="name-create-date-of-birth" type="date" class="form-control"
                                value="@(_vm.DateOfBirth.HasValue ? _vm.DateOfBirth.Value.ToString("yyyy-MM-dd") : "")"
                                max="@Clock.Today.ToString("yyyy-MM-dd")"
                                @onchange="@(e => _vm.DateOfBirth = DateTime.TryParse(e.Value?.ToString(), out var d) ? d : null)" />
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label">Height</label>
+                        <label for="name-create-height" class="form-label">Height</label>
                         <div class="d-flex gap-1">
                             <div class="input-group input-group-sm">
-                                <InputNumber class="form-control" @bind-Value="_vm.HeightFeet" placeholder="ft" />
+                                <InputNumber id="name-create-height" class="form-control" @bind-Value="_vm.HeightFeet" placeholder="ft" aria-label="Height, feet" />
                                 <span class="input-group-text">ft</span>
                             </div>
                             <div class="input-group input-group-sm">
-                                <InputNumber class="form-control" @bind-Value="_vm.HeightInchesRemainder" placeholder="in" />
+                                <InputNumber class="form-control" @bind-Value="_vm.HeightInchesRemainder" placeholder="in" aria-label="Height, inches" />
                                 <span class="input-group-text">in</span>
                             </div>
                         </div>
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label">Weight (lbs)</label>
-                        <InputNumber class="form-control" @bind-Value="_vm.WeightLbs" />
+                        <label for="name-create-weight-lbs" class="form-label">Weight (lbs)</label>
+                        <InputNumber id="name-create-weight-lbs" class="form-control" @bind-Value="_vm.WeightLbs" />
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label">Hair Color</label>
-                        <PicklistSelect PicklistType="@PicklistTypes.HairColor" @bind-Value="_vm.HairColorId" />
+                        <label for="name-create-hair-color" class="form-label">Hair Color</label>
+                        <PicklistSelect Id="name-create-hair-color" PicklistType="@PicklistTypes.HairColor" @bind-Value="_vm.HairColorId" />
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label">Eye Color</label>
-                        <PicklistSelect PicklistType="@PicklistTypes.EyeColor" @bind-Value="_vm.EyeColorId" />
+                        <label for="name-create-eye-color" class="form-label">Eye Color</label>
+                        <PicklistSelect Id="name-create-eye-color" PicklistType="@PicklistTypes.EyeColor" @bind-Value="_vm.EyeColorId" />
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label">Skin Tone</label>
-                        <PicklistSelect PicklistType="@PicklistTypes.SkinTone" @bind-Value="_vm.SkinToneId" />
+                        <label for="name-create-skin-tone" class="form-label">Skin Tone</label>
+                        <PicklistSelect Id="name-create-skin-tone" PicklistType="@PicklistTypes.SkinTone" @bind-Value="_vm.SkinToneId" />
                     </div>
                 </div>
             </div>
@@ -202,12 +202,12 @@
                 <h6 class="card-title">Driver's License</h6>
                 <div class="row g-3">
                     <div class="col-sm-6">
-                        <label class="form-label">DL Number</label>
-                        <InputText class="form-control" @bind-Value="_vm.DriversLicenseNumber" placeholder="License #" />
+                        <label for="name-create-dl-number" class="form-label">DL Number</label>
+                        <InputText id="name-create-dl-number" class="form-control" @bind-Value="_vm.DriversLicenseNumber" placeholder="License #" />
                     </div>
                     <div class="col-sm-6">
-                        <label class="form-label">DL State</label>
-                        <StateSelect @bind-Value="_vm.DriversLicenseStateId" />
+                        <label for="name-create-dl-state" class="form-label">DL State</label>
+                        <StateSelect Id="name-create-dl-state" @bind-Value="_vm.DriversLicenseStateId" />
                     </div>
                 </div>
             </div>
@@ -218,16 +218,16 @@
                 <h6 class="card-title">Identification</h6>
                 <div class="row g-3">
                     <div class="col-sm-6 col-md-4">
-                        <label class="form-label">SSN</label>
-                        <InputText class="form-control" @bind-Value="_vm.SocialSecurityNumber" placeholder="XXX-XX-XXXX" maxlength="11" />
+                        <label for="name-create-ssn" class="form-label">SSN</label>
+                        <InputText id="name-create-ssn" class="form-control" @bind-Value="_vm.SocialSecurityNumber" placeholder="XXX-XX-XXXX" maxlength="11" />
                     </div>
                     <div class="col-sm-6 col-md-4">
-                        <label class="form-label">FBI #</label>
-                        <InputText class="form-control" @bind-Value="_vm.FbiNumber" placeholder="FBI identifier" />
+                        <label for="name-create-fbi" class="form-label">FBI #</label>
+                        <InputText id="name-create-fbi" class="form-control" @bind-Value="_vm.FbiNumber" placeholder="FBI identifier" />
                     </div>
                     <div class="col-sm-6 col-md-4">
-                        <label class="form-label">Local #</label>
-                        <InputText class="form-control" @bind-Value="_vm.LocalNumber" placeholder="Local ID" />
+                        <label for="name-create-local" class="form-label">Local #</label>
+                        <InputText id="name-create-local" class="form-control" @bind-Value="_vm.LocalNumber" placeholder="Local ID" />
                     </div>
                 </div>
             </div>

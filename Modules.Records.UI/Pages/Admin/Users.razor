@@ -41,30 +41,30 @@
         <div class="card-body">
             <div class="row g-2">
                 <div class="col-md-3">
-                    <label class="form-label">First Name <span class="text-danger">*</span></label>
-                    <input class="form-control" @bind="_fFirstName" />
+                    <label for="users-first-name" class="form-label">First Name <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
+                    <input id="users-first-name" class="form-control" @bind="_fFirstName" />
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label">Last Name <span class="text-danger">*</span></label>
-                    <input class="form-control" @bind="_fLastName" />
+                    <label for="users-last-name" class="form-label">Last Name <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
+                    <input id="users-last-name" class="form-control" @bind="_fLastName" />
                 </div>
                 <div class="col-md-4">
-                    <label class="form-label">Email <span class="text-danger">*</span></label>
-                    <input class="form-control" type="email" @bind="_fEmail" />
+                    <label for="users-email" class="form-label">Email <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
+                    <input id="users-email" class="form-control" type="email" @bind="_fEmail" />
                 </div>
                 <div class="col-md-2">
-                    <label class="form-label">
+                    <label for="users-f-password" class="form-label">
                         @(_editUserId is null ? "Password *" : "New Password")
                     </label>
-                    <input class="form-control" type="password" autocomplete="new-password"
+                    <input id="users-f-password" class="form-control" type="password" autocomplete="new-password"
                            @bind="_fPassword" @oninput="() => _passwordModified = true"
                            placeholder="@(_editUserId is not null ? "(leave blank to keep)" : "")" />
                 </div>
             </div>
             <div class="row g-2 mt-1">
                 <div class="col-md-4">
-                    <label class="form-label">Primary Agency <span class="text-danger">*</span></label>
-                    <select class="form-select" @bind="_fPrimaryAgencyId">
+                    <label for="users-primary-agency" class="form-label">Primary Agency <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
+                    <select id="users-primary-agency" class="form-select" @bind="_fPrimaryAgencyId">
                         <option value="">— Select Agency —</option>
                         @foreach (var a in _agencies)
                         {
@@ -73,8 +73,8 @@
                     </select>
                 </div>
                 <div class="col-md-4">
-                    <label class="form-label">Additional Agencies</label>
-                    <div class="border rounded p-2" style="max-height:120px;overflow-y:auto;">
+                    <div class="form-label" id="users-additional-agencies">Additional Agencies</div>
+                    <div class="border rounded p-2" style="max-height:120px;overflow-y:auto;" role="group" aria-labelledby="users-additional-agencies">
                         @foreach (var a in _agencies)
                         {
                             <div class="form-check">
@@ -88,8 +88,8 @@
                     </div>
                 </div>
                 <div class="col-md-4">
-                    <label class="form-label">Roles <span class="text-danger">*</span></label>
-                    <div class="border rounded p-2" style="max-height:120px;overflow-y:auto;">
+                    <div class="form-label" id="users-roles">Roles <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></div>
+                    <div class="border rounded p-2" style="max-height:120px;overflow-y:auto;" role="group" aria-labelledby="users-roles">
                         @foreach (var role in _availableRoles)
                         {
                             <div class="form-check">
