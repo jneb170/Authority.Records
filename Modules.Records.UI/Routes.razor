@@ -1,5 +1,7 @@
 <CascadingAuthenticationState>
-    <Router AppAssembly="typeof(App).Assembly">
+    @* NotFoundPage (issue #129): in-app navigation to an unknown address shows Pages/NotFound in place, and
+       a full page load of one is re-executed to the same page, so both look the same, inside the layout. *@
+    <Router AppAssembly="typeof(App).Assembly" NotFoundPage="typeof(Pages.NotFound)">
         <Found Context="routeData">
             <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Shared.MainLayout)">
                 <NotAuthorized>
@@ -8,18 +10,5 @@
             </AuthorizeRouteView>
             <FocusOnNavigate RouteData="routeData" Selector="h1" />
         </Found>
-        <NotFound>
-            @* Interactive (client-side) navigation to an unknown in-app URL. Full page loads of unknown
-               URLs are handled by Pages/Error.cshtml via UseStatusCodePagesWithReExecute. *@
-            <AppPageTitle Title="Page not found" />
-            <LayoutView Layout="typeof(Shared.MainLayout)">
-                <div class="empty-state" role="alert">
-                    <i class="bi bi-signpost-split" aria-hidden="true"></i>
-                    <h1 class="h4">Page not found</h1>
-                    <p>There's nothing at this address. Check the link, or head back to the dashboard.</p>
-                    <a href="/" class="btn btn-primary">Back to the dashboard</a>
-                </div>
-            </LayoutView>
-        </NotFound>
     </Router>
 </CascadingAuthenticationState>

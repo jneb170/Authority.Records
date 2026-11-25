@@ -1,5 +1,6 @@
 @* The not-found state of every record page (issue #129); see Helpers/RecordNotFoundText.cs. A full page load
-   gets a 404 whose body is Pages/Error.cshtml showing this same message. In-app navigation shows it here. *@
+   gets a 404 whose body is Pages/NotFound.razor showing this same message inside the layout. In-app
+   navigation shows it here. *@
 @inject IHttpContextAccessor HttpContextAccessor
 
 <AppPageTitle Title="@Text.Title" />
