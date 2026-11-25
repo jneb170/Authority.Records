@@ -1356,6 +1356,165 @@ h1:focus-visible,
     white-space: nowrap;
 }
 
+/* Records lists as cards on a phone (issue #132). One pattern for every list: mark the table
+   .list-card-table and its shell .list-card-shell, then on each row
+     td.list-card-title  the record link, shown as the card's heading;
+     td[data-label]      a field, shown as "label  value";
+     td.list-card-media  a photo, shown at the card's right;
+     .list-card-hide     a cell or header the card leaves out;
+     .list-card-only / .list-table-only   content for one layout only.
+   Above the breakpoint the table is unchanged. On a phone the sortable headers become a row of
+   sort buttons and each row a card, so the page never scrolls sideways. */
+.list-card-only {
+    display: none;
+}
+
+.list-cell-truncate {
+    max-width: 22rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+@media (max-width: 767.98px) {
+    .list-table-shell.list-card-shell {
+        overflow: visible;
+        background: transparent;
+        border: 0;
+        border-radius: 0;
+        box-shadow: none;
+    }
+
+    .list-page-table.list-card-table {
+        display: block;
+        width: 100%;
+        min-width: 0;
+    }
+
+    .list-card-table > thead,
+    .list-card-table > tbody {
+        display: block;
+    }
+
+    .list-card-table > thead > tr {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.4rem;
+        margin-bottom: 0.65rem;
+    }
+
+    .list-card-table > thead > tr::before {
+        content: "Sort by";
+        margin-right: 0.1rem;
+        color: #4a5868;
+        font-size: 0.75rem;
+        font-weight: 700;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+    }
+
+    .list-card-table > thead > tr > th {
+        display: block;
+        padding: 0.3rem 0.65rem;
+        border: 1px solid rgba(24, 69, 123, .18);
+        border-radius: 999px;
+        background: var(--ar-surface);
+        box-shadow: none;
+        font-size: 0.8rem;
+    }
+
+    .list-card-table > thead > tr > th[aria-sort="ascending"],
+    .list-card-table > thead > tr > th[aria-sort="descending"] {
+        border-color: rgba(24, 69, 123, .4);
+        background: #edf4ff;
+        color: #18457b;
+    }
+
+    .list-card-table > tbody > tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        column-gap: 0.75rem;
+        row-gap: 0.2rem;
+        margin-bottom: 0.65rem;
+        padding: 0.75rem 0.9rem;
+        border: 1px solid rgba(30, 45, 69, .1);
+        border-radius: 0.9rem;
+        background: var(--ar-surface);
+        box-shadow: var(--ar-card-shadow);
+    }
+
+    .list-card-table > tbody > tr > td {
+        display: block;
+        position: relative;
+        grid-column: 1;
+        min-width: 0;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        box-shadow: none;
+        overflow-wrap: anywhere;
+        white-space: normal;
+    }
+
+    .list-card-table > tbody > tr > td[data-label] {
+        padding-left: 6.25rem;
+    }
+
+    .list-card-table > tbody > tr > td[data-label]::before {
+        content: attr(data-label);
+        position: absolute;
+        top: 0.1rem;
+        left: 0;
+        width: 5.75rem;
+        color: #4a5868;
+        font-size: 0.75rem;
+        font-weight: 600;
+    }
+
+    .list-card-table > tbody > tr > td[data-label]:empty,
+    .list-card-table .list-card-hide {
+        display: none !important;
+    }
+
+    .list-card-table > tbody > tr > td.list-card-title {
+        order: -1;
+        margin-bottom: 0.2rem;
+        font-size: 1rem;
+        font-weight: 700;
+    }
+
+    .list-card-table > tbody > tr > td.list-card-media {
+        grid-column: 2;
+        grid-row: 1 / span 4;
+        align-self: start;
+    }
+
+    .list-card-table > tbody > tr > td[colspan] {
+        grid-column: 1 / -1;
+    }
+
+    /* Long text (a description or case summary) keeps to three lines on a card. */
+    .list-card-table > tbody > tr > td.list-cell-truncate,
+    .list-card-table > tbody > tr > td.case-queue-summary {
+        display: -webkit-box;
+        max-width: none;
+        overflow: hidden;
+        white-space: normal;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 3;
+        line-clamp: 3;
+    }
+
+    .list-card-table .list-card-only {
+        display: inline;
+    }
+
+    .list-card-table .list-table-only {
+        display: none;
+    }
+}
+
 .list-summary-chip {
     display: inline-flex;
     align-items: center;

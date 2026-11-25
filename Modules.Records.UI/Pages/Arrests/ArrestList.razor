@@ -87,12 +87,12 @@
 }
 else if (_page is not null)
 {
-        <div class="table-responsive list-table-shell">
-        <table class="table table-hover list-page-table">
+        <div class="table-responsive list-table-shell list-card-shell">
+        <table class="table table-hover list-page-table list-card-table">
             <caption class="visually-hidden">Arrests, sortable by column. Use the search and filter controls above to narrow results.</caption>
             <thead>
                 <tr>
-                    <th style="width:5rem">Photo</th>
+                    <th class="list-card-hide" style="width:5rem">Photo</th>
                     <SortableColumnHeader ColumnKey="num"       Label="#"
                         CurrentSortColumn="@_sortColumn" SortAscending="@_sortAscending" OnSort="SortBy" />
                     <SortableColumnHeader ColumnKey="arrestnum" Label="Arrest #"
@@ -105,7 +105,7 @@ else if (_page is not null)
                         CurrentSortColumn="@_sortColumn" SortAscending="@_sortAscending" OnSort="SortBy" />
                     <SortableColumnHeader ColumnKey="status"    Label="Status"
                         CurrentSortColumn="@_sortColumn" SortAscending="@_sortAscending" OnSort="SortBy" />
-                    <th>Lock</th>
+                    <th class="list-card-hide">Lock</th>
                 </tr>
             </thead>
             <tbody>
@@ -118,17 +118,17 @@ else if (_page is not null)
                 @foreach (var a in Rows)
                 {
                     <tr>
-                        <td class="mugshot-table-cell">
+                        <td class="mugshot-table-cell list-card-media">
                             <MugshotThumbnail ImageUrl="@a.PrimaryMugshotUrl"
                                               Alt="@($"Preview for arrest record {a.RecordNumber}")"
                                               Compact="true" />
                         </td>
-                        <td><a href="/arrests/@a.RecordNumber">@a.RecordNumber</a></td>
-                        <td><a href="/arrests/@a.RecordNumber">@a.ArrestNum</a></td>
-                        <td>@a.SuspectName</td>
-                        <td>@a.ArrestedAt.ToShortDateString()</td>
-                        <td><StatusBadge Status="@a.Status" /></td>
-                        <td><LockBadge IsLocked="@a.IsLocked" LockedByName="@GetLockName(a.LockedByUserId)" Compact="true" /></td>
+                        <td class="list-card-hide"><a href="/arrests/@a.RecordNumber">@a.RecordNumber</a></td>
+                        <td class="list-card-title"><a href="/arrests/@a.RecordNumber">@(string.IsNullOrWhiteSpace(a.ArrestNum) ? $"#{a.RecordNumber}" : a.ArrestNum)</a></td>
+                        <td data-label="Suspect">@a.SuspectName</td>
+                        <td data-label="Arrested">@a.ArrestedAt.ToShortDateString()</td>
+                        <td data-label="Status"><StatusBadge Status="@a.Status" /></td>
+                        <ListLockCell IsLocked="@a.IsLocked" LockedByName="@GetLockName(a.LockedByUserId)" />
                     </tr>
                 }
             </tbody>

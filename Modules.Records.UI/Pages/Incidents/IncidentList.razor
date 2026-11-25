@@ -105,8 +105,8 @@
 }
 else if (_page is not null)
 {
-    <div class="table-responsive list-table-shell">
-    <table class="table table-hover list-page-table">
+    <div class="table-responsive list-table-shell list-card-shell">
+    <table class="table table-hover list-page-table list-card-table">
         <caption class="visually-hidden">Incidents, sortable by column. Use the search and filter controls above to narrow results.</caption>
         <thead>
             <tr>
@@ -115,42 +115,45 @@ else if (_page is not null)
                 <SortableColumnHeader ColumnKey="incident"  Label="Incident #"
                     MobileLabel="Inc #"
                     CurrentSortColumn="@_sortColumn" SortAscending="@_sortAscending" OnSort="SortBy" />
+                <SortableColumnHeader ColumnKey="description" Label="Description"
+                    CurrentSortColumn="@_sortColumn" SortAscending="@_sortAscending" OnSort="SortBy" />
                 <SortableColumnHeader ColumnKey="status"    Label="Status"
                     CurrentSortColumn="@_sortColumn" SortAscending="@_sortAscending" OnSort="SortBy" />
                 <SortableColumnHeader ColumnKey="arrests"   Label="Arrests"
                     CurrentSortColumn="@_sortColumn" SortAscending="@_sortAscending" OnSort="SortBy" />
-                <th>Lock</th>
+                <th class="list-card-hide">Lock</th>
                 <SortableColumnHeader ColumnKey="created"   Label="Created"
                     MobileLabel="Created"
                     CurrentSortColumn="@_sortColumn" SortAscending="@_sortAscending" OnSort="SortBy" />
                 @if (_showDeleted)
                 {
-                    <th style="width:3rem"><span class="visually-hidden">Actions</span></th>
+                    <th class="list-card-hide" style="width:3rem"><span class="visually-hidden">Actions</span></th>
                 }
             </tr>
         </thead>
         <tbody>
             @if (Rows.Count == 0)
             {
-                <EmptyState Columns="@(_showDeleted ? 7 : 6)"
+                <EmptyState Columns="@(_showDeleted ? 8 : 7)"
                             Message="@(ActiveFilterCount > 0 ? "No incidents match your filters." : _showDeleted ? "No deleted incidents." : "No incidents recorded.")"
                             SubMessage="@(ActiveFilterCount > 0 ? "Adjust or clear the filters above to see more results." : _showDeleted ? "Deleted drafts appear here so they can be restored." : "Create an incident record to begin tracking public-safety events.")" />
             }
             @foreach (var i in Rows)
             {
                 <tr>
-                    <td><a href="/incidents/@i.RecordNumber">@i.RecordNumber</a></td>
-                    <td><a href="/incidents/@i.RecordNumber">@i.Details.IncidentNum</a></td>
-                    <td>
+                    <td class="list-card-hide"><a href="/incidents/@i.RecordNumber">@i.RecordNumber</a></td>
+                    <td class="list-card-title"><a href="/incidents/@i.RecordNumber">@IncidentLabel(i)</a></td>
+                    <td data-label="Description" class="list-cell-truncate" title="@i.Details.Description">@i.Details.Description</td>
+                    <td data-label="Status">
                         <StatusBadge Status="@i.Status" />
                         @if (i.IsDeleted)
                         {
                             <span class="record-pill record-pill-danger ms-1"><i class="bi bi-trash3-fill" aria-hidden="true"></i><span>Deleted</span></span>
                         }
                     </td>
-                    <td>@i.ArrestCount</td>
-                    <td><LockBadge IsLocked="@i.IsLocked" LockedByName="@GetLockName(i.LockedByUserId)" Compact="true" /></td>
-                    <td>@i.CreatedAtUtc.ToShortDateString()</td>
+                    <td class="list-card-hide">@i.ArrestCount</td>
+                    <ListLockCell IsLocked="@i.IsLocked" LockedByName="@GetLockName(i.LockedByUserId)" />
+                    <td data-label="Created">@i.CreatedAtUtc.ToShortDateString()</td>
                     @if (_showDeleted)
                     {
                         <td>
@@ -241,6 +244,10 @@ else if (_page is not null)
     private void HandleShortcutNew() => InvokeAsync(() => { if (_canWrite) Nav.NavigateTo("/incidents/create"); });
 
     public void Dispose() => ShortcutService.OnNew -= HandleShortcutNew;
+
+    // The incident number, or the record number when a draft has none yet.
+    private static string IncidentLabel(IncidentDto i) =>
+        string.IsNullOrWhiteSpace(i.Details.IncidentNum) ? $"#{i.RecordNumber}" : i.Details.IncidentNum;
 
     private string? GetLockName(Guid? userId) =>
         userId.HasValue ? _lockUserNames.GetValueOrDefault(userId.Value) : null;

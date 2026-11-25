@@ -130,12 +130,12 @@
 }
 else if (_page is not null)
 {
-        <div class="table-responsive list-table-shell">
-        <table class="table table-hover list-page-table">
+        <div class="table-responsive list-table-shell list-card-shell">
+        <table class="table table-hover list-page-table list-card-table">
             <caption class="visually-hidden">Names, sortable by column. Use the search and filter controls above to narrow results.</caption>
             <thead>
                 <tr>
-                    <th style="width:5rem">Photo</th>
+                    <th class="list-card-hide" style="width:5rem">Photo</th>
                     <SortableColumnHeader ColumnKey="num"      Label="#"
                         CurrentSortColumn="@_sortColumn" SortAscending="@_sortAscending" OnSort="SortBy" />
                     <SortableColumnHeader ColumnKey="type"     Label="Type"
@@ -150,7 +150,7 @@ else if (_page is not null)
                         CurrentSortColumn="@_sortColumn" SortAscending="@_sortAscending" OnSort="SortBy" />
                     <SortableColumnHeader ColumnKey="age"      Label="Age"
                         CurrentSortColumn="@_sortColumn" SortAscending="@_sortAscending" OnSort="SortBy" />
-                    <th>Lock</th>
+                    <th class="list-card-hide">Lock</th>
                 </tr>
             </thead>
             <tbody>
@@ -163,18 +163,18 @@ else if (_page is not null)
                 @foreach (var n in Rows)
                 {
                     <tr>
-                        <td class="mugshot-table-cell">
+                        <td class="mugshot-table-cell list-card-media">
                             <MugshotThumbnail ImageUrl="@n.PrimaryMugshotUrl"
                                               Alt="@($"Preview for name record {n.RecordNumber}")"
                                               Compact="true" />
                         </td>
-                        <td><a href="/names/@n.RecordNumber">@n.RecordNumber</a></td>
-                        <td><span class="badge @(n.NameType == NameTypes.Person ? "bg-primary" : "bg-secondary")">@n.NameType</span></td>
-                        <td><a href="/names/@n.RecordNumber">@n.LastOrBusinessName</a></td>
-                        <td>@(n.FirstName ?? "—")</td>
-                        <td>@(n.DateOfBirth.HasValue ? n.DateOfBirth.Value.ToShortDateString() : "—")</td>
-                        <td>@(ComputeAge(n.DateOfBirth)?.ToString() ?? "—")</td>
-                        <td><LockBadge IsLocked="@n.IsLocked" LockedByName="@GetLockName(n.LockedByUserId)" Compact="true" /></td>
+                        <td class="list-card-hide"><a href="/names/@n.RecordNumber">@n.RecordNumber</a></td>
+                        <td data-label="Type"><span class="badge @(n.NameType == NameTypes.Person ? "bg-primary" : "bg-secondary")">@n.NameType</span></td>
+                        <td class="list-card-title"><a href="/names/@n.RecordNumber">@n.LastOrBusinessName@if (!string.IsNullOrWhiteSpace(n.FirstName)) {<span class="list-card-only">, @n.FirstName</span>}</a></td>
+                        <td class="list-card-hide">@(n.FirstName ?? "—")</td>
+                        <td data-label="DOB">@(n.DateOfBirth.HasValue ? n.DateOfBirth.Value.ToShortDateString() : "—")</td>
+                        <td data-label="Age">@(ComputeAge(n.DateOfBirth)?.ToString() ?? "—")</td>
+                        <ListLockCell IsLocked="@n.IsLocked" LockedByName="@GetLockName(n.LockedByUserId)" />
                     </tr>
                 }
             </tbody>
