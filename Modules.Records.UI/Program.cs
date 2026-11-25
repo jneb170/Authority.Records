@@ -197,6 +197,12 @@ await LegacyMugshotUrlRepair.RepairAsync(
     app.Services,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(LegacyMugshotUrlRepair)));
 
+// #134 step 3. Idempotent: fill the UTC, offset and zone columns of incidents, arrests and citations saved
+// before those columns existed, in each agency's current zone. No-op once filled; never blocks startup.
+await RecordTimeBackfill.RunAsync(
+    app.Services,
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(RecordTimeBackfill)));
+
 if (app.Environment.IsDevelopment())
 {
     // Dev-user seeding is intentionally limited to local development.

@@ -80,6 +80,12 @@ public abstract class RecordTimeHarness : IDisposable
         return await query(scope.ServiceProvider.GetRequiredService<AppDbContext>());
     }
 
+    protected async Task<RecordTimeBackfillResult> BackfillAsync(int batchSize = RecordTimeBackfill.DefaultBatchSize)
+    {
+        using var scope = Provider.CreateScope();
+        return await RecordTimeBackfill.RunAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(), Log, batchSize);
+    }
+
     /// <summary>Sets the agency's zone through the real command, as an administrator would.</summary>
     protected Task SetAgencyTimeZoneAsync(string zoneId)
         => Send(new SetAgencyConfigurationCommand(ConfigurationKeys.TimeZoneId, zoneId));

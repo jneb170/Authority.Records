@@ -111,7 +111,7 @@ public sealed class RecordTimeDualWriteTests : RecordTimeHarness
 
     /// <summary>
     /// #196, question 2: a record keeps the zone it was entered in, so a later <c>TimeZoneId</c> change affects new
-    /// records only. An existing record's later saves are read in its own zone.
+    /// records only. An existing record's later saves are read in its own zone, and the backfill leaves it alone.
     /// </summary>
     [Fact]
     public async Task ChangingTheAgencyZone_LeavesExistingRecordsZoneAndOffset_AndAppliesToNewRecords()
@@ -123,7 +123,9 @@ public sealed class RecordTimeDualWriteTests : RecordTimeHarness
 
         await SetAgencyTimeZoneAsync("America/Denver");
 
-        // Untouched records keep what they had.
+        // Untouched records keep what they had, and the backfill finds nothing to do.
+        var backfill = await BackfillAsync();
+        Assert.Equal(0, backfill.Changed);
         Assert.Equal(("America/Chicago", (short?)-300), ((await ArrestAsync(arrest.Id)).TimeZoneId, (await ArrestAsync(arrest.Id)).ArrestedAtOffsetMinutes));
         Assert.Equal(("America/Chicago", (short?)-300), ((await CitationAsync(citation.Id)).TimeZoneId, (await CitationAsync(citation.Id)).IssuedAtOffsetMinutes));
         Assert.Equal(("America/Chicago", (short?)-300), ((await IncidentAsync(incident.Id)).TimeZoneId, (await IncidentAsync(incident.Id)).OccurredOnOffsetMinutes));
