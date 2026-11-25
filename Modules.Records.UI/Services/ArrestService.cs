@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 using MediatR;
 using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Modules.Records.Application.Arrests.Commands.ArchiveArrest;
@@ -52,8 +53,10 @@ public sealed class ArrestService : IArrestService
     public Task<IReadOnlyList<IncidentArrestLinkDto>> GetLinkedIncidentsAsync(Guid arrestId) =>
         _sender.Send(new GetIncidentsByArrestQuery(arrestId));
 
-    public Task<long> CreateAsync(Guid nameId, DateTime arrestedAt, IReadOnlyList<long> incidentRecordNumbers, string arrestNum = "", Guid? primaryIncidentId = null) =>
-        _sender.Send(new CreateArrestCommand(nameId, arrestedAt, incidentRecordNumbers, arrestNum, primaryIncidentId));
+    public Task<long> CreateAsync(Guid nameId, DateTime arrestedAt, IReadOnlyList<long> incidentRecordNumbers, string arrestNum = "", Guid? primaryIncidentId = null,
+        string? entryTimeZoneId = null, AmbiguousTimeChoice? arrestedAtChoice = null, bool arrestedAtTimeUnknown = false) =>
+        _sender.Send(new CreateArrestCommand(nameId, arrestedAt, incidentRecordNumbers, arrestNum, primaryIncidentId,
+            EntryTimeZoneId: entryTimeZoneId, ArrestedAtChoice: arrestedAtChoice, ArrestedAtTimeUnknown: arrestedAtTimeUnknown));
 
     public async Task<long> CreateAsync(Guid incidentId, Guid nameId, DateTime arrestedAt)
     {
@@ -98,7 +101,8 @@ public sealed class ArrestService : IArrestService
         IReadOnlyCollection<Guid>? chargeIdsToAdd = null,
         IReadOnlyCollection<Guid>? chargeIdsToRemove = null,
         NameSnapshotInput? atTimeOfName = null,
-        string? entryTimeZoneId = null) =>
+        string? entryTimeZoneId = null,
+        AmbiguousTimeChoice? arrestedAtChoice = null) =>
         _sender.Send(new SaveArrestPageCommand(
             id,
             nameId,
@@ -112,7 +116,8 @@ public sealed class ArrestService : IArrestService
             chargeIdsToAdd,
             chargeIdsToRemove,
             atTimeOfName,
-            entryTimeZoneId));
+            entryTimeZoneId,
+            arrestedAtChoice));
 
     public Task AcquireLockAsync(Guid id) =>
         _sender.Send(new AcquireArrestLockCommand(id));

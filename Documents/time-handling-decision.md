@@ -3,7 +3,7 @@
 **Proposed 2026-11-24. Decided in #196:** option A, as recommended below. The owner's
 answers to the [questions at the end](#questions-for-the-owner) are summarised in
 [Decisions](#decisions-196). Progress is marked on each step of the
-[migration plan](#migration-plan): steps 1 to 3 are done, step 4 is next. Recommended:
+[migration plan](#migration-plan): steps 1 to 4 are done, step 5 is next. Recommended:
 
 > **Store every past record time as a UTC instant, plus the UTC offset and the IANA zone
 > that were in force when it was entered. Store future appointments (court dates) as agency
@@ -244,13 +244,30 @@ in `Persistence/Migrations/Sqlite` and `…/SqlServer`.
    `ExecuteUpdate`, so no events, audit rows or `ModifiedAt` changes. Checked on a fresh demo
    database and on a seeded one with the columns emptied: it rebuilt exactly what the
    writers had written, and a second start changed nothing.
-4. **Next.** **Switch writers and readers.** Commands carry an `AgencyLocalTime`, and the
+4. **Done.** **Switch writers and readers.** Commands carry an `AgencyLocalTime`, and the
    validators, projectors, `RebuildReadModelsHandler`, `CaseFilingClock`, the map query,
    `ReportPersonRules`, `FilingPacketBuilder`, the citation PDF and the demo seed all
    read the new columns. New domain-event fields are added beside the old ones, because
    read-model handlers must replay old outbox payloads idempotently. Then the reconciling
    code is deleted.
-5. **Not started.** **Drop the old columns** one release later, after a deploy snapshot exists with the
+   *As built:* the arrest and citation commands carry the typed wall-clock time, the zone the
+   screen showed (`EntryTimeZoneId`), the user's answer to an ambiguous time
+   (`ArrestedAtChoice`, `IssueDateChoice`) and, on create, "time unknown". `LocalTimeEntry`
+   (domain) reads them into an `AgencyLocalTime` under the agency's `AmbiguousLocalTime` and
+   `NonexistentLocalTime` settings; the validators (`EntryTimeValidation`) refuse an unread
+   time with the codes `time.ambiguous` and `time.nonexistent`, and the screens prompt with
+   the same rule first (`EnteredTimePrompt`). A save that carries the stored time unchanged is
+   not checked again and keeps the record's zone. Incidents send a UTC instant, so their
+   screen resolves the prompt before converting. Readers go through `RecordTimes`, which reads
+   a row the backfill has not reached in the agency's zone, the one fallback left until step
+   5. The "not in the future" checks, the filing clock, the map cut-off and the list sorts
+   compare UTC instants; the list date filters stay on each record's own calendar. Each
+   screen labels a stored time with its own zone, and the filing packet prints the arrest and
+   offense times with theirs. The create screens take a date and time (default now) or "time
+   unknown", which is now set only explicitly; the Texas citation prints a blank time for it.
+   Deleted: `CaseClock.ArrestTimeToUtc` and `AgencyLocalToUtc`, the map's
+   `SinceAgencyLocal`, `IAgencyWallClock.NowIn`, `DateTimeLocalInputHelper.TryParseUtcFromLocal`.
+5. **Next.** **Drop the old columns** one release later, after a deploy snapshot exists with the
    backfill done. On SQLite, EF rebuilds the table to drop a column. Test it against a
    copy of the production volume first (see the `production-operations` skill).
 6. **Dropped** (question 7: leave old demo data). **Pre-#95 incidents** (inconsistency 8): optionally, a one-off correction of
@@ -307,12 +324,10 @@ A record whose stored zone the host does not recognise is read in the agency's z
 default zone only when no agency zone is given), not in `America/Chicago`. The record keeps
 the id it has, and `RecordTimeZoneLogging` logs a warning.
 
-Still to do after step 3: step 4 (switch the readers, validators, projector filters,
-`CaseFilingClock`, the map query, `ReportPersonRules`, `FilingPacketBuilder`, the citation
-PDF and the demo seed to the new columns, and delete the reconciling code), the `Ask` and
-`Reject` prompts with their `AmbiguousLocalTime` and `NonexistentLocalTime` settings, the
-required time with "time unknown" on the create screens, `TimeDisplayFormat`, a warning on
-the settings page that a zone change applies to new records only, and step 5.
+Still to do after step 4: `TimeDisplayFormat` (12- or 24-hour display) and step 5. Done in
+step 4: the readers, the `Ask` and `Reject` prompts with their settings, "time unknown" on
+the create screens, and the settings page's warning that a zone change applies to new records
+only.
 
 ## Questions for the owner
 

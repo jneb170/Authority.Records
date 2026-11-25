@@ -78,9 +78,11 @@ public sealed class AgencyClockTests : IDisposable
         var input = DateTimeLocalInputHelper.FormatLocal(EveningUtc, clock);
         Assert.Equal("2026-11-01T21:06", input);
 
-        Assert.True(DateTimeLocalInputHelper.TryParseUtcFromLocal(input, clock, out var parsed));
-        Assert.Equal(EveningUtc, parsed);
-        Assert.Equal(DateTimeKind.Utc, parsed!.Value.Kind);
+        Assert.True(DateTimeLocalInputHelper.TryParse(input, out var typed));
+        var read = clock.ReadEntry(typed, choice: null);
+        Assert.True(read.IsResolved);
+        Assert.Equal(EveningUtc, read.Time!.Value.Utc);
+        Assert.Equal(DateTimeKind.Utc, read.Time!.Value.Utc.Kind);
     }
 
     [Fact]
@@ -161,9 +163,32 @@ public sealed class AgencyClockTests : IDisposable
         Assert.Equal("—", clock.Format((DateTime?)null, "g", empty: "—"));
     }
 
-    private static async Task<AgencyClock> CreateClockAsync(string? timeZoneId, DateTime? now = null)
+    [Theory]
+    [InlineData(AmbiguousLocalTimeModes.AssumeDaylight, AmbiguousTimeChoice.Daylight)]
+    [InlineData(AmbiguousLocalTimeModes.AssumeStandard, AmbiguousTimeChoice.Standard)]
+    public async Task EntryChoice_SendsTheOccurrenceTheScreenAssumed_SoALaterSettingChangeCannotMoveIt(string mode, AmbiguousTimeChoice expected)
     {
-        var values = timeZoneId is null ? new Dictionary<string, string>() : new() { [ConfigurationKeys.TimeZoneId] = timeZoneId };
+        var clock = await CreateClockAsync(null, settings: new() { [ConfigurationKeys.AmbiguousLocalTime] = mode });
+        var repeated = new DateTime(2026, 11, 1, 1, 30, 0);
+
+        Assert.Equal(expected, clock.EntryChoice(repeated, choice: null));
+        Assert.Equal(AmbiguousTimeChoice.Standard, clock.EntryChoice(repeated, AmbiguousTimeChoice.Standard));
+        Assert.Null(clock.EntryChoice(new DateTime(2026, 7, 4, 1, 30, 0), choice: null));
+    }
+
+    [Fact]
+    public async Task EntryChoice_IsNull_ForAnUnansweredRepeatedHour_WhenTheAgencyAsks()
+    {
+        var clock = await CreateClockAsync(null);
+
+        Assert.Null(clock.EntryChoice(new DateTime(2026, 11, 1, 1, 30, 0), choice: null));
+    }
+
+    private static async Task<AgencyClock> CreateClockAsync(string? timeZoneId, DateTime? now = null, Dictionary<string, string>? settings = null)
+    {
+        var values = settings ?? new Dictionary<string, string>();
+        if (timeZoneId is not null)
+            values[ConfigurationKeys.TimeZoneId] = timeZoneId;
         var clock = new AgencyClock(
             new FakeAgencyConfigurationService(values),
             NullLogger<AgencyClock>.Instance,

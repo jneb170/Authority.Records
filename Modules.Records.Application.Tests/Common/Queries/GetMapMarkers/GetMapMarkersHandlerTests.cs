@@ -123,10 +123,41 @@ public sealed class GetMapMarkersHandlerTests
     }
 
     [Fact]
-    public async Task Handle_FiltersArrestsAndCitations_ByAgencyLocalSince()
+    public async Task Handle_FiltersArrestsAndCitations_ByUtcInstant()
     {
-        // ArrestedAt / IssueDate are agency wall-clock times. Window start: 20:00 UTC = 15:00 CDT.
-        // A 16:00 local arrest is inside the window even though 16:00 < 20:00 numerically.
+        // #134 step 4: arrest and issue times are compared as UTC instants. Window start: 20:00 UTC = 15:00 CDT.
+        // A 16:00 CDT arrest (21:00 UTC) is inside the window; a 14:00 CDT one (19:00 UTC) is not.
+        await using var db = MapMarkersTestDbContext.Create();
+        var jurisdictionId = Guid.NewGuid();
+        var agencyId       = Guid.NewGuid();
+        var locationId     = Guid.NewGuid();
+
+        db.LocationReadModels.Add(CreateLocation(locationId, jurisdictionId, "39.0,-95.0"));
+        var inside = CreateArrest(Guid.NewGuid(), 2001, jurisdictionId, agencyId, locationId, new DateTime(2026, 5, 24, 16, 0, 0));
+        inside.ApplyRecordedTime(new DateTime(2026, 5, 24, 21, 0, 0, DateTimeKind.Utc), -300, "America/Chicago", false);
+        var outside = CreateArrest(Guid.NewGuid(), 2002, jurisdictionId, agencyId, locationId, new DateTime(2026, 5, 24, 14, 0, 0));
+        outside.ApplyRecordedTime(new DateTime(2026, 5, 24, 19, 0, 0, DateTimeKind.Utc), -300, "America/Chicago", false);
+        var citation = CreateCitation(Guid.NewGuid(), 3001, jurisdictionId, agencyId, locationId, new DateTime(2026, 5, 24, 16, 0, 0));
+        citation.ApplyRecordedTime(new DateTime(2026, 5, 24, 21, 0, 0, DateTimeKind.Utc), -300, "America/Chicago", "America/Chicago", false);
+        db.ArrestReadModels.AddRange(inside, outside);
+        db.CitationReadModels.Add(citation);
+        await db.SaveChangesAsync();
+
+        var handler = new GetMapMarkersHandler(db, new FakeTenantProvider(jurisdictionId, agencyId));
+        var query = new GetMapMarkersQuery(jurisdictionId, Since: new DateTime(2026, 5, 24, 20, 0, 0, DateTimeKind.Utc));
+
+        var result = await handler.Handle(query, CancellationToken.None);
+
+        Assert.Equal(new long[] { 2001, 3001 }, result.Select(r => r.RecordNumber).OrderBy(n => n));
+        Assert.All(result, r => Assert.Equal(new DateTime(2026, 5, 24, 21, 0, 0), r.OccurredAt));
+    }
+
+    [Fact]
+    public async Task Handle_ReadsRowsNotYetBackfilled_InTheAgencysZone()
+    {
+        // #134: until the startup backfill reaches them, arrests and citations have no instant. The 16:00 legacy
+        // arrest is 21:00 UTC in the default zone (Central, CDT in May), so it is inside a window from 20:00 UTC,
+        // and its marker carries that instant; the 14:00 one (19:00 UTC) is not.
         await using var db = MapMarkersTestDbContext.Create();
         var jurisdictionId = Guid.NewGuid();
         var agencyId       = Guid.NewGuid();
@@ -139,14 +170,17 @@ public sealed class GetMapMarkersHandlerTests
         await db.SaveChangesAsync();
 
         var handler = new GetMapMarkersHandler(db, new FakeTenantProvider(jurisdictionId, agencyId));
-        var query = new GetMapMarkersQuery(
-            jurisdictionId,
-            Since: new DateTime(2026, 5, 24, 20, 0, 0, DateTimeKind.Utc),
-            SinceAgencyLocal: new DateTime(2026, 5, 24, 15, 0, 0));
+        var query = new GetMapMarkersQuery(jurisdictionId, Since: new DateTime(2026, 5, 24, 20, 0, 0, DateTimeKind.Utc));
 
         var result = await handler.Handle(query, CancellationToken.None);
 
         Assert.Equal(new long[] { 2001, 3001 }, result.Select(r => r.RecordNumber).OrderBy(n => n));
+        Assert.All(result, r => Assert.Equal(new DateTime(2026, 5, 24, 21, 0, 0, DateTimeKind.Utc), r.OccurredAt));
+        Assert.All(result, r => Assert.Equal(DateTimeKind.Utc, r.OccurredAt.Kind));
+
+        var count = await new CountMapMarkersHandler(db, new FakeTenantProvider(jurisdictionId, agencyId)).Handle(
+            new CountMapMarkersQuery(jurisdictionId, query.Since), CancellationToken.None);
+        Assert.Equal(2, count);
     }
 
     private static LocationReadModel CreateLocation(Guid id, Guid jurisdictionId, string? coordinates) =>

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -14,16 +15,19 @@ public sealed class CreateCitationHandler : IRequestHandler<CreateCitationComman
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IAgencyTimeZoneProvider? _agencyTimeZones;
+    private readonly ILocalTimeEntryPolicyProvider? _entryPolicies;
 
     public CreateCitationHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
-        IAgencyTimeZoneProvider? agencyTimeZones = null)
+        IAgencyTimeZoneProvider? agencyTimeZones = null,
+        ILocalTimeEntryPolicyProvider? entryPolicies = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         // #134: the agency zone, read on every save (no cache), which the citation keeps as its own.
         _agencyTimeZones = agencyTimeZones;
+        _entryPolicies = entryPolicies;
     }
 
     public async Task<long> Handle(CreateCitationCommand request, CancellationToken cancellationToken)
@@ -39,13 +43,20 @@ public sealed class CreateCitationHandler : IRequestHandler<CreateCitationComman
             ? await TryGenerateCitationNumAsync(cancellationToken)
             : request.CitationNum;
 
-        var citation = new Citation(
-            jurisdictionId,
+        // #134: the time is read in the zone the screen showed, under the agency's policy, and the citation keeps that
+        // zone. A date entered with "time unknown" is midnight in the zone.
+        var issuedAtLocal = request.IssueTimeUnknown ? request.IssueDate.Date : request.IssueDate;
+        var entered = EnteredRecordTime.Read(
+            issuedAtLocal,
+            EntryTimeZone.Resolve(request.EntryTimeZoneId, () => _agencyTimeZones?.GetTimeZone(agencyId)),
+            request.IssueTimeUnknown ? null : request.IssueDateChoice,
+            _entryPolicies,
             agencyId,
-            request.Description,
-            request.IssueDate,
-            citationNum,
-            _agencyTimeZones?.GetTimeZone(agencyId));
+            nameof(request.IssueDate));
+
+        var citation = entered is { } issuedAt
+            ? new Citation(jurisdictionId, agencyId, request.Description, issuedAt, request.IssueTimeUnknown, citationNum)
+            : new Citation(jurisdictionId, agencyId, request.Description, issuedAtLocal, citationNum);
 
         _dbContext.Citations.Add(citation);
 

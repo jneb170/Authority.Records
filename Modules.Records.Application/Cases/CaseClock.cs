@@ -12,23 +12,6 @@ namespace Modules.Records.Application.Cases;
 /// <param name="InCustodyFilingDays">The prosecutor's in-custody filing deadline in days from the arrest; 0 when not set.</param>
 public sealed record CaseClock(DateTime NowUtc, TimeZoneInfo TimeZone, int StalledAfterDays, int SupplementIntervalDays, int InCustodyFilingDays = 0)
 {
-    /// <summary>
-    /// An arrest's time in UTC. Arrest times are stored as the agency's wall-clock time, the way the
-    /// arrest screen enters them.
-    /// </summary>
-    public DateTime ArrestTimeToUtc(DateTime agencyLocal) => AgencyLocalToUtc(agencyLocal, TimeZone);
-
-    public static DateTime AgencyLocalToUtc(DateTime agencyLocal, TimeZoneInfo zone)
-    {
-        if (agencyLocal.Kind == DateTimeKind.Utc)
-            return agencyLocal;
-        var local = DateTime.SpecifyKind(agencyLocal, DateTimeKind.Unspecified);
-        // A time in the spring-forward gap doesn't exist; read it with the standard offset.
-        return zone.IsInvalidTime(local)
-            ? DateTime.SpecifyKind(local - zone.BaseUtcOffset, DateTimeKind.Utc)
-            : TimeZoneInfo.ConvertTimeToUtc(local, zone);
-    }
-
     /// <summary>A draft whose in-custody defendant was arrested before this time is past the filing deadline; null when there is none.</summary>
     public DateTime? InCustodyFilingCutoffUtc => InCustodyFilingDays > 0 ? NowUtc.AddDays(-(InCustodyFilingDays + 1)) : null;
 

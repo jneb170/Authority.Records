@@ -32,9 +32,9 @@ public enum LocalTimeReading
 /// the wall-clock time the officer saw, with its label, whatever the agency's zone is later set to.
 /// </summary>
 /// <remarks>
-/// It replaces the separate conversions in the UI clock, <c>CaseClock</c> and the datetime-local helper. While
-/// #134 step 4 is pending, writers fill the new columns from it beside the old ones and readers still read the
-/// old columns.
+/// It replaces the separate conversions in the UI clock, <c>CaseClock</c> and the datetime-local helper. Since #134
+/// step 4 the readers read the new columns through it (<see cref="FromStored"/>); the old wall-clock columns are still
+/// written beside them until step 5 drops them.
 /// </remarks>
 public readonly record struct AgencyLocalTime
 {
@@ -117,6 +117,51 @@ public readonly record struct AgencyLocalTime
         return new AgencyLocalTime(utc, Minutes(wallClock - utc), ianaId, LocalTimeReading.Exact);
     }
 
+    /// <summary>
+    /// A record's stored time (#134 step 4): its UTC column, the offset in force when it was entered, and the zone it
+    /// keeps. Null when the instant or offset is empty (a row the startup backfill has not reached yet).
+    /// </summary>
+    public static AgencyLocalTime? FromStored(DateTime? utc, short? offsetMinutes, string? timeZoneId)
+    {
+        if (utc is not { } stored || offsetMinutes is not { } offset)
+            return null;
+
+        var instant = stored.Kind == DateTimeKind.Local ? stored.ToUniversalTime() : DateTime.SpecifyKind(stored, DateTimeKind.Utc);
+        return new AgencyLocalTime(instant, offset, timeZoneId ?? string.Empty, LocalTimeReading.Exact);
+    }
+
+    /// <summary>
+    /// The label printed beside the time: the abbreviation of the record's own zone at the instant ("CDT"), taken from
+    /// the stored offset, or the offset itself ("UTC-05:00") when this host does not know the zone or its rules now
+    /// give another offset at that instant.
+    /// </summary>
+    public string ZoneLabel
+    {
+        get
+        {
+            if (AgencyTimeZone.TryFind(TimeZoneId, out var zone)
+                && Minutes(zone.GetUtcOffset(Utc)) == OffsetMinutes)
+                return AgencyTimeZone.Abbreviation(zone, Utc);
+
+            var offset = TimeSpan.FromMinutes(OffsetMinutes);
+            return $"UTC{(offset < TimeSpan.Zero ? "-" : "+")}{offset.Duration():hh\\:mm}";
+        }
+    }
+
+    /// <summary>
+    /// The answer to give for <see cref="Local"/> so that it is read back as this instant: the daylight or standard
+    /// occurrence when the wall-clock time happens twice in <paramref name="zone"/>, else null. Used where a known
+    /// instant is sent back through an entry command (the demo seed).
+    /// </summary>
+    public AmbiguousTimeChoice? ChoiceIn(TimeZoneInfo zone)
+    {
+        if (!IsAmbiguous(Local, zone))
+            return null;
+
+        var offsets = zone.GetAmbiguousTimeOffsets(Local);
+        return OffsetMinutes == Minutes(offsets.Max()) ? AmbiguousTimeChoice.Daylight : AmbiguousTimeChoice.Standard;
+    }
+
     /// <summary>True when <paramref name="local"/> happens twice in <paramref name="zone"/>.</summary>
     public static bool IsAmbiguous(DateTime local, TimeZoneInfo zone)
         => zone.IsAmbiguousTime(DateTime.SpecifyKind(local, DateTimeKind.Unspecified));
@@ -129,7 +174,7 @@ public readonly record struct AgencyLocalTime
 }
 
 /// <summary>
-/// The rules a record follows for its own zone while the #134 columns are dual-written (step 2 and 3).
+/// The rules a record follows for its own zone while the #134 columns are written beside the old ones (until step 5).
 /// </summary>
 public static class RecordTimeZone
 {
@@ -177,6 +222,21 @@ public static class RecordTimeZone
             // Reporting must never stop a record from being saved.
         }
     }
+
+    /// <summary>
+    /// The wall-clock time a record's stored instant and offset name, or <paramref name="wallClock"/> (the old column)
+    /// when the row has not been backfilled. The two differ only for a legacy time in a spring-forward gap, which the
+    /// backfill stored as the time after the gap; screens show, and saves send back, this one.
+    /// </summary>
+    public static DateTime StoredWallClock(DateTime wallClock, DateTime? utc, short? offsetMinutes)
+        => AgencyLocalTime.FromStored(utc, offsetMinutes, null)?.Local ?? wallClock;
+
+    /// <summary>
+    /// Whether <paramref name="local"/>, sent back by a save, is the record's stored time unchanged: equal to the old
+    /// column or to the wall-clock time its instant and offset name (<see cref="StoredWallClock"/>).
+    /// </summary>
+    public static bool IsSameWallClock(DateTime local, DateTime wallClock, DateTime? utc, short? offsetMinutes)
+        => local == wallClock || local == StoredWallClock(wallClock, utc, offsetMinutes);
 
     /// <summary>
     /// The zone to read a record's time in when the record is saved, and the zone id the record keeps (#134).

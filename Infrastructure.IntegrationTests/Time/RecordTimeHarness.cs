@@ -90,6 +90,9 @@ public abstract class RecordTimeHarness : IDisposable
     protected Task SetAgencyTimeZoneAsync(string zoneId)
         => Send(new SetAgencyConfigurationCommand(ConfigurationKeys.TimeZoneId, zoneId));
 
+    protected Task SetAgencySettingAsync(string key, string value)
+        => Send(new SetAgencyConfigurationCommand(key, value));
+
     protected async Task<Guid> CreateNameAsync()
     {
         var record = (await Send(new CreateNameCommand(
@@ -98,15 +101,16 @@ public abstract class RecordTimeHarness : IDisposable
         return (await Send(new GetNameByRecordNumberQuery(record)))!.Id;
     }
 
-    protected async Task<Arrest> CreateArrestAsync(DateTime arrestedAt, Guid? nameId = null)
+    protected async Task<Arrest> CreateArrestAsync(DateTime arrestedAt, Guid? nameId = null, AmbiguousTimeChoice? choice = null, bool timeUnknown = false)
     {
-        var record = await Send(new CreateArrestCommand(nameId ?? await CreateNameAsync(), arrestedAt, []));
+        var record = await Send(new CreateArrestCommand(nameId ?? await CreateNameAsync(), arrestedAt, [],
+            ArrestedAtChoice: choice, ArrestedAtTimeUnknown: timeUnknown));
         return await Query(db => db.Arrests.AsNoTracking().SingleAsync(a => a.RecordNumber == record));
     }
 
-    protected async Task<Citation> CreateCitationAsync(DateTime issuedAt)
+    protected async Task<Citation> CreateCitationAsync(DateTime issuedAt, AmbiguousTimeChoice? choice = null, bool timeUnknown = false)
     {
-        var record = await Send(new CreateCitationCommand("Speeding", issuedAt, []));
+        var record = await Send(new CreateCitationCommand("Speeding", issuedAt, [], IssueDateChoice: choice, IssueTimeUnknown: timeUnknown));
         return await Query(db => db.Citations.AsNoTracking().SingleAsync(c => c.RecordNumber == record));
     }
 

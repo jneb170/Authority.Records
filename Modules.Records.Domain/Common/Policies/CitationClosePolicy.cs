@@ -24,12 +24,12 @@ public sealed class CitationClosePolicy : IClosePolicy<Citation>
     {
         if (isForced) return;
 
-        // IssueDate is agency wall-clock time, so compare it with the agency's "now", not UTC.
-        var agencyNow = AgencyTimeZone.ToAgencyTime(_clock.UtcNow, _agencyTimeZones.GetTimeZone(aggregate.AgencyId));
+        // Compared as UTC instants (#134). The agency's zone reads a row the startup backfill has not reached.
+        var fallbackZone = _agencyTimeZones.GetTimeZone(aggregate.AgencyId);
 
         var specs = new List<ISpecification<Citation>>
         {
-            new IssueDateNotFutureSpecification(agencyNow)
+            new IssueDateNotFutureSpecification(_clock.UtcNow, fallbackZone)
         };
 
         var errors = specs

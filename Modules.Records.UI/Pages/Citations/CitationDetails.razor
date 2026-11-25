@@ -261,11 +261,22 @@ else if (_citation is not null)
                         <ValidationMessage For="() => _editVm.Description" />
                     </FormField>
                 </div>
-                <FormField Label="@($"Issue Date ({Clock.ZoneLabel(_editVm.IssueDate)})")" For="cit-issue">
+                <FormField Label="@($"Issue Date ({IssueDateZoneLabel})")" For="cit-issue">
                     <input id="cit-issue" type="datetime-local" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                            readonly="@(!_modifyMode)"
                            value="@DateTimeLocalInputHelper.Format(_editVm.IssueDate)"
+                           aria-describedby="@(IssueTimeUnknown ? "cit-issue-unknown" : null)"
                            @onchange="OnIssueDateChanged" />
+                    @if (IssueTimeUnknown)
+                    {
+                        <div id="cit-issue-unknown" class="form-text mt-0">Time of day unknown; only the date was entered.</div>
+                    }
+                    @if (_modifyMode)
+                    {
+                        <EnteredTimePrompt IdPrefix="cit-issue" Local="IssueDateEntered"
+                                           Choice="_issueDateChoice" ChoiceChanged="c => _issueDateChoice = c"
+                                           UseSuggested="t => { _editVm.IssueDate = t; _issueDateChoice = null; _issueDateTyped = true; }" />
+                    }
                     <ValidationMessage For="() => _editVm.IssueDate" />
                 </FormField>
                 <div>
@@ -760,7 +771,7 @@ else if (_citation is not null)
                                placeholder="—" />
                     </div>
                     <div class="col-sm-6 col-md-4">
-                        <label for="citation-details-court-appearance" class="form-label mb-1">Court Appearance (@Clock.ZoneLabel(_editTexasCourtAppearanceDateTime ?? Clock.Now))</label>
+                        <label for="citation-details-court-appearance" class="form-label mb-1">Court Appearance (@CourtAppearanceZoneLabel)</label>
                         <input id="citation-details-court-appearance" type="datetime-local" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                readonly="@(!_modifyMode)"
                                value="@(_editTexasCourtAppearanceDateTime.HasValue ? DateTimeLocalInputHelper.Format(_editTexasCourtAppearanceDateTime.Value) : string.Empty)"
@@ -1180,6 +1191,8 @@ else if (_citation is not null)
             _editNameRecordNumber = _citation.DefendantNameRecordNumber;
             _editVm.Description = _citation.Description;
             _editVm.IssueDate   = _citation.IssueDate;
+            _issueDateTyped = false;
+            _issueDateChoice = null;
             _editVm.CitationNum = _citation.CitationNum;
             _editCourtId     = _citation.CourtId;
             _editLocationId  = _citation.LocationId;
@@ -1211,6 +1224,8 @@ else if (_citation is not null)
                 _editNameRecordNumber = _citation.DefendantNameRecordNumber;
                 _editVm.Description = _citation.Description;
                 _editVm.IssueDate   = _citation.IssueDate;
+                _issueDateTyped = false;
+                _issueDateChoice = null;
                 _editVm.CitationNum = _citation.CitationNum;
                 _editCourtId     = _citation.CourtId;
                 _editLocationId  = _citation.LocationId;
@@ -1318,6 +1333,8 @@ else if (_citation is not null)
             _editNameRecordNumber = _citation?.DefendantNameRecordNumber;
             _editVm.Description = _citation?.Description ?? string.Empty;
             _editVm.IssueDate   = _citation?.IssueDate ?? Clock.Now;
+            _issueDateTyped = false;
+            _issueDateChoice = null;
             _editVm.CitationNum = _citation?.CitationNum ?? string.Empty;
             _editCourtId     = _citation?.CourtId;
             _editLocationId  = _citation?.LocationId;
@@ -1361,6 +1378,7 @@ else if (_citation is not null)
             _editNameId,
             _editVm.Description,
             _editVm.IssueDate,
+            _issueDateChoice,
             _editVm.CitationNum,
             _editCourtId,
             _editLocationId,
@@ -1472,8 +1490,43 @@ else if (_citation is not null)
         if (DateTimeLocalInputHelper.TryParse(e.Value?.ToString(), out var issueDate))
         {
             _editVm.IssueDate = issueDate;
+            _issueDateChoice = null;
+            _issueDateTyped = true;
         }
     }
+
+    // #134 step 4: the user's answer when a typed issue time happened twice as the clocks went back.
+    private AmbiguousTimeChoice? _issueDateChoice;
+
+    /// <summary>The typed issue time when it differs from the stored one (only then is it read and checked again).</summary>
+    // Set when the user types the issue time in this edit, even back to the stored value, so a repeated hour can be
+    // answered again (to correct CDT to CST, say).
+    private bool _issueDateTyped;
+
+    private DateTime? IssueDateEntered => _citation is null || _issueDateTyped || _editVm.IssueDate != _citation.IssueDate ? _editVm.IssueDate : null;
+
+    private bool IssueTimeUnknown => _citation is { IssuedAtTimeUnknown: true } && _editVm.IssueDate == _citation.IssueDate;
+
+    /// <summary>
+    /// The stored issue time carries the zone it was entered in (#134); a time being entered is read in the agency's
+    /// zone, labelled at the instant it will be saved as.
+    /// </summary>
+    private string IssueDateZoneLabel =>
+        IssueDateEntered is { } typed
+            ? Clock.ReadEntry(typed, _issueDateChoice) is { IsResolved: true } read
+                ? AgencyTimeZone.Abbreviation(Clock.TimeZone, read.Time!.Value.Utc)
+                : Clock.ZoneLabel(typed)
+            : _citation?.IssuedAtZone ?? Clock.ZoneLabel(_editVm.IssueDate);
+
+    /// <summary>
+    /// The court appearance keeps the zone it was entered in (#134); a court time being entered is read in the
+    /// agency's zone.
+    /// </summary>
+    private string CourtAppearanceZoneLabel =>
+        _editTexasCourtAppearanceDateTime is { } court && court == _citation?.OffenseDetails?.CourtAppearanceDateTime
+            && _citation.CourtAppearanceZone is { } stored
+            ? stored
+            : Clock.ZoneLabel(_editTexasCourtAppearanceDateTime ?? Clock.Now);
 
     private Task SaveRecordAsync() => TrySaveAsync();
 
@@ -1486,6 +1539,12 @@ else if (_citation is not null)
         // show their error inline and the save is aborted.
         if (!_editContext.Validate())
             return false;
+
+        if (IssueDateEntered is { } typedTime && Clock.ReadEntry(typedTime, _issueDateChoice) is { IsResolved: false } unread)
+        {
+            _actionError = unread.Message;
+            return false;
+        }
 
         try
         {
@@ -1509,7 +1568,8 @@ else if (_citation is not null)
                 _pendingChargeRemoves.ToArray(),
                 // #134: the zone the issue and court appearance inputs are labelled with, which this circuit's
                 // clock may still hold after an admin changes the agency's zone; times entered are read in it.
-                AgencyTimeZone.IanaId(Clock.TimeZone));
+                AgencyTimeZone.IanaId(Clock.TimeZone),
+                IssueDateEntered is { } enteredTime ? Clock.EntryChoice(enteredTime, _issueDateChoice) : null);
             await LoadAsync();
             _editSnapshot = ComputeEditSnapshot();
             ClearPendingChanges();

@@ -13,12 +13,12 @@ namespace Modules.Records.Domain.Entities
         public Guid JurisdictionId { get; private set; }
         public Guid AgencyId { get; private set; }
         public Guid? NameId { get; private set; }
-        /// <summary>When the arrest was made, in the agency's local wall-clock time, as entered on the record screens (not UTC, unlike <c>CreatedAt</c>/<c>ModifiedAt</c>). Display and print it as stored; do not convert it with the agency time zone.</summary>
+        /// <summary>When the arrest was made, as the wall-clock time in the arrest's own zone (<see cref="TimeZoneId"/>). Kept beside the #134 columns until step 5 drops it; readers use <see cref="ArrestedAtUtc"/> and its offset, which name the same time.</summary>
         public DateTime ArrestedAt { get; private set; }
 
         /// <summary>
         /// <see cref="ArrestedAt"/> as a UTC instant, read in <see cref="TimeZoneId"/> (#134, option A). Written
-        /// beside <see cref="ArrestedAt"/>, which readers still use until #134 step 4. Null until backfilled.
+        /// beside <see cref="ArrestedAt"/>; readers use this since #134 step 4. Null until backfilled.
         /// </summary>
         public DateTime? ArrestedAtUtc { get; private set; }
 
@@ -79,6 +79,23 @@ namespace Modules.Records.Domain.Entities
         /// stay empty until the startup backfill fills them.
         /// </param>
         public Arrest(Guid jurisdictionId, Guid agencyId, Guid? nameId, DateTime arrestedAt, string arrestNum, Guid? primaryIncidentId, TimeZoneInfo? agencyTimeZone = null)
+            : this(jurisdictionId, agencyId, nameId, arrestedAt, arrestNum, primaryIncidentId, agencyTimeZone, enteredTime: null, timeUnknown: null)
+        {
+        }
+
+        /// <summary>
+        /// An arrest whose time the entry screen has already read (#134 step 4): <paramref name="arrestedAt"/> holds the
+        /// instant, its offset and the zone it was entered in, with any ambiguous or nonexistent wall-clock time settled
+        /// under the agency's policy. <paramref name="timeUnknown"/> records that the officer entered a date with no
+        /// time of day, which is then midnight in the zone.
+        /// </summary>
+        public Arrest(Guid jurisdictionId, Guid agencyId, Guid? nameId, AgencyLocalTime arrestedAt, bool timeUnknown, string arrestNum, Guid? primaryIncidentId)
+            : this(jurisdictionId, agencyId, nameId, arrestedAt.Local, arrestNum, primaryIncidentId, agencyTimeZone: null, enteredTime: arrestedAt, timeUnknown: timeUnknown)
+        {
+        }
+
+        private Arrest(Guid jurisdictionId, Guid agencyId, Guid? nameId, DateTime arrestedAt, string arrestNum, Guid? primaryIncidentId,
+            TimeZoneInfo? agencyTimeZone, AgencyLocalTime? enteredTime, bool? timeUnknown)
         {
             Id = Guid.NewGuid();
             JurisdictionId = jurisdictionId;
@@ -89,7 +106,7 @@ namespace Modules.Records.Domain.Entities
             PrimaryIncidentId = primaryIncidentId;
 
             Status = RecordStatus.Draft;
-            RecordArrestTime(agencyTimeZone, timeEntered: true);
+            RecordArrestTime(agencyTimeZone, timeEntered: true, enteredTime, timeUnknown);
 
             AddDomainEvent(new ArrestCreatedDomainEvent(
                 Id, JurisdictionId, NameId, ArrestedAt, ArrestNum, PrimaryIncidentId,
@@ -121,7 +138,12 @@ namespace Modules.Records.Domain.Entities
         /// screen that shows the agency's zone, so it is read in that zone, which becomes the arrest's. When it
         /// does not change the arrest keeps its own zone, or takes this one if it has none yet.
         /// </param>
-        public void UpdateDetails(Guid? nameId, DateTime arrestedAt, Guid? arrestTypeId, string arrestNum, Guid? primaryIncidentId, IModificationContext context, TimeZoneInfo? agencyTimeZone = null)
+        /// <param name="enteredTime">
+        /// The arrest time as the entry screen read it, when it was entered or changed in this save (#134 step 4). It
+        /// replaces <paramref name="arrestedAt"/> and becomes the arrest's instant, offset and zone, and the arrest's
+        /// time is then known. Null when the time was not entered: the arrest keeps its own.
+        /// </param>
+        public void UpdateDetails(Guid? nameId, DateTime arrestedAt, Guid? arrestTypeId, string arrestNum, Guid? primaryIncidentId, IModificationContext context, TimeZoneInfo? agencyTimeZone = null, AgencyLocalTime? enteredTime = null)
         {
             // As for incidents and citations: past Draft, only the lock holder saves. Without this a
             // user whose lock was taken over (#127) would silently overwrite the new holder's work.
@@ -130,13 +152,16 @@ namespace Modules.Records.Domain.Entities
             if (Status != RecordStatus.Draft)
                 EnsureUserOwnsLock(context.UserId);
 
-            var timeEntered = arrestedAt != ArrestedAt;
+            if (enteredTime is { } entered)
+                arrestedAt = entered.Local;
+
+            var timeEntered = enteredTime is not null || !RecordTimeZone.IsSameWallClock(arrestedAt, ArrestedAt, ArrestedAtUtc, ArrestedAtOffsetMinutes);
             NameId       = nameId;
             ArrestedAt   = arrestedAt;
             ArrestTypeId = arrestTypeId;
             ArrestNum    = arrestNum;
             PrimaryIncidentId = primaryIncidentId;
-            RecordArrestTime(agencyTimeZone, timeEntered);
+            RecordArrestTime(agencyTimeZone, timeEntered, enteredTime, timeUnknown: enteredTime is null ? null : false);
 
             AddDomainEvent(new ArrestDetailsUpdatedDomainEvent(
                 Id,
@@ -158,13 +183,35 @@ namespace Modules.Records.Domain.Entities
         /// Writes <see cref="ArrestedAt"/> into the #134 columns beside it: the instant, its offset and the zone.
         /// A time just entered (<paramref name="timeEntered"/>) is read in the agency's zone, which the entry
         /// screen showed, and that zone becomes the arrest's (see <see cref="RecordTimeZone.ForWrite"/>); an
-        /// unchanged time is read in the arrest's own zone. A time in the repeated fall-back hour is read as
+        /// unchanged time keeps its instant and offset, or is read in the arrest's own zone when it has none yet. A time in the repeated fall-back hour is read as
         /// standard time and one in the spring-forward gap is moved forward, as the existing readers of
         /// <see cref="ArrestedAt"/> do, so both columns name the same instant.
         /// </summary>
-        private void RecordArrestTime(TimeZoneInfo? agencyTimeZone, bool timeEntered)
+        /// <param name="enteredTime">A time the entry screen already read: it is stored as it is.</param>
+        /// <param name="timeUnknown">
+        /// Whether the officer said the time of day is unknown. Null for a caller that does not say: a time just
+        /// entered at exactly midnight is then taken as unknown (<see cref="RecordTimeZone.IsTimeNotEntered"/>), and
+        /// an unchanged time keeps its flag.
+        /// </param>
+        private void RecordArrestTime(TimeZoneInfo? agencyTimeZone, bool timeEntered, AgencyLocalTime? enteredTime = null, bool? timeUnknown = null)
         {
-            ArrestedAtTimeUnknown = RecordTimeZone.IsTimeNotEntered(ArrestedAt);
+            if (enteredTime is { } entered)
+            {
+                ArrestedAt = entered.Local;
+                ArrestedAtUtc = entered.Utc;
+                ArrestedAtOffsetMinutes = entered.OffsetMinutes;
+                TimeZoneId = entered.TimeZoneId;
+                ArrestedAtTimeUnknown = timeUnknown ?? false;
+                return;
+            }
+
+            ArrestedAtTimeUnknown = timeUnknown
+                ?? (timeEntered ? RecordTimeZone.IsTimeNotEntered(ArrestedAt) : ArrestedAtTimeUnknown);
+
+            // An unchanged time keeps the instant and offset it has: reading its wall-clock time again would take the
+            // standard-time reading of a repeated hour and undo the occurrence the user chose.
+            if (!timeEntered && ArrestedAtUtc is not null && ArrestedAtOffsetMinutes is not null)
+                return;
 
             var zone = RecordTimeZone.ForWrite(TimeZoneId, agencyTimeZone, timeEntered, out var recordTimeZoneId);
             TimeZoneId = recordTimeZoneId;

@@ -32,33 +32,33 @@ public sealed class AgencyFutureDateValidationTests
 
     [Theory]
     [MemberData(nameof(Cases))]
-    public void CreateArrest_ComparesWithAgencyClock(DateTime arrestedAt, bool valid)
+    public async Task CreateArrest_ComparesWithAgencyClock(DateTime arrestedAt, bool valid)
     {
         IValidator<CreateArrestCommand> sut = new CreateArrestCommandValidator(TestAgencyClocks.Central(NowUtc));
 
-        var result = sut.Validate(new CreateArrestCommand(Guid.NewGuid(), arrestedAt, []));
+        var result = await sut.ValidateAsync(new CreateArrestCommand(Guid.NewGuid(), arrestedAt, []));
 
         Assert.Equal(valid, result.IsValid);
     }
 
     [Theory]
     [MemberData(nameof(Cases))]
-    public void UpdateArrestDetails_ComparesWithAgencyClock(DateTime arrestedAt, bool valid)
+    public async Task UpdateArrestDetails_ComparesWithAgencyClock(DateTime arrestedAt, bool valid)
     {
         IValidator<UpdateArrestDetailsCommand> sut = new UpdateArrestDetailsCommandValidator(TestAgencyClocks.Central(NowUtc));
 
-        var result = sut.Validate(new UpdateArrestDetailsCommand(Guid.NewGuid(), Guid.NewGuid(), arrestedAt, null));
+        var result = await sut.ValidateAsync(new UpdateArrestDetailsCommand(Guid.NewGuid(), Guid.NewGuid(), arrestedAt, null));
 
         Assert.Equal(valid, result.IsValid);
     }
 
     [Theory]
     [MemberData(nameof(Cases))]
-    public void SaveArrestPage_ComparesWithAgencyClock(DateTime arrestedAt, bool valid)
+    public async Task SaveArrestPage_ComparesWithAgencyClock(DateTime arrestedAt, bool valid)
     {
         IValidator<SaveArrestPageCommand> sut = new SaveArrestPageCommandValidator(TestAgencyClocks.Central(NowUtc));
 
-        var result = sut.Validate(new SaveArrestPageCommand(
+        var result = await sut.ValidateAsync(new SaveArrestPageCommand(
             ArrestId: Guid.NewGuid(),
             NameId: Guid.NewGuid(),
             ArrestedAt: arrestedAt,
@@ -70,22 +70,22 @@ public sealed class AgencyFutureDateValidationTests
 
     [Theory]
     [MemberData(nameof(Cases))]
-    public void CreateCitation_ComparesWithAgencyClock(DateTime issueDate, bool valid)
+    public async Task CreateCitation_ComparesWithAgencyClock(DateTime issueDate, bool valid)
     {
         IValidator<CreateCitationCommand> sut = new CreateCitationCommandValidator(TestAgencyClocks.Central(NowUtc));
 
-        var result = sut.Validate(new CreateCitationCommand("Traffic stop", issueDate, []));
+        var result = await sut.ValidateAsync(new CreateCitationCommand("Traffic stop", issueDate, []));
 
         Assert.Equal(valid, result.IsValid);
     }
 
     [Theory]
     [MemberData(nameof(Cases))]
-    public void SaveCitationPage_ComparesWithAgencyClock(DateTime issueDate, bool valid)
+    public async Task SaveCitationPage_ComparesWithAgencyClock(DateTime issueDate, bool valid)
     {
         IValidator<SaveCitationPageCommand> sut = new SaveCitationPageCommandValidator(TestAgencyClocks.Central(NowUtc));
 
-        var result = sut.Validate(new SaveCitationPageCommand(
+        var result = await sut.ValidateAsync(new SaveCitationPageCommand(
             CitationId: Guid.NewGuid(),
             DefendantNameId: null,
             Description: "Traffic stop",
@@ -113,11 +113,11 @@ public sealed class AgencyFutureDateValidationTests
 
     [Theory]
     [MemberData(nameof(ZoneChangeCases))]
-    public void SaveArrestPage_ComparesInTheZoneTheTimeWasEnteredIn(string agencyZone, string entryZone, DateTime arrestedAt, bool valid)
+    public async Task SaveArrestPage_ComparesInTheZoneTheTimeWasEnteredIn(string agencyZone, string entryZone, DateTime arrestedAt, bool valid)
     {
         IValidator<SaveArrestPageCommand> sut = new SaveArrestPageCommandValidator(TestAgencyClocks.InZone(agencyZone, NowUtc));
 
-        var result = sut.Validate(new SaveArrestPageCommand(
+        var result = await sut.ValidateAsync(new SaveArrestPageCommand(
             ArrestId: Guid.NewGuid(),
             NameId: Guid.NewGuid(),
             ArrestedAt: arrestedAt,
@@ -130,11 +130,11 @@ public sealed class AgencyFutureDateValidationTests
 
     [Theory]
     [MemberData(nameof(ZoneChangeCases))]
-    public void SaveCitationPage_ComparesInTheZoneTheTimeWasEnteredIn(string agencyZone, string entryZone, DateTime issueDate, bool valid)
+    public async Task SaveCitationPage_ComparesInTheZoneTheTimeWasEnteredIn(string agencyZone, string entryZone, DateTime issueDate, bool valid)
     {
         IValidator<SaveCitationPageCommand> sut = new SaveCitationPageCommandValidator(TestAgencyClocks.InZone(agencyZone, NowUtc));
 
-        var result = sut.Validate(new SaveCitationPageCommand(
+        var result = await sut.ValidateAsync(new SaveCitationPageCommand(
             CitationId: Guid.NewGuid(),
             DefendantNameId: null,
             Description: "Traffic stop",
@@ -147,13 +147,13 @@ public sealed class AgencyFutureDateValidationTests
     }
 
     [Fact]
-    public void CentralAgency_LateEvening_UtcTomorrowIsStillTheFuture()
+    public async Task CentralAgency_LateEvening_UtcTomorrowIsStillTheFuture()
     {
         // 03:00 UTC on 25 Nov is 21:00 CST on 24 Nov: UTC has rolled over, the agency has not.
         var sut = new CreateArrestCommandValidator(TestAgencyClocks.Central(new DateTime(2026, 11, 25, 3, 0, 0, DateTimeKind.Utc)));
 
-        Assert.True(sut.Validate(new CreateArrestCommand(Guid.NewGuid(), new DateTime(2026, 11, 24, 20, 59, 0), [])).IsValid);
-        Assert.False(sut.Validate(new CreateArrestCommand(Guid.NewGuid(), new DateTime(2026, 11, 24, 22, 0, 0), [])).IsValid);
-        Assert.False(sut.Validate(new CreateArrestCommand(Guid.NewGuid(), new DateTime(2026, 11, 25), [])).IsValid);
+        Assert.True((await sut.ValidateAsync(new CreateArrestCommand(Guid.NewGuid(), new DateTime(2026, 11, 24, 20, 59, 0), []))).IsValid);
+        Assert.False((await sut.ValidateAsync(new CreateArrestCommand(Guid.NewGuid(), new DateTime(2026, 11, 24, 22, 0, 0), []))).IsValid);
+        Assert.False((await sut.ValidateAsync(new CreateArrestCommand(Guid.NewGuid(), new DateTime(2026, 11, 25), []))).IsValid);
     }
 }

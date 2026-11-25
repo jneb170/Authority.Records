@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 using Modules.Records.Application.DTOs;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -13,4 +14,7 @@ public sealed record UpdateArrestDetailsCommand(
     string   ArrestNum   = "",
     Guid?    LocationId  = null,
     Guid?    PrimaryIncidentId = null,
-    NameSnapshotInput? AtTimeOfName = null) : IRequest;
+    NameSnapshotInput? AtTimeOfName = null,
+    // #134 step 4: see SaveArrestPageCommand.
+    string? EntryTimeZoneId = null,
+    AmbiguousTimeChoice? ArrestedAtChoice = null) : IRequest;

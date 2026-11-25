@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 using Modules.Records.Application.DTOs;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -21,4 +22,6 @@ public sealed record SaveArrestPageCommand(
     // #134: the zone the screen showed the arrest time in (an IANA id). A time entered in this save is read in it
     // and the arrest is tagged with it, even if the agency's setting changed while the page was open. Null: the
     // agency's current zone.
-    string? EntryTimeZoneId = null) : IRequest;
+    string? EntryTimeZoneId = null,
+    // #134 step 4: the user's answer when the entered arrest time happened twice as the clocks went back.
+    AmbiguousTimeChoice? ArrestedAtChoice = null) : IRequest;

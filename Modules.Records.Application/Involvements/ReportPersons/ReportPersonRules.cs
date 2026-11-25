@@ -28,11 +28,10 @@ internal static class ReportPersonRules
     }
 
     /// <summary>
-    /// The report's own date on the agency's calendar, for the age at the time: when the incident
-    /// occurred, the arrest was made or the citation was issued. An incident's occurred time is
-    /// stored in UTC, so it is converted with the agency's time zone before the date is taken (an
-    /// evening incident is still on its local day); arrest and citation times are entered as local
-    /// times. Null when the report has no date yet (a draft incident).
+    /// The report's own date, for the age at the time: when the incident occurred, the arrest was
+    /// made or the citation was issued, on the calendar of the zone the report was entered in (#134).
+    /// Each is read from its UTC instant and stored offset; an incident not yet backfilled is read in
+    /// the agency's zone. Null when the report has no date yet (a draft incident).
     /// </summary>
     public static async Task<DateTime?> ReportLocalDateAsync(
         IApplicationDbContext db,
@@ -45,20 +44,28 @@ internal static class ReportPersonRules
             case InvolvementOwnerTypes.Incident:
                 var incident = await db.Incidents.AsNoTracking()
                     .Where(x => x.Id == ownerId)
-                    .Select(x => new { x.AgencyId, x.OccurredOn })
+                    .Select(x => new { x.AgencyId, x.OccurredOn, x.OccurredOnOffsetMinutes, x.TimeZoneId })
                     .FirstOrDefaultAsync(cancellationToken);
                 if (incident?.OccurredOn is not { } occurredUtc)
                     return null;
+                if (AgencyLocalTime.FromStored(occurredUtc, incident.OccurredOnOffsetMinutes, incident.TimeZoneId) is { } stored)
+                    return stored.Local.Date;
                 var clock = await CaseCommandSupport.GetClockAsync(db, incident.AgencyId, DateTime.UtcNow, cancellationToken);
                 return TimeZoneInfo.ConvertTimeFromUtc(CaseCommandSupport.AsUtc(occurredUtc), clock.TimeZone).Date;
 
             case InvolvementOwnerTypes.Arrest:
-                return (await db.Arrests.AsNoTracking()
-                    .Where(x => x.Id == ownerId).Select(x => (DateTime?)x.ArrestedAt).FirstOrDefaultAsync(cancellationToken))?.Date;
+                var arrest = await db.Arrests.AsNoTracking()
+                    .Where(x => x.Id == ownerId)
+                    .Select(x => new { x.ArrestedAtUtc, x.ArrestedAtOffsetMinutes, x.ArrestedAt })
+                    .FirstOrDefaultAsync(cancellationToken);
+                return arrest is null ? null : RecordTimes.LocalDate(arrest.ArrestedAtUtc, arrest.ArrestedAtOffsetMinutes, arrest.ArrestedAt);
 
             case InvolvementOwnerTypes.Citation:
-                return (await db.Citations.AsNoTracking()
-                    .Where(x => x.Id == ownerId).Select(x => (DateTime?)x.IssueDate).FirstOrDefaultAsync(cancellationToken))?.Date;
+                var citation = await db.Citations.AsNoTracking()
+                    .Where(x => x.Id == ownerId)
+                    .Select(x => new { x.IssuedAtUtc, x.IssuedAtOffsetMinutes, x.IssueDate })
+                    .FirstOrDefaultAsync(cancellationToken);
+                return citation is null ? null : RecordTimes.LocalDate(citation.IssuedAtUtc, citation.IssuedAtOffsetMinutes, citation.IssueDate);
 
             default:
                 return null;

@@ -55,8 +55,10 @@ public sealed class CitationService : ICitationService
     public Task<IReadOnlyList<IncidentCitationLinkDto>> GetLinkedIncidentsAsync(Guid citationId) =>
         _sender.Send(new GetIncidentsByCitationQuery(citationId));
 
-    public Task<long> CreateAsync(string description, DateTime issueDate, IReadOnlyList<long> incidentRecordNumbers, string citationNum = "") =>
-        _sender.Send(new CreateCitationCommand(description, issueDate, incidentRecordNumbers, citationNum));
+    public Task<long> CreateAsync(string description, DateTime issueDate, IReadOnlyList<long> incidentRecordNumbers, string citationNum = "",
+        string? entryTimeZoneId = null, AmbiguousTimeChoice? issueDateChoice = null, bool issueTimeUnknown = false) =>
+        _sender.Send(new CreateCitationCommand(description, issueDate, incidentRecordNumbers, citationNum,
+            EntryTimeZoneId: entryTimeZoneId, IssueDateChoice: issueDateChoice, IssueTimeUnknown: issueTimeUnknown));
 
     public async Task<long> CreateAsync(Guid incidentId, string description, DateTime issueDate)
     {
@@ -109,7 +111,8 @@ public sealed class CitationService : ICitationService
         IReadOnlyCollection<Guid>? incidentIdsToRemove = null,
         IReadOnlyCollection<Guid>? chargeIdsToAdd = null,
         IReadOnlyCollection<Guid>? chargeIdsToRemove = null,
-        string? entryTimeZoneId = null) =>
+        string? entryTimeZoneId = null,
+        AmbiguousTimeChoice? issueDateChoice = null) =>
         _sender.Send(new SaveCitationPageCommand(
             id,
             defendantNameId,
@@ -128,7 +131,8 @@ public sealed class CitationService : ICitationService
             incidentIdsToRemove,
             chargeIdsToAdd,
             chargeIdsToRemove,
-            entryTimeZoneId));
+            entryTimeZoneId,
+            issueDateChoice));
 
     public Task AcquireLockAsync(Guid id) =>
         _sender.Send(new AcquireCitationLockCommand(id));

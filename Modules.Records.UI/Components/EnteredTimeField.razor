@@ -1,0 +1,101 @@
+@* #134 step 4 (decided in #196, question 4): a create screen's record time. The date and time are required and default
+   to now; "Time unknown" records the date alone, as an explicit state rather than a midnight that looks like a real
+   time. A time that happened twice or did not exist as the clocks changed is asked about (EnteredTimePrompt). *@
+@inject IAgencyClock Clock
+
+<label for="@Id" class="form-label">@Label (@ZoneLabel)</label>
+@if (TimeUnknown)
+{
+    <input id="@Id" type="date" class="form-control" required
+           value="@Value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)"
+           aria-describedby="@($"{Id}-unknown-help")"
+           @onchange="OnDateChanged" />
+}
+else
+{
+    <input id="@Id" type="datetime-local" class="form-control" required
+           value="@DateTimeLocalInputHelper.Format(Value)"
+           @onchange="OnDateTimeChanged" />
+}
+<div class="form-check mt-1">
+    <input class="form-check-input" type="checkbox" id="@($"{Id}-unknown")"
+           checked="@TimeUnknown" @onchange="OnTimeUnknownChanged" />
+    <label class="form-check-label" for="@($"{Id}-unknown")">Time unknown</label>
+</div>
+@if (TimeUnknown)
+{
+    <div id="@($"{Id}-unknown-help")" class="form-text mt-0">Only the date is recorded; the time of day is marked unknown.</div>
+}
+else
+{
+    <EnteredTimePrompt IdPrefix="@Id" Local="Value" Choice="Choice" ChoiceChanged="OnChoiceChanged" UseSuggested="OnSuggestionUsed" />
+}
+
+@code {
+    [Parameter, EditorRequired] public string Id { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    /// <summary>The wall-clock time in the agency's zone; only its date counts while <see cref="TimeUnknown"/> is set.</summary>
+    [Parameter] public DateTime Value { get; set; }
+    [Parameter] public EventCallback<DateTime> ValueChanged { get; set; }
+
+    [Parameter] public bool TimeUnknown { get; set; }
+    [Parameter] public EventCallback<bool> TimeUnknownChanged { get; set; }
+
+    [Parameter] public AmbiguousTimeChoice? Choice { get; set; }
+    [Parameter] public EventCallback<AmbiguousTimeChoice?> ChoiceChanged { get; set; }
+
+    /// <summary>
+    /// False while the input is empty or unreadable. <see cref="Value"/> then still holds the last time read, which
+    /// is not what the field shows, so the page must refuse to save on every route (button, shortcut, dialog).
+    /// </summary>
+    [Parameter] public bool IsComplete { get; set; } = true;
+    [Parameter] public EventCallback<bool> IsCompleteChanged { get; set; }
+
+    private string ZoneLabel => !TimeUnknown && Clock.ReadEntry(Value, Choice) is { IsResolved: true } read
+        ? AgencyTimeZone.Abbreviation(Clock.TimeZone, read.Time!.Value.Utc)
+        : Clock.ZoneLabel(Value);
+
+    private async Task OnDateTimeChanged(ChangeEventArgs e)
+    {
+        if (!DateTimeLocalInputHelper.TryParse(e.Value?.ToString(), out var typed))
+        {
+            await IsCompleteChanged.InvokeAsync(false);
+            return;
+        }
+
+        await ChoiceChanged.InvokeAsync(null);
+        await IsCompleteChanged.InvokeAsync(true);
+        await ValueChanged.InvokeAsync(typed);
+    }
+
+    private async Task OnDateChanged(ChangeEventArgs e)
+    {
+        if (!DateTime.TryParseExact(e.Value?.ToString(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var date))
+        {
+            await IsCompleteChanged.InvokeAsync(false);
+            return;
+        }
+
+        await IsCompleteChanged.InvokeAsync(true);
+        await ValueChanged.InvokeAsync(date.Date + Value.TimeOfDay);
+    }
+
+    private async Task OnTimeUnknownChanged(ChangeEventArgs e)
+    {
+        await ChoiceChanged.InvokeAsync(null);
+        // The other input is drawn from Value, so the field shows a whole time again.
+        await IsCompleteChanged.InvokeAsync(true);
+        await TimeUnknownChanged.InvokeAsync(e.Value is true);
+    }
+
+    private Task OnChoiceChanged(AmbiguousTimeChoice? choice) => ChoiceChanged.InvokeAsync(choice);
+
+    private async Task OnSuggestionUsed(DateTime suggested)
+    {
+        await ChoiceChanged.InvokeAsync(null);
+        await IsCompleteChanged.InvokeAsync(true);
+        await ValueChanged.InvokeAsync(suggested);
+    }
+}

@@ -1,0 +1,59 @@
+@* #134 step 4: asks about an entered time that happened twice when the clocks went back, or that did not exist when they
+   went forward, under the agency's AmbiguousLocalTime and NonexistentLocalTime settings. The save reads the time the
+   same way on the server (LocalTimeEntry), so what this shows is what the save will accept. *@
+@inject IAgencyClock Clock
+
+@if (Local is { } local)
+{
+    var read = Clock.ReadEntry(local, Choice);
+    var options = Clock.EntryPolicy.Ambiguous == AmbiguousLocalTimeModes.Ask
+        ? LocalTimeEntry.AmbiguousOptions(local, Clock.TimeZone)
+        : [];
+
+    @if (options.Count == 2)
+    {
+        <fieldset class="entered-time-prompt border rounded p-2 mt-1" id="@($"{IdPrefix}-ambiguous")"
+                  aria-describedby="@($"{IdPrefix}-ambiguous-help")">
+            <legend class="form-label small fw-semibold mb-1 float-none w-auto">Which @local.ToString("HH:mm")?</legend>
+            <div id="@($"{IdPrefix}-ambiguous-help")" class="form-text mt-0 mb-1">
+                @local.ToString("HH:mm") happened twice on @local.ToString("d MMMM"): the clocks went back an hour.
+            </div>
+            @foreach (var option in options)
+            {
+                var optionId = $"{IdPrefix}-ambiguous-{option.Choice.ToString().ToLowerInvariant()}";
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="@($"{IdPrefix}-ambiguous")" id="@optionId"
+                           checked="@(Choice == option.Choice)"
+                           @onchange="() => ChoiceChanged.InvokeAsync(option.Choice)" />
+                    <label class="form-check-label" for="@optionId">@option.Label — @option.Description</label>
+                </div>
+            }
+        </fieldset>
+    }
+    else if (read.Problem == LocalTimeEntryProblem.Nonexistent && read.Suggested is { } suggested)
+    {
+        <div class="entered-time-prompt alert alert-warning py-2 px-2 mt-1 mb-0 small" role="alert" id="@($"{IdPrefix}-nonexistent")">
+            @read.Message
+            <button type="button" class="btn btn-sm btn-outline-dark ms-2" id="@($"{IdPrefix}-use-suggested")"
+                    @onclick="() => UseSuggested.InvokeAsync(suggested.Local)">
+                Use @LocalTimeEntry.Label(suggested, Clock.TimeZone)
+            </button>
+        </div>
+    }
+}
+
+@code {
+    /// <summary>The wall-clock time the user typed, or null when the time was not changed (nothing to ask).</summary>
+    [Parameter] public DateTime? Local { get; set; }
+
+    /// <summary>The user's answer when the time happened twice.</summary>
+    [Parameter] public AmbiguousTimeChoice? Choice { get; set; }
+
+    [Parameter] public EventCallback<AmbiguousTimeChoice?> ChoiceChanged { get; set; }
+
+    /// <summary>Called with the time after the gap when the user accepts it for a time that did not exist.</summary>
+    [Parameter] public EventCallback<DateTime> UseSuggested { get; set; }
+
+    /// <summary>Prefix for element ids, unique on the page.</summary>
+    [Parameter, EditorRequired] public string IdPrefix { get; set; } = "entered-time";
+}

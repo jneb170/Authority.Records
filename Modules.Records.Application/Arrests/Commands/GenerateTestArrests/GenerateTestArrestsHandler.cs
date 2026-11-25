@@ -20,14 +20,17 @@ public sealed class GenerateTestArrestsHandler : IRequestHandler<GenerateTestArr
     private readonly ISender _sender;
     private readonly IGoogleMapsPlacesClient _placesClient;
     private readonly IModificationContext _modificationContext;
+    private readonly IAgencyTimeZoneProvider? _agencyTimeZones;
 
     public GenerateTestArrestsHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
         ISender sender,
         IGoogleMapsPlacesClient placesClient,
-        IModificationContext modificationContext)
+        IModificationContext modificationContext,
+        IAgencyTimeZoneProvider? agencyTimeZones = null)
     {
+        _agencyTimeZones = agencyTimeZones;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _sender = sender;
@@ -230,12 +233,24 @@ public sealed class GenerateTestArrestsHandler : IRequestHandler<GenerateTestArr
 
                 await EnsureNameLocationsAsync(name, primaryLocationId, secondaryLocationId, cancellationToken);
 
+                // #134: a random time can land in the hour repeated or skipped by daylight saving, which the
+                // agency's policy may ask about or refuse. Send one that reads back as exactly one instant.
+                var arrestedAt = GenerateArrestedAt(request.ArrestedFrom, request.ArrestedTo);
+                AmbiguousTimeChoice? choice = null;
+                if (_agencyTimeZones?.GetTimeZone(agencyId) is { } zone)
+                {
+                    var time = AgencyLocalTime.FromLocal(arrestedAt, zone);
+                    arrestedAt = time.Local;
+                    choice = time.ChoiceIn(zone);
+                }
+
                 await _sender.Send(
                     new CreateArrestCommand(
                         NameId: resolvedName.Id,
-                        ArrestedAt: GenerateArrestedAt(request.ArrestedFrom, request.ArrestedTo),
+                        ArrestedAt: arrestedAt,
                         IncidentRecordNumbers: [],
-                        LocationId: arrestLocation.Id),
+                        LocationId: arrestLocation.Id,
+                        ArrestedAtChoice: choice),
                     cancellationToken);
 
                 created++;

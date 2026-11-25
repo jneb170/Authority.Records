@@ -23,4 +23,8 @@ public sealed record ArrestDto(
     long? PrimaryIncidentRecordNumber = null,
     string? PrimaryIncidentNum = null,
     string? PrimaryMugshotUrl = null,
-    NameSnapshotDto? AtTimeOfName = null);
+    NameSnapshotDto? AtTimeOfName = null,
+    // #134 step 4: the label of the zone ArrestedAt was entered in ("CDT"), from the stored instant and offset; null
+    // on a row the startup backfill has not reached. And whether only a date was entered.
+    string? ArrestedAtZone = null,
+    bool ArrestedAtTimeUnknown = false);

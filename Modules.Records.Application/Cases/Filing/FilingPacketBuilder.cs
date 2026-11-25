@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common;
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -15,6 +16,11 @@ namespace Modules.Records.Application.Cases.Filing;
 /// </summary>
 public static class FilingPacketBuilder
 {
+    /// <summary>A record's time as printed on the packet: its own wall-clock time and zone label (#134).</summary>
+    private static string RecordTimeText(AgencyLocalTime time, bool timeUnknown) => timeUnknown
+        ? $"{time.Local.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture)} (time unknown)"
+        : $"{time.Local.ToString(DateTimeFormat, CultureInfo.InvariantCulture)} {time.ZoneLabel}";
+
     private const string DateFormat = "MM/dd/yyyy";
     private const string DateTimeFormat = "MM/dd/yyyy HH:mm";
 
@@ -101,10 +107,12 @@ public static class FilingPacketBuilder
         string UserName(Guid? id) => id is { } x && userNames.TryGetValue(x, out var n) ? n : "Unknown user";
 
         var agencyName = await directory.GetAgencyNameAsync(caseRecord.AgencyId, cancellationToken) ?? "Agency";
-        // OccurredOn is stored in UTC; the offense date is the agency's calendar date.
-        DateTime? offenseDate = incident.OccurredOn is { } occurredUtc
-            ? TimeZoneInfo.ConvertTimeFromUtc(CaseCommandSupport.AsUtc(occurredUtc), zone)
+        // #134: the offense time in the zone the incident was entered in, with its stored offset, so a later change
+        // to the agency's zone does not move the offense date (and the ages measured on it).
+        AgencyLocalTime? offenseTime = incident.OccurredOn is { } occurredUtc
+            ? RecordTimes.Incident(occurredUtc, incident.OccurredOnOffsetMinutes, incident.TimeZoneId, zone)
             : null;
+        DateTime? offenseDate = offenseTime?.Local;
         var notices = new List<string>();
 
         FilingPacketPerson Person(Guid nameId, string role, bool isProtected)
@@ -249,13 +257,14 @@ public static class FilingPacketBuilder
                 ? null
                 : new FilingPacketArrest(
                     arrest.ArrestNum,
-                    // Arrest times are already the agency's wall-clock time.
-                    arrest.ArrestedAt.ToString(DateTimeFormat, CultureInfo.InvariantCulture),
+                    // #134: printed in the zone the arrest was entered in, with that zone's label, which may differ
+                    // from the packet's zone after a change to the agency's setting.
+                    RecordTimeText(RecordTimes.Read(arrest.ArrestedAtUtc, arrest.ArrestedAtOffsetMinutes, arrest.TimeZoneId, arrest.ArrestedAt, zone), arrest.ArrestedAtTimeUnknown),
                     arrest.LocationId is { } al && locations.TryGetValue(al, out var arrestLocation) ? Address(arrestLocation) : null,
                     arrest.CreatedBy == Guid.Empty ? null : UserName(arrest.CreatedBy)),
             charges,
             new FilingPacketOffense(
-                incident.OccurredOn is { } occurred ? Local(occurred) : null,
+                offenseTime is { } offense ? RecordTimeText(offense, timeUnknown: false) : null,
                 incident.LocationId is { } il && locations.TryGetValue(il, out var incidentLocation) ? Address(incidentLocation) : null,
                 incident.Description),
             officers,

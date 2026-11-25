@@ -191,11 +191,22 @@ else if (_arrest is not null)
                     </div>
                 </div>
                 <div>
-                    <label for="arrest-details-arrested-at" class="form-label mb-1">Arrested At (@Clock.ZoneLabel(_editArrestedAt))</label>
+                    <label for="arrest-details-arrested-at" class="form-label mb-1">Arrested At (@ArrestedAtZoneLabel)</label>
                     <input id="arrest-details-arrested-at" type="datetime-local" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                            readonly="@(!_modifyMode)"
                            value="@DateTimeLocalInputHelper.Format(_editArrestedAt)"
+                           aria-describedby="@(ArrestedAtTimeUnknown ? "arrest-details-arrested-at-unknown" : null)"
                            @onchange="OnArrestedAtChanged" />
+                    @if (ArrestedAtTimeUnknown)
+                    {
+                        <div id="arrest-details-arrested-at-unknown" class="form-text mt-0">Time of day unknown; only the date was entered.</div>
+                    }
+                    @if (_modifyMode)
+                    {
+                        <EnteredTimePrompt IdPrefix="arrest-details-arrested-at" Local="ArrestedAtEntered"
+                                           Choice="_arrestedAtChoice" ChoiceChanged="c => _arrestedAtChoice = c"
+                                           UseSuggested="t => { _editArrestedAt = t; _arrestedAtChoice = null; _arrestedAtTyped = true; }" />
+                    }
                 </div>
                 <div>
                     <label for="arrest-details-arrest-number" class="form-label mb-1">Arrest Number</label>
@@ -895,6 +906,8 @@ else if (_arrest is not null)
             _editNameDisplay              = _arrest.SuspectName;
             _editNameRecordNumber         = _arrest.NameRecordNumber;
             _editArrestedAt               = _arrest.ArrestedAt;
+            _arrestedAtTyped = false;
+            _arrestedAtChoice = null;
             _editArrestNum                = _arrest.ArrestNum;
             _editArrestTypeId             = _arrest.ArrestTypeId;
             _editPrimaryIncidentId        = _arrest.PrimaryIncidentId;
@@ -923,6 +936,8 @@ else if (_arrest is not null)
                 _editNameDisplay               = _arrest.SuspectName;
                 _editNameRecordNumber          = _arrest.NameRecordNumber;
                 _editArrestedAt                = _arrest.ArrestedAt;
+                _arrestedAtTyped = false;
+                _arrestedAtChoice = null;
                 _editArrestNum                 = _arrest.ArrestNum;
                 _editArrestTypeId              = _arrest.ArrestTypeId;
                 _editPrimaryIncidentId         = _arrest.PrimaryIncidentId;
@@ -1029,6 +1044,8 @@ else if (_arrest is not null)
             _editNameDisplay               = _arrest?.SuspectName;
             _editNameRecordNumber          = _arrest?.NameRecordNumber;
             _editArrestedAt                = _arrest?.ArrestedAt ?? Clock.Now;
+            _arrestedAtTyped = false;
+            _arrestedAtChoice = null;
             _editArrestNum                 = _arrest?.ArrestNum ?? string.Empty;
             _editArrestTypeId              = _arrest?.ArrestTypeId;
             _editPrimaryIncidentId         = _arrest?.PrimaryIncidentId;
@@ -1070,6 +1087,7 @@ else if (_arrest is not null)
         {
             _editNameId,
             _editArrestedAt,
+            _arrestedAtChoice,
             _editArrestNum,
             _editArrestTypeId,
             _editPrimaryIncidentId,
@@ -1179,8 +1197,36 @@ else if (_arrest is not null)
         if (DateTimeLocalInputHelper.TryParse(e.Value?.ToString(), out var arrestedAt))
         {
             _editArrestedAt = arrestedAt;
+            _arrestedAtChoice = null;
+            _arrestedAtTyped = true;
         }
     }
+
+    // #134 step 4: the user's answer when a typed arrest time happened twice as the clocks went back.
+    private AmbiguousTimeChoice? _arrestedAtChoice;
+
+    // Set when the user types the arrest time in this edit, even back to the stored value, so a repeated hour can be
+    // answered again (to correct CDT to CST, say).
+    private bool _arrestedAtTyped;
+
+    /// <summary>
+    /// The typed arrest time when it was typed in this edit or differs from the stored one: only then is it read and
+    /// checked again. A time typed back to the stored value that is not ambiguous saves as unchanged.
+    /// </summary>
+    private DateTime? ArrestedAtEntered => _arrest is null || _arrestedAtTyped || _editArrestedAt != _arrest.ArrestedAt ? _editArrestedAt : null;
+
+    private bool ArrestedAtTimeUnknown => _arrest is { ArrestedAtTimeUnknown: true } && _editArrestedAt == _arrest.ArrestedAt;
+
+    /// <summary>
+    /// The stored arrest time carries the zone it was entered in (#134); a time being entered is read in the agency's
+    /// zone, labelled at the instant it will be saved as.
+    /// </summary>
+    private string ArrestedAtZoneLabel =>
+        ArrestedAtEntered is { } typed
+            ? Clock.ReadEntry(typed, _arrestedAtChoice) is { IsResolved: true } read
+                ? AgencyTimeZone.Abbreviation(Clock.TimeZone, read.Time!.Value.Utc)
+                : Clock.ZoneLabel(typed)
+            : _arrest?.ArrestedAtZone ?? Clock.ZoneLabel(_editArrestedAt);
 
     private async Task SaveRecordAsync()
     {
@@ -1189,6 +1235,11 @@ else if (_arrest is not null)
         if (!_editNameId.HasValue)
         {
             _actionError = "A linked name is required before saving.";
+            return;
+        }
+        if (ArrestedAtEntered is { } typedTime && Clock.ReadEntry(typedTime, _arrestedAtChoice) is { IsResolved: false } unread)
+        {
+            _actionError = unread.Message;
             return;
         }
         try
@@ -1208,7 +1259,8 @@ else if (_arrest is not null)
                 BuildAtTimeOfNameInput(),
                 // #134: the zone the arrest time input is labelled with, which this circuit's clock may still hold
                 // after an admin changes the agency's zone; a time entered is read in it.
-                AgencyTimeZone.IanaId(Clock.TimeZone));
+                AgencyTimeZone.IanaId(Clock.TimeZone),
+                ArrestedAtEntered is { } enteredTime ? Clock.EntryChoice(enteredTime, _arrestedAtChoice) : null);
             await LoadAsync();
             _editSnapshot = ComputeEditSnapshot();
             ClearPendingChanges();

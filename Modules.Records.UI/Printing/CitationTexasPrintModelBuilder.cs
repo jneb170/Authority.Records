@@ -12,10 +12,11 @@ namespace Modules.Records.UI.Printing;
 /// form moved from browser-rendered HTML to a server-generated PDF — behavior is intentionally
 /// unchanged, including the known audit items (e.g. B-8 state abbreviation).
 /// <para>
-/// Issue date/time and court appearance date/time are stored as the agency's local wall-clock time,
-/// exactly as entered on the citation screens (see <c>Citation.IssueDate</c>), so they are printed as
-/// stored. They used to be converted from UTC to the agency zone, which printed a citation issued at
-/// 2:30 PM as 9:30 AM and a date-only issue date as the previous day.
+/// The issue date and time are printed as the wall-clock time in the zone the citation was entered in
+/// (#134): <c>IssueDate</c> holds that time, the same as the stored UTC instant plus its offset, so a later
+/// change to the agency's zone does not move it. The court appearance is a future appointment kept as
+/// wall-clock time and printed as stored. The form prints no zone (decided in #196, question 6). A citation
+/// entered with "time unknown" prints its date with the time and AM/PM left blank rather than 12:00 AM.
 /// </para>
 /// </summary>
 public sealed class CitationTexasPrintModelBuilder : ICitationTexasPrintModelBuilder
@@ -112,8 +113,8 @@ public sealed class CitationTexasPrintModelBuilder : ICitationTexasPrintModelBui
             IssueDate = DateDisplay(citation.IssueDate),
             IssueDayOfMonth = DayOfMonthDisplay(citation.IssueDate),
             IssueMonthYear = MonthYearDisplay(citation.IssueDate),
-            IssueTime = TimeDisplay(citation.IssueDate),
-            IssueAmPm = AmPmDisplay(citation.IssueDate),
+            IssueTime = citation.IssuedAtTimeUnknown ? string.Empty : TimeDisplay(citation.IssueDate),
+            IssueAmPm = citation.IssuedAtTimeUnknown ? string.Empty : AmPmDisplay(citation.IssueDate),
 
             LastName = Display(name?.LastOrBusinessName),
             FirstName = Display(name?.FirstName),

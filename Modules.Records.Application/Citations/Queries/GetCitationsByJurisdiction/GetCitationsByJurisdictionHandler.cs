@@ -1,3 +1,5 @@
+using Modules.Records.Domain.Common;
+using Modules.Records.Application.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -12,9 +14,11 @@ public sealed class GetCitationsByJurisdictionHandler
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly IAgencyTimeZoneProvider? _timeZones;
 
-    public GetCitationsByJurisdictionHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public GetCitationsByJurisdictionHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyTimeZoneProvider? timeZones = null)
     {
+        _timeZones = timeZones;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
     }
@@ -28,9 +32,16 @@ public sealed class GetCitationsByJurisdictionHandler
             .AsNoTracking()
             .WhereAgencyScoped(_tenantProvider.GetAgencyId())
             .Where(c => c.JurisdictionId == jurisdictionId)
-            .OrderByDescending(c => c.IssueDate)
             .ToListAsync(cancellationToken);
+
+        // #134: newest first by instant; a row the startup backfill has not reached is read in the agency's zone.
+        var zone = FallbackZone(_tenantProvider.GetAgencyId());
+        results = results.OrderByDescending(c => RecordTimes.Instant(c.IssuedAtUtc, c.IssueDate, zone)).ToList();
 
         return await CitationDtoMapper.ToDtosAsync(results, _dbContext, cancellationToken);
     }
+
+    // #134: the zone a row the startup backfill has not reached yet is read in, as the backfill itself reads it.
+    private TimeZoneInfo FallbackZone(Guid agencyId)
+        => _timeZones?.GetTimeZone(agencyId) ?? AgencyTimeZone.FromConfigValue(null);
 }

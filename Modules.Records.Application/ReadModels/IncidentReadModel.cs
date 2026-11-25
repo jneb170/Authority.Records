@@ -87,7 +87,8 @@ public sealed class IncidentReadModel
         Status, IsDeleted, IsLocked, LockedByUserId, ArrestCount, CitationCount,
         CreatedBy, ModifiedBy, CreatedAtUtc, UpdatedAtUtc, LocationId, OccurredOn,
         VoidReason, VoidedAtUtc, VoidedByUserId,
-        ReopenReason, ReopenedAtUtc, ReopenedByUserId);
+        ReopenReason, ReopenedAtUtc, ReopenedByUserId,
+        OccurredOnOffsetMinutes, TimeZoneId);
 
     public void ApplyDetailsChanged(IncidentDetails d) { 
         IncidentNum = d.IncidentNum; 

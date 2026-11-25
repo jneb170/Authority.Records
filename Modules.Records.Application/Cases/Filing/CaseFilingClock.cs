@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
@@ -32,8 +33,9 @@ internal static class CaseFilingClock
 {
     private sealed record FilingRow(Guid Id, Guid CaseId, int Number, string Status, Guid DefendantNameId, Guid? ArrestId, string CustodyStatus, Guid? RefilesFilingId);
 
-    /// <param name="ArrestedAt">The agency's wall-clock time, as arrests store it.</param>
-    private sealed record ArrestRow(Guid IncidentId, Guid ArrestId, Guid? NameId, DateTime ArrestedAt);
+    /// <param name="ArrestedAtUtc">The arrest's instant (#134); null only on a row the startup backfill has not reached.</param>
+    /// <param name="ArrestedAt">The old wall-clock column, read only while <paramref name="ArrestedAtUtc"/> is empty.</param>
+    private sealed record ArrestRow(Guid IncidentId, Guid ArrestId, Guid? NameId, DateTime? ArrestedAtUtc, DateTime ArrestedAt);
 
     public static async Task<CaseFilingState> ReadAsync(IApplicationDbContext db, Case source, CancellationToken cancellationToken)
     {
@@ -44,7 +46,11 @@ internal static class CaseFilingClock
             .ToListAsync(cancellationToken);
 
         var arrests = await ArrestsAsync(db, db.IncidentArrestLinks.AsNoTracking().Where(l => l.IncidentId == source.IncidentId), cancellationToken);
-        var zone = arrests.Count == 0 ? TimeZoneInfo.Utc : (await CaseCommandSupport.GetClockAsync(db, source.AgencyId, DateTime.UtcNow, cancellationToken)).TimeZone;
+
+        // Arrest times are UTC instants (#134 step 4). The agency's zone is read only for a row not yet backfilled.
+        var zone = arrests.All(a => a.ArrestedAtUtc is not null)
+            ? TimeZoneInfo.Utc
+            : (await CaseCommandSupport.GetClockAsync(db, source.AgencyId, DateTime.UtcNow, cancellationToken)).TimeZone;
 
         return Compute(filings, arrests, zone);
     }
@@ -65,7 +71,10 @@ internal static class CaseFilingClock
             .Where(a => incidentIds.Contains(a.IncidentId))
             .ToLookup(a => a.IncidentId);
 
-        var agencyIds = cases.Select(c => c.AgencyId).Distinct().ToList();
+        // Arrest times are UTC instants (#134 step 4). Agency zones are read only for rows not yet backfilled.
+        var agencyIds = arrests.SelectMany(g => g).Any(a => a.ArrestedAtUtc is null)
+            ? cases.Select(c => c.AgencyId).Distinct().ToList()
+            : [];
         var zones = (await db.AgencyConfigurations.AsNoTracking()
                 .IgnoreQueryFilters([QueryFilterNames.Agency])
                 .Where(c => agencyIds.Contains(c.AgencyId) && c.Key == ConfigurationKeys.TimeZoneId)
@@ -90,18 +99,18 @@ internal static class CaseFilingClock
         var arrests = await db.Arrests.AsNoTracking()
             .IgnoreQueryFilters([QueryFilterNames.Agency])
             .Where(a => ids.Contains(a.Id))
-            .Select(a => new { a.Id, a.NameId, a.ArrestedAt })
+            .Select(a => new { a.Id, a.NameId, a.ArrestedAtUtc, a.ArrestedAt })
             .ToDictionaryAsync(a => a.Id, cancellationToken);
 
         return pairs
             .Where(p => arrests.ContainsKey(p.ArrestId))
-            .Select(p => new ArrestRow(p.IncidentId, p.ArrestId, arrests[p.ArrestId].NameId, arrests[p.ArrestId].ArrestedAt))
+            .Select(p => new ArrestRow(p.IncidentId, p.ArrestId, arrests[p.ArrestId].NameId, arrests[p.ArrestId].ArrestedAtUtc, arrests[p.ArrestId].ArrestedAt))
             .ToList();
     }
 
     private static CaseFilingState Compute(IReadOnlyList<FilingRow> filings, IReadOnlyList<ArrestRow> arrests, TimeZoneInfo zone)
     {
-        DateTime Utc(DateTime arrestedAt) => CaseClock.AgencyLocalToUtc(arrestedAt, zone);
+        DateTime Utc(ArrestRow a) => RecordTimes.Instant(a.ArrestedAtUtc, a.ArrestedAt, zone);
 
         var live = filings.Where(f => f.Status != CaseFilings.Discarded).ToList();
         if (live.Count == 0 && arrests.Count == 0)
@@ -109,14 +118,14 @@ internal static class CaseFilingClock
 
         var unfiled = arrests
             .Where(a => !live.Any(f => f.ArrestId == a.ArrestId || (a.NameId is { } n && f.DefendantNameId == n)))
-            .Select(a => (DateTime?)Utc(a.ArrestedAt))
+            .Select(a => (DateTime?)Utc(a))
             .Min();
 
         var inCustody = live
             .Where(f => f.Status == CaseFilings.Draft && f.CustodyStatus == CaseFilings.InCustody && f.ArrestId is not null)
             .Select(f => arrests.FirstOrDefault(a => a.ArrestId == f.ArrestId))
             .Where(a => a is not null)
-            .Select(a => (DateTime?)Utc(a!.ArrestedAt))
+            .Select(a => (DateTime?)Utc(a!))
             .Min();
 
         return new CaseFilingState(

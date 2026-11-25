@@ -114,12 +114,10 @@ public static class ConfigurationKeys
     /// Windows value saved before that still resolves. If unset or unrecognized, falls back to
     /// <see cref="DefaultTimeZoneId"/>.
     /// <para>
-    /// Two storage conventions are in use until the #134 change lands (see
-    /// <c>Documents/time-handling-decision.md</c>). Incident times, case times and system stamps are
-    /// stored in UTC and converted into this zone for display. Arrest times, citation issue dates and
-    /// court appearances are stored as agency wall-clock time and shown, and printed on the Texas
-    /// citation, as stored. Changing this setting therefore re-times old incidents on screen but not
-    /// old arrests or citations.
+    /// Each incident, arrest and citation keeps the zone it was entered in (#134, decided in #196): its time is
+    /// stored as a UTC instant plus the offset and IANA zone in force at entry, so changing this setting applies
+    /// to new records only and never re-times old ones. A citation's court appearance is a future appointment,
+    /// kept as wall-clock time plus the zone it was entered in.
     /// </para>
     /// </summary>
     public const string TimeZoneId = "TimeZoneId";
@@ -130,6 +128,23 @@ public static class ConfigurationKeys
     /// span zones, so this is not derived from the state.
     /// </summary>
     public const string DefaultTimeZoneId = "America/Chicago";
+
+    /// <summary>
+    /// What to do with an entered time that happens twice in the agency's zone, in the hour repeated when
+    /// daylight saving time ends (01:30 on the first Sunday in November in US zones). One of
+    /// <see cref="AmbiguousLocalTimeModes"/>: "Ask" (default) makes the user choose the first (daylight) or
+    /// second (standard) occurrence; "AssumeDaylight" and "AssumeStandard" take one without asking. No law fixes
+    /// this; "Ask" is the only choice that cannot record the wrong hour (#134).
+    /// </summary>
+    public const string AmbiguousLocalTime = "AmbiguousLocalTime";
+
+    /// <summary>
+    /// What to do with an entered time that does not exist in the agency's zone, in the hour skipped when
+    /// daylight saving time starts (02:30 on the second Sunday in March in US zones). One of
+    /// <see cref="NonexistentLocalTimeModes"/>: "Reject" (default) refuses it and suggests the time after the
+    /// gap; "ShiftForward" moves it forward by the length of the gap without asking (#134).
+    /// </summary>
+    public const string NonexistentLocalTime = "NonexistentLocalTime";
 
     /// <summary>
     /// Two-letter USPS code of the state whose law the agency works under. It switches on the features

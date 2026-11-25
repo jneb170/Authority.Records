@@ -25,4 +25,10 @@ public sealed record CitationDto(
     CitationVehicleDto? Vehicle = null,
     CitationTexasDetailsDto? TexasDetails = null,
     CitationOffenseDetailsDto? OffenseDetails = null,
-    IReadOnlyList<CitationViolationFlagDto>? ViolationFlags = null);
+    IReadOnlyList<CitationViolationFlagDto>? ViolationFlags = null,
+    // #134 step 4: the label of the zone IssueDate was entered in ("CDT"), from the stored instant and offset (null on a
+    // row the startup backfill has not reached), whether only a date was entered, and the label of the court
+    // appearance's zone at its wall-clock time.
+    string? IssuedAtZone = null,
+    bool IssuedAtTimeUnknown = false,
+    string? CourtAppearanceZone = null);

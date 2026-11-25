@@ -282,17 +282,22 @@ else if (_incident is not null)
                                    @bind-Value="_editVm.LocalNum" placeholder="@(_modifyMode ? "(optional)" : "—")" />
                         <ValidationMessage For="() => _editVm.LocalNum" />
                     </FormField>
-                    <FormField Label="@($"Occurred On ({Clock.ZoneLabel(_editOccurredOn is { } occurredUtc ? Clock.ToAgencyTime(occurredUtc) : Clock.Now)})")" For="inc-occurred">
+                    <FormField Label="@($"Occurred On ({OccurredOnZoneLabel})")" For="inc-occurred">
                         @if (_modifyMode)
                         {
                             <input id="inc-occurred" type="datetime-local" class="form-control form-control-sm"
-                                   value="@DateTimeLocalInputHelper.FormatLocal(_editOccurredOn, Clock)"
+                                   value="@(_editOccurredLocal is { } typed ? DateTimeLocalInputHelper.Format(typed) : DateTimeLocalInputHelper.FormatLocal(_editOccurredOn, Clock))"
                                    @onchange="OnOccurredOnChanged" />
+                            <EnteredTimePrompt IdPrefix="inc-occurred" Local="_editOccurredLocal"
+                                               Choice="_occurredChoice" ChoiceChanged="OnOccurredChoiceChanged"
+                                               UseSuggested="OnOccurredSuggestionUsed" />
                         }
                         else
                         {
                             <div class="form-control-plaintext form-control-sm ps-0">
-                                @(_editOccurredOn.HasValue ? Clock.Format(_editOccurredOn.Value, "MM/dd/yyyy HH:mm", withZone: true) : "—")
+                                @(_editOccurredOn is { } shown
+                                    ? Clock.FormatRecordTime(shown, _incident?.OccurredOnOffsetMinutes, _incident?.OccurredOnTimeZoneId, "MM/dd/yyyy HH:mm")
+                                    : "—")
                             </div>
                         }
                     </FormField>
@@ -556,9 +561,34 @@ else if (_incident is not null)
     private bool   _showLocationModal;
     private DateTime? _editOccurredOn;
 
+    // #134 step 4: the wall-clock time as typed, while it is being entered, and the user's answer when it happened
+    // twice as the clocks went back. Null when Occurred On was not changed. _editOccurredOn takes the instant once the
+    // typed time can be read under the agency's policy.
+    private DateTime? _editOccurredLocal;
+    private AmbiguousTimeChoice? _occurredChoice;
+
+    /// <summary>
+    /// The zone Occurred On is shown in. In view mode, the incident's own zone for its stored time (#134). In modify
+    /// mode the input shows and reads times in the agency's zone, so the label is the agency's zone at that instant.
+    /// </summary>
+    private string OccurredOnZoneLabel =>
+        !_modifyMode && _incident is { } stored && _editOccurredOn == stored.OccurredOn
+            && RecordTimeLabel(_editOccurredOn, stored.OccurredOnOffsetMinutes, stored.OccurredOnTimeZoneId) is { } own
+            ? own
+            : _editOccurredOn is { } utc
+                ? AgencyTimeZone.Abbreviation(Clock.TimeZone, utc)
+                : Clock.ZoneLabel(_editOccurredLocal ?? Clock.Now);
+
+    private static string? RecordTimeLabel(DateTime? utc, short? offset, string? zoneId) =>
+        AgencyLocalTime.FromStored(utc, offset, zoneId)?.ZoneLabel;
+
     /// <summary>Agency-local offense date, used to offer only charges in effect that day.</summary>
     private DateOnly? OffenseDate =>
-        _editOccurredOn is { } occurredOn ? DateOnly.FromDateTime(Clock.ToAgencyTime(occurredOn)) : null;
+        _editOccurredOn is { } occurredOn
+            ? DateOnly.FromDateTime(_editOccurredLocal is null && _incident is { OccurredOnOffsetMinutes: not null } stored && occurredOn == stored.OccurredOn
+                ? AgencyLocalTime.FromStored(occurredOn, stored.OccurredOnOffsetMinutes, stored.OccurredOnTimeZoneId)!.Value.Local
+                : Clock.ToAgencyTime(occurredOn))
+            : null;
     private string? _successMessage;
     private string? _pendingNavUri;
     private string? _createdByName;
@@ -627,6 +657,7 @@ else if (_incident is not null)
             _editVm.CFSNum = _incident.Details.CFSNum;
             _editLocationId = _incident.LocationId;
             _editOccurredOn = _incident.OccurredOn;
+            ResetOccurredEntry();
             _editSnapshot = ComputeEditSnapshot();
             StartLockTimer();
         }
@@ -660,6 +691,7 @@ else if (_incident is not null)
                 _editVm.LocalNum    = _incident.Details.LocalNum;
                 _editLocationId  = _incident.LocationId;
                 _editOccurredOn  = _incident.OccurredOn;
+                ResetOccurredEntry();
                 await ResolveLocationDisplayAsync();
             }
 
@@ -755,6 +787,7 @@ else if (_incident is not null)
             _editVm.LocalNum = _incident?.Details.LocalNum ?? string.Empty;
             _editLocationId = _incident?.LocationId;
             _editOccurredOn = _incident?.OccurredOn;
+            ResetOccurredEntry();
             _editSnapshot = ComputeEditSnapshot();
             StartLockTimer();
         }
@@ -784,7 +817,10 @@ else if (_incident is not null)
     }
 
     private string ComputeEditSnapshot() =>
-        string.Join("§", _editVm.IncidentNum, _editVm.Description, _editVm.CFSNum, _editVm.LocalNum, _editLocationId, _editOccurredOn);
+        // An Occurred On typed but not yet readable (a repeated or skipped hour awaiting an answer) leaves
+        // _editOccurredOn as it was, so the typed time is part of the snapshot until it is resolved.
+        string.Join("§", _editVm.IncidentNum, _editVm.Description, _editVm.CFSNum, _editVm.LocalNum, _editLocationId, _editOccurredOn,
+            OccurredEntryPending ? _editOccurredLocal : null);
 
     private bool HasPendingChanges =>
         _modifyMode &&
@@ -1007,10 +1043,50 @@ else if (_incident is not null)
 
     private void OnOccurredOnChanged(ChangeEventArgs e)
     {
-        if (DateTimeLocalInputHelper.TryParseUtcFromLocal(e.Value?.ToString(), Clock, out var occurredOn))
+        if (!DateTimeLocalInputHelper.TryParseNullable(e.Value?.ToString(), out var typed))
+            return;
+
+        _editOccurredLocal = typed;
+        _occurredChoice = null;
+        ReadOccurredEntry();
+    }
+
+    private void OnOccurredChoiceChanged(AmbiguousTimeChoice? choice)
+    {
+        _occurredChoice = choice;
+        ReadOccurredEntry();
+    }
+
+    private void OnOccurredSuggestionUsed(DateTime suggested)
+    {
+        _editOccurredLocal = suggested;
+        _occurredChoice = null;
+        ReadOccurredEntry();
+    }
+
+    /// <summary>
+    /// Reads the typed Occurred On in the agency's zone under its policy (#134): an ambiguous or nonexistent time waits
+    /// for the user's answer before it becomes the instant the save sends.
+    /// </summary>
+    private void ReadOccurredEntry()
+    {
+        if (_editOccurredLocal is not { } typed)
         {
-            _editOccurredOn = occurredOn;
+            _editOccurredOn = null;
+            return;
         }
+
+        var read = Clock.ReadEntry(typed, _occurredChoice);
+        _editOccurredOn = read.IsResolved ? DateTime.SpecifyKind(read.Time!.Value.Utc, DateTimeKind.Utc) : null;
+    }
+
+    private bool OccurredEntryPending =>
+        _editOccurredLocal is { } typed && !Clock.ReadEntry(typed, _occurredChoice).IsResolved;
+
+    private void ResetOccurredEntry()
+    {
+        _editOccurredLocal = null;
+        _occurredChoice = null;
     }
 
     private Task SaveRecordAsync() => TrySaveAsync();
@@ -1026,6 +1102,12 @@ else if (_incident is not null)
         // show their error inline and the save is aborted.
         if (!_editContext.Validate())
             return false;
+
+        if (OccurredEntryPending)
+        {
+            _actionError = _editOccurredLocal is { } pending ? Clock.ReadEntry(pending, _occurredChoice).Message : null;
+            return false;
+        }
 
         try
         {

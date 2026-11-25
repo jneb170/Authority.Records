@@ -955,29 +955,19 @@ else
 
     // The zone in force at the entered time (the default "From" is 30 days back, possibly across a DST change).
     private string WindowZoneLabel(string input)
-        => Clock.ZoneLabel(DateTime.TryParseExact(input, ArrestWindowFormat,
-                System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.None,
-                out var value)
-            ? value
-            : Clock.Now);
+        => Clock.ZoneLabel(DateTimeLocalInputHelper.TryParse(input, out var value) ? value : Clock.Now);
 
     private bool TryParseArrestWindow(out DateTime arrestedFrom, out DateTime arrestedTo, out string error)
     {
-        if (!DateTime.TryParseExact(_arrestFromInput, ArrestWindowFormat,
-                System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.None,
-                out arrestedFrom))
+        // Blazor sends a datetime-local value with seconds; the shared parser accepts both forms.
+        if (!DateTimeLocalInputHelper.TryParse(_arrestFromInput, out arrestedFrom))
         {
             arrestedTo = default;
             error = "Enter a valid 'Arrested From' date and time.";
             return false;
         }
 
-        if (!DateTime.TryParseExact(_arrestToInput, ArrestWindowFormat,
-                System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.None,
-                out arrestedTo))
+        if (!DateTimeLocalInputHelper.TryParse(_arrestToInput, out arrestedTo))
         {
             error = "Enter a valid 'Arrested To' date and time.";
             return false;

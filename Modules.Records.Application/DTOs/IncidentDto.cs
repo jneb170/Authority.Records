@@ -29,7 +29,11 @@ public sealed record IncidentDto(
     Guid?           VoidedByUserId = null,
     string?         ReopenReason = null,
     DateTime?       ReopenedAtUtc = null,
-    Guid?           ReopenedByUserId = null)
+    Guid?           ReopenedByUserId = null,
+    // #134 step 4: OccurredOn's offset when it was entered and the zone the incident keeps. Null on an incident the
+    // startup backfill has not reached; the screen then shows it in the agency's zone.
+    short?          OccurredOnOffsetMinutes = null,
+    string?         OccurredOnTimeZoneId = null)
 {
     /// <summary>True when the incident was voided (issue #122).</summary>
     public bool IsVoided => Status == nameof(Modules.Records.Domain.Common.RecordStatus.Voided);

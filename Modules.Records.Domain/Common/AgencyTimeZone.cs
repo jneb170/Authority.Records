@@ -76,6 +76,31 @@ public static class AgencyTimeZone
             : zone.Id;
     }
 
+    /// <summary>
+    /// The zone's abbreviation at a UTC instant: "CST" or "CDT" from the zone's standard or daylight name
+    /// ("Central Daylight Time"), or the UTC offset ("UTC-05:00") when the name does not abbreviate cleanly.
+    /// Taken from the instant, not a wall-clock time: in the repeated fall-back hour 01:30 is both CDT and CST.
+    /// </summary>
+    public static string Abbreviation(TimeZoneInfo zone, DateTime utc)
+    {
+        var instant = utc.Kind == DateTimeKind.Local ? utc.ToUniversalTime() : DateTime.SpecifyKind(utc, DateTimeKind.Utc);
+        return Abbreviation(zone.IsDaylightSavingTime(instant), zone.GetUtcOffset(instant), zone);
+    }
+
+    /// <summary>The abbreviation for a known daylight-saving state and offset in <paramref name="zone"/>.</summary>
+    public static string Abbreviation(bool isDaylightSaving, TimeSpan offset, TimeZoneInfo zone)
+    {
+        if (zone == TimeZoneInfo.Utc || zone.Id is "UTC" or "Etc/UTC")
+            return "UTC";
+
+        var name = isDaylightSaving ? zone.DaylightName : zone.StandardName;
+        var words = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length is >= 2 and <= 4 && words.All(w => char.IsLetter(w[0])))
+            return string.Concat(words.Select(w => char.ToUpperInvariant(w[0])));
+
+        return $"UTC{(offset < TimeSpan.Zero ? "-" : "+")}{offset.Duration():hh\\:mm}";
+    }
+
     /// <summary>The zone a stored id names, if this host knows it (an IANA or a Windows id).</summary>
     public static bool TryFind(string? value, out TimeZoneInfo zone)
     {

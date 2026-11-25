@@ -48,14 +48,14 @@ public static class RecordTimeBackfill
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             logger.LogInformation(
-                "Record time backfill (#134) stopped at shutdown. Rows it has not reached keep the old columns, " +
-                "which readers still use, and are filled on the next start.");
+                "Record time backfill (#134) stopped at shutdown. Rows it has not reached are read from the old columns " +
+                "in the agency's zone, and are filled on the next start.");
         }
         catch (Exception ex)
         {
             logger.LogError(ex,
                 "Record time backfill (#134) failed. The app carries on; records without UTC, offset or zone " +
-                "columns keep the old columns, which readers still use, and are retried on the next start.");
+                "columns are read from the old columns in the agency's zone, and are retried on the next start.");
         }
     }
 

@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 using FluentValidation;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Citations.Commands.SaveCitationPage;
@@ -7,7 +8,7 @@ namespace Modules.Records.Application.Citations.Validators;
 
 public sealed class SaveCitationPageCommandValidator : AbstractValidator<SaveCitationPageCommand>
 {
-    public SaveCitationPageCommandValidator(IAgencyWallClock agencyClock)
+    public SaveCitationPageCommandValidator(IAgencyWallClock agencyClock, IApplicationDbContextFactory? dbFactory = null)
     {
         RuleFor(x => x.CitationId)
             .NotEmpty().WithMessage("Citation is required.");
@@ -17,8 +18,14 @@ public sealed class SaveCitationPageCommandValidator : AbstractValidator<SaveCit
 
         RuleFor(x => x.IssueDate)
             .NotEmpty().WithMessage("Issue date is required.")
-            // Compared in the zone the handler reads the time in, which is the screen's (#134).
-            .LessThanOrEqualTo(x => agencyClock.NowIn(x.EntryTimeZoneId)).WithMessage("Issue date cannot be in the future.");
+            // A time typed in this save is read in the zone the screen showed, under the agency's policy, and compared
+            // as an instant (#134). One carried over unchanged keeps its own zone and is not checked again.
+            .CustomAsync(async (at, context, cancellationToken) =>
+            {
+                var cmd = context.InstanceToValidate;
+                if (await EntryTimeValidation.IsEnteredAsync(dbFactory, db => db.Citations.Where(c => c.Id == cmd.CitationId).Select(c => new StoredRecordTime(c.IssueDate, c.IssuedAtUtc, c.IssuedAtOffsetMinutes)), at, cmd.IssueDateChoice, cancellationToken))
+                    EntryTimeValidation.AddFailures(context, agencyClock, at, cmd.EntryTimeZoneId, cmd.IssueDateChoice, "Issue time cannot be in the future.");
+            });
 
         RuleFor(x => x.IncidentIdsToAdd)
             .Must(ids => ids is null || ids.All(id => id != Guid.Empty))

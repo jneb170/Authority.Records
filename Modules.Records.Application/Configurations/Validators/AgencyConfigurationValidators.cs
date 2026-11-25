@@ -40,6 +40,16 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .WithMessage("TimeZoneId must be an IANA time zone, for example America/Chicago. A Windows id such as Central Standard Time is converted to IANA when saved.");
 
         RuleFor(x => x.Value)
+            .Must(v => AmbiguousLocalTimeModes.All.Contains(v?.Trim()))
+            .When(x => x.Key == ConfigurationKeys.AmbiguousLocalTime)
+            .WithMessage($"AmbiguousLocalTime must be one of: {string.Join(", ", AmbiguousLocalTimeModes.All)}.");
+
+        RuleFor(x => x.Value)
+            .Must(v => NonexistentLocalTimeModes.All.Contains(v?.Trim()))
+            .When(x => x.Key == ConfigurationKeys.NonexistentLocalTime)
+            .WithMessage($"NonexistentLocalTime must be one of: {string.Join(", ", NonexistentLocalTimeModes.All)}.");
+
+        RuleFor(x => x.Value)
             .Must(v => UsStates.Normalize(v) is not null)
             .When(x => x.Key == ConfigurationKeys.AgencyState)
             .WithMessage("AgencyState must be a two-letter US state or territory code, for example TX.");

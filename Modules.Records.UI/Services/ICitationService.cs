@@ -15,7 +15,11 @@ public interface ICitationService
     Task<PagedResult<CitationDto>> GetPageAsync(GetCitationsPageQuery query, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<CitationDto>> GetByIncidentAsync(Guid incidentId);
     Task<IReadOnlyList<IncidentCitationLinkDto>> GetLinkedIncidentsAsync(Guid citationId);
-    Task<long> CreateAsync(string description, DateTime issueDate, IReadOnlyList<long> incidentRecordNumbers, string citationNum = "");
+    /// <param name="entryTimeZoneId">The zone the create screen showed the time in (#134).</param>
+    /// <param name="issueDateChoice">The user's answer when the time happened twice as the clocks went back.</param>
+    /// <param name="issueTimeUnknown">Only the date is known; the time of day was not entered.</param>
+    Task<long> CreateAsync(string description, DateTime issueDate, IReadOnlyList<long> incidentRecordNumbers, string citationNum = "",
+        string? entryTimeZoneId = null, AmbiguousTimeChoice? issueDateChoice = null, bool issueTimeUnknown = false);
     Task<long> CreateAsync(Guid incidentId, string description, DateTime issueDate);
     Task LinkToIncidentAsync(Guid citationId, Guid incidentId);
     Task UnlinkFromIncidentAsync(Guid citationId, Guid incidentId);
@@ -48,7 +52,8 @@ public interface ICitationService
         IReadOnlyCollection<Guid>? incidentIdsToRemove = null,
         IReadOnlyCollection<Guid>? chargeIdsToAdd = null,
         IReadOnlyCollection<Guid>? chargeIdsToRemove = null,
-        string? entryTimeZoneId = null);
+        string? entryTimeZoneId = null,
+        AmbiguousTimeChoice? issueDateChoice = null);
     Task AcquireLockAsync(Guid id);
     Task RenewLockAsync(Guid id);
     Task ReleaseLockAsync(Guid id);
