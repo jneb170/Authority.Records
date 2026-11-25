@@ -111,7 +111,9 @@ public sealed class RecordTimeDualWriteTests : RecordTimeHarness
 
     /// <summary>
     /// #196, question 2: a record keeps the zone it was entered in, so a later <c>TimeZoneId</c> change affects new
-    /// records only. An existing record's later saves are read in its own zone, and the backfill leaves it alone.
+    /// records only. A save that leaves an existing record's time alone keeps its zone, and the backfill leaves it
+    /// alone. A time re-entered after the change was typed in the agency's new zone, which the screen showed and the
+    /// deadline code reads it in, so it is read in that zone and the record takes it.
     /// </summary>
     [Fact]
     public async Task ChangingTheAgencyZone_LeavesExistingRecordsZoneAndOffset_AndAppliesToNewRecords()
@@ -130,19 +132,34 @@ public sealed class RecordTimeDualWriteTests : RecordTimeHarness
         Assert.Equal(("America/Chicago", (short?)-300), ((await CitationAsync(citation.Id)).TimeZoneId, (await CitationAsync(citation.Id)).IssuedAtOffsetMinutes));
         Assert.Equal(("America/Chicago", (short?)-300), ((await IncidentAsync(incident.Id)).TimeZoneId, (await IncidentAsync(incident.Id)).OccurredOnOffsetMinutes));
 
-        // Saved again after the change, each is still read in Chicago time.
+        // Saved again after the change with the same times, each keeps Chicago.
+        await Send(new UpdateArrestDetailsCommand(arrest.Id, nameId, arrest.ArrestedAt, null, arrest.ArrestNum));
+        await Send(new UpdateCitationDetailsCommand(citation.Id, null, "Speeding, 45 in a 30", citation.IssueDate, null, citation.CitationNum));
+        var saved = await IncidentAsync(incident.Id);
+        await Send(new SaveIncidentPageCommand(incident.Id, saved.Details, OccurredOn: AsUtc(saved.OccurredOn)));
+
+        Assert.Equal(("America/Chicago", Utc(2025, 7, 4, 19, 30)), ((await ArrestAsync(arrest.Id)).TimeZoneId, AsUtc((await ArrestAsync(arrest.Id)).ArrestedAtUtc)));
+        Assert.Equal(("America/Chicago", Utc(2025, 7, 4, 19, 30)), ((await CitationAsync(citation.Id)).TimeZoneId, AsUtc((await CitationAsync(citation.Id)).IssuedAtUtc)));
+        Assert.Equal(("America/Chicago", (short?)-300), ((await IncidentAsync(incident.Id)).TimeZoneId, (await IncidentAsync(incident.Id)).OccurredOnOffsetMinutes));
+
+        // Re-entered after the change: read in Denver time, which the screen labelled them with.
         await Send(new UpdateArrestDetailsCommand(arrest.Id, nameId, Local(2025, 7, 5, 8, 0), null, arrest.ArrestNum));
         await Send(new UpdateCitationDetailsCommand(citation.Id, null, "Speeding", Local(2025, 7, 5, 8, 0), null, citation.CitationNum));
-        var saved = await IncidentAsync(incident.Id);
-        await Send(new SaveIncidentPageCommand(incident.Id, saved.Details, OccurredOn: Utc(2025, 7, 5, 13, 0)));
+        await Send(new SaveIncidentPageCommand(incident.Id, saved.Details, OccurredOn: Utc(2025, 7, 5, 14, 0)));
 
         arrest = await ArrestAsync(arrest.Id);
         citation = await CitationAsync(citation.Id);
         incident = await IncidentAsync(incident.Id);
-        Assert.Equal(("America/Chicago", Utc(2025, 7, 5, 13, 0), (short?)-300), (arrest.TimeZoneId, AsUtc(arrest.ArrestedAtUtc), arrest.ArrestedAtOffsetMinutes));
-        Assert.Equal(("America/Chicago", Utc(2025, 7, 5, 13, 0), (short?)-300), (citation.TimeZoneId, AsUtc(citation.IssuedAtUtc), citation.IssuedAtOffsetMinutes));
+        Assert.Equal(("America/Denver", Utc(2025, 7, 5, 14, 0), (short?)-360), (arrest.TimeZoneId, AsUtc(arrest.ArrestedAtUtc), arrest.ArrestedAtOffsetMinutes));
+        Assert.Equal(("America/Denver", Utc(2025, 7, 5, 14, 0), (short?)-360), (citation.TimeZoneId, AsUtc(citation.IssuedAtUtc), citation.IssuedAtOffsetMinutes));
         Assert.Equal("America/Chicago", citation.CourtAppearanceTimeZoneId);
-        Assert.Equal(("America/Chicago", (short?)-300), (incident.TimeZoneId, incident.OccurredOnOffsetMinutes));
+        Assert.Equal(("America/Denver", (short?)-360), (incident.TimeZoneId, incident.OccurredOnOffsetMinutes));
+
+        // The old column, read in the agency's current zone as the in-custody filing deadline reads it, names the
+        // same instant as the new one, and the projection carries it.
+        var denver = TimeZoneInfo.FindSystemTimeZoneById("America/Denver");
+        Assert.Equal(AsUtc(arrest.ArrestedAtUtc), Modules.Records.Application.Cases.CaseClock.AgencyLocalToUtc(arrest.ArrestedAt, denver));
+        Assert.Equal(AsUtc(arrest.ArrestedAtUtc), AsUtc((await Query(db => db.ArrestReadModels.AsNoTracking().SingleAsync(r => r.Id == arrest.Id))).ArrestedAtUtc));
 
         // A record created after the change takes the new zone.
         var newArrest = await CreateArrestAsync(Local(2025, 7, 4, 14, 30), nameId);

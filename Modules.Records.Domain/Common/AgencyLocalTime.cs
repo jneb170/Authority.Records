@@ -147,6 +147,34 @@ public static class RecordTimeZone
             : agencyTimeZone;
 
     /// <summary>
+    /// The zone to read a record's time in when the record is saved, and the zone id the record keeps (#134).
+    /// <list type="bullet">
+    /// <item>A time the user has just entered or changed (<paramref name="timeEntered"/>) was typed on a screen
+    /// that shows, and labels it with, the agency's <b>current</b> zone, and the deadline code reads the old
+    /// columns in that zone too. So it is read in <paramref name="agencyTimeZone"/>, which becomes the record's
+    /// zone: the time was entered now. Without an agency zone the record's zone is cleared, so the instant is left
+    /// empty and the startup backfill reads it in the agency's zone, rather than in a zone the user did not see.</item>
+    /// <item>A time that did not change keeps the record's stored zone (#196, question 2), or takes the agency's
+    /// when the record has none yet.</item>
+    /// </list>
+    /// Either way the old and new columns name the same instant at every write.
+    /// </summary>
+    public static TimeZoneInfo? ForWrite(string? recordTimeZoneId, TimeZoneInfo? agencyTimeZone, bool timeEntered, out string? zoneIdToStore)
+    {
+        if (timeEntered)
+        {
+            zoneIdToStore = agencyTimeZone is null ? null : AgencyTimeZone.IanaId(agencyTimeZone);
+            return agencyTimeZone;
+        }
+
+        var zone = Resolve(recordTimeZoneId, agencyTimeZone);
+        zoneIdToStore = !string.IsNullOrWhiteSpace(recordTimeZoneId) ? recordTimeZoneId
+            : zone is null ? null
+            : AgencyTimeZone.IanaId(zone);
+        return zone;
+    }
+
+    /// <summary>
     /// Whether an arrest or citation wall-clock time was entered without a time of day. The create screens
     /// enter a date only and store midnight (inconsistency 6 in <c>Documents/time-handling-decision.md</c>), so
     /// until they ask for a time with an explicit "time unknown" choice (#196, question 4) a time of exactly

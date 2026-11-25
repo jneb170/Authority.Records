@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 using System.Text.Json;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.DomainEvents;
@@ -71,19 +72,46 @@ public sealed class RecordTimeColumnsTests
         Assert.Null(Assert.Single(arrest.DomainEvents.OfType<ArrestCreatedDomainEvent>()).TimeZoneId);
     }
 
+    /// <summary>
+    /// A time re-entered after the agency's zone changed was typed on a screen labelled with the new zone, and the
+    /// deadline code reads <see cref="Arrest.ArrestedAt"/> in that zone, so the instant is read in it and the
+    /// arrest takes it as its own: both columns name the same instant.
+    /// </summary>
     [Fact]
-    public void Arrest_Updated_KeepsItsOwnZone_WhenTheAgencyHasMoved()
+    public void Arrest_UpdatedWithANewTime_ReadsItInTheAgencysCurrentZone_WhichBecomesItsOwn()
     {
         var arrest = NewArrest(Local(7, 4, 14, 30), Chicago);
         arrest.ClearDomainEvents();
 
         arrest.UpdateDetails(arrest.NameId, Local(12, 1, 9, 15), null, "AR-1", null, new UserModificationContext(UserId), Denver);
 
-        Assert.Equal("America/Chicago", arrest.TimeZoneId);
-        Assert.Equal(Utc(12, 1, 15, 15), arrest.ArrestedAtUtc);          // 09:15 CST, not MST
-        Assert.Equal((short)-360, arrest.ArrestedAtOffsetMinutes);
+        Assert.Equal("America/Denver", arrest.TimeZoneId);
+        Assert.Equal(Utc(12, 1, 16, 15), arrest.ArrestedAtUtc);          // 09:15 MST, as the screen showed it
+        Assert.Equal((short)-420, arrest.ArrestedAtOffsetMinutes);
+        Assert.Equal(AgencyLocalTime.FromLocal(arrest.ArrestedAt, Denver).Utc, arrest.ArrestedAtUtc);
         var evt = Assert.Single(arrest.DomainEvents.OfType<ArrestDetailsUpdatedDomainEvent>());
-        Assert.Equal((Utc(12, 1, 15, 15), "America/Chicago"), (evt.ArrestedAtUtc!.Value, evt.TimeZoneId));
+        Assert.Equal((Utc(12, 1, 16, 15), "America/Denver"), (evt.ArrestedAtUtc!.Value, evt.TimeZoneId));
+    }
+
+    [Fact]
+    public void Arrest_UpdatedWithTheSameTime_KeepsItsOwnZone_WhenTheAgencyHasMoved()
+    {
+        var arrest = NewArrest(Local(7, 4, 14, 30), Chicago);
+
+        arrest.UpdateDetails(arrest.NameId, Local(7, 4, 14, 30), null, "AR-2", null, new UserModificationContext(UserId), Denver);
+
+        Assert.Equal(("America/Chicago", Utc(7, 4, 19, 30), (short?)-300), (arrest.TimeZoneId, arrest.ArrestedAtUtc!.Value, arrest.ArrestedAtOffsetMinutes));
+    }
+
+    [Fact]
+    public void Arrest_UpdatedWithANewTime_AndNoAgencyZone_LeavesTheInstantForTheBackfill()
+    {
+        var arrest = NewArrest(Local(7, 4, 14, 30), Chicago);
+
+        arrest.UpdateDetails(arrest.NameId, Local(12, 1, 9, 15), null, "AR-1", null, new UserModificationContext(UserId));
+
+        // Not read in the arrest's old zone, which the screen did not show: the backfill reads it in the agency's.
+        Assert.Equal(((string?)null, (DateTime?)null, (short?)null), (arrest.TimeZoneId, arrest.ArrestedAtUtc, arrest.ArrestedAtOffsetMinutes));
     }
 
     [Fact]
@@ -113,28 +141,40 @@ public sealed class RecordTimeColumnsTests
     }
 
     [Fact]
-    public void Citation_Updated_KeepsItsOwnZone_AndRaisesTheNewInstant()
+    public void Citation_UpdatedWithANewTime_ReadsItInTheAgencysCurrentZone_AndRaisesTheNewInstant()
     {
         var citation = NewCitation(Local(7, 4, 14, 30), Chicago);
         citation.ClearDomainEvents();
 
         citation.UpdateDetails("Speeding", Local(7, 5, 0, 0), null, "CT-1", null, new UserModificationContext(UserId), Denver);
 
-        Assert.Equal(("America/Chicago", "America/Chicago"), (citation.TimeZoneId, citation.CourtAppearanceTimeZoneId));
-        Assert.Equal(Utc(7, 5, 5, 0), citation.IssuedAtUtc);
+        // The issue time was entered now, in Denver; the court appearance keeps its own zone.
+        Assert.Equal(("America/Denver", "America/Chicago"), (citation.TimeZoneId, citation.CourtAppearanceTimeZoneId));
+        Assert.Equal(Utc(7, 5, 6, 0), citation.IssuedAtUtc);
+        Assert.Equal((short)-360, citation.IssuedAtOffsetMinutes);
         Assert.True(citation.IssuedAtTimeUnknown);
         var evt = Assert.Single(citation.DomainEvents.OfType<CitationDetailsUpdatedDomainEvent>());
-        Assert.Equal((Utc(7, 5, 5, 0), true), (evt.IssuedAtUtc!.Value, evt.IssuedAtTimeUnknown));
+        Assert.Equal((Utc(7, 5, 6, 0), "America/Denver", true), (evt.IssuedAtUtc!.Value, evt.TimeZoneId, evt.IssuedAtTimeUnknown));
     }
 
     [Fact]
-    public void Incident_KeepsTheZoneItWasCreatedIn_AndWritesTheOffsetOfOccurredOn()
+    public void Citation_UpdatedWithTheSameTime_KeepsItsOwnZone()
+    {
+        var citation = NewCitation(Local(7, 4, 14, 30), Chicago);
+
+        citation.UpdateDetails("Speeding, 45 in a 30", Local(7, 4, 14, 30), null, "CT-1", null, new UserModificationContext(UserId), Denver);
+
+        Assert.Equal(("America/Chicago", Utc(7, 4, 19, 30), (short?)-300), (citation.TimeZoneId, citation.IssuedAtUtc!.Value, citation.IssuedAtOffsetMinutes));
+    }
+
+    [Fact]
+    public void Incident_WritesTheOffsetOfOccurredOn_InTheZoneItWasEnteredIn()
     {
         var incident = NewIncident(Chicago);
         Assert.Equal("America/Chicago", incident.TimeZoneId);
         Assert.Null(incident.OccurredOnOffsetMinutes);
 
-        incident.UpdateDetails(incident.Details, Utc(1, 15, 16, 0), new UserModificationContext(UserId), Denver);
+        incident.UpdateDetails(incident.Details, Utc(1, 15, 16, 0), new UserModificationContext(UserId), Chicago);
 
         Assert.Equal(Utc(1, 15, 16, 0), incident.OccurredOn);
         Assert.Equal(("America/Chicago", (short?)-360), (incident.TimeZoneId, incident.OccurredOnOffsetMinutes));
@@ -143,12 +183,27 @@ public sealed class RecordTimeColumnsTests
     }
 
     [Fact]
+    public void Incident_KeepsItsOwnZone_WhenOccurredOnIsUnchanged_AndTakesTheAgencysWhenItIsReentered()
+    {
+        var incident = NewIncident(Chicago);
+        incident.UpdateDetails(incident.Details, Utc(1, 15, 16, 0), new UserModificationContext(UserId), Chicago);
+
+        // Saved again after the agency moved, with the same time: still Chicago.
+        incident.UpdateDetails(incident.Details, Utc(1, 15, 16, 0), new UserModificationContext(UserId), Denver);
+        Assert.Equal(("America/Chicago", (short?)-360), (incident.TimeZoneId, incident.OccurredOnOffsetMinutes));
+
+        // Re-entered: the screen converted it to UTC in Denver time, so the label follows.
+        incident.UpdateDetails(incident.Details, Utc(1, 15, 17, 0), new UserModificationContext(UserId), Denver);
+        Assert.Equal(("America/Denver", (short?)-420), (incident.TimeZoneId, incident.OccurredOnOffsetMinutes));
+    }
+
+    [Fact]
     public void Incident_ClearingOccurredOn_ClearsItsOffset()
     {
         var incident = NewIncident(Chicago);
-        incident.UpdateDetails(incident.Details, Utc(7, 4, 19, 30), new UserModificationContext(UserId));
+        incident.UpdateDetails(incident.Details, Utc(7, 4, 19, 30), new UserModificationContext(UserId), Chicago);
 
-        incident.UpdateDetails(incident.Details, null, new UserModificationContext(UserId));
+        incident.UpdateDetails(incident.Details, null, new UserModificationContext(UserId), Chicago);
 
         Assert.Null(incident.OccurredOnOffsetMinutes);
         Assert.Equal("America/Chicago", incident.TimeZoneId);

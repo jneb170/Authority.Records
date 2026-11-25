@@ -280,6 +280,26 @@ The owner answered every question below on #196:
 Also: the agency zone is read on every save, with no cache, and the clock services are
 registered in `AddInfrastructure` as well as `AddApplication` (with `TryAdd`).
 
+**A re-entered time takes the agency's current zone** (found in review after step 3). Until
+step 4, the entry screens show and label a record's time in the agency's **current** zone,
+and `CaseClock.ArrestTimeToUtc` and `CaseFilingClock` read the old wall-clock columns in that
+zone too. So on every write, `RecordTimeZone.ForWrite` decides which zone the time is read in:
+
+- **The time was entered or changed** on this save: it was typed in the zone the screen
+  showed, the agency's current one. It is read in that zone, and the record's `TimeZoneId`
+  and offset are set to it, because the time was entered now. This applies to the arrest
+  time, the citation issue time and the incident's Occurred On. For an incident the UTC
+  instant was already converted in the current zone, so only the zone and offset follow. If
+  no agency zone is available, the record's zone and instant are cleared and the backfill
+  reads the time in the agency's zone on the next start.
+- **The time did not change** (a save that edits other fields): the record keeps its stored
+  zone and offset, as decision 2 says.
+
+Either way the old and new columns name the same instant at every write. Without this rule,
+editing an old arrest after a `TimeZoneId` change read the new wall-clock time in the
+arrest's old zone, so `ArrestedAtUtc` was an hour or more away from the instant the filing
+deadline used. The citation's `CourtAppearanceTimeZoneId` keeps the zone it was first given.
+
 Still to do after step 3: step 4 (switch the readers, validators, projector filters,
 `CaseFilingClock`, the map query, `ReportPersonRules`, `FilingPacketBuilder`, the citation
 PDF and the demo seed to the new columns, and delete the reconciling code), the `Ask` and

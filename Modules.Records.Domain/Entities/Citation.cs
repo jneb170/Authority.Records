@@ -88,7 +88,7 @@ namespace Modules.Records.Domain.Entities
             CitationNum = citationNum;
             Status = RecordStatus.Draft;
 
-            RecordIssueTime(agencyTimeZone);
+            RecordIssueTime(agencyTimeZone, timeEntered: true);
 
             AddDomainEvent(new CitationCreatedDomainEvent(
                 Id, JurisdictionId, Description, IssueDate, CitationNum,
@@ -141,6 +141,11 @@ namespace Modules.Records.Domain.Entities
             AddDomainEvent(new CitationIssuedDomainEvent(Id, context.UserId));
         }
 
+        /// <param name="agencyTimeZone">
+        /// The agency's zone at save time. When <paramref name="issueDate"/> changes it was entered now, on a
+        /// screen that shows the agency's zone, so it is read in that zone, which becomes the citation's. When it
+        /// does not change the citation keeps its own zone, or takes this one if it has none yet.
+        /// </param>
         public void UpdateDetails(
             string description,
             DateTime issueDate,
@@ -155,13 +160,14 @@ namespace Modules.Records.Domain.Entities
             if (Status != RecordStatus.Draft)
                 EnsureUserOwnsLock(context.UserId);
 
+            var timeEntered = issueDate != IssueDate;
             Description = description;
             IssueDate   = issueDate;
             CourtId     = courtId;
             CitationNum = citationNum;
             DefendantNameId = defendantNameId;
 
-            RecordIssueTime(agencyTimeZone);
+            RecordIssueTime(agencyTimeZone, timeEntered);
 
             AddDomainEvent(new CitationDetailsUpdatedDomainEvent(
                 Id, Description, IssueDate, CourtId, CitationNum, DefendantNameId, LocationId, context.UserId,
@@ -169,15 +175,18 @@ namespace Modules.Records.Domain.Entities
         }
 
         /// <summary>
-        /// Writes <see cref="IssueDate"/> into the #134 columns beside it: the instant, its offset and the zone,
-        /// read in the citation's own zone or, if it has none yet, the agency's, which also becomes the court
-        /// appearance's zone. Ambiguous and nonexistent times are read as the existing readers read them.
+        /// Writes <see cref="IssueDate"/> into the #134 columns beside it: the instant, its offset and the zone.
+        /// A time just entered (<paramref name="timeEntered"/>) is read in the agency's zone, which the entry
+        /// screen showed, and that zone becomes the citation's (see <see cref="RecordTimeZone.ForWrite"/>); an
+        /// unchanged time is read in the citation's own zone. The first zone the citation gets also becomes the
+        /// court appearance's. Ambiguous and nonexistent times are read as the existing readers read them.
         /// </summary>
-        private void RecordIssueTime(TimeZoneInfo? agencyTimeZone)
+        private void RecordIssueTime(TimeZoneInfo? agencyTimeZone, bool timeEntered)
         {
             IssuedAtTimeUnknown = RecordTimeZone.IsTimeNotEntered(IssueDate);
 
-            var zone = RecordTimeZone.Resolve(TimeZoneId, agencyTimeZone);
+            var zone = RecordTimeZone.ForWrite(TimeZoneId, agencyTimeZone, timeEntered, out var recordTimeZoneId);
+            TimeZoneId = recordTimeZoneId;
             if (zone is null)
             {
                 // No zone to read the wall-clock time in: the backfill fills the instant on the next start.

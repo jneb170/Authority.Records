@@ -89,7 +89,7 @@ namespace Modules.Records.Domain.Entities
             PrimaryIncidentId = primaryIncidentId;
 
             Status = RecordStatus.Draft;
-            RecordArrestTime(agencyTimeZone);
+            RecordArrestTime(agencyTimeZone, timeEntered: true);
 
             AddDomainEvent(new ArrestCreatedDomainEvent(
                 Id, JurisdictionId, NameId, ArrestedAt, ArrestNum, PrimaryIncidentId,
@@ -117,7 +117,9 @@ namespace Modules.Records.Domain.Entities
         public void Finalize() => IsFinalized = true;
 
         /// <param name="agencyTimeZone">
-        /// The agency's zone at save time. Used only when the arrest has no zone of its own yet; one that has keeps it.
+        /// The agency's zone at save time. When <paramref name="arrestedAt"/> changes it was entered now, on a
+        /// screen that shows the agency's zone, so it is read in that zone, which becomes the arrest's. When it
+        /// does not change the arrest keeps its own zone, or takes this one if it has none yet.
         /// </param>
         public void UpdateDetails(Guid? nameId, DateTime arrestedAt, Guid? arrestTypeId, string arrestNum, Guid? primaryIncidentId, IModificationContext context, TimeZoneInfo? agencyTimeZone = null)
         {
@@ -128,12 +130,13 @@ namespace Modules.Records.Domain.Entities
             if (Status != RecordStatus.Draft)
                 EnsureUserOwnsLock(context.UserId);
 
+            var timeEntered = arrestedAt != ArrestedAt;
             NameId       = nameId;
             ArrestedAt   = arrestedAt;
             ArrestTypeId = arrestTypeId;
             ArrestNum    = arrestNum;
             PrimaryIncidentId = primaryIncidentId;
-            RecordArrestTime(agencyTimeZone);
+            RecordArrestTime(agencyTimeZone, timeEntered);
 
             AddDomainEvent(new ArrestDetailsUpdatedDomainEvent(
                 Id,
@@ -151,16 +154,19 @@ namespace Modules.Records.Domain.Entities
         }
 
         /// <summary>
-        /// Writes <see cref="ArrestedAt"/> into the #134 columns beside it: the instant, its offset and the zone,
-        /// read in the arrest's own zone or, if it has none yet, the agency's. A time in the repeated fall-back
-        /// hour is read as standard time and one in the spring-forward gap is moved forward, as the existing
-        /// readers of <see cref="ArrestedAt"/> do, so both columns name the same instant.
+        /// Writes <see cref="ArrestedAt"/> into the #134 columns beside it: the instant, its offset and the zone.
+        /// A time just entered (<paramref name="timeEntered"/>) is read in the agency's zone, which the entry
+        /// screen showed, and that zone becomes the arrest's (see <see cref="RecordTimeZone.ForWrite"/>); an
+        /// unchanged time is read in the arrest's own zone. A time in the repeated fall-back hour is read as
+        /// standard time and one in the spring-forward gap is moved forward, as the existing readers of
+        /// <see cref="ArrestedAt"/> do, so both columns name the same instant.
         /// </summary>
-        private void RecordArrestTime(TimeZoneInfo? agencyTimeZone)
+        private void RecordArrestTime(TimeZoneInfo? agencyTimeZone, bool timeEntered)
         {
             ArrestedAtTimeUnknown = RecordTimeZone.IsTimeNotEntered(ArrestedAt);
 
-            var zone = RecordTimeZone.Resolve(TimeZoneId, agencyTimeZone);
+            var zone = RecordTimeZone.ForWrite(TimeZoneId, agencyTimeZone, timeEntered, out var recordTimeZoneId);
+            TimeZoneId = recordTimeZoneId;
             if (zone is null)
             {
                 // No zone to read the wall-clock time in: the backfill fills the instant on the next start.

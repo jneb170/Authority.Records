@@ -127,8 +127,9 @@ public sealed partial class Incident
     /// Add new fields to <see cref="IncidentDetails"/> — this method never changes signature.
     /// </summary>
     /// <param name="agencyTimeZone">
-    /// The agency's zone at save time (#134). Used only when the incident has no zone of its own yet; one that
-    /// has keeps it.
+    /// The agency's zone at save time (#134). When <paramref name="occurredOn"/> changes it was entered now, on a
+    /// screen that shows the agency's zone, so that zone becomes the incident's. When it does not change the
+    /// incident keeps its own zone, or takes this one if it has none yet.
     /// </param>
     public void UpdateDetails(IncidentDetails details, DateTime? occurredOn, IModificationContext context, TimeZoneInfo? agencyTimeZone = null)
     {
@@ -142,27 +143,30 @@ public sealed partial class Incident
         CFSNum      = details.CFSNum;
         IncidentNum = details.IncidentNum;
         LocalNum    = details.LocalNum;
+        var timeEntered = occurredOn != OccurredOn;
         OccurredOn  = occurredOn;
-        RecordOccurredOnOffset(agencyTimeZone);
+        RecordOccurredOnOffset(agencyTimeZone, timeEntered);
 
         AddDomainEvent(new IncidentDetailsUpdatedDomainEvent(Id, Details, OccurredOn, LocationId, context.UserId, OccurredOnOffsetMinutes, TimeZoneId));
     }
 
     /// <summary>
-    /// Writes the offset of <see cref="OccurredOn"/> (a UTC instant) in the incident's own zone or, if it has
-    /// none yet, the agency's, into the #134 column beside it.
+    /// Writes the offset of <see cref="OccurredOn"/> (a UTC instant) into the #134 column beside it. A time just
+    /// entered (<paramref name="timeEntered"/>) was converted to UTC in the agency's current zone, which the screen
+    /// showed, so that zone becomes the incident's (see <see cref="RecordTimeZone.ForWrite"/>); an unchanged time
+    /// keeps the incident's own zone.
     /// </summary>
-    private void RecordOccurredOnOffset(TimeZoneInfo? agencyTimeZone)
+    private void RecordOccurredOnOffset(TimeZoneInfo? agencyTimeZone, bool timeEntered)
     {
-        var zone = RecordTimeZone.Resolve(TimeZoneId, agencyTimeZone);
+        var zone = RecordTimeZone.ForWrite(TimeZoneId, agencyTimeZone, timeEntered, out var recordTimeZoneId);
+        TimeZoneId = recordTimeZoneId;
         if (zone is null)
         {
-            // The backfill fills the offset on the next start.
+            // The backfill fills the offset and zone on the next start.
             OccurredOnOffsetMinutes = null;
             return;
         }
 
-        TimeZoneId ??= AgencyTimeZone.IanaId(zone);
         OccurredOnOffsetMinutes = OccurredOn is { } occurred ? AgencyLocalTime.FromUtc(occurred, zone).OffsetMinutes : null;
     }
 
