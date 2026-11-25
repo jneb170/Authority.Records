@@ -116,6 +116,26 @@ public sealed class OutboxMessage
         NextRetryOnUtc = DateTime.UtcNow.AddSeconds(delaySeconds);
     }
 
+    /// <summary>
+    /// Takes over a claim that expired without its outcome being recorded, counting it as a failed attempt.
+    /// The processor that held it stopped or crashed mid-delivery, and nothing else counts that attempt: a
+    /// message whose handler kills the process would otherwise be redelivered after every restart, forever.
+    /// Unless that was the last attempt the message is claimed again at once (the claim timeout has already
+    /// delayed it); on the last attempt it is failed permanently instead, for the dead letter queue.
+    /// </summary>
+    public void ReclaimAbandoned(int maxRetries)
+    {
+        MarkFailed(
+            $"Claim abandoned: processing started at {ProcessingStartedOnUtc:O} UTC but no outcome was recorded (the processor stopped or crashed).",
+            maxRetries);
+
+        if (IsFailedPermanently)
+            return;
+
+        NextRetryOnUtc = null;
+        MarkProcessing();
+    }
+
     public static OutboxMessage FromDeadLetter(DeadLetterMessage deadLetterMessage)
     {
         ArgumentNullException.ThrowIfNull(deadLetterMessage);

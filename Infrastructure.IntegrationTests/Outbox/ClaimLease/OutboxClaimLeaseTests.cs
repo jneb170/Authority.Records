@@ -1,6 +1,8 @@
 using Infrastructure.IntegrationTests.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Shared.Infrastructure.Maintenance;
 using Shared.Infrastructure.Outbox;
 using Shared.Infrastructure.Persistence;
@@ -14,7 +16,9 @@ namespace Infrastructure.IntegrationTests.Outbox.ClaimLease;
 public sealed class OutboxClaimLeaseTests : IntegrationTestBase
 {
     private static readonly TimeSpan ClaimTimeout = new ApplicationMaintenanceOptions().OutboxClaimTimeout;
+    private const int MaxRetries = 5;
 
+    /// <summary>The abandoned claim counts as a failed attempt: the process that held it may have died delivering it.</summary>
     [Fact]
     public async Task AbandonedClaim_OlderThanTimeout_IsClaimedAgainAndProcessed()
     {
@@ -27,8 +31,38 @@ public sealed class OutboxClaimLeaseTests : IntegrationTestBase
         var message = await LoadAsync(aggregateId);
         Assert.NotNull(message.ProcessedOnUtc);
         Assert.Null(message.ProcessingStartedOnUtc);
-        Assert.Equal(0, message.RetryCount);
+        Assert.Equal(1, message.RetryCount);
         Assert.Equal(1, ClaimLeaseHandler.DeliveriesFor(aggregateId));
+    }
+
+    /// <summary>
+    /// A message whose handler kills the process never reaches the failure path that counts attempts, so it used to
+    /// be redelivered after every restart, forever. Each abandoned claim now counts, and the last one sends the
+    /// message to the dead letter queue without delivering it again.
+    /// </summary>
+    [Fact]
+    public async Task AbandonedClaim_OnTheLastAttempt_IsDeadLetteredWithoutDelivery()
+    {
+        var aggregateId = Guid.NewGuid();
+        ClaimLeaseHandler.Arrange(aggregateId, ClaimLeaseHandler.Behavior.Count);
+        var abandonedAtUtc = DateTime.UtcNow - ClaimTimeout - TimeSpan.FromSeconds(30);
+        await AddMessageAsync(aggregateId, abandonedAtUtc);
+        using (var scope = ServiceProvider.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().OutboxMessages
+                .Where(m => m.AggregateId == aggregateId)
+                .ExecuteUpdateAsync(s => s.SetProperty(m => m.RetryCount, MaxRetries - 1));
+        }
+
+        await ProcessAsync(CancellationToken.None);
+
+        Assert.Equal(0, ClaimLeaseHandler.DeliveriesFor(aggregateId));
+        using var check = ServiceProvider.CreateScope();
+        var db = check.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.False(await db.OutboxMessages.AnyAsync(m => m.AggregateId == aggregateId));
+        var dead = await db.DeadLetterMessages.AsNoTracking().SingleAsync(d => d.Content.Contains(aggregateId.ToString()));
+        Assert.Equal(MaxRetries, dead.RetryCount);
+        Assert.StartsWith("Claim abandoned", dead.LastError);
     }
 
     [Fact]
@@ -120,10 +154,17 @@ public sealed class OutboxClaimLeaseTests : IntegrationTestBase
         await db.SaveChangesAsync();
     }
 
+    // The production limit, rather than the shared test processor's single attempt, so that one abandoned
+    // claim is retried rather than dead-lettered.
     private async Task ProcessAsync(CancellationToken cancellationToken)
     {
-        using var scope = ServiceProvider.CreateScope();
-        var processor = scope.ServiceProvider.GetRequiredService<OutboxProcessor>();
+        var processor = new OutboxProcessor(
+            ServiceProvider,
+            ServiceProvider.GetRequiredService<DomainEventTypeRegistry>(),
+            ServiceProvider.GetRequiredService<IApplicationActivityTracker>(),
+            ServiceProvider.GetRequiredService<IOptions<ApplicationMaintenanceOptions>>(),
+            ServiceProvider.GetRequiredService<ILogger<OutboxProcessor>>(),
+            MaxRetries);
         await processor.ProcessOutboxMessages(cancellationToken);
     }
 

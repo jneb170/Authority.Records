@@ -121,13 +121,15 @@ public sealed class OutboxProcessor : BackgroundService
             if (message is null)
                 break;
 
-            if (message.ProcessingStartedOnUtc is not null)
+            var abandonedClaim = message.ProcessingStartedOnUtc is not null;
+            if (abandonedClaim)
             {
                 _logger.LogWarning(
-                    "Reclaiming outbox message {MessageId} ({Type}): its claim from {ProcessingStartedOnUtc} expired without the outcome being recorded.",
+                    "Reclaiming outbox message {MessageId} ({Type}): its claim from {ProcessingStartedOnUtc} expired without the outcome being recorded. Counting it as failed attempt {Attempt}.",
                     message.Id,
                     message.Type,
-                    message.ProcessingStartedOnUtc);
+                    message.ProcessingStartedOnUtc,
+                    message.RetryCount + 1);
             }
 
             tenantProvider.SetJurisdictionId(message.JurisdictionId);
@@ -135,12 +137,27 @@ public sealed class OutboxProcessor : BackgroundService
             //Distributed Idempotency via Optimistic Concurrency
             try
             {
-                // Attempt atomic claim
-                message.MarkProcessing();
-
-                //await Task.Delay(TimeSpan.FromSeconds(4));
+                // Attempt atomic claim. An abandoned claim counts as a failed attempt, since the process
+                // that held it may have died delivering it; on the last attempt it is failed instead.
+                if (abandonedClaim)
+                    message.ReclaimAbandoned(_maxRetries);
+                else
+                    message.MarkProcessing();
 
                 await dbContext.SaveChangesAsync(cancellationToken);
+
+                if (message.IsFailedPermanently)
+                {
+                    _logger.LogError(
+                        "Outbox message {MessageId} ({Type}) permanently failed after {RetryCount} attempts, the last abandoned mid-delivery, for jurisdiction {JurisdictionId}. Moving it to the dead letter queue without delivering it again.",
+                        message.Id,
+                        message.Type,
+                        message.RetryCount,
+                        message.JurisdictionId);
+
+                    await deadLetterWriter.DeadLetterAsync(message, dbContext, cancellationToken);
+                    continue;
+                }
 
                 _logger.LogInformation(
                     "Started processing outbox message {MessageId} ({Type}) for jurisdiction {JurisdictionId}. RetryCount: {RetryCount}, OccurredOnUtc: {OccurredOnUtc}",
