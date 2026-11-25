@@ -225,6 +225,25 @@ public sealed class LockTakeoverTests
     }
 
     [Fact]
+    public void FormerHolder_CannotSaveAnOpenArrest_AfterTakeover()
+    {
+        var arrest = new ArrestFactory().Create(JurisdictionId, AgencyId, null, DateTime.UtcNow.AddDays(-1), "AR-1", null);
+        typeof(Arrest).GetProperty(nameof(Arrest.Status))!.SetValue(arrest, RecordStatus.Open);
+        var officer = User(Guid.NewGuid());
+        var supervisorId = Guid.NewGuid();
+        arrest.AcquireLock(officer, Timeout);
+        arrest.TakeOverLock(User(supervisorId, canOverrideLocks: true), "Officer off shift", Timeout);
+
+        var ex = Assert.Throws<DomainException>(() =>
+            arrest.UpdateDetails(null, DateTime.UtcNow.AddDays(-1), null, "AR-OFFICER", null, officer));
+        Assert.StartsWith("record.lock.", ex.Code);
+        Assert.Equal("AR-1", arrest.ArrestNum);
+
+        arrest.UpdateDetails(null, DateTime.UtcNow.AddDays(-1), null, "AR-SERGEANT", null, User(supervisorId));
+        Assert.Equal("AR-SERGEANT", arrest.ArrestNum);
+    }
+
+    [Fact]
     public void NewHolder_CanSave_AfterTakeover()
     {
         var incident = NewIncident();

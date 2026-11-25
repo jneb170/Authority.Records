@@ -89,6 +89,13 @@ namespace Modules.Records.Domain.Entities
 
         public void UpdateDetails(Guid? nameId, DateTime arrestedAt, Guid? arrestTypeId, string arrestNum, Guid? primaryIncidentId, IModificationContext context)
         {
+            // As for incidents and citations: past Draft, only the lock holder saves. Without this a
+            // user whose lock was taken over (#127) would silently overwrite the new holder's work.
+            EnsureCanModify(context);
+
+            if (Status != RecordStatus.Draft)
+                EnsureUserOwnsLock(context.UserId);
+
             NameId       = nameId;
             ArrestedAt   = arrestedAt;
             ArrestTypeId = arrestTypeId;
