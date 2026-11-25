@@ -84,7 +84,6 @@
 }
 
 <StatusMessage Kind="error" Message="@_error" OnDismiss="() => _error = null" />
-<StatusMessage Kind="success" Message="@_successMessage" OnDismiss="() => _successMessage = null" />
 
 @if (_loading)
 {
@@ -97,10 +96,6 @@ else if (_page is not null)
             <caption class="visually-hidden">Citations, sortable by column. Use the search and filter controls above to narrow results.</caption>
             <thead>
                 <tr>
-                    @if (_canDelete)
-                    {
-                        <th style="width:3rem"></th>
-                    }
                     <SortableColumnHeader ColumnKey="num"         Label="#"
                         CurrentSortColumn="@_sortColumn" SortAscending="@_sortAscending" OnSort="SortBy" />
                     <SortableColumnHeader ColumnKey="citationnum" Label="Citation #"
@@ -119,20 +114,13 @@ else if (_page is not null)
             <tbody>
                 @if (Rows.Count == 0)
                 {
-                    <EmptyState Columns="@(_canDelete ? 7 : 6)"
+                    <EmptyState Columns="6"
                                 Message="@(ActiveFilterCount > 0 ? "No citations match your filters." : "No citations recorded.")"
                                 SubMessage="@(ActiveFilterCount > 0 ? "Adjust or clear the filters above to see more results." : "Create a citation record to track enforcement activity.")" />
                 }
                 @foreach (var c in Rows)
                 {
                     <tr>
-                        @if (_canDelete)
-                        {
-                            <td>
-                                <button class="btn btn-sm row-delete-button" title="Delete citation" aria-label="Delete citation"
-                                        @onclick="() => InitiateDelete(c.Id, c.CitationNum)"><i class="bi bi-trash3"></i></button>
-                            </td>
-                        }
                         <td><a href="/citations/@c.RecordNumber">@c.RecordNumber</a></td>
                         <td><a href="/citations/@c.RecordNumber">@c.CitationNum</a></td>
                         <td>@c.Description</td>
@@ -154,11 +142,6 @@ else if (_page is not null)
                    OnPageChanged="GoToPageAsync" OnPageSizeChanged="ChangePageSizeAsync" />
 }
 
-<ConfirmDialog Visible="_showDeleteConfirm"
-               Title="Delete Citation"
-               Message="@($"Are you sure you want to delete citation \"{_deleteTargetName}\"?")"
-               OnConfirm="ExecuteDeleteAsync"
-               OnCancel="() => _showDeleteConfirm = false" />
 
 @code {
     private bool _filterExpanded = false;
@@ -167,12 +150,7 @@ else if (_page is not null)
     private bool _loading = true;
     private bool _paging;
     private string? _error;
-    private string? _successMessage;
 
-    // Delete state
-    private bool   _showDeleteConfirm;
-    private Guid   _deleteTargetId;
-    private string _deleteTargetName = string.Empty;
 
     // Sort and page state. Filtering, sorting and paging all run in the database (issue #130),
     // so the circuit holds one page of citations, not every citation.
@@ -234,14 +212,12 @@ else if (_page is not null)
 
     [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
 
-    // Mirror the commands' [RequiresRole]: the delete column is for AdminOrSupervisor (SoftDelete*),
-    // the New shortcut for RecordWriters (Create*). The header link uses <AuthorizeView>.
-    private bool _canDelete;
+    // Mirror the command's [RequiresRole]: the New shortcut is for RecordWriters (Create*). The
+    // header link uses <AuthorizeView>. Delete is on the record's own page, not on list rows (#132).
     private bool _canWrite;
 
     protected override async Task OnInitializedAsync()
     {
-        _canDelete = await AuthState.IsInRoleGroupAsync(RoleGroups.AdminOrSupervisor);
         _canWrite = await AuthState.IsInRoleGroupAsync(RoleGroups.RecordWriters);
         ShortcutService.OnNew += HandleShortcutNew;
         await LoadPageAsync(showSpinner: true);
@@ -292,36 +268,7 @@ else if (_page is not null)
         _lockUserNames = await UserLookupService.GetDisplayNamesAsync(ids);
     }
 
-    private void InitiateDelete(Guid id, string name)
-    {
-        _error             = null;
-        _successMessage    = null;
-        _deleteTargetId    = id;
-        _deleteTargetName  = name;
-        _showDeleteConfirm = true;
-    }
 
-    private async Task ExecuteDeleteAsync()
-    {
-        _showDeleteConfirm = false;
-        try
-        {
-            await CitationService.SoftDeleteAsync(_deleteTargetId);
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
-            return;
-        }
-
-        await LoadPageAsync(showSpinner: false);
-        if (_error is null)
-        {
-            _successMessage = string.IsNullOrWhiteSpace(_deleteTargetName)
-                ? "Citation deleted."
-                : $"Citation \"{_deleteTargetName}\" deleted.";
-        }
-    }
 
     private async Task ApplySearch()
     {

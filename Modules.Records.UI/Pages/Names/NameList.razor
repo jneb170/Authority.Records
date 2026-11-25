@@ -123,7 +123,6 @@
 }
 
 <StatusMessage Kind="error" Message="@_error" OnDismiss="() => _error = null" />
-<StatusMessage Kind="success" Message="@_successMessage" OnDismiss="() => _successMessage = null" />
 
 @if (_loading)
 {
@@ -136,10 +135,6 @@ else if (_page is not null)
             <caption class="visually-hidden">Names, sortable by column. Use the search and filter controls above to narrow results.</caption>
             <thead>
                 <tr>
-                    @if (_canDelete)
-                    {
-                        <th style="width:3rem"></th>
-                    }
                     <th style="width:5rem">Photo</th>
                     <SortableColumnHeader ColumnKey="num"      Label="#"
                         CurrentSortColumn="@_sortColumn" SortAscending="@_sortAscending" OnSort="SortBy" />
@@ -161,20 +156,13 @@ else if (_page is not null)
             <tbody>
                 @if (Rows.Count == 0)
                 {
-                    <EmptyState Columns="@(_canDelete ? 9 : 8)"
+                    <EmptyState Columns="8"
                                 Message="@(ActiveFilterCount > 0 ? "No names match your filters." : "No names recorded.")"
                                 SubMessage="@(ActiveFilterCount > 0 ? "Adjust or clear the filters above to see more results." : "Create a name record to build your Master Name Index.")" />
                 }
                 @foreach (var n in Rows)
                 {
                     <tr>
-                        @if (_canDelete)
-                        {
-                            <td>
-                                <button class="btn btn-sm row-delete-button" title="Delete name" aria-label="Delete name"
-                                        @onclick="() => InitiateDelete(n.Id, n.LastOrBusinessName)"><i class="bi bi-trash3"></i></button>
-                            </td>
-                        }
                         <td class="mugshot-table-cell">
                             <MugshotThumbnail ImageUrl="@n.PrimaryMugshotUrl"
                                               Alt="@($"Preview for name record {n.RecordNumber}")"
@@ -197,11 +185,6 @@ else if (_page is not null)
                    OnPageChanged="GoToPageAsync" OnPageSizeChanged="ChangePageSizeAsync" />
 }
 
-<ConfirmDialog Visible="_showDeleteConfirm"
-               Title="Delete Name"
-               Message="@($"Are you sure you want to delete \"{_deleteTargetName}\"?")"
-               OnConfirm="ExecuteDeleteAsync"
-               OnCancel="() => _showDeleteConfirm = false" />
 
 @code {
     private bool _filterExpanded = false;
@@ -210,12 +193,7 @@ else if (_page is not null)
     private bool _loading = true;
     private bool _paging;
     private string? _error;
-    private string? _successMessage;
 
-    // Delete state
-    private bool   _showDeleteConfirm;
-    private Guid   _deleteTargetId;
-    private string _deleteTargetName = string.Empty;
 
     // Sort and page state. Filtering, sorting and paging all run in the database (issue #130),
     // so the circuit holds one page of names, not the whole index.
@@ -289,14 +267,12 @@ else if (_page is not null)
 
     [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
 
-    // Mirror the commands' [RequiresRole]: the delete column is for AdminOrSupervisor (SoftDelete*),
-    // the New shortcut for RecordWriters (Create*). The header link uses <AuthorizeView>.
-    private bool _canDelete;
+    // Mirror the command's [RequiresRole]: the New shortcut is for RecordWriters (Create*). The
+    // header link uses <AuthorizeView>. Delete is on the record's own page, not on list rows (#132).
     private bool _canWrite;
 
     protected override async Task OnInitializedAsync()
     {
-        _canDelete = await AuthState.IsInRoleGroupAsync(RoleGroups.AdminOrSupervisor);
         _canWrite = await AuthState.IsInRoleGroupAsync(RoleGroups.RecordWriters);
         ShortcutService.OnNew += HandleShortcutNew;
         await LoadPageAsync(showSpinner: true);
@@ -344,36 +320,7 @@ else if (_page is not null)
         _lockUserNames = await UserLookupService.GetDisplayNamesAsync(ids);
     }
 
-    private void InitiateDelete(Guid id, string name)
-    {
-        _error            = null;
-        _successMessage   = null;
-        _deleteTargetId   = id;
-        _deleteTargetName = name;
-        _showDeleteConfirm = true;
-    }
 
-    private async Task ExecuteDeleteAsync()
-    {
-        _showDeleteConfirm = false;
-        try
-        {
-            await NameService.SoftDeleteAsync(_deleteTargetId);
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
-            return;
-        }
-
-        await LoadPageAsync(showSpinner: false);
-        if (_error is null)
-        {
-            _successMessage = string.IsNullOrWhiteSpace(_deleteTargetName)
-                ? "Name deleted."
-                : $"Name \"{_deleteTargetName}\" deleted.";
-        }
-    }
 
     private async Task RunSearchAsync()
     {

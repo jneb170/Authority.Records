@@ -123,7 +123,7 @@ else if (_page is not null)
                 <SortableColumnHeader ColumnKey="created"   Label="Created"
                     MobileLabel="Created"
                     CurrentSortColumn="@_sortColumn" SortAscending="@_sortAscending" OnSort="SortBy" />
-                @if (_canSupervise)
+                @if (_showDeleted)
                 {
                     <th style="width:3rem"><span class="visually-hidden">Actions</span></th>
                 }
@@ -132,7 +132,7 @@ else if (_page is not null)
         <tbody>
             @if (Rows.Count == 0)
             {
-                <EmptyState Columns="@(_canSupervise ? 7 : 6)"
+                <EmptyState Columns="@(_showDeleted ? 7 : 6)"
                             Message="@(ActiveFilterCount > 0 ? "No incidents match your filters." : _showDeleted ? "No deleted incidents." : "No incidents recorded.")"
                             SubMessage="@(ActiveFilterCount > 0 ? "Adjust or clear the filters above to see more results." : _showDeleted ? "Deleted drafts appear here so they can be restored." : "Create an incident record to begin tracking public-safety events.")" />
             }
@@ -151,21 +151,13 @@ else if (_page is not null)
                     <td>@i.ArrestCount</td>
                     <td><LockBadge IsLocked="@i.IsLocked" LockedByName="@GetLockName(i.LockedByUserId)" Compact="true" /></td>
                     <td>@i.CreatedAtUtc.ToShortDateString()</td>
-                    @if (_canSupervise)
+                    @if (_showDeleted)
                     {
                         <td>
-                            @* Row actions sit last so the record link, not Delete, is first in each row (#122).
-                               Only drafts can be deleted; opened incidents are voided from their page. *@
-                            @if (_showDeleted)
-                            {
-                                <button class="btn btn-sm btn-outline-success text-nowrap" title="Restore incident" aria-label="Restore incident @i.RecordNumber"
-                                        @onclick="() => RestoreAsync(i.Id, i.Details.IncidentNum)"><i class="bi bi-arrow-counterclockwise me-1"></i>Restore</button>
-                            }
-                            else if (i.Status == "Draft")
-                            {
-                                <button class="btn btn-sm row-delete-button" title="Delete draft incident" aria-label="Delete draft incident @i.RecordNumber"
-                                        @onclick="() => InitiateDelete(i.Id, i.Details.IncidentNum)"><i class="bi bi-trash3"></i></button>
-                            }
+                            @* Restore sits last so the record link is first in each row. Delete is on the
+                               draft's own page, not on list rows (#122, #132). *@
+                            <button class="btn btn-sm btn-outline-success text-nowrap" title="Restore incident" aria-label="Restore incident @i.RecordNumber"
+                                    @onclick="() => RestoreAsync(i.Id, i.Details.IncidentNum)"><i class="bi bi-arrow-counterclockwise me-1"></i>Restore</button>
                         </td>
                     }
                 </tr>
@@ -177,12 +169,6 @@ else if (_page is not null)
                ItemCount="@Rows.Count" Disabled="@_paging" AriaLabel="Incident list pages"
                OnPageChanged="GoToPageAsync" OnPageSizeChanged="ChangePageSizeAsync" />
 }
-
-<ConfirmDialog Visible="_showDeleteConfirm"
-               Title="Delete Incident"
-               Message="@($"Are you sure you want to delete incident \"{_deleteTargetName}\"?")"
-               OnConfirm="ExecuteDeleteAsync"
-               OnCancel="() => _showDeleteConfirm = false" />
 
 @code {
     private bool _filterExpanded = false;
@@ -196,11 +182,6 @@ else if (_page is not null)
     private bool _paging;
     private string? _error;
     private string? _successMessage;
-
-    // Delete state
-    private bool   _showDeleteConfirm;
-    private Guid   _deleteTargetId;
-    private string _deleteTargetName = string.Empty;
 
     // Sort and page state. Filtering, sorting and paging all run in the database (issue #130),
     // so the circuit holds one page of incidents, not every incident.
@@ -304,37 +285,6 @@ else if (_page is not null)
     {
         if (e.Key is "Enter" or " " or "Spacebar")
             _filterExpanded = !_filterExpanded;
-    }
-
-    private void InitiateDelete(Guid id, string name)
-    {
-        _error           = null;
-        _successMessage  = null;
-        _deleteTargetId    = id;
-        _deleteTargetName  = name;
-        _showDeleteConfirm = true;
-    }
-
-    private async Task ExecuteDeleteAsync()
-    {
-        _showDeleteConfirm = false;
-        try
-        {
-            await IncidentService.SoftDeleteAsync(_deleteTargetId);
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
-            return;
-        }
-
-        await LoadPageAsync(showSpinner: false);
-        if (_error is null)
-        {
-            _successMessage = string.IsNullOrWhiteSpace(_deleteTargetName)
-                ? "Incident deleted."
-                : $"Incident \"{_deleteTargetName}\" deleted.";
-        }
     }
 
     private async Task ToggleDeletedAsync()
