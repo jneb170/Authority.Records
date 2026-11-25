@@ -1,8 +1,10 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Names.Matching;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Matching;
 
 namespace Modules.Records.Application.Names.Commands.UpdateNameDetails;
 
@@ -75,6 +77,46 @@ public sealed class UpdateNameDetailsHandler : IRequestHandler<UpdateNameDetails
             request.FingerprintClassification,
             request.ModusOperandi);
 
+        // After the domain rules (lock, lifecycle) have accepted the edit, before anything is saved.
+        var duplicates = new NameEditDuplicateCheck(_dbContext, _tenantProvider);
+        var stored = await duplicates.StoredProfileAsync(jurisdictionId, name.Id, cancellationToken);
+        var agencyId = _tenantProvider.GetAgencyId();
+        var overridden = await duplicates.CheckAsync(
+            jurisdictionId, agencyId, name.Id, stored, EditedProfile(stored, request),
+            request.ReviewedMatchNameIds, request.NotDuplicateReason, cancellationToken);
+        duplicates.AddOverrideAudit(jurisdictionId, agencyId, name.Id, name.Version, overridden, request.NotDuplicateReason);
+
         await _dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// What the name will be matched on after this edit: the edited fields, as a create would probe
+    /// them, with the aliases, other dates of birth and SIDs the record already has (this command does
+    /// not change them).
+    /// </summary>
+    private static NameMatchProfile EditedProfile(NameMatchProfile? stored, UpdateNameDetailsCommand r)
+    {
+        var isPerson = r.NameType == NameTypes.Person;
+        return new NameMatchProfile
+        {
+            NameType = r.NameType,
+            LastOrBusinessName = r.LastOrBusinessName,
+            FirstName = isPerson ? r.FirstName : null,
+            DateOfBirth = isPerson ? r.DateOfBirth : null,
+            SexId = isPerson ? r.SexId : null,
+            DriversLicenseNumber = isPerson ? r.DriversLicenseNumber : null,
+            DriversLicenseStateId = isPerson ? r.DriversLicenseStateId : null,
+            FbiNumber = isPerson ? r.FbiNumber : null,
+            SocialSecurityNumber = isPerson ? r.SocialSecurityNumber : null,
+            Phones = [r.PrimaryPhone, r.WorkPhone, r.OtherPhone],
+            LocationIds = new[] { r.PrimaryLocationId, r.SecondaryLocationId }
+                .Where(id => id.HasValue)
+                .Select(id => id!.Value)
+                .ToList(),
+            IsUnidentified = isPerson && r.IsUnidentified,
+            Aliases = stored?.Aliases ?? [],
+            AdditionalDatesOfBirth = isPerson ? stored?.AdditionalDatesOfBirth ?? [] : [],
+            StateIds = stored?.StateIds ?? []
+        };
     }
 }

@@ -43,6 +43,9 @@ public abstract class ProjectionHarness : IDisposable
     protected readonly Guid AgencyId = Guid.NewGuid();
     protected readonly Guid UserId = Guid.NewGuid();
 
+    /// <summary>Display names the user lookup returns, by user id; empty unless a test fills it.</summary>
+    protected readonly Dictionary<Guid, string> UserNames = new();
+
     protected ProjectionHarness()
     {
         _connection = new SqliteConnection("DataSource=:memory:");
@@ -57,6 +60,7 @@ public abstract class ProjectionHarness : IDisposable
         services.AddScoped<ICurrentUserContext, TestCurrentUser>(); // every command requires a role
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddScoped<ArrestFactory>(); // CreateArrestHandler needs it; AddApplication() doesn't register domain factories
+        services.AddSingleton<IUserLookupService>(new TestUserNames(UserNames));
         services.AddApplication();
 
         Provider = services.BuildServiceProvider();

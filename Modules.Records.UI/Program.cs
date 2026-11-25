@@ -148,8 +148,12 @@ if (!app.Environment.IsDevelopment())
 }
 
 // Unknown URLs never reach the Blazor Router under MapRazorComponents, so without this they rendered
-// as a blank, untitled 404. Re-execute empty-bodied error responses through Pages/Error.cshtml (issue #94).
-app.UseStatusCodePagesWithReExecute("/Error/{0}");
+// as a blank, untitled 404. Re-execute empty-bodied error responses (issue #94): a 404 goes to the app's
+// not-found page inside the layout (Pages/NotFound.razor, at the literal /Error/404, issue #129), every
+// other status code to Pages/Error.cshtml.
+// A new service scope for the re-execution, so a Blazor page can render after another one has (a record page
+// that answered 404): each needs its own NavigationManager.
+app.UseStatusCodePagesWithReExecute("/Error/{0}", createScopeForStatusCodePages: true);
 
 app.UseHttpsRedirection();
 

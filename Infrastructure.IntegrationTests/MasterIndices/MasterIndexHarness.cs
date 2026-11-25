@@ -37,6 +37,9 @@ public abstract class MasterIndexHarness : IDisposable
     protected static readonly Guid UserA = Guid.NewGuid();
     protected static readonly Guid UserB = Guid.NewGuid();
 
+    /// <summary>Display names the user lookup returns, by user id; empty unless a test fills it.</summary>
+    protected readonly Dictionary<Guid, string> UserNames = new();
+
     private readonly SqliteConnection _connection;
     private readonly Actor _actor = new();
     protected readonly ServiceProvider Provider;
@@ -61,6 +64,7 @@ public abstract class MasterIndexHarness : IDisposable
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddApplication();
         services.AddScoped<ArrestFactory>(); // CreateArrestHandler needs it; AddApplication() doesn't register domain factories
+        services.AddSingleton<IUserLookupService>(new TestUserNames(UserNames));
 
         Provider = services.BuildServiceProvider();
 
@@ -159,9 +163,35 @@ public abstract class MasterIndexHarness : IDisposable
     /// </summary>
     protected async Task<CreateNameResult> CreateNamePastDuplicateCheckAsync(CreateNameCommand command)
     {
+        CreateNameResult result = null!;
+        await PastDuplicateCheckAsync(
+            async () => result = await Send(command),
+            async (reviewed, reason) => result = await Send(command with { ReviewedMatchNameIds = reviewed, NotDuplicateReason = reason }));
+        return result;
+    }
+
+    /// <summary>
+    /// Sends an edit the way <see cref="CreateNamePastDuplicateCheckAsync"/> sends a create: when the
+    /// duplicate check on edit (issue #128) stops it, the matches are confirmed with a reason, and a
+    /// blocking match is let through for that one edit. For tests that need duplicates made by editing.
+    /// </summary>
+    protected Task SendPastDuplicateCheckAsync<TCommand>(TCommand command, Func<TCommand, IReadOnlyList<Guid>, string, TCommand> reviewed)
+        where TCommand : IBaseRequest =>
+        PastDuplicateCheckAsync(
+            () => SendAny(command),
+            (ids, reason) => SendAny(reviewed(command, ids, reason)));
+
+    private async Task SendAny(IBaseRequest request)
+    {
+        using var scope = Provider.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<ISender>().Send((object)request);
+    }
+
+    private async Task PastDuplicateCheckAsync(Func<Task> send, Func<IReadOnlyList<Guid>, string, Task> sendReviewed)
+    {
         try
         {
-            return await Send(command);
+            await send();
         }
         catch (PossibleDuplicateNameException ex)
         {
@@ -177,11 +207,7 @@ public abstract class MasterIndexHarness : IDisposable
 
             try
             {
-                return await Send(command with
-                {
-                    ReviewedMatchNameIds = ex.Matches.Select(m => m.Candidate.NameId).ToList(),
-                    NotDuplicateReason = "Test data: a duplicate already in the index"
-                });
+                await sendReviewed(ex.Matches.Select(m => m.Candidate.NameId).ToList(), "Test data: a duplicate already in the index");
             }
             finally
             {

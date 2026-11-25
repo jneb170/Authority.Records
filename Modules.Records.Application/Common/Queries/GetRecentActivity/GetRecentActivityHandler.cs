@@ -11,11 +11,13 @@ public sealed class GetRecentActivityHandler
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly IUserLookupService _users;
 
-    public GetRecentActivityHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public GetRecentActivityHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, IUserLookupService users)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _users = users;
     }
 
     public async Task<IReadOnlyList<RecentActivityDto>> Handle(
@@ -76,7 +78,8 @@ public sealed class GetRecentActivityHandler
                 $"/incidents/{r.RecordNumber}",
                 r.Status,
                 ActivityLabel(r.ModifiedBy, r.CreatedAtUtc, r.UpdatedAtUtc),
-                r.UpdatedAtUtc));
+                r.UpdatedAtUtc,
+                ActorId(r.CreatedBy, r.ModifiedBy, r.CreatedAtUtc, r.UpdatedAtUtc)));
         }
 
         foreach (var r in arrests)
@@ -89,7 +92,8 @@ public sealed class GetRecentActivityHandler
                 $"/arrests/{r.RecordNumber}",
                 r.Status,
                 ActivityLabel(r.ModifiedBy, r.CreatedAtUtc, r.UpdatedAtUtc),
-                r.UpdatedAtUtc));
+                r.UpdatedAtUtc,
+                ActorId(r.CreatedBy, r.ModifiedBy, r.CreatedAtUtc, r.UpdatedAtUtc)));
         }
 
         foreach (var r in citations)
@@ -102,7 +106,8 @@ public sealed class GetRecentActivityHandler
                 $"/citations/{r.RecordNumber}",
                 r.IsIssued ? "Issued" : "Draft",
                 ActivityLabel(r.ModifiedBy, r.CreatedAtUtc, r.UpdatedAtUtc),
-                r.UpdatedAtUtc));
+                r.UpdatedAtUtc,
+                ActorId(r.CreatedBy, r.ModifiedBy, r.CreatedAtUtc, r.UpdatedAtUtc)));
         }
 
         foreach (var r in names)
@@ -113,14 +118,36 @@ public sealed class GetRecentActivityHandler
                 $"/names/{r.RecordNumber}",
                 null,
                 ActivityLabel(r.ModifiedBy, r.CreatedAtUtc, r.UpdatedAtUtc),
-                r.UpdatedAtUtc));
+                r.UpdatedAtUtc,
+                ActorId(r.CreatedBy, r.ModifiedBy, r.CreatedAtUtc, r.UpdatedAtUtc)));
         }
 
-        return results
+        var latest = results
             .OrderByDescending(r => r.LastActivityAt)
             .Take(request.Take)
             .ToList();
+
+        // Who acted, by display name (issue #135). One lookup for the whole feed.
+        var actorNames = await _users.GetDisplayNamesAsync(
+            latest.Where(r => r.ActedByUserId.HasValue).Select(r => r.ActedByUserId!.Value), cancellationToken);
+        return latest
+            .Select(r => r with { ActedBy = r.ActedByUserId is { } id && actorNames.TryGetValue(id, out var name) ? DisplayName(name) : null })
+            .ToList();
     }
+
+    /// <summary>The user behind the activity the row shows: the last modifier of a modified record, otherwise its creator.</summary>
+    internal static Guid? ActorId(Guid createdBy, Guid? modifiedBy, DateTime createdAtUtc, DateTime updatedAtUtc)
+    {
+        var actor = ActivityLabel(modifiedBy, createdAtUtc, updatedAtUtc) == "Modified" ? modifiedBy!.Value : createdBy;
+        return actor == Guid.Empty ? null : actor;
+    }
+
+    /// <summary>
+    /// The feed shows a person's name, never their sign-in. The lookup falls back to the email
+    /// address when an account has no name; the feed shows nothing instead.
+    /// </summary>
+    internal static string? DisplayName(string lookedUp) =>
+        string.IsNullOrWhiteSpace(lookedUp) || lookedUp.Contains('@') ? null : lookedUp.Trim();
 
     /// <summary>
     /// "Modified" when the record was changed after it was created (by anyone), otherwise "Created". It used

@@ -1,6 +1,7 @@
 @inject INameProfileService ProfileService
 @inject IUserLookupService UserLookupService
 @inject IAgencyClock Clock
+@inject NavigationManager Nav
 
 @*
     A name's repeating detail (LEITSC section 2, Master Name Index): aliases, additional dates of
@@ -176,6 +177,16 @@
                             </div>
                         </div>
                         <div class="form-text">A Social Security Number goes in the SSN field above, where it is masked and protected.</div>
+                        @* A SID is matched like the FBI number, so another name holding it stops the save (#128). *@
+                        <div class="mt-2">
+                            <NameDuplicateReview Duplicate="_identifierDuplicate"
+                                                 Busy="_savingIdentifier"
+                                                 IdPrefix="np-id-dup"
+                                                 OnUseExisting="OpenDuplicate"
+                                                 OnCreateAnyway="SaveIdentifierAnywayAsync"
+                                                 ConfirmLabel="Save anyway"
+                                                 BusyLabel="Saving…" />
+                        </div>
                         @FormButtons(SaveIdentifierAsync)
                     </div>
                 }
@@ -712,6 +723,7 @@
     {
         _editingKind = null;
         _editingId = null;
+        _identifierDuplicate = null;
         ClearForm();
     }
 
@@ -772,15 +784,54 @@
         return RunAsync(() => ProfileService.SaveAdditionalDateOfBirthAsync(NameId, _editingId, dob));
     }
 
-    private Task SaveIdentifierAsync()
+    private Task SaveIdentifierAsync() => SaveIdentifierCoreAsync(null, null);
+
+    // The existing names that stopped the last identifier save (issue #128), until the user acts on them.
+    private Modules.Records.Application.Names.Commands.CreateName.PossibleDuplicateNameException? _identifierDuplicate;
+    private bool _savingIdentifier;
+
+    private void OpenDuplicate(NameMatchCandidateDto match) => Nav.NavigateTo($"/names/{match.RecordNumber}");
+
+    private async Task SaveIdentifierAnywayAsync(string? reason)
+    {
+        if (_identifierDuplicate is null)
+            return;
+        _savingIdentifier = true;
+        try
+        {
+            await SaveIdentifierCoreAsync(_identifierDuplicate.Matches.Select(m => m.Candidate.NameId).ToList(), reason);
+        }
+        finally
+        {
+            _savingIdentifier = false;
+        }
+    }
+
+    private async Task SaveIdentifierCoreAsync(IReadOnlyList<Guid>? reviewedMatchNameIds, string? notDuplicateReason)
     {
         if (_idTypeId is not { } type)
         {
             _error = "Choose the identifier type.";
-            return Task.CompletedTask;
+            return;
         }
 
-        return RunAsync(() => ProfileService.SaveIdentifierAsync(NameId, _editingId, type, _idValue ?? string.Empty, _idIssuer));
+        _error = null;
+        try
+        {
+            await ProfileService.SaveIdentifierAsync(
+                NameId, _editingId, type, _idValue ?? string.Empty, _idIssuer, reviewedMatchNameIds, notDuplicateReason);
+            CancelEdit();
+            await ReloadAsync();
+        }
+        catch (Modules.Records.Application.Names.Commands.CreateName.PossibleDuplicateNameException ex)
+        {
+            // Nothing was saved and the form keeps what was typed: the review panel lists the matches.
+            _identifierDuplicate = ex;
+        }
+        catch (Exception ex)
+        {
+            _error = FriendlyError(ex);
+        }
     }
 
     private Task SaveScarMarkTattooAsync() => RunAsync(() =>

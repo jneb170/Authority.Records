@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations;
+using Modules.Records.Application.Locations;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
@@ -68,6 +69,7 @@ public static class FilingPacketBuilder
             .ToDictionaryAsync(l => l.Id, cancellationToken);
 
         var picklistIds = names.Values.SelectMany(n => new[] { n.SexId, n.RaceId, n.DriversLicenseStateId })
+            .Concat(locations.Values.SelectMany(l => new[] { l.PreDirectionId, l.StreetTypeId, l.PostDirectionId }))
             .Where(id => id is not null).Select(id => id!.Value)
             .Concat(involvements.Select(i => i.RoleId))
             .Append(filing.ProsecutorOfficeId)
@@ -77,6 +79,10 @@ public static class FilingPacketBuilder
             .Where(p => picklistIds.Contains(p.Id))
             .ToDictionaryAsync(p => p.Id, p => new { p.Label, p.Value }, cancellationToken);
         string? LabelOf(Guid? id) => id is { } x && labels.TryGetValue(x, out var l) ? l.Label : null;
+        // An address leaves the agency with the stored code of its direction and street type, not the
+        // label the agency shows on screen, which it may reword (issue #135).
+        string? CodeOf(Guid? id) => id is { } x && labels.TryGetValue(x, out var l) ? l.Value : null;
+        string Address(Location l) => FormatLocation(l, CodeOf);
 
         var activityTypes = await db.PicklistItems.AsNoTracking()
             .Where(p => p.AgencyId == caseRecord.AgencyId && p.PicklistType == PicklistTypes.CaseActivityType)
@@ -123,7 +129,7 @@ public static class FilingPacketBuilder
                 n.WeightLbs is { } w ? $"{w} lb" : null,
                 string.IsNullOrWhiteSpace(n.DriversLicenseNumber) ? null : $"{n.DriversLicenseNumber} {LabelOf(n.DriversLicenseStateId)}".Trim(),
                 identifiers,
-                n.PrimaryLocationId is { } loc && locations.TryGetValue(loc, out var l) ? FormatLocation(l) : null,
+                n.PrimaryLocationId is { } loc && locations.TryGetValue(loc, out var l) ? Address(l) : null,
                 string.IsNullOrWhiteSpace(n.PrimaryPhone) ? null : n.PrimaryPhone,
                 isProtected,
                 juvenile);
@@ -245,12 +251,12 @@ public static class FilingPacketBuilder
                     arrest.ArrestNum,
                     // Arrest times are already the agency's wall-clock time.
                     arrest.ArrestedAt.ToString(DateTimeFormat, CultureInfo.InvariantCulture),
-                    arrest.LocationId is { } al && locations.TryGetValue(al, out var arrestLocation) ? FormatLocation(arrestLocation) : null,
+                    arrest.LocationId is { } al && locations.TryGetValue(al, out var arrestLocation) ? Address(arrestLocation) : null,
                     arrest.CreatedBy == Guid.Empty ? null : UserName(arrest.CreatedBy)),
             charges,
             new FilingPacketOffense(
                 incident.OccurredOn is { } occurred ? Local(occurred) : null,
-                incident.LocationId is { } il && locations.TryGetValue(il, out var incidentLocation) ? FormatLocation(incidentLocation) : null,
+                incident.LocationId is { } il && locations.TryGetValue(il, out var incidentLocation) ? Address(incidentLocation) : null,
                 incident.Description),
             officers,
             persons,
@@ -272,11 +278,17 @@ public static class FilingPacketBuilder
         return $"{n.LastOrBusinessName}, {n.FirstName}{middle}";
     }
 
-    public static string FormatLocation(Location l)
+    /// <summary>
+    /// The address as one line. A full address from the map is used as it was returned; otherwise it
+    /// is built from the parts, with the direction and street type written by <paramref name="codeOf"/>
+    /// (the packet passes the stored picklist code). Without it they are left out.
+    /// </summary>
+    public static string FormatLocation(Location l, Func<Guid?, string?>? codeOf = null)
     {
         if (!string.IsNullOrWhiteSpace(l.Address))
             return l.Address!;
-        var street = string.Join(" ", new[] { l.StreetNumber, l.StreetAddress }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        var street = LocationAddressFormatter.StreetLine(
+            l.StreetNumber, codeOf?.Invoke(l.PreDirectionId), l.StreetAddress, codeOf?.Invoke(l.StreetTypeId), codeOf?.Invoke(l.PostDirectionId));
         var apt = string.IsNullOrWhiteSpace(l.AptSuite) ? "" : $" #{l.AptSuite}";
         var city = string.Join(" ", new[] { l.City, l.Zip }.Where(s => !string.IsNullOrWhiteSpace(s)));
         var parts = new[] { l.CommonPlaceName, street + apt, city }.Where(s => !string.IsNullOrWhiteSpace(s));

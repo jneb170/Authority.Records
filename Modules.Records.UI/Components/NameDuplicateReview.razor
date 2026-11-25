@@ -6,16 +6,21 @@
     (issue #128). Lists the matches with their evidence and offers each as the record to use.
     Unless a match blocks the create, the user may confirm the entry is a different person
     (with a reason where the agency's settings or the match ask for one) and create anyway.
+    An edit that makes an existing name match another is stopped the same way and shows the same
+    panel, worded for saving.
 *@
 
 @if (Duplicate is not null)
 {
     var blocked = Duplicate.IsBlocked;
     var reasonRequired = Duplicate.ReasonRequired;
-    <div class="alert @(blocked ? "alert-danger" : "alert-warning") name-duplicate-review mb-3" role="alert" aria-labelledby="nameDuplicateReviewTitle">
+    <div class="alert @(blocked ? "alert-danger" : "alert-warning") name-duplicate-review mb-3" role="alert" aria-labelledby="nameDuplicateReviewTitle"
+         tabindex="-1" @ref="_panel">
         <h6 id="nameDuplicateReviewTitle" class="alert-heading mb-1">
             <i class="bi @(blocked ? "bi-x-octagon" : "bi-exclamation-triangle")" aria-hidden="true"></i>
-            @(blocked ? "This person is already in the name index" : "Possible duplicate: check before creating")
+            @(blocked
+                ? (Duplicate.IsEdit ? "Another record already holds this identifier" : "This person is already in the name index")
+                : (Duplicate.IsEdit ? "Possible duplicate: check before saving" : "Possible duplicate: check before creating"))
         </h6>
         <p class="mb-2 small">@Duplicate.Message</p>
 
@@ -78,7 +83,7 @@
                 <button type="button" class="btn btn-sm btn-warning"
                         disabled="@(Busy || !_confirmed || (reasonRequired && string.IsNullOrWhiteSpace(_reason)))"
                         @onclick="CreateAnywayAsync">
-                    @(Busy ? "Creating…" : "Create new record anyway")
+                    @(Busy ? BusyLabel : ConfirmLabel)
                 </button>
             </div>
         }
@@ -96,6 +101,11 @@
     [Parameter] public EventCallback<string?> OnCreateAnyway { get; set; }
 
     [Parameter] public string UseExistingLabel { get; set; } = "Open this record";
+
+    /// <summary>The button that goes ahead once the user has confirmed a different person.</summary>
+    [Parameter] public string ConfirmLabel { get; set; } = "Create new record anyway";
+
+    [Parameter] public string BusyLabel { get; set; } = "Creating…";
     [Parameter] public string IdPrefix { get; set; } = "name-dup";
     [Parameter] public bool Busy { get; set; }
 
@@ -109,8 +119,29 @@
         if (!ReferenceEquals(Duplicate, _shown))
         {
             _shown = Duplicate;
+            _focusPending = Duplicate is not null;
             if (Duplicate is null || !Duplicate.ReasonMissing)
                 _confirmed = false;
+        }
+    }
+
+    // A save button can be far from the panel (the foot of a long record page), so a new refusal is
+    // brought into view and focused, which also lets a screen reader start reading it.
+    private ElementReference _panel;
+    private bool _focusPending;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focusPending || Duplicate is null)
+            return;
+        _focusPending = false;
+        try
+        {
+            await _panel.FocusAsync();
+        }
+        catch (Exception)
+        {
+            // Prerendering or a closed circuit: nothing to focus.
         }
     }
 

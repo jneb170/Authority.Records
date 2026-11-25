@@ -12,7 +12,9 @@ public interface INameProfileService
 
     Task<Guid> SaveAliasAsync(Guid nameId, Guid? itemId, Guid? aliasTypeId, string lastOrBusinessName, string? firstName, string? middleName);
     Task<Guid> SaveAdditionalDateOfBirthAsync(Guid nameId, Guid? itemId, DateTime dateOfBirth);
-    Task<Guid> SaveIdentifierAsync(Guid nameId, Guid? itemId, Guid identifierTypeId, string value, string? issuingAuthority);
+    Task<Guid> SaveIdentifierAsync(
+        Guid nameId, Guid? itemId, Guid identifierTypeId, string value, string? issuingAuthority,
+        IReadOnlyList<Guid>? reviewedMatchNameIds = null, string? notDuplicateReason = null);
     Task<Guid> SaveScarMarkTattooAsync(Guid nameId, Guid? itemId, Guid? typeId, Guid? bodyLocationId, string description);
     Task<Guid> SaveAddressAsync(Guid nameId, Guid? itemId, Guid locationId, Guid? addressTypeId, DateTime? fromDate, DateTime? toDate);
     Task<Guid> SaveEmailAsync(Guid nameId, Guid? itemId, string address);

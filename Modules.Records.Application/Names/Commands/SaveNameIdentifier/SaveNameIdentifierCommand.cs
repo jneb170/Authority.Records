@@ -8,6 +8,11 @@ namespace Modules.Records.Application.Names.Commands.SaveNameIdentifier;
 /// Adds or corrects an identifier other than the name's own fields: a state identification number, a second licence, a passport, an MNU number. Social Security Numbers are refused: they go in the name's protected SSN field.
 /// Without <see cref="ItemId"/> it adds a row (the same value already on the name is
 /// returned instead); with it, it corrects that row. Returns the row's id.
+/// <para>
+/// A state identification number (SID) is matched like an FBI number, so adding or correcting one
+/// is checked for duplicates the way a create is (issue #128), with <see cref="ReviewedMatchNameIds"/>
+/// and <see cref="NotDuplicateReason"/> as on <c>UpdateNameDetailsCommand</c>.
+/// </para>
 /// </summary>
 [RequiresRole(RoleGroups.RecordWriters)]
 public sealed record SaveNameIdentifierCommand(
@@ -17,4 +22,6 @@ public sealed record SaveNameIdentifierCommand(
     string Value,
     string? IssuingAuthority,
     string? SourceOwnerType = null,
-    Guid? SourceOwnerId = null) : IRequest<Guid>, INameProfileCommand;
+    Guid? SourceOwnerId = null,
+    IReadOnlyList<Guid>? ReviewedMatchNameIds = null,
+    string? NotDuplicateReason = null) : IRequest<Guid>, INameProfileCommand;

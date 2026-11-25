@@ -2,14 +2,14 @@ namespace Modules.Records.UI.Helpers;
 
 /// <summary>
 /// The not-found state of a record page (issue #129): an incident, arrest, citation, name, location or case
-/// whose record number doesn't resolve. Shared by <c>Components/RecordNotFound.razor</c> and
-/// <c>Pages/Error.cshtml</c>, so both say the same thing. A missing record and one in another agency read the
+/// whose record number doesn't resolve. Shared by <c>Components/RecordNotFound.razor</c>,
+/// <c>Pages/NotFound.razor</c> and <c>Pages/Error.cshtml</c>, so all say the same thing. A missing record and one in another agency read the
 /// same: the message never confirms that a record exists somewhere the user can't see.
 /// </summary>
 /// <remarks>
 /// On a full page load the component marks the prerendered response 404. Blazor then drops the page body and
-/// Program.cs re-executes the request through Pages/Error.cshtml; <see cref="Attach"/> leaves this content on
-/// the request so the error page shows the record's message rather than the generic "Page not found".
+/// Program.cs re-executes the request to the not-found page (Pages/NotFound.razor); <see cref="Attach"/> leaves
+/// this content on the request so it shows the record's message rather than the generic "Page not found".
 /// Interactive navigation has no response to change, so the component shows the same content in place.
 /// </remarks>
 /// <param name="RecordType">Capitalised, for the heading: "Incident".</param>

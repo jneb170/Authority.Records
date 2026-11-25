@@ -92,6 +92,17 @@ else if (_name is not null)
 
     <StatusMessage Kind="error" Message="@_actionError" OnDismiss="() => _actionError = null" />
     <StatusMessage Kind="success" Message="@_saveSuccessMessage" OnDismiss="() => _saveSuccessMessage = null" />
+    @if (_modifyMode)
+    {
+        @* The duplicate check on create, run when an edit changes an identifier, the name or the date of birth (#128). *@
+        <NameDuplicateReview Duplicate="_duplicate"
+                             Busy="_savingPastDuplicate"
+                             IdPrefix="name-edit-dup"
+                             OnUseExisting="OpenDuplicate"
+                             OnCreateAnyway="SaveAnywayAsync"
+                             ConfirmLabel="Save anyway"
+                             BusyLabel="Saving…" />
+    }
     <StatusMessage Kind="info" Message="@_autoLinkedMessage" OnDismiss="() => _autoLinkedMessage = null" />
     <StatusMessage Kind="info" Message="@_proposalMessage" OnDismiss="() => _proposalMessage = null" />
 
@@ -1341,6 +1352,7 @@ else if (_name is not null)
     private async Task ExitModifyModeAsync()
     {
         _applyingProposalId = null;
+        _duplicate = null;
         StopLockTimer();
         _modifyMode = false;
         _showSwitchTypeConfirm = false;
@@ -1350,6 +1362,28 @@ else if (_name is not null)
     }
 
     private Task SaveRecordAsync() => TrySaveAsync();
+
+    // The existing names that stopped the last save (issue #128), until the user acts on them.
+    private Modules.Records.Application.Names.Commands.CreateName.PossibleDuplicateNameException? _duplicate;
+    private bool _savingPastDuplicate;
+
+    // Leaving with unsaved edits goes through the unsaved-changes prompt, as any other link does.
+    private void OpenDuplicate(NameMatchCandidateDto match) => Nav.NavigateTo($"/names/{match.RecordNumber}");
+
+    private async Task SaveAnywayAsync(string? reason)
+    {
+        if (_duplicate is null)
+            return;
+        _savingPastDuplicate = true;
+        try
+        {
+            await TrySaveAsync(_duplicate.Matches.Select(m => m.Candidate.NameId).ToList(), reason);
+        }
+        finally
+        {
+            _savingPastDuplicate = false;
+        }
+    }
 
     /// <summary>
     /// A description recorded in the profile panel may have changed the current descriptors.
@@ -1382,7 +1416,7 @@ else if (_name is not null)
             _editSnapshot = ComputeEditSnapshot();
     }
 
-    private async Task<bool> TrySaveAsync()
+    private async Task<bool> TrySaveAsync(IReadOnlyList<Guid>? reviewedMatchNameIds = null, string? notDuplicateReason = null)
     {
         _actionError = null;
         _saveSuccessMessage = null;
@@ -1426,7 +1460,10 @@ else if (_name is not null)
                 _editNameType == NameTypes.Person ? _editSkinToneId : null,
                 _editNameType == NameTypes.Person && _editIsUnidentified,
                 _editNameType == NameTypes.Person ? _editFingerprintClassification : null,
-                _editNameType == NameTypes.Person ? _editModusOperandi : null);
+                _editNameType == NameTypes.Person ? _editModusOperandi : null,
+                reviewedMatchNameIds,
+                notDuplicateReason);
+            _duplicate = null;
 
             // The record is saved and its lock still held, so a proposal copied into the form
             // can be marked applied.
@@ -1454,6 +1491,12 @@ else if (_name is not null)
             _saveSuccessMessage = "Record saved successfully.";
             _actionError = proposalError;
             return true;
+        }
+        catch (Modules.Records.Application.Names.Commands.CreateName.PossibleDuplicateNameException ex)
+        {
+            // Nothing was saved and the edits are still in the form: the review panel lists the matches.
+            _duplicate = ex;
+            return false;
         }
         catch (Exception ex)
         {
