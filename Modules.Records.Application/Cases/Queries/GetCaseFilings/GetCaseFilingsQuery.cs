@@ -46,7 +46,6 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
                 from link in db.IncidentArrestLinks.AsNoTracking()
                 where link.IncidentId == caseRecord.IncidentId
                 join a in db.Arrests.AsNoTracking() on link.ArrestId equals a.Id
-                orderby a.ArrestedAtUtc ?? a.ArrestedAt
                 select new { a.Id, a.RecordNumber, a.ArrestNum, a.ArrestedAt, a.ArrestedAtUtc, a.NameId })
             .ToListAsync(cancellationToken);
         var arrestIds = arrests.Select(a => a.Id).ToList();
@@ -96,7 +95,9 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
 
         string? DobOf(Guid id) => names.TryGetValue(id, out var n) ? n.DateOfBirth?.ToString("MM/dd/yyyy") : null;
 
+        // #134: in arrest order by instant; a row the startup backfill has not reached is read in the agency's zone.
         var arrestOptions = arrests
+            .OrderBy(a => RecordTimes.Instant(a.ArrestedAtUtc, a.ArrestedAt, clock.TimeZone))
             .Select(a => new FilingArrestOptionDto(
                 a.Id, a.RecordNumber, a.ArrestNum, RecordTimes.Instant(a.ArrestedAtUtc, a.ArrestedAt, clock.TimeZone), a.NameId,
                 a.NameId is { } id ? NameOf(id) : null,

@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -13,9 +14,11 @@ public sealed class GetArrestsPageHandler : IRequestHandler<GetArrestsPageQuery,
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly IAgencyTimeZoneProvider? _timeZones;
 
-    public GetArrestsPageHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public GetArrestsPageHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyTimeZoneProvider? timeZones = null)
     {
+        _timeZones = timeZones;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
     }
@@ -71,7 +74,7 @@ public sealed class GetArrestsPageHandler : IRequestHandler<GetArrestsPageQuery,
                     (r.SuspectLast + ", " + r.SuspectFirst).ToLower().Contains(term)));
         }
 
-        var (page, totalCount, pageNumber) = await Sort(rows, request.SortField, request.SortDescending)
+        var (page, totalCount, pageNumber) = await Sort(rows, request.SortField, request.SortDescending, LegacyUtcShiftMinutes(_tenantProvider.GetAgencyId()))
             .Select(r => r.Arrest)
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
 
@@ -79,7 +82,7 @@ public sealed class GetArrestsPageHandler : IRequestHandler<GetArrestsPageQuery,
         return new PagedResult<ArrestDto>(dtos, totalCount, pageNumber, request.PageSize);
     }
 
-    private static IOrderedQueryable<ArrestRow> Sort(IQueryable<ArrestRow> rows, string field, bool descending)
+    private static IOrderedQueryable<ArrestRow> Sort(IQueryable<ArrestRow> rows, string field, bool descending, double legacyUtcShiftMinutes)
     {
         IOrderedQueryable<ArrestRow> ordered = (field, descending) switch
         {
@@ -87,8 +90,8 @@ public sealed class GetArrestsPageHandler : IRequestHandler<GetArrestsPageQuery,
             (ArrestListSortFields.ArrestNum,  true)  => rows.OrderByDescending(r => r.Arrest.ArrestNum),
             (ArrestListSortFields.Suspect,    false) => rows.OrderBy(r => r.SuspectLast).ThenBy(r => r.SuspectFirst),
             (ArrestListSortFields.Suspect,    true)  => rows.OrderByDescending(r => r.SuspectLast).ThenByDescending(r => r.SuspectFirst),
-            (ArrestListSortFields.ArrestedAt, false) => rows.OrderBy(r => r.Arrest.ArrestedAtUtc ?? r.Arrest.ArrestedAt),
-            (ArrestListSortFields.ArrestedAt, true)  => rows.OrderByDescending(r => r.Arrest.ArrestedAtUtc ?? r.Arrest.ArrestedAt),
+            (ArrestListSortFields.ArrestedAt, false) => rows.OrderBy(r => r.Arrest.ArrestedAtUtc ?? r.Arrest.ArrestedAt.AddMinutes(legacyUtcShiftMinutes)),
+            (ArrestListSortFields.ArrestedAt, true)  => rows.OrderByDescending(r => r.Arrest.ArrestedAtUtc ?? r.Arrest.ArrestedAt.AddMinutes(legacyUtcShiftMinutes)),
             (ArrestListSortFields.Status,     false) => rows.OrderBy(r => r.Arrest.Status),
             (ArrestListSortFields.Status,     true)  => rows.OrderByDescending(r => r.Arrest.Status),
             (_,                               false) => rows.OrderBy(r => r.Arrest.RecordNumber),
@@ -106,4 +109,12 @@ public sealed class GetArrestsPageHandler : IRequestHandler<GetArrestsPageQuery,
         public string? SuspectLast { get; init; }
         public string? SuspectFirst { get; init; }
     }
+
+    /// <summary>
+    /// #134: minutes to add to the wall-clock column of a row the startup backfill has not reached yet, so it sorts
+    /// among the UTC instants: the agency zone's offset now, which is the row's own offset unless it falls in the
+    /// other daylight-saving season, and then within an hour of it.
+    /// </summary>
+    private double LegacyUtcShiftMinutes(Guid agencyId)
+        => -(_timeZones?.GetTimeZone(agencyId) ?? AgencyTimeZone.FromConfigValue(null)).GetUtcOffset(DateTime.UtcNow).TotalMinutes;
 }

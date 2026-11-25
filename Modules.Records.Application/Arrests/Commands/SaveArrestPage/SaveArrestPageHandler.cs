@@ -74,7 +74,7 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
         var nameChanged = arrest.NameId != name.Id;
         // #134: a time typed in this save is read in the zone the screen showed, under the agency's policy.
         var entryZone = EntryTimeZone.Resolve(request.EntryTimeZoneId, () => _agencyTimeZones?.GetTimeZone(arrest.AgencyId));
-        var entered = request.ArrestedAt != arrest.ArrestedAt || request.ArrestedAtChoice is not null
+        var entered = !RecordTimeZone.IsSameWallClock(request.ArrestedAt, arrest.ArrestedAt, arrest.ArrestedAtUtc, arrest.ArrestedAtOffsetMinutes) || request.ArrestedAtChoice is not null
             ? EnteredRecordTime.Read(request.ArrestedAt, entryZone, request.ArrestedAtChoice, _entryPolicies, arrest.AgencyId, nameof(request.ArrestedAt))
             : null;
         arrest.UpdateDetails(

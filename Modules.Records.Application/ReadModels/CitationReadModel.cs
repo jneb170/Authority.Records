@@ -95,7 +95,8 @@ public sealed class CitationReadModel
         IReadOnlyList<CitationViolationFlagDto>? violationFlags = null) => new(
         Id, RecordNumber, JurisdictionId, AgencyId,
         DefendantNameId, defendantName, defendantNameRecordNumber,
-        Description, IssueDate, IsIssued, IsLocked, LockedByUserId,
+        // #134: the wall-clock time the stored instant names (the old column differs only for a legacy gap time).
+        Description, RecordTimeZone.StoredWallClock(IssueDate, IssuedAtUtc, IssuedAtOffsetMinutes), IsIssued, IsLocked, LockedByUserId,
         CreatedBy, ModifiedBy, CreatedAtUtc, UpdatedAtUtc, CourtId, CitationNum, LocationId, atTimeOfName, officerProfile, vehicle, texasDetails, offenseDetails, violationFlags,
         RecordTimes.ZoneLabel(IssuedAtUtc, IssuedAtOffsetMinutes, TimeZoneId), IssuedAtTimeUnknown,
         CourtAppearanceZoneLabel(offenseDetails?.CourtAppearanceDateTime));

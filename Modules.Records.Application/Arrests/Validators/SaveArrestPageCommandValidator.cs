@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 using FluentValidation;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
@@ -22,7 +23,7 @@ public sealed class SaveArrestPageCommandValidator : AbstractValidator<SaveArres
             .CustomAsync(async (at, context, cancellationToken) =>
             {
                 var cmd = context.InstanceToValidate;
-                if (await EntryTimeValidation.IsEnteredAsync(dbFactory, db => db.Arrests.Where(a => a.Id == cmd.ArrestId).Select(a => a.ArrestedAt), at, cmd.ArrestedAtChoice, cancellationToken))
+                if (await EntryTimeValidation.IsEnteredAsync(dbFactory, db => db.Arrests.Where(a => a.Id == cmd.ArrestId).Select(a => new StoredRecordTime(a.ArrestedAt, a.ArrestedAtUtc, a.ArrestedAtOffsetMinutes)), at, cmd.ArrestedAtChoice, cancellationToken))
                     EntryTimeValidation.AddFailures(context, agencyClock, at, cmd.EntryTimeZoneId, cmd.ArrestedAtChoice, "Arrest time cannot be in the future.");
             });
 

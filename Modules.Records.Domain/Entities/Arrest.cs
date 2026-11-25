@@ -155,7 +155,7 @@ namespace Modules.Records.Domain.Entities
             if (enteredTime is { } entered)
                 arrestedAt = entered.Local;
 
-            var timeEntered = enteredTime is not null || arrestedAt != ArrestedAt;
+            var timeEntered = enteredTime is not null || !RecordTimeZone.IsSameWallClock(arrestedAt, ArrestedAt, ArrestedAtUtc, ArrestedAtOffsetMinutes);
             NameId       = nameId;
             ArrestedAt   = arrestedAt;
             ArrestTypeId = arrestTypeId;
@@ -183,7 +183,7 @@ namespace Modules.Records.Domain.Entities
         /// Writes <see cref="ArrestedAt"/> into the #134 columns beside it: the instant, its offset and the zone.
         /// A time just entered (<paramref name="timeEntered"/>) is read in the agency's zone, which the entry
         /// screen showed, and that zone becomes the arrest's (see <see cref="RecordTimeZone.ForWrite"/>); an
-        /// unchanged time is read in the arrest's own zone. A time in the repeated fall-back hour is read as
+        /// unchanged time keeps its instant and offset, or is read in the arrest's own zone when it has none yet. A time in the repeated fall-back hour is read as
         /// standard time and one in the spring-forward gap is moved forward, as the existing readers of
         /// <see cref="ArrestedAt"/> do, so both columns name the same instant.
         /// </summary>
@@ -207,6 +207,11 @@ namespace Modules.Records.Domain.Entities
 
             ArrestedAtTimeUnknown = timeUnknown
                 ?? (timeEntered ? RecordTimeZone.IsTimeNotEntered(ArrestedAt) : ArrestedAtTimeUnknown);
+
+            // An unchanged time keeps the instant and offset it has: reading its wall-clock time again would take the
+            // standard-time reading of a repeated hour and undo the occurrence the user chose.
+            if (!timeEntered && ArrestedAtUtc is not null && ArrestedAtOffsetMinutes is not null)
+                return;
 
             var zone = RecordTimeZone.ForWrite(TimeZoneId, agencyTimeZone, timeEntered, out var recordTimeZoneId);
             TimeZoneId = recordTimeZoneId;

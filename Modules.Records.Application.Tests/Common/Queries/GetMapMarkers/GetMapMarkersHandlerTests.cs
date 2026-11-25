@@ -152,6 +152,37 @@ public sealed class GetMapMarkersHandlerTests
         Assert.All(result, r => Assert.Equal(new DateTime(2026, 5, 24, 21, 0, 0), r.OccurredAt));
     }
 
+    [Fact]
+    public async Task Handle_ReadsRowsNotYetBackfilled_InTheAgencysZone()
+    {
+        // #134: until the startup backfill reaches them, arrests and citations have no instant. The 16:00 legacy
+        // arrest is 21:00 UTC in the default zone (Central, CDT in May), so it is inside a window from 20:00 UTC,
+        // and its marker carries that instant; the 14:00 one (19:00 UTC) is not.
+        await using var db = MapMarkersTestDbContext.Create();
+        var jurisdictionId = Guid.NewGuid();
+        var agencyId       = Guid.NewGuid();
+        var locationId     = Guid.NewGuid();
+
+        db.LocationReadModels.Add(CreateLocation(locationId, jurisdictionId, "39.0,-95.0"));
+        db.ArrestReadModels.Add(CreateArrest(Guid.NewGuid(), 2001, jurisdictionId, agencyId, locationId, new DateTime(2026, 5, 24, 16, 0, 0)));
+        db.ArrestReadModels.Add(CreateArrest(Guid.NewGuid(), 2002, jurisdictionId, agencyId, locationId, new DateTime(2026, 5, 24, 14, 0, 0)));
+        db.CitationReadModels.Add(CreateCitation(Guid.NewGuid(), 3001, jurisdictionId, agencyId, locationId, new DateTime(2026, 5, 24, 16, 0, 0)));
+        await db.SaveChangesAsync();
+
+        var handler = new GetMapMarkersHandler(db, new FakeTenantProvider(jurisdictionId, agencyId));
+        var query = new GetMapMarkersQuery(jurisdictionId, Since: new DateTime(2026, 5, 24, 20, 0, 0, DateTimeKind.Utc));
+
+        var result = await handler.Handle(query, CancellationToken.None);
+
+        Assert.Equal(new long[] { 2001, 3001 }, result.Select(r => r.RecordNumber).OrderBy(n => n));
+        Assert.All(result, r => Assert.Equal(new DateTime(2026, 5, 24, 21, 0, 0, DateTimeKind.Utc), r.OccurredAt));
+        Assert.All(result, r => Assert.Equal(DateTimeKind.Utc, r.OccurredAt.Kind));
+
+        var count = await new CountMapMarkersHandler(db, new FakeTenantProvider(jurisdictionId, agencyId)).Handle(
+            new CountMapMarkersQuery(jurisdictionId, query.Since), CancellationToken.None);
+        Assert.Equal(2, count);
+    }
+
     private static LocationReadModel CreateLocation(Guid id, Guid jurisdictionId, string? coordinates) =>
         LocationReadModel.Create(
             id, 6000, jurisdictionId,

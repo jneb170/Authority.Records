@@ -1,5 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
+using Modules.Records.Application.Arrests.Queries.GetArrestsByJurisdiction;
+using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
+using Modules.Records.Application.Citations.Queries.GetCitationsPage;
 using Modules.Records.Application.Arrests.Queries.GetArrestByRecordNumber;
 using Modules.Records.Application.Citations.Queries.GetCitationByRecordNumber;
 using Modules.Records.Application.Incidents.Nibrs;
@@ -68,4 +71,57 @@ public sealed class RecordTimeReaderTests : RecordTimeHarness
         Assert.Equal(Utc(2025, 7, 4, 19, 30), DateTime.SpecifyKind(after.ArrestedAtUtc!.Value, DateTimeKind.Utc));
         Assert.Equal("America/Chicago", after.TimeZoneId);
     }
+
+    [Fact]
+    public async Task Lists_SortRowsNotYetBackfilled_AmongTheInstants()
+    {
+        // 15:00 CDT (20:00 UTC) is backfilled; 16:00 CDT (21:00 UTC) is not yet. Compared raw, 16:00 would sort
+        // before 20:00 UTC.
+        var earlier = await CreateArrestAsync(Local(2025, 7, 4, 15, 0));
+        var later = await CreateArrestAsync(Local(2025, 7, 4, 16, 0));
+        var earlierCitation = await CreateCitationAsync(Local(2025, 7, 4, 15, 0));
+        var laterCitation = await CreateCitationAsync(Local(2025, 7, 4, 16, 0));
+        await ForgetRecordTimeAsync(later.Id, laterCitation.Id);
+
+        var page = await Send(new GetArrestsPageQuery(SortField: ArrestListSortFields.ArrestedAt, SortDescending: false));
+        var citations = await Send(new GetCitationsPageQuery(SortField: CitationListSortFields.IssueDate, SortDescending: false));
+        var byJurisdiction = await Send(new GetArrestsByJurisdictionQuery());
+
+        Assert.Equal([earlier.Id, later.Id], page.Items.Select(a => a.Id));
+        Assert.Equal([earlierCitation.Id, laterCitation.Id], citations.Items.Select(c => c.Id));
+        Assert.Equal([later.Id, earlier.Id], byJurisdiction.Select(a => a.Id));
+    }
+
+    [Fact]
+    public async Task ALegacyGapTime_IsShownAsTheTimeItsInstantNames_AndSavingItUnchanged_KeepsItsZone()
+    {
+        // Saved before #134 at 02:30 on the spring-forward day, which did not exist; the backfill stored 03:30 CDT.
+        var arrest = await CreateArrestAsync(Local(2025, 7, 4, 14, 30));
+        await Query(db => db.Arrests.IgnoreQueryFilters().Where(a => a.Id == arrest.Id).ExecuteUpdateAsync(u => u
+            .SetProperty(a => a.ArrestedAt, Local(2025, 3, 9, 2, 30))
+            .SetProperty(a => a.ArrestedAtUtc, Utc(2025, 3, 9, 8, 30)).SetProperty(a => a.ArrestedAtOffsetMinutes, (short?)-300)));
+        await Query(db => db.ArrestReadModels.IgnoreQueryFilters().Where(a => a.Id == arrest.Id).ExecuteUpdateAsync(u => u
+            .SetProperty(a => a.ArrestedAt, Local(2025, 3, 9, 2, 30))
+            .SetProperty(a => a.ArrestedAtUtc, Utc(2025, 3, 9, 8, 30)).SetProperty(a => a.ArrestedAtOffsetMinutes, (short?)-300)));
+        await SetAgencyTimeZoneAsync("Asia/Tokyo");
+
+        var dto = await Send(new GetArrestByRecordNumberQuery(arrest.RecordNumber));
+        Assert.Equal((Local(2025, 3, 9, 3, 30), "CDT"), (dto!.ArrestedAt, dto.ArrestedAtZone));
+
+        await Send(new SaveArrestPageCommand(arrest.Id, arrest.NameId!.Value, dto.ArrestedAt, null, "AR-renumbered"));
+
+        var after = await Query(db => db.Arrests.AsNoTracking().SingleAsync(a => a.Id == arrest.Id));
+        Assert.Equal(Utc(2025, 3, 9, 8, 30), DateTime.SpecifyKind(after.ArrestedAtUtc!.Value, DateTimeKind.Utc));
+        Assert.Equal("America/Chicago", after.TimeZoneId);
+    }
+
+    /// <summary>Empties the #134 columns of one arrest and one citation, as on rows the backfill has not reached.</summary>
+    private Task ForgetRecordTimeAsync(Guid arrestId, Guid citationId) => Query(async db =>
+    {
+        await db.ArrestReadModels.IgnoreQueryFilters().Where(a => a.Id == arrestId).ExecuteUpdateAsync(u => u
+            .SetProperty(a => a.ArrestedAtUtc, (DateTime?)null).SetProperty(a => a.ArrestedAtOffsetMinutes, (short?)null));
+        await db.CitationReadModels.IgnoreQueryFilters().Where(c => c.Id == citationId).ExecuteUpdateAsync(u => u
+            .SetProperty(c => c.IssuedAtUtc, (DateTime?)null).SetProperty(c => c.IssuedAtOffsetMinutes, (short?)null));
+        return 0;
+    });
 }

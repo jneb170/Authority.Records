@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 using FluentValidation;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Citations.Commands.UpdateCitationDetails;
@@ -15,7 +16,7 @@ public sealed class UpdateCitationDetailsCommandValidator : AbstractValidator<Up
             .CustomAsync(async (at, context, cancellationToken) =>
             {
                 var cmd = context.InstanceToValidate;
-                if (await EntryTimeValidation.IsEnteredAsync(dbFactory, db => db.Citations.Where(c => c.Id == cmd.CitationId).Select(c => c.IssueDate), at, cmd.IssueDateChoice, cancellationToken))
+                if (await EntryTimeValidation.IsEnteredAsync(dbFactory, db => db.Citations.Where(c => c.Id == cmd.CitationId).Select(c => new StoredRecordTime(c.IssueDate, c.IssuedAtUtc, c.IssuedAtOffsetMinutes)), at, cmd.IssueDateChoice, cancellationToken))
                     EntryTimeValidation.AddFailures(context, agencyClock, at, cmd.EntryTimeZoneId, cmd.IssueDateChoice, "Issue time cannot be in the future.");
             });
 

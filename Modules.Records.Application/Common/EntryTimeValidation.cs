@@ -46,13 +46,13 @@ public static class EntryTimeValidation
 
     /// <summary>
     /// Whether a save re-enters a record's time: the wall-clock time differs from the stored one, or the user answered
-    /// a prompt about it. A time carried over unchanged from the stored record was not typed in this save, so it keeps
+    /// a prompt about it (<see cref="RecordTimeZone.IsSameWallClock"/>). A time carried over unchanged from the stored record was not typed in this save, so it keeps
     /// the zone and offset it has and is not checked again (#196, question 2). With no context factory (a unit test)
     /// every time counts as entered.
     /// </summary>
     public static async Task<bool> IsEnteredAsync(
         IApplicationDbContextFactory? dbFactory,
-        Func<IApplicationDbContext, IQueryable<DateTime>> storedTime,
+        Func<IApplicationDbContext, IQueryable<StoredRecordTime>> storedTime,
         DateTime local,
         AmbiguousTimeChoice? choice,
         CancellationToken cancellationToken)
@@ -61,7 +61,10 @@ public static class EntryTimeValidation
             return true;
 
         await using var lease = dbFactory.Create();
-        var stored = await storedTime(lease.Context).Select(t => (DateTime?)t).FirstOrDefaultAsync(cancellationToken);
-        return stored is null || stored.Value != local;
+        var stored = await storedTime(lease.Context).FirstOrDefaultAsync(cancellationToken);
+        return stored is null || !RecordTimeZone.IsSameWallClock(local, stored.WallClock, stored.Utc, stored.OffsetMinutes);
     }
 }
+
+/// <summary>A record's stored time as <see cref="EntryTimeValidation.IsEnteredAsync"/> compares it: the old wall-clock column, the instant and its offset.</summary>
+public sealed record StoredRecordTime(DateTime WallClock, DateTime? Utc, short? OffsetMinutes);

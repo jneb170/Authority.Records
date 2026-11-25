@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -13,9 +14,11 @@ public sealed class GetCitationsPageHandler : IRequestHandler<GetCitationsPageQu
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly IAgencyTimeZoneProvider? _timeZones;
 
-    public GetCitationsPageHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public GetCitationsPageHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyTimeZoneProvider? timeZones = null)
     {
+        _timeZones = timeZones;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
     }
@@ -57,14 +60,14 @@ public sealed class GetCitationsPageHandler : IRequestHandler<GetCitationsPageQu
             query = query.Where(c => c.IsIssued && needingCorrection.Contains(c.Id));
         }
 
-        var (page, totalCount, pageNumber) = await Sort(query, request.SortField, request.SortDescending)
+        var (page, totalCount, pageNumber) = await Sort(query, request.SortField, request.SortDescending, LegacyUtcShiftMinutes(_tenantProvider.GetAgencyId()))
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
 
         var dtos = await CitationDtoMapper.ToDtosAsync(page, _dbContext, cancellationToken);
         return new PagedResult<CitationDto>(dtos, totalCount, pageNumber, request.PageSize);
     }
 
-    private static IOrderedQueryable<CitationReadModel> Sort(IQueryable<CitationReadModel> query, string field, bool descending)
+    private static IOrderedQueryable<CitationReadModel> Sort(IQueryable<CitationReadModel> query, string field, bool descending, double legacyUtcShiftMinutes)
     {
         IOrderedQueryable<CitationReadModel> ordered = (field, descending) switch
         {
@@ -72,8 +75,8 @@ public sealed class GetCitationsPageHandler : IRequestHandler<GetCitationsPageQu
             (CitationListSortFields.CitationNum, true)  => query.OrderByDescending(c => c.CitationNum),
             (CitationListSortFields.Description, false) => query.OrderBy(c => c.Description),
             (CitationListSortFields.Description, true)  => query.OrderByDescending(c => c.Description),
-            (CitationListSortFields.IssueDate,   false) => query.OrderBy(c => c.IssuedAtUtc ?? c.IssueDate),
-            (CitationListSortFields.IssueDate,   true)  => query.OrderByDescending(c => c.IssuedAtUtc ?? c.IssueDate),
+            (CitationListSortFields.IssueDate,   false) => query.OrderBy(c => c.IssuedAtUtc ?? c.IssueDate.AddMinutes(legacyUtcShiftMinutes)),
+            (CitationListSortFields.IssueDate,   true)  => query.OrderByDescending(c => c.IssuedAtUtc ?? c.IssueDate.AddMinutes(legacyUtcShiftMinutes)),
             (CitationListSortFields.Issued,      false) => query.OrderBy(c => c.IsIssued),
             (CitationListSortFields.Issued,      true)  => query.OrderByDescending(c => c.IsIssued),
             (_,                                  false) => query.OrderBy(c => c.RecordNumber),
@@ -84,4 +87,12 @@ public sealed class GetCitationsPageHandler : IRequestHandler<GetCitationsPageQu
             ? ordered.ThenByDescending(c => c.RecordNumber).ThenBy(c => c.Id)
             : ordered.ThenBy(c => c.RecordNumber).ThenBy(c => c.Id);
     }
+
+    /// <summary>
+    /// #134: minutes to add to the wall-clock column of a row the startup backfill has not reached yet, so it sorts
+    /// among the UTC instants: the agency zone's offset now, which is the row's own offset unless it falls in the
+    /// other daylight-saving season, and then within an hour of it.
+    /// </summary>
+    private double LegacyUtcShiftMinutes(Guid agencyId)
+        => -(_timeZones?.GetTimeZone(agencyId) ?? AgencyTimeZone.FromConfigValue(null)).GetUtcOffset(DateTime.UtcNow).TotalMinutes;
 }

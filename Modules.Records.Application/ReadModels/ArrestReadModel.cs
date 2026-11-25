@@ -82,7 +82,8 @@ public sealed class ArrestReadModel
         string? primaryIncidentNum,
         NameSnapshotDto? atTimeOfName = null) => new(
         Id, RecordNumber, JurisdictionId, AgencyId,
-        NameId, suspectName, nameRecordNumber, ArrestedAt, Status, IsLocked, LockedByUserId,
+        // #134: the wall-clock time the stored instant names (the old column differs only for a legacy gap time).
+        NameId, suspectName, nameRecordNumber, RecordTimeZone.StoredWallClock(ArrestedAt, ArrestedAtUtc, ArrestedAtOffsetMinutes), Status, IsLocked, LockedByUserId,
         CreatedBy, ModifiedBy, CreatedAtUtc, UpdatedAtUtc, ArrestTypeId, ArrestNum, LocationId,
         PrimaryIncidentId, primaryIncidentRecordNumber, primaryIncidentNum, PrimaryMugshotUrl, atTimeOfName,
         RecordTimes.ZoneLabel(ArrestedAtUtc, ArrestedAtOffsetMinutes, TimeZoneId), ArrestedAtTimeUnknown);

@@ -224,6 +224,21 @@ public static class RecordTimeZone
     }
 
     /// <summary>
+    /// The wall-clock time a record's stored instant and offset name, or <paramref name="wallClock"/> (the old column)
+    /// when the row has not been backfilled. The two differ only for a legacy time in a spring-forward gap, which the
+    /// backfill stored as the time after the gap; screens show, and saves send back, this one.
+    /// </summary>
+    public static DateTime StoredWallClock(DateTime wallClock, DateTime? utc, short? offsetMinutes)
+        => AgencyLocalTime.FromStored(utc, offsetMinutes, null)?.Local ?? wallClock;
+
+    /// <summary>
+    /// Whether <paramref name="local"/>, sent back by a save, is the record's stored time unchanged: equal to the old
+    /// column or to the wall-clock time its instant and offset name (<see cref="StoredWallClock"/>).
+    /// </summary>
+    public static bool IsSameWallClock(DateTime local, DateTime wallClock, DateTime? utc, short? offsetMinutes)
+        => local == wallClock || local == StoredWallClock(wallClock, utc, offsetMinutes);
+
+    /// <summary>
     /// The zone to read a record's time in when the record is saved, and the zone id the record keeps (#134).
     /// <list type="bullet">
     /// <item>A time the user has just entered or changed (<paramref name="timeEntered"/>) was typed on a screen

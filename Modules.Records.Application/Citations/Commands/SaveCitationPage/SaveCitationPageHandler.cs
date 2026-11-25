@@ -72,7 +72,7 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
         var nameChanged = citation.DefendantNameId != defendantNameId;
         // #134: a time typed in this save is read in the zone the screen showed, under the agency's policy.
         var entryZone = EntryTimeZone.Resolve(request.EntryTimeZoneId, () => _agencyTimeZones?.GetTimeZone(citation.AgencyId));
-        var entered = request.IssueDate != citation.IssueDate || request.IssueDateChoice is not null
+        var entered = !RecordTimeZone.IsSameWallClock(request.IssueDate, citation.IssueDate, citation.IssuedAtUtc, citation.IssuedAtOffsetMinutes) || request.IssueDateChoice is not null
             ? EnteredRecordTime.Read(request.IssueDate, entryZone, request.IssueDateChoice, _entryPolicies, citation.AgencyId, nameof(request.IssueDate))
             : null;
         citation.UpdateDetails(

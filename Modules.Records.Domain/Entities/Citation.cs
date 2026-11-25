@@ -193,7 +193,7 @@ namespace Modules.Records.Domain.Entities
             if (enteredTime is { } entered)
                 issueDate = entered.Local;
 
-            var timeEntered = enteredTime is not null || issueDate != IssueDate;
+            var timeEntered = enteredTime is not null || !RecordTimeZone.IsSameWallClock(issueDate, IssueDate, IssuedAtUtc, IssuedAtOffsetMinutes);
             Description = description;
             IssueDate   = issueDate;
             CourtId     = courtId;
@@ -213,7 +213,7 @@ namespace Modules.Records.Domain.Entities
         /// Writes <see cref="IssueDate"/> into the #134 columns beside it: the instant, its offset and the zone.
         /// A time just entered (<paramref name="timeEntered"/>) is read in the agency's zone, which the entry
         /// screen showed, and that zone becomes the citation's (see <see cref="RecordTimeZone.ForWrite"/>); an
-        /// unchanged time is read in the citation's own zone. The first zone the citation gets also becomes the
+        /// unchanged time keeps its instant and offset, or is read in the citation's own zone when it has none yet. The first zone the citation gets also becomes the
         /// court appearance's. Ambiguous and nonexistent times are read as the existing readers read them.
         /// </summary>
         /// <param name="enteredTime">A time the entry screen already read: it is stored as it is.</param>
@@ -237,6 +237,14 @@ namespace Modules.Records.Domain.Entities
 
             IssuedAtTimeUnknown = timeUnknown
                 ?? (timeEntered ? RecordTimeZone.IsTimeNotEntered(IssueDate) : IssuedAtTimeUnknown);
+
+            // An unchanged time keeps the instant and offset it has: reading its wall-clock time again would take the
+            // standard-time reading of a repeated hour and undo the occurrence the user chose.
+            if (!timeEntered && IssuedAtUtc is not null && IssuedAtOffsetMinutes is not null)
+            {
+                CourtAppearanceTimeZoneId ??= TimeZoneId;
+                return;
+            }
 
             var zone = RecordTimeZone.ForWrite(TimeZoneId, agencyTimeZone, timeEntered, out var recordTimeZoneId);
             TimeZoneId = recordTimeZoneId;

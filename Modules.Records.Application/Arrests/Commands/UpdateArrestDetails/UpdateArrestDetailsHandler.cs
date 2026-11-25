@@ -61,7 +61,7 @@ public sealed class UpdateArrestDetailsHandler : IRequestHandler<UpdateArrestDet
         arrest.SetLocation(request.LocationId, _modificationContext);
         var nameChanged = arrest.NameId != name.Id;
         var entryZone = EntryTimeZone.Resolve(request.EntryTimeZoneId, () => _agencyTimeZones?.GetTimeZone(arrest.AgencyId));
-        var entered = request.ArrestedAt != arrest.ArrestedAt || request.ArrestedAtChoice is not null
+        var entered = !RecordTimeZone.IsSameWallClock(request.ArrestedAt, arrest.ArrestedAt, arrest.ArrestedAtUtc, arrest.ArrestedAtOffsetMinutes) || request.ArrestedAtChoice is not null
             ? EnteredRecordTime.Read(request.ArrestedAt, entryZone, request.ArrestedAtChoice, _entryPolicies, arrest.AgencyId, nameof(request.ArrestedAt))
             : null;
         arrest.UpdateDetails(name.Id, request.ArrestedAt, request.ArrestTypeId, request.ArrestNum, request.PrimaryIncidentId, _modificationContext,

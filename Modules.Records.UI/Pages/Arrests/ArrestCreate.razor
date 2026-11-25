@@ -58,6 +58,7 @@
                 <EnteredTimeField Id="arrest-create-arrested-at" Label="Arrested At"
                                   @bind-Value="_vm.ArrestedAt"
                                   @bind-TimeUnknown="_vm.ArrestedAtTimeUnknown"
+                                  @bind-IsComplete="_vm.ArrestedAtComplete"
                                   @bind-Choice="_vm.ArrestedAtChoice" />
                 <ValidationMessage For="() => _vm.ArrestedAt" />
             </div>
@@ -342,6 +343,9 @@
 
             if (!_selectedNameId.HasValue)
                 throw new InvalidOperationException("Select a suspect name before creating the arrest.");
+
+            if (!_vm.ArrestedAtComplete)
+                throw new InvalidOperationException(_vm.ArrestedAtTimeUnknown ? "Enter the arrest date." : "Enter the arrest date and time.");
 
             if (!_vm.ArrestedAtTimeUnknown && Clock.ReadEntry(_vm.ArrestedAt, _vm.ArrestedAtChoice) is { IsResolved: false } unread)
                 throw new InvalidOperationException(unread.Message);

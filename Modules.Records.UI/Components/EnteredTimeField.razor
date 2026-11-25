@@ -45,6 +45,13 @@ else
     [Parameter] public AmbiguousTimeChoice? Choice { get; set; }
     [Parameter] public EventCallback<AmbiguousTimeChoice?> ChoiceChanged { get; set; }
 
+    /// <summary>
+    /// False while the input is empty or unreadable. <see cref="Value"/> then still holds the last time read, which
+    /// is not what the field shows, so the page must refuse to save on every route (button, shortcut, dialog).
+    /// </summary>
+    [Parameter] public bool IsComplete { get; set; } = true;
+    [Parameter] public EventCallback<bool> IsCompleteChanged { get; set; }
+
     private string ZoneLabel => !TimeUnknown && Clock.ReadEntry(Value, Choice) is { IsResolved: true } read
         ? AgencyTimeZone.Abbreviation(Clock.TimeZone, read.Time!.Value.Utc)
         : Clock.ZoneLabel(Value);
@@ -52,9 +59,13 @@ else
     private async Task OnDateTimeChanged(ChangeEventArgs e)
     {
         if (!DateTimeLocalInputHelper.TryParse(e.Value?.ToString(), out var typed))
+        {
+            await IsCompleteChanged.InvokeAsync(false);
             return;
+        }
 
         await ChoiceChanged.InvokeAsync(null);
+        await IsCompleteChanged.InvokeAsync(true);
         await ValueChanged.InvokeAsync(typed);
     }
 
@@ -62,14 +73,20 @@ else
     {
         if (!DateTime.TryParseExact(e.Value?.ToString(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
                 System.Globalization.DateTimeStyles.None, out var date))
+        {
+            await IsCompleteChanged.InvokeAsync(false);
             return;
+        }
 
+        await IsCompleteChanged.InvokeAsync(true);
         await ValueChanged.InvokeAsync(date.Date + Value.TimeOfDay);
     }
 
     private async Task OnTimeUnknownChanged(ChangeEventArgs e)
     {
         await ChoiceChanged.InvokeAsync(null);
+        // The other input is drawn from Value, so the field shows a whole time again.
+        await IsCompleteChanged.InvokeAsync(true);
         await TimeUnknownChanged.InvokeAsync(e.Value is true);
     }
 
@@ -78,6 +95,7 @@ else
     private async Task OnSuggestionUsed(DateTime suggested)
     {
         await ChoiceChanged.InvokeAsync(null);
+        await IsCompleteChanged.InvokeAsync(true);
         await ValueChanged.InvokeAsync(suggested);
     }
 }

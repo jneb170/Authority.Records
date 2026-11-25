@@ -46,6 +46,7 @@
                     <EnteredTimeField Id="citation-create-issue-date" Label="Issue Date"
                                       @bind-Value="_vm.IssueDate"
                                       @bind-TimeUnknown="_vm.IssueTimeUnknown"
+                                      @bind-IsComplete="_vm.IssueDateComplete"
                                       @bind-Choice="_vm.IssueDateChoice" />
                     <ValidationMessage For="() => _vm.IssueDate" />
                 </div>
@@ -248,6 +249,9 @@
         {
             if (!CanCreateAgencyOwnedRecord)
                 throw new InvalidOperationException("Select an active agency before creating a citation.");
+
+            if (!_vm.IssueDateComplete)
+                throw new InvalidOperationException(_vm.IssueTimeUnknown ? "Enter the issue date." : "Enter the issue date and time.");
 
             if (!_vm.IssueTimeUnknown && Clock.ReadEntry(_vm.IssueDate, _vm.IssueDateChoice) is { IsResolved: false } unread)
                 throw new InvalidOperationException(unread.Message);

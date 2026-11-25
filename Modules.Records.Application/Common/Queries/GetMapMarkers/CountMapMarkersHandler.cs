@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -11,9 +12,11 @@ public sealed class CountMapMarkersHandler
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly IAgencyTimeZoneProvider? _timeZones;
 
-    public CountMapMarkersHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public CountMapMarkersHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyTimeZoneProvider? timeZones = null)
     {
+        _timeZones = timeZones;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
     }
@@ -25,6 +28,10 @@ public sealed class CountMapMarkersHandler
         var jurisdictionId = request.JurisdictionId;
         var since          = request.Since;
         var agencyId       = _tenantProvider.GetAgencyId();
+
+        // #134: rows the startup backfill has not reached yet are read in the agency's zone, as the backfill reads them.
+        var fallbackZone = _timeZones?.GetTimeZone(agencyId) ?? AgencyTimeZone.FromConfigValue(null);
+        DateTime? sinceLocal = since is { } start ? AgencyLocalTime.FromUtc(start, fallbackZone).Local : null;
 
         // Collect location IDs that have parseable coordinates for the jurisdiction.
         // This mirrors the approach in GetMapMarkersHandler so both queries agree on
@@ -56,9 +63,9 @@ public sealed class CountMapMarkersHandler
             .Where(r => r.JurisdictionId == jurisdictionId
                      && r.LocationId != null
                      && validLocationIds.Contains(r.LocationId.Value)
-                     // #134: compared as UTC instants. A row not yet backfilled has no instant and is compared by its
-                     // wall-clock time, which is at most the zone's offset away, until the startup backfill reaches it.
-                     && (since == null || (r.ArrestedAtUtc ?? r.ArrestedAt) >= since))
+                     // #134: compared as UTC instants. A row the startup backfill has not reached yet has no instant
+                     // and is compared by its wall-clock time with the window's start in the agency's zone.
+                     && (since == null || (r.ArrestedAtUtc != null ? r.ArrestedAtUtc >= since : r.ArrestedAt >= sinceLocal)))
             .CountAsync(cancellationToken);
 
         var citationCount = await _dbContext.CitationReadModels
@@ -67,7 +74,7 @@ public sealed class CountMapMarkersHandler
             .Where(r => r.JurisdictionId == jurisdictionId
                      && r.LocationId != null
                      && validLocationIds.Contains(r.LocationId.Value)
-                     && (since == null || (r.IssuedAtUtc ?? r.IssueDate) >= since))
+                     && (since == null || (r.IssuedAtUtc != null ? r.IssuedAtUtc >= since : r.IssueDate >= sinceLocal)))
             .CountAsync(cancellationToken);
 
         return incidentCount + arrestCount + citationCount;

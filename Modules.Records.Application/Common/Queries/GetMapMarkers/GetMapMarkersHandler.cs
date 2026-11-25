@@ -1,3 +1,5 @@
+using Modules.Records.Application.Common;
+using Modules.Records.Domain.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -11,9 +13,11 @@ public sealed class GetMapMarkersHandler
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly IAgencyTimeZoneProvider? _timeZones;
 
-    public GetMapMarkersHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public GetMapMarkersHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyTimeZoneProvider? timeZones = null)
     {
+        _timeZones = timeZones;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
     }
@@ -25,6 +29,10 @@ public sealed class GetMapMarkersHandler
         var jurisdictionId = request.JurisdictionId;
         var since          = request.Since;
         var agencyId       = _tenantProvider.GetAgencyId();
+
+        // #134: rows the startup backfill has not reached yet are read in the agency's zone, as the backfill reads them.
+        var fallbackZone = _timeZones?.GetTimeZone(agencyId) ?? AgencyTimeZone.FromConfigValue(null);
+        DateTime? sinceLocal = since is { } start ? AgencyLocalTime.FromUtc(start, fallbackZone).Local : null;
 
         // Load location coordinates indexed by LocationId for fast lookup
         var locationCoords = await _dbContext.LocationReadModels
@@ -67,9 +75,9 @@ public sealed class GetMapMarkersHandler
             .WhereAgencyScoped(agencyId)
             .Where(r => r.JurisdictionId == jurisdictionId
                      && r.LocationId != null
-                     // #134: compared as UTC instants. A row not yet backfilled has no instant and is compared by its
-                     // wall-clock time, which is at most the zone's offset away, until the startup backfill reaches it.
-                     && (since == null || (r.ArrestedAtUtc ?? r.ArrestedAt) >= since))
+                     // #134: compared as UTC instants. A row the startup backfill has not reached yet has no instant
+                     // and is compared by its wall-clock time with the window's start in the agency's zone.
+                     && (since == null || (r.ArrestedAtUtc != null ? r.ArrestedAtUtc >= since : r.ArrestedAt >= sinceLocal)))
             .ToListAsync(cancellationToken);
 
         foreach (var r in arrests)
@@ -82,7 +90,7 @@ public sealed class GetMapMarkersHandler
             markers.Add(new MapMarkerDto(
                 "Arrest", r.Id, r.RecordNumber, label,
                 $"/arrests/{r.RecordNumber}",
-                lat, lng, r.ArrestedAtUtc ?? r.ArrestedAt));
+                lat, lng, RecordTimes.Instant(r.ArrestedAtUtc, r.ArrestedAt, fallbackZone)));
         }
 
         // Citations — filter by the issue instant
@@ -91,7 +99,7 @@ public sealed class GetMapMarkersHandler
             .WhereAgencyScoped(agencyId)
             .Where(r => r.JurisdictionId == jurisdictionId
                      && r.LocationId != null
-                     && (since == null || (r.IssuedAtUtc ?? r.IssueDate) >= since))
+                     && (since == null || (r.IssuedAtUtc != null ? r.IssuedAtUtc >= since : r.IssueDate >= sinceLocal)))
             .ToListAsync(cancellationToken);
 
         foreach (var r in citations)
@@ -104,7 +112,7 @@ public sealed class GetMapMarkersHandler
             markers.Add(new MapMarkerDto(
                 "Citation", r.Id, r.RecordNumber, label,
                 $"/citations/{r.RecordNumber}",
-                lat, lng, r.IssuedAtUtc ?? r.IssueDate));
+                lat, lng, RecordTimes.Instant(r.IssuedAtUtc, r.IssueDate, fallbackZone)));
         }
 
         return markers;

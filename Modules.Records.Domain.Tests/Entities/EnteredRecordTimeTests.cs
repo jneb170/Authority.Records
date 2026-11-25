@@ -80,6 +80,48 @@ public sealed class EnteredRecordTimeTests
     }
 
     [Fact]
+    public void Arrest_UpdateWithoutAnEnteredTime_KeepsTheChosenOccurrence_OfARepeatedHour()
+    {
+        // 01:30 CDT, the first occurrence: reading the unchanged 01:30 again would take CST, an hour later.
+        var arrest = new ArrestFactory().Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            AgencyLocalTime.FromLocal(Local(11, 2, 1, 30), Chicago, AmbiguousTimeChoice.Daylight), timeUnknown: false, "AR-1");
+
+        arrest.UpdateDetails(arrest.NameId, arrest.ArrestedAt, null, "AR-2", null, new UserModificationContext(UserId), Chicago);
+
+        Assert.Equal(Utc(11, 2, 6, 30), arrest.ArrestedAtUtc);
+        Assert.Equal((short)-300, arrest.ArrestedAtOffsetMinutes);
+    }
+
+    [Fact]
+    public void Arrest_UpdateWithTheWallClockItsInstantNames_IsUnchanged()
+    {
+        // A legacy 02:30 in the spring-forward gap, backfilled as 03:30 CDT: the screen shows 03:30 and sends it back.
+        var arrest = new ArrestFactory().Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Local(3, 9, 2, 30), "AR-1");
+        arrest.UpdateDetails(arrest.NameId, arrest.ArrestedAt, null, "AR-1", null, new UserModificationContext(UserId), Chicago);
+        Assert.Equal(Utc(3, 9, 8, 30), arrest.ArrestedAtUtc);
+        var shown = RecordTimeZone.StoredWallClock(arrest.ArrestedAt, arrest.ArrestedAtUtc, arrest.ArrestedAtOffsetMinutes);
+        Assert.Equal(Local(3, 9, 3, 30), shown);
+
+        // The agency has since moved to Tokyo; an unchanged time keeps Chicago and its instant.
+        arrest.UpdateDetails(arrest.NameId, shown, null, "AR-2", null, new UserModificationContext(UserId), Tokyo);
+
+        Assert.Equal(Utc(3, 9, 8, 30), arrest.ArrestedAtUtc);
+        Assert.Equal("America/Chicago", arrest.TimeZoneId);
+    }
+
+    [Fact]
+    public void Citation_UpdateWithoutAnEnteredTime_KeepsTheChosenOccurrence_OfARepeatedHour()
+    {
+        var citation = new Citation(Guid.NewGuid(), Guid.NewGuid(), "Speeding",
+            AgencyLocalTime.FromLocal(Local(11, 2, 1, 30), Chicago, AmbiguousTimeChoice.Daylight), timeUnknown: false, "CT-1");
+
+        citation.UpdateDetails("Speeding, 15 over", citation.IssueDate, null, "CT-1", null, new UserModificationContext(UserId), Chicago);
+
+        Assert.Equal(Utc(11, 2, 6, 30), citation.IssuedAtUtc);
+        Assert.Equal((short)-300, citation.IssuedAtOffsetMinutes);
+    }
+
+    [Fact]
     public void Citation_FromAnEnteredTime_StoresTheShiftedTime_AndGivesTheCourtTheSameZone()
     {
         // 02:30 on the spring-forward day does not exist; an agency that shifts it stores 03:30 CDT.
