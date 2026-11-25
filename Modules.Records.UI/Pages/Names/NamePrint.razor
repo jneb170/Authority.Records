@@ -48,7 +48,7 @@ else
                 <span class="separator">|</span>
                 <span>@_name.NameType</span>
                 <span class="separator">|</span>
-                <span>Generated @Clock.Now.ToString(Clock.DateTimePattern) @Clock.ZoneLabel(Clock.Now)</span>
+                <span>Generated @Clock.Now.ToString(Clock.DateTimePattern, System.Globalization.CultureInfo.InvariantCulture) @Clock.ZoneLabel(Clock.Now)</span>
             </div>
         </div>
 
