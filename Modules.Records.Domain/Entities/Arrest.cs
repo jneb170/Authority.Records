@@ -150,7 +150,8 @@ namespace Modules.Records.Domain.Entities
                 ArrestedAtUtc,
                 ArrestedAtOffsetMinutes,
                 TimeZoneId,
-                ArrestedAtTimeUnknown));
+                ArrestedAtTimeUnknown,
+                CarriesRecordTime: true));
         }
 
         /// <summary>

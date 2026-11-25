@@ -70,8 +70,10 @@ public sealed class ArrestProjectionHandler :
         readModel.ApplyDetailsChanged(notification.NameId, notification.ArrestedAt, notification.ArrestTypeId, notification.ArrestNum, notification.PrimaryIncidentId);
         readModel.ApplyLocationChanged(notification.LocationId);
         // #134: a payload written before step 2 carries no zone or instant. Its ArrestedAt may differ from the one
-        // the instant was taken for, so the instant is recomputed in the zone the read model holds (idempotent).
-        if (notification.TimeZoneId is not null)
+        // the instant was taken for, so the instant is recomputed in the zone the read model holds (idempotent). A
+        // later payload is copied as it is, even with no zone: the arrest's own columns were cleared then, and the
+        // backfill fills the arrest and then copies it here.
+        if (notification.CarriesRecordTime || notification.TimeZoneId is not null)
             readModel.ApplyRecordedTime(notification.ArrestedAtUtc, notification.ArrestedAtOffsetMinutes, notification.TimeZoneId, notification.ArrestedAtTimeUnknown);
         else if (ReplayedRecordTime.FromWallClock(notification.ArrestedAt, readModel.TimeZoneId) is { } replayed)
             readModel.ApplyRecordedTime(replayed.Utc, replayed.OffsetMinutes, readModel.TimeZoneId, RecordTimeZone.IsTimeNotEntered(notification.ArrestedAt));

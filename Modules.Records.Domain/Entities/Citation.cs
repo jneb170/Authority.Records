@@ -180,7 +180,8 @@ namespace Modules.Records.Domain.Entities
 
             AddDomainEvent(new CitationDetailsUpdatedDomainEvent(
                 Id, Description, IssueDate, CourtId, CitationNum, DefendantNameId, LocationId, context.UserId,
-                IssuedAtUtc, IssuedAtOffsetMinutes, TimeZoneId, CourtAppearanceTimeZoneId, IssuedAtTimeUnknown));
+                IssuedAtUtc, IssuedAtOffsetMinutes, TimeZoneId, CourtAppearanceTimeZoneId, IssuedAtTimeUnknown,
+                CarriesRecordTime: true));
         }
 
         /// <summary>

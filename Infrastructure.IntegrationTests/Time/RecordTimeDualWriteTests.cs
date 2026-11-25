@@ -206,6 +206,32 @@ public sealed class RecordTimeDualWriteTests : RecordTimeHarness
     }
 
     /// <summary>
+    /// A payload written since step 2 by a writer with no agency zone carries no zone either, because the record's
+    /// time columns were cleared for the backfill. It is not an old payload: the read model takes the empty columns
+    /// too, rather than keeping an instant the record no longer has, and the backfill fills both later.
+    /// </summary>
+    [Fact]
+    public async Task ALivePayloadWithNoZone_ClearsTheReadModelsTimeColumns_LikeTheRecords()
+    {
+        var nameId = await CreateNameAsync();
+        var incident = await CreateIncidentAsync(Utc(2025, 7, 4, 19, 30));
+        var arrest = await CreateArrestAsync(Local(2025, 7, 4, 14, 30), nameId);
+        var citation = await CreateCitationAsync(Local(2025, 7, 4, 14, 30));
+
+        await Publish(new IncidentDetailsUpdatedDomainEvent(incident.Id, incident.Details, OccurredOn: Utc(2025, 1, 15, 16, 0), CarriesRecordTime: true));
+        await Publish(new ArrestDetailsUpdatedDomainEvent(arrest.Id, nameId, Local(2025, 1, 10, 9, 0), null, arrest.ArrestNum, null, null, null, CarriesRecordTime: true));
+        await Publish(new CitationDetailsUpdatedDomainEvent(citation.Id, "Speeding", Local(2025, 1, 10, 9, 0), null, citation.CitationNum, null, null, null,
+            CourtAppearanceTimeZoneId: "America/Chicago", CarriesRecordTime: true));
+
+        var incidentRm = await Query(db => db.IncidentReadModels.AsNoTracking().SingleAsync(r => r.Id == incident.Id));
+        Assert.Equal(((short?)null, (string?)null), (incidentRm.OccurredOnOffsetMinutes, incidentRm.TimeZoneId));
+        var arrestRm = await Query(db => db.ArrestReadModels.AsNoTracking().SingleAsync(r => r.Id == arrest.Id));
+        Assert.Equal(((DateTime?)null, (short?)null, (string?)null), (arrestRm.ArrestedAtUtc, arrestRm.ArrestedAtOffsetMinutes, arrestRm.TimeZoneId));
+        var citationRm = await Query(db => db.CitationReadModels.AsNoTracking().SingleAsync(r => r.Id == citation.Id));
+        Assert.Equal(((DateTime?)null, (string?)null, "America/Chicago"), (citationRm.IssuedAtUtc, citationRm.TimeZoneId, citationRm.CourtAppearanceTimeZoneId));
+    }
+
+    /// <summary>
     /// A page open since before an admin changed the agency's zone still converts the time the user types with the
     /// old zone. The command carries that zone, and the incident is tagged with it, so its offset describes the
     /// instant as it was entered rather than as the new zone would have read it.

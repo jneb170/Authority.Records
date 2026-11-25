@@ -15,4 +15,8 @@ public sealed record IncidentDetailsUpdatedDomainEvent(
     Guid?           LocationId = null,
     Guid?           ModifiedBy = null,
     short?          OccurredOnOffsetMinutes = null,
-    string?         TimeZoneId = null) : DomainEvent;
+    string?         TimeZoneId = null,
+    // #134: true on every payload written since the time columns were (step 2), so a payload whose TimeZoneId is
+    // null because its writer had no agency zone (the record's time columns were cleared for the backfill) is told
+    // apart from an older payload that has no time columns at all. Absent from older payloads, so a replay reads false.
+    bool            CarriesRecordTime = false) : DomainEvent;
