@@ -94,6 +94,7 @@ public sealed partial class Incident
         LocalNum       = request.Details.LocalNum;
         Description    = request.Details.Description;
         CFSNum         = request.Details.CFSNum;
+        TimeZoneId     = request.TimeZone is null ? null : AgencyTimeZone.IanaId(request.TimeZone);
 
         Status = RecordStatus.Draft;
 
@@ -125,7 +126,11 @@ public sealed partial class Incident
     /// Updates all editable details in one call.
     /// Add new fields to <see cref="IncidentDetails"/> — this method never changes signature.
     /// </summary>
-    public void UpdateDetails(IncidentDetails details, DateTime? occurredOn, IModificationContext context)
+    /// <param name="agencyTimeZone">
+    /// The agency's zone at save time (#134). Used only when the incident has no zone of its own yet; one that
+    /// has keeps it.
+    /// </param>
+    public void UpdateDetails(IncidentDetails details, DateTime? occurredOn, IModificationContext context, TimeZoneInfo? agencyTimeZone = null)
     {
         details.Validate();
         EnsureCanModify(context);
@@ -138,8 +143,27 @@ public sealed partial class Incident
         IncidentNum = details.IncidentNum;
         LocalNum    = details.LocalNum;
         OccurredOn  = occurredOn;
+        RecordOccurredOnOffset(agencyTimeZone);
 
-        AddDomainEvent(new IncidentDetailsUpdatedDomainEvent(Id, Details, OccurredOn, LocationId, context.UserId));
+        AddDomainEvent(new IncidentDetailsUpdatedDomainEvent(Id, Details, OccurredOn, LocationId, context.UserId, OccurredOnOffsetMinutes, TimeZoneId));
+    }
+
+    /// <summary>
+    /// Writes the offset of <see cref="OccurredOn"/> (a UTC instant) in the incident's own zone or, if it has
+    /// none yet, the agency's, into the #134 column beside it.
+    /// </summary>
+    private void RecordOccurredOnOffset(TimeZoneInfo? agencyTimeZone)
+    {
+        var zone = RecordTimeZone.Resolve(TimeZoneId, agencyTimeZone);
+        if (zone is null)
+        {
+            // The backfill fills the offset on the next start.
+            OccurredOnOffsetMinutes = null;
+            return;
+        }
+
+        TimeZoneId ??= AgencyTimeZone.IanaId(zone);
+        OccurredOnOffsetMinutes = OccurredOn is { } occurred ? AgencyLocalTime.FromUtc(occurred, zone).OffsetMinutes : null;
     }
 
     /// <summary>Sets or clears the linked Master Location Index record for this incident.</summary>

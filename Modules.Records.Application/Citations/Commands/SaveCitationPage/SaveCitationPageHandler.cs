@@ -14,15 +14,19 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly IAgencyTimeZoneProvider? _agencyTimeZones;
 
     public SaveCitationPageHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
-        IModificationContext modificationContext)
+        IModificationContext modificationContext,
+        IAgencyTimeZoneProvider? agencyTimeZones = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
+        // #134: the agency zone, read on every save (no cache), for the UTC and zone columns.
+        _agencyTimeZones = agencyTimeZones;
     }
 
     public async Task Handle(SaveCitationPageCommand request, CancellationToken cancellationToken)
@@ -56,7 +60,8 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
             request.CourtId,
             request.CitationNum,
             defendantNameId,
-            _modificationContext);
+            _modificationContext,
+            _agencyTimeZones?.GetTimeZone(citation.AgencyId));
 
         var snapshot = await _dbContext.CitationNameSnapshots
             .FirstOrDefaultAsync(s => s.CitationId == citation.Id && s.JurisdictionId == jurisdictionId, cancellationToken);

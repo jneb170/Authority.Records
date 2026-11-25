@@ -8,4 +8,10 @@ public sealed record CitationDetailsUpdatedDomainEvent(
     string   CitationNum,
     Guid?    DefendantNameId,
     Guid?    LocationId,
-    Guid?    ModifiedBy) : DomainEvent;
+    Guid?    ModifiedBy,
+    // #134 step 2, beside IssueDate. Absent from payloads written before it, so a replay reads them as null.
+    DateTime? IssuedAtUtc = null,
+    short?    IssuedAtOffsetMinutes = null,
+    string?   TimeZoneId = null,
+    string?   CourtAppearanceTimeZoneId = null,
+    bool      IssuedAtTimeUnknown = false) : DomainEvent;

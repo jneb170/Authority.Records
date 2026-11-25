@@ -69,6 +69,16 @@ public sealed class CitationReadModel
     }
     public void ApplyLocationChanged(Guid? locationId) { LocationId = locationId; UpdatedAtUtc = DateTime.UtcNow; }
 
+    /// <summary>The #134 columns, copied from the citation. Not a user edit, so <see cref="UpdatedAtUtc"/> stays.</summary>
+    public void ApplyRecordedTime(DateTime? issuedAtUtc, short? issuedAtOffsetMinutes, string? timeZoneId, string? courtAppearanceTimeZoneId, bool issuedAtTimeUnknown)
+    {
+        IssuedAtUtc = issuedAtUtc;
+        IssuedAtOffsetMinutes = issuedAtOffsetMinutes;
+        TimeZoneId = timeZoneId;
+        CourtAppearanceTimeZoneId = courtAppearanceTimeZoneId;
+        IssuedAtTimeUnknown = issuedAtTimeUnknown;
+    }
+
     /// <summary>The defendant link moved (a merge, an unmerge or a relink).</summary>
     public void ApplyDefendantLink(Guid? defendantNameId) => DefendantNameId = defendantNameId;
 

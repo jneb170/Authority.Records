@@ -11,4 +11,10 @@ public sealed class CreateIncidentRequest
     public required Guid            JurisdictionId { get; init; }
     public required Guid            AgencyId       { get; init; }
     public required IncidentDetails Details        { get; init; }
+
+    /// <summary>
+    /// The agency's zone at save time, which the incident keeps as its own (#134, #196 question 2). Optional: an
+    /// incident created without it gets its zone from its first details save or the startup backfill.
+    /// </summary>
+    public TimeZoneInfo? TimeZone { get; init; }
 }

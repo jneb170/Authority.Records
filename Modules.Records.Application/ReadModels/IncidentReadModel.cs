@@ -99,6 +99,13 @@ public sealed class IncidentReadModel
     public void ApplyLocationChanged(Guid? locationId) { LocationId = locationId; UpdatedAtUtc = DateTime.UtcNow; }
     public void ApplyOccurredOnChanged(DateTime? occurredOn) { OccurredOn = occurredOn; UpdatedAtUtc = DateTime.UtcNow; }
 
+    /// <summary>The #134 columns, copied from the incident. Not a user edit, so <see cref="UpdatedAtUtc"/> stays.</summary>
+    public void ApplyRecordedTime(short? occurredOnOffsetMinutes, string? timeZoneId)
+    {
+        OccurredOnOffsetMinutes = occurredOnOffsetMinutes;
+        TimeZoneId = timeZoneId;
+    }
+
     public void ApplyModifiedAudit(Guid? modifiedBy, DateTime? modifiedAt, DateTime? createdAtFallback = null)
     {
         ModifiedBy   = modifiedBy;

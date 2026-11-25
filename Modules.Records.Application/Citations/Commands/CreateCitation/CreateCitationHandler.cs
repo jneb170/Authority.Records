@@ -13,13 +13,17 @@ public sealed class CreateCitationHandler : IRequestHandler<CreateCitationComman
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly IAgencyTimeZoneProvider? _agencyTimeZones;
 
     public CreateCitationHandler(
         IApplicationDbContext dbContext,
-        ITenantProvider tenantProvider)
+        ITenantProvider tenantProvider,
+        IAgencyTimeZoneProvider? agencyTimeZones = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        // #134: the agency zone, read on every save (no cache), which the citation keeps as its own.
+        _agencyTimeZones = agencyTimeZones;
     }
 
     public async Task<long> Handle(CreateCitationCommand request, CancellationToken cancellationToken)
@@ -40,7 +44,8 @@ public sealed class CreateCitationHandler : IRequestHandler<CreateCitationComman
             agencyId,
             request.Description,
             request.IssueDate,
-            citationNum);
+            citationNum,
+            _agencyTimeZones?.GetTimeZone(agencyId));
 
         _dbContext.Citations.Add(citation);
 

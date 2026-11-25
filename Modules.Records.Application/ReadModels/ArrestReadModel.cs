@@ -95,6 +95,15 @@ public sealed class ArrestReadModel
     }
 
     public void ApplyLocationChanged(Guid? locationId) { LocationId = locationId; UpdatedAtUtc = DateTime.UtcNow; }
+
+    /// <summary>The #134 columns, copied from the arrest. Not a user edit, so <see cref="UpdatedAtUtc"/> stays.</summary>
+    public void ApplyRecordedTime(DateTime? arrestedAtUtc, short? arrestedAtOffsetMinutes, string? timeZoneId, bool arrestedAtTimeUnknown)
+    {
+        ArrestedAtUtc = arrestedAtUtc;
+        ArrestedAtOffsetMinutes = arrestedAtOffsetMinutes;
+        TimeZoneId = timeZoneId;
+        ArrestedAtTimeUnknown = arrestedAtTimeUnknown;
+    }
     public void ApplyPrimaryMugshot(string? primaryMugshotUrl) { PrimaryMugshotUrl = primaryMugshotUrl; UpdatedAtUtc = DateTime.UtcNow; }
 
     public void ApplyStatusChange(string status) { Status = status; UpdatedAtUtc = DateTime.UtcNow; }

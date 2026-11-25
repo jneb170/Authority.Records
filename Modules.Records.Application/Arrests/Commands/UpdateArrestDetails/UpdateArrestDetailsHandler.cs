@@ -13,15 +13,19 @@ public sealed class UpdateArrestDetailsHandler : IRequestHandler<UpdateArrestDet
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly IAgencyTimeZoneProvider? _agencyTimeZones;
 
     public UpdateArrestDetailsHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
-        IModificationContext modificationContext)
+        IModificationContext modificationContext,
+        IAgencyTimeZoneProvider? agencyTimeZones = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
+        // #134: the agency zone, read on every save (no cache), for the UTC and zone columns.
+        _agencyTimeZones = agencyTimeZones;
     }
 
     public async Task Handle(UpdateArrestDetailsCommand request, CancellationToken cancellationToken)
@@ -51,7 +55,8 @@ public sealed class UpdateArrestDetailsHandler : IRequestHandler<UpdateArrestDet
 
         arrest.SetLocation(request.LocationId, _modificationContext);
         var nameChanged = arrest.NameId != name.Id;
-        arrest.UpdateDetails(name.Id, request.ArrestedAt, request.ArrestTypeId, request.ArrestNum, request.PrimaryIncidentId, _modificationContext);
+        arrest.UpdateDetails(name.Id, request.ArrestedAt, request.ArrestTypeId, request.ArrestNum, request.PrimaryIncidentId, _modificationContext,
+            _agencyTimeZones?.GetTimeZone(arrest.AgencyId));
 
         var snapshot = await _dbContext.ArrestNameSnapshots
             .FirstOrDefaultAsync(s => s.ArrestId == arrest.Id && s.JurisdictionId == jurisdictionId, cancellationToken);

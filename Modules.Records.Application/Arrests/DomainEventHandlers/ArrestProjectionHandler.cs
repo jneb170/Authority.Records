@@ -47,6 +47,11 @@ public sealed class ArrestProjectionHandler :
             primaryIncidentId: notification.PrimaryIncidentId);
 
         readModel.ApplyLocationChanged(arrest?.LocationId);
+        // #134: a payload written before step 2 carries no zone; take the columns from the arrest then.
+        if (notification.TimeZoneId is not null)
+            readModel.ApplyRecordedTime(notification.ArrestedAtUtc, notification.ArrestedAtOffsetMinutes, notification.TimeZoneId, notification.ArrestedAtTimeUnknown);
+        else if (arrest is not null)
+            readModel.ApplyRecordedTime(arrest.ArrestedAtUtc, arrest.ArrestedAtOffsetMinutes, arrest.TimeZoneId, arrest.ArrestedAtTimeUnknown);
         readModel.UpdatedAtUtc = notification.OccurredOnUtc;
 
         _dbContext.ArrestReadModels.Add(readModel);
@@ -63,6 +68,9 @@ public sealed class ArrestProjectionHandler :
 
         readModel.ApplyDetailsChanged(notification.NameId, notification.ArrestedAt, notification.ArrestTypeId, notification.ArrestNum, notification.PrimaryIncidentId);
         readModel.ApplyLocationChanged(notification.LocationId);
+        // #134: a payload written before step 2 carries no zone, and leaves the columns as they are.
+        if (notification.TimeZoneId is not null)
+            readModel.ApplyRecordedTime(notification.ArrestedAtUtc, notification.ArrestedAtOffsetMinutes, notification.TimeZoneId, notification.ArrestedAtTimeUnknown);
         readModel.ApplyModifiedAudit(notification.ModifiedBy, notification.OccurredOnUtc);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
@@ -124,6 +132,7 @@ public sealed class ArrestProjectionHandler :
 
         readModel.ApplyDetailsChanged(arrest.NameId, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum, arrest.PrimaryIncidentId);
         readModel.ApplyLocationChanged(arrest.LocationId);
+        readModel.ApplyRecordedTime(arrest.ArrestedAtUtc, arrest.ArrestedAtOffsetMinutes, arrest.TimeZoneId, arrest.ArrestedAtTimeUnknown);
         readModel.ApplyStatusChange(arrest.Status.ToString());
         if (arrest.IsLocked && arrest.LockedByUserId is Guid lockedBy)
             readModel.ApplyLockAcquired(lockedBy);
