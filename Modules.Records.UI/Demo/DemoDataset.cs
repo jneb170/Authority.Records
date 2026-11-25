@@ -515,7 +515,7 @@ internal static partial class DemoDataset
     private const string DpsPrefix = "dps:";
 
     // DPS offense codes (list version 20) used by the seeded incidents and arrests, with the generic
-    // charges.json row to fall back on. Class C offenses (public intoxication, theft under $100,
+    // charges.json row to fall back on. Class C offenses (disorderly conduct, theft under $100,
     // paraphernalia) are not itemised in the DPS list and keep the generic rows.
     private const string BurglaryOfBuilding = "dps:22990001|Burglary";          // PC 30.02(c)(1), state jail felony
     private const string CriminalTrespass = "dps:57070020|Criminal Trespass";   // PC 30.05(d)(1), Class B
@@ -575,11 +575,12 @@ internal static partial class DemoDataset
             RecordStatus.Open),
 
         new("taproom", "26-004530", "CFS-26-018911",
-            "Disturbance at The Fillmore Pub: fight between two patrons. One arrested for assault; the other cited for public intoxication.",
-            "taproom", Days(4) + Hours(1), [AssaultBodilyInjury, "Public Intoxication"],
+            "Disturbance at The Fillmore Pub: fight between two patrons. One arrested for assault; the other cited for disorderly conduct.",
+            "taproom", Days(4) + Hours(1), [AssaultBodilyInjury, "Disorderly Conduct"],
             "Responded with two other units to a fight in progress at The Fillmore Pub, 1004 E 15th St. On arrival, staff had separated two male patrons.\n\n" +
             "Witnesses and bar staff stated Kevin Doyle struck Tyler Simmons in the face after an argument at the bar, causing a laceration above his left eye. Simmons declined EMS transport.\n\n" +
-            "Doyle was arrested for assault (see linked arrest). Simmons was unsteady, had slurred speech and a strong odor of alcohol, and was cited for public intoxication and released to a sober friend.",
+            "Doyle was arrested for assault (see linked arrest). After the two were separated, Simmons kept shouting profanities and threats at Doyle and other patrons in the parking lot and tried to restart the fight. " +
+            "He was cited for disorderly conduct and released to a sober friend.",
             RecordStatus.Closed),
 
         new("shoplift", "26-004571", "CFS-26-019050",
@@ -650,9 +651,10 @@ internal static partial class DemoDataset
         new("brooks-insurance", "brooks", "collision", "5th-main", Days(12) + Hours(6),
             "No proof of financial responsibility after a collision at 15th St & K Ave.", ["No Insurance (FMFR)"],
             "TC 601.191", "ramirez"),
-        new("simmons-pi", "simmons", "taproom", "taproom", Days(4),
-            "Public intoxication: subject unsteady with slurred speech following a disturbance at The Fillmore Pub.", ["Public Intoxication"],
-            "PC 49.02", "chen"),
+        // Not public intoxication: CCP 14.06(b) does not allow a citation in place of arrest for PC 49.02.
+        new("simmons-dc", "simmons", "taproom", "taproom", Days(4),
+            "Disorderly conduct: subject shouted profanities and threats at patrons in the parking lot of The Fillmore Pub after a fight, tending to start it again.", ["Disorderly Conduct"],
+            "PC 42.01(a)(1)", "chen"),
         new("foster-theft", "foster", "shoplift", "mall", Days(1) + Hours(1),
             "Theft of merchandise valued at $64.18 from Walmart Neighborhood Market.", ["Theft Under $100"],
             "PC 31.03(e)(1)", "ramirez"),

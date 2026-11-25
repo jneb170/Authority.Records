@@ -88,6 +88,12 @@
     /* ------------------------------------------------------------- */
     /* --------------------- UCR PART II OFFENSES ------------------ */
     /* ------------------------------------------------------------- */
+    /* "level" is the DPS level and degree code (FX, F1, F2, F3, FS, MA, MB, MC) and is used when
+       chargeLevel and stateClass cannot say it, such as a felony's degree. Levels are the base
+       level in the Texas Penal Code, checked against the statute and the DPS offense code list
+       (version 20) on 2026-11-25: Forgery PC 32.21(c) state jail felony; Bribery PC 36.02(e)
+       second degree felony; Issuance of Bad Check PC 32.41(f) Class C; Evading Arrest or
+       Detention PC 38.04(b) Class A. */
 
     {
       "offenseName": "Simple Assault",
@@ -105,7 +111,8 @@
       "nibrsGroup": "Group A",
       "crimeAgainst": "Property",
       "ucrCode": "250",
-      "chargeLevel": "Misdemeanor",
+      "chargeLevel": "Felony",
+      "level": "FS",
       "stateClass": null,
       "isCitationEligible": false
     },
@@ -132,7 +139,8 @@
       "nibrsGroup": "Group A",
       "crimeAgainst": "Property",
       "ucrCode": "510",
-      "chargeLevel": "Misdemeanor",
+      "chargeLevel": "Felony",
+      "level": "F2",
       "stateClass": null,
       "isCitationEligible": false
     },
@@ -150,8 +158,8 @@
       "crimeAgainst": "Property",
       "ucrCode": "90Z",
       "chargeLevel": "Misdemeanor",
-      "stateClass": null,
-      "isCitationEligible": false
+      "stateClass": "Class C",
+      "isCitationEligible": true
     },
 
     /* (… full NIBRS Group B list continues …) */
@@ -165,6 +173,8 @@
        are reported (NIBRS User Manual, traffic offenses; Texas UCR Offense Code Table maps
        TRC 545.401 Reckless Driving and TRC 521.025 to 999, not reportable). */
 
+    /* Public Intoxication is Class C, but CCP 14.06(b) does not allow a citation in place of
+       arrest for PC 49.02. The officer may instead release the person under CCP 14.031. */
     {
       "offenseName": "Public Intoxication",
       "ucrCategory": "Part II",
@@ -173,7 +183,7 @@
       "ucrCode": "90Z",
       "chargeLevel": "Misdemeanor",
       "stateClass": "Class C",
-      "isCitationEligible": true
+      "isCitationEligible": false
     },
     {
       "offenseName": "Disorderly Conduct",
@@ -242,7 +252,7 @@
       "crimeAgainst": "Society",
       "ucrCode": "90Z",
       "chargeLevel": "Misdemeanor",
-      "stateClass": "Class B",
+      "stateClass": "Class A",
       "isCitationEligible": false
     },
     {

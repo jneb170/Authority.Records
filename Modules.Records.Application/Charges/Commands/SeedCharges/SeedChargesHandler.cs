@@ -49,9 +49,7 @@ public sealed class SeedChargesHandler : IRequestHandler<SeedChargesCommand, Cha
             var nibrsGroup = offense.NibrsGroup.Trim();
             var crimeAgainst = offense.CrimeAgainst.Trim();
             var ucrCode = offense.UcrCode.Trim();
-            var level = OffenseLevels.FromLegacy(offense.ChargeLevel, offense.StateClass)
-                ?? throw new InvalidOperationException(
-                    $"Charge seed '{offenseName}': level '{offense.ChargeLevel}' / class '{offense.StateClass}' is not a recognised level.");
+            var level = offense.ResolveLevel();
 
             var existingCharge = existing.FirstOrDefault(c =>
                 c.OffenseName == offenseName &&
