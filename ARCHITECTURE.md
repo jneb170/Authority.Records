@@ -486,10 +486,10 @@ Razor Pages (not Blazor components) because they require full HTTP request/respo
 
 ### Authorization (`Authorization/`)
 
-Permissions (roadmap 1.3) decide access. `Modules.Records.Application/Abstractions/Permissions.cs` is the fixed catalogue of `area.action` names, and `RolePermissions` maps each of today's roles to the permissions it holds (later stored per agency).
+Permissions (roadmap 1.3) decide access. `Modules.Records.Application/Abstractions/Permissions.cs` is the fixed catalogue of `area.action` names, and `RolePermissions` is the default role set. Each agency can change which permissions its roles hold (Administration > Roles); a changed role is an `AgencyRole` row, and `IAgencyRolePermissions` answers every check for the user's active agency, falling back to the default for a role the agency never changed.
 
 - **Requests:** every command and query carries `[RequiresPermission(...)]`, enforced by `AuthorizationBehavior` first in the MediatR pipeline through `ICurrentUserContext.HasPermission`. `CommandAuthorizationCoverageTests` fails when a request has none, and `RequestPermissionBaselineTests` compares the roles each request admits with `RequestRolesBaseline.tsv`.
-- **Pages and markup:** `RecordsAuthorizationPolicies.RegisterPolicies` installs `PermissionPolicyProvider`, which makes every permission name a policy (`[Authorize(Policy = Permissions.X)]`, `<AuthorizeView Policy="@Permissions.X">`). Names joined with `|` (`PermissionPolicyProvider.AnyOf`) are met by any of them. Other policy names fall through to the default provider. `PagePermissionBaselineTests` and `NavMenuAuthorizationTests` pin what pages and nav links admit.
+- **Pages and markup:** `RecordsAuthorizationPolicies.RegisterPolicies` installs `PermissionPolicyProvider`, which makes every permission name a policy (`[Authorize(Policy = Permissions.X)]`, `<AuthorizeView Policy="@Permissions.X">`). Names joined with `|` (`PermissionPolicyProvider.AnyOf`) are met by any of them. Other policy names fall through to the default provider. `PermissionAuthorizationHandler` decides each policy against the active agency's roles, like the request guard. `PagePermissionBaselineTests` and `NavMenuAuthorizationTests` pin what pages and nav links admit with the default roles.
 
 ---
 

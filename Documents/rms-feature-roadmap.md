@@ -117,7 +117,7 @@ code defaults and validators: numbering formats, time zone, lock timeouts, and t
 management modes and thresholds. Picklists are editable per agency, and there are hotkey
 and location settings pages. Missing: a catalog that declares each setting once with its
 type and default, a default-versus-changed view, reset, a new-agency setup, export and
-import, and configurable roles (today's six roles are fixed in code).
+import, and roles an agency can create (it can already change what each default role holds).
 
 **Where configuration lands in the roadmap.** 1.3 makes roles data and adds module
 access; 1.3R lets an agency edit roles; 1.26 adds the settings catalog, setup and
@@ -200,8 +200,8 @@ Short version of the market research behind this roadmap (sources at the end):
 | 0.1 | Always-on public demo: automatic rollback, uptime alerts, nightly reset, feature switches, landing page | 0 | M | 4 | In progress: health endpoint, automatic rollback, hourly check and nightly reset done |
 | 1.1 | Supervisor report review and approval | 1 | M | 5 | Not built |
 | 1.2 | NIBRS completion: clearance, arrestee, Group B, Texas segments, resubmission | 1 | L | 5 | Partly in #181 |
-| 1.3 | Permissions model: units, assignments, module access, scoped permissions, record restrictions, default roles | 1 | L | 5 | Permission catalogue, roles mapped in code |
-| 1.3R | Role editor and unit setup: agencies change the default roles or create their own | 1 | M | 4 | Not built |
+| 1.3 | Permissions model: units, assignments, module access, scoped permissions, record restrictions, default roles | 1 | L | 5 | Permission catalogue; default roles editable per agency |
+| 1.3R | Role editor and unit setup: agencies change the default roles or create their own | 1 | M | 4 | Default roles editable; creating roles and units not built |
 | 1.4 | Complete audit: views, searches, prints, exports, sign-ins | 1 | M | 5 | Changes and filing-packet exports only |
 | 1.5 | Session and password hardening | 1 | S | 4 | Partial |
 | 1.6D | PostgreSQL for production and the demo, replacing SQLite and SQL Server | 1 | M | 5 | SQLite in the demo; SQL Server supported |
@@ -397,7 +397,7 @@ it for resubmission.
 
 ### 1.3 Permissions model
 
-Effort L · Value 5 · Status: a fixed permission catalogue checked on every request and on the pages and links that narrow access, mapped from six flat roles in code (migration step 2) · Depends on: builds on decision D5; later stage with 1.12
+Effort L · Value 5 · Status: a fixed permission catalogue checked on every request and on the pages and links that narrow access, held through flat roles whose permissions each agency can change (migration steps 2 and 4), with the Command and Analyst defaults added; units, scope, modules and restrictions not built · Depends on: builds on decision D5; later stage with 1.12
 
 **Why.** The CJIS Security Policy requires least privilege, and any agency larger than a
 handful of officers needs to keep juvenile, sealed, sensitive and internal affairs records
@@ -463,7 +463,7 @@ and the existing role-coverage test is extended to permissions and modules.
 
 ### 1.3R Role editor and unit setup
 
-Effort M · Value 4 · Status: not built · Depends on: builds on 1.3
+Effort M · Value 4 · Status: the Roles page changes and resets the permissions of the default roles, with the administrator's user and role management locked on; creating roles, units and dated assignments not built · Depends on: builds on 1.3
 
 **Why.** Default roles only help if the agency can change them. Agencies have roles no
 default anticipates (reserve officer, school resource officer, civilian report taker,
