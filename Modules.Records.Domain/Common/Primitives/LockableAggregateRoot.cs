@@ -4,6 +4,13 @@ using Modules.Records.Domain.DomainEvents;
 
 namespace Modules.Records.Domain.Common.Primitives;
 
+/// <summary>Limits on <see cref="LockableAggregateRoot{TAggregate}.TakeOverLock"/> shared by every lockable record type.</summary>
+public static class LockTakeoverRules
+{
+    /// <summary>Longest reason accepted for a lock takeover; it is quoted in the audit message.</summary>
+    public const int ReasonMaxLength = 250;
+}
+
 public abstract class LockableAggregateRoot<TAggregate>
     : StatefulAggregateRoot<TAggregate>
     where TAggregate : LockableAggregateRoot<TAggregate>
@@ -72,9 +79,6 @@ public abstract class LockableAggregateRoot<TAggregate>
         AddDomainEvent(new LockAcquiredDomainEvent<TAggregate>(Id, context.UserId));
     }
 
-    /// <summary>Longest reason accepted for <see cref="TakeOverLock"/>; it is quoted in the audit message.</summary>
-    public const int LockTakeoverReasonMaxLength = 250;
-
     /// <summary>
     /// Moves a live lock held by another user to the acting user (issue #127), for example when an
     /// officer has gone off shift with the record still in modify mode. Needs
@@ -108,11 +112,11 @@ public abstract class LockableAggregateRoot<TAggregate>
                 "Give a reason for taking over the lock.");
         }
 
-        if (trimmed.Length > LockTakeoverReasonMaxLength)
+        if (trimmed.Length > LockTakeoverRules.ReasonMaxLength)
         {
             throw new DomainException(
                 "record.lock.takeover.reason",
-                $"The reason can be at most {LockTakeoverReasonMaxLength} characters.");
+                $"The reason can be at most {LockTakeoverRules.ReasonMaxLength} characters.");
         }
 
         if (!IsLockActive(lockTimeout))

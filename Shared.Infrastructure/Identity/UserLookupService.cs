@@ -22,6 +22,13 @@ public sealed class UserLookupService : IUserLookupService
         return string.IsNullOrWhiteSpace(fullName) ? (user.Email ?? user.UserName) : fullName;
     }
 
+    public async Task<Guid?> GetAgencyIdAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        if (userId == Guid.Empty) return null;
+        var user = await _userManager.FindByIdAsync(userId.ToString());
+        return user is null || user.AgencyId == Guid.Empty ? null : user.AgencyId;
+    }
+
     public async Task<Dictionary<Guid, string>> GetDisplayNamesAsync(
         IEnumerable<Guid> userIds, CancellationToken cancellationToken = default)
     {

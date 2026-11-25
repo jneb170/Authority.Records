@@ -91,6 +91,16 @@ public static class ConfigurationKeys
     public const int DefaultNarrativeLockTimeoutSeconds = 14400;
 
     /// <summary>
+    /// Which roles may take over a live record lock held by another user, with a reason, for
+    /// example when an officer has gone off shift with a report still in modify mode (issue #127).
+    /// A comma-separated list of role names from those that edit records (Admin, Supervisor,
+    /// Officer, Investigator, Records), or "None" to turn takeover off. Unset or invalid means the
+    /// recommended default, Supervisor and Admin. Every takeover is audited with the previous
+    /// holder and the reason.
+    /// </summary>
+    public const string LockTakeoverRoles = "LockTakeoverRoles";
+
+    /// <summary>
     /// IANA (e.g. "America/Chicago") or Windows (e.g. "Central Standard Time") time-zone id used to
     /// show and print dates and times — printed documents such as a citation are legal documents and
     /// must show local wall-clock time, not the server's. .NET resolves both id forms on Windows and

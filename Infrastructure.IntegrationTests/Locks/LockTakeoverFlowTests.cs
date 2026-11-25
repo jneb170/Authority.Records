@@ -1,0 +1,445 @@
+using FluentValidation;
+using MediatR;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
+using Modules.Records.Application.Arrests.Commands.TakeOverArrestLock;
+using Modules.Records.Application.Citations.Commands.AcquireCitationLock;
+using Modules.Records.Application.Citations.Commands.TakeOverCitationLock;
+using Modules.Records.Application.Common.Locks.CanTakeOverLocks;
+using Modules.Records.Application.Common.Locks.GetLockTakeoverNotice;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
+using Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock;
+using Modules.Records.Application.Incidents.Commands.RenewIncidentLock;
+using Modules.Records.Application.Incidents.Commands.TakeOverIncidentLock;
+using Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails;
+using Modules.Records.Application.Incidents.Queries.GetIncidentById;
+using Modules.Records.Application.Locations.Commands.AcquireLocationLock;
+using Modules.Records.Application.Locations.Commands.TakeOverLocationLock;
+using Modules.Records.Application.Names.Commands.AcquireNameLock;
+using Modules.Records.Application.Names.Commands.TakeOverNameLock;
+using Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock;
+using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Narratives.Commands.TakeOverNarrativeLock;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
+using Modules.Records.Domain.ValueObjects;
+using Shared.Infrastructure.DomainEvents;
+using Shared.Infrastructure.Persistence;
+using Infrastructure.IntegrationTests.TestInfrastructure;
+
+namespace Infrastructure.IntegrationTests.Locks;
+
+/// <summary>
+/// Issue #127, second half, through the real MediatR pipeline against in-memory SQLite: a user in
+/// one of the agency's LockTakeoverRoles takes over a live lock with a reason, the audit trail
+/// records who took it from whom and why, the former holder is refused and told, and the role
+/// setting is enforced by the handler.
+/// </summary>
+public sealed class LockTakeoverFlowTests : IDisposable
+{
+    private readonly SqliteConnection _connection;
+    private readonly ServiceProvider _provider;
+    private readonly Guid _jurisdictionId = Guid.NewGuid();
+    private readonly Guid _agencyId = Guid.NewGuid();
+    private readonly Guid _otherAgencyId = Guid.NewGuid();
+    private readonly Guid _officer = Guid.NewGuid();
+    private readonly Guid _supervisor = Guid.NewGuid();
+    private readonly Guid _otherAgencyOfficer = Guid.NewGuid();
+    private Guid _currentUser;
+    private string[] _currentRoles = [RoleNames.Officer];
+
+    private const string Reason = "Officer went off shift with the report open";
+
+    public LockTakeoverFlowTests()
+    {
+        _connection = new SqliteConnection("DataSource=:memory:");
+        _connection.Open();
+
+        var users = new StubUsers(new()
+        {
+            [_officer] = ("Officer Riley", _agencyId),
+            [_supervisor] = ("Sgt. Moreno", _agencyId),
+            [_otherAgencyOfficer] = ("Deputy Hale", _otherAgencyId),
+        });
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IUserLookupService>(users);
+        services.AddDbContext<AppDbContext, SqliteTestAppDbContext>(o => o.UseSqlite(_connection));
+        services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
+        services.AddScoped<ITenantProvider>(_ => new SwitchableTenant(_jurisdictionId, _agencyId, () => _currentUser));
+        services.AddScoped<IModificationContext>(_ => new UserModificationContext(_currentUser));
+        services.AddScoped<ICurrentUserContext>(_ => new TestCurrentUser(_currentRoles));
+        services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
+        services.AddApplication();
+
+        _provider = services.BuildServiceProvider();
+
+        using var scope = _provider.CreateScope();
+        scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreated();
+    }
+
+    [Fact]
+    public async Task Supervisor_TakesOverAnOfficersLiveLock_AndTheAuditNamesBothAndTheReason()
+    {
+        var incidentId = await SeedIncidentAsync();
+        AsOfficer();
+        await Send(new AcquireIncidentLockCommand(incidentId));
+
+        AsSupervisor();
+        Assert.True(await Send(new CanTakeOverLocksQuery()));
+        await Send(new TakeOverIncidentLockCommand(incidentId, Reason));
+
+        var dto = await Send(new GetIncidentByIdQuery(incidentId));
+        Assert.True(dto!.IsLocked);
+        Assert.Equal(_supervisor, dto.LockedByUserId);
+        await AssertReadModelHolder(incidentId, _supervisor);
+
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var row = await db.AuditLogReadModels.SingleAsync(a => a.AggregateId == incidentId && a.ActionType == "LockOverridden");
+        Assert.Equal("IncidentLockOverridden", row.EventType);
+        Assert.Equal("Warning", row.Severity);
+        Assert.Equal(_supervisor, row.UserId);
+        Assert.Equal("Sgt. Moreno", row.UserDisplayName);
+        Assert.Equal($"Incident lock taken over from Officer Riley. Reason: {Reason}", row.Message);
+        Assert.Contains(_officer.ToString(), row.Payload);
+        Assert.Contains(Reason, row.Payload);
+
+        // The new holder works with the ordinary context: modify mode just goes on from here.
+        await Send(new UpdateIncidentDetailsCommand(incidentId,
+            new IncidentDetails { IncidentNum = "26-000001", LocalNum = "", Description = "Finished by the sergeant" }));
+        await Send(new ReleaseIncidentLockCommand(incidentId));
+    }
+
+    [Fact]
+    public async Task FormerHolder_IsRefusedOnSaveRenewAndRelease_AndToldWhoTookTheLock()
+    {
+        var incidentId = await SeedIncidentAsync();
+        AsOfficer();
+        await Send(new AcquireIncidentLockCommand(incidentId));
+        Assert.Null(await Send(new GetLockTakeoverNoticeQuery(incidentId)));
+
+        AsSupervisor();
+        await Send(new TakeOverIncidentLockCommand(incidentId, Reason));
+        Assert.Null(await Send(new GetLockTakeoverNoticeQuery(incidentId)));
+
+        AsOfficer();
+        var save = await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateIncidentDetailsCommand(incidentId,
+            new IncidentDetails { IncidentNum = "26-000001", LocalNum = "", Description = "Officer's late edit" })));
+        Assert.StartsWith("record.lock.", save.Code);
+        var renew = await Assert.ThrowsAsync<DomainException>(() => Send(new RenewIncidentLockCommand(incidentId)));
+        Assert.Equal("record.lock.required", renew.Code);
+        var release = await Assert.ThrowsAsync<DomainException>(() => Send(new ReleaseIncidentLockCommand(incidentId)));
+        Assert.Equal("record.lock.release.denied", release.Code);
+
+        var notice = await Send(new GetLockTakeoverNoticeQuery(incidentId));
+        Assert.NotNull(notice);
+        Assert.Equal(_supervisor, notice!.TakenByUserId);
+        Assert.Equal("Sgt. Moreno", notice.TakenByName);
+        Assert.Equal(Reason, notice.Reason);
+
+        // Once the sergeant is done and the officer locks the record again, the notice is spent.
+        AsSupervisor();
+        await Send(new ReleaseIncidentLockCommand(incidentId));
+        AsOfficer();
+        await Send(new AcquireIncidentLockCommand(incidentId));
+        Assert.Null(await Send(new GetLockTakeoverNoticeQuery(incidentId)));
+    }
+
+    [Fact]
+    public async Task Officer_IsRefusedByDefault_AndTheLockStaysPut()
+    {
+        var incidentId = await SeedIncidentAsync();
+        AsOfficer();
+        await Send(new AcquireIncidentLockCommand(incidentId));
+
+        As(Guid.NewGuid(), RoleNames.Officer);
+        Assert.False(await Send(new CanTakeOverLocksQuery()));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Send(new TakeOverIncidentLockCommand(incidentId, Reason)));
+
+        await AssertReadModelHolder(incidentId, _officer);
+        await AssertNoTakeoverAudited(incidentId);
+    }
+
+    [Fact]
+    public async Task AgencySetting_DecidesWhichRolesMayTakeOver()
+    {
+        await SetConfigAsync(ConfigurationKeys.LockTakeoverRoles, "Officer");
+        var incidentId = await SeedIncidentAsync();
+        AsOfficer();
+        await Send(new AcquireIncidentLockCommand(incidentId));
+
+        // Supervisor is no longer in the list ...
+        AsSupervisor();
+        Assert.False(await Send(new CanTakeOverLocksQuery()));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Send(new TakeOverIncidentLockCommand(incidentId, Reason)));
+
+        // ... and an officer now is.
+        var otherOfficer = Guid.NewGuid();
+        As(otherOfficer, RoleNames.Officer);
+        await Send(new TakeOverIncidentLockCommand(incidentId, Reason));
+        await AssertReadModelHolder(incidentId, otherOfficer);
+    }
+
+    [Fact]
+    public async Task SettingNone_TurnsTakeoverOffForEveryone()
+    {
+        await SetConfigAsync(ConfigurationKeys.LockTakeoverRoles, "None");
+        var incidentId = await SeedIncidentAsync();
+        AsOfficer();
+        await Send(new AcquireIncidentLockCommand(incidentId));
+
+        As(Guid.NewGuid(), RoleNames.Admin);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Send(new TakeOverIncidentLockCommand(incidentId, Reason)));
+        await AssertNoTakeoverAudited(incidentId);
+    }
+
+    [Fact]
+    public async Task InvalidSetting_IsRefused()
+    {
+        As(Guid.NewGuid(), RoleNames.Admin);
+        await Assert.ThrowsAsync<ValidationException>(() =>
+            Send(new SetAgencyConfigurationCommand(ConfigurationKeys.LockTakeoverRoles, "Supervisor,Dispatcher")));
+        await Assert.ThrowsAsync<ValidationException>(() =>
+            Send(new SetAgencyConfigurationCommand(ConfigurationKeys.LockTakeoverRoles, " ")));
+    }
+
+    [Fact]
+    public async Task Takeover_NeedsAReason()
+    {
+        var incidentId = await SeedIncidentAsync();
+        AsOfficer();
+        await Send(new AcquireIncidentLockCommand(incidentId));
+
+        AsSupervisor();
+        await Assert.ThrowsAsync<ValidationException>(() => Send(new TakeOverIncidentLockCommand(incidentId, "  ")));
+        await Assert.ThrowsAsync<ValidationException>(() =>
+            Send(new TakeOverIncidentLockCommand(incidentId, new string('x', 251))));
+        await AssertReadModelHolder(incidentId, _officer);
+    }
+
+    [Fact]
+    public async Task UnlockedRecord_IsAcquiredNotTakenOver()
+    {
+        var incidentId = await SeedIncidentAsync();
+        AsSupervisor();
+        var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new TakeOverIncidentLockCommand(incidentId, Reason)));
+        Assert.Equal("record.lock.takeover.free", ex.Code);
+    }
+
+    public static TheoryData<string> OtherRecordTypes => ["arrest", "citation", "name", "location", "narrative"];
+
+    [Theory]
+    [MemberData(nameof(OtherRecordTypes))]
+    public async Task EveryLockableRecordType_CanBeTakenOver_AndIsAudited(string type)
+    {
+        var id = await SeedAsync(type);
+        AsOfficer();
+        await AcquireAsync(type, id);
+
+        AsSupervisor();
+        await TakeOverAsync(type, id);
+
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var row = await db.AuditLogReadModels.SingleAsync(a => a.AggregateId == id && a.ActionType == "LockOverridden");
+        Assert.Equal(_supervisor, row.UserId);
+        Assert.Contains("taken over from Officer Riley", row.Message);
+        Assert.Equal(_supervisor, await HolderAsync(db, type, id));
+
+        AsOfficer();
+        var notice = await Send(new GetLockTakeoverNoticeQuery(id));
+        Assert.Equal(_supervisor, notice!.TakenByUserId);
+    }
+
+    [Fact]
+    public async Task SharedNameLockedByAnotherAgency_CannotBeTakenOver()
+    {
+        var nameId = await SeedAsync("name");
+        As(_otherAgencyOfficer, RoleNames.Officer);
+        await Send(new AcquireNameLockCommand(nameId));
+
+        AsSupervisor();
+        var ex = await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Send(new TakeOverNameLockCommand(nameId, Reason)));
+        Assert.Contains("another agency", ex.Message);
+    }
+
+    // ---------------------------------------------------------------------------------------
+
+    private void AsOfficer() => As(_officer, RoleNames.Officer);
+    private void AsSupervisor() => As(_supervisor, RoleNames.Supervisor);
+
+    private void As(Guid userId, params string[] roles)
+    {
+        _currentUser = userId;
+        _currentRoles = roles;
+    }
+
+    private async Task<T> Send<T>(IRequest<T> request)
+    {
+        using var scope = _provider.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<ISender>().Send(request);
+    }
+
+    private async Task Send(IRequest request)
+    {
+        using var scope = _provider.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<ISender>().Send(request);
+    }
+
+    private async Task SetConfigAsync(string key, string value)
+    {
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.AgencyConfigurations.Add(new AgencyConfiguration(_jurisdictionId, _agencyId, key, value));
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<Guid> SeedIncidentAsync()
+    {
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var incident = new IncidentFactory().Create(new CreateIncidentRequest
+        {
+            JurisdictionId = _jurisdictionId,
+            AgencyId = _agencyId,
+            Details = new IncidentDetails { IncidentNum = "26-000001", LocalNum = "", Description = "Theft" }
+        });
+        db.Incidents.Add(incident);
+        await db.SaveChangesAsync();
+        return incident.Id;
+    }
+
+    private async Task<Guid> SeedAsync(string type)
+    {
+        if (type == "narrative")
+        {
+            var incidentId = await SeedIncidentAsync();
+            AsOfficer();
+            await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incidentId, "Initial Report", "On arrival..."));
+            using var s = _provider.CreateScope();
+            return await s.ServiceProvider.GetRequiredService<AppDbContext>().Narratives.Select(n => n.Id).SingleAsync();
+        }
+
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Guid id;
+        switch (type)
+        {
+            case "arrest":
+                var arrest = new Arrest(_jurisdictionId, _agencyId, null, DateTime.UtcNow.AddDays(-1), "AR-1", null);
+                db.Arrests.Add(arrest);
+                id = arrest.Id;
+                break;
+            case "citation":
+                var citation = new Citation(_jurisdictionId, _agencyId, "Speeding", DateTime.UtcNow.AddDays(-1), "CT-1");
+                db.Citations.Add(citation);
+                id = citation.Id;
+                break;
+            case "name":
+                var name = new Name(_jurisdictionId, _agencyId, NameTypes.Person, "DOYLE", "MARTY", null, null, null,
+                    new DateTime(1990, 4, 2), null, null, null, null, null, null, null, null, null, null, null, true, null);
+                db.Names.Add(name);
+                id = name.Id;
+                break;
+            case "location":
+                var location = new Location(_jurisdictionId, "Main St", "Austin", streetNumber: "100");
+                db.Locations.Add(location);
+                id = location.Id;
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(type), type, null);
+        }
+
+        await db.SaveChangesAsync();
+        return id;
+    }
+
+    private Task AcquireAsync(string type, Guid id) => type switch
+    {
+        "arrest" => Send(new AcquireArrestLockCommand(id)),
+        "citation" => Send(new AcquireCitationLockCommand(id)),
+        "name" => Send(new AcquireNameLockCommand(id)),
+        "location" => Send(new AcquireLocationLockCommand(id)),
+        "narrative" => Send(new AcquireNarrativeLockCommand(id)),
+        _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
+    };
+
+    private Task TakeOverAsync(string type, Guid id) => type switch
+    {
+        "arrest" => Send(new TakeOverArrestLockCommand(id, Reason)),
+        "citation" => Send(new TakeOverCitationLockCommand(id, Reason)),
+        "name" => Send(new TakeOverNameLockCommand(id, Reason)),
+        "location" => Send(new TakeOverLocationLockCommand(id, Reason)),
+        "narrative" => Send(new TakeOverNarrativeLockCommand(id, Reason)),
+        _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
+    };
+
+    private static async Task<Guid?> HolderAsync(AppDbContext db, string type, Guid id) => type switch
+    {
+        "arrest" => await db.Arrests.Where(r => r.Id == id).Select(r => r.LockedByUserId).SingleAsync(),
+        "citation" => await db.Citations.Where(r => r.Id == id).Select(r => r.LockedByUserId).SingleAsync(),
+        "name" => await db.Names.Where(r => r.Id == id).Select(r => r.LockedByUserId).SingleAsync(),
+        "location" => await db.Locations.Where(r => r.Id == id).Select(r => r.LockedByUserId).SingleAsync(),
+        "narrative" => await db.Narratives.Where(r => r.Id == id).Select(r => r.LockedByUserId).SingleAsync(),
+        _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
+    };
+
+    private async Task AssertReadModelHolder(Guid incidentId, Guid holder)
+    {
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var rm = await db.IncidentReadModels.IgnoreQueryFilters().SingleAsync(r => r.Id == incidentId);
+        Assert.True(rm.IsLocked);
+        Assert.Equal(holder, rm.LockedByUserId);
+    }
+
+    private async Task AssertNoTakeoverAudited(Guid recordId)
+    {
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.False(await db.AuditLogReadModels.AnyAsync(a => a.AggregateId == recordId && a.ActionType == "LockOverridden"));
+    }
+
+    public void Dispose()
+    {
+        _provider.Dispose();
+        _connection.Dispose();
+    }
+
+    private sealed class SwitchableTenant(Guid jurisdiction, Guid agency, Func<Guid> user) : ITenantProvider
+    {
+        public Guid GetAgencyId() => agency;
+        public Guid GetJurisdictionId() => jurisdiction;
+        public Guid GetUserId() => user();
+        public void SetJurisdictionId(Guid jurisdictionId) { }
+    }
+
+    private sealed class StubUsers(Dictionary<Guid, (string Name, Guid AgencyId)> users) : IUserLookupService
+    {
+        public Task<string?> GetDisplayNameAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(users.TryGetValue(userId, out var u) ? u.Name : null);
+
+        public Task<Dictionary<Guid, string>> GetDisplayNamesAsync(
+            IEnumerable<Guid> userIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult(userIds.Where(users.ContainsKey).Distinct().ToDictionary(id => id, id => users[id].Name));
+
+        public Task<Guid?> GetAgencyIdAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(users.TryGetValue(userId, out var u) ? u.AgencyId : (Guid?)null);
+    }
+}

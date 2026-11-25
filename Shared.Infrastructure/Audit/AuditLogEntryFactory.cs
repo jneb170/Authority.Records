@@ -49,6 +49,21 @@ internal static class AuditLogEntryFactory
         if (userId.HasValue && actorDisplayNames is not null)
             actorDisplayNames.TryGetValue(userId.Value, out displayName);
 
+        // A lock takeover names whom the lock was taken from, so the log alone shows who took
+        // over from whom and why (#127). The row's user is the new holder.
+        if (IsLockOverridden(domainEvent.GetType())
+            && ReadGuidProperty(domainEvent, PreviousLockHolderPropertyName) is { } previousHolder)
+        {
+            string? previousName = null;
+            actorDisplayNames?.TryGetValue(previousHolder, out previousName);
+            metadata = metadata with
+            {
+                Message = Truncate(
+                    $"{metadata.RecordType} lock taken over from {previousName ?? "another user"}. Reason: {ReadProperty(domainEvent, "Reason")}",
+                    AuditMessageMaxLength)
+            };
+        }
+
         return AuditLogReadModel.Create(
             id: Guid.NewGuid(),
             eventId: domainEvent.EventId,
@@ -82,6 +97,31 @@ internal static class AuditLogEntryFactory
 
         return actorUserId.HasValue && actorUserId.Value != Guid.Empty ? actorUserId : null;
     }
+
+    /// <summary>
+    /// Every user an event's audit row names: its actor, and for a lock takeover the user the lock
+    /// was taken from. Their display names are looked up before the rows are built.
+    /// </summary>
+    public static IEnumerable<Guid> NamedUsers(IDomainEvent domainEvent, Guid? actorUserId)
+    {
+        if (ResolveActor(domainEvent, actorUserId) is { } actor)
+            yield return actor;
+
+        if (IsLockOverridden(domainEvent.GetType())
+            && ReadGuidProperty(domainEvent, PreviousLockHolderPropertyName) is { } previousHolder)
+            yield return previousHolder;
+    }
+
+    private const string PreviousLockHolderPropertyName = "PreviousHolderUserId";
+
+    /// <summary>Matches the audit row's Message column length.</summary>
+    private const int AuditMessageMaxLength = 512;
+
+    private static bool IsLockOverridden(Type type) =>
+        type.IsGenericType && type.GetGenericTypeDefinition() == typeof(LockOverriddenDomainEvent<>);
+
+    private static string Truncate(string value, int maxLength) =>
+        value.Length <= maxLength ? value : value[..(maxLength - 1)] + "…";
 
     public static AuditLogReadModel CreateSystemLockExpired(
         Guid jurisdictionId,
@@ -132,6 +172,14 @@ internal static class AuditLogEntryFactory
         {
             var recordType = type.GenericTypeArguments[0].Name;
             return new AuditLogMetadata("Information", recordType, "LockReleased", $"{recordType} lock released.");
+        }
+
+        if (IsLockOverridden(type))
+        {
+            // CreateFromDomainEvent rewrites the message with the previous holder's name.
+            var recordType = type.GenericTypeArguments[0].Name;
+            return new AuditLogMetadata("Warning", recordType, "LockOverridden",
+                $"{recordType} lock taken over from another user. Reason: {ReadProperty(domainEvent, "Reason")}");
         }
 
         if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(LifecycleStatusChangedDomainEvent<>))

@@ -146,7 +146,7 @@ public sealed class LockTakeoverTests
             Assert.Equal("record.lock.takeover.reason", ex.Code);
         }
 
-        var tooLong = new string('x', LockableAggregateRoot<Incident>.LockTakeoverReasonMaxLength + 1);
+        var tooLong = new string('x', LockTakeoverRules.ReasonMaxLength + 1);
         var longEx = Assert.Throws<DomainException>(() => c.TakeOver(record, supervisor, tooLong, Timeout));
         Assert.Equal("record.lock.takeover.reason", longEx.Code);
 
