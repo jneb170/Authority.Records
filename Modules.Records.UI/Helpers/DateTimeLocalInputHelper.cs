@@ -16,13 +16,23 @@ public static class DateTimeLocalInputHelper
             ? clock.ToAgencyTime(utcValue.Value).ToString(DateTimeLocalFormat, CultureInfo.InvariantCulture)
             : string.Empty;
 
-    public static bool TryParse(string? value, out DateTime parsed) =>
-        DateTime.TryParseExact(
-            value,
-            DateTimeLocalFormat,
-            CultureInfo.InvariantCulture,
-            DateTimeStyles.None,
-            out parsed);
+    /// <summary>
+    /// The forms a datetime-local value arrives in. The browser's own value has minutes only, but Blazor's change
+    /// event sends it normalised with seconds ("2025-07-04T14:30:00"), and a browser with a step set may add
+    /// fractions. Accepting only the minutes form dropped every typed time on the record pages silently.
+    /// </summary>
+    private static readonly string[] AcceptedFormats =
+        [DateTimeLocalFormat, "yyyy-MM-ddTHH:mm:ss", "yyyy-MM-ddTHH:mm:ss.FFFFFFF"];
+
+    /// <summary>Parses a datetime-local value, to the minute: record times are entered and shown to the minute.</summary>
+    public static bool TryParse(string? value, out DateTime parsed)
+    {
+        if (!DateTime.TryParseExact(value, AcceptedFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out parsed))
+            return false;
+
+        parsed = parsed.AddTicks(-(parsed.Ticks % TimeSpan.TicksPerMinute));
+        return true;
+    }
 
     public static bool TryParseNullable(string? value, out DateTime? parsed)
     {
@@ -40,19 +50,6 @@ public static class DateTimeLocalInputHelper
 
         parsed = null;
         return false;
-    }
-
-    /// <summary>Parses a datetime-local input entered in the agency's time zone and converts it to UTC.</summary>
-    public static bool TryParseUtcFromLocal(string? value, IAgencyClock clock, out DateTime? parsedUtc)
-    {
-        if (!TryParseNullable(value, out var parsedLocal))
-        {
-            parsedUtc = null;
-            return false;
-        }
-
-        parsedUtc = ToUtc(parsedLocal, clock);
-        return true;
     }
 
     /// <summary>
