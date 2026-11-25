@@ -38,8 +38,8 @@ const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 const FAILING = new Set(['serious', 'critical']);
 const VIEWPORTS = [{ name: 'desktop', width: 1280, height: 800 }, { name: 'phone', width: 390, height: 844 }];
 
-// { route, modify?: true, admin?: true, clicks?: [selector...], as?: 'label' }. clicks open a dialog or
-// inline form before the check. Record numbers are the fresh-database seed (see run-demo skill).
+// { route, modify?: true, admin?: true, who?: 'anon', clicks?: [selector...], as?: 'label' }. clicks open
+// a dialog or inline form before the check; who: 'anon' checks the page signed out. Record numbers are the fresh-database seed (see run-demo skill).
 const DEFAULT_PAGES = [
   { route: '/' },
   { route: '/incidents' }, { route: '/incidents/create' }, { route: '/incidents/10000' },
@@ -61,6 +61,7 @@ const DEFAULT_PAGES = [
   { route: '/admin/location-settings', admin: true }, { route: '/admin/name-index-settings', admin: true },
   { route: '/admin/nicknames', admin: true }, { route: '/admin/logs', admin: true },
   { route: '/admin/read-model-rebuild', admin: true },
+  { route: '/Account/Login', as: 'signed out', who: 'anon' },
 ];
 
 const pages = process.argv.slice(2).length
@@ -155,14 +156,15 @@ async function runAxe(page) {
   const crawlErrors = [];
 
   for (const vp of VIEWPORTS) {
-    for (const asAdmin of [false, true]) {
-      const set = pages.filter((p) => !!p.admin === asAdmin);
-      if (!set.length || (asAdmin && !runAdmin)) continue;
+    for (const who of ['visitor', 'admin', 'anon']) {
+      const set = pages.filter((p) => (p.who || (p.admin ? 'admin' : 'visitor')) === who);
+      if (!set.length || (who === 'admin' && !runAdmin)) continue;
       let t;
       try {
-        t = asAdmin ? await signInAdmin(vp) : await start({ width: vp.width, height: vp.height });
+        t = who === 'admin' ? await signInAdmin(vp)
+          : await start({ width: vp.width, height: vp.height, login: who === 'anon' ? null : 'demo' });
       } catch (e) {
-        crawlErrors.push(`${vp.name} ${asAdmin ? 'admin' : 'visitor'} sign-in: ${e.message.split('\n')[0]}`);
+        crawlErrors.push(`${vp.name} ${who} sign-in: ${e.message.split('\n')[0]}`);
         continue;
       }
       for (const p of set) {
