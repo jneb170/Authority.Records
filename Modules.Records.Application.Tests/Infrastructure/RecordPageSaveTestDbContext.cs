@@ -51,7 +51,7 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<ArrestReadModel> ArrestReadModels => throw new NotImplementedException();
     public DbSet<CitationReadModel> CitationReadModels => throw new NotImplementedException();
     public DbSet<NameReadModel> NameReadModels => throw new NotImplementedException();
-    public DbSet<LocationReadModel> LocationReadModels => throw new NotImplementedException();
+    public DbSet<LocationReadModel> LocationReadModels { get; set; } = null!;
     public DbSet<MugshotReadModel> MugshotReadModels => throw new NotImplementedException();
     public DbSet<MugshotLinkReadModel> MugshotLinkReadModels => throw new NotImplementedException();
     public DbSet<IncidentArrestLinkReadModel> IncidentArrestLinkReadModels => throw new NotImplementedException();
@@ -110,6 +110,7 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
         ConfigureEntity<ArrestChargeLink>(modelBuilder);
         ConfigureEntity<CitationChargeLink>(modelBuilder);
         ConfigureEntity<PicklistItem>(modelBuilder);
+        ConfigureEntity<LocationReadModel>(modelBuilder);
     }
 
     private static void ConfigureEntity<TEntity>(ModelBuilder modelBuilder)

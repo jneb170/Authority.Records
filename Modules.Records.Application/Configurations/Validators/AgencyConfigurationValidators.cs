@@ -53,6 +53,11 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .WithMessage("Lock timeouts must be a whole number of seconds between 60 and 86400.");
 
         RuleFor(x => x.Value)
+            .Must(v => int.TryParse(v?.Trim(), out var minutes) && minutes is >= 0 and <= ConfigurationKeys.MaxIncidentDuplicateWindowMinutes)
+            .When(x => x.Key == ConfigurationKeys.IncidentDuplicateWindowMinutes)
+            .WithMessage($"IncidentDuplicateWindowMinutes must be a whole number of minutes between 0 (CFS number only) and {ConfigurationKeys.MaxIncidentDuplicateWindowMinutes}.");
+
+        RuleFor(x => x.Value)
             .Must(v => CaseIntakeModes.All.Contains(v?.Trim()))
             .When(x => x.Key == ConfigurationKeys.CaseIntakeMode)
             .WithMessage($"CaseIntakeMode must be one of: {string.Join(", ", CaseIntakeModes.All)}.");
