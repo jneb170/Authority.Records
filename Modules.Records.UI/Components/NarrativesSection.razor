@@ -26,7 +26,7 @@
                 {
                     @* Edit was refused because someone else has this narrative open (#127). *@
                     <LockTakeoverButton Record="LockableRecord.Narrative" RecordId="@locked.Id" HolderName="@_lockedByName"
-                                        OnTakenOver="() => BeginEdit(locked)" OnLockFreed="LockFreedAsync" />
+                                        OnTakenOver="() => BeginEditAsync(locked)" OnLockFreed="LockFreedAsync" />
                 }
             </div>
         }
@@ -218,7 +218,7 @@
         try
         {
             await NarrativeService.AcquireLockAsync(n.Id);
-            BeginEdit(n);
+            await BeginEditAsync(n);
         }
         catch (DomainException ex) when (ex.Code == "record.locked")
         {
@@ -234,14 +234,18 @@
         }
     }
 
-    // Also the way in after "Take over lock": this user then holds the lock already (#127).
-    private void BeginEdit(NarrativeDto n)
+    // Also the way in after "Take over lock": this user then holds the lock already (#127). The narrative is
+    // reloaded first: the holder may have saved since the list loaded, and after a takeover the draft must start
+    // from what they saved, or this user's Save would undo it.
+    private async Task BeginEditAsync(NarrativeDto n)
     {
+        await LoadAsync();
+        var current = _narratives.FirstOrDefault(x => x.Id == n.Id) ?? n;
         _error = null;
         _lockedNarrative = null;
-        _editingId = n.Id;
-        _draftTitle = n.Title;
-        _draftContent = n.Content;
+        _editingId = current.Id;
+        _draftTitle = current.Title;
+        _draftContent = current.Content;
     }
 
     private async Task LockFreedAsync(string message)

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Charges;
 using Modules.Records.Application.Arrests;
+using Modules.Records.Application.Common;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
 
@@ -74,7 +75,7 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             request.ArrestNum,
             request.PrimaryIncidentId,
             _modificationContext,
-            _agencyTimeZones?.GetTimeZone(arrest.AgencyId));
+            EntryTimeZone.Resolve(request.EntryTimeZoneId, () => _agencyTimeZones?.GetTimeZone(arrest.AgencyId)));
 
         var snapshot = await _dbContext.ArrestNameSnapshots
             .FirstOrDefaultAsync(s => s.ArrestId == arrest.Id && s.JurisdictionId == jurisdictionId, cancellationToken);

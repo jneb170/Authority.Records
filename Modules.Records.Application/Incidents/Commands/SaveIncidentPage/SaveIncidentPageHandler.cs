@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Charges;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
@@ -40,7 +41,11 @@ public sealed class SaveIncidentPageHandler : IRequestHandler<SaveIncidentPageCo
             ?? throw new InvalidOperationException("Incident not found.");
 
         incident.SetLocation(request.LocationId, _modificationContext);
-        incident.UpdateDetails(request.Details, request.OccurredOn, _modificationContext, _agencyTimeZones?.GetTimeZone(incident.AgencyId));
+        incident.UpdateDetails(
+            request.Details,
+            request.OccurredOn,
+            _modificationContext,
+            EntryTimeZone.Resolve(request.OccurredOnTimeZoneId, () => _agencyTimeZones?.GetTimeZone(incident.AgencyId)));
 
         if (chargeIdsToRemove.Count > 0)
         {

@@ -20,9 +20,10 @@ namespace Shared.Infrastructure.Persistence;
 /// "time unknown" (<see cref="RecordTimeZone.IsTimeNotEntered"/>); its value is kept.
 /// </para>
 /// <para>
-/// Idempotent: it only touches rows whose new columns are empty, and each update re-checks that they still are, so
-/// a second run finds nothing, a record a user saves meanwhile keeps what its writer wrote, and two instances can run
-/// it at once. It runs in batches, one transaction each (if a batch fails it is written again row by row, so one bad
+/// Idempotent: it only touches rows whose new columns are empty, and each update re-checks that they still are and
+/// that the time it read is unchanged, so a second run finds nothing, a record a user saves meanwhile keeps what its
+/// writer wrote, and two instances can run it at once. A row whose own zone this host does not know is skipped and
+/// logged, not read in another zone. It runs in batches, one transaction each (if a batch fails it is written again row by row, so one bad
 /// row is logged and skipped), and never throws. It writes with <c>ExecuteUpdate</c>, so it raises no domain events,
 /// writes no audit rows and leaves <c>ModifiedAt</c> alone: filling a derived column is not an edit.
 /// </para>
@@ -118,13 +119,20 @@ public static class RecordTimeBackfill
             {
                 try
                 {
-                    var zone = RecordTimeZone.Resolve(row.TimeZoneId, zones.For(row.AgencyId))!;
+                    if (!TryRecordZone(row.TimeZoneId, zones, row.AgencyId, out var zone))
+                    {
+                        SkipUnknownZone("incident", row.RecordNumber, row.Id, row.TimeZoneId, logger, count);
+                        continue;
+                    }
+
                     var zoneId = row.TimeZoneId ?? AgencyTimeZone.IanaId(zone);
                     short? offset = row.OccurredOn is { } occurred ? AgencyLocalTime.FromUtc(occurred, zone).OffsetMinutes : null;
 
                     var id = row.Id;
+                    var occurredOn = row.OccurredOn;
                     updates.Add(() => db.Incidents.IgnoreQueryFilters()
-                        .Where(i => i.Id == id && (i.TimeZoneId == null || (i.OccurredOn != null && i.OccurredOnOffsetMinutes == null)))
+                        .Where(i => i.Id == id && i.OccurredOn == occurredOn
+                                    && (i.TimeZoneId == null || (i.OccurredOn != null && i.OccurredOnOffsetMinutes == null)))
                         .ExecuteUpdateAsync(s => s
                             .SetProperty(i => i.TimeZoneId, zoneId)
                             .SetProperty(i => i.OccurredOnOffsetMinutes, offset), ct));
@@ -163,15 +171,21 @@ public static class RecordTimeBackfill
             {
                 try
                 {
-                    var zone = RecordTimeZone.Resolve(row.TimeZoneId, zones.For(row.AgencyId))!;
+                    if (!TryRecordZone(row.TimeZoneId, zones, row.AgencyId, out var zone))
+                    {
+                        SkipUnknownZone("arrest", row.RecordNumber, row.Id, row.TimeZoneId, logger, count);
+                        continue;
+                    }
+
                     var time = AgencyLocalTime.FromLocal(row.ArrestedAt, zone);
                     NoteReading(time, "arrest", row.RecordNumber, row.Id, row.ArrestedAt, logger, count);
 
                     var zoneId = row.TimeZoneId ?? time.TimeZoneId;
                     var unknown = RecordTimeZone.IsTimeNotEntered(row.ArrestedAt);
                     var id = row.Id;
+                    var arrestedAt = row.ArrestedAt;
                     updates.Add(() => db.Arrests.IgnoreQueryFilters()
-                        .Where(a => a.Id == id && (a.ArrestedAtUtc == null || a.TimeZoneId == null))
+                        .Where(a => a.Id == id && a.ArrestedAt == arrestedAt && (a.ArrestedAtUtc == null || a.TimeZoneId == null))
                         .ExecuteUpdateAsync(s => s
                             .SetProperty(a => a.ArrestedAtUtc, time.Utc)
                             .SetProperty(a => a.ArrestedAtOffsetMinutes, time.OffsetMinutes)
@@ -213,7 +227,12 @@ public static class RecordTimeBackfill
             {
                 try
                 {
-                    var zone = RecordTimeZone.Resolve(row.TimeZoneId, zones.For(row.AgencyId))!;
+                    if (!TryRecordZone(row.TimeZoneId, zones, row.AgencyId, out var zone))
+                    {
+                        SkipUnknownZone("citation", row.RecordNumber, row.Id, row.TimeZoneId, logger, count);
+                        continue;
+                    }
+
                     var time = AgencyLocalTime.FromLocal(row.IssueDate, zone);
                     NoteReading(time, "citation", row.RecordNumber, row.Id, row.IssueDate, logger, count);
 
@@ -221,8 +240,10 @@ public static class RecordTimeBackfill
                     var courtZoneId = row.CourtAppearanceTimeZoneId ?? zoneId;
                     var unknown = RecordTimeZone.IsTimeNotEntered(row.IssueDate);
                     var id = row.Id;
+                    var issueDate = row.IssueDate;
                     updates.Add(() => db.Citations.IgnoreQueryFilters()
-                        .Where(c => c.Id == id && (c.IssuedAtUtc == null || c.TimeZoneId == null || c.CourtAppearanceTimeZoneId == null))
+                        .Where(c => c.Id == id && c.IssueDate == issueDate
+                                    && (c.IssuedAtUtc == null || c.TimeZoneId == null || c.CourtAppearanceTimeZoneId == null))
                         .ExecuteUpdateAsync(s => s
                             .SetProperty(c => c.IssuedAtUtc, time.Utc)
                             .SetProperty(c => c.IssuedAtOffsetMinutes, time.OffsetMinutes)
@@ -239,6 +260,30 @@ public static class RecordTimeBackfill
 
             count.Filled += await WriteBatchAsync(db, updates, "citation", logger, count, ct);
         }
+    }
+
+    /// <summary>
+    /// The zone to read a row in: its own, or its agency's when it has none. False when its own is a zone this host
+    /// does not know: reading it in another zone would pair the instant with a zone it was not computed in.
+    /// </summary>
+    private static bool TryRecordZone(string? recordTimeZoneId, AgencyZones zones, Guid agencyId, out TimeZoneInfo zone)
+    {
+        if (string.IsNullOrWhiteSpace(recordTimeZoneId))
+        {
+            zone = zones.For(agencyId);
+            return true;
+        }
+
+        return AgencyTimeZone.TryFind(recordTimeZoneId, out zone);
+    }
+
+    private static void SkipUnknownZone(string kind, long recordNumber, Guid id, string? zoneId, ILogger logger, RecordTimeBackfillCount count)
+    {
+        count.Failed++;
+        logger.LogWarning(
+            "Record time backfill: skipped {Kind} {RecordNumber} ({Id}): its zone {Zone} is not known on this host, so its " +
+            "time columns are left empty rather than computed in another zone.",
+            kind, recordNumber, id, zoneId);
     }
 
     private static void NoteReading(
@@ -270,17 +315,20 @@ public static class RecordTimeBackfill
     private static async Task<RecordTimeBackfillCount> CopyIncidentReadModelsAsync(AppDbContext db, ILogger logger, int batchSize, CancellationToken ct)
     {
         var count = new RecordTimeBackfillCount();
+        var after = long.MinValue;
         while (true)
         {
             var rows = await (
                     from rm in db.IncidentReadModels.IgnoreQueryFilters()
                     join i in db.Incidents.IgnoreQueryFilters() on rm.Id equals i.Id
-                    where rm.TimeZoneId == null && i.TimeZoneId != null
-                    select new { rm.Id, i.OccurredOnOffsetMinutes, i.TimeZoneId })
+                    where i.RecordNumber > after && rm.TimeZoneId == null && i.TimeZoneId != null
+                    orderby i.RecordNumber
+                    select new { rm.Id, i.RecordNumber, i.OccurredOnOffsetMinutes, i.TimeZoneId })
                 .Take(batchSize)
                 .ToListAsync(ct);
             if (rows.Count == 0)
                 return count;
+            after = rows[^1].RecordNumber;
 
             var updates = rows.Select(row => (Func<Task<int>>)(() => db.IncidentReadModels.IgnoreQueryFilters()
                 .Where(rm => rm.Id == row.Id && rm.TimeZoneId == null)
@@ -288,27 +336,28 @@ public static class RecordTimeBackfill
                     .SetProperty(rm => rm.OccurredOnOffsetMinutes, row.OccurredOnOffsetMinutes)
                     .SetProperty(rm => rm.TimeZoneId, row.TimeZoneId), ct))).ToList();
 
-            var written = await WriteBatchAsync(db, updates, "incident read model", logger, count, ct);
-            count.Filled += written;
-            if (written == 0)
-                return count; // no progress: the rest failed and were logged; try again on the next start
+            count.Filled += await WriteBatchAsync(db, updates, "incident read model", logger, count, ct);
         }
     }
 
     private static async Task<RecordTimeBackfillCount> CopyArrestReadModelsAsync(AppDbContext db, ILogger logger, int batchSize, CancellationToken ct)
     {
         var count = new RecordTimeBackfillCount();
+        var after = long.MinValue;
         while (true)
         {
             var rows = await (
                     from rm in db.ArrestReadModels.IgnoreQueryFilters()
                     join a in db.Arrests.IgnoreQueryFilters() on rm.Id equals a.Id
-                    where (rm.TimeZoneId == null || rm.ArrestedAtUtc == null) && a.TimeZoneId != null && a.ArrestedAtUtc != null
-                    select new { rm.Id, a.ArrestedAtUtc, a.ArrestedAtOffsetMinutes, a.TimeZoneId, a.ArrestedAtTimeUnknown })
+                    where a.RecordNumber > after
+                          && (rm.TimeZoneId == null || rm.ArrestedAtUtc == null) && a.TimeZoneId != null && a.ArrestedAtUtc != null
+                    orderby a.RecordNumber
+                    select new { rm.Id, a.RecordNumber, a.ArrestedAtUtc, a.ArrestedAtOffsetMinutes, a.TimeZoneId, a.ArrestedAtTimeUnknown })
                 .Take(batchSize)
                 .ToListAsync(ct);
             if (rows.Count == 0)
                 return count;
+            after = rows[^1].RecordNumber;
 
             var updates = rows.Select(row => (Func<Task<int>>)(() => db.ArrestReadModels.IgnoreQueryFilters()
                 .Where(rm => rm.Id == row.Id && (rm.TimeZoneId == null || rm.ArrestedAtUtc == null))
@@ -318,28 +367,29 @@ public static class RecordTimeBackfill
                     .SetProperty(rm => rm.TimeZoneId, row.TimeZoneId)
                     .SetProperty(rm => rm.ArrestedAtTimeUnknown, row.ArrestedAtTimeUnknown), ct))).ToList();
 
-            var written = await WriteBatchAsync(db, updates, "arrest read model", logger, count, ct);
-            count.Filled += written;
-            if (written == 0)
-                return count;
+            count.Filled += await WriteBatchAsync(db, updates, "arrest read model", logger, count, ct);
         }
     }
 
     private static async Task<RecordTimeBackfillCount> CopyCitationReadModelsAsync(AppDbContext db, ILogger logger, int batchSize, CancellationToken ct)
     {
         var count = new RecordTimeBackfillCount();
+        var after = long.MinValue;
         while (true)
         {
             var rows = await (
                     from rm in db.CitationReadModels.IgnoreQueryFilters()
                     join c in db.Citations.IgnoreQueryFilters() on rm.Id equals c.Id
-                    where (rm.TimeZoneId == null || rm.IssuedAtUtc == null || rm.CourtAppearanceTimeZoneId == null)
+                    where c.RecordNumber > after
+                          && (rm.TimeZoneId == null || rm.IssuedAtUtc == null || rm.CourtAppearanceTimeZoneId == null)
                           && c.TimeZoneId != null && c.IssuedAtUtc != null && c.CourtAppearanceTimeZoneId != null
-                    select new { rm.Id, c.IssuedAtUtc, c.IssuedAtOffsetMinutes, c.TimeZoneId, c.CourtAppearanceTimeZoneId, c.IssuedAtTimeUnknown })
+                    orderby c.RecordNumber
+                    select new { rm.Id, c.RecordNumber, c.IssuedAtUtc, c.IssuedAtOffsetMinutes, c.TimeZoneId, c.CourtAppearanceTimeZoneId, c.IssuedAtTimeUnknown })
                 .Take(batchSize)
                 .ToListAsync(ct);
             if (rows.Count == 0)
                 return count;
+            after = rows[^1].RecordNumber;
 
             var updates = rows.Select(row => (Func<Task<int>>)(() => db.CitationReadModels.IgnoreQueryFilters()
                 .Where(rm => rm.Id == row.Id && (rm.TimeZoneId == null || rm.IssuedAtUtc == null || rm.CourtAppearanceTimeZoneId == null))
@@ -350,10 +400,7 @@ public static class RecordTimeBackfill
                     .SetProperty(rm => rm.CourtAppearanceTimeZoneId, row.CourtAppearanceTimeZoneId)
                     .SetProperty(rm => rm.IssuedAtTimeUnknown, row.IssuedAtTimeUnknown), ct))).ToList();
 
-            var written = await WriteBatchAsync(db, updates, "citation read model", logger, count, ct);
-            count.Filled += written;
-            if (written == 0)
-                return count;
+            count.Filled += await WriteBatchAsync(db, updates, "citation read model", logger, count, ct);
         }
     }
 

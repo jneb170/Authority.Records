@@ -7,9 +7,10 @@ using Modules.Records.Domain.Abstractions;
 namespace Modules.Records.Application.Common.Locks.GetLockTakeoverNotice;
 
 /// <summary>
-/// Reads the record's most recent lock takeover from the audit trail, where the takeover is
-/// recorded with the previous holder (see <c>LockOverriddenDomainEvent</c>). It answers only the
-/// user the lock was taken from, and only until they lock the record again.
+/// Reads the record's most recent takeover of the current user's lock from the audit trail, where the
+/// takeover is recorded with the previous holder (see <c>LockOverriddenDomainEvent</c>). It answers only
+/// the user the lock was taken from, and only until they lock the record again; a later takeover from
+/// someone else does not hide it.
 /// </summary>
 public sealed class GetLockTakeoverNoticeHandler(
     IApplicationDbContext db,
@@ -26,33 +27,40 @@ public sealed class GetLockTakeoverNoticeHandler(
         if (me == Guid.Empty)
             return null;
 
-        var takeover = await db.AuditLogReadModels
+        // The latest takeover of this user's lock, not just the latest takeover: when the lock was taken over
+        // again since, from whoever took it from this user, this user still needs to hear who took it from them.
+        // The previous holder is in the payload, so it is read here; a record is taken over only a few times.
+        var takeovers = await db.AuditLogReadModels
             .AsNoTracking()
-            .Where(a => a.AggregateId == request.RecordId && a.ActionType == LockOverridden)
+            .Where(a => a.AggregateId == request.RecordId && a.ActionType == LockOverridden && a.UserId != null)
             .OrderByDescending(a => a.OccurredOnUtc)
             .Select(a => new { a.UserId, a.UserDisplayName, a.OccurredOnUtc, a.Payload })
-            .FirstOrDefaultAsync(cancellationToken);
+            .ToListAsync(cancellationToken);
 
-        if (takeover?.UserId is not { } takenBy)
-            return null;
+        foreach (var takeover in takeovers)
+        {
+            if (takeover.UserId is not { } takenBy
+                || !TryReadPayload(takeover.Payload, out var previousHolder, out var reason)
+                || previousHolder != me)
+                continue;
 
-        if (!TryReadPayload(takeover.Payload, out var previousHolder, out var reason) || previousHolder != me)
-            return null;
+            // Locked again since: whatever refused this user now is not that takeover.
+            var reacquired = await db.AuditLogReadModels
+                .AsNoTracking()
+                .AnyAsync(a =>
+                    a.AggregateId == request.RecordId &&
+                    a.ActionType == LockAcquired &&
+                    a.UserId == me &&
+                    a.OccurredOnUtc > takeover.OccurredOnUtc,
+                    cancellationToken);
+            if (reacquired)
+                return null;
 
-        // Locked again since: whatever refused this user now is not that takeover.
-        var reacquired = await db.AuditLogReadModels
-            .AsNoTracking()
-            .AnyAsync(a =>
-                a.AggregateId == request.RecordId &&
-                a.ActionType == LockAcquired &&
-                a.UserId == me &&
-                a.OccurredOnUtc > takeover.OccurredOnUtc,
-                cancellationToken);
-        if (reacquired)
-            return null;
+            var name = takeover.UserDisplayName ?? await users.GetDisplayNameAsync(takenBy, cancellationToken);
+            return new LockTakeoverNoticeDto(takenBy, name, takeover.OccurredOnUtc, reason);
+        }
 
-        var name = takeover.UserDisplayName ?? await users.GetDisplayNameAsync(takenBy, cancellationToken);
-        return new LockTakeoverNoticeDto(takenBy, name, takeover.OccurredOnUtc, reason);
+        return null;
     }
 
     private static bool TryReadPayload(string payload, out Guid previousHolder, out string reason)

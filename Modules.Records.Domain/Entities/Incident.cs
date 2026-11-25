@@ -147,7 +147,7 @@ public sealed partial class Incident
         OccurredOn  = occurredOn;
         RecordOccurredOnOffset(agencyTimeZone, timeEntered);
 
-        AddDomainEvent(new IncidentDetailsUpdatedDomainEvent(Id, Details, OccurredOn, LocationId, context.UserId, OccurredOnOffsetMinutes, TimeZoneId));
+        AddDomainEvent(new IncidentDetailsUpdatedDomainEvent(Id, Details, OccurredOn, LocationId, context.UserId, OccurredOnOffsetMinutes, TimeZoneId, CarriesRecordTime: true));
     }
 
     /// <summary>

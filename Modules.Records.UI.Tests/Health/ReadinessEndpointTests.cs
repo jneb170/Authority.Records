@@ -48,6 +48,7 @@ public sealed class ReadinessEndpointTests : IAsyncLifetime
     }.ToString();
     private readonly MovableTime _time = new(DateTimeOffset.UtcNow);
     private readonly ApplicationActivityTracker _activity = new();
+    private readonly OutboxProcessorStatus _processor = new();
     private WebApplication? _app;
 
     [Fact]
@@ -149,6 +150,48 @@ public sealed class ReadinessEndpointTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Ready_OldBacklog_IsNotLag_WhileTheProcessorMakesProgress()
+    {
+        // Events written while nobody was signed in (the seeder's after the nightly reset) are already older than
+        // the limit when someone signs in. A processor working through them is not stuck; one that stops is.
+        var client = await StartAsync(Databases.Migrated);
+        await AddOutboxMessageAsync();
+
+        _time.Advance(TimeSpan.FromHours(3));
+        _activity.RecordActivity(_time.GetUtcNow().UtcDateTime);
+        _processor.RecordProgress(_time.GetUtcNow().UtcDateTime);   // woke
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(HealthEndpoints.ReadyPath)).StatusCode);
+
+        // Still draining ten minutes later: each message handled is progress.
+        _time.Advance(TimeSpan.FromMinutes(10));
+        _activity.RecordActivity(_time.GetUtcNow().UtcDateTime);
+        _processor.RecordProgress(_time.GetUtcNow().UtcDateTime);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(HealthEndpoints.ReadyPath)).StatusCode);
+
+        // Then it stops while users are still active, with the backlog still there.
+        _time.Advance(TimeSpan.FromMinutes(4));
+        _activity.RecordActivity(_time.GetUtcNow().UtcDateTime);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(HealthEndpoints.ReadyPath)).StatusCode);
+        _time.Advance(TimeSpan.FromMinutes(2));
+        _activity.RecordActivity(_time.GetUtcNow().UtcDateTime);
+        var response = await client.GetAsync(HealthEndpoints.ReadyPath);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal("Unhealthy", (await ChecksAsync(response))[HealthEndpoints.OutboxCheck]);
+    }
+
+    [Theory]
+    [InlineData("00:00:00")]
+    [InlineData("-00:05:00")]
+    public async Task Ready_OutboxLimitThatIsNotPositive_StopsTheAppStarting(string maxOutboxLag)
+    {
+        // A zero or negative limit would report every waiting event as lag; refuse it rather than run with it.
+        var error = await Assert.ThrowsAsync<Microsoft.Extensions.Options.OptionsValidationException>(
+            () => StartAsync(Databases.Migrated, maxOutboxLag: maxOutboxLag));
+        Assert.Contains("MaxOutboxLag", error.Message);
+    }
+
+    [Fact]
     public async Task Ready_DeadLetteredEvent_IsNotLag()
     {
         var client = await StartAsync(Databases.Migrated);
@@ -196,6 +239,7 @@ public sealed class ReadinessEndpointTests : IAsyncLifetime
         services.AddScoped<ITenantProvider, HttpTenantProvider>();
         services.AddScoped<IDomainEventDispatcher, NoOpDomainEventDispatcher>();
         services.AddSingleton<IApplicationActivityTracker>(_activity);
+        services.AddSingleton(_processor);
         services.AddSingleton<TimeProvider>(_time);
         services.AddAuthentication();
         services.AddAuthorization(o => o.FallbackPolicy =

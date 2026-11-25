@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using Shared.Infrastructure.Maintenance;
+using Shared.Infrastructure.Outbox;
 using Shared.Infrastructure.Persistence;
 
 namespace Modules.Records.UI.Endpoints;
@@ -41,7 +42,11 @@ public static class HealthEndpoints
 
     public static IServiceCollection AddRecordsHealthChecks(this IServiceCollection services)
     {
-        services.AddOptions<ReadinessOptions>().BindConfiguration(ReadinessOptions.SectionName);
+        services.AddOptions<ReadinessOptions>()
+            .BindConfiguration(ReadinessOptions.SectionName)
+            .Validate(o => o.MaxOutboxLag > TimeSpan.Zero, $"{ReadinessOptions.SectionName}:MaxOutboxLag must be a positive time span, such as 00:05:00.")
+            .ValidateOnStart();
+        services.TryAddSingleton<OutboxProcessorStatus>();
         services.TryAddSingleton(TimeProvider.System);
         services.AddHealthChecks()
             .AddCheck<DatabaseHealthCheck>(DatabasesCheck, tags: [ReadyTag], timeout: TimeSpan.FromSeconds(10))
@@ -172,15 +177,19 @@ public sealed class PendingMigrationsHealthCheck(AppDbContext appDb, AuthDbConte
 }
 
 /// <summary>
-/// The outbox processor is keeping up: no domain event it should still deliver is older than
-/// <see cref="ReadinessOptions.MaxOutboxLag"/>. Events that failed for good are dead letters and
-/// do not count. The processor deliberately stops polling while nobody is signed in
-/// (<see cref="ApplicationMaintenanceOptions.InactivityThreshold"/>) and catches up on the next
-/// activity, so while the instance is idle a waiting event is not lag and the check passes.
+/// The outbox processor is working through the outbox: it fails only when a domain event it should
+/// still deliver is older than <see cref="ReadinessOptions.MaxOutboxLag"/> <b>and</b> the processor
+/// has made no progress (<see cref="OutboxProcessorStatus"/>) for that long, so it is stuck or failing
+/// on every pass. A processor busy with a large backlog, such as the demo seeder's ~6,000 events or the
+/// events written while it was idle, makes progress with each message and passes. Events that failed for
+/// good are dead letters and do not count. The processor deliberately stops polling while nobody is
+/// signed in (<see cref="ApplicationMaintenanceOptions.InactivityThreshold"/>), so while the instance is
+/// idle the check passes; activity in a Blazor circuit counts as well as requests.
 /// </summary>
 public sealed class OutboxLagHealthCheck(
     AppDbContext appDb,
     IApplicationActivityTracker activity,
+    OutboxProcessorStatus processor,
     IOptions<ApplicationMaintenanceOptions> maintenance,
     IOptions<ReadinessOptions> readiness,
     TimeProvider time) : IHealthCheck
@@ -195,11 +204,14 @@ public sealed class OutboxLagHealthCheck(
                 return HealthCheckResult.Healthy("The outbox processor is idle.");
 
             var cutoff = now - readiness.Value.MaxOutboxLag;
+            if (processor.LastProgressUtc >= cutoff)
+                return HealthCheckResult.Healthy();
+
             var lagging = await appDb.OutboxMessages
                 .AsNoTracking()
                 .AnyAsync(m => m.ProcessedOnUtc == null && !m.IsFailedPermanently && m.OccurredOnUtc < cutoff, cancellationToken);
             return lagging
-                ? HealthCheckResult.Unhealthy("The outbox processor is behind.")
+                ? HealthCheckResult.Unhealthy("The outbox processor has made no progress and is behind.")
                 : HealthCheckResult.Healthy();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

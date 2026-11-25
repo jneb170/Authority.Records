@@ -43,6 +43,9 @@ QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
+// What a signed-in user does in a circuit is activity too, not only their HTTP requests (see the handler).
+builder.Services.AddScoped<Microsoft.AspNetCore.Components.Server.Circuits.CircuitHandler, Modules.Records.UI.Middleware.ActivityCircuitHandler>();
+
 builder.Services.AddRazorPages();
 
 builder.Services.AddApplication();

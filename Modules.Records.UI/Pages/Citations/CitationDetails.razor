@@ -1308,6 +1308,9 @@ else if (_citation is not null)
         {
             if (acquireLock)
                 await CitationService.AcquireLockAsync(_citationId);
+            // Reload before filling the form: the holder may have saved since this page loaded, and after a
+            // takeover (#127) the form must start from what they saved, or this user's Save would undo it.
+            await LoadAsync();
             EnsureAgencySelectionLock();
             _modifyMode = true;
             _editNameId = _citation?.DefendantNameId;
@@ -1326,7 +1329,7 @@ else if (_citation is not null)
             LoadVehicle(_citation?.Vehicle);
             _editSnapshot = ComputeEditSnapshot();
             StartLockTimer();
-            await LoadAsync();
+            _allIncidents = await IncidentService.GetByJurisdictionAsync();   // the link picker, shown in modify mode
         }
         catch (Exception ex)
         {
@@ -1503,7 +1506,10 @@ else if (_citation is not null)
                 _pendingIncidentLinkAdds.Keys.ToArray(),
                 _pendingIncidentLinkRemoves.ToArray(),
                 _pendingChargeAdds.Keys.ToArray(),
-                _pendingChargeRemoves.ToArray());
+                _pendingChargeRemoves.ToArray(),
+                // #134: the zone the issue and court appearance inputs are labelled with, which this circuit's
+                // clock may still hold after an admin changes the agency's zone; times entered are read in it.
+                AgencyTimeZone.IanaId(Clock.TimeZone));
             await LoadAsync();
             _editSnapshot = ComputeEditSnapshot();
             ClearPendingChanges();

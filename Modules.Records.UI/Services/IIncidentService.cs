@@ -19,14 +19,16 @@ public interface IIncidentService
     Task OpenAsync(Guid id);
     Task CloseAsync(Guid id);
     Task ArchiveAsync(Guid id);
-    Task UpdateDetailsAsync(Guid id, IncidentDetails details, Guid? locationId = null, DateTime? occurredOn = null);
+    /// <param name="occurredOnTimeZoneId">The zone <paramref name="occurredOn"/> was converted to UTC with (#134).</param>
+    Task UpdateDetailsAsync(Guid id, IncidentDetails details, Guid? locationId = null, DateTime? occurredOn = null, string? occurredOnTimeZoneId = null);
     Task SavePageAsync(
         Guid id,
         IncidentDetails details,
         Guid? locationId = null,
         DateTime? occurredOn = null,
         IReadOnlyCollection<Guid>? chargeIdsToAdd = null,
-        IReadOnlyCollection<Guid>? chargeIdsToRemove = null);
+        IReadOnlyCollection<Guid>? chargeIdsToRemove = null,
+        string? occurredOnTimeZoneId = null);
     Task AcquireLockAsync(Guid id);
     Task RenewLockAsync(Guid id);
     Task ReleaseLockAsync(Guid id);

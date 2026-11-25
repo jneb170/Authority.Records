@@ -6,6 +6,9 @@ using Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock;
 using Modules.Records.Application.Incidents.Commands.RenewIncidentLock;
 using Modules.Records.Application.Incidents.Commands.TakeOverIncidentLock;
 using Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails;
+using Modules.Records.Application.Locations.Commands.AcquireLocationLock;
+using Modules.Records.Application.Locations.Commands.ReleaseLocationLock;
+using Modules.Records.Application.Locations.Commands.TakeOverLocationLock;
 using Modules.Records.Domain.ValueObjects;
 
 namespace Infrastructure.IntegrationTests.Dashboard;
@@ -102,6 +105,33 @@ public sealed class RecentActivityActorTests : MasterIndexHarness
         var state = await AuditStateAsync(incidentId);
         Assert.Equal(UserB, state.RecordModifiedBy);
         Assert.Equal(UserB, state.ReadModelModifiedBy);
+    }
+
+    /// <summary>
+    /// Locations (and narratives) also record the locking user's agency on the lock. That column is part of the
+    /// lock too, so pressing Modify, taking over or releasing leaves the location's ModifiedBy and ModifiedAt alone.
+    /// </summary>
+    [Fact]
+    public async Task LocationLockActivity_IsNotAnEdit()
+    {
+        ActAs(UserA, AgencyA);
+        var locationId = await CreateLocationAsync();
+        var before = await LocationAuditAsync(locationId);
+
+        await Task.Delay(20); // so a moved timestamp would differ
+        await Send(new AcquireLocationLockCommand(locationId));
+        ActAs(UserB, AgencyA);
+        await Send(new TakeOverLocationLockCommand(locationId, "User A went off shift"));
+        await Send(new ReleaseLocationLockCommand(locationId));
+
+        Assert.Equal(before, await LocationAuditAsync(locationId));
+    }
+
+    private async Task<(Guid? ModifiedBy, DateTime? ModifiedAt)> LocationAuditAsync(Guid locationId)
+    {
+        await using var db = CreateDb();
+        var location = await db.Locations.AsNoTracking().SingleAsync(l => l.Id == locationId);
+        return (location.ModifiedBy, location.ModifiedAt);
     }
 
     private sealed record AuditState(Guid? RecordModifiedBy, DateTime? RecordModifiedAt, Guid? ReadModelModifiedBy, DateTime ReadModelUpdatedAtUtc);

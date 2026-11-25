@@ -11,4 +11,8 @@ public sealed record SaveIncidentPageCommand(
     Guid? LocationId = null,
     DateTime? OccurredOn = null,
     IReadOnlyCollection<Guid>? ChargeIdsToAdd = null,
-    IReadOnlyCollection<Guid>? ChargeIdsToRemove = null) : IRequest;
+    IReadOnlyCollection<Guid>? ChargeIdsToRemove = null,
+    // #134: the zone the screen converted OccurredOn from wall-clock time with (an IANA id). The incident is
+    // tagged with it, so its offset and zone describe the instant as it was entered even if the agency's
+    // setting changed while the page was open. Null: the agency's current zone.
+    string? OccurredOnTimeZoneId = null) : IRequest;
