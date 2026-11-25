@@ -14,6 +14,7 @@ using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails;
 using Modules.Records.Application.Incidents.Commands.VoidIncident;
 using Modules.Records.Application.Incidents.Queries.GetDeletedIncidents;
+using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber;
 using Modules.Records.Application.Incidents.Queries.GetIncidentReadiness;
@@ -37,6 +38,12 @@ public sealed class IncidentService : IIncidentService
 
     public Task<IReadOnlyList<IncidentDto>> GetByJurisdictionAsync() =>
         _sender.Send(new GetIncidentsByJurisdictionQuery(_tenantProvider.GetJurisdictionId()));
+
+    public Task<IncidentsPage> GetPageAsync(GetIncidentsPageQuery query) =>
+        _sender.Send(query);
+
+    public Task<IncidentsPage> GetDeletedPageAsync(GetDeletedIncidentsPageQuery query) =>
+        _sender.Send(query);
 
     public Task<IncidentDto?> GetByIdAsync(Guid id) =>
         _sender.Send(new GetIncidentByIdQuery(id));
