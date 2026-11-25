@@ -286,6 +286,29 @@ public sealed class CitationIssuedFollowUpFlowTests : IDisposable
             () => Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationFineAlternativesNotice, value)));
     }
 
+    [Fact]
+    public async Task FineAlternativesNotice_IsCappedAtWhatTheValueColumnHolds()
+    {
+        // AgencyConfiguration.Value is HasMaxLength(500); SQL Server refuses a longer value on save.
+        var longest = new string('n', ConfigurationKeys.MaxValueLength);
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationFineAlternativesNotice, "  " + longest + "  "));
+        Assert.Equal(longest, (await Send(new GetCitationPrintNoticesQuery())).FineAlternatives);
+
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(
+            () => Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationFineAlternativesNotice, longest + "n")));
+    }
+
+    [Fact]
+    public async Task EverySetting_IsCappedAtWhatTheValueColumnHolds()
+    {
+        var tooLong = string.Join(",", Enumerable.Repeat(IncidentReportRequirements.Location, 100));
+        Assert.True(tooLong.Length > ConfigurationKeys.MaxValueLength);
+
+        var error = await Assert.ThrowsAsync<FluentValidation.ValidationException>(
+            () => Send(new SetAgencyConfigurationCommand(ConfigurationKeys.IncidentRequiredFields, tooLong)));
+        Assert.Contains(error.Errors, e => e.ErrorMessage.Contains($"at most {ConfigurationKeys.MaxValueLength} characters"));
+    }
+
     // ---- Helpers ------------------------------------------------------------------------------
 
     private SaveCitationPageCommand CompleteSave(Guid citationId) => new(

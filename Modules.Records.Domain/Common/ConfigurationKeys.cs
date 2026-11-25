@@ -4,6 +4,12 @@ namespace Modules.Records.Domain.Common;
 public static class ConfigurationKeys
 {
     /// <summary>
+    /// The longest value any setting can hold: <c>AgencyConfiguration.Value</c> is <c>HasMaxLength(500)</c>,
+    /// so SQL Server refuses a longer one on save. Every setting's validator stays within it.
+    /// </summary>
+    public const int MaxValueLength = 500;
+
+    /// <summary>
     /// Format string used to auto-generate IncidentNum values.
     /// Supported tokens: yyyy (4-digit year), yy (2-digit year), mm (month), dd (day),
     /// and any run of x characters (e.g. xxxxx = 5-digit zero-padded sequence).
@@ -291,7 +297,7 @@ public static class ConfigurationKeys
     /// </summary>
     public const string CitationFineAlternativesNotice = "CitationFineAlternativesNotice";
 
-    public const int MaxCitationFineAlternativesNoticeLength = 600;
+    public const int MaxCitationFineAlternativesNoticeLength = MaxValueLength;
 
     /// <summary>
     /// The Texas floor under <see cref="CitationMinimumDaysToAppearance"/>: 10 days, the minimum Texas

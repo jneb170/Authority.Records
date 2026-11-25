@@ -28,6 +28,12 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
         RuleFor(x => x.Key).NotEmpty().WithMessage("Key is required.");
         RuleFor(x => x.Value).NotNull().WithMessage("Value is required.");
 
+        // The column holds 500 characters (AgencyConfigurationEntityConfiguration). SQLite does not
+        // enforce it, SQL Server does, so refuse a longer value here for every key, measured as it is stored.
+        RuleFor(x => x.Value)
+            .Must((cmd, v) => v is null || SetAgencyConfigurationHandler.Canonical(cmd.Key ?? string.Empty, v).Length <= ConfigurationKeys.MaxValueLength)
+            .WithMessage($"A setting's value can be at most {ConfigurationKeys.MaxValueLength} characters.");
+
         RuleFor(x => x.Value)
             .Must(BeAKnownTimeZone)
             .When(x => x.Key == ConfigurationKeys.TimeZoneId)
