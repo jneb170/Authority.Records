@@ -13,6 +13,11 @@ namespace Modules.Records.Application.Citations.Queries.GetCitationsPage;
 /// <param name="IssuedFrom">Citations dated on or after this date (the time of day is ignored).</param>
 /// <param name="IssuedTo">Citations dated on or before this date (the whole day is included).</param>
 /// <param name="IsIssued">Only issued (true) or only not yet issued (false) citations; null for both.</param>
+/// <param name="NeedsCorrection">
+/// Only issued citations that lack an element the law requires (or whose appearance is not after the
+/// issue time): the ones that print "DRAFT - NOT VALID". The same check the citation page and the PDF
+/// use (<c>GetCitationIssueProblemsQuery</c>), run in the database. Combined with the other filters.
+/// </param>
 [RequiresRole(RoleGroups.AgencyStaff)]
 public sealed record GetCitationsPageQuery(
     string? DescriptionContains = null,
@@ -22,7 +27,8 @@ public sealed record GetCitationsPageQuery(
     string SortField = CitationListSortFields.RecordNumber,
     bool SortDescending = true,
     int PageNumber = 1,
-    int PageSize = ListPaging.DefaultPageSize)
+    int PageSize = ListPaging.DefaultPageSize,
+    bool NeedsCorrection = false)
     : IRequest<PagedResult<CitationDto>>;
 
 /// <summary>The columns the Citations list sorts by. The values match the list's column keys.</summary>

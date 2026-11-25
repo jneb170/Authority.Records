@@ -1,0 +1,96 @@
+@using Modules.Records.Application.Incidents.Queries.FindPossibleDuplicateIncidents
+@inject IIncidentDuplicateCheckService DuplicateService
+@inject IAgencyClock Clock
+
+@*
+    Possible-duplicate warning on incident create (roadmap 2.7): existing incidents in the agency
+    with the same CFS number, or at the same location within the agency's time window. It only
+    warns: the links open in a new tab, and the user can go on. Renders nothing when there are none.
+*@
+
+@if (_matches.Count > 0)
+{
+    <div class="alert alert-warning record-form-card mb-3 incident-duplicate-warning" role="status" aria-live="polite"
+         data-testid="incident-duplicate-warning">
+        <div class="fw-semibold">
+            <i class="bi bi-exclamation-triangle-fill me-1" aria-hidden="true"></i>
+            This may be another report of the same call
+        </div>
+        <p class="small mb-2">
+            @(_matches.Count == 1 ? "An incident" : $"{_matches.Count} incidents") in your agency
+            @(_matches.Count == 1 ? "matches" : "match"). Open @(_matches.Count == 1 ? "it" : "them") to check before you go on;
+            @(ExcludeIncidentId is null ? "you can still create this one." : "if it is the same call, delete this draft and add to the existing report.")
+        </p>
+        <ul class="list-unstyled mb-0 small">
+            @foreach (var m in _matches)
+            {
+                <li class="mb-1">
+                    <a href="@($"/incidents/{m.RecordNumber}")" target="_blank" rel="noopener" class="fw-semibold">
+                        Incident @(string.IsNullOrWhiteSpace(m.IncidentNum) ? m.RecordNumber.ToString() : m.IncidentNum)
+                    </a>
+                    <StatusBadge Status="@m.Status" />
+                    <span class="text-body-secondary">
+                        @string.Join(" · ", Describe(m))
+                    </span>
+                </li>
+            }
+        </ul>
+        @Actions
+    </div>
+}
+
+@code {
+    [Parameter] public string? CfsNumber { get; set; }
+    [Parameter] public Guid? LocationId { get; set; }
+    [Parameter] public DateTime? OccurredOnUtc { get; set; }
+
+    /// <summary>The incident being edited, so it is not listed as its own duplicate.</summary>
+    [Parameter] public Guid? ExcludeIncidentId { get; set; }
+
+    /// <summary>Extra content under the list, such as a "Create anyway" button.</summary>
+    [Parameter] public RenderFragment? Actions { get; set; }
+
+    /// <summary>Raised whenever the list of candidates changes.</summary>
+    [Parameter] public EventCallback<IReadOnlyList<PossibleDuplicateIncidentDto>> MatchesChanged { get; set; }
+
+    private IReadOnlyList<PossibleDuplicateIncidentDto> _matches = [];
+    private string? _lastKey;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var key = $"{CfsNumber?.Trim()}|{LocationId}|{OccurredOnUtc:O}|{ExcludeIncidentId}";
+        if (key == _lastKey)
+            return;
+        _lastKey = key;
+
+        IReadOnlyList<PossibleDuplicateIncidentDto> found;
+        try
+        {
+            found = string.IsNullOrWhiteSpace(CfsNumber) && (LocationId is null || OccurredOnUtc is null)
+                ? []
+                : await DuplicateService.FindAsync(CfsNumber, LocationId, OccurredOnUtc, ExcludeIncidentId);
+        }
+        catch (Exception)
+        {
+            // A warning that can't be worked out must not stop the report being written.
+            found = [];
+        }
+
+        if (key != _lastKey)
+            return; // the parameters changed again while this ran
+        _matches = found;
+        await MatchesChanged.InvokeAsync(found);
+    }
+
+    private IEnumerable<string> Describe(PossibleDuplicateIncidentDto m)
+    {
+        if (m.SameCfsNumber)
+            yield return $"same CFS number ({m.CfsNumber})";
+        if (m.SameLocationNearTime)
+            yield return m.MinutesApart is 0 ? "same location, same time" : $"same location, {m.MinutesApart} min apart";
+        if (m.OccurredOnUtc is { } occurred)
+            yield return "occurred " + Clock.Format(occurred, "MM/dd/yyyy HH:mm", withZone: true);
+        if (!string.IsNullOrWhiteSpace(m.Location))
+            yield return m.Location!;
+    }
+}

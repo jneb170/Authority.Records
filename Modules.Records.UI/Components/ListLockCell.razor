@@ -1,0 +1,14 @@
+@* The Lock cell of a records list row (issue #132). The table shows the owner's initials; the
+   phone card has no room for a tooltip, so it shows the owner's name. An unlocked record leaves
+   the cell empty, and the card leaves the field out. *@
+<td data-label="Locked by">@if (IsLocked)
+{
+    <span class="list-table-only"><LockBadge IsLocked="true" LockedByName="@LockedByName" Compact="true" /></span>
+    <span class="list-card-only"><LockBadge IsLocked="true" LockedByName="@LockedByName" /></span>
+}</td>
+
+@code {
+    [Parameter, EditorRequired] public bool IsLocked { get; set; }
+    /// <summary>Resolved display name of the lock owner (null if unknown).</summary>
+    [Parameter] public string? LockedByName { get; set; }
+}

@@ -43,6 +43,9 @@ QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
+// What a signed-in user does in a circuit is activity too, not only their HTTP requests (see the handler).
+builder.Services.AddScoped<Microsoft.AspNetCore.Components.Server.Circuits.CircuitHandler, Modules.Records.UI.Middleware.ActivityCircuitHandler>();
+
 builder.Services.AddRazorPages();
 
 builder.Services.AddApplication();
@@ -79,6 +82,11 @@ builder.Services.Configure<Shared.Infrastructure.Names.NameDuplicateScanOptions>
     builder.Configuration.GetSection(Shared.Infrastructure.Names.NameDuplicateScanOptions.SectionName));
 builder.Services.AddHostedService<Shared.Infrastructure.Names.NameDuplicateScanService>();
 
+// #134 step 3. Idempotent: fill the UTC, offset and zone columns of incidents, arrests and citations saved
+// before those columns existed, in each agency's current zone. It runs in the background once the app has
+// started (after migrations and the demo seeder), so a large database never delays /health. No-op once filled.
+builder.Services.AddHostedService<RecordTimeBackfillService>();
+
 // Test-data generation is refused outside demo mode (issue #125). Same default as above.
 builder.Services.Configure<Modules.Records.Application.Abstractions.DemoModeOptions>(
     o => o.Enabled = builder.Configuration.GetValue("Demo:Enabled", true));
@@ -112,8 +120,11 @@ builder.Services.AddScoped<ILocationService, LocationService>();
 builder.Services.AddScoped<IHomeService, HomeService>();
 builder.Services.AddScoped<IMugshotService, MugshotService>();
 builder.Services.AddScoped<INarrativeService, NarrativeService>();
+builder.Services.AddScoped<IRecordLockService, RecordLockService>();
 builder.Services.AddScoped<IReportPersonService, ReportPersonService>();
 builder.Services.AddScoped<IIncidentNibrsService, IncidentNibrsService>();
+builder.Services.AddScoped<IDriversLicenseScanService, DriversLicenseScanService>();
+builder.Services.AddScoped<IIncidentDuplicateCheckService, IncidentDuplicateCheckService>();
 builder.Services.AddScoped<Modules.Records.UI.Printing.ICitationTexasPrintModelBuilder, Modules.Records.UI.Printing.CitationTexasPrintModelBuilder>();
 builder.Services.AddScoped<IKeyboardShortcutService, KeyboardShortcutService>();
 builder.Services.AddScoped<IHotkeyConfigService, HotkeyConfigService>();
@@ -145,8 +156,15 @@ if (!app.Environment.IsDevelopment())
 }
 
 // Unknown URLs never reach the Blazor Router under MapRazorComponents, so without this they rendered
-// as a blank, untitled 404. Re-execute empty-bodied error responses through Pages/Error.cshtml (issue #94).
-app.UseStatusCodePagesWithReExecute("/Error/{0}");
+// as a blank, untitled 404. Re-execute empty-bodied error responses (issue #94): a 404 goes to the app's
+// not-found page inside the layout (Pages/NotFound.razor, at the literal /Error/404, issue #129), every
+// other status code to Pages/Error.cshtml.
+// A new service scope for the re-execution, so a Blazor page can render after another one has (a record page
+// that answered 404): each needs its own NavigationManager.
+app.UseStatusCodePagesWithReExecute("/Error/{0}", createScopeForStatusCodePages: true);
+// The status page is rendered as a GET, so a form posted to an unknown address gets the 404 page, not a
+// 400 from the not-found page's antiforgery check.
+app.UseMiddleware<StatusPageAsGetMiddleware>();
 
 app.UseHttpsRedirection();
 

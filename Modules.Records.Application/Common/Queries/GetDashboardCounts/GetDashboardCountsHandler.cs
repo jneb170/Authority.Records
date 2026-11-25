@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Citations;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -46,6 +47,13 @@ public sealed class GetDashboardCountsHandler : IRequestHandler<GetDashboardCoun
             .WhereAgencyScoped(agencyId)
             .CountAsync(r => r.JurisdictionId == jurisdictionId && r.CreatedAtUtc >= since, cancellationToken);
 
-        return new DashboardCountsDto(newIncidentCount, openIncidents, newArrests, newCitations);
+        // Issued citations that print as drafts because they lack what the law requires (the Citations
+        // list's "needs correction" filter). Counted whenever they were created.
+        var needingCorrection = CitationIssueReadiness.IssuedNeedingCorrection(_dbContext);
+        var citationsNeedingCorrection = await _dbContext.CitationReadModels.AsNoTracking()
+            .WhereAgencyScoped(agencyId)
+            .CountAsync(r => r.JurisdictionId == jurisdictionId && r.IsIssued && needingCorrection.Contains(r.Id), cancellationToken);
+
+        return new DashboardCountsDto(newIncidentCount, openIncidents, newArrests, newCitations, citationsNeedingCorrection);
     }
 }

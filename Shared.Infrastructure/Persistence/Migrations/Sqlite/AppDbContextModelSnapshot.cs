@@ -37,6 +37,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<DateTime>("ArrestedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<short?>("ArrestedAtOffsetMinutes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("ArrestedAtTimeUnknown")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("ArrestedAtUtc")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("TEXT");
 
@@ -73,6 +82,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TimeZoneId")
+                        .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime>("UpdatedAtUtc")
@@ -327,6 +340,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .HasMaxLength(50)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("CourtAppearanceTimeZoneId")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("CourtId")
                         .HasColumnType("TEXT");
 
@@ -352,6 +369,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<DateTime>("IssueDate")
                         .HasColumnType("TEXT");
 
+                    b.Property<short?>("IssuedAtOffsetMinutes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IssuedAtTimeUnknown")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("IssuedAtUtc")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid>("JurisdictionId")
                         .HasColumnType("TEXT");
 
@@ -366,6 +392,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
 
                     b.Property<long>("RecordNumber")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("TimeZoneId")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
 
                     b.Property<DateTime>("UpdatedAtUtc")
                         .HasColumnType("TEXT");
@@ -515,6 +545,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<DateTime?>("OccurredOn")
                         .HasColumnType("TEXT");
 
+                    b.Property<short?>("OccurredOnOffsetMinutes")
+                        .HasColumnType("INTEGER");
+
                     b.Property<long>("RecordNumber")
                         .HasColumnType("INTEGER");
 
@@ -531,6 +564,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TimeZoneId")
+                        .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime>("UpdatedAtUtc")
@@ -1310,6 +1347,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<DateTime>("ArrestedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<short?>("ArrestedAtOffsetMinutes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("ArrestedAtTimeUnknown")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("ArrestedAtUtc")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
 
@@ -1359,6 +1405,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
 
                     b.Property<int>("Status")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("TimeZoneId")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
 
                     b.Property<long>("Version")
                         .HasColumnType("INTEGER");
@@ -2301,6 +2351,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .HasMaxLength(50)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("CourtAppearanceTimeZoneId")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("CourtId")
                         .HasColumnType("TEXT");
 
@@ -2327,6 +2381,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("INTEGER");
 
                     b.Property<DateTime>("IssueDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<short?>("IssuedAtOffsetMinutes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IssuedAtTimeUnknown")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("IssuedAtUtc")
                         .HasColumnType("TEXT");
 
                     b.Property<Guid>("JurisdictionId")
@@ -2360,6 +2423,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
 
                     b.Property<int>("Status")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("TimeZoneId")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
 
                     b.Property<long>("Version")
                         .HasColumnType("INTEGER");
@@ -2912,6 +2979,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<DateTime?>("OccurredOn")
                         .HasColumnType("TEXT");
 
+                    b.Property<short?>("OccurredOnOffsetMinutes")
+                        .HasColumnType("INTEGER");
+
                     b.Property<long>("RecordNumber")
                         .HasColumnType("INTEGER")
                         .HasAnnotation("SqlServer:IdentityIncrement", 1)
@@ -2935,6 +3005,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
 
                     b.Property<int>("Status")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("TimeZoneId")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
 
                     b.Property<long>("Version")
                         .HasColumnType("INTEGER");

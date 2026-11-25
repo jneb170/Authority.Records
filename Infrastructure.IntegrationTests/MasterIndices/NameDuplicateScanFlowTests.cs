@@ -51,7 +51,8 @@ public sealed class NameDuplicateScanFlowTests : MasterIndexHarness
 
         var sid = await RoleAsync(PicklistTypes.NameIdentifierType, "SID");
         await Send(new SaveNameIdentifierCommand(c, null, sid, "0123456", "TX"));
-        await Send(new SaveNameIdentifierCommand(d, null, sid, "0123456", "TX"));
+        await SendPastDuplicateCheckAsync(new SaveNameIdentifierCommand(d, null, sid, "0123456", "TX"),
+            (cmd, ids, reason) => cmd with { ReviewedMatchNameIds = ids, NotDuplicateReason = reason });
 
         var result = await Scan();
 
@@ -239,8 +240,9 @@ public sealed class NameDuplicateScanFlowTests : MasterIndexHarness
     private async Task UpdateAsync(Guid nameId, string last, DateTime dob)
     {
         await Send(new AcquireNameLockCommand(nameId));
-        await Send(new UpdateNameDetailsCommand(
+        await SendPastDuplicateCheckAsync(new UpdateNameDetailsCommand(
             nameId, NameTypes.Person, last, "Marcus", null, null, null, dob, null, null, null, null, null, null,
-            null, null, null, null, null, false, null));
+            null, null, null, null, null, false, null),
+            (cmd, ids, reason) => cmd with { ReviewedMatchNameIds = ids, NotDuplicateReason = reason });
     }
 }

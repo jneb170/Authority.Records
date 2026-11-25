@@ -25,4 +25,8 @@ public sealed record SaveCitationPageCommand(
     IReadOnlyCollection<Guid>? IncidentIdsToAdd = null,
     IReadOnlyCollection<Guid>? IncidentIdsToRemove = null,
     IReadOnlyCollection<Guid>? ChargeIdsToAdd = null,
-    IReadOnlyCollection<Guid>? ChargeIdsToRemove = null) : IRequest;
+    IReadOnlyCollection<Guid>? ChargeIdsToRemove = null,
+    // #134: the zone the screen showed the issue and court appearance times in (an IANA id). A time entered in
+    // this save is read in it and the citation is tagged with it, even if the agency's setting changed while the
+    // page was open. Null: the agency's current zone.
+    string? EntryTimeZoneId = null) : IRequest;

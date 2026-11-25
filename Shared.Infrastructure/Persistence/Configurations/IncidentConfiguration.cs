@@ -1,5 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
 namespace Shared.Infrastructure.Persistence.Configurations;
@@ -51,6 +52,9 @@ public sealed class IncidentConfiguration : IEntityTypeConfiguration<Incident>
         builder.Property(x => x.OccurredOn)
                .HasColumnType("datetime2")
                .IsRequired(false);
+
+        // #134 step 2: the offset and zone of OccurredOn, dual-written beside it.
+        builder.Property(x => x.TimeZoneId).HasMaxLength(RecordTimeZone.MaxIdLength).IsRequired(false);
 
         ConfigureNibrsSegments(builder);
     }

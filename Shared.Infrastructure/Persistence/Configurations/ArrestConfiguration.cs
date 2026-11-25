@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
 namespace Shared.Infrastructure.Persistence.Configurations
@@ -27,6 +28,9 @@ namespace Shared.Infrastructure.Persistence.Configurations
             builder.Property(x => x.NameId).IsRequired(false);
             builder.Property(x => x.PrimaryIncidentId).IsRequired(false);
             builder.Property(x => x.LocationId).IsRequired(false);
+
+            // #134 step 2: ArrestedAt as UTC plus offset and zone, dual-written beside it.
+            builder.Property(x => x.TimeZoneId).HasMaxLength(RecordTimeZone.MaxIdLength).IsRequired(false);
 
             builder.HasIndex(x => x.NameId);
             builder.HasIndex(x => x.PrimaryIncidentId);

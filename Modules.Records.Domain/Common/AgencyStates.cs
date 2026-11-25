@@ -102,6 +102,45 @@ public sealed record StateProfile(string Code)
     /// </summary>
     public int MinimumCitationDaysToAppearance => IsTexas ? ConfigurationKeys.TexasMinimumCitationDaysToAppearance : 0;
 
+    /// <summary>The law that sets <see cref="MinimumCitationDaysToAppearance"/>, as cited on screen; null where none is on file.</summary>
+    public string? MinimumCitationDaysToAppearanceAuthority => IsTexas ? "Transportation Code sec. 543.006(a)" : null;
+
+    /// <summary>
+    /// The admonishment a citation must carry, word for word, in boldfaced or underlined type or in capital
+    /// letters: Texas, Code of Criminal Procedure art. 14.06(b)(5), copied from the statute text on
+    /// 2026-11-25 (tcss.legis.texas.gov, CR.14). Fixed by law, so it is not a setting; when the legislature
+    /// changes it, change it here. Null where no such text is on file.
+    /// </summary>
+    public string? CitationFirearmAdmonishment => IsTexas ? TexasCitationFirearmAdmonishment : null;
+
+    public const string TexasCitationFirearmAdmonishment =
+        "If you are convicted of a misdemeanor offense involving violence where you are or were a spouse, intimate partner, " +
+        "parent, or guardian of the victim or are or were involved in another, similar relationship with the victim, it may be " +
+        "unlawful for you to possess or purchase a firearm, including a handgun or long gun, or ammunition, pursuant to federal " +
+        "law under 18 U.S.C. Section 922(g)(9) or Section 46.04(b), Texas Penal Code. If you have any questions whether these " +
+        "laws make it illegal for you to possess or purchase a firearm, you should consult an attorney.";
+
+    /// <summary>
+    /// Default for the notice a citation must carry about alternatives to paying the full fine and costs
+    /// for a person unable to pay (Texas: Code of Criminal Procedure art. 14.06(b)(4), which prescribes the
+    /// subject but no wording). The Texas default names the alternatives art. 45A.252(b) gives a justice or
+    /// municipal court (read 2026-11-25): paying later or in installments (art. 45A.253), community service
+    /// (art. 45A.254) and waiver (art. 45A.257), or a combination. The agency may word its own
+    /// (<see cref="ConfigurationKeys.CitationFineAlternativesNotice"/>) but not leave it out. Null where none is on file.
+    /// </summary>
+    public string? DefaultCitationFineAlternativesNotice => IsTexas ? TexasCitationFineAlternativesNotice : null;
+
+    public const string TexasCitationFineAlternativesNotice =
+        "If you are convicted and are unable to pay the full fine and costs, the judge may allow you to pay later or in " +
+        "installments, to discharge them by community service, or may waive all or part of them, or a combination of these " +
+        "(Code of Criminal Procedure art. 45A.252). Ask the court about these options.";
+
+    /// <summary>The notice about alternatives to full payment: the agency's wording when set, otherwise the state default.</summary>
+    public string? CitationFineAlternativesNotice(string? configured) =>
+        DefaultCitationFineAlternativesNotice is null ? null
+        : string.IsNullOrWhiteSpace(configured) ? DefaultCitationFineAlternativesNotice
+        : configured.Trim();
+
     /// <summary>
     /// Default age at which a person is prosecuted as an adult. Texas: 17 (Family Code 51.02(2) and
     /// Penal Code 8.07). Other states default to 18; an agency whose state uses another age sets

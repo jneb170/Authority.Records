@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
 using Shared.Infrastructure;
@@ -17,6 +18,31 @@ public sealed class InfrastructureOnlyRegistrationTests
     [Fact]
     public void AddInfrastructureAlone_RegistersTheAgencyTimeZoneTheClosePoliciesNeed()
     {
+        using var provider = BuildInfrastructureOnly(out var services);
+        using var scope = provider.CreateScope();
+
+        Assert.Contains(services, d => d.ServiceType == typeof(IClosePolicy<Arrest>));
+        Assert.Contains(services, d => d.ServiceType == typeof(IClosePolicy<Citation>));
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<IAgencyTimeZoneProvider>());
+    }
+
+    /// <summary>
+    /// The close policies themselves resolve, so a host without <c>AddApplication()</c> (the worker host) can
+    /// close an arrest or a citation, and the agency wall clock the arrest and citation rules use resolves too.
+    /// </summary>
+    [Fact]
+    public void AddInfrastructureAlone_ResolvesTheArrestAndCitationClosePolicies()
+    {
+        using var provider = BuildInfrastructureOnly(out _);
+        using var scope = provider.CreateScope();
+
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<IClosePolicy<Arrest>>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<IClosePolicy<Citation>>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<IAgencyWallClock>());
+    }
+
+    private static ServiceProvider BuildInfrastructureOnly(out ServiceCollection services)
+    {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
@@ -26,16 +52,14 @@ public sealed class InfrastructureOnlyRegistrationTests
             })
             .Build();
 
-        var services = new ServiceCollection();
+        services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
+        // The context's domain-event dispatcher publishes through MediatR, which a host brings itself;
+        // this one registers no application handlers, so nothing from AddApplication() is present.
+        services.AddMediatR(cfg => cfg.RegisterServicesFromAssemblyContaining<AppDbContext>());
         services.AddInfrastructure(configuration);
 
-        using var provider = services.BuildServiceProvider();
-        using var scope = provider.CreateScope();
-
-        Assert.Contains(services, d => d.ServiceType == typeof(IClosePolicy<Arrest>));
-        Assert.Contains(services, d => d.ServiceType == typeof(IClosePolicy<Citation>));
-        Assert.NotNull(scope.ServiceProvider.GetRequiredService<IAgencyTimeZoneProvider>());
+        return services.BuildServiceProvider();
     }
 }

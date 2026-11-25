@@ -21,6 +21,7 @@ public sealed class OutboxProcessor : BackgroundService
     private readonly IApplicationActivityTracker _activityTracker;
     private readonly ApplicationMaintenanceOptions _options;
     private readonly ILogger<OutboxProcessor> _logger;
+    private readonly OutboxProcessorStatus? _status;
 
     public OutboxProcessor(
         IServiceProvider serviceProvider,
@@ -28,7 +29,8 @@ public sealed class OutboxProcessor : BackgroundService
         IApplicationActivityTracker activityTracker,
         IOptions<ApplicationMaintenanceOptions> options,
         ILogger<OutboxProcessor> logger,
-        int maxRetries = 5)
+        int maxRetries = 5,
+        OutboxProcessorStatus? status = null)
     {
         _serviceProvider = serviceProvider;
         _typeRegistry = typeRegistry;
@@ -36,10 +38,14 @@ public sealed class OutboxProcessor : BackgroundService
         _options = options.Value;
         _logger = logger;
         _maxRetries = maxRetries;
+        _status = status;
     }
+
+    private void RecordProgress() => _status?.RecordProgress(DateTime.UtcNow);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        RecordProgress(); // started
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -52,6 +58,7 @@ public sealed class OutboxProcessor : BackgroundService
                         observedActivityUtc);
 
                     await _activityTracker.WaitForActivityAsync(observedActivityUtc, stoppingToken);
+                    RecordProgress(); // woke: the backlog written while idle is new work, not lag
                     continue;
                 }
 
@@ -95,30 +102,78 @@ public sealed class OutboxProcessor : BackgroundService
 
         while (true)
         {
-            //NOTE: It seems we could simplify the below to Where(m => m.CanBeProcessed()), but
-            //      EF Core cannot translate arbitrary C# methods into SQL, so we need to
-            //      include all fields in the query.
+            // One context serves the whole drain, so forget the messages already handled.
+            // Left tracked, every save would scan all of them: after a fresh demo seed
+            // (about 6,000 events) the drain slowed from ~40 to under 10 messages a second
+            // and took longer than /health/ready's allowed outbox lag.
+            dbContext.ChangeTracker.Clear();
+
+            var nowUtc = DateTime.UtcNow;
+            var claimExpiredBeforeUtc = nowUtc - _options.OutboxClaimTimeout;
+
+            //NOTE: Same rule as OutboxMessage.CanBeProcessed, spelled out because EF Core
+            //      cannot translate arbitrary C# methods into SQL. A claim older than
+            //      OutboxClaimTimeout was abandoned (its processor stopped or crashed before
+            //      recording the outcome) and may be taken again; the RowVersion check on the
+            //      claim still lets only one processor win it.
             var message = await dbContext.OutboxMessages
                 .Where(m =>
                     m.ProcessedOnUtc == null &&
                     !m.IsFailedPermanently &&
-                    m.ProcessingStartedOnUtc == null &&
-                    (m.NextRetryOnUtc == null || m.NextRetryOnUtc <= DateTime.UtcNow))
+                    (m.ProcessingStartedOnUtc == null || m.ProcessingStartedOnUtc < claimExpiredBeforeUtc) &&
+                    (m.NextRetryOnUtc == null || m.NextRetryOnUtc <= nowUtc))
                 .OrderBy(m => m.OccurredOnUtc)
                 .FirstOrDefaultAsync(cancellationToken);
 
             if (message is null)
+            {
+                RecordProgress(); // nothing left to deliver
                 break;
+            }
+
+            var abandonedClaim = message.ProcessingStartedOnUtc is not null;
+            if (abandonedClaim)
+            {
+                _logger.LogWarning(
+                    "Reclaiming outbox message {MessageId} ({Type}): its claim from {ProcessingStartedOnUtc} expired without the outcome being recorded. Counting it as failed attempt {Attempt}.",
+                    message.Id,
+                    message.Type,
+                    message.ProcessingStartedOnUtc,
+                    message.RetryCount + 1);
+            }
 
             tenantProvider.SetJurisdictionId(message.JurisdictionId);
 
             //Distributed Idempotency via Optimistic Concurrency
             try
             {
-                // Attempt atomic claim
-                message.MarkProcessing();
+                // Attempt atomic claim. An abandoned claim counts as a failed attempt, since the process
+                // that held it may have died delivering it; on the last attempt it is failed instead.
+                if (abandonedClaim)
+                {
+                    message.ReclaimAbandoned(_maxRetries);
+                    if (message.IsFailedPermanently)
+                    {
+                        _logger.LogError(
+                            "Outbox message {MessageId} ({Type}) permanently failed after {RetryCount} attempts, the last abandoned mid-delivery, for jurisdiction {JurisdictionId}. Moving it to the dead letter queue without delivering it again.",
+                            message.Id,
+                            message.Type,
+                            message.RetryCount,
+                            message.JurisdictionId);
 
-                //await Task.Delay(TimeSpan.FromSeconds(4));
+                        // Not saved as failed first: the dead letter row and the removal from the outbox are one
+                        // save, so a shutdown or a locked database in between cannot leave a failed message in the
+                        // outbox that nothing picks up. The removal carries the RowVersion check, so only one
+                        // processor can do it.
+                        await deadLetterWriter.DeadLetterAsync(message, dbContext, cancellationToken);
+                        RecordProgress();
+                        continue;
+                    }
+                }
+                else
+                {
+                    message.MarkProcessing();
+                }
 
                 await dbContext.SaveChangesAsync(cancellationToken);
 
@@ -158,6 +213,25 @@ public sealed class OutboxProcessor : BackgroundService
                     message.Type,
                     message.JurisdictionId);
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // Shutting down mid-message: hand the claim back, without counting an attempt,
+                // so the next start delivers it at once instead of after the claim expires.
+                message.ReleaseClaim();
+                try
+                {
+                    await dbContext.SaveChangesAsync(CancellationToken.None);
+                }
+                catch (Exception releaseEx)
+                {
+                    _logger.LogWarning(
+                        releaseEx,
+                        "Could not release the claim on outbox message {MessageId} at shutdown; it will be retried once the claim expires.",
+                        message.Id);
+                }
+
+                throw;
+            }
             catch (Exception ex)
             {
                 message.MarkFailed(ex.ToString(), _maxRetries);
@@ -194,10 +268,26 @@ public sealed class OutboxProcessor : BackgroundService
                     message.JurisdictionId);
 
                 await deadLetterWriter.DeadLetterAsync(message, dbContext, cancellationToken);
+                RecordProgress();
                 continue;
             }
 
-            await dbContext.SaveChangesAsync(cancellationToken);
+            // The event has been delivered, so record that even if shutdown has begun:
+            // abandoning the save here would leave the message claimed until the claim expires.
+            try
+            {
+                await dbContext.SaveChangesAsync(CancellationToken.None);
+                RecordProgress();
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                // Our claim expired and another processor took the message over. It will
+                // record the outcome; the handlers are idempotent, so delivering twice is safe.
+                _logger.LogWarning(
+                    "Outbox message {MessageId} ({Type}) was reclaimed by another processor after this one's claim expired.",
+                    message.Id,
+                    message.Type);
+            }
         }
     }
 }

@@ -1,0 +1,19 @@
+@inherits LayoutComponentBase
+
+@*
+    The layout of the not-found page (issue #129). A signed-in user sees it inside the app, with the
+    sidebar and header, like any other page. A visitor who is not signed in sees it on its own, as on
+    the error page: the app's navigation is not theirs to see.
+*@
+<AuthorizeView>
+    <Authorized>
+        <LayoutView Layout="typeof(MainLayout)">@Body</LayoutView>
+    </Authorized>
+    <NotAuthorized>
+        <div class="ar-auth-body ar-auth-shell">
+            <section class="ar-auth-card-panel">
+                <div class="ar-auth-card text-center not-found-card">@Body</div>
+            </section>
+        </div>
+    </NotAuthorized>
+</AuthorizeView>

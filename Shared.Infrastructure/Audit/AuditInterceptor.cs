@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Primitives;
+using Modules.Records.Domain.DomainEvents;
 
 namespace Shared.Infrastructure.Audit;
 
@@ -32,12 +34,48 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
             {
                 entry.Entity.SetCreatedAudit(userId, now);
             }
-            else if (entry.State == EntityState.Modified)
+            else if (entry.State == EntityState.Modified && !IsLockOnlyChange(entry))
             {
                 entry.Entity.SetModifiedAudit(userId, now);
             }
         }
 
         return base.SavingChangesAsync(eventData, result, cancellationToken);
+    }
+
+    // What a lock acquire, renew, release or takeover writes to the record's own row, besides the
+    // concurrency columns every save moves.
+    private static readonly HashSet<string> LockColumns = ["LockedByUserId", "LockedAtUtc", "LockedByAgencyId"];
+    private static readonly HashSet<string> ConcurrencyColumns = ["Version", "RowVersion"];
+
+    private static readonly HashSet<Type> LockEventTypes =
+    [
+        typeof(LockAcquiredDomainEvent<>),
+        typeof(LockReleasedDomainEvent<>),
+        typeof(LockOverriddenDomainEvent<>),
+    ];
+
+    /// <summary>
+    /// True when the save only takes, renews, releases or takes over the record's lock. Opening a
+    /// record for editing is not an edit: ModifiedBy and ModifiedAt keep naming the last change to
+    /// what the record says, so "Modified by" on the record page and the dashboard feed, and the
+    /// read-model rebuild that copies them, don't name whoever last pressed Modify. The audit log
+    /// still records every lock event.
+    /// </summary>
+    internal static bool IsLockOnlyChange(EntityEntry<AggregateRoot> entry)
+    {
+        if (!entry.Entity.DomainEvents.All(IsLockEvent))
+            return false;
+
+        var modified = entry.Properties.Where(p => p.IsModified).Select(p => p.Metadata.Name).ToList();
+        return modified.Any(LockColumns.Contains)
+            && modified.All(name => LockColumns.Contains(name) || ConcurrencyColumns.Contains(name))
+            && !entry.References.Any(r => r.TargetEntry is { State: EntityState.Added or EntityState.Modified or EntityState.Deleted });
+    }
+
+    private static bool IsLockEvent(IDomainEvent domainEvent)
+    {
+        var type = domainEvent.GetType();
+        return type.IsGenericType && LockEventTypes.Contains(type.GetGenericTypeDefinition());
     }
 }

@@ -1,6 +1,7 @@
 @page "/arrests/{RecordNumber:long}"
 @page "/incidents/{IncidentRecordNumber:long}/arrests/{RecordNumber:long}"
 @inject IAgencyClock Clock
+@inject IRecordLockService RecordLocks
 @implements IAsyncDisposable
 @inject IArrestService ArrestService
 @inject IIncidentService IncidentService
@@ -75,8 +76,8 @@ else if (_arrest is not null)
     <StatusMessage Kind="error" Message="@_actionError" OnDismiss="() => _actionError = null" />
     <StatusMessage Kind="success" Message="@_saveSuccessMessage" OnDismiss="() => _saveSuccessMessage = null" />
 
-    <!-- Modify Mode Bar -->
-    <div class="record-toolbar mb-3">
+    <!-- Modify Mode Bar: Save and Release stay in view while the page scrolls (#132) -->
+    <div class="record-toolbar mb-3 @(_modifyMode ? "record-toolbar-sticky" : null)">
         @if (_modifyMode)
         {
             <div class="alert alert-warning d-flex align-items-center gap-3 py-2 mb-2 record-mode-banner">
@@ -91,8 +92,11 @@ else if (_arrest is not null)
         }
         else if (_arrest.IsLocked && _arrest.LockedByUserId != _currentUserId)
         {
-            <div class="alert alert-secondary py-2 mb-2">
-                <i class="bi bi-lock-fill me-1"></i>Record is locked by @(_lockedByName ?? "another user") — read only
+            <div class="alert alert-secondary py-2 mb-2 d-flex flex-wrap align-items-center gap-2">
+                <span><i class="bi bi-lock-fill me-1"></i>Record is locked by @(_lockedByName ?? "another user") — read only</span>
+                @* A supervisor can free a record left open by someone who has gone off shift (#127). *@
+                <LockTakeoverButton Record="LockableRecord.Arrest" RecordId="@_arrestId" HolderName="@_lockedByName"
+                                    OnTakenOver="ModifyAfterTakeoverAsync" OnLockFreed="LockFreedAsync" />
             </div>
         }
         else
@@ -106,24 +110,31 @@ else if (_arrest is not null)
     <!-- Action Bar (only in modify mode) -->
     @if (_modifyMode)
     {
-        <div class="action-bar record-action-bar mb-4 d-flex flex-wrap gap-2">
-            @if (_arrest.Status == "Draft")
-            {
-                <BusyButton Class="btn btn-success btn-sm" OnClick="OpenAsync" BusyText="Opening…">Open</BusyButton>
-            }
-            @if (_arrest.Status == "Open")
-            {
-                <BusyButton Class="btn btn-info btn-sm" OnClick="FinalizeAsync" BusyText="Finalizing…">Finalize</BusyButton>
-                <BusyButton Class="btn btn-warning btn-sm" OnClick="CloseAsync" BusyText="Closing…">Close</BusyButton>
-            }
-            @if (_arrest.Status is "Closed")
-            {
-                <BusyButton Class="btn btn-secondary btn-sm" OnClick="ArchiveAsync" BusyText="Archiving…">Archive</BusyButton>
-            }
-            <AuthorizeView Roles="@RoleGroups.AdminOrSupervisor" Context="deleteAuth">
-                <button class="btn btn-outline-danger btn-sm" @onclick="() => _showDeleteConfirm = true">Delete</button>
-            </AuthorizeView>
-        </div>
+        @* Status changes and Delete are kept apart, and each asks for confirmation (#132). *@
+        <RecordActionBar StatusLabel="Arrest status"
+                         ShowStatusActions="@(_arrest.Status is "Draft" or "Open" or "Closed")"
+                         ShowDeleteActions="@_canDelete">
+            <StatusActions>
+                @if (_arrest.Status == "Draft")
+                {
+                    <button class="btn btn-success btn-sm" @onclick="() => RequestTransition(ArrestTransition.Open)">Open</button>
+                }
+                @if (_arrest.Status == "Open")
+                {
+                    <button class="btn btn-info btn-sm" @onclick="() => RequestTransition(ArrestTransition.Finalize)">Finalize</button>
+                    <button class="btn btn-warning btn-sm" @onclick="() => RequestTransition(ArrestTransition.Close)">Close</button>
+                }
+                @if (_arrest.Status is "Closed")
+                {
+                    <button class="btn btn-secondary btn-sm" @onclick="() => RequestTransition(ArrestTransition.Archive)">Archive</button>
+                }
+            </StatusActions>
+            <DeleteActions>
+                <button class="btn btn-outline-danger btn-sm" @onclick="() => _showDeleteConfirm = true">
+                    <i class="bi bi-trash3 me-1" aria-hidden="true"></i>Delete
+                </button>
+            </DeleteActions>
+        </RecordActionBar>
     }
 
     <ConfirmDialog Visible="_showDeleteConfirm"
@@ -131,6 +142,12 @@ else if (_arrest is not null)
                    Message="Are you sure you want to delete this arrest record?"
                    OnConfirm="SoftDeleteAsync"
                    OnCancel="() => _showDeleteConfirm = false" />
+
+    <ConfirmDialog Visible="_pendingTransition is not null"
+                   Title="@TransitionTitle"
+                   Message="@TransitionMessage"
+                   OnConfirm="ConfirmTransitionAsync"
+                   OnCancel="() => _pendingTransition = null" />
 
     <UnsavedChangesDialog Visible="_showReleaseConfirm"
                           SaveLabel="@(_pendingNewRecord ? "Save & New" : "Save & Release")"
@@ -147,7 +164,7 @@ else if (_arrest is not null)
             <h6 class="card-title">Arrest Details</h6>
             <div class="record-grid-3">
                 <div class="record-field-span-2">
-                    <label class="form-label mb-1">Suspect</label>
+                    <div class="form-label mb-1">Suspect</div>
                     <div class="d-flex align-items-center gap-2">
                         <span class="@(_modifyMode ? "fw-semibold" : "record-reference-display")">
                             @if (!_modifyMode && _editNameRecordNumber.HasValue)
@@ -174,18 +191,18 @@ else if (_arrest is not null)
                     </div>
                 </div>
                 <div>
-                    <label class="form-label mb-1">Arrested At (@Clock.ZoneLabel(_editArrestedAt))</label>
-                    <input type="datetime-local" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
+                    <label for="arrest-details-arrested-at" class="form-label mb-1">Arrested At (@Clock.ZoneLabel(_editArrestedAt))</label>
+                    <input id="arrest-details-arrested-at" type="datetime-local" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                            readonly="@(!_modifyMode)"
                            value="@DateTimeLocalInputHelper.Format(_editArrestedAt)"
                            @onchange="OnArrestedAtChanged" />
                 </div>
                 <div>
-                    <label class="form-label mb-1">Arrest Number</label>
+                    <label for="arrest-details-arrest-number" class="form-label mb-1">Arrest Number</label>
                     @if (_modifyMode)
                     {
                         <div class="input-group input-group-sm">
-                            <input type="text" class="form-control form-control-sm"
+                            <input id="arrest-details-arrest-number" type="text" class="form-control form-control-sm"
                                    @bind="_editArrestNum" placeholder="e.g. AR-2026-000001" />
                             <button type="button" class="btn btn-outline-secondary btn-sm"
                                     @onclick="GenerateArrestNumAsync" disabled="@_generatingArrestNum">
@@ -199,10 +216,10 @@ else if (_arrest is not null)
                     }
                 </div>
                 <div>
-                    <label class="form-label mb-1">Arrest Type</label>
+                    <label for="arrest-details-arrest-type" class="form-label mb-1">Arrest Type</label>
                     @if (_modifyMode)
                     {
-                        <PicklistSelect PicklistType="@PicklistTypes.ArrestType"
+                        <PicklistSelect Id="arrest-details-arrest-type" PicklistType="@PicklistTypes.ArrestType"
                                         @bind-Value="_editArrestTypeId"
                                         IsRequired="@_arrestTypeRequired" />
                     }
@@ -212,7 +229,7 @@ else if (_arrest is not null)
                     }
                 </div>
                 <div class="record-field-span-full">
-                    <label class="form-label mb-1">Primary Incident</label>
+                    <div class="form-label mb-1">Primary Incident</div>
                     <div class="d-flex align-items-center gap-2">
                         <span class="@(_modifyMode ? "fw-semibold" : "record-reference-display")">
                             @if (!_modifyMode && _editPrimaryIncidentRecordNumber.HasValue)
@@ -239,7 +256,7 @@ else if (_arrest is not null)
                     </div>
                 </div>
                 <div class="record-field-span-full">
-                    <label class="form-label mb-1">Location</label>
+                    <div class="form-label mb-1">Location</div>
                     <div class="d-flex align-items-center gap-2">
                         <span class="@(_modifyMode ? "fw-semibold" : "record-reference-display")">@if (!_modifyMode && _editLocationRecordNumber.HasValue) {
                             <a href="/locations/@_editLocationRecordNumber" class="record-reference-link">@_editLocationDisplay</a>
@@ -311,10 +328,10 @@ else if (_arrest is not null)
             {
                 <div class="row g-3">
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label mb-1">Name Type</label>
+                        <label for="arrest-details-name-type" class="form-label mb-1">Name Type</label>
                         @if (_modifyMode)
                         {
-                            <select class="form-select form-select-sm" @bind="_editAtTimeOfNameType">
+                            <select id="arrest-details-name-type" class="form-select form-select-sm" @bind="_editAtTimeOfNameType">
                                 <option value="@NameTypes.Person">Person</option>
                                 <option value="@NameTypes.Business">Business</option>
                             </select>
@@ -325,8 +342,8 @@ else if (_arrest is not null)
                         }
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label mb-1">@(_editAtTimeOfNameType == NameTypes.Business ? "Business Name" : "Last Name")</label>
-                        <input type="text"
+                        <label for="arrest-details-last-or-business-name" class="form-label mb-1">@(_editAtTimeOfNameType == NameTypes.Business ? "Business Name" : "Last Name")</label>
+                        <input id="arrest-details-last-or-business-name" type="text"
                                class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                readonly="@(!_modifyMode)"
                                @bind="_editAtTimeOfLastOrBusinessName"
@@ -335,26 +352,26 @@ else if (_arrest is not null)
                     @if (_editAtTimeOfNameType == NameTypes.Person)
                     {
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">First Name</label>
-                            <input type="text"
+                            <label for="arrest-details-first-name" class="form-label mb-1">First Name</label>
+                            <input id="arrest-details-first-name" type="text"
                                    class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                    readonly="@(!_modifyMode)"
                                    @bind="_editAtTimeOfFirstName"
                                    placeholder="—" />
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">Middle Name</label>
-                            <input type="text"
+                            <label for="arrest-details-middle-name" class="form-label mb-1">Middle Name</label>
+                            <input id="arrest-details-middle-name" type="text"
                                    class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                    readonly="@(!_modifyMode)"
                                    @bind="_editAtTimeOfMiddleName"
                                    placeholder="—" />
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">Suffix</label>
+                            <label for="arrest-details-suffix" class="form-label mb-1">Suffix</label>
                             @if (_modifyMode)
                             {
-                                <PicklistSelect PicklistType="@PicklistTypes.Suffix" @bind-Value="_editAtTimeOfSuffixId" />
+                                <PicklistSelect Id="arrest-details-suffix" PicklistType="@PicklistTypes.Suffix" @bind-Value="_editAtTimeOfSuffixId" />
                             }
                             else
                             {
@@ -362,18 +379,18 @@ else if (_arrest is not null)
                             }
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">Place of Birth</label>
-                            <input type="text"
+                            <label for="arrest-details-place-of-birth" class="form-label mb-1">Place of Birth</label>
+                            <input id="arrest-details-place-of-birth" type="text"
                                    class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                    readonly="@(!_modifyMode)"
                                    @bind="_editAtTimeOfPlaceOfBirth"
                                    placeholder="—" />
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">Date of Birth</label>
+                            <label for="arrest-details-date-of-birth" class="form-label mb-1">Date of Birth</label>
                             @if (_modifyMode)
                             {
-                                <input type="date"
+                                <input id="arrest-details-date-of-birth" type="date"
                                        class="form-control form-control-sm"
                                        value="@(_editAtTimeOfDateOfBirth.HasValue ? _editAtTimeOfDateOfBirth.Value.ToString("yyyy-MM-dd") : "")"
                                        @onchange="@(e => _editAtTimeOfDateOfBirth = DateTime.TryParse(e.Value?.ToString(), out var value) ? value : null)" />
@@ -384,10 +401,10 @@ else if (_arrest is not null)
                             }
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">Sex</label>
+                            <label for="arrest-details-sex" class="form-label mb-1">Sex</label>
                             @if (_modifyMode)
                             {
-                                <PicklistSelect PicklistType="@PicklistTypes.Sex" @bind-Value="_editAtTimeOfSexId" />
+                                <PicklistSelect Id="arrest-details-sex" PicklistType="@PicklistTypes.Sex" @bind-Value="_editAtTimeOfSexId" />
                             }
                             else
                             {
@@ -395,10 +412,10 @@ else if (_arrest is not null)
                             }
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">Race</label>
+                            <label for="arrest-details-race" class="form-label mb-1">Race</label>
                             @if (_modifyMode)
                             {
-                                <PicklistSelect PicklistType="@PicklistTypes.Race" @bind-Value="_editAtTimeOfRaceId" />
+                                <PicklistSelect Id="arrest-details-race" PicklistType="@PicklistTypes.Race" @bind-Value="_editAtTimeOfRaceId" />
                             }
                             else
                             {
@@ -422,10 +439,10 @@ else if (_arrest is not null)
                             }
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">Deceased Date</label>
+                            <label for="arrest-details-deceased-date" class="form-label mb-1">Deceased Date</label>
                             @if (_modifyMode)
                             {
-                                <input type="date"
+                                <input id="arrest-details-deceased-date" type="date"
                                        class="form-control form-control-sm"
                                        value="@(_editAtTimeOfDeceasedDate.HasValue ? _editAtTimeOfDeceasedDate.Value.ToString("yyyy-MM-dd") : "")"
                                        @onchange="@(e => _editAtTimeOfDeceasedDate = DateTime.TryParse(e.Value?.ToString(), out var value) ? value : null)" />
@@ -436,26 +453,26 @@ else if (_arrest is not null)
                             }
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">Height (in)</label>
-                            <input type="number"
+                            <label for="arrest-details-height-in" class="form-label mb-1">Height (in)</label>
+                            <input id="arrest-details-height-in" type="number"
                                    class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                    readonly="@(!_modifyMode)"
                                    @bind="_editAtTimeOfHeightInches"
                                    placeholder="—" />
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">Weight (lbs)</label>
-                            <input type="number"
+                            <label for="arrest-details-weight-lbs" class="form-label mb-1">Weight (lbs)</label>
+                            <input id="arrest-details-weight-lbs" type="number"
                                    class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                    readonly="@(!_modifyMode)"
                                    @bind="_editAtTimeOfWeightLbs"
                                    placeholder="—" />
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">Hair Color</label>
+                            <label for="arrest-details-hair-color" class="form-label mb-1">Hair Color</label>
                             @if (_modifyMode)
                             {
-                                <PicklistSelect PicklistType="@PicklistTypes.HairColor" @bind-Value="_editAtTimeOfHairColorId" />
+                                <PicklistSelect Id="arrest-details-hair-color" PicklistType="@PicklistTypes.HairColor" @bind-Value="_editAtTimeOfHairColorId" />
                             }
                             else
                             {
@@ -463,10 +480,10 @@ else if (_arrest is not null)
                             }
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">Eye Color</label>
+                            <label for="arrest-details-eye-color" class="form-label mb-1">Eye Color</label>
                             @if (_modifyMode)
                             {
-                                <PicklistSelect PicklistType="@PicklistTypes.EyeColor" @bind-Value="_editAtTimeOfEyeColorId" />
+                                <PicklistSelect Id="arrest-details-eye-color" PicklistType="@PicklistTypes.EyeColor" @bind-Value="_editAtTimeOfEyeColorId" />
                             }
                             else
                             {
@@ -474,39 +491,39 @@ else if (_arrest is not null)
                             }
                         </div>
                         <div class="col-sm-6 col-md-4">
-                            <label class="form-label mb-1">SSN</label>
-                            <SsnField @bind-Value="_editAtTimeOfSocialSecurityNumber" Editable="_modifyMode"
+                            <label for="arrest-details-ssn" class="form-label mb-1">SSN</label>
+                            <SsnField Id="arrest-details-ssn" @bind-Value="_editAtTimeOfSocialSecurityNumber" Editable="_modifyMode"
                                       ReadOnlyClass="form-control-plaintext form-control-sm ps-0 mb-0" />
                         </div>
                         <div class="col-sm-6 col-md-4">
-                            <label class="form-label mb-1">FBI #</label>
-                            <input type="text"
+                            <label for="arrest-details-fbi" class="form-label mb-1">FBI #</label>
+                            <input id="arrest-details-fbi" type="text"
                                    class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                    readonly="@(!_modifyMode)"
                                    @bind="_editAtTimeOfFbiNumber"
                                    placeholder="—" />
                         </div>
                         <div class="col-sm-6 col-md-4">
-                            <label class="form-label mb-1">Local #</label>
-                            <input type="text"
+                            <label for="arrest-details-local" class="form-label mb-1">Local #</label>
+                            <input id="arrest-details-local" type="text"
                                    class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                    readonly="@(!_modifyMode)"
                                    @bind="_editAtTimeOfLocalNumber"
                                    placeholder="—" />
                         </div>
                         <div class="col-sm-6 col-md-6">
-                            <label class="form-label mb-1">DL Number</label>
-                            <input type="text"
+                            <label for="arrest-details-dl-number" class="form-label mb-1">DL Number</label>
+                            <input id="arrest-details-dl-number" type="text"
                                    class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                    readonly="@(!_modifyMode)"
                                    @bind="_editAtTimeOfDriversLicenseNumber"
                                    placeholder="—" />
                         </div>
                         <div class="col-sm-6 col-md-6">
-                            <label class="form-label mb-1">DL State</label>
+                            <label for="arrest-details-dl-state" class="form-label mb-1">DL State</label>
                             @if (_modifyMode)
                             {
-                                <StateSelect @bind-Value="_editAtTimeOfDriversLicenseStateId" />
+                                <StateSelect Id="arrest-details-dl-state" @bind-Value="_editAtTimeOfDriversLicenseStateId" />
                             }
                             else
                             {
@@ -551,7 +568,7 @@ else if (_arrest is not null)
                                           ExtensionChanged="@(value => _editAtTimeOfOtherPhoneExtension = value)" />
                     </div>
                     <div class="col-12">
-                        <label class="form-label mb-1">Primary Address Link</label>
+                        <label for="arrest-details-primary-address-link" class="form-label mb-1">Primary Address Link</label>
                         <div class="d-flex align-items-center gap-2 mb-1">
                             @if (_editAtTimeOfPrimaryLocationRecordNumber.HasValue)
                             {
@@ -565,7 +582,7 @@ else if (_arrest is not null)
                         </div>
                         @if (_modifyMode)
                         {
-                            <InputTextArea class="form-control" @bind-Value="_editAtTimeOfPrimaryLocationAddress" rows="2" />
+                            <InputTextArea id="arrest-details-primary-address-link" class="form-control" @bind-Value="_editAtTimeOfPrimaryLocationAddress" rows="2" />
                         }
                         else
                         {
@@ -573,7 +590,7 @@ else if (_arrest is not null)
                         }
                     </div>
                     <div class="col-12">
-                        <label class="form-label mb-1">Secondary Address Link</label>
+                        <label for="arrest-details-secondary-address-link" class="form-label mb-1">Secondary Address Link</label>
                         <div class="d-flex align-items-center gap-2 mb-1">
                             @if (_editAtTimeOfSecondaryLocationRecordNumber.HasValue)
                             {
@@ -587,7 +604,7 @@ else if (_arrest is not null)
                         </div>
                         @if (_modifyMode)
                         {
-                            <InputTextArea class="form-control" @bind-Value="_editAtTimeOfSecondaryLocationAddress" rows="2" />
+                            <InputTextArea id="arrest-details-secondary-address-link" class="form-control" @bind-Value="_editAtTimeOfSecondaryLocationAddress" rows="2" />
                         }
                         else
                         {
@@ -680,7 +697,7 @@ else if (_arrest is not null)
         @if (_modifyMode)
         {
             <div class="record-link-picker">
-                <select class="form-select form-select-sm" @bind="_linkIncidentId">
+                <select class="form-select form-select-sm" @bind="_linkIncidentId" aria-label="Incident to link">
                     <option value="@Guid.Empty">— select incident to link —</option>
                     @if (_allIncidents is not null)
                     {
@@ -833,6 +850,8 @@ else if (_arrest is not null)
     // Mirrors [RequiresRole(RoleGroups.RecordWriters)] on Acquire*Lock, so the Modify shortcut and
     // ?autoModify don't send a command the server will refuse. The buttons use <AuthorizeView>.
     private bool _canWrite;
+    // Mirrors [RequiresRole(RoleGroups.AdminOrSupervisor)] on the SoftDelete command.
+    private bool _canDelete;
 
     protected override async Task OnInitializedAsync()
     {
@@ -841,6 +860,7 @@ else if (_arrest is not null)
         await LoadAsync();
         await LoadLockTimeoutAsync();
         _canWrite = await AuthState.IsInRoleGroupAsync(RoleGroups.RecordWriters);
+        _canDelete = await AuthState.IsInRoleGroupAsync(RoleGroups.AdminOrSupervisor);
 
         if (AutoModify && _canWrite)
             await EnterModifyModeAsync();
@@ -974,12 +994,35 @@ else if (_arrest is not null)
         }
     }
 
-    private async Task EnterModifyModeAsync()
+    private Task EnterModifyModeAsync() => StartModifyModeAsync(acquireLock: true);
+
+    // After "Take over lock" this user already holds the lock (#127).
+    private Task ModifyAfterTakeoverAsync() => StartModifyModeAsync(acquireLock: false);
+
+    // The lock was released or expired before the takeover: the page now offers Modify.
+    private async Task LockFreedAsync(string message)
+    {
+        _actionError = message;
+        await LoadAsync();
+    }
+
+    // A refused save, renew or release says who took the lock over, and why (#127).
+    private async Task ShowLockLossAsync(Exception ex)
+    {
+        if (await RecordLocks.DescribeLockLossAsync(_arrestId, ex) is { } notice)
+            _actionError = notice;
+    }
+
+    private async Task StartModifyModeAsync(bool acquireLock)
     {
         _actionError = null;
         try
         {
-            await ArrestService.AcquireLockAsync(_arrestId);
+            if (acquireLock)
+                await ArrestService.AcquireLockAsync(_arrestId);
+            // Reload before filling the form: the holder may have saved since this page loaded, and after a
+            // takeover (#127) the form must start from what they saved, or this user's Save would undo it.
+            await LoadAsync();
             EnsureAgencySelectionLock();
             _modifyMode = true;
             _editNameId                    = _arrest?.NameId;
@@ -995,7 +1038,7 @@ else if (_arrest is not null)
             LoadAtTimeOfName(_arrest?.AtTimeOfName);
             _editSnapshot = ComputeEditSnapshot();
             StartLockTimer();
-            await LoadAsync();
+            _allIncidents = await IncidentService.GetByJurisdictionAsync();   // the link picker, shown in modify mode
         }
         catch (Exception ex)
         {
@@ -1009,7 +1052,7 @@ else if (_arrest is not null)
         _modifyMode = false;
         ReleaseAgencySelectionLock();
         ClearPendingChanges();
-        try { await ArrestService.ReleaseLockAsync(_arrestId); } catch { /* best-effort */ }
+        try { await ArrestService.ReleaseLockAsync(_arrestId); } catch (Exception ex) { await ShowLockLossAsync(ex); }
         await LoadAsync();
     }
 
@@ -1162,7 +1205,10 @@ else if (_arrest is not null)
                 _pendingIncidentLinkRemoves.ToArray(),
                 _pendingChargeAdds.Keys.ToArray(),
                 _pendingChargeRemoves.ToArray(),
-                BuildAtTimeOfNameInput());
+                BuildAtTimeOfNameInput(),
+                // #134: the zone the arrest time input is labelled with, which this circuit's clock may still hold
+                // after an admin changes the agency's zone; a time entered is read in it.
+                AgencyTimeZone.IanaId(Clock.TimeZone));
             await LoadAsync();
             _editSnapshot = ComputeEditSnapshot();
             ClearPendingChanges();
@@ -1170,7 +1216,7 @@ else if (_arrest is not null)
         }
         catch (Exception ex)
         {
-            _actionError = ex.Message;
+            _actionError = await RecordLocks.DescribeLockLossAsync(_arrestId, ex) ?? ex.Message;
             try { await LoadAsync(); } catch { _actionError += " (State may be out of sync — please refresh the page.)"; }
         }
     }
@@ -1331,7 +1377,12 @@ else if (_arrest is not null)
         _renewing = true;
         _lastServerRenewUtc = now;
         try { await ArrestService.RenewLockAsync(_arrestId); }
-        catch { /* best-effort; the cleanup sweep honors the last successful renew */ }
+        catch (Exception ex)
+        {
+            // Best-effort; the cleanup sweep honors the last successful renew. A lock taken
+            // over by someone else is said straight away (#127).
+            await ShowLockLossAsync(ex);
+        }
         finally { _renewing = false; }
     }
 
@@ -1341,10 +1392,60 @@ else if (_arrest is not null)
         _lockTimeout = LockTimeout.FromConfigValue(cfg?.Value);
     }
 
-    private Task OpenAsync()        => RunActionAsync(() => ArrestService.OpenAsync(_arrestId), "Arrest opened.");
-    private Task CloseAsync()       => RunActionAsync(() => ArrestService.CloseAsync(_arrestId), "Arrest closed.");
-    private Task ArchiveAsync()     => RunActionAsync(() => ArrestService.ArchiveAsync(_arrestId), "Arrest archived.");
-    private Task FinalizeAsync()    => RunActionAsync(() => ArrestService.FinalizeAsync(_arrestId), "Arrest finalized.");
+    // Status changes ask first (#132). The commands still check the lifecycle and the lock.
+    private enum ArrestTransition { Open, Finalize, Close, Archive }
+
+    private ArrestTransition? _pendingTransition;
+    private bool _transitionRunning;
+
+    private string ArrestLabel => string.IsNullOrWhiteSpace(_arrest?.ArrestNum) ? $"#{RecordNumber}" : _arrest.ArrestNum;
+
+    private string TransitionTitle => _pendingTransition switch
+    {
+        ArrestTransition.Open     => "Open Arrest",
+        ArrestTransition.Finalize => "Finalize Arrest",
+        ArrestTransition.Close    => "Close Arrest",
+        ArrestTransition.Archive  => "Archive Arrest",
+        _                         => "Change Arrest Status",
+    };
+
+    private string TransitionMessage => _pendingTransition switch
+    {
+        ArrestTransition.Open     => $"Open arrest {ArrestLabel}? Its status changes from Draft to Open.",
+        ArrestTransition.Finalize => $"Finalize arrest {ArrestLabel}? It is marked final.",
+        ArrestTransition.Close    => $"Close arrest {ArrestLabel}? Its status changes from Open to Closed.",
+        ArrestTransition.Archive  => $"Archive arrest {ArrestLabel}? Its status changes from Closed to Archived.",
+        _                         => string.Empty,
+    };
+
+    private void RequestTransition(ArrestTransition transition)
+    {
+        _actionError = null;
+        _pendingTransition = transition;
+    }
+
+    private async Task ConfirmTransitionAsync()
+    {
+        if (_transitionRunning || _pendingTransition is not { } transition)
+            return;
+
+        _pendingTransition = null;
+        _transitionRunning = true;
+        try
+        {
+            await (transition switch
+            {
+                ArrestTransition.Open     => RunActionAsync(() => ArrestService.OpenAsync(_arrestId), "Arrest opened."),
+                ArrestTransition.Finalize => RunActionAsync(() => ArrestService.FinalizeAsync(_arrestId), "Arrest finalized."),
+                ArrestTransition.Close    => RunActionAsync(() => ArrestService.CloseAsync(_arrestId), "Arrest closed."),
+                _                         => RunActionAsync(() => ArrestService.ArchiveAsync(_arrestId), "Arrest archived."),
+            });
+        }
+        finally
+        {
+            _transitionRunning = false;
+        }
+    }
 
     private async Task SoftDeleteAsync()
     {

@@ -16,6 +16,12 @@ internal static class TestAgencyClocks
         new AgencyTenant(Guid.NewGuid()),
         new FixedTimeProvider(utcNow));
 
+    /// <summary>An agency in <paramref name="zoneId"/> at a fixed UTC instant.</summary>
+    public static IAgencyWallClock InZone(string zoneId, DateTime utcNow) => new AgencyWallClock(
+        new FixedZone(TimeZoneInfo.FindSystemTimeZoneById(zoneId)),
+        new AgencyTenant(Guid.NewGuid()),
+        new FixedTimeProvider(utcNow));
+
     private sealed class FixedZone(TimeZoneInfo zone) : IAgencyTimeZoneProvider
     {
         public TimeZoneInfo GetTimeZone(Guid agencyId) => zone;

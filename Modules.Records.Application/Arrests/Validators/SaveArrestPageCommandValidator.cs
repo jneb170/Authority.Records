@@ -1,6 +1,7 @@
 using FluentValidation;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
+using Modules.Records.Application.Common;
 
 namespace Modules.Records.Application.Arrests.Validators;
 
@@ -16,7 +17,8 @@ public sealed class SaveArrestPageCommandValidator : AbstractValidator<SaveArres
 
         RuleFor(x => x.ArrestedAt)
             .NotEmpty().WithMessage("Arrest date is required.")
-            .LessThanOrEqualTo(_ => agencyClock.Now).WithMessage("Arrest date cannot be in the future.");
+            // Compared in the zone the handler reads the time in, which is the screen's (#134).
+            .LessThanOrEqualTo(x => agencyClock.NowIn(x.EntryTimeZoneId)).WithMessage("Arrest date cannot be in the future.");
 
         RuleFor(x => x.IncidentIdsToAdd)
             .Must(ids => ids is null || ids.All(id => id != Guid.Empty))
@@ -46,5 +48,9 @@ public sealed class SaveArrestPageCommandValidator : AbstractValidator<SaveArres
             RuleFor(x => x.AtTimeOfName!.LastOrBusinessName)
                 .NotEmpty().WithMessage("At Time Of last or business name is required.");
         });
+
+        RuleFor(x => x.EntryTimeZoneId)
+            .Must(EntryTimeZone.IsValid)
+            .WithMessage(EntryTimeZone.InvalidMessage);
     }
 }

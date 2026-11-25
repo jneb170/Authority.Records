@@ -46,6 +46,10 @@
             <span class="dashboard-metric-label">New citations</span>
             <strong>@(_counts?.NewCitations ?? 0)</strong>
             <span class="dashboard-metric-detail">@CountsWindowLabel</span>
+            @if (_counts?.CitationsNeedingCorrection > 0)
+            {
+                <a class="dashboard-metric-detail" href="/citations?issued=correction" data-testid="citations-needing-correction">@_counts!.CitationsNeedingCorrection issued need correction</a>
+            }
         </div>
         <div class="dashboard-metric-card">
             <span class="dashboard-metric-label">Mapped events</span>
@@ -170,6 +174,7 @@
                                 <th>Record</th>
                                 <th>Status</th>
                                 <th>Activity</th>
+                                <th>By</th>
                                 <th>Date / Time</th>
                             </tr>
                         </thead>
@@ -197,6 +202,16 @@
                                         else
                                         {
                                             <span class="text-primary fw-semibold">Modified</span>
+                                        }
+                                    </td>
+                                    <td class="dashboard-activity-by">
+                                        @if (item.ActedBy is not null)
+                                        {
+                                            @item.ActedBy
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted" title="No name on record for this user">—</span>
                                         }
                                     </td>
                                     <td class="text-nowrap">@Clock.Format(item.LastActivityAt, "MM/dd/yyyy h:mm tt", withZone: true)</td>

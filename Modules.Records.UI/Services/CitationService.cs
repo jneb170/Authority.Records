@@ -12,7 +12,10 @@ using Modules.Records.Application.Citations.Commands.UnlinkCitationFromIncident;
 using Modules.Records.Application.Citations.Commands.UpdateCitationDetails;
 using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.Citations.Queries.GetCitationByRecordNumber;
+using Modules.Records.Application.Citations.Queries.GetCitationChargeStatute;
 using Modules.Records.Application.Citations.Queries.GetCitationIssueProblems;
+using Modules.Records.Application.Citations.Queries.GetCitationIssueWarnings;
+using Modules.Records.Application.Citations.Queries.GetCitationPrintNotices;
 using Modules.Records.Application.Citations.Queries.GetCitationsByIncident;
 using Modules.Records.Application.Citations.Queries.GetCitationsByJurisdiction;
 using Modules.Records.Application.Citations.Queries.GetCitationsPage;
@@ -43,8 +46,8 @@ public sealed class CitationService : ICitationService
     public Task<IReadOnlyList<CitationDto>> GetByJurisdictionAsync() =>
         _sender.Send(new GetCitationsByJurisdictionQuery());
 
-    public Task<PagedResult<CitationDto>> GetPageAsync(GetCitationsPageQuery query) =>
-        _sender.Send(query);
+    public Task<PagedResult<CitationDto>> GetPageAsync(GetCitationsPageQuery query, CancellationToken cancellationToken = default) =>
+        _sender.Send(query, cancellationToken);
 
     public Task<IReadOnlyList<CitationDto>> GetByIncidentAsync(Guid incidentId) =>
         _sender.Send(new GetCitationsByIncidentQuery(incidentId));
@@ -76,6 +79,15 @@ public sealed class CitationService : ICitationService
     public Task<IReadOnlyList<CitationIssueProblem>?> GetIssueProblemsAsync(Guid id) =>
         _sender.Send(new GetCitationIssueProblemsQuery(id));
 
+    public Task<IReadOnlyList<CitationIssueProblem>?> GetIssueWarningsAsync(Guid id) =>
+        _sender.Send(new GetCitationIssueWarningsQuery(id));
+
+    public Task<CitationChargeStatuteDto?> GetChargeStatuteAsync(Guid id) =>
+        _sender.Send(new GetCitationChargeStatuteQuery(id));
+
+    public Task<CitationPrintNoticesDto> GetPrintNoticesAsync() =>
+        _sender.Send(new GetCitationPrintNoticesQuery());
+
     public Task UpdateDetailsAsync(Guid id, Guid? defendantNameId, string description, DateTime issueDate, Guid? courtId = null, string citationNum = "", Guid? locationId = null, NameSnapshotInput? atTimeOfName = null, CitationOfficerProfileInput? officerProfile = null, CitationTexasDetailsInput? texasDetails = null, CitationVehicleInput? vehicle = null) =>
         _sender.Send(new UpdateCitationDetailsCommand(id, defendantNameId, description, issueDate, courtId, citationNum, locationId, atTimeOfName, officerProfile, texasDetails, vehicle));
 
@@ -96,7 +108,8 @@ public sealed class CitationService : ICitationService
         IReadOnlyCollection<Guid>? incidentIdsToAdd = null,
         IReadOnlyCollection<Guid>? incidentIdsToRemove = null,
         IReadOnlyCollection<Guid>? chargeIdsToAdd = null,
-        IReadOnlyCollection<Guid>? chargeIdsToRemove = null) =>
+        IReadOnlyCollection<Guid>? chargeIdsToRemove = null,
+        string? entryTimeZoneId = null) =>
         _sender.Send(new SaveCitationPageCommand(
             id,
             defendantNameId,
@@ -114,7 +127,8 @@ public sealed class CitationService : ICitationService
             incidentIdsToAdd,
             incidentIdsToRemove,
             chargeIdsToAdd,
-            chargeIdsToRemove));
+            chargeIdsToRemove,
+            entryTimeZoneId));
 
     public Task AcquireLockAsync(Guid id) =>
         _sender.Send(new AcquireCitationLockCommand(id));

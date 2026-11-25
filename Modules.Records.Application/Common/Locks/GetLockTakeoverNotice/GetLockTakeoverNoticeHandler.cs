@@ -1,0 +1,85 @@
+using System.Text.Json;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Abstractions;
+
+namespace Modules.Records.Application.Common.Locks.GetLockTakeoverNotice;
+
+/// <summary>
+/// Reads the record's most recent takeover of the current user's lock from the audit trail, where the
+/// takeover is recorded with the previous holder (see <c>LockOverriddenDomainEvent</c>). It answers only
+/// the user the lock was taken from, and only until they lock the record again; a later takeover from
+/// someone else does not hide it.
+/// </summary>
+public sealed class GetLockTakeoverNoticeHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenantProvider,
+    IUserLookupService users)
+    : IRequestHandler<GetLockTakeoverNoticeQuery, LockTakeoverNoticeDto?>
+{
+    private const string LockOverridden = "LockOverridden";
+    private const string LockAcquired = "LockAcquired";
+
+    public async Task<LockTakeoverNoticeDto?> Handle(GetLockTakeoverNoticeQuery request, CancellationToken cancellationToken)
+    {
+        var me = tenantProvider.GetUserId();
+        if (me == Guid.Empty)
+            return null;
+
+        // The latest takeover of this user's lock, not just the latest takeover: when the lock was taken over
+        // again since, from whoever took it from this user, this user still needs to hear who took it from them.
+        // The previous holder is in the payload, so it is read here; a record is taken over only a few times.
+        var takeovers = await db.AuditLogReadModels
+            .AsNoTracking()
+            .Where(a => a.AggregateId == request.RecordId && a.ActionType == LockOverridden && a.UserId != null)
+            .OrderByDescending(a => a.OccurredOnUtc)
+            .Select(a => new { a.UserId, a.UserDisplayName, a.OccurredOnUtc, a.Payload })
+            .ToListAsync(cancellationToken);
+
+        foreach (var takeover in takeovers)
+        {
+            if (takeover.UserId is not { } takenBy
+                || !TryReadPayload(takeover.Payload, out var previousHolder, out var reason)
+                || previousHolder != me)
+                continue;
+
+            // Locked again since: whatever refused this user now is not that takeover.
+            var reacquired = await db.AuditLogReadModels
+                .AsNoTracking()
+                .AnyAsync(a =>
+                    a.AggregateId == request.RecordId &&
+                    a.ActionType == LockAcquired &&
+                    a.UserId == me &&
+                    a.OccurredOnUtc > takeover.OccurredOnUtc,
+                    cancellationToken);
+            if (reacquired)
+                return null;
+
+            var name = takeover.UserDisplayName ?? await users.GetDisplayNameAsync(takenBy, cancellationToken);
+            return new LockTakeoverNoticeDto(takenBy, name, takeover.OccurredOnUtc, reason);
+        }
+
+        return null;
+    }
+
+    private static bool TryReadPayload(string payload, out Guid previousHolder, out string reason)
+    {
+        previousHolder = Guid.Empty;
+        reason = string.Empty;
+        try
+        {
+            using var doc = JsonDocument.Parse(payload);
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("PreviousHolderUserId", out var holder) || !holder.TryGetGuid(out previousHolder))
+                return false;
+            if (root.TryGetProperty("Reason", out var r) && r.ValueKind == JsonValueKind.String)
+                reason = r.GetString() ?? string.Empty;
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+}

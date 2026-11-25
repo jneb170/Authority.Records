@@ -43,8 +43,8 @@ public sealed class ArrestService : IArrestService
     public Task<IReadOnlyList<ArrestDto>> GetByJurisdictionAsync() =>
         _sender.Send(new GetArrestsByJurisdictionQuery());
 
-    public Task<PagedResult<ArrestDto>> GetPageAsync(GetArrestsPageQuery query) =>
-        _sender.Send(query);
+    public Task<PagedResult<ArrestDto>> GetPageAsync(GetArrestsPageQuery query, CancellationToken cancellationToken = default) =>
+        _sender.Send(query, cancellationToken);
 
     public Task<IReadOnlyList<ArrestDto>> GetByIncidentAsync(Guid incidentId) =>
         _sender.Send(new GetArrestsByIncidentQuery(incidentId));
@@ -97,7 +97,8 @@ public sealed class ArrestService : IArrestService
         IReadOnlyCollection<Guid>? incidentIdsToRemove = null,
         IReadOnlyCollection<Guid>? chargeIdsToAdd = null,
         IReadOnlyCollection<Guid>? chargeIdsToRemove = null,
-        NameSnapshotInput? atTimeOfName = null) =>
+        NameSnapshotInput? atTimeOfName = null,
+        string? entryTimeZoneId = null) =>
         _sender.Send(new SaveArrestPageCommand(
             id,
             nameId,
@@ -110,7 +111,8 @@ public sealed class ArrestService : IArrestService
             incidentIdsToRemove,
             chargeIdsToAdd,
             chargeIdsToRemove,
-            atTimeOfName));
+            atTimeOfName,
+            entryTimeZoneId));
 
     public Task AcquireLockAsync(Guid id) =>
         _sender.Send(new AcquireArrestLockCommand(id));

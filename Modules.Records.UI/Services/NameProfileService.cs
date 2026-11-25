@@ -24,8 +24,11 @@ public sealed class NameProfileService(ISender sender) : INameProfileService
     public Task<Guid> SaveAdditionalDateOfBirthAsync(Guid nameId, Guid? itemId, DateTime dateOfBirth) =>
         sender.Send(new SaveNameAdditionalDateOfBirthCommand(nameId, itemId, dateOfBirth));
 
-    public Task<Guid> SaveIdentifierAsync(Guid nameId, Guid? itemId, Guid identifierTypeId, string value, string? issuingAuthority) =>
-        sender.Send(new SaveNameIdentifierCommand(nameId, itemId, identifierTypeId, value, issuingAuthority));
+    public Task<Guid> SaveIdentifierAsync(
+        Guid nameId, Guid? itemId, Guid identifierTypeId, string value, string? issuingAuthority,
+        IReadOnlyList<Guid>? reviewedMatchNameIds = null, string? notDuplicateReason = null) =>
+        sender.Send(new SaveNameIdentifierCommand(nameId, itemId, identifierTypeId, value, issuingAuthority,
+            ReviewedMatchNameIds: reviewedMatchNameIds, NotDuplicateReason: notDuplicateReason));
 
     public Task<Guid> SaveScarMarkTattooAsync(Guid nameId, Guid? itemId, Guid? typeId, Guid? bodyLocationId, string description) =>
         sender.Send(new SaveNameScarMarkTattooCommand(nameId, itemId, typeId, bodyLocationId, description));

@@ -69,11 +69,26 @@ public sealed class OutboxMessage
         ProcessingStartedOnUtc = DateTime.UtcNow;
     }
 
+    /// <summary>
+    /// Gives up the claim without counting an attempt, so the message can be picked up again
+    /// straight away (used when the processor is shutting down mid-message).
+    /// </summary>
+    public void ReleaseClaim()
+    {
+        ProcessingStartedOnUtc = null;
+    }
+
     public void MarkProcessed()
     {
         ProcessedOnUtc = DateTime.UtcNow;
         ProcessingStartedOnUtc = null;
         Error = null;
+    }
+
+    //visible to Infrastructure.Integration for testing abandoned claims
+    internal void MarkProcessing(DateTime startedOnUtc)
+    {
+        ProcessingStartedOnUtc = startedOnUtc;
     }
 
     //visible to Infrastructure.Integration for testing expired messages
@@ -101,6 +116,26 @@ public sealed class OutboxMessage
         NextRetryOnUtc = DateTime.UtcNow.AddSeconds(delaySeconds);
     }
 
+    /// <summary>
+    /// Takes over a claim that expired without its outcome being recorded, counting it as a failed attempt.
+    /// The processor that held it stopped or crashed mid-delivery, and nothing else counts that attempt: a
+    /// message whose handler kills the process would otherwise be redelivered after every restart, forever.
+    /// Unless that was the last attempt the message is claimed again at once (the claim timeout has already
+    /// delayed it); on the last attempt it is failed permanently instead, for the dead letter queue.
+    /// </summary>
+    public void ReclaimAbandoned(int maxRetries)
+    {
+        MarkFailed(
+            $"Claim abandoned: processing started at {ProcessingStartedOnUtc:O} UTC but no outcome was recorded (the processor stopped or crashed).",
+            maxRetries);
+
+        if (IsFailedPermanently)
+            return;
+
+        NextRetryOnUtc = null;
+        MarkProcessing();
+    }
+
     public static OutboxMessage FromDeadLetter(DeadLetterMessage deadLetterMessage)
     {
         ArgumentNullException.ThrowIfNull(deadLetterMessage);
@@ -115,9 +150,14 @@ public sealed class OutboxMessage
         };
     }
 
-    public bool CanBeProcessed() => 
-        ProcessedOnUtc == null 
+    /// <summary>
+    /// Whether the outbox processor may claim this message at <paramref name="nowUtc"/>: not yet
+    /// processed or dead, not waiting out a retry delay, and either unclaimed or claimed longer
+    /// ago than <paramref name="claimTimeout"/> (an abandoned claim).
+    /// </summary>
+    public bool CanBeProcessed(DateTime nowUtc, TimeSpan claimTimeout) =>
+        ProcessedOnUtc == null
         && !IsFailedPermanently
-        && ProcessingStartedOnUtc == null
-        && (NextRetryOnUtc == null || NextRetryOnUtc <= DateTime.UtcNow);
+        && (ProcessingStartedOnUtc == null || ProcessingStartedOnUtc < nowUtc - claimTimeout)
+        && (NextRetryOnUtc == null || NextRetryOnUtc <= nowUtc);
 }

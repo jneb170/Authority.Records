@@ -1,0 +1,52 @@
+@page "/Error/404"
+@attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
+@layout Shared.NotFoundLayout
+@inject IHttpContextAccessor HttpContextAccessor
+
+@*
+    The app's not-found page (issue #129), the Router's NotFoundPage. Three ways in:
+    - In-app navigation to an address with no page: the Router shows it in place.
+    - A full page load of such an address: there is no endpoint, so the 404 is re-executed through
+      UseStatusCodePagesWithReExecute("/Error/{0}") to this route. Its literal "404" takes precedence over
+      Pages/Error.cshtml's "/Error/{statusCode:int?}", which keeps every other status code and exceptions.
+    - A full page load of a record that doesn't resolve: Components/RecordNotFound marks the response 404 and
+      leaves its message on the request (Blazor drops the body of a 404), so this page shows "Incident not
+      found" inside the layout rather than the generic message. A missing record and another agency's read
+      the same.
+*@
+
+<AppPageTitle Title="@Text.Title" />
+
+<div class="empty-state" role="alert" data-not-found="@(RecordText is null ? "page" : "record")">
+    <i class="bi @(RecordText is null ? "bi-signpost-split" : "bi-search")" aria-hidden="true"></i>
+    <h1 class="h4">@Text.Title</h1>
+    <p>@Text.Message</p>
+    <a href="@Text.ButtonUrl" class="btn btn-primary">@Text.ButtonText</a>
+</div>
+
+@code {
+    private RecordNotFoundText? RecordText { get; set; }
+
+    private PageText Text => RecordText is { } r
+        ? new PageText(r.Title, r.Message, r.ButtonUrl, r.ButtonText)
+        : new PageText(
+            "Page not found",
+            "There's nothing at this address. Check the link, or head back to the dashboard.",
+            "/",
+            "Back to the dashboard");
+
+    protected override void OnInitialized()
+    {
+        // HttpContext is the real request only while prerendering; in an interactive circuit it may be stale.
+        if (RendererInfo.IsInteractive || HttpContextAccessor.HttpContext is not { } httpContext)
+            return;
+
+        RecordText = RecordNotFoundText.From(httpContext);
+
+        // A re-executed 404 already says 404. A direct visit to this address must not answer 200.
+        if (!httpContext.Response.HasStarted)
+            httpContext.Response.StatusCode = StatusCodes.Status404NotFound;
+    }
+
+    private sealed record PageText(string Title, string Message, string ButtonUrl, string ButtonText);
+}

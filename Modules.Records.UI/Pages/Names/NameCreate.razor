@@ -6,8 +6,10 @@
 @inject IKeyboardShortcutService ShortcutService
 @inject NavigationManager Nav
 @inject NameAutoLinkNotice AutoLinkNotice
+@inject IDriversLicenseScanService ScanService
 @using Modules.Records.Domain.Common
 @using Modules.Records.Application.Names.Commands.CreateName
+@using Modules.Records.Application.Names.DriversLicenseScan
 
 <AppPageTitle Title="New Name" />
 
@@ -22,10 +24,21 @@
 
 <StatusMessage Kind="error" Message="@_vm.ErrorMessage" OnDismiss="() => _vm.ErrorMessage = null" />
 
+@if (_createdWithoutAddress is { } created)
+{
+    @* The name exists; only the card's address failed. Don't offer to create it again. *@
+    <div class="alert alert-warning" role="alert">
+        Name @created.RecordNumber was created, but the address from the license could not be added: @created.Reason
+        <a class="alert-link ms-1" href="@($"/names/{created.RecordNumber}?autoModify=true")">Open the name</a> to add it under Addresses.
+    </div>
+}
+
 <div class="record-form-shell">
 <EditForm Model="_vm" OnValidSubmit="SubmitAsync">
     <DataAnnotationsValidator />
     <ValidationSummary class="record-validation-summary" />
+
+    <DriversLicenseScanPanel IdPrefix="name-create-scan" OnScanned="ApplyScan" OnCleared="ForgetScan" @bind-AddAddress="_addScannedAddress" />
 
     <div class="card record-form-card mb-3">
         <div class="card-body">
@@ -33,18 +46,18 @@
             <p class="record-form-note">Start with the primary identity fields. Additional descriptors can be completed now or added later during case work.</p>
             <div class="row g-3">
                 <div class="col-sm-6">
-                    <label class="form-label">Name Type <span class="text-danger">*</span></label>
-                    <select class="form-select" @bind="_vm.NameType">
+                    <label for="name-create-name-type" class="form-label">Name Type <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
+                    <select id="name-create-name-type" class="form-select" @bind="_vm.NameType">
                         <option value="@NameTypes.Person">Person</option>
                         <option value="@NameTypes.Business">Business</option>
                     </select>
                 </div>
                 <div class="col-sm-6">
-                    <label class="form-label">
+                    <label for="name-create-last-or-business-name" class="form-label">
                         @(_vm.IsPerson ? "Last Name" : "Business Name")
-                        <span class="text-danger">*</span>
+                        <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span>
                     </label>
-                    <InputText class="form-control" @bind-Value="_vm.LastOrBusinessName"
+                    <InputText id="name-create-last-or-business-name" class="form-control" @bind-Value="_vm.LastOrBusinessName"
                                @bind-Value:after="() => _vm.LastOrBusinessName = NameCaseConverter.ToNameCase(_vm.LastOrBusinessName) ?? string.Empty"
                                placeholder="@(_vm.IsPerson ? "Last name" : "Business name")" />
                     <ValidationMessage For="() => _vm.LastOrBusinessName" />
@@ -53,28 +66,28 @@
                 @if (_vm.IsPerson)
                 {
                     <div class="col-sm-6">
-                        <label class="form-label">First Name</label>
-                        <InputText class="form-control" @bind-Value="_vm.FirstName"
+                        <label for="name-create-first-name" class="form-label">First Name</label>
+                        <InputText id="name-create-first-name" class="form-control" @bind-Value="_vm.FirstName"
                                    @bind-Value:after="() => _vm.FirstName = NameCaseConverter.ToNameCase(_vm.FirstName)" />
                     </div>
                     <div class="col-sm-6">
-                        <label class="form-label">Middle Name</label>
-                        <InputText class="form-control" @bind-Value="_vm.MiddleName"
+                        <label for="name-create-middle-name" class="form-label">Middle Name</label>
+                        <InputText id="name-create-middle-name" class="form-control" @bind-Value="_vm.MiddleName"
                                    @bind-Value:after="() => _vm.MiddleName = NameCaseConverter.ToNameCase(_vm.MiddleName)" />
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label">Suffix</label>
-                        <PicklistSelect PicklistType="@PicklistTypes.Suffix" @bind-Value="_vm.SuffixId" />
+                        <label for="name-create-suffix" class="form-label">Suffix</label>
+                        <PicklistSelect Id="name-create-suffix" PicklistType="@PicklistTypes.Suffix" @bind-Value="_vm.SuffixId" />
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label">Place of Birth</label>
-                        <InputText class="form-control" @bind-Value="_vm.PlaceOfBirth"
+                        <label for="name-create-place-of-birth" class="form-label">Place of Birth</label>
+                        <InputText id="name-create-place-of-birth" class="form-control" @bind-Value="_vm.PlaceOfBirth"
                                    @bind-Value:after="() => _vm.PlaceOfBirth = NameCaseConverter.ToNameCase(_vm.PlaceOfBirth)"
                                    placeholder="City, State" />
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label">Deceased Date</label>
-                        <input type="date" class="form-control"
+                        <label for="name-create-deceased-date" class="form-label">Deceased Date</label>
+                        <input id="name-create-deceased-date" type="date" class="form-control"
                                value="@(_vm.DeceasedDate.HasValue ? _vm.DeceasedDate.Value.ToString("yyyy-MM-dd") : "")"
                                @onchange="@(e => _vm.DeceasedDate = DateTime.TryParse(e.Value?.ToString(), out var d) ? d : null)" />
                     </div>
@@ -146,52 +159,52 @@
                 <h6 class="card-title">Physical Description</h6>
                 <div class="row g-3">
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label">Sex</label>
-                        <PicklistSelect PicklistType="@PicklistTypes.Sex" @bind-Value="_vm.SexId" />
+                        <label for="name-create-sex" class="form-label">Sex</label>
+                        <PicklistSelect Id="name-create-sex" PicklistType="@PicklistTypes.Sex" @bind-Value="_vm.SexId" />
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label">Race</label>
-                        <PicklistSelect PicklistType="@PicklistTypes.Race" @bind-Value="_vm.RaceId" />
+                        <label for="name-create-race" class="form-label">Race</label>
+                        <PicklistSelect Id="name-create-race" PicklistType="@PicklistTypes.Race" @bind-Value="_vm.RaceId" />
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label">Ethnicity</label>
-                        <PicklistSelect PicklistType="@PicklistTypes.Ethnicity" @bind-Value="_vm.EthnicityId" />
+                        <label for="name-create-ethnicity" class="form-label">Ethnicity</label>
+                        <PicklistSelect Id="name-create-ethnicity" PicklistType="@PicklistTypes.Ethnicity" @bind-Value="_vm.EthnicityId" />
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label">Date of Birth</label>
-                        <input type="date" class="form-control"
+                        <label for="name-create-date-of-birth" class="form-label">Date of Birth</label>
+                        <input id="name-create-date-of-birth" type="date" class="form-control"
                                value="@(_vm.DateOfBirth.HasValue ? _vm.DateOfBirth.Value.ToString("yyyy-MM-dd") : "")"
                                max="@Clock.Today.ToString("yyyy-MM-dd")"
                                @onchange="@(e => _vm.DateOfBirth = DateTime.TryParse(e.Value?.ToString(), out var d) ? d : null)" />
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label">Height</label>
+                        <label for="name-create-height" class="form-label">Height</label>
                         <div class="d-flex gap-1">
                             <div class="input-group input-group-sm">
-                                <InputNumber class="form-control" @bind-Value="_vm.HeightFeet" placeholder="ft" />
+                                <InputNumber id="name-create-height" class="form-control" @bind-Value="_vm.HeightFeet" placeholder="ft" aria-label="Height, feet" />
                                 <span class="input-group-text">ft</span>
                             </div>
                             <div class="input-group input-group-sm">
-                                <InputNumber class="form-control" @bind-Value="_vm.HeightInchesRemainder" placeholder="in" />
+                                <InputNumber class="form-control" @bind-Value="_vm.HeightInchesRemainder" placeholder="in" aria-label="Height, inches" />
                                 <span class="input-group-text">in</span>
                             </div>
                         </div>
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label">Weight (lbs)</label>
-                        <InputNumber class="form-control" @bind-Value="_vm.WeightLbs" />
+                        <label for="name-create-weight-lbs" class="form-label">Weight (lbs)</label>
+                        <InputNumber id="name-create-weight-lbs" class="form-control" @bind-Value="_vm.WeightLbs" />
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label">Hair Color</label>
-                        <PicklistSelect PicklistType="@PicklistTypes.HairColor" @bind-Value="_vm.HairColorId" />
+                        <label for="name-create-hair-color" class="form-label">Hair Color</label>
+                        <PicklistSelect Id="name-create-hair-color" PicklistType="@PicklistTypes.HairColor" @bind-Value="_vm.HairColorId" />
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label">Eye Color</label>
-                        <PicklistSelect PicklistType="@PicklistTypes.EyeColor" @bind-Value="_vm.EyeColorId" />
+                        <label for="name-create-eye-color" class="form-label">Eye Color</label>
+                        <PicklistSelect Id="name-create-eye-color" PicklistType="@PicklistTypes.EyeColor" @bind-Value="_vm.EyeColorId" />
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label">Skin Tone</label>
-                        <PicklistSelect PicklistType="@PicklistTypes.SkinTone" @bind-Value="_vm.SkinToneId" />
+                        <label for="name-create-skin-tone" class="form-label">Skin Tone</label>
+                        <PicklistSelect Id="name-create-skin-tone" PicklistType="@PicklistTypes.SkinTone" @bind-Value="_vm.SkinToneId" />
                     </div>
                 </div>
             </div>
@@ -202,12 +215,12 @@
                 <h6 class="card-title">Driver's License</h6>
                 <div class="row g-3">
                     <div class="col-sm-6">
-                        <label class="form-label">DL Number</label>
-                        <InputText class="form-control" @bind-Value="_vm.DriversLicenseNumber" placeholder="License #" />
+                        <label for="name-create-dl-number" class="form-label">DL Number</label>
+                        <InputText id="name-create-dl-number" class="form-control" @bind-Value="_vm.DriversLicenseNumber" placeholder="License #" />
                     </div>
                     <div class="col-sm-6">
-                        <label class="form-label">DL State</label>
-                        <StateSelect @bind-Value="_vm.DriversLicenseStateId" />
+                        <label for="name-create-dl-state" class="form-label">DL State</label>
+                        <StateSelect Id="name-create-dl-state" @bind-Value="_vm.DriversLicenseStateId" />
                     </div>
                 </div>
             </div>
@@ -218,16 +231,16 @@
                 <h6 class="card-title">Identification</h6>
                 <div class="row g-3">
                     <div class="col-sm-6 col-md-4">
-                        <label class="form-label">SSN</label>
-                        <InputText class="form-control" @bind-Value="_vm.SocialSecurityNumber" placeholder="XXX-XX-XXXX" maxlength="11" />
+                        <label for="name-create-ssn" class="form-label">SSN</label>
+                        <InputText id="name-create-ssn" class="form-control" @bind-Value="_vm.SocialSecurityNumber" placeholder="XXX-XX-XXXX" maxlength="11" />
                     </div>
                     <div class="col-sm-6 col-md-4">
-                        <label class="form-label">FBI #</label>
-                        <InputText class="form-control" @bind-Value="_vm.FbiNumber" placeholder="FBI identifier" />
+                        <label for="name-create-fbi" class="form-label">FBI #</label>
+                        <InputText id="name-create-fbi" class="form-control" @bind-Value="_vm.FbiNumber" placeholder="FBI identifier" />
                     </div>
                     <div class="col-sm-6 col-md-4">
-                        <label class="form-label">Local #</label>
-                        <InputText class="form-control" @bind-Value="_vm.LocalNumber" placeholder="Local ID" />
+                        <label for="name-create-local" class="form-label">Local #</label>
+                        <InputText id="name-create-local" class="form-control" @bind-Value="_vm.LocalNumber" placeholder="Local ID" />
                     </div>
                 </div>
             </div>
@@ -241,7 +254,7 @@
                          OnCreateAnyway="CreateAnywayAsync" />
 
     <div class="record-form-actions">
-        <button type="submit" class="btn btn-primary" disabled="@_submitting">
+        <button type="submit" class="btn btn-primary" disabled="@(_submitting || _createdWithoutAddress is not null)">
             @(_submitting ? "Creating…" : "Create Name")
         </button>
         <a class="btn btn-secondary" href="/names">Cancel</a>
@@ -301,6 +314,46 @@
         return ValueTask.CompletedTask;
     }
 
+    // Driver licence scan to prefill (roadmap 2.1). Only the mapped result is kept, never the scan.
+    private DriversLicenseScanDto? _scan;
+    private bool _addScannedAddress = true;
+    private (long RecordNumber, string Reason)? _createdWithoutAddress;
+
+    /// <summary>
+    /// Fills the fields the scan could read, replacing what was there: the user scanned to fill the
+    /// form. A field the scan left empty keeps what the user typed. The user reviews and saves.
+    /// </summary>
+    private void ApplyScan(DriversLicenseScanDto scan)
+    {
+        _scan = scan;
+        _duplicate = null;
+        _vm.NameType = NameTypes.Person;
+        if (scan.LastName is not null) _vm.LastOrBusinessName = NameCaseConverter.ToNameCase(scan.LastName) ?? string.Empty;
+        if (scan.FirstName is not null) _vm.FirstName = NameCaseConverter.ToNameCase(scan.FirstName);
+        if (scan.MiddleName is not null) _vm.MiddleName = NameCaseConverter.ToNameCase(scan.MiddleName);
+        if (scan.SuffixId is not null) _vm.SuffixId = scan.SuffixId;
+        if (scan.DateOfBirth is not null) _vm.DateOfBirth = scan.DateOfBirth;
+        if (scan.SexId is not null) _vm.SexId = scan.SexId;
+        if (scan.RaceId is not null) _vm.RaceId = scan.RaceId;
+        if (scan.EthnicityId is not null) _vm.EthnicityId = scan.EthnicityId;
+        if (scan.HeightInches is { } height)
+        {
+            _vm.HeightFeet = height / 12;
+            _vm.HeightInchesRemainder = height % 12;
+        }
+        if (scan.WeightLbs is not null) _vm.WeightLbs = scan.WeightLbs;
+        if (scan.EyeColorId is not null) _vm.EyeColorId = scan.EyeColorId;
+        if (scan.HairColorId is not null) _vm.HairColorId = scan.HairColorId;
+        if (scan.DriversLicenseNumber is not null) _vm.DriversLicenseNumber = scan.DriversLicenseNumber;
+        if (scan.DriversLicenseStateId is not null) _vm.DriversLicenseStateId = scan.DriversLicenseStateId;
+    }
+
+    /// <summary>
+    /// The panel dropped its scan (cleared, or a later scan failed): forget it, so the card's address is
+    /// not added to whoever is created next. The fields it filled stay for the user to keep or change.
+    /// </summary>
+    private void ForgetScan() => _scan = null;
+
     // The existing names that stopped the last create (issue #128), until the user acts on them.
     private PossibleDuplicateNameException? _duplicate;
 
@@ -352,6 +405,21 @@
                 reviewedMatchNameIds: reviewedMatchNameIds,
                 notDuplicateReason: notDuplicateReason);
             _duplicate = null;
+
+            // The card's address, if the user kept it (roadmap 2.1). Only for a new record: an
+            // existing person that automatic linking used is not changed from a scan.
+            if (!result.LinkedToExisting && _vm.IsPerson && _addScannedAddress && _scan?.Address is { } address)
+            {
+                try
+                {
+                    await ScanService.AddAddressToNewNameAsync(result.RecordNumber, address, _scan.IssueDate);
+                }
+                catch (Exception ex)
+                {
+                    _createdWithoutAddress = (result.RecordNumber, ex.Message);
+                    return;
+                }
+            }
 
             // Automatic linking (if an administrator switched it on) used an existing person
             // instead of creating a duplicate: open that record read-only and say why, once.

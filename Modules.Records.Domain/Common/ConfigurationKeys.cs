@@ -4,6 +4,12 @@ namespace Modules.Records.Domain.Common;
 public static class ConfigurationKeys
 {
     /// <summary>
+    /// The longest value any setting can hold: <c>AgencyConfiguration.Value</c> is <c>HasMaxLength(500)</c>,
+    /// so SQL Server refuses a longer one on save. Every setting's validator stays within it.
+    /// </summary>
+    public const int MaxValueLength = 500;
+
+    /// <summary>
     /// Format string used to auto-generate IncidentNum values.
     /// Supported tokens: yyyy (4-digit year), yy (2-digit year), mm (month), dd (day),
     /// and any run of x characters (e.g. xxxxx = 5-digit zero-padded sequence).
@@ -91,10 +97,22 @@ public static class ConfigurationKeys
     public const int DefaultNarrativeLockTimeoutSeconds = 14400;
 
     /// <summary>
-    /// IANA (e.g. "America/Chicago") or Windows (e.g. "Central Standard Time") time-zone id used to
-    /// show and print dates and times — printed documents such as a citation are legal documents and
-    /// must show local wall-clock time, not the server's. .NET resolves both id forms on Windows and
-    /// Linux. If unset or unrecognized, falls back to <see cref="DefaultTimeZoneId"/>.
+    /// Which roles may take over a live record lock held by another user, with a reason, for
+    /// example when an officer has gone off shift with a report still in modify mode (issue #127).
+    /// A comma-separated list of role names from those that edit records (Admin, Supervisor,
+    /// Officer, Investigator, Records), or "None" to turn takeover off. Unset or invalid means the
+    /// recommended default, Supervisor and Admin. Every takeover is audited with the previous
+    /// holder and the reason.
+    /// </summary>
+    public const string LockTakeoverRoles = "LockTakeoverRoles";
+
+    /// <summary>
+    /// IANA time-zone id (e.g. "America/Chicago") used to show and print dates and times — printed
+    /// documents such as a citation are legal documents and must show local wall-clock time, not the
+    /// server's. It is stored as IANA only: a Windows id (e.g. "Central Standard Time") is converted
+    /// when the setting is saved, and an id with no IANA equivalent is refused (decided in #196). A
+    /// Windows value saved before that still resolves. If unset or unrecognized, falls back to
+    /// <see cref="DefaultTimeZoneId"/>.
     /// <para>
     /// Two storage conventions are in use until the #134 change lands (see
     /// <c>Documents/time-handling-decision.md</c>). Incident times, case times and system stamps are
@@ -163,6 +181,23 @@ public static class ConfigurationKeys
     /// asks for a reason. The confirmation is audited either way.
     /// </summary>
     public const string NameDuplicateStrongMatch = "NameDuplicateStrongMatch";
+
+    /// <summary>
+    /// How close in time, in minutes, an existing incident at the same location has to have occurred
+    /// for a new one to be flagged as a possible duplicate report of the same call (roadmap 2.7). The
+    /// warning never stops the report. A whole number from 0 to 1440, where 0 checks only the CFS
+    /// number; defaults to <see cref="DefaultIncidentDuplicateWindowMinutes"/> when unset or unparsable.
+    /// </summary>
+    public const string IncidentDuplicateWindowMinutes = "IncidentDuplicateWindowMinutes";
+
+    /// <summary>
+    /// Fallback for <see cref="IncidentDuplicateWindowMinutes"/>: an hour either side, long enough for
+    /// two officers' differing estimates of when the same call happened.
+    /// </summary>
+    public const int DefaultIncidentDuplicateWindowMinutes = 60;
+
+    /// <summary>The largest <see cref="IncidentDuplicateWindowMinutes"/>: a day either side.</summary>
+    public const int MaxIncidentDuplicateWindowMinutes = 1440;
 
     /// <summary>
     /// What happens when an incident report is opened. One of <see cref="CaseIntakeModes"/>:
@@ -252,6 +287,17 @@ public static class ConfigurationKeys
     /// under the floor (saved before the floor existed) is read as the floor.
     /// </summary>
     public const string CitationMinimumDaysToAppearance = "CitationMinimumDaysToAppearance";
+
+    /// <summary>
+    /// The agency's wording of the notice a citation carries about alternatives to paying the full fine
+    /// and costs for a person unable to pay (Texas: Code of Criminal Procedure art. 14.06(b)(4)), printed
+    /// on the Texas citation. Unset means the state's default
+    /// (<see cref="StateProfile.DefaultCitationFineAlternativesNotice"/>). The notice is required, so a
+    /// set value cannot be blank. At most <see cref="MaxCitationFineAlternativesNoticeLength"/> characters.
+    /// </summary>
+    public const string CitationFineAlternativesNotice = "CitationFineAlternativesNotice";
+
+    public const int MaxCitationFineAlternativesNoticeLength = MaxValueLength;
 
     /// <summary>
     /// The Texas floor under <see cref="CitationMinimumDaysToAppearance"/>: 10 days, the minimum Texas

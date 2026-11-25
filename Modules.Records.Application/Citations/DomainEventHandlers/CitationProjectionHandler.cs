@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
 
@@ -45,6 +46,12 @@ public sealed class CitationProjectionHandler :
             createdBy: citation?.CreatedBy ?? Guid.Empty,
             citationNum: notification.CitationNum);
 
+        // #134: a payload written before step 2 carries no zone; take the columns from the citation then.
+        if (notification.TimeZoneId is not null)
+            readModel.ApplyRecordedTime(notification.IssuedAtUtc, notification.IssuedAtOffsetMinutes, notification.TimeZoneId, notification.CourtAppearanceTimeZoneId, notification.IssuedAtTimeUnknown);
+        else if (citation is not null)
+            readModel.ApplyRecordedTime(citation.IssuedAtUtc, citation.IssuedAtOffsetMinutes, citation.TimeZoneId, citation.CourtAppearanceTimeZoneId, citation.IssuedAtTimeUnknown);
+
         _dbContext.CitationReadModels.Add(readModel);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
@@ -59,6 +66,18 @@ public sealed class CitationProjectionHandler :
 
         readModel.ApplyDetailsChanged(notification.Description, notification.IssueDate, notification.CourtId, notification.CitationNum, notification.DefendantNameId);
         readModel.ApplyLocationChanged(notification.LocationId);
+        // #134: a payload written before step 2 carries no zone or instant. Its IssueDate may differ from the one
+        // the instant was taken for, so the instant is recomputed in the zone the read model holds (idempotent). A
+        // later payload is copied as it is, even with no zone: the citation's own columns were cleared then, and the
+        // backfill fills the citation and then copies it here.
+        if (notification.CarriesRecordTime || notification.TimeZoneId is not null)
+            readModel.ApplyRecordedTime(notification.IssuedAtUtc, notification.IssuedAtOffsetMinutes, notification.TimeZoneId, notification.CourtAppearanceTimeZoneId, notification.IssuedAtTimeUnknown);
+        else if (ReplayedRecordTime.HoldsZone(readModel.TimeZoneId))
+        {
+            // An unknown stored zone clears the instant and offset rather than keep ones for another IssueDate.
+            var replayed = ReplayedRecordTime.FromWallClock(notification.IssueDate, readModel.TimeZoneId);
+            readModel.ApplyRecordedTime(replayed?.Utc, replayed?.OffsetMinutes, readModel.TimeZoneId, readModel.CourtAppearanceTimeZoneId, RecordTimeZone.IsTimeNotEntered(notification.IssueDate));
+        }
         readModel.ApplyModifiedAudit(notification.ModifiedBy, notification.OccurredOnUtc);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
@@ -120,6 +139,7 @@ public sealed class CitationProjectionHandler :
 
         readModel.ApplyDetailsChanged(citation.Description, citation.IssueDate, citation.CourtId, citation.CitationNum, citation.DefendantNameId);
         readModel.ApplyLocationChanged(citation.LocationId);
+        readModel.ApplyRecordedTime(citation.IssuedAtUtc, citation.IssuedAtOffsetMinutes, citation.TimeZoneId, citation.CourtAppearanceTimeZoneId, citation.IssuedAtTimeUnknown);
         if (citation.IsIssued)
             readModel.ApplyIssued();
         if (citation.IsLocked && citation.LockedByUserId is Guid lockedBy)

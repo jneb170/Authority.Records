@@ -14,18 +14,18 @@
 else if (HasStoredValue && !_replacing)
 {
     <div class="d-flex align-items-center gap-2">
-        <span class="form-control-plaintext form-control-sm ps-0 fw-semibold" aria-label="SSN (masked)">@SsnMask.Mask(_stored)</span>
-        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="StartReplace">Replace</button>
+        <span class="form-control-plaintext form-control-sm ps-0 fw-semibold">@SsnMask.Mask(_stored)<span class="visually-hidden"> (masked)</span></span>
+        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="StartReplace">Replace<span class="visually-hidden"> SSN</span></button>
     </div>
 }
 else
 {
     <div class="d-flex align-items-center gap-2">
-        <input type="text" class="form-control form-control-sm" placeholder="XXX-XX-XXXX" maxlength="11"
-               autocomplete="off" aria-label="SSN" value="@_draft" @onchange="OnDraftChanged" />
+        <input id="@Id" type="text" class="form-control form-control-sm" placeholder="XXX-XX-XXXX" maxlength="11"
+               autocomplete="off" aria-label="@(Id is null ? "SSN" : null)" value="@_draft" @onchange="OnDraftChanged" />
         @if (HasStoredValue)
         {
-            <button type="button" class="btn btn-outline-secondary btn-sm text-nowrap" @onclick="CancelReplace">Keep current</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm text-nowrap" @onclick="CancelReplace">Keep current<span class="visually-hidden"> SSN</span></button>
         }
     </div>
 }
@@ -34,6 +34,9 @@ else
     [Parameter] public string? Value { get; set; }
     [Parameter] public EventCallback<string?> ValueChanged { get; set; }
     [Parameter] public bool Editable { get; set; }
+
+    /// <summary>The input's id, for a <c>&lt;label for&gt;</c>. Without one the input is named "SSN".</summary>
+    [Parameter] public string? Id { get; set; }
     [Parameter] public string ReadOnlyClass { get; set; } = "form-control-plaintext form-control-sm ps-0 fw-semibold mb-0";
 
     private string? _stored;

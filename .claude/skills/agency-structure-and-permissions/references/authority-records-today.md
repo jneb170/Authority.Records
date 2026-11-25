@@ -72,8 +72,11 @@ in `Modules.Records.UI/Helpers`. Both read the same `RoleGroups` constant as the
 **Aggregate policies (lifecycle, not identity).** `DefaultAuthorizationPolicy<T>` and its
 per-aggregate subclasses check lock ownership and record status. `IModificationContext`
 carries `CanOverrideLocks` and `CanModifyClosedRecords`, but `DependencyInjection.cs`
-constructs `UserModificationContext(userId)` with neither set, so nobody can currently
-override a lock or amend a closed record through the domain.
+constructs `UserModificationContext(userId)` with neither set, so nobody can amend a closed
+record through the domain. Lock override exists only as an explicit takeover (#127): the
+`TakeOver*Lock` handlers check the agency's `LockTakeoverRoles` setting (default Supervisor and
+Admin), grant `CanOverrideLocks` for that one call, require a reason, and audit the previous
+holder. A shared name or location locked by another agency's user cannot be taken over.
 
 **Sessions.** Cookie authentication with an eight-hour sliding expiry.
 `ActiveUserSecurityStampValidator` and `RevalidatingIdentityAuthenticationStateProvider`
@@ -92,7 +95,7 @@ log viewers. It records changes. It does not record views, searches, prints or e
 | No organisation structure | No routing of approvals, no unit queues |
 | No record-level restriction | Juvenile, sensitive and internal records are visible to every user in the agency |
 | No separation of duties | Nothing stops approving one's own work once approval exists |
-| Lock override and closed-record amendment are unreachable | Supervisors cannot rescue a stuck record except by waiting for lock expiry |
+| Closed-record amendment is unreachable | A closed record can only be reopened, not corrected in place (lock takeover now exists, #127) |
 | No view, search or export auditing | Misuse cannot be investigated; falls short of the CJIS audit events in `ncic-cjis` |
 | `Admin` doubles as "sees everything" | Privileged administration is not separated from record access |
 | No records, investigator, evidence or analyst role | Personas in `Documents/personas.md` borrow `Admin` or `Supervisor` |

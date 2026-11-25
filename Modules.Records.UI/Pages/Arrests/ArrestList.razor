@@ -31,26 +31,27 @@
 @if (_filterExpanded)
 {
     <div class="card-body" id="arrest-filter-body">
+        @* The list filters as you type, once typing pauses (#130); Search and Enter apply at once. *@
         <div class="row g-2">
             <div class="col-sm-6 col-md-4">
-                <label class="form-label mb-1">Suspect name contains</label>
-                <input class="form-control form-control-sm" @bind="_filterSuspect" placeholder="Suspect name…" />
+                <label class="form-label mb-1" for="arrest-filter-suspect">Suspect name contains</label>
+                <input id="arrest-filter-suspect" class="form-control form-control-sm" placeholder="Suspect name…"
+                       @bind="_filterSuspect" @bind:event="oninput" @bind:after="FilterChangedAsync" @onkeydown="FilterKeyDownAsync" />
             </div>
             <div class="col-sm-6 col-md-3">
-                <label class="form-label mb-1">Arrested from</label>
-                <input type="date" class="form-control form-control-sm"
-                       value="@(_filterDateFrom.HasValue ? _filterDateFrom.Value.ToString("yyyy-MM-dd") : "")"
-                       @onchange="@(e => _filterDateFrom = DateTime.TryParse(e.Value?.ToString(), out var d) ? d : null)" />
+                <label class="form-label mb-1" for="arrest-filter-from">Arrested from</label>
+                <input id="arrest-filter-from" type="date" class="form-control form-control-sm"
+                       @bind="_filterDateFrom" @bind:format="yyyy-MM-dd" @bind:after="FilterChangedAsync" @onkeydown="FilterKeyDownAsync" />
             </div>
             <div class="col-sm-6 col-md-3">
-                <label class="form-label mb-1">Arrested to</label>
-                <input type="date" class="form-control form-control-sm"
-                       value="@(_filterDateTo.HasValue ? _filterDateTo.Value.ToString("yyyy-MM-dd") : "")"
-                       @onchange="@(e => _filterDateTo = DateTime.TryParse(e.Value?.ToString(), out var d) ? d : null)" />
+                <label class="form-label mb-1" for="arrest-filter-to">Arrested to</label>
+                <input id="arrest-filter-to" type="date" class="form-control form-control-sm"
+                       @bind="_filterDateTo" @bind:format="yyyy-MM-dd" @bind:after="FilterChangedAsync" @onkeydown="FilterKeyDownAsync" />
             </div>
             <div class="col-sm-6 col-md-2">
-                <label class="form-label mb-1">Status</label>
-                <input class="form-control form-control-sm" @bind="_filterStatus" placeholder="Status…" />
+                <label class="form-label mb-1" for="arrest-filter-status">Status</label>
+                <input id="arrest-filter-status" class="form-control form-control-sm" placeholder="Status…"
+                       @bind="_filterStatus" @bind:event="oninput" @bind:after="FilterChangedAsync" @onkeydown="FilterKeyDownAsync" />
             </div>
         </div>
         <div class="list-filter-actions">
@@ -80,7 +81,6 @@
 }
 
 <StatusMessage Kind="error" Message="@_error" OnDismiss="() => _error = null" />
-<StatusMessage Kind="success" Message="@_successMessage" OnDismiss="() => _successMessage = null" />
 
 @if (_loading)
 {
@@ -88,16 +88,12 @@
 }
 else if (_page is not null)
 {
-        <div class="table-responsive list-table-shell">
-        <table class="table table-hover list-page-table">
+        <div class="table-responsive list-table-shell list-card-shell">
+        <table class="table table-hover list-page-table list-card-table">
             <caption class="visually-hidden">Arrests, sortable by column. Use the search and filter controls above to narrow results.</caption>
             <thead>
                 <tr>
-                    @if (_canDelete)
-                    {
-                        <th style="width:3rem"></th>
-                    }
-                    <th style="width:5rem">Photo</th>
+                    <th class="list-card-hide" style="width:5rem">Photo</th>
                     <SortableColumnHeader ColumnKey="num"       Label="#"
                         CurrentSortColumn="@_sortColumn" SortAscending="@_sortAscending" OnSort="SortBy" />
                     <SortableColumnHeader ColumnKey="arrestnum" Label="Arrest #"
@@ -110,52 +106,40 @@ else if (_page is not null)
                         CurrentSortColumn="@_sortColumn" SortAscending="@_sortAscending" OnSort="SortBy" />
                     <SortableColumnHeader ColumnKey="status"    Label="Status"
                         CurrentSortColumn="@_sortColumn" SortAscending="@_sortAscending" OnSort="SortBy" />
-                    <th>Lock</th>
+                    <th class="list-card-hide">Lock</th>
                 </tr>
             </thead>
             <tbody>
                 @if (Rows.Count == 0)
                 {
-                    <EmptyState Columns="@(_canDelete ? 8 : 7)"
+                    <EmptyState Columns="7"
                                 Message="@(ActiveFilterCount > 0 ? "No arrests match your filters." : "No arrests recorded.")"
                                 SubMessage="@(ActiveFilterCount > 0 ? "Adjust or clear the filters above to see more results." : "Create an arrest record to begin tracking custodial actions.")" />
                 }
                 @foreach (var a in Rows)
                 {
                     <tr>
-                        @if (_canDelete)
-                        {
-                            <td>
-                                <button class="btn btn-sm row-delete-button" title="Delete arrest" aria-label="Delete arrest"
-                                        @onclick="() => InitiateDelete(a.Id, a.ArrestNum)"><i class="bi bi-trash3"></i></button>
-                            </td>
-                        }
-                        <td class="mugshot-table-cell">
+                        <td class="mugshot-table-cell list-card-media">
                             <MugshotThumbnail ImageUrl="@a.PrimaryMugshotUrl"
                                               Alt="@($"Preview for arrest record {a.RecordNumber}")"
                                               Compact="true" />
                         </td>
-                        <td><a href="/arrests/@a.RecordNumber">@a.RecordNumber</a></td>
-                        <td><a href="/arrests/@a.RecordNumber">@a.ArrestNum</a></td>
-                        <td>@a.SuspectName</td>
-                        <td>@a.ArrestedAt.ToShortDateString()</td>
-                        <td><StatusBadge Status="@a.Status" /></td>
-                        <td><LockBadge IsLocked="@a.IsLocked" LockedByName="@GetLockName(a.LockedByUserId)" Compact="true" /></td>
+                        <td class="list-card-hide"><a href="/arrests/@a.RecordNumber">@a.RecordNumber</a></td>
+                        <td class="list-card-title"><a href="/arrests/@a.RecordNumber">@(string.IsNullOrWhiteSpace(a.ArrestNum) ? $"#{a.RecordNumber}" : a.ArrestNum)</a></td>
+                        <td data-label="Suspect">@a.SuspectName</td>
+                        <td data-label="Arrested">@a.ArrestedAt.ToShortDateString()</td>
+                        <td data-label="Status"><StatusBadge Status="@a.Status" /></td>
+                        <ListLockCell IsLocked="@a.IsLocked" LockedByName="@GetLockName(a.LockedByUserId)" />
                     </tr>
                 }
             </tbody>
         </table>
         </div>
-        <ListPager PageNumber="@_page.PageNumber" PageSize="@_page.PageSize" TotalCount="@_page.TotalCount"
+        <ListPager ListKey="arrests" PageNumber="@_page.PageNumber" PageSize="@_page.PageSize" TotalCount="@_page.TotalCount"
                    ItemCount="@Rows.Count" Disabled="@_paging" AriaLabel="Arrest list pages"
                    OnPageChanged="GoToPageAsync" OnPageSizeChanged="ChangePageSizeAsync" />
 }
 
-<ConfirmDialog Visible="_showDeleteConfirm"
-               Title="Delete Arrest"
-               Message="@($"Are you sure you want to delete arrest \"{_deleteTargetName}\"?")"
-               OnConfirm="ExecuteDeleteAsync"
-               OnCancel="() => _showDeleteConfirm = false" />
 
 @code {
     private bool _filterExpanded = false;
@@ -164,12 +148,7 @@ else if (_page is not null)
     private bool _loading = true;
     private bool _paging;
     private string? _error;
-    private string? _successMessage;
 
-    // Delete state
-    private bool   _showDeleteConfirm;
-    private Guid   _deleteTargetId;
-    private string _deleteTargetName = string.Empty;
 
     // Sort and page state. Filtering, sorting and paging all run in the database (issue #130),
     // so the circuit holds one page of arrests, not every arrest.
@@ -184,12 +163,14 @@ else if (_page is not null)
     private DateTime? _filterDateTo;
     private string    _filterStatus   = string.Empty;
 
-    // The filters last applied with Search. Paging and sorting use these, not filter fields
-    // edited since and not yet searched.
-    private string?   _appliedSuspect;
-    private DateTime? _appliedDateFrom;
-    private DateTime? _appliedDateTo;
-    private string?   _appliedStatus;
+    // The filters last applied. Paging and sorting use these, not filter fields edited since
+    // and not yet applied. Only the filters are set here; sort and page come from the fields above.
+    private GetArrestsPageQuery _appliedFilters = new();
+
+    // Filter as you type (#130): one search once typing pauses, and a newer search cancels an
+    // older one still running, so a burst of keystrokes is one request and the last one wins.
+    private readonly Debouncer _filterDebounce = new(Debouncer.TypingPause);
+    private CancellationTokenSource? _loadCts;
 
     private int VisibleCount => _page?.TotalCount ?? 0;
     private int ActiveFilterCount =>
@@ -231,14 +212,12 @@ else if (_page is not null)
 
     [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
 
-    // Mirror the commands' [RequiresRole]: the delete column is for AdminOrSupervisor (SoftDelete*),
-    // the New shortcut for RecordWriters (Create*). The header link uses <AuthorizeView>.
-    private bool _canDelete;
+    // Mirror the command's [RequiresRole]: the New shortcut is for RecordWriters (Create*). The
+    // header link uses <AuthorizeView>. Delete is on the record's own page, not on list rows (#132).
     private bool _canWrite;
 
     protected override async Task OnInitializedAsync()
     {
-        _canDelete = await AuthState.IsInRoleGroupAsync(RoleGroups.AdminOrSupervisor);
         _canWrite = await AuthState.IsInRoleGroupAsync(RoleGroups.RecordWriters);
         ShortcutService.OnNew += HandleShortcutNew;
         await LoadPageAsync(showSpinner: true);
@@ -246,7 +225,12 @@ else if (_page is not null)
 
     private void HandleShortcutNew() => InvokeAsync(() => { if (_canWrite) Nav.NavigateTo("/arrests/create"); });
 
-    public void Dispose() => ShortcutService.OnNew -= HandleShortcutNew;
+    public void Dispose()
+    {
+        ShortcutService.OnNew -= HandleShortcutNew;
+        _filterDebounce.Dispose();
+        _loadCts?.Cancel();
+    }
 
     private string? GetLockName(Guid? userId) =>
         userId.HasValue ? _lockUserNames.GetValueOrDefault(userId.Value) : null;
@@ -254,80 +238,89 @@ else if (_page is not null)
     /// <summary>Reads the current page with the applied filters and sort.</summary>
     private async Task LoadPageAsync(bool showSpinner)
     {
+        // A newer load replaces any still running; the older one's result is dropped.
+        _loadCts?.Cancel();
+        var load = new CancellationTokenSource();
+        _loadCts = load;
+
         if (showSpinner) _loading = true;
         _paging = true;
         _error = null;
         try
         {
-            _page = await ArrestService.GetPageAsync(new GetArrestsPageQuery(
-                SuspectContains: _appliedSuspect,
-                ArrestedFrom: _appliedDateFrom,
-                ArrestedTo: _appliedDateTo,
-                StatusContains: _appliedStatus,
-                SortField: _sortColumn,
-                SortDescending: !_sortAscending,
-                PageNumber: _pageNumber,
-                PageSize: _pageSize));
-            _pageNumber = _page.PageNumber; // a page past the end comes back as the last page
-            await ResolveLockedNamesAsync();
+            var page = await ArrestService.GetPageAsync(_appliedFilters with
+            {
+                SortField = _sortColumn,
+                SortDescending = !_sortAscending,
+                PageNumber = _pageNumber,
+                PageSize = _pageSize
+            }, load.Token);
+            // Checked after the names too: a newer load may have started while they were looked up.
+            var lockNames = await ResolveLockedNamesAsync(page.Items, load.Token);
+            if (load.IsCancellationRequested)
+                return;
+
+            _page = page;
+            _lockUserNames = lockNames;
+            _pageNumber = page.PageNumber; // a page past the end comes back as the last page
         }
         catch (Exception ex)
         {
-            _error = ex.Message;
+            if (!load.IsCancellationRequested)
+                _error = ex.Message;
         }
         finally
         {
-            _loading = false;
-            _paging = false;
+            if (ReferenceEquals(_loadCts, load))
+            {
+                _loading = false;
+                _paging = false;
+            }
         }
     }
 
-    private async Task ResolveLockedNamesAsync()
+    private Task<Dictionary<Guid, string>> ResolveLockedNamesAsync(IEnumerable<ArrestDto> rows, CancellationToken cancellationToken)
     {
-        var ids = Rows.Where(a => a.IsLocked && a.LockedByUserId.HasValue)
+        var ids = rows.Where(a => a.IsLocked && a.LockedByUserId.HasValue)
                       .Select(a => a.LockedByUserId!.Value).Distinct();
-        _lockUserNames = await UserLookupService.GetDisplayNamesAsync(ids);
+        return UserLookupService.GetDisplayNamesAsync(ids, cancellationToken);
     }
 
-    private void InitiateDelete(Guid id, string name)
+
+
+    /// <summary>The filter fields as a query, without sort or page. Add a new filter here.</summary>
+    private GetArrestsPageQuery BuildFilters() => new(
+        SuspectContains: string.IsNullOrWhiteSpace(_filterSuspect) ? null : _filterSuspect.Trim(),
+        ArrestedFrom:    _filterDateFrom,
+        ArrestedTo:      _filterDateTo,
+        StatusContains:  string.IsNullOrWhiteSpace(_filterStatus) ? null : _filterStatus.Trim());
+
+    /// <summary>A filter field changed: search once the user stops typing.</summary>
+    private Task FilterChangedAsync() => _filterDebounce.RunAsync(() => ApplyFiltersAsync(onlyIfChanged: true));
+
+    private async Task FilterKeyDownAsync(KeyboardEventArgs e)
     {
-        _error             = null;
-        _successMessage    = null;
-        _deleteTargetId    = id;
-        _deleteTargetName  = name;
-        _showDeleteConfirm = true;
+        if (e.Key is "Enter" or "NumpadEnter")
+            await ApplySearch();
     }
 
-    private async Task ExecuteDeleteAsync()
+    /// <summary>Search button and Enter: apply the filters now.</summary>
+    private Task ApplySearch()
     {
-        _showDeleteConfirm = false;
-        try
-        {
-            await ArrestService.SoftDeleteAsync(_deleteTargetId);
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
-            return;
-        }
-
-        await LoadPageAsync(showSpinner: false);
-        if (_error is null)
-        {
-            _successMessage = string.IsNullOrWhiteSpace(_deleteTargetName)
-                ? "Arrest deleted."
-                : $"Arrest \"{_deleteTargetName}\" deleted.";
-        }
+        _filterDebounce.Cancel();
+        return ApplyFiltersAsync(onlyIfChanged: false);
     }
 
-    private async Task ApplySearch()
+    private async Task ApplyFiltersAsync(bool onlyIfChanged)
     {
-        _appliedSuspect  = string.IsNullOrWhiteSpace(_filterSuspect) ? null : _filterSuspect;
-        _appliedDateFrom = _filterDateFrom;
-        _appliedDateTo   = _filterDateTo;
-        _appliedStatus   = string.IsNullOrWhiteSpace(_filterStatus) ? null : _filterStatus;
+        var filters = BuildFilters();
+        if (onlyIfChanged && filters == _appliedFilters)
+            return; // e.g. a letter typed and deleted again: nothing new to ask the server
+
+        _appliedFilters = filters;
         _pageNumber = 1;
-        await LoadPageAsync(showSpinner: true);
+        // Typing keeps the current rows on screen until the new ones arrive; Search shows the spinner.
+        await LoadPageAsync(showSpinner: !onlyIfChanged);
     }
 
     private async Task ClearFilters()

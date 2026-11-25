@@ -1,5 +1,6 @@
 @page "/names/{RecordNumber:long}"
 @inject IAgencyClock Clock
+@inject IRecordLockService RecordLocks
 @implements IAsyncDisposable
 @inject INameService NameService
 @inject IPicklistService PicklistService
@@ -91,6 +92,17 @@ else if (_name is not null)
 
     <StatusMessage Kind="error" Message="@_actionError" OnDismiss="() => _actionError = null" />
     <StatusMessage Kind="success" Message="@_saveSuccessMessage" OnDismiss="() => _saveSuccessMessage = null" />
+    @if (_modifyMode)
+    {
+        @* The duplicate check on create, run when an edit changes an identifier, the name or the date of birth (#128). *@
+        <NameDuplicateReview Duplicate="_duplicate"
+                             Busy="_savingPastDuplicate"
+                             IdPrefix="name-edit-dup"
+                             OnUseExisting="OpenDuplicate"
+                             OnCreateAnyway="SaveAnywayAsync"
+                             ConfirmLabel="Save anyway"
+                             BusyLabel="Saving…" />
+    }
     <StatusMessage Kind="info" Message="@_autoLinkedMessage" OnDismiss="() => _autoLinkedMessage = null" />
     <StatusMessage Kind="info" Message="@_proposalMessage" OnDismiss="() => _proposalMessage = null" />
 
@@ -173,8 +185,8 @@ else if (_name is not null)
         </div>
     }
 
-    <!-- Modify Mode Bar -->
-    <div class="record-toolbar mb-3">
+    <!-- Modify Mode Bar: Save and Release stay in view while the page scrolls (#132) -->
+    <div class="record-toolbar mb-3 @(_modifyMode ? "record-toolbar-sticky" : null)">
         @if (_modifyMode)
         {
             <div class="alert alert-warning d-flex align-items-center gap-3 py-2 mb-2 record-mode-banner">
@@ -189,8 +201,11 @@ else if (_name is not null)
         }
         else if (_name.IsLocked && _name.LockedByUserId != _currentUserId)
         {
-            <div class="alert alert-secondary py-2 mb-2">
-                <i class="bi bi-lock-fill me-1"></i>Record is locked by @(_lockedByName ?? "another user") — read only
+            <div class="alert alert-secondary py-2 mb-2 d-flex flex-wrap align-items-center gap-2">
+                <span><i class="bi bi-lock-fill me-1"></i>Record is locked by @(_lockedByName ?? "another user") — read only</span>
+                @* A supervisor can free a record left open by someone who has gone off shift (#127). *@
+                <LockTakeoverButton Record="LockableRecord.Name" RecordId="@_nameId" HolderName="@_lockedByName"
+                                    OnTakenOver="ModifyAfterTakeoverAsync" OnLockFreed="LockFreedAsync" />
             </div>
         }
         else if (!_name.IsRetired)
@@ -212,11 +227,13 @@ else if (_name is not null)
     @if (_modifyMode)
     {
         @* Delete is the only action here, so the whole bar is hidden from roles that can't delete. *@
-        <AuthorizeView Roles="@RoleGroups.AdminOrSupervisor" Context="deleteAuth">
-            <div class="action-bar record-action-bar mb-4 d-flex flex-wrap gap-2">
-                <button class="btn btn-outline-danger btn-sm" @onclick="() => _showDeleteConfirm = true">Delete</button>
-            </div>
-        </AuthorizeView>
+        <RecordActionBar ShowDeleteActions="@_canDelete">
+            <DeleteActions>
+                <button class="btn btn-outline-danger btn-sm" @onclick="() => _showDeleteConfirm = true">
+                    <i class="bi bi-trash3 me-1" aria-hidden="true"></i>Delete
+                </button>
+            </DeleteActions>
+        </RecordActionBar>
     }
 
     <ConfirmDialog Visible="_showDeleteConfirm"
@@ -312,10 +329,10 @@ else if (_name is not null)
                         </FormField>
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="@LabelClass">Suffix</label>
+                        <label for="name-details-suffix" class="@LabelClass">Suffix</label>
                         @if (_modifyMode)
                         {
-                            <PicklistSelect PicklistType="@PicklistTypes.Suffix" @bind-Value="_editSuffixId" />
+                            <PicklistSelect Id="name-details-suffix" PicklistType="@PicklistTypes.Suffix" @bind-Value="_editSuffixId" />
                         }
                         else
                         {
@@ -333,10 +350,10 @@ else if (_name is not null)
                         </FormField>
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="@LabelClass">Deceased Date</label>
+                        <label for="name-details-deceased-date" class="@LabelClass">Deceased Date</label>
                         @if (_modifyMode)
                         {
-                            <input type="date" class="form-control form-control-sm"
+                            <input id="name-details-deceased-date" type="date" class="form-control form-control-sm"
                                    value="@(_editDeceasedDate.HasValue ? _editDeceasedDate.Value.ToString("yyyy-MM-dd") : "")"
                                    @onchange="@(e => _editDeceasedDate = DateTime.TryParse(e.Value?.ToString(), out var d) ? d : null)" />
                         }
@@ -432,10 +449,10 @@ else if (_name is not null)
                 <h6 class="card-title">Physical Description</h6>
                 <div class="row g-3">
                     <div class="col-sm-6 col-md-3">
-                        <label class="@LabelClass">Sex</label>
+                        <label for="name-details-sex" class="@LabelClass">Sex</label>
                         @if (_modifyMode)
                         {
-                            <PicklistSelect PicklistType="@PicklistTypes.Sex" @bind-Value="_editSexId" />
+                            <PicklistSelect Id="name-details-sex" PicklistType="@PicklistTypes.Sex" @bind-Value="_editSexId" />
                         }
                         else
                         {
@@ -443,10 +460,10 @@ else if (_name is not null)
                         }
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="@LabelClass">Race</label>
+                        <label for="name-details-race" class="@LabelClass">Race</label>
                         @if (_modifyMode)
                         {
-                            <PicklistSelect PicklistType="@PicklistTypes.Race" @bind-Value="_editRaceId" />
+                            <PicklistSelect Id="name-details-race" PicklistType="@PicklistTypes.Race" @bind-Value="_editRaceId" />
                         }
                         else
                         {
@@ -454,10 +471,10 @@ else if (_name is not null)
                         }
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="@LabelClass">Ethnicity</label>
+                        <label for="name-details-ethnicity" class="@LabelClass">Ethnicity</label>
                         @if (_modifyMode)
                         {
-                            <PicklistSelect PicklistType="@PicklistTypes.Ethnicity" @bind-Value="_editEthnicityId" />
+                            <PicklistSelect Id="name-details-ethnicity" PicklistType="@PicklistTypes.Ethnicity" @bind-Value="_editEthnicityId" />
                         }
                         else
                         {
@@ -465,10 +482,10 @@ else if (_name is not null)
                         }
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="@LabelClass">Date of Birth</label>
+                        <label for="name-details-date-of-birth" class="@LabelClass">Date of Birth</label>
                         @if (_modifyMode)
                         {
-                            <input type="date" class="form-control form-control-sm"
+                            <input id="name-details-date-of-birth" type="date" class="form-control form-control-sm"
                                    value="@(_editDateOfBirth.HasValue ? _editDateOfBirth.Value.ToString("yyyy-MM-dd") : "")"
                                    max="@Clock.Today.ToString("yyyy-MM-dd")"
                                    @onchange="@(e => _editDateOfBirth = DateTime.TryParse(e.Value?.ToString(), out var d) ? d : null)" />
@@ -492,16 +509,16 @@ else if (_name is not null)
                         }
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="@LabelClass">Height</label>
+                        <label for="name-details-height" class="@LabelClass">Height</label>
                         @if (_modifyMode)
                         {
                             <div class="d-flex gap-1">
                                 <div class="input-group input-group-sm">
-                                    <input type="number" class="form-control form-control-sm" @bind="_editHeightFeet" placeholder="ft" />
+                                    <input id="name-details-height" type="number" class="form-control form-control-sm" @bind="_editHeightFeet" placeholder="ft" aria-label="Height, feet" />
                                     <span class="input-group-text">ft</span>
                                 </div>
                                 <div class="input-group input-group-sm">
-                                    <input type="number" class="form-control form-control-sm" @bind="_editHeightInchesRemainder" placeholder="in" />
+                                    <input type="number" class="form-control form-control-sm" @bind="_editHeightInchesRemainder" placeholder="in" aria-label="Height, inches" />
                                     <span class="input-group-text">in</span>
                                 </div>
                             </div>
@@ -512,17 +529,17 @@ else if (_name is not null)
                         }
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="@LabelClass">Weight (lbs)</label>
-                        <input type="number"
+                        <label for="name-details-weight-lbs" class="@LabelClass">Weight (lbs)</label>
+                        <input id="name-details-weight-lbs" type="number"
                                class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0 fw-semibold mb-0")"
                                readonly="@(!_modifyMode)"
                                @bind="_editWeightLbs" placeholder="—" />
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="@LabelClass">Hair Color</label>
+                        <label for="name-details-hair-color" class="@LabelClass">Hair Color</label>
                         @if (_modifyMode)
                         {
-                            <PicklistSelect PicklistType="@PicklistTypes.HairColor" @bind-Value="_editHairColorId" />
+                            <PicklistSelect Id="name-details-hair-color" PicklistType="@PicklistTypes.HairColor" @bind-Value="_editHairColorId" />
                         }
                         else
                         {
@@ -530,10 +547,10 @@ else if (_name is not null)
                         }
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="@LabelClass">Eye Color</label>
+                        <label for="name-details-eye-color" class="@LabelClass">Eye Color</label>
                         @if (_modifyMode)
                         {
-                            <PicklistSelect PicklistType="@PicklistTypes.EyeColor" @bind-Value="_editEyeColorId" />
+                            <PicklistSelect Id="name-details-eye-color" PicklistType="@PicklistTypes.EyeColor" @bind-Value="_editEyeColorId" />
                         }
                         else
                         {
@@ -541,10 +558,10 @@ else if (_name is not null)
                         }
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="@LabelClass">Skin Tone</label>
+                        <label for="name-details-skin-tone" class="@LabelClass">Skin Tone</label>
                         @if (_modifyMode)
                         {
-                            <PicklistSelect PicklistType="@PicklistTypes.SkinTone" @bind-Value="_editSkinToneId" />
+                            <PicklistSelect Id="name-details-skin-tone" PicklistType="@PicklistTypes.SkinTone" @bind-Value="_editSkinToneId" />
                         }
                         else
                         {
@@ -563,10 +580,10 @@ else if (_name is not null)
                 <EditForm EditContext="_editContext">
                 <div class="row g-3">
                     <div class="col-sm-6 col-md-4">
-                        <label class="@LabelClass">SSN</label>
+                        <label for="name-details-ssn" class="@LabelClass">SSN</label>
                         @if (_modifyMode)
                         {
-                            <SsnField @bind-Value="_editVm.Ssn" Editable="true" />
+                            <SsnField Id="name-details-ssn" @bind-Value="_editVm.Ssn" Editable="true" />
                             <ValidationMessage For="() => _editVm.Ssn" />
                         }
                         else
@@ -617,10 +634,10 @@ else if (_name is not null)
                         </FormField>
                     </div>
                     <div class="col-sm-6">
-                        <label class="@LabelClass">DL State</label>
+                        <label for="name-details-dl-state" class="@LabelClass">DL State</label>
                         @if (_modifyMode)
                         {
-                            <StateSelect @bind-Value="_editDlStateId" />
+                            <StateSelect Id="name-details-dl-state" @bind-Value="_editDlStateId" />
                         }
                         else
                         {
@@ -656,7 +673,7 @@ else if (_name is not null)
             <h6 class="card-title">Address Links</h6>
             <div class="row g-3">
                 <div class="col-12">
-                    <label class="@LabelClass">Primary Address</label>
+                    <div class="@LabelClass">Primary Address</div>
                     <div class="d-flex align-items-center gap-2">
                         <span class="@(_modifyMode ? "fw-semibold" : "record-reference-display")">@if (!_modifyMode && _editPrimaryLocationRecordNumber.HasValue) {
                             <a href="/locations/@_editPrimaryLocationRecordNumber" class="record-reference-link">@_editPrimaryLocationDisplay</a>
@@ -677,7 +694,7 @@ else if (_name is not null)
                     <LocationMiniMap LocationId="_editPrimaryLocationId" />
                 </div>
                 <div class="col-12">
-                    <label class="@LabelClass">Secondary Address</label>
+                    <div class="@LabelClass">Secondary Address</div>
                     <div class="d-flex align-items-center gap-2">
                         <span class="@(_modifyMode ? "fw-semibold" : "record-reference-display")">@if (!_modifyMode && _editSecondaryLocationRecordNumber.HasValue) {
                             <a href="/locations/@_editSecondaryLocationRecordNumber" class="record-reference-link">@_editSecondaryLocationDisplay</a>
@@ -1030,6 +1047,8 @@ else if (_name is not null)
     // Mirrors [RequiresRole(RoleGroups.RecordWriters)] on Acquire*Lock, so the Modify shortcut and
     // ?autoModify don't send a command the server will refuse. The buttons use <AuthorizeView>.
     private bool _canWrite;
+    // Mirrors [RequiresRole(RoleGroups.AdminOrSupervisor)] on the SoftDelete command.
+    private bool _canDelete;
 
     protected override async Task OnInitializedAsync()
     {
@@ -1038,6 +1057,7 @@ else if (_name is not null)
         await LoadAsync();
         await LoadLockTimeoutAsync();
         _canWrite = await AuthState.IsInRoleGroupAsync(RoleGroups.RecordWriters);
+        _canDelete = await AuthState.IsInRoleGroupAsync(RoleGroups.AdminOrSupervisor);
 
         // Left by Create Name when automatic linking used this existing record instead of creating one.
         if (AutoLinkNotice.TryTake(RecordNumber, out var proposed))
@@ -1292,16 +1312,38 @@ else if (_name is not null)
         catch (Exception ex) { _actionError = ex.Message; }
     }
 
-    private async Task EnterModifyModeAsync()
+    private Task EnterModifyModeAsync() => StartModifyModeAsync(acquireLock: true);
+
+    // After "Take over lock" this user already holds the lock (#127).
+    private Task ModifyAfterTakeoverAsync() => StartModifyModeAsync(acquireLock: false);
+
+    // The lock was released or expired before the takeover: the page now offers Modify.
+    private async Task LockFreedAsync(string message)
+    {
+        _actionError = message;
+        await LoadAsync();
+    }
+
+    // A refused save, renew or release says who took the lock over, and why (#127).
+    private async Task ShowLockLossAsync(Exception ex)
+    {
+        if (await RecordLocks.DescribeLockLossAsync(_nameId, ex) is { } notice)
+            _actionError = notice;
+    }
+
+    private async Task StartModifyModeAsync(bool acquireLock)
     {
         _actionError = null;
         try
         {
-            await NameService.AcquireLockAsync(_nameId);
+            if (acquireLock)
+                await NameService.AcquireLockAsync(_nameId);
+            // Reload before filling the form: the holder may have saved since this page loaded, and after a
+            // takeover (#127) the form must start from what they saved, or this user's Save would undo it.
+            await LoadAsync();
             _modifyMode = true;
             LoadEditFields();
             StartLockTimer();
-            await LoadAsync();
         }
         catch (Exception ex)
         {
@@ -1312,15 +1354,38 @@ else if (_name is not null)
     private async Task ExitModifyModeAsync()
     {
         _applyingProposalId = null;
+        _duplicate = null;
         StopLockTimer();
         _modifyMode = false;
         _showSwitchTypeConfirm = false;
         _createdForeignRecords.Clear();
-        try { await NameService.ReleaseLockAsync(_nameId); } catch { /* best-effort */ }
+        try { await NameService.ReleaseLockAsync(_nameId); } catch (Exception ex) { await ShowLockLossAsync(ex); }
         await LoadAsync();
     }
 
     private Task SaveRecordAsync() => TrySaveAsync();
+
+    // The existing names that stopped the last save (issue #128), until the user acts on them.
+    private Modules.Records.Application.Names.Commands.CreateName.PossibleDuplicateNameException? _duplicate;
+    private bool _savingPastDuplicate;
+
+    // Leaving with unsaved edits goes through the unsaved-changes prompt, as any other link does.
+    private void OpenDuplicate(NameMatchCandidateDto match) => Nav.NavigateTo($"/names/{match.RecordNumber}");
+
+    private async Task SaveAnywayAsync(string? reason)
+    {
+        if (_duplicate is null)
+            return;
+        _savingPastDuplicate = true;
+        try
+        {
+            await TrySaveAsync(_duplicate.Matches.Select(m => m.Candidate.NameId).ToList(), reason);
+        }
+        finally
+        {
+            _savingPastDuplicate = false;
+        }
+    }
 
     /// <summary>
     /// A description recorded in the profile panel may have changed the current descriptors.
@@ -1353,7 +1418,7 @@ else if (_name is not null)
             _editSnapshot = ComputeEditSnapshot();
     }
 
-    private async Task<bool> TrySaveAsync()
+    private async Task<bool> TrySaveAsync(IReadOnlyList<Guid>? reviewedMatchNameIds = null, string? notDuplicateReason = null)
     {
         _actionError = null;
         _saveSuccessMessage = null;
@@ -1397,7 +1462,10 @@ else if (_name is not null)
                 _editNameType == NameTypes.Person ? _editSkinToneId : null,
                 _editNameType == NameTypes.Person && _editIsUnidentified,
                 _editNameType == NameTypes.Person ? _editFingerprintClassification : null,
-                _editNameType == NameTypes.Person ? _editModusOperandi : null);
+                _editNameType == NameTypes.Person ? _editModusOperandi : null,
+                reviewedMatchNameIds,
+                notDuplicateReason);
+            _duplicate = null;
 
             // The record is saved and its lock still held, so a proposal copied into the form
             // can be marked applied.
@@ -1426,9 +1494,15 @@ else if (_name is not null)
             _actionError = proposalError;
             return true;
         }
+        catch (Modules.Records.Application.Names.Commands.CreateName.PossibleDuplicateNameException ex)
+        {
+            // Nothing was saved and the edits are still in the form: the review panel lists the matches.
+            _duplicate = ex;
+            return false;
+        }
         catch (Exception ex)
         {
-            _actionError = ex.Message;
+            _actionError = await RecordLocks.DescribeLockLossAsync(_nameId, ex) ?? ex.Message;
             try { await LoadAsync(); } catch { _actionError += " (State may be out of sync — please refresh the page.)"; }
             return false;
         }
@@ -1585,7 +1659,12 @@ else if (_name is not null)
         _renewing = true;
         _lastServerRenewUtc = now;
         try { await NameService.RenewLockAsync(_nameId); }
-        catch { /* best-effort; the cleanup sweep honors the last successful renew */ }
+        catch (Exception ex)
+        {
+            // Best-effort; the cleanup sweep honors the last successful renew. A lock taken
+            // over by someone else is said straight away (#127).
+            await ShowLockLossAsync(ex);
+        }
         finally { _renewing = false; }
     }
 

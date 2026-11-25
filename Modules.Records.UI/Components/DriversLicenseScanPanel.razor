@@ -1,0 +1,278 @@
+@using Microsoft.JSInterop
+@using Modules.Records.Application.Names.DriversLicenseScan
+@inject IDriversLicenseScanService ScanService
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+@*
+    Driver licence scan to prefill (roadmap 2.1). A keyboard-wedge scanner types the barcode into
+    the box below; a pasted scan works the same way. The text goes to the server once, is read
+    there, and is cleared from the box at once: it is never kept. The panel then lists what was
+    filled and what was left for the user, who reviews the form and saves it as usual.
+*@
+
+<div class="card record-form-card mb-3 dl-scan-panel" role="region" aria-labelledby="@($"{IdPrefix}-title")">
+    <div class="card-body">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <h6 id="@($"{IdPrefix}-title")" class="card-title mb-0">
+                <i class="bi bi-upc-scan" aria-hidden="true"></i> Scan driver's license
+            </h6>
+            @if (_reading)
+            {
+                <span class="text-muted small"><span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Reading…</span>
+            }
+        </div>
+        <p class="record-form-note mb-2">
+            Click in the box and scan the barcode on the back of the license or ID card, or paste the scanned text.
+            The form is filled for you to check; nothing is saved until you create the record.
+        </p>
+
+        <FormField Label="Scanned barcode" For="@($"{IdPrefix}-input")"
+                   Help="The scan is read as soon as it arrives and then cleared. It is not stored.">
+            <textarea id="@($"{IdPrefix}-input")" class="form-control form-control-sm font-monospace dl-scan-input"
+                      rows="2" spellcheck="false" autocomplete="off" autocapitalize="off"
+                      @ref="_input"
+                      placeholder="Scan or paste here"></textarea>
+        </FormField>
+        <div class="d-flex gap-2 mt-2">
+            <button type="button" class="btn btn-sm btn-outline-primary" @onclick="ReadNowAsync" disabled="@_reading">
+                <i class="bi bi-upc" aria-hidden="true"></i> Read scan
+            </button>
+            @if (_result is not null)
+            {
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="ClearAsync">Clear results</button>
+            }
+        </div>
+
+        <div aria-live="polite">
+            @if (_error is not null)
+            {
+                <div class="alert alert-warning py-2 mt-3 mb-0" role="status">@_error</div>
+            }
+            else if (_result is { Success: true } r)
+            {
+                <div class="mt-3 dl-scan-review" data-testid="dl-scan-review">
+                    <div class="fw-semibold mb-1">
+                        <i class="bi bi-check2-circle text-success" aria-hidden="true"></i>
+                        Read from the @(r.DocumentType == "ID" ? "ID card" : "license"). Check these against the card:
+                        @if (r.IsExpired)
+                        {
+                            <span class="badge text-bg-danger ms-1">Expired</span>
+                        }
+                        @if (r.IsUnder21)
+                        {
+                            <span class="badge text-bg-warning ms-1">Under 21</span>
+                        }
+                    </div>
+                    @foreach (var warning in r.Warnings)
+                    {
+                        <div class="alert alert-warning py-1 px-2 mb-1 small" role="status">@warning</div>
+                    }
+                    <table class="table table-sm small mb-2 dl-scan-fields">
+                        <caption class="visually-hidden">What the scan filled</caption>
+                        <thead>
+                            <tr><th scope="col">Field</th><th scope="col">From the card</th><th scope="col">Filled</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var f in r.Fields)
+                            {
+                                <tr>
+                                    <th scope="row" class="fw-normal">@f.Label</th>
+                                    <td>
+                                        @if (f.Value is not null)
+                                        {
+                                            <span>@f.Value</span>
+                                        }
+                                        @if (f.Note is not null)
+                                        {
+                                            <div class="text-muted">@f.Note</div>
+                                        }
+                                    </td>
+                                    <td>
+                                        @if (f.Filled)
+                                        {
+                                            <i class="bi bi-check-lg text-success" aria-hidden="true"></i><span class="visually-hidden">Filled</span>
+                                        }
+                                        else
+                                        {
+                                            <i class="bi bi-dash text-muted" aria-hidden="true"></i><span class="visually-hidden">Not filled</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                            @if (r.Address is { } address)
+                            {
+                                <tr>
+                                    <th scope="row" class="fw-normal">Address</th>
+                                    <td>
+                                        <span>@address.OneLine</span>
+                                        <div class="form-check mt-1">
+                                            <input class="form-check-input" type="checkbox" id="@($"{IdPrefix}-add-address")"
+                                                   checked="@AddAddress" @onchange="OnAddAddressChanged" />
+                                            <label class="form-check-label" for="@($"{IdPrefix}-add-address")">
+                                                Add it to the name's addresses when the record is created
+                                            </label>
+                                        </div>
+                                        <div class="text-muted">The address on the card as of its issue date, which may not be where the person lives now.</div>
+                                    </td>
+                                    <td>
+                                        @if (AddAddress)
+                                        {
+                                            <i class="bi bi-check-lg text-success" aria-hidden="true"></i><span class="visually-hidden">Will be added</span>
+                                        }
+                                        else
+                                        {
+                                            <i class="bi bi-dash text-muted" aria-hidden="true"></i><span class="visually-hidden">Not added</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                    <div class="small text-muted">A scan fills the form; it does not prove the card is genuine. Possible matches already in the index are listed below.</div>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    /// <summary>Prefix for element ids, so two panels on one page don't clash.</summary>
+    [Parameter] public string IdPrefix { get; set; } = "dl-scan";
+
+    /// <summary>Raised with each scan that could be read, for the page to prefill its form.</summary>
+    [Parameter] public EventCallback<DriversLicenseScanDto> OnScanned { get; set; }
+
+    /// <summary>
+    /// Raised when the panel drops the scan it was showing: the user cleared it, or a later scan could
+    /// not be read. The page must forget the earlier scan too, or it would still add that card's address.
+    /// </summary>
+    [Parameter] public EventCallback OnCleared { get; set; }
+
+    /// <summary>Whether the card's address is to be added once the record exists.</summary>
+    [Parameter] public bool AddAddress { get; set; } = true;
+    [Parameter] public EventCallback<bool> AddAddressChanged { get; set; }
+
+    private ElementReference _input;
+    private IJSObjectReference? _module;
+    private DotNetObjectReference<DriversLicenseScanPanel>? _selfRef;
+    private DriversLicenseScanDto? _result;
+    private string? _error;
+    private bool _reading;
+
+    // Each scan takes the next number; a scan's result is used only if no later scan (or Clear) has
+    // started since, so a slow read of an earlier card cannot land on top of a later one.
+    private int _scanSequence;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+        try
+        {
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", "/js/licenseScan.js");
+            _selfRef = DotNetObjectReference.Create(this);
+            await _module.InvokeVoidAsync("attach", _input, _selfRef);
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    /// <summary>Called by licenseScan.js with the whole scan once the keystrokes stop.</summary>
+    [JSInvokable]
+    public async Task OnScanCaptured(string text)
+    {
+        var sequence = ++_scanSequence;
+        _reading = true;
+        _error = null;
+        StateHasChanged();
+        try
+        {
+            var result = await ScanService.ReadAsync(text);
+            if (sequence != _scanSequence)
+                return; // a later scan, or Clear, replaced this one while it was read
+
+            if (!result.Success)
+            {
+                await DropResultAsync();
+                _error = result.Error;
+                return;
+            }
+
+            _result = result;
+            if (result.Address is not null && !AddAddress)
+                await SetAddAddressAsync(true);
+            await OnScanned.InvokeAsync(result);
+        }
+        catch (Exception ex)
+        {
+            if (sequence != _scanSequence)
+                return;
+            await DropResultAsync();
+            _error = "The scan could not be read: " + ex.Message;
+        }
+        finally
+        {
+            if (sequence == _scanSequence)
+                _reading = false;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>Forgets the scan shown, here and on the page.</summary>
+    private async Task DropResultAsync()
+    {
+        _result = null;
+        await OnCleared.InvokeAsync();
+    }
+
+    private async Task ReadNowAsync()
+    {
+        if (_module is null)
+            return;
+        var sent = await _module.InvokeAsync<bool>("readNow", _input);
+        if (!sent)
+        {
+            _error = "Nothing was scanned. Click in the box, then scan the barcode or paste the scanned text.";
+            await _module.InvokeVoidAsync("focus", _input);
+        }
+    }
+
+    internal async Task ClearAsync()
+    {
+        _scanSequence++; // a scan still being read is dropped too
+        _reading = false;
+        _error = null;
+        await DropResultAsync();
+        if (_module is not null)
+        {
+            await _module.InvokeVoidAsync("clear", _input);
+            await _module.InvokeVoidAsync("focus", _input);
+        }
+    }
+
+    private Task OnAddAddressChanged(ChangeEventArgs e) => SetAddAddressAsync(e.Value is true);
+
+    private async Task SetAddAddressAsync(bool value)
+    {
+        AddAddress = value;
+        await AddAddressChanged.InvokeAsync(value);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (_module is not null)
+            {
+                await _module.InvokeVoidAsync("detach", _input);
+                await _module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        _selfRef?.Dispose();
+    }
+}

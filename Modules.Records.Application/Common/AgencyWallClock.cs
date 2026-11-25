@@ -16,9 +16,13 @@ public sealed class AgencyWallClock(
 {
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
-    public DateTime Now => AgencyTimeZone.ToAgencyTime(
+    public DateTime Now => AgencyTimeZone.ToAgencyTime(_timeProvider.GetUtcNow().UtcDateTime, AgencyZone());
+
+    public DateTime NowIn(string? entryTimeZoneId) => AgencyTimeZone.ToAgencyTime(
         _timeProvider.GetUtcNow().UtcDateTime,
-        agencyTimeZones.GetTimeZone(tenantProvider.GetAgencyId()));
+        EntryTimeZone.Resolve(entryTimeZoneId, AgencyZone) ?? AgencyZone());
+
+    private TimeZoneInfo AgencyZone() => agencyTimeZones.GetTimeZone(tenantProvider.GetAgencyId());
 }
 
 /// <summary>

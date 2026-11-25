@@ -128,6 +128,7 @@ Location Records are available to all agencies in a juridiction/tenant. They are
 - Does not update other modules so no lock required when adding or modifying from the Location module.
 - When creating/linking a location from another module's location object, the non-location module will be in create or modify mode and unlocked.
 - Requires acquire-lock before edit: Yes
+- A live lock held by another user of the same agency can be taken over, with a reason, by a role in the agency's `LockTakeoverRoles` setting (default Supervisor and Admin). The takeover is audited with the previous holder (#127). A location locked by another agency's user cannot be taken over.
 
 ---
 

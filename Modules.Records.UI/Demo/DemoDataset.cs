@@ -240,6 +240,8 @@ internal static partial class DemoDataset
         (ConfigurationKeys.AgencyState, UsStates.Texas),
         (ConfigurationKeys.LockTimeoutSeconds, "600"),
         (ConfigurationKeys.NarrativeLockTimeoutSeconds, "3600"),
+        // The recommended default, written out so it shows on the settings page (#127).
+        (ConfigurationKeys.LockTakeoverRoles, Modules.Records.Application.Common.Locks.LockTakeoverRoles.DefaultValue),
         (ConfigurationKeys.MapStartCoordinates, "33.0200,-96.6990"),
         (ConfigurationKeys.CaseIntakeMode, CaseIntakeModes.Queue),
         // Far shorter than a real agency's month, so the demo dataset (two weeks deep) has a quiet case to show.

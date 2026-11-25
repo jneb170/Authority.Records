@@ -1,5 +1,6 @@
 @page "/incidents/{RecordNumber:long}"
 @inject IAgencyClock Clock
+@inject IRecordLockService RecordLocks
 @implements IAsyncDisposable
 @using IncidentDetailsVo = Modules.Records.Domain.ValueObjects.IncidentDetails
 @using Modules.Records.Application.Abstractions
@@ -111,8 +112,8 @@ else if (_incident is not null)
         </div>
     }
 
-    <!-- Modify Mode Bar -->
-    <div class="record-toolbar mb-3">
+    <!-- Modify Mode Bar: Save and Release stay in view while the page scrolls (#132) -->
+    <div class="record-toolbar mb-3 @(_modifyMode ? "record-toolbar-sticky" : null)">
         @if (_incident.IsDeleted || _incident.IsVoided)
         {
             @* Deleted and voided records are read only; Restore is in the deleted banner above. *@
@@ -131,8 +132,11 @@ else if (_incident is not null)
         }
         else if (_incident.IsLocked && _incident.LockedByUserId != _currentUserId)
         {
-            <div class="alert alert-secondary py-2 mb-2">
-                <i class="bi bi-lock-fill me-1"></i>Record is locked by @(_lockedByName ?? "another user") — read only
+            <div class="alert alert-secondary py-2 mb-2 d-flex flex-wrap align-items-center gap-2">
+                <span><i class="bi bi-lock-fill me-1"></i>Record is locked by @(_lockedByName ?? "another user") — read only</span>
+                @* A supervisor can free a record left open by someone who has gone off shift (#127). *@
+                <LockTakeoverButton Record="LockableRecord.Incident" RecordId="@_incidentId" HolderName="@_lockedByName"
+                                    OnTakenOver="ModifyAfterTakeoverAsync" OnLockFreed="LockFreedAsync" />
             </div>
         }
         else
@@ -168,29 +172,32 @@ else if (_incident is not null)
     <!-- Action Bar (only in modify mode) -->
     @if (_modifyMode && !_incident.IsDeleted)
     {
-        <div class="action-bar record-action-bar mb-4 d-flex flex-wrap gap-2">
-            @if (_incident.Status is nameof(RecordStatus.Draft) or nameof(RecordStatus.Open))
-            {
-                var opening = _incident.Status == nameof(RecordStatus.Draft);
+        var opening = _incident.Status == nameof(RecordStatus.Draft);
+        @* Status changes and Delete are kept apart (#132); each still asks for confirmation. *@
+        <RecordActionBar StatusLabel="Report status"
+                         ShowStatusActions="@(_incident.Status is nameof(RecordStatus.Draft) or nameof(RecordStatus.Open))"
+                         ShowDeleteActions="@(opening && _canSupervise)">
+            <StatusActions>
                 @* Same check as the Open and Close commands: the agency's IncidentRequiredFields (#123). *@
                 <button class="btn btn-sm @(opening ? "btn-success" : "btn-warning")"
                         disabled="@(!(_readiness?.IsComplete ?? false))"
                         @onclick="() => RequestTransition(opening)">
-                    @(opening ? "Open" : "Close")
+                    <i class="bi @(opening ? "bi-folder2-open" : "bi-lock") me-1" aria-hidden="true"></i>@(opening ? "Open report" : "Close report")
                 </button>
                 @if (_readiness is { IsComplete: false })
                 {
-                    <span class="small text-muted align-self-center record-readiness-hint">
+                    <span class="small text-muted record-readiness-hint">
                         To @(opening ? "open" : "close") this report, add @_readiness.MissingText@(HasPendingChanges ? " and save" : "").
                     </span>
                 }
-            }
-            @if (!_incident.IsDeleted && _incident.Status == "Draft" && _canSupervise)
-            {
+            </StatusActions>
+            <DeleteActions>
                 @* Only drafts can be deleted (#122). *@
-                <button class="btn btn-outline-danger btn-sm" @onclick="() => _showDeleteConfirm = true">Delete draft</button>
-            }
-        </div>
+                <button class="btn btn-outline-danger btn-sm" @onclick="() => _showDeleteConfirm = true">
+                    <i class="bi bi-trash3 me-1" aria-hidden="true"></i>Delete draft
+                </button>
+            </DeleteActions>
+        </RecordActionBar>
     }
 
     <ConfirmDialog Visible="_showDeleteConfirm"
@@ -315,6 +322,13 @@ else if (_incident is not null)
             </EditForm>
         </div>
     </div>
+
+    @* Another report of the same call (roadmap 2.7), while a new report is being written. *@
+    @if (_modifyMode && _incident.Status == nameof(RecordStatus.Draft))
+    {
+        <IncidentDuplicateWarning CfsNumber="@_editVm.CFSNum" LocationId="@_editLocationId"
+                                  OccurredOnUtc="@_editOccurredOn" ExcludeIncidentId="@_incident.Id" />
+    }
 
     <LocationSearchModal Visible="_showLocationModal"
                          CurrentLocationId="_editLocationId"
@@ -704,12 +718,35 @@ else if (_incident is not null)
         }
     }
 
-    private async Task EnterModifyModeAsync()
+    private Task EnterModifyModeAsync() => StartModifyModeAsync(acquireLock: true);
+
+    // After "Take over lock" this user already holds the lock (#127).
+    private Task ModifyAfterTakeoverAsync() => StartModifyModeAsync(acquireLock: false);
+
+    // The lock was released or expired before the takeover: the page now offers Modify.
+    private async Task LockFreedAsync(string message)
+    {
+        _actionError = message;
+        await LoadAsync();
+    }
+
+    // A refused save, renew or release says who took the lock over, and why (#127).
+    private async Task ShowLockLossAsync(Exception ex)
+    {
+        if (await RecordLocks.DescribeLockLossAsync(_incidentId, ex) is { } notice)
+            _actionError = notice;
+    }
+
+    private async Task StartModifyModeAsync(bool acquireLock)
     {
         _actionError = null;
         try
         {
-            await IncidentService.AcquireLockAsync(_incidentId);
+            if (acquireLock)
+                await IncidentService.AcquireLockAsync(_incidentId);
+            // Reload before filling the form: the holder may have saved since this page loaded, and after a
+            // takeover (#127) the form must start from what they saved, or this user's Save would undo it.
+            await LoadAsync();
             EnsureAgencySelectionLock();
             _modifyMode = true;
             _editVm.IncidentNum = _incident?.Details.IncidentNum ?? string.Empty;
@@ -720,7 +757,6 @@ else if (_incident is not null)
             _editOccurredOn = _incident?.OccurredOn;
             _editSnapshot = ComputeEditSnapshot();
             StartLockTimer();
-            await LoadAsync();
         }
         catch (Exception ex)
         {
@@ -734,7 +770,7 @@ else if (_incident is not null)
         _modifyMode = false;
         ReleaseAgencySelectionLock();
         ClearPendingChanges();
-        try { await IncidentService.ReleaseLockAsync(_incidentId); } catch { /* best-effort */ }
+        try { await IncidentService.ReleaseLockAsync(_incidentId); } catch (Exception ex) { await ShowLockLossAsync(ex); }
         await LoadAsync();
     }
 
@@ -877,7 +913,12 @@ else if (_incident is not null)
         _renewing = true;
         _lastServerRenewUtc = now;
         try { await IncidentService.RenewLockAsync(_incidentId); }
-        catch { /* best-effort; the cleanup sweep honors the last successful renew */ }
+        catch (Exception ex)
+        {
+            // Best-effort; the cleanup sweep honors the last successful renew. A lock taken
+            // over by someone else is said straight away (#127).
+            await ShowLockLossAsync(ex);
+        }
         finally { _renewing = false; }
     }
 
@@ -1000,7 +1041,10 @@ else if (_incident is not null)
                 _editLocationId,
                 _editOccurredOn,
                 _pendingChargeAdds.Keys.ToArray(),
-                _pendingChargeRemoves.ToArray());
+                _pendingChargeRemoves.ToArray(),
+                // #134: the zone _editOccurredOn was converted with, which this circuit's clock may still
+                // hold after an admin changes the agency's zone; the incident is tagged with it.
+                AgencyTimeZone.IanaId(Clock.TimeZone));
             await LoadAsync();
             _editSnapshot = ComputeEditSnapshot();
             ClearPendingChanges();
@@ -1013,13 +1057,13 @@ else if (_incident is not null)
             if (TryMapDomainErrorToField(dex))
                 return false; // surfaced inline at the field; nothing persisted
 
-            _actionError = dex.Message;
+            _actionError = await RecordLocks.DescribeLockLossAsync(_incidentId, dex) ?? dex.Message;
             try { await LoadAsync(); } catch { _actionError += " (State may be out of sync — please refresh the page.)"; }
             return false;
         }
         catch (Exception ex)
         {
-            _actionError = ex.Message;
+            _actionError = await RecordLocks.DescribeLockLossAsync(_incidentId, ex) ?? ex.Message;
             try { await LoadAsync(); } catch { _actionError += " (State may be out of sync — please refresh the page.)"; }
             return false;
         }

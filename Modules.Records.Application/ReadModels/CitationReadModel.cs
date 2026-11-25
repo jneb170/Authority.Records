@@ -11,6 +11,14 @@ public sealed class CitationReadModel
     public Guid? DefendantNameId { get; private set; }
     public string Description { get; private set; } = string.Empty;
     public DateTime IssueDate { get; private set; }
+
+    // #134 step 2, copied from the citation: IssueDate as UTC plus offset and zone, and the court appearance's
+    // zone. Readers use IssueDate until step 4.
+    public DateTime? IssuedAtUtc { get; private set; }
+    public short? IssuedAtOffsetMinutes { get; private set; }
+    public string? TimeZoneId { get; private set; }
+    public string? CourtAppearanceTimeZoneId { get; private set; }
+    public bool IssuedAtTimeUnknown { get; private set; }
     public bool IsIssued { get; private set; }
     public bool IsLocked { get; private set; }
     public Guid? LockedByUserId { get; private set; }
@@ -61,6 +69,16 @@ public sealed class CitationReadModel
     }
     public void ApplyLocationChanged(Guid? locationId) { LocationId = locationId; UpdatedAtUtc = DateTime.UtcNow; }
 
+    /// <summary>The #134 columns, copied from the citation. Not a user edit, so <see cref="UpdatedAtUtc"/> stays.</summary>
+    public void ApplyRecordedTime(DateTime? issuedAtUtc, short? issuedAtOffsetMinutes, string? timeZoneId, string? courtAppearanceTimeZoneId, bool issuedAtTimeUnknown)
+    {
+        IssuedAtUtc = issuedAtUtc;
+        IssuedAtOffsetMinutes = issuedAtOffsetMinutes;
+        TimeZoneId = timeZoneId;
+        CourtAppearanceTimeZoneId = courtAppearanceTimeZoneId;
+        IssuedAtTimeUnknown = issuedAtTimeUnknown;
+    }
+
     /// <summary>The defendant link moved (a merge, an unmerge or a relink).</summary>
     public void ApplyDefendantLink(Guid? defendantNameId) => DefendantNameId = defendantNameId;
 
@@ -89,6 +107,7 @@ public sealed class CitationReadModel
     }
 
     public void ApplyIssued() { IsIssued = true; UpdatedAtUtc = DateTime.UtcNow; }
-    public void ApplyLockAcquired(Guid userId) { IsLocked = true; LockedByUserId = userId; UpdatedAtUtc = DateTime.UtcNow; }
-    public void ApplyLockReleased() { IsLocked = false; LockedByUserId = null; UpdatedAtUtc = DateTime.UtcNow; }
+    // Taking or releasing the lock is not an edit: UpdatedAtUtc and ModifiedBy keep describing the last change.
+    public void ApplyLockAcquired(Guid userId) { IsLocked = true; LockedByUserId = userId; }
+    public void ApplyLockReleased() { IsLocked = false; LockedByUserId = null; }
 }

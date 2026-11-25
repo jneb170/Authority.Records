@@ -44,8 +44,8 @@
     <div class="card-body">
         <div class="row g-2 align-items-end">
             <div class="col-md-6">
-                <label class="form-label">Search</label>
-                <input class="form-control form-control-sm" @bind="_searchTerm" @bind:event="oninput" placeholder="@(_hasDpsList ? "Offense, statute (PC 30.02), DPS code, NIBRS code, level..." : "Offense, statute, NIBRS code, level...")" @onkeydown="SearchOnEnterAsync" />
+                <label for="charges-search" class="form-label">Search</label>
+                <input id="charges-search" class="form-control form-control-sm" @bind="_searchTerm" @bind:event="oninput" placeholder="@(_hasDpsList ? "Offense, statute (PC 30.02), DPS code, NIBRS code, level..." : "Offense, statute, NIBRS code, level...")" @onkeydown="SearchOnEnterAsync" />
             </div>
             <div class="col-md-3">
                 <div class="form-check form-switch">
@@ -182,16 +182,16 @@
             <h6 class="card-title">@(_editingId.HasValue ? "Edit Charge" : "New Charge")</h6>
             <div class="row g-2">
                 <div class="col-md-6">
-                    <label class="form-label">Offense Name</label>
-                    <input class="form-control form-control-sm" @bind="_editOffenseName" />
+                    <label for="charges-offense-name" class="form-label">Offense Name</label>
+                    <input id="charges-offense-name" class="form-control form-control-sm" @bind="_editOffenseName" />
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label">NIBRS (UCR) Code</label>
-                    <input class="form-control form-control-sm" @bind="_editUcrCode" placeholder="Blank if not reportable" title="Leave the NIBRS code, group, crime against and UCR category blank for a charge NIBRS does not collect, such as a traffic offense other than DUI." />
+                    <label for="charges-nibrs-ucr-code" class="form-label">NIBRS (UCR) Code</label>
+                    <input id="charges-nibrs-ucr-code" class="form-control form-control-sm" @bind="_editUcrCode" placeholder="Blank if not reportable" title="Leave the NIBRS code, group, crime against and UCR category blank for a charge NIBRS does not collect, such as a traffic offense other than DUI." />
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label">Level / degree</label>
-                    <select class="form-select form-select-sm" @bind="_editLevel">
+                    <label for="charges-level-degree" class="form-label">Level / degree</label>
+                    <select id="charges-level-degree" class="form-select form-select-sm" @bind="_editLevel">
                         <option value="">Choose...</option>
                         @foreach (var level in EditorLevels)
                         {
@@ -200,31 +200,31 @@
                     </select>
                 </div>
                 <div class="col-md-2">
-                    <label class="form-label">Statute</label>
-                    <input class="form-control form-control-sm" @bind="_editStatuteCode" placeholder="@(_hasDpsList ? "PC" : "Code")" />
+                    <label for="charges-statute" class="form-label">Statute</label>
+                    <input id="charges-statute" class="form-control form-control-sm" @bind="_editStatuteCode" placeholder="@(_hasDpsList ? "PC" : "Code")" />
                 </div>
                 <div class="col-md-4">
-                    <label class="form-label">Citation</label>
-                    <input class="form-control form-control-sm" @bind="_editStatuteCitation" placeholder="@(_hasDpsList ? "30.02(c)(2)" : "Section")" />
+                    <label for="charges-citation" class="form-label">Citation</label>
+                    <input id="charges-citation" class="form-control form-control-sm" @bind="_editStatuteCitation" placeholder="@(_hasDpsList ? "30.02(c)(2)" : "Section")" />
                 </div>
                 @if (_hasDpsList)
                 {
                     <div class="col-md-3">
-                        <label class="form-label">DPS offense code</label>
-                        <input class="form-control form-control-sm" @bind="_editDpsOffenseCode" placeholder="8 digits, if any" />
+                        <label for="charges-dps-offense-code" class="form-label">DPS offense code</label>
+                        <input id="charges-dps-offense-code" class="form-control form-control-sm" @bind="_editDpsOffenseCode" placeholder="8 digits, if any" />
                     </div>
                 }
                 <div class="col-md-4">
-                    <label class="form-label">UCR Category</label>
-                    <input class="form-control form-control-sm" @bind="_editUcrCategory" />
+                    <label for="charges-ucr-category" class="form-label">UCR Category</label>
+                    <input id="charges-ucr-category" class="form-control form-control-sm" @bind="_editUcrCategory" />
                 </div>
                 <div class="col-md-4">
-                    <label class="form-label">NIBRS Group</label>
-                    <input class="form-control form-control-sm" @bind="_editNibrsGroup" />
+                    <label for="charges-nibrs-group" class="form-label">NIBRS Group</label>
+                    <input id="charges-nibrs-group" class="form-control form-control-sm" @bind="_editNibrsGroup" />
                 </div>
                 <div class="col-md-4">
-                    <label class="form-label">Crime Against</label>
-                    <input class="form-control form-control-sm" @bind="_editCrimeAgainst" />
+                    <label for="charges-crime-against" class="form-label">Crime Against</label>
+                    <input id="charges-crime-against" class="form-control form-control-sm" @bind="_editCrimeAgainst" />
                 </div>
                 <div class="col-md-3">
                     <div class="form-check mt-4">
@@ -271,7 +271,7 @@
                     Review each one: deactivate or delete it, and add the @_state.Name charge in its place.
                 </div>
             }
-            <div class="table-responsive">
+            <div class="table-responsive" tabindex="0" role="region" aria-label="Charges">
             <table class="table table-sm align-middle mb-0">
                 <thead>
                     <tr>

@@ -1,7 +1,7 @@
 @inject Microsoft.Extensions.Options.IOptions<Modules.Records.Application.Abstractions.DemoModeOptions> DemoMode
 <a href="/" class="sidebar-brand" @onclick="OnNavClicked">
     <span class="sidebar-brand-icon-wrap">
-        <img src="/favicon.svg" width="24" height="24" alt="AR" />
+        <img src="/favicon.svg" width="24" height="24" alt="" />
     </span>
     <span class="sidebar-brand-text">
         Authority Records
@@ -9,7 +9,7 @@
     </span>
 </a>
 
-<nav class="nav flex-column px-0 pb-2 sidebar-nav">
+<nav class="nav flex-column px-0 pb-2 sidebar-nav" aria-label="Primary">
     <AuthorizeView Roles="@RoleGroups.AgencyStaff">
         <div class="sidebar-section">
             <button type="button"

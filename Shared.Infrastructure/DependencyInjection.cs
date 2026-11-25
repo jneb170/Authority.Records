@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
@@ -105,8 +105,12 @@ public static class DependencyInjection
         // -------------------------------------------------------
         // Outbox Message Processing (Background Service)
         // -------------------------------------------------------
+        services.TryAddSingleton<OutboxProcessorStatus>();
         services.AddSingleton<OutboxProcessor>();
         services.AddHostedService(sp => sp.GetRequiredService<OutboxProcessor>());
+
+        // Logs a record whose stored time zone this host does not know (#134); the domain cannot log.
+        services.AddHostedService<Persistence.RecordTimeZoneLogging>();
 
         // -------------------------------------------------------
         // Application Maintenance (Startup / Idle-triggered)
@@ -134,10 +138,12 @@ public static class DependencyInjection
         // -------------------------------------------------------
         // Register Close Policies per Aggregate
         // -------------------------------------------------------
-        // The arrest and citation close policies below read the agency zone. AddApplication() registers it
-        // too; registering it here as well means a host that calls AddInfrastructure() alone can still
-        // close an arrest or citation (decided in #196).
+        // The arrest and citation close policies below read the agency zone, and the arrest and citation
+        // validators read the agency's wall clock. AddApplication() registers both too; registering them
+        // here as well means a host that calls AddInfrastructure() alone can still close an arrest or
+        // citation (decided in #196). TryAdd, so whichever runs first wins and neither replaces the other.
         services.TryAddScoped<IAgencyTimeZoneProvider, Modules.Records.Application.Common.AgencyTimeZoneProvider>();
+        services.TryAddScoped<IAgencyWallClock, Modules.Records.Application.Common.AgencyWallClock>();
 
         services.AddScoped<IClosePolicy<Incident>>(sp =>
         {

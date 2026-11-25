@@ -9,4 +9,6 @@ public sealed record UpdateIncidentDetailsCommand(
     Guid            IncidentId,
     IncidentDetails Details,
     Guid?           LocationId  = null,
-    DateTime?       OccurredOn  = null) : IRequest;
+    DateTime?       OccurredOn  = null,
+    // #134: the zone the screen converted OccurredOn with; see SaveIncidentPageCommand.OccurredOnTimeZoneId.
+    string?         OccurredOnTimeZoneId = null) : IRequest;

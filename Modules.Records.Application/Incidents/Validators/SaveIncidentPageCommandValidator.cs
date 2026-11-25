@@ -1,4 +1,5 @@
 using FluentValidation;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
 
 namespace Modules.Records.Application.Incidents.Validators;
@@ -20,5 +21,9 @@ public sealed class SaveIncidentPageCommandValidator : AbstractValidator<SaveInc
         RuleFor(x => x.ChargeIdsToRemove)
             .Must(ids => ids is null || ids.All(id => id != Guid.Empty))
             .WithMessage("Charge remove operations must reference valid charges.");
+
+        RuleFor(x => x.OccurredOnTimeZoneId)
+            .Must(EntryTimeZone.IsValid)
+            .WithMessage(EntryTimeZone.InvalidMessage);
     }
 }

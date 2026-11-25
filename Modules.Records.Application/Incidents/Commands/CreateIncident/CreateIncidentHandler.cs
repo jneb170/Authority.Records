@@ -14,15 +14,19 @@ public sealed class CreateIncidentHandler : IRequestHandler<CreateIncidentComman
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IncidentFactory _factory;
+    private readonly IAgencyTimeZoneProvider? _agencyTimeZones;
 
     public CreateIncidentHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
-        IncidentFactory factory)
+        IncidentFactory factory,
+        IAgencyTimeZoneProvider? agencyTimeZones = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _factory = factory;
+        // #134: the agency zone, read on every save (no cache), which the incident keeps as its own.
+        _agencyTimeZones = agencyTimeZones;
     }
 
     public async Task<long> Handle(CreateIncidentCommand request, CancellationToken cancellationToken)
@@ -45,6 +49,7 @@ public sealed class CreateIncidentHandler : IRequestHandler<CreateIncidentComman
             JurisdictionId = _tenantProvider.GetJurisdictionId(),
             AgencyId       = agencyId,
             Details        = details,
+            TimeZone       = _agencyTimeZones?.GetTimeZone(agencyId),
         });
 
         _dbContext.Incidents.Add(incident);

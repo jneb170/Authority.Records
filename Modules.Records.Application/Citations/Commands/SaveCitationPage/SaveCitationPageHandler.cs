@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Charges;
 using Modules.Records.Application.Citations;
+using Modules.Records.Application.Common;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
 
@@ -14,15 +15,19 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly IAgencyTimeZoneProvider? _agencyTimeZones;
 
     public SaveCitationPageHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
-        IModificationContext modificationContext)
+        IModificationContext modificationContext,
+        IAgencyTimeZoneProvider? agencyTimeZones = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
+        // #134: the agency zone, read on every save (no cache), for the UTC and zone columns.
+        _agencyTimeZones = agencyTimeZones;
     }
 
     public async Task Handle(SaveCitationPageCommand request, CancellationToken cancellationToken)
@@ -47,6 +52,17 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
                 ?? throw new InvalidOperationException("Linked name not found.");
         }
 
+        // #134: whether this save enters or changes the court appearance time, which then takes the zone the
+        // screen showed it in. Read before UpdateDetails so the details-updated event carries the court zone it
+        // ends with.
+        var storedCourtAppearance = await _dbContext.CitationOffenseDetails
+            .AsNoTracking()
+            .Where(d => d.CitationId == citation.Id)
+            .Select(d => d.CourtAppearanceDateTime)
+            .FirstOrDefaultAsync(cancellationToken);
+        var enteredCourtAppearance = request.OffenseDetails?.CourtAppearanceDateTime;
+        var courtAppearanceTimeEntered = enteredCourtAppearance is not null && enteredCourtAppearance != storedCourtAppearance;
+
         citation.SetLocation(request.LocationId, _modificationContext);
         var defendantNameId = name?.Id;
         var nameChanged = citation.DefendantNameId != defendantNameId;
@@ -56,7 +72,9 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
             request.CourtId,
             request.CitationNum,
             defendantNameId,
-            _modificationContext);
+            _modificationContext,
+            EntryTimeZone.Resolve(request.EntryTimeZoneId, () => _agencyTimeZones?.GetTimeZone(citation.AgencyId)),
+            courtAppearanceTimeEntered);
 
         var snapshot = await _dbContext.CitationNameSnapshots
             .FirstOrDefaultAsync(s => s.CitationId == citation.Id && s.JurisdictionId == jurisdictionId, cancellationToken);

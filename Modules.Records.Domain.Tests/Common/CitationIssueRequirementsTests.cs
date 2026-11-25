@@ -184,4 +184,58 @@ public sealed class CitationIssueRequirementsTests
         Assert.Equal("citation.issue.already_issued", ex.Code);
         Assert.Single(citation.DomainEvents.OfType<CitationIssuedDomainEvent>());
     }
+    [Theory]
+    [InlineData(9, true)]   // under the Texas floor
+    [InlineData(1, true)]
+    [InlineData(10, false)] // exactly the floor
+    [InlineData(21, false)]
+    public void IssuedWarnings_InTexas_FlagAnAppearanceUnderTheTenDayFloor(int daysOut, bool warns)
+    {
+        var warnings = CitationIssueRequirements.IssuedWarnings(IssuedAt, IssuedAt.Date.AddDays(daysOut).AddHours(9), StateProfile.Texas);
+
+        if (!warns)
+        {
+            Assert.Empty(warnings);
+            return;
+        }
+
+        var warning = Assert.Single(warnings);
+        Assert.Equal(CitationIssueRequirements.AppearanceUnderStateFloor, warning.Code);
+        Assert.Contains($"{daysOut} day", warning.Message);
+        Assert.Contains("543.006(a)", warning.Message);
+        Assert.Contains("earlier hearing", warning.Message);
+    }
+
+    [Fact]
+    public void IssuedWarnings_OutsideTexas_HaveNoFloor()
+    {
+        var warnings = CitationIssueRequirements.IssuedWarnings(IssuedAt, IssuedAt.Date.AddDays(2).AddHours(9), StateProfile.FromConfigValue("OK"));
+
+        Assert.Empty(warnings);
+    }
+
+    [Fact]
+    public void IssuedWarnings_LeaveAnAppearanceBeforeIssueAndAMissingOneToTheProblems()
+    {
+        Assert.Empty(CitationIssueRequirements.IssuedWarnings(IssuedAt, IssuedAt.AddHours(-1), StateProfile.Texas));
+        Assert.Empty(CitationIssueRequirements.IssuedWarnings(IssuedAt, null, StateProfile.Texas));
+        Assert.Empty(CitationIssueRequirements.IssuedWarnings(default, IssuedAt.AddDays(3), StateProfile.Texas));
+    }
+
+    [Fact]
+    public void IssuedWarnings_UseTheSameDayCountAsTheIssueCheck()
+    {
+        // Issue refuses exactly the appearances the warning flags: same calendar-day rule, same floor.
+        for (var days = 0; days <= 12; days++)
+        {
+            var appearance = IssuedAt.Date.AddDays(days).AddHours(16);
+            var refused = Codes(CitationIssueRequirements.Evaluate(Guid.NewGuid(), IssuedAt,
+                    CitationIssueTestData.CompleteFacts(IssuedAt) with { CourtAppearanceDateTime = appearance },
+                    new CitationIssuePolicy(new HashSet<string>(), StateProfile.Texas.MinimumCitationDaysToAppearance)))
+                .Contains(CitationIssueRequirements.AppearanceTooSoon);
+            var warned = CitationIssueRequirements.IssuedWarnings(IssuedAt, appearance, StateProfile.Texas).Count > 0;
+
+            Assert.Equal(refused, warned);
+        }
+    }
 }

@@ -17,4 +17,11 @@ public interface IUserLookupService
     /// Missing or unknown users are omitted from the result.
     /// </summary>
     Task<Dictionary<Guid, string>> GetDisplayNamesAsync(IEnumerable<Guid> userIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The agency the user belongs to, or <c>null</c> when the user is not found. Used to keep a lock
+    /// takeover on a shared master-index record within the holder's agency (issue #127).
+    /// </summary>
+    Task<Guid?> GetAgencyIdAsync(Guid userId, CancellationToken cancellationToken = default)
+        => Task.FromResult<Guid?>(null);
 }

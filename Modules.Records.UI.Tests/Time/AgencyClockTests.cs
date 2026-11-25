@@ -108,6 +108,26 @@ public sealed class AgencyClockTests : IDisposable
             DateTimeLocalInputHelper.ToUtc(new DateTime(2026, 7, 1, 9, 0, 0), clock));
     }
 
+    /// <summary>
+    /// A time skipped when daylight saving starts is moved forward by the length of the gap, as the records read it
+    /// (<c>AgencyLocalTime.FromLocal</c>), not by a fixed hour: Lord Howe Island's gap is 30 minutes.
+    /// </summary>
+    [Theory]
+    [InlineData("America/Chicago", 2026, 3, 8, 2, 30, 2026, 3, 8, 8, 30)]           // 02:30 → 03:30 CDT
+    [InlineData("Australia/Lord_Howe", 2026, 10, 4, 2, 10, 2026, 10, 3, 15, 40)]    // 02:10 → 02:40 +11:00
+    public async Task ToUtc_MovesATimeInTheSpringForwardGap_ByTheLengthOfTheGap(
+        string zone, int year, int month, int day, int hour, int minute, int uYear, int uMonth, int uDay, int uHour, int uMinute)
+    {
+        var clock = await CreateClockAsync(zone);
+        var local = new DateTime(year, month, day, hour, minute, 0, DateTimeKind.Unspecified);
+
+        var utc = clock.ToUtc(local);
+
+        Assert.Equal(new DateTime(uYear, uMonth, uDay, uHour, uMinute, 0, DateTimeKind.Utc), utc);
+        Assert.Equal(DateTimeKind.Utc, utc.Kind);
+        Assert.Equal(AgencyLocalTime.FromLocal(local, TimeZoneInfo.FindSystemTimeZoneById(zone)).Utc, utc);
+    }
+
     [Theory]
     [InlineData("America/Chicago", 2026, 7, 1, 10, "CDT")]
     [InlineData("America/Chicago", 2026, 12, 1, 10, "CST")]

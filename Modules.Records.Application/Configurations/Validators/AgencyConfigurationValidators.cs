@@ -1,4 +1,5 @@
 using FluentValidation;
+using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Configurations.Commands.DeleteAgencyConfiguration;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Domain.Common;
@@ -27,10 +28,16 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
         RuleFor(x => x.Key).NotEmpty().WithMessage("Key is required.");
         RuleFor(x => x.Value).NotNull().WithMessage("Value is required.");
 
+        // The column holds 500 characters (AgencyConfigurationEntityConfiguration). SQLite does not
+        // enforce it, SQL Server does, so refuse a longer value here for every key, measured as it is stored.
+        RuleFor(x => x.Value)
+            .Must((cmd, v) => v is null || SetAgencyConfigurationHandler.Canonical(cmd.Key ?? string.Empty, v).Length <= ConfigurationKeys.MaxValueLength)
+            .WithMessage($"A setting's value can be at most {ConfigurationKeys.MaxValueLength} characters.");
+
         RuleFor(x => x.Value)
             .Must(BeAKnownTimeZone)
             .When(x => x.Key == ConfigurationKeys.TimeZoneId)
-            .WithMessage("TimeZoneId must be a valid time zone, for example America/Chicago.");
+            .WithMessage("TimeZoneId must be an IANA time zone, for example America/Chicago. A Windows id such as Central Standard Time is converted to IANA when saved.");
 
         RuleFor(x => x.Value)
             .Must(v => UsStates.Normalize(v) is not null)
@@ -51,6 +58,19 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .Must(v => int.TryParse(v, out var seconds) && seconds is >= 60 and <= 86_400)
             .When(x => x.Key is ConfigurationKeys.LockTimeoutSeconds or ConfigurationKeys.NarrativeLockTimeoutSeconds)
             .WithMessage("Lock timeouts must be a whole number of seconds between 60 and 86400.");
+
+        RuleFor(x => x.Value)
+            .Custom((v, context) =>
+            {
+                if (!LockTakeoverRoles.TryParse(v, out _, out var error))
+                    context.AddFailure($"LockTakeoverRoles: {error}");
+            })
+            .When(x => x.Key == ConfigurationKeys.LockTakeoverRoles);
+
+        RuleFor(x => x.Value)
+            .Must(v => int.TryParse(v?.Trim(), out var minutes) && minutes is >= 0 and <= ConfigurationKeys.MaxIncidentDuplicateWindowMinutes)
+            .When(x => x.Key == ConfigurationKeys.IncidentDuplicateWindowMinutes)
+            .WithMessage($"IncidentDuplicateWindowMinutes must be a whole number of minutes between 0 (CFS number only) and {ConfigurationKeys.MaxIncidentDuplicateWindowMinutes}.");
 
         RuleFor(x => x.Value)
             .Must(v => CaseIntakeModes.All.Contains(v?.Trim()))
@@ -119,6 +139,12 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .Must(v => int.TryParse(v?.Trim(), out var days) && days is >= 0 and <= 60)
             .When(x => x.Key == ConfigurationKeys.CitationMinimumDaysToAppearance)
             .WithMessage("CitationMinimumDaysToAppearance must be a whole number of days between 0 and 60.");
+
+        RuleFor(x => x.Value)
+            .Must(v => !string.IsNullOrWhiteSpace(v) && v.Trim().Length <= ConfigurationKeys.MaxCitationFineAlternativesNoticeLength)
+            .When(x => x.Key == ConfigurationKeys.CitationFineAlternativesNotice)
+            .WithMessage($"CitationFineAlternativesNotice is the notice printed on a citation about alternatives to paying the full fine and costs. " +
+                         $"It is required by law, so it cannot be blank; delete the setting to use the default. At most {ConfigurationKeys.MaxCitationFineAlternativesNoticeLength} characters.");
         // The state's legal floor needs the agency's state, so SetAgencyConfigurationHandler checks it.
 
         RuleFor(x => x.Value)
@@ -130,13 +156,11 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .When(x => x.Key == ConfigurationKeys.IncidentRequiredFields);
     }
 
-    private static bool BeAKnownTimeZone(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-            return false;
-
-        return TimeZoneInfo.TryFindSystemTimeZoneById(value.Trim(), out _);
-    }
+    /// <summary>
+    /// An IANA id, or a Windows id the handler can convert to one (the setting is stored as IANA only,
+    /// decided in #196). A Windows zone with no IANA equivalent is refused.
+    /// </summary>
+    private static bool BeAKnownTimeZone(string? value) => AgencyTimeZone.TryGetIanaId(value, out _);
 }
 
 public sealed class DeleteAgencyConfigurationCommandValidator : AbstractValidator<DeleteAgencyConfigurationCommand>

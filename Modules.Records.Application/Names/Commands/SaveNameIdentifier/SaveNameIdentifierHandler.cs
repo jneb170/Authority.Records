@@ -1,8 +1,11 @@
 using MediatR;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.Names.Profile;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Matching;
 
 namespace Modules.Records.Application.Names.Commands.SaveNameIdentifier;
 
@@ -31,6 +34,13 @@ public sealed class SaveNameIdentifierHandler : IRequestHandler<SaveNameIdentifi
         await NameProfileRules.EnsureNotSocialSecurityTypeAsync(_dbContext, request.IdentifierTypeId, cancellationToken);
         var source = await NameProfileRules.ResolveSourceAsync(_dbContext, request.SourceOwnerType, request.SourceOwnerId, cancellationToken);
 
+        // The SID this row held before the change, if it was one: a correction replaces it.
+        var jurisdictionId = _tenantProvider.GetJurisdictionId();
+        var sidTypeIds = await NameMatchKeyLoader.StateIdTypeIdsAsync(_dbContext, jurisdictionId, cancellationToken);
+        var replacedSid = existing is not null && sidTypeIds.Contains(existing.IdentifierTypeId)
+            ? new NameMatchStateId(existing.Value, existing.IssuingAuthority)
+            : null;
+
         Guid id;
         if (request.ItemId is { } itemId)
         {
@@ -42,7 +52,41 @@ public sealed class SaveNameIdentifierHandler : IRequestHandler<SaveNameIdentifi
             id = name.AddIdentifier(request.IdentifierTypeId, request.Value, request.IssuingAuthority, source, _modificationContext).Id;
         }
 
+        if (replacedSid is not null || sidTypeIds.Contains(request.IdentifierTypeId))
+            await CheckForDuplicatesAsync(request, name, jurisdictionId, replacedSid, sidTypeIds.Contains(request.IdentifierTypeId), cancellationToken);
+
         await _dbContext.SaveChangesAsync(cancellationToken);
         return id;
+    }
+
+    /// <summary>
+    /// A SID is fingerprint-backed, matched like the FBI number: one the edit gives the name that another
+    /// name already holds is checked as on create (issue #128), before anything is saved.
+    /// </summary>
+    private async Task CheckForDuplicatesAsync(
+        SaveNameIdentifierCommand request, Name name, Guid jurisdictionId, NameMatchStateId? replacedSid, bool isSid,
+        CancellationToken cancellationToken)
+    {
+        var duplicates = new NameEditDuplicateCheck(_dbContext, _tenantProvider);
+        var stored = await duplicates.StoredProfileAsync(jurisdictionId, name.Id, cancellationToken);
+        var before = stored ?? NameEditDuplicateCheck.PrimaryProfileOf(name);
+
+        var stateIds = before.StateIds.ToList();
+        if (replacedSid is not null)
+        {
+            var key = NameEditDuplicateCheck.StateIdKey(replacedSid);
+            var index = stateIds.FindIndex(s => NameEditDuplicateCheck.StateIdKey(s) == key);
+            if (index >= 0)
+                stateIds.RemoveAt(index);
+        }
+        if (isSid)
+            stateIds.Add(new NameMatchStateId(request.Value, request.IssuingAuthority));
+
+        var after = NameEditDuplicateCheck.WithStateIds(before, stateIds);
+        var agencyId = _tenantProvider.GetAgencyId();
+        var overridden = await duplicates.CheckAsync(
+            jurisdictionId, agencyId, name.Id, before, after,
+            request.ReviewedMatchNameIds, request.NotDuplicateReason, cancellationToken);
+        duplicates.AddOverrideAudit(jurisdictionId, agencyId, name.Id, name.Version, overridden, request.NotDuplicateReason);
     }
 }

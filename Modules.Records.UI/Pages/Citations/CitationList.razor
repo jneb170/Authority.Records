@@ -31,29 +31,32 @@
 @if (_filterExpanded)
 {
     <div class="card-body" id="citation-filter-body">
+        @* The list filters as you type, once typing pauses (#130); Search and Enter apply at once.
+           A new filter control binds its field with @bind:after="FilterChangedAsync" and adds
+           itself to BuildFilters() and ActiveFilterCount. *@
         <div class="row g-2">
             <div class="col-sm-6 col-md-4">
-                <label class="form-label mb-1">Description contains</label>
-                <input class="form-control form-control-sm" @bind="_filterDescription" placeholder="Description…" />
+                <label class="form-label mb-1" for="citation-filter-description">Description contains</label>
+                <input id="citation-filter-description" class="form-control form-control-sm" placeholder="Description…"
+                       @bind="_filterDescription" @bind:event="oninput" @bind:after="FilterChangedAsync" @onkeydown="FilterKeyDownAsync" />
             </div>
             <div class="col-sm-6 col-md-3">
-                <label class="form-label mb-1">Issue date from</label>
-                <input type="date" class="form-control form-control-sm"
-                       value="@(_filterDateFrom.HasValue ? _filterDateFrom.Value.ToString("yyyy-MM-dd") : "")"
-                       @onchange="@(e => _filterDateFrom = DateTime.TryParse(e.Value?.ToString(), out var d) ? d : null)" />
+                <label class="form-label mb-1" for="citation-filter-from">Issue date from</label>
+                <input id="citation-filter-from" type="date" class="form-control form-control-sm"
+                       @bind="_filterDateFrom" @bind:format="yyyy-MM-dd" @bind:after="FilterChangedAsync" @onkeydown="FilterKeyDownAsync" />
             </div>
             <div class="col-sm-6 col-md-3">
-                <label class="form-label mb-1">Issue date to</label>
-                <input type="date" class="form-control form-control-sm"
-                       value="@(_filterDateTo.HasValue ? _filterDateTo.Value.ToString("yyyy-MM-dd") : "")"
-                       @onchange="@(e => _filterDateTo = DateTime.TryParse(e.Value?.ToString(), out var d) ? d : null)" />
+                <label class="form-label mb-1" for="citation-filter-to">Issue date to</label>
+                <input id="citation-filter-to" type="date" class="form-control form-control-sm"
+                       @bind="_filterDateTo" @bind:format="yyyy-MM-dd" @bind:after="FilterChangedAsync" @onkeydown="FilterKeyDownAsync" />
             </div>
             <div class="col-sm-6 col-md-2">
-                <label class="form-label mb-1">Issued</label>
-                <select class="form-select form-select-sm" @bind="_filterIsIssued">
+                <label class="form-label mb-1" for="citation-filter-issued">Issued</label>
+                <select id="citation-filter-issued" class="form-select form-select-sm" @bind="_filterIsIssued" @bind:after="FilterChangedAsync">
                     <option value="">All</option>
                     <option value="true">Issued</option>
                     <option value="false">Pending</option>
+                    <option value="@NeedsCorrectionValue">Issued, needs correction</option>
                 </select>
             </div>
         </div>
@@ -84,7 +87,6 @@
 }
 
 <StatusMessage Kind="error" Message="@_error" OnDismiss="() => _error = null" />
-<StatusMessage Kind="success" Message="@_successMessage" OnDismiss="() => _successMessage = null" />
 
 @if (_loading)
 {
@@ -92,15 +94,11 @@
 }
 else if (_page is not null)
 {
-        <div class="table-responsive list-table-shell">
-        <table class="table table-hover list-page-table">
+        <div class="table-responsive list-table-shell list-card-shell">
+        <table class="table table-hover list-page-table list-card-table">
             <caption class="visually-hidden">Citations, sortable by column. Use the search and filter controls above to narrow results.</caption>
             <thead>
                 <tr>
-                    @if (_canDelete)
-                    {
-                        <th style="width:3rem"></th>
-                    }
                     <SortableColumnHeader ColumnKey="num"         Label="#"
                         CurrentSortColumn="@_sortColumn" SortAscending="@_sortAscending" OnSort="SortBy" />
                     <SortableColumnHeader ColumnKey="citationnum" Label="Citation #"
@@ -113,52 +111,40 @@ else if (_page is not null)
                         CurrentSortColumn="@_sortColumn" SortAscending="@_sortAscending" OnSort="SortBy" />
                     <SortableColumnHeader ColumnKey="issued"      Label="Issued"
                         CurrentSortColumn="@_sortColumn" SortAscending="@_sortAscending" OnSort="SortBy" />
-                    <th>Lock</th>
+                    <th class="list-card-hide">Lock</th>
                 </tr>
             </thead>
             <tbody>
                 @if (Rows.Count == 0)
                 {
-                    <EmptyState Columns="@(_canDelete ? 7 : 6)"
+                    <EmptyState Columns="6"
                                 Message="@(ActiveFilterCount > 0 ? "No citations match your filters." : "No citations recorded.")"
                                 SubMessage="@(ActiveFilterCount > 0 ? "Adjust or clear the filters above to see more results." : "Create a citation record to track enforcement activity.")" />
                 }
                 @foreach (var c in Rows)
                 {
                     <tr>
-                        @if (_canDelete)
-                        {
-                            <td>
-                                <button class="btn btn-sm row-delete-button" title="Delete citation" aria-label="Delete citation"
-                                        @onclick="() => InitiateDelete(c.Id, c.CitationNum)"><i class="bi bi-trash3"></i></button>
-                            </td>
-                        }
-                        <td><a href="/citations/@c.RecordNumber">@c.RecordNumber</a></td>
-                        <td><a href="/citations/@c.RecordNumber">@c.CitationNum</a></td>
-                        <td>@c.Description</td>
-                        <td>@c.IssueDate.ToShortDateString()</td>
-                        <td>
+                        <td class="list-card-hide"><a href="/citations/@c.RecordNumber">@c.RecordNumber</a></td>
+                        <td class="list-card-title"><a href="/citations/@c.RecordNumber">@(string.IsNullOrWhiteSpace(c.CitationNum) ? $"#{c.RecordNumber}" : c.CitationNum)</a></td>
+                        <td data-label="Description" class="list-cell-truncate" title="@c.Description">@c.Description</td>
+                        <td data-label="Issue date">@c.IssueDate.ToShortDateString()</td>
+                        <td data-label="Status">
                             <span class="record-pill @(c.IsIssued ? "record-pill-success" : "record-pill-warning")">
                                 <i class="bi @(c.IsIssued ? "bi-check2-circle" : "bi-hourglass-split")" aria-hidden="true"></i>
                                 <span>@(c.IsIssued ? "Issued" : "Pending")</span>
                             </span>
                         </td>
-                        <td><LockBadge IsLocked="@c.IsLocked" LockedByName="@GetLockName(c.LockedByUserId)" Compact="true" /></td>
+                        <ListLockCell IsLocked="@c.IsLocked" LockedByName="@GetLockName(c.LockedByUserId)" />
                     </tr>
                 }
             </tbody>
         </table>
         </div>
-        <ListPager PageNumber="@_page.PageNumber" PageSize="@_page.PageSize" TotalCount="@_page.TotalCount"
+        <ListPager ListKey="citations" PageNumber="@_page.PageNumber" PageSize="@_page.PageSize" TotalCount="@_page.TotalCount"
                    ItemCount="@Rows.Count" Disabled="@_paging" AriaLabel="Citation list pages"
                    OnPageChanged="GoToPageAsync" OnPageSizeChanged="ChangePageSizeAsync" />
 }
 
-<ConfirmDialog Visible="_showDeleteConfirm"
-               Title="Delete Citation"
-               Message="@($"Are you sure you want to delete citation \"{_deleteTargetName}\"?")"
-               OnConfirm="ExecuteDeleteAsync"
-               OnCancel="() => _showDeleteConfirm = false" />
 
 @code {
     private bool _filterExpanded = false;
@@ -167,12 +153,7 @@ else if (_page is not null)
     private bool _loading = true;
     private bool _paging;
     private string? _error;
-    private string? _successMessage;
 
-    // Delete state
-    private bool   _showDeleteConfirm;
-    private Guid   _deleteTargetId;
-    private string _deleteTargetName = string.Empty;
 
     // Sort and page state. Filtering, sorting and paging all run in the database (issue #130),
     // so the circuit holds one page of citations, not every citation.
@@ -187,12 +168,19 @@ else if (_page is not null)
     private DateTime? _filterDateTo;
     private string    _filterIsIssued     = string.Empty;
 
-    // The filters last applied with Search. Paging and sorting use these, not filter fields
-    // edited since and not yet searched.
-    private string?   _appliedDescription;
-    private DateTime? _appliedDateFrom;
-    private DateTime? _appliedDateTo;
-    private bool?     _appliedIsIssued;
+    // The filters last applied. Paging and sorting use these, not filter fields edited since
+    // and not yet applied. Only the filters are set here; sort and page come from the fields above.
+    private GetCitationsPageQuery _appliedFilters = new();
+
+    // Filter as you type (#130): one search once typing pauses, and a newer search cancels an
+    // older one still running, so a burst of keystrokes is one request and the last one wins.
+    private readonly Debouncer _filterDebounce = new(Debouncer.TypingPause);
+    private CancellationTokenSource? _loadCts;
+
+    // "Issued, needs correction": issued citations that lack what the law requires and print as drafts
+    // (#196). The dashboard links here with ?issued=correction.
+    private const string NeedsCorrectionValue = "correction";
+    [SupplyParameterFromQuery(Name = "issued")] public string? IssuedQuery { get; set; }
 
     private int VisibleCount => _page?.TotalCount ?? 0;
     private int ActiveFilterCount =>
@@ -234,22 +222,31 @@ else if (_page is not null)
 
     [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
 
-    // Mirror the commands' [RequiresRole]: the delete column is for AdminOrSupervisor (SoftDelete*),
-    // the New shortcut for RecordWriters (Create*). The header link uses <AuthorizeView>.
-    private bool _canDelete;
+    // Mirror the command's [RequiresRole]: the New shortcut is for RecordWriters (Create*). The
+    // header link uses <AuthorizeView>. Delete is on the record's own page, not on list rows (#132).
     private bool _canWrite;
 
     protected override async Task OnInitializedAsync()
     {
-        _canDelete = await AuthState.IsInRoleGroupAsync(RoleGroups.AdminOrSupervisor);
         _canWrite = await AuthState.IsInRoleGroupAsync(RoleGroups.RecordWriters);
         ShortcutService.OnNew += HandleShortcutNew;
+        if (string.Equals(IssuedQuery, NeedsCorrectionValue, StringComparison.OrdinalIgnoreCase))
+        {
+            _filterIsIssued = NeedsCorrectionValue;
+            _appliedFilters = BuildFilters();
+            _filterExpanded = true;
+        }
         await LoadPageAsync(showSpinner: true);
     }
 
     private void HandleShortcutNew() => InvokeAsync(() => { if (_canWrite) Nav.NavigateTo("/citations/create"); });
 
-    public void Dispose() => ShortcutService.OnNew -= HandleShortcutNew;
+    public void Dispose()
+    {
+        ShortcutService.OnNew -= HandleShortcutNew;
+        _filterDebounce.Dispose();
+        _loadCts?.Cancel();
+    }
 
     private string? GetLockName(Guid? userId) =>
         userId.HasValue ? _lockUserNames.GetValueOrDefault(userId.Value) : null;
@@ -257,80 +254,90 @@ else if (_page is not null)
     /// <summary>Reads the current page with the applied filters and sort.</summary>
     private async Task LoadPageAsync(bool showSpinner)
     {
+        // A newer load replaces any still running; the older one's result is dropped.
+        _loadCts?.Cancel();
+        var load = new CancellationTokenSource();
+        _loadCts = load;
+
         if (showSpinner) _loading = true;
         _paging = true;
         _error = null;
         try
         {
-            _page = await CitationService.GetPageAsync(new GetCitationsPageQuery(
-                DescriptionContains: _appliedDescription,
-                IssuedFrom: _appliedDateFrom,
-                IssuedTo: _appliedDateTo,
-                IsIssued: _appliedIsIssued,
-                SortField: _sortColumn,
-                SortDescending: !_sortAscending,
-                PageNumber: _pageNumber,
-                PageSize: _pageSize));
-            _pageNumber = _page.PageNumber; // a page past the end comes back as the last page
-            await ResolveLockedNamesAsync();
+            var page = await CitationService.GetPageAsync(_appliedFilters with
+            {
+                SortField = _sortColumn,
+                SortDescending = !_sortAscending,
+                PageNumber = _pageNumber,
+                PageSize = _pageSize
+            }, load.Token);
+            // Checked after the names too: a newer load may have started while they were looked up.
+            var lockNames = await ResolveLockedNamesAsync(page.Items, load.Token);
+            if (load.IsCancellationRequested)
+                return;
+
+            _page = page;
+            _lockUserNames = lockNames;
+            _pageNumber = page.PageNumber; // a page past the end comes back as the last page
         }
         catch (Exception ex)
         {
-            _error = ex.Message;
+            if (!load.IsCancellationRequested)
+                _error = ex.Message;
         }
         finally
         {
-            _loading = false;
-            _paging = false;
+            if (ReferenceEquals(_loadCts, load))
+            {
+                _loading = false;
+                _paging = false;
+            }
         }
     }
 
-    private async Task ResolveLockedNamesAsync()
+    private Task<Dictionary<Guid, string>> ResolveLockedNamesAsync(IEnumerable<CitationDto> rows, CancellationToken cancellationToken)
     {
-        var ids = Rows.Where(c => c.IsLocked && c.LockedByUserId.HasValue)
+        var ids = rows.Where(c => c.IsLocked && c.LockedByUserId.HasValue)
                       .Select(c => c.LockedByUserId!.Value).Distinct();
-        _lockUserNames = await UserLookupService.GetDisplayNamesAsync(ids);
+        return UserLookupService.GetDisplayNamesAsync(ids, cancellationToken);
     }
 
-    private void InitiateDelete(Guid id, string name)
+
+
+    /// <summary>The filter fields as a query, without sort or page. Add a new filter here.</summary>
+    private GetCitationsPageQuery BuildFilters() => new(
+        DescriptionContains: string.IsNullOrWhiteSpace(_filterDescription) ? null : _filterDescription.Trim(),
+        IssuedFrom:          _filterDateFrom,
+        IssuedTo:            _filterDateTo,
+        IsIssued:            bool.TryParse(_filterIsIssued, out var issued) ? issued : null,
+        NeedsCorrection:     _filterIsIssued == NeedsCorrectionValue);
+
+    /// <summary>A filter field changed: search once the user stops typing.</summary>
+    private Task FilterChangedAsync() => _filterDebounce.RunAsync(() => ApplyFiltersAsync(onlyIfChanged: true));
+
+    private async Task FilterKeyDownAsync(KeyboardEventArgs e)
     {
-        _error             = null;
-        _successMessage    = null;
-        _deleteTargetId    = id;
-        _deleteTargetName  = name;
-        _showDeleteConfirm = true;
+        if (e.Key is "Enter" or "NumpadEnter")
+            await ApplySearch();
     }
 
-    private async Task ExecuteDeleteAsync()
+    /// <summary>Search button and Enter: apply the filters now.</summary>
+    private Task ApplySearch()
     {
-        _showDeleteConfirm = false;
-        try
-        {
-            await CitationService.SoftDeleteAsync(_deleteTargetId);
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
-            return;
-        }
-
-        await LoadPageAsync(showSpinner: false);
-        if (_error is null)
-        {
-            _successMessage = string.IsNullOrWhiteSpace(_deleteTargetName)
-                ? "Citation deleted."
-                : $"Citation \"{_deleteTargetName}\" deleted.";
-        }
+        _filterDebounce.Cancel();
+        return ApplyFiltersAsync(onlyIfChanged: false);
     }
 
-    private async Task ApplySearch()
+    private async Task ApplyFiltersAsync(bool onlyIfChanged)
     {
-        _appliedDescription = string.IsNullOrWhiteSpace(_filterDescription) ? null : _filterDescription;
-        _appliedDateFrom    = _filterDateFrom;
-        _appliedDateTo      = _filterDateTo;
-        _appliedIsIssued    = bool.TryParse(_filterIsIssued, out var issued) ? issued : null;
+        var filters = BuildFilters();
+        if (onlyIfChanged && filters == _appliedFilters)
+            return; // e.g. a letter typed and deleted again: nothing new to ask the server
+
+        _appliedFilters = filters;
         _pageNumber = 1;
-        await LoadPageAsync(showSpinner: true);
+        // Typing keeps the current rows on screen until the new ones arrive; Search shows the spinner.
+        await LoadPageAsync(showSpinner: !onlyIfChanged);
     }
 
     private async Task ClearFilters()

@@ -16,4 +16,5 @@ public sealed record DashboardCountsDto(
     int NewIncidents,
     int OpenIncidents,
     int NewArrests,
-    int NewCitations);
+    int NewCitations,
+    int CitationsNeedingCorrection = 0);

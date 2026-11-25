@@ -1,7 +1,9 @@
 # Time-handling decision (#134)
 
-**Proposed 2026-11-24, not yet decided.** The owner's answers to the
-[questions at the end](#questions-for-the-owner) settle it. Recommended:
+**Proposed 2026-11-24. Decided in #196:** option A, as recommended below. The owner's
+answers to the [questions at the end](#questions-for-the-owner) are summarised in
+[Decisions](#decisions-196). Progress is marked on each step of the
+[migration plan](#migration-plan): steps 1 to 3 are done, step 4 is next. Recommended:
 
 > **Store every past record time as a UTC instant, plus the UTC offset and the IANA zone
 > that were in force when it was entered. Store future appointments (court dates) as agency
@@ -208,16 +210,23 @@ database (SQLite on a Docker volume) is snapshotted by `deploy/aws/deploy.sh` be
 deploy, and `check-deploy.js` must keep passing. Each schema step needs paired migrations,
 in `Persistence/Migrations/Sqlite` and `…/SqlServer`.
 
-1. **Bug fixes, no schema change.** Compare future checks in UTC (convert the wall-clock
+1. **Done** (83ee87f, 540b26d, 1af3c40, 4f41299, ae1bdba). **Bug fixes, no schema change.** Compare future checks in UTC (convert the wall-clock
    time with the agency zone until step 3). Convert the audit log filter with
    `IAgencyClock`. Remove the last `ToLocalTime()` calls. Add zone labels everywhere times
    are shown, including `NamePrint`. Correct the `TimeZoneId` comment.
-2. **Add columns, all nullable.** Incident: `OccurredOnOffsetMinutes`, `TimeZoneId`.
+2. **Done**, with the writers (see below). **Add columns, all nullable.** Incident: `OccurredOnOffsetMinutes`, `TimeZoneId`.
    Arrest: `ArrestedAtUtc`, `ArrestedAtOffsetMinutes`, `TimeZoneId`. Citation:
    `IssuedAtUtc`, `IssuedAtOffsetMinutes`, `TimeZoneId`, `CourtAppearanceTimeZoneId`. Add
    the same fields to the read models. Adding nullable columns is safe on SQLite and SQL
    Server, and the app keeps running on the old columns.
-3. **Backfill in C#, not SQL.** SQLite has no time-zone functions, and SQL Server's `AT TIME
+   *As built:* migration `AddRecordTimeZones` (SQLite and SQL Server, plain `ADD COLUMN`)
+   also adds `ArrestedAtTimeUnknown` and `IssuedAtTimeUnknown` (question 4), not null with
+   default false. Writers already dual-write: every create and save reads the agency zone at
+   save time through `IAgencyTimeZoneProvider` (no cache), the record keeps the zone it was
+   created in, `AgencyLocalTime` converts it, and the domain events carry the new fields
+   beside the old ones. Until the create screens ask for a time, a midnight arrest or
+   citation time is flagged "time unknown". `TimeZoneId` is saved as IANA only (question 8).
+3. **Done.** **Backfill in C#, not SQL.** SQLite has no time-zone functions, and SQL Server's `AT TIME
    ZONE` needs Windows names, so one idempotent startup step (beside `DemoSeeder` and
    `SqliteRecordNumberRepair`) fills the new columns for rows where they are null. For
    each row it uses the agency's current `TimeZoneId`: `ArrestedAtUtc =
@@ -226,16 +235,25 @@ in `Persistence/Migrations/Sqlite` and `…/SqlServer`.
    blocks startup. Readers fall back to the old column while the new one is null. An
    ambiguous historical time takes the standard offset, as the code does now, and is
    logged. Midnight values are kept, with a "time not entered" flag if question 4 says so.
-4. **Switch writers and readers.** Commands carry an `AgencyLocalTime`, and the
+   *As built:* `RecordTimeBackfill` (`Shared.Infrastructure/Persistence`), run on both
+   providers by the hosted `RecordTimeBackfillService` (registered in the UI host's
+   `Program.cs`) in the background once the app has started, after migrations and the demo
+   seeder, so a large database never delays `/health` and the deploy's rollback check. It
+   stops at shutdown and resumes on the next start. It also
+   copies the columns onto the read models, flags midnight as "time unknown", and writes with
+   `ExecuteUpdate`, so no events, audit rows or `ModifiedAt` changes. Checked on a fresh demo
+   database and on a seeded one with the columns emptied: it rebuilt exactly what the
+   writers had written, and a second start changed nothing.
+4. **Next.** **Switch writers and readers.** Commands carry an `AgencyLocalTime`, and the
    validators, projectors, `RebuildReadModelsHandler`, `CaseFilingClock`, the map query,
    `ReportPersonRules`, `FilingPacketBuilder`, the citation PDF and the demo seed all
    read the new columns. New domain-event fields are added beside the old ones, because
    read-model handlers must replay old outbox payloads idempotently. Then the reconciling
    code is deleted.
-5. **Drop the old columns** one release later, after a deploy snapshot exists with the
+5. **Not started.** **Drop the old columns** one release later, after a deploy snapshot exists with the
    backfill done. On SQLite, EF rebuilds the table to drop a column. Test it against a
    copy of the production volume first (see the `production-operations` skill).
-6. **Pre-#95 incidents** (inconsistency 8): optionally, a one-off correction of
+6. **Dropped** (question 7: leave old demo data). **Pre-#95 incidents** (inconsistency 8): optionally, a one-off correction of
    `OccurredOn` for incidents created before 2026-11-02 04:00 UTC. It applies only if
    question 7 says to.
 
@@ -243,6 +261,58 @@ Tests: `AgencyLocalTime` gets domain tests at both DST transitions in Central an
 with no DST (`America/Phoenix`). Integration tests on in-memory SQLite cover the backfill's
 idempotence, a deadline across the fall-back night, and a `TimeZoneId` change that leaves
 old records unchanged.
+
+## Decisions (#196)
+
+The owner answered every question below on #196:
+
+1. Option A: a UTC instant plus the offset at entry for past events; wall-clock time plus
+   the zone for future appointments (court dates).
+2. A record keeps the zone it was entered in; a later `TimeZoneId` change affects new
+   records only.
+3. Ambiguous and nonexistent local times default to `Ask` and `Reject`, configurable per
+   agency.
+4. The arrest and citation create screens require a time, defaulting to now, with an
+   explicit "time unknown" choice instead of midnight.
+5. 24-hour display by default, as a per-agency `TimeDisplayFormat` setting.
+6. The Texas citation prints no zone.
+7. Old demo data is left as it is; step 6 is dropped.
+8. IANA zone ids only; a Windows id is converted when the setting is saved.
+9. Step 1 first.
+
+Also: the agency zone is read on every save, with no cache, and the clock services are
+registered in `AddInfrastructure` as well as `AddApplication` (with `TryAdd`).
+
+**A re-entered time takes the agency's current zone** (found in review after step 3). Until
+step 4, the entry screens show and label a record's time in the agency's **current** zone,
+and `CaseClock.ArrestTimeToUtc` and `CaseFilingClock` read the old wall-clock columns in that
+zone too. So on every write, `RecordTimeZone.ForWrite` decides which zone the time is read in:
+
+- **The time was entered or changed** on this save: it was typed in the zone the screen
+  showed, the agency's current one. It is read in that zone, and the record's `TimeZoneId`
+  and offset are set to it, because the time was entered now. This applies to the arrest
+  time, the citation issue time and the incident's Occurred On. For an incident the UTC
+  instant was already converted in the current zone, so only the zone and offset follow. If
+  no agency zone is available, the record's zone and instant are cleared and the backfill
+  reads the time in the agency's zone on the next start.
+- **The time did not change** (a save that edits other fields): the record keeps its stored
+  zone and offset, as decision 2 says.
+
+Either way the old and new columns name the same instant at every write. Without this rule,
+editing an old arrest after a `TimeZoneId` change read the new wall-clock time in the
+arrest's old zone, so `ArrestedAtUtc` was an hour or more away from the instant the filing
+deadline used. The citation's `CourtAppearanceTimeZoneId` keeps the zone it was first given.
+
+A record whose stored zone the host does not recognise is read in the agency's zone (the
+default zone only when no agency zone is given), not in `America/Chicago`. The record keeps
+the id it has, and `RecordTimeZoneLogging` logs a warning.
+
+Still to do after step 3: step 4 (switch the readers, validators, projector filters,
+`CaseFilingClock`, the map query, `ReportPersonRules`, `FilingPacketBuilder`, the citation
+PDF and the demo seed to the new columns, and delete the reconciling code), the `Ask` and
+`Reject` prompts with their `AmbiguousLocalTime` and `NonexistentLocalTime` settings, the
+required time with "time unknown" on the create screens, `TimeDisplayFormat`, a warning on
+the settings page that a zone change applies to new records only, and step 5.
 
 ## Questions for the owner
 

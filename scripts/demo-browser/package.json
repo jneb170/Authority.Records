@@ -1,0 +1,9 @@
+{
+  "name": "authority-demo-browser",
+  "private": true,
+  "description": "Playwright scripts that drive a local demo instance (see .claude/skills/run-demo/SKILL.md). Playwright is preinstalled in cloud sessions; run `npm ci` here to get axe-core for a11y.js.",
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "axe-core": "4.14.0"
+  }
+}
