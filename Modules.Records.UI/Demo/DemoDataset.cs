@@ -922,7 +922,9 @@ internal static partial class DemoDataset
             var details = new IncidentDetails
             {
                 IncidentNum = s.Num,
-                LocalNum = s.Cfs,
+                // The agency's own local number is optional and is not the CAD call number, so the seed leaves it
+                // blank rather than repeating CFSNum (#135).
+                LocalNum = string.Empty,
                 Description = s.Summary,
                 CFSNum = s.Cfs,
             };
