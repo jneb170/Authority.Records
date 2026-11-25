@@ -137,7 +137,7 @@ else if (_page is not null)
             </tbody>
         </table>
         </div>
-        <ListPager PageNumber="@_page.PageNumber" PageSize="@_page.PageSize" TotalCount="@_page.TotalCount"
+        <ListPager ListKey="citations" PageNumber="@_page.PageNumber" PageSize="@_page.PageSize" TotalCount="@_page.TotalCount"
                    ItemCount="@Rows.Count" Disabled="@_paging" AriaLabel="Citation list pages"
                    OnPageChanged="GoToPageAsync" OnPageSizeChanged="ChangePageSizeAsync" />
 }

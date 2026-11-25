@@ -1,7 +1,12 @@
+@using System.Security.Claims
+@using Microsoft.JSInterop
 @using Modules.Records.Application.Common.Paging
+@inject IJSRuntime JS
 
 @* Previous / next and page size for a server-paged list (issue #130). The list page owns the
-   page number and size, asks the server for that page, and passes the result back here. *@
+   page number and size, asks the server for that page, and passes the result back here. With a
+   ListKey, the rows-per-page a user picks is remembered in their browser and asked for again the
+   next time the list opens. *@
 
 @if (TotalCount > 0)
 {
@@ -43,6 +48,12 @@
     [Parameter] public string AriaLabel { get; set; } = "Pages";
     [Parameter] public EventCallback<int> OnPageChanged { get; set; }
     [Parameter] public EventCallback<int> OnPageSizeChanged { get; set; }
+    /// <summary>
+    /// A short, stable name for the list ("incidents"). When set, the chosen rows-per-page is kept
+    /// in the browser's localStorage for the signed-in user and restored on the list's next visit.
+    /// </summary>
+    [Parameter] public string? ListKey { get; set; }
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
 
     private int TotalPages => TotalCount == 0 ? 1 : (int)Math.Ceiling(TotalCount / (double)PageSize);
     private int FirstItemNumber => TotalCount == 0 ? 0 : ((PageNumber - 1) * PageSize) + 1;
@@ -51,8 +62,58 @@
     private Task GoToAsync(int page) =>
         page < 1 || page > TotalPages || page == PageNumber ? Task.CompletedTask : OnPageChanged.InvokeAsync(page);
 
-    private Task HandlePageSizeChanged(ChangeEventArgs e) =>
-        int.TryParse(e.Value?.ToString(), out var size) && size != PageSize
-            ? OnPageSizeChanged.InvokeAsync(size)
-            : Task.CompletedTask;
+    private async Task HandlePageSizeChanged(ChangeEventArgs e)
+    {
+        if (!int.TryParse(e.Value?.ToString(), out var size) || size == PageSize || !ListPageSizePreference.IsAllowed(size))
+            return;
+
+        await RememberPageSizeAsync(size);
+        await OnPageSizeChanged.InvokeAsync(size);
+    }
+
+    // Prerendering has no browser to ask, so the stored size is read after the first interactive
+    // render. The list has by then loaded a page at its default size; it reloads only when the
+    // stored size differs.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || string.IsNullOrWhiteSpace(ListKey))
+            return;
+
+        var key = await StorageKeyAsync();
+        string? stored;
+        try
+        {
+            stored = await JS.InvokeAsync<string?>("localStorage.getItem", key);
+        }
+        catch (Exception)
+        {
+            return; // Storage blocked (private mode, disabled site data) or the circuit is gone: keep the default.
+        }
+
+        if (ListPageSizePreference.Parse(stored) is { } size && size != PageSize)
+            await OnPageSizeChanged.InvokeAsync(size);
+    }
+
+    private async Task RememberPageSizeAsync(int size)
+    {
+        if (string.IsNullOrWhiteSpace(ListKey))
+            return;
+
+        try
+        {
+            await JS.InvokeVoidAsync("localStorage.setItem", await StorageKeyAsync(), ListPageSizePreference.Format(size));
+        }
+        catch (Exception)
+        {
+            // Not remembered; the size still applies until the list is left.
+        }
+    }
+
+    private async Task<string> StorageKeyAsync()
+    {
+        string? userId = null;
+        if (AuthState is not null)
+            userId = (await AuthState).User.FindFirstValue(ClaimTypes.NameIdentifier);
+        return ListPageSizePreference.StorageKey(ListKey!, userId);
+    }
 }

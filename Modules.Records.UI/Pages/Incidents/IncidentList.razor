@@ -168,7 +168,7 @@ else if (_page is not null)
         </tbody>
     </table>
     </div>
-    <ListPager PageNumber="@_page.Page.PageNumber" PageSize="@_page.Page.PageSize" TotalCount="@_page.Page.TotalCount"
+    <ListPager ListKey="incidents" PageNumber="@_page.Page.PageNumber" PageSize="@_page.Page.PageSize" TotalCount="@_page.Page.TotalCount"
                ItemCount="@Rows.Count" Disabled="@_paging" AriaLabel="Incident list pages"
                OnPageChanged="GoToPageAsync" OnPageSizeChanged="ChangePageSizeAsync" />
 }
