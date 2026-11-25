@@ -1,22 +1,28 @@
 @inject IPicklistService PicklistService
 
+@* Pass Id and point a <label for> at it (WCAG 1.3.1). Other attributes, such as aria-label or
+   aria-describedby, are passed through to the select. *@
 @if (_items is null)
 {
-    <select class="form-select" disabled>
+    <select id="@Id" class="form-select" disabled @attributes="AdditionalAttributes">
         <option>Loading...</option>
     </select>
 }
 else if (_items.Count == 0 && !IsRequired)
 {
-    <select class="form-select" @onchange="OnChanged" value="@ValueStr">
+    <select id="@Id" class="form-select" @onchange="OnChanged" value="@ValueStr" @attributes="AdditionalAttributes">
         <option value="">— None —</option>
     </select>
 }
 else
 {
-    <select class="form-select @(IsRequired && string.IsNullOrEmpty(ValueStr) ? "is-invalid" : "")"
+    <select id="@Id" class="form-select @(ShowRequiredError ? "is-invalid" : "")"
             @onchange="OnChanged"
-            value="@ValueStr">
+            value="@ValueStr"
+            aria-required="@(IsRequired ? "true" : null)"
+            aria-invalid="@(ShowRequiredError ? "true" : null)"
+            aria-describedby="@DescribedBy"
+            @attributes="AdditionalAttributes">
         @if (!IsRequired)
         {
             <option value="">— Select —</option>
@@ -30,9 +36,9 @@ else
             <option value="@item.Id">@item.Label</option>
         }
     </select>
-    @if (IsRequired && string.IsNullOrEmpty(ValueStr))
+    @if (ShowRequiredError)
     {
-        <div class="invalid-feedback">This field is required.</div>
+        <div class="invalid-feedback" id="@ErrorId">This field is required.</div>
     }
 }
 
@@ -45,8 +51,19 @@ else
     /// <summary>When true, a selection is required and an empty option triggers invalid styling.</summary>
     [Parameter] public bool IsRequired { get; set; }
 
+    /// <summary>The select's id, for a <c>&lt;label for&gt;</c>.</summary>
+    [Parameter] public string? Id { get; set; }
+
+    [Parameter(CaptureUnmatchedValues = true)] public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
     private IReadOnlyList<PicklistItemDto>? _items;
     private string ValueStr => Value?.ToString() ?? string.Empty;
+    private bool ShowRequiredError => IsRequired && string.IsNullOrEmpty(ValueStr);
+
+    // The error text needs an id to be referenced; fall back to a per-instance one when no Id is given.
+    private readonly string _fallbackId = ElementIds.New("picklist");
+    private string ErrorId => $"{Id ?? _fallbackId}-error";
+    private string? DescribedBy => ShowRequiredError ? ErrorId : null;
 
     protected override async Task OnParametersSetAsync()
     {
