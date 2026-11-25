@@ -9,8 +9,10 @@ namespace Modules.Records.UI.Middleware;
 /// <see cref="ApplicationMaintenanceMiddleware"/> counts their HTTP requests. A Blazor Server page makes one request
 /// when it loads and then talks over its circuit, so without this someone working on one page for longer than
 /// <see cref="ApplicationMaintenanceOptions.InactivityThreshold"/> looked idle: the outbox processor stopped polling
-/// and <c>/health/ready</c> stopped checking it. Only what the user does counts (events and JS interop arriving from
-/// the browser), not a page left open with timers running on the server.
+/// and <c>/health/ready</c> stopped checking it. Everything the browser sends over the circuit counts: events, JS
+/// interop and navigation, and also its acknowledgement of each render. A page in view mode sends nothing on its own,
+/// so a tab left open there goes idle; a record page in Modify mode re-renders every second for its lock countdown,
+/// so it counts as activity until the lock expires and the page leaves Modify mode.
 /// </summary>
 public sealed class ActivityCircuitHandler(
     IApplicationActivityTracker activityTracker,
