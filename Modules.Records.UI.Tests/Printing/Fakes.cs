@@ -11,15 +11,23 @@ internal sealed class FakeCitationService : ICitationService
 {
     private readonly CitationDto? _citation;
     private readonly IReadOnlyList<CitationIssueProblem> _issueProblems;
-    public FakeCitationService(CitationDto? citation, IReadOnlyList<CitationIssueProblem>? issueProblems = null)
+    private readonly CitationChargeStatuteDto? _chargeStatute;
+    public FakeCitationService(CitationDto? citation, IReadOnlyList<CitationIssueProblem>? issueProblems = null, CitationChargeStatuteDto? chargeStatute = null)
     {
         _citation = citation;
         _issueProblems = issueProblems ?? [];
+        _chargeStatute = chargeStatute;
     }
+
+    public Task<CitationChargeStatuteDto?> GetChargeStatuteAsync(Guid id) => Task.FromResult(_chargeStatute);
+    public Modules.Records.Application.Citations.Queries.GetCitationPrintNotices.CitationPrintNoticesDto Notices { get; init; } =
+        Modules.Records.Application.Citations.Queries.GetCitationPrintNotices.CitationPrintNoticesDto.None;
+    public Task<Modules.Records.Application.Citations.Queries.GetCitationPrintNotices.CitationPrintNoticesDto> GetPrintNoticesAsync() => Task.FromResult(Notices);
 
     public Task<IReadOnlyList<CitationIssueProblem>?> GetIssueProblemsAsync(Guid id)
         => Task.FromResult<IReadOnlyList<CitationIssueProblem>?>(_citation is null ? null : _issueProblems);
 
+    public Task<IReadOnlyList<CitationIssueProblem>?> GetIssueWarningsAsync(Guid id) => throw new NotImplementedException();
     public Task<CitationDto?> GetByRecordNumberAsync(long recordNumber) => Task.FromResult(_citation);
 
     public Task<CitationDto?> GetByIdAsync(Guid id) => throw new NotImplementedException();

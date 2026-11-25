@@ -89,7 +89,12 @@ public sealed class CitationTexasPdfDocument : IDocument
             {
                 // Patrol-car thermal printer: a single 4in-wide page with unbounded height (no page
                 // breaks), so the whole ticket prints as one continuous strip.
-                page.Content().Element(c => ComposeForm(c, offense));
+                page.Content().Column(strip =>
+                {
+                    strip.Item().Element(c => ComposeForm(c, offense));
+                    if (_model.HasNotices)
+                        strip.Item().PaddingTop(4).Element(ComposeNotices);
+                });
             }
             else
             {
@@ -99,7 +104,11 @@ public sealed class CitationTexasPdfDocument : IDocument
                 page.Content().Row(row =>
                 {
                     row.AutoItem().Element(c => ComposeForm(c, offense));
-                    row.RelativeItem();
+                    // The notices to the defendant print in the right half, where the back of the ticket goes.
+                    if (_model.HasNotices)
+                        row.RelativeItem().PaddingLeft(12).AlignTop().Element(ComposeNotices);
+                    else
+                        row.RelativeItem();
                 });
             }
         });
@@ -595,6 +604,40 @@ public sealed class CitationTexasPdfDocument : IDocument
 
         col.Item().Text("NOTICE, UNDERSTANDING THAT FAILURE TO APPEAR CONSTITUTES A SEPARATE OFFENSE.")
             .FontSize(5.6f);
+    }
+
+    // ---- Notices to the defendant ------------------------------------------------------------
+
+    /// <summary>
+    /// The notices a Texas citation must carry under CCP art. 14.06(b): (4) alternatives to full payment of
+    /// the fine and costs for a person unable to pay, and (5) the firearm admonishment, which the article
+    /// requires in boldfaced or underlined type or in capital letters (printed in bold, word for word).
+    /// The text comes from the agency's state (<c>StateProfile</c>), so it is empty outside Texas.
+    /// </summary>
+    private void ComposeNotices(IContainer container)
+    {
+        container.Width(FormWidthInches, Unit.Inch).Border(0.8f).Padding(4).Column(col =>
+        {
+            col.Spacing(3);
+            col.Item().Text("NOTICE TO DEFENDANT").FontSize(7.5f).Bold();
+
+            if (!string.IsNullOrWhiteSpace(_model.FineAlternativesNotice))
+            {
+                col.Item().Text(t =>
+                {
+                    t.DefaultTextStyle(x => x.FontSize(BodySize + 0.4f).LineHeight(1.1f));
+                    t.Span("ALTERNATIVES TO FULL PAYMENT OF FINE AND COSTS. ").Bold();
+                    t.Span(_model.FineAlternativesNotice);
+                });
+            }
+
+            if (!string.IsNullOrWhiteSpace(_model.FirearmAdmonishment))
+            {
+                // Bold, in the statute's own case: capitals would turn "46.04(b)" into "46.04(B)".
+                col.Item().Text(_model.FirearmAdmonishment)
+                    .FontSize(BodySize + 0.4f).Bold().LineHeight(1.1f);
+            }
+        });
     }
 
     // ---- Draft marking and continuation sheet ----------------------------------------------

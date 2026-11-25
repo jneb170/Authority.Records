@@ -54,6 +54,7 @@
                     <option value="">All</option>
                     <option value="true">Issued</option>
                     <option value="false">Pending</option>
+                    <option value="@NeedsCorrectionValue">Issued, needs correction</option>
                 </select>
             </div>
         </div>
@@ -193,6 +194,12 @@ else if (_page is not null)
     private DateTime? _appliedDateFrom;
     private DateTime? _appliedDateTo;
     private bool?     _appliedIsIssued;
+    private bool      _appliedNeedsCorrection;
+
+    // "Issued, needs correction": issued citations that lack what the law requires and print as drafts
+    // (#196). The dashboard links here with ?issued=correction.
+    private const string NeedsCorrectionValue = "correction";
+    [SupplyParameterFromQuery(Name = "issued")] public string? IssuedQuery { get; set; }
 
     private int VisibleCount => _page?.TotalCount ?? 0;
     private int ActiveFilterCount =>
@@ -244,6 +251,12 @@ else if (_page is not null)
         _canDelete = await AuthState.IsInRoleGroupAsync(RoleGroups.AdminOrSupervisor);
         _canWrite = await AuthState.IsInRoleGroupAsync(RoleGroups.RecordWriters);
         ShortcutService.OnNew += HandleShortcutNew;
+        if (string.Equals(IssuedQuery, NeedsCorrectionValue, StringComparison.OrdinalIgnoreCase))
+        {
+            _filterIsIssued = NeedsCorrectionValue;
+            _appliedNeedsCorrection = true;
+            _filterExpanded = true;
+        }
         await LoadPageAsync(showSpinner: true);
     }
 
@@ -267,6 +280,7 @@ else if (_page is not null)
                 IssuedFrom: _appliedDateFrom,
                 IssuedTo: _appliedDateTo,
                 IsIssued: _appliedIsIssued,
+                NeedsCorrection: _appliedNeedsCorrection,
                 SortField: _sortColumn,
                 SortDescending: !_sortAscending,
                 PageNumber: _pageNumber,
@@ -329,6 +343,7 @@ else if (_page is not null)
         _appliedDateFrom    = _filterDateFrom;
         _appliedDateTo      = _filterDateTo;
         _appliedIsIssued    = bool.TryParse(_filterIsIssued, out var issued) ? issued : null;
+        _appliedNeedsCorrection = _filterIsIssued == NeedsCorrectionValue;
         _pageNumber = 1;
         await LoadPageAsync(showSpinner: true);
     }

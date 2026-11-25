@@ -118,6 +118,20 @@ else if (_citation is not null)
         </div>
     }
 
+    @if (_issueWarnings is { Count: > 0 })
+    {
+        <div class="alert alert-warning py-2" role="status" data-testid="citation-issue-warnings">
+            <strong><i class="bi bi-exclamation-triangle-fill me-1" aria-hidden="true"></i>Check this issued citation.</strong>
+            <span> It stays issued and prints as issued.</span>
+            <ul class="mb-0 mt-1">
+                @foreach (var warning in _issueWarnings)
+                {
+                    <li>@warning.Message</li>
+                }
+            </ul>
+        </div>
+    }
+
     <!-- Modify Mode Bar -->
     <div class="record-toolbar mb-3">
         @if (_modifyMode)
@@ -964,6 +978,7 @@ else if (_citation is not null)
     private Guid _citationId;
     private CitationDto? _citation;
     private IReadOnlyList<CitationIssueProblem>? _issueProblems;
+    private IReadOnlyList<CitationIssueProblem>? _issueWarnings;
     private IReadOnlyList<IncidentCitationLinkDto>? _linkedIncidents;
     private IReadOnlyList<RecordChargeDto>? _charges;
     private IReadOnlyList<IncidentDto>? _allIncidents;
@@ -1205,6 +1220,7 @@ else if (_citation is not null)
                 _linkedIncidents = await CitationService.GetLinkedIncidentsAsync(_citationId);
                 _charges = await ChargeService.GetByCitationAsync(_citationId);
                 _issueProblems = await CitationService.GetIssueProblemsAsync(_citationId);
+                _issueWarnings = await CitationService.GetIssueWarningsAsync(_citationId);
 
                 if (_modifyMode)
                     _allIncidents = await IncidentService.GetByJurisdictionAsync();

@@ -214,6 +214,33 @@ public class CitationTexasPdfDocumentTests
         }
     }
 
+    // ---- Notices to the defendant (CCP art. 14.06(b)(4) and (5)) ----
+
+    private static CitationTexasPrintModel WithNotices(CitationTexasPrintModel model) => model with
+    {
+        FineAlternativesNotice = Modules.Records.Domain.Common.StateProfile.TexasCitationFineAlternativesNotice,
+        FirearmAdmonishment = Modules.Records.Domain.Common.StateProfile.TexasCitationFirearmAdmonishment,
+    };
+
+    [Theory]
+    [InlineData(CitationPrintSize.Letter)]
+    [InlineData(CitationPrintSize.FourInch)]
+    public void Notices_PrintOnTheFormPage_EvenWithTheLongestOffenseThatFits(CitationPrintSize size)
+    {
+        const string words = "Open container of alcohol in a motor vehicle on a public highway, with the driver seated behind the wheel; ";
+        var text = string.Concat(Enumerable.Repeat(words, 5))[..330];
+        var model = WithNotices(SampleModel() with { OtherViolations = text, IsIssued = false, MissingElements = ["Court"] });
+
+        Assert.True(model.HasNotices);
+        Assert.Single(new CitationTexasPdfDocument(model, size).GenerateImages());
+    }
+
+    [Fact]
+    public void Notices_AreLeftOutWhenTheStateHasNone()
+    {
+        Assert.False(SampleModel().HasNotices);
+    }
+
     [Fact]
     public void GeneratePdf_WritesSamplesToTemp_ForVisualInspection()
     {
@@ -225,6 +252,8 @@ public class CitationTexasPdfDocumentTests
             (CitationPrintSize.Letter, "citation-texas-letter.pdf"),
             (CitationPrintSize.FourInch, "citation-texas-4in.pdf"),
             (CitationPrintSize.Letter, "citation-texas-letter-draft.pdf"),
+            (CitationPrintSize.Letter, "citation-texas-letter-notices.pdf"),
+            (CitationPrintSize.FourInch, "citation-texas-4in-notices.pdf"),
         })
         {
             var model = name.Contains("draft")
@@ -235,6 +264,8 @@ public class CitationTexasPdfDocumentTests
                     OtherViolations = string.Join(" ", Enumerable.Repeat("Failure to maintain a single marked lane.", 12)),
                 }
                 : SampleModel();
+            if (name.Contains("notices"))
+                model = WithNotices(model);
             var pdf = new CitationTexasPdfDocument(model, size).GeneratePdf();
             var path = Path.Combine(Path.GetTempPath(), name);
             File.WriteAllBytes(path, pdf);
