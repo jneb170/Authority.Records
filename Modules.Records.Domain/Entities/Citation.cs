@@ -36,7 +36,9 @@ namespace Modules.Records.Domain.Entities
         /// <summary>
         /// IANA id of the zone the court appearance (<c>CitationOffenseDetails.CourtAppearanceDateTime</c>) is in.
         /// A future appointment is kept as wall-clock time plus this zone, because the court sets the wall-clock
-        /// time (#196, question 1). The court is taken to be in the citation's own zone.
+        /// time (#196, question 1). It starts as the citation's own zone. When the court date or time is entered
+        /// or changed it becomes the agency's zone at that save, the zone the screen labelled it with; otherwise
+        /// it is kept, even when the issue time is re-entered in another zone.
         /// </summary>
         public string? CourtAppearanceTimeZoneId { get; private set; }
 
@@ -146,6 +148,10 @@ namespace Modules.Records.Domain.Entities
         /// screen that shows the agency's zone, so it is read in that zone, which becomes the citation's. When it
         /// does not change the citation keeps its own zone, or takes this one if it has none yet.
         /// </param>
+        /// <param name="courtAppearanceTimeEntered">
+        /// The court appearance date or time was entered or changed in this save. Its zone then becomes
+        /// <paramref name="agencyTimeZone"/> (see <see cref="CourtAppearanceTimeZoneId"/>).
+        /// </param>
         public void UpdateDetails(
             string description,
             DateTime issueDate,
@@ -153,7 +159,8 @@ namespace Modules.Records.Domain.Entities
             string citationNum,
             Guid? defendantNameId,
             IModificationContext context,
-            TimeZoneInfo? agencyTimeZone = null)
+            TimeZoneInfo? agencyTimeZone = null,
+            bool courtAppearanceTimeEntered = false)
         {
             EnsureCanModify(context);
 
@@ -168,6 +175,7 @@ namespace Modules.Records.Domain.Entities
             DefendantNameId = defendantNameId;
 
             RecordIssueTime(agencyTimeZone, timeEntered);
+            RecordCourtAppearanceZone(agencyTimeZone, courtAppearanceTimeEntered);
 
             AddDomainEvent(new CitationDetailsUpdatedDomainEvent(
                 Id, Description, IssueDate, CourtId, CitationNum, DefendantNameId, LocationId, context.UserId,
@@ -200,6 +208,17 @@ namespace Modules.Records.Domain.Entities
             CourtAppearanceTimeZoneId ??= TimeZoneId;
             IssuedAtUtc = time.Utc;
             IssuedAtOffsetMinutes = time.OffsetMinutes;
+        }
+
+        /// <summary>
+        /// A court date or time just entered was typed on a screen labelled with the agency's zone, so that zone
+        /// becomes the court appearance's. Without an agency zone the stored one is kept (the startup backfill
+        /// fills an empty one with the citation's zone). An unchanged court time keeps its zone (#134).
+        /// </summary>
+        private void RecordCourtAppearanceZone(TimeZoneInfo? agencyTimeZone, bool courtAppearanceTimeEntered)
+        {
+            if (courtAppearanceTimeEntered && agencyTimeZone is not null)
+                CourtAppearanceTimeZoneId = AgencyTimeZone.IanaId(agencyTimeZone);
         }
 
         /// <summary>

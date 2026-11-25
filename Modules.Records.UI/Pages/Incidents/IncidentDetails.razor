@@ -1039,7 +1039,10 @@ else if (_incident is not null)
                 _editLocationId,
                 _editOccurredOn,
                 _pendingChargeAdds.Keys.ToArray(),
-                _pendingChargeRemoves.ToArray());
+                _pendingChargeRemoves.ToArray(),
+                // #134: the zone _editOccurredOn was converted with, which this circuit's clock may still
+                // hold after an admin changes the agency's zone; the incident is tagged with it.
+                AgencyTimeZone.IanaId(Clock.TimeZone));
             await LoadAsync();
             _editSnapshot = ComputeEditSnapshot();
             ClearPendingChanges();

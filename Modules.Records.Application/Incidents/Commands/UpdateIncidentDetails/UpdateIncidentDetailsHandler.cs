@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails;
@@ -35,7 +36,11 @@ public sealed class UpdateIncidentDetailsHandler : IRequestHandler<UpdateInciden
             ?? throw new InvalidOperationException("Incident not found.");
 
         incident.SetLocation(request.LocationId, _modificationContext);
-        incident.UpdateDetails(request.Details, request.OccurredOn, _modificationContext, _agencyTimeZones?.GetTimeZone(incident.AgencyId));
+        incident.UpdateDetails(
+            request.Details,
+            request.OccurredOn,
+            _modificationContext,
+            EntryTimeZone.Resolve(request.OccurredOnTimeZoneId, () => _agencyTimeZones?.GetTimeZone(incident.AgencyId)));
 
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

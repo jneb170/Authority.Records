@@ -2,8 +2,11 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Arrests.Commands.UpdateArrestDetails;
+using Modules.Records.Application.Citations.Commands.SaveCitationPage;
 using Modules.Records.Application.Citations.Commands.UpdateCitationDetails;
+using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
+using Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails;
 using Modules.Records.Domain.DomainEvents;
 
 namespace Infrastructure.IntegrationTests.Time;
@@ -200,6 +203,77 @@ public sealed class RecordTimeDualWriteTests : RecordTimeHarness
             Assert.Equal((Utc(2025, 1, 10, 6, 0), (short?)-360, "America/Chicago", "America/Chicago", true),
                          (AsUtc(citationRm.IssuedAtUtc), citationRm.IssuedAtOffsetMinutes, citationRm.TimeZoneId, citationRm.CourtAppearanceTimeZoneId, citationRm.IssuedAtTimeUnknown));
         }
+    }
+
+    /// <summary>
+    /// A page open since before an admin changed the agency's zone still converts the time the user types with the
+    /// old zone. The command carries that zone, and the incident is tagged with it, so its offset describes the
+    /// instant as it was entered rather than as the new zone would have read it.
+    /// </summary>
+    [Fact]
+    public async Task SaveIncident_TagsTheZoneTheScreenConvertedWith_NotAZoneChangedSince()
+    {
+        var incident = await CreateIncidentAsync(Utc(2025, 7, 4, 19, 30));
+        await SetAgencyTimeZoneAsync("America/Denver");
+
+        // 14:00 typed on a page still showing Central time: 19:00Z.
+        await Send(new SaveIncidentPageCommand(incident.Id, incident.Details, OccurredOn: Utc(2025, 7, 5, 19, 0), OccurredOnTimeZoneId: "America/Chicago"));
+
+        incident = await IncidentAsync(incident.Id);
+        Assert.Equal((Utc(2025, 7, 5, 19, 0), "America/Chicago", (short?)-300), (AsUtc(incident.OccurredOn), incident.TimeZoneId, incident.OccurredOnOffsetMinutes));
+        var rm = await Query(db => db.IncidentReadModels.AsNoTracking().SingleAsync(r => r.Id == incident.Id));
+        Assert.Equal(((short?)-300, "America/Chicago"), (rm.OccurredOnOffsetMinutes, rm.TimeZoneId));
+
+        // Without one, the agency's current zone, as before.
+        await Send(new UpdateIncidentDetailsCommand(incident.Id, incident.Details, OccurredOn: Utc(2025, 7, 6, 20, 0)));
+        incident = await IncidentAsync(incident.Id);
+        Assert.Equal(("America/Denver", (short?)-360), (incident.TimeZoneId, incident.OccurredOnOffsetMinutes));
+    }
+
+    [Fact]
+    public async Task SaveIncident_WithAnUnknownEntryZone_IsRefused()
+    {
+        var incident = await CreateIncidentAsync(Utc(2025, 7, 4, 19, 30));
+
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            Send(new SaveIncidentPageCommand(incident.Id, incident.Details, OccurredOn: Utc(2025, 7, 5, 19, 0), OccurredOnTimeZoneId: "Not/AZone")));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            Send(new UpdateIncidentDetailsCommand(incident.Id, incident.Details, OccurredOn: Utc(2025, 7, 5, 19, 0), OccurredOnTimeZoneId: "Not/AZone")));
+    }
+
+    /// <summary>
+    /// The court appearance's zone follows the court time, not the issue time: a court date entered after the agency
+    /// changes zone takes the new zone, and one left alone keeps the zone it was entered in, even when the issue
+    /// time is re-entered in another zone.
+    /// </summary>
+    [Fact]
+    public async Task CourtAppearanceZone_FollowsTheCourtTime_AsItIsEntered()
+    {
+        var citation = await CreateCitationAsync(Local(2025, 7, 4, 14, 30));
+        Assert.Equal("America/Chicago", citation.CourtAppearanceTimeZoneId);
+
+        Task SavePage(DateTime issueDate, DateTime? court) => Send(new SaveCitationPageCommand(
+            citation.Id, null, "Speeding", issueDate, null, citation.CitationNum,
+            OffenseDetails: new CitationOffenseDetailsInput(CourtAppearanceDateTime: court)));
+
+        // Issue time and court date both entered after the move to Denver: both read in Denver.
+        await SetAgencyTimeZoneAsync("America/Denver");
+        await SavePage(Local(2025, 7, 5, 8, 0), Local(2025, 8, 1, 9, 0));
+        citation = await CitationAsync(citation.Id);
+        Assert.Equal(("America/Denver", "America/Denver"), (citation.TimeZoneId, citation.CourtAppearanceTimeZoneId));
+        Assert.Equal("America/Denver", (await Query(db => db.CitationReadModels.AsNoTracking().SingleAsync(r => r.Id == citation.Id))).CourtAppearanceTimeZoneId);
+
+        // After a move to Phoenix, the issue time is re-entered but the court date is left alone: it keeps Denver.
+        await SetAgencyTimeZoneAsync("America/Phoenix");
+        await SavePage(Local(2025, 7, 5, 9, 0), Local(2025, 8, 1, 9, 0));
+        citation = await CitationAsync(citation.Id);
+        Assert.Equal(("America/Phoenix", "America/Denver"), (citation.TimeZoneId, citation.CourtAppearanceTimeZoneId));
+
+        // The court date changed: Phoenix.
+        await SavePage(Local(2025, 7, 5, 9, 0), Local(2025, 8, 2, 9, 0));
+        citation = await CitationAsync(citation.Id);
+        Assert.Equal("America/Phoenix", citation.CourtAppearanceTimeZoneId);
+        Assert.Equal("America/Phoenix", (await Query(db => db.CitationReadModels.AsNoTracking().SingleAsync(r => r.Id == citation.Id))).CourtAppearanceTimeZoneId);
     }
 
     private async Task Publish(INotification notification)

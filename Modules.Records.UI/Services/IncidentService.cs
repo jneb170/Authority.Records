@@ -63,8 +63,8 @@ public sealed class IncidentService : IIncidentService
     public Task ArchiveAsync(Guid id) =>
         _sender.Send(new ArchiveIncidentCommand(id));
 
-    public Task UpdateDetailsAsync(Guid id, IncidentDetails details, Guid? locationId = null, DateTime? occurredOn = null) =>
-        _sender.Send(new UpdateIncidentDetailsCommand(id, details, locationId, occurredOn));
+    public Task UpdateDetailsAsync(Guid id, IncidentDetails details, Guid? locationId = null, DateTime? occurredOn = null, string? occurredOnTimeZoneId = null) =>
+        _sender.Send(new UpdateIncidentDetailsCommand(id, details, locationId, occurredOn, occurredOnTimeZoneId));
 
     public Task SavePageAsync(
         Guid id,
@@ -72,8 +72,9 @@ public sealed class IncidentService : IIncidentService
         Guid? locationId = null,
         DateTime? occurredOn = null,
         IReadOnlyCollection<Guid>? chargeIdsToAdd = null,
-        IReadOnlyCollection<Guid>? chargeIdsToRemove = null) =>
-        _sender.Send(new SaveIncidentPageCommand(id, details, locationId, occurredOn, chargeIdsToAdd, chargeIdsToRemove));
+        IReadOnlyCollection<Guid>? chargeIdsToRemove = null,
+        string? occurredOnTimeZoneId = null) =>
+        _sender.Send(new SaveIncidentPageCommand(id, details, locationId, occurredOn, chargeIdsToAdd, chargeIdsToRemove, occurredOnTimeZoneId));
 
     public Task AcquireLockAsync(Guid id) =>
         _sender.Send(new AcquireIncidentLockCommand(id));
