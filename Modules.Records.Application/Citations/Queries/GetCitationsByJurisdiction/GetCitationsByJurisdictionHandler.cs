@@ -28,7 +28,7 @@ public sealed class GetCitationsByJurisdictionHandler
             .AsNoTracking()
             .WhereAgencyScoped(_tenantProvider.GetAgencyId())
             .Where(c => c.JurisdictionId == jurisdictionId)
-            .OrderByDescending(c => c.IssueDate)
+            .OrderByDescending(c => c.IssuedAtUtc ?? c.IssueDate)
             .ToListAsync(cancellationToken);
 
         return await CitationDtoMapper.ToDtosAsync(results, _dbContext, cancellationToken);

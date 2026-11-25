@@ -55,8 +55,10 @@
                 </div>
             </div>
             <div class="mb-0">
-                <label for="arrest-create-arrested-at" class="form-label">Arrested At</label>
-                <InputDate id="arrest-create-arrested-at" class="form-control" @bind-Value="_vm.ArrestedAt" />
+                <EnteredTimeField Id="arrest-create-arrested-at" Label="Arrested At"
+                                  @bind-Value="_vm.ArrestedAt"
+                                  @bind-TimeUnknown="_vm.ArrestedAtTimeUnknown"
+                                  @bind-Choice="_vm.ArrestedAtChoice" />
                 <ValidationMessage For="() => _vm.ArrestedAt" />
             </div>
             <div class="mb-0">
@@ -203,10 +205,13 @@
             ? null
             : "No active agency is available. Record creation is disabled until an administrator assigns you a default agency and agency access.";
 
+    private static DateTime TruncateToMinute(DateTime value) => value.AddTicks(-(value.Ticks % TimeSpan.TicksPerMinute));
+
     protected override Task OnInitializedAsync()
     {
-        // The view model defaults to the server's date (UTC in production); use the agency's (issue #95).
-        _vm.ArrestedAt = Clock.Today;
+        // The view model defaults to the server's date (UTC in production); use the agency's (issue #95). The time
+        // is required and defaults to now, to the minute (#134, decided in #196).
+        _vm.ArrestedAt = TruncateToMinute(Clock.Now);
         ShortcutService.OnRelease += HandleShortcutRelease;
         ShortcutService.OnSave    += HandleShortcutSave;
         return Task.CompletedTask;
@@ -338,12 +343,19 @@
             if (!_selectedNameId.HasValue)
                 throw new InvalidOperationException("Select a suspect name before creating the arrest.");
 
+            if (!_vm.ArrestedAtTimeUnknown && Clock.ReadEntry(_vm.ArrestedAt, _vm.ArrestedAtChoice) is { IsResolved: false } unread)
+                throw new InvalidOperationException(unread.Message);
+
             var recordNumber = await ArrestService.CreateAsync(
                 _selectedNameId.Value,
                 _vm.ArrestedAt,
                 _selectedIncidentRecordNumbers.AsReadOnly(),
                 _vm.ArrestNum,
-                _primaryIncidentId);
+                _primaryIncidentId,
+                // #134: the zone the time was entered in, the answer to any prompt, and "time unknown".
+                AgencyTimeZone.IanaId(Clock.TimeZone),
+                _vm.ArrestedAtTimeUnknown ? null : _vm.ArrestedAtChoice,
+                _vm.ArrestedAtTimeUnknown);
 
             if (_selectedCharges.Count > 0)
             {

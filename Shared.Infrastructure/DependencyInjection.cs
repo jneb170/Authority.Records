@@ -143,6 +143,7 @@ public static class DependencyInjection
         // here as well means a host that calls AddInfrastructure() alone can still close an arrest or
         // citation (decided in #196). TryAdd, so whichever runs first wins and neither replaces the other.
         services.TryAddScoped<IAgencyTimeZoneProvider, Modules.Records.Application.Common.AgencyTimeZoneProvider>();
+        services.TryAddScoped<ILocalTimeEntryPolicyProvider, Modules.Records.Application.Common.LocalTimeEntryPolicyProvider>();
         services.TryAddScoped<IAgencyWallClock, Modules.Records.Application.Common.AgencyWallClock>();
 
         services.AddScoped<IClosePolicy<Incident>>(sp =>

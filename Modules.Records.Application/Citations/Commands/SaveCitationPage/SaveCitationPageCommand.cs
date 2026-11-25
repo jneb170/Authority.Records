@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Common.Violations;
 using MediatR;
@@ -29,4 +30,6 @@ public sealed record SaveCitationPageCommand(
     // #134: the zone the screen showed the issue and court appearance times in (an IANA id). A time entered in
     // this save is read in it and the citation is tagged with it, even if the agency's setting changed while the
     // page was open. Null: the agency's current zone.
-    string? EntryTimeZoneId = null) : IRequest;
+    string? EntryTimeZoneId = null,
+    // #134 step 4: the user's answer when the entered issue time happened twice as the clocks went back.
+    AmbiguousTimeChoice? IssueDateChoice = null) : IRequest;

@@ -34,6 +34,8 @@ public sealed class GetCitationsPageHandler : IRequestHandler<GetCitationsPageQu
             query = query.Where(c => c.Description.ToLower().Contains(term));
         }
 
+        // The date range is on each citation's own calendar: the wall-clock column holds the same local time as the
+        // #134 instant plus its stored offset.
         if (request.IssuedFrom.HasValue)
         {
             var from = request.IssuedFrom.Value.Date;
@@ -70,8 +72,8 @@ public sealed class GetCitationsPageHandler : IRequestHandler<GetCitationsPageQu
             (CitationListSortFields.CitationNum, true)  => query.OrderByDescending(c => c.CitationNum),
             (CitationListSortFields.Description, false) => query.OrderBy(c => c.Description),
             (CitationListSortFields.Description, true)  => query.OrderByDescending(c => c.Description),
-            (CitationListSortFields.IssueDate,   false) => query.OrderBy(c => c.IssueDate),
-            (CitationListSortFields.IssueDate,   true)  => query.OrderByDescending(c => c.IssueDate),
+            (CitationListSortFields.IssueDate,   false) => query.OrderBy(c => c.IssuedAtUtc ?? c.IssueDate),
+            (CitationListSortFields.IssueDate,   true)  => query.OrderByDescending(c => c.IssuedAtUtc ?? c.IssueDate),
             (CitationListSortFields.Issued,      false) => query.OrderBy(c => c.IsIssued),
             (CitationListSortFields.Issued,      true)  => query.OrderByDescending(c => c.IsIssued),
             (_,                                  false) => query.OrderBy(c => c.RecordNumber),

@@ -55,14 +55,19 @@ public static class IncidentNibrsSupport
     }
 
     /// <summary>
-    /// The calendar date of the incident in the agency's time zone, which is the date NIBRS ages
-    /// are measured on. <see cref="Incident.OccurredOn"/> is stored in UTC, so an evening incident
-    /// in a US agency is already the next day in UTC.
+    /// The calendar date of the incident in the zone it was entered in, which is the date NIBRS ages
+    /// are measured on (DE 3 is agency-local). <see cref="Incident.OccurredOn"/> is stored in UTC, so an
+    /// evening incident in a US agency is already the next day in UTC; the stored offset gives the local
+    /// date, so a later change to the agency's zone cannot move it (#134). The agency's zone is read only
+    /// for an incident the startup backfill has not reached.
     /// </summary>
     public static async Task<DateTime?> IncidentLocalDateAsync(IApplicationDbContext db, Incident incident, CancellationToken cancellationToken)
     {
         if (incident.OccurredOn is not { } occurredUtc)
             return null;
+
+        if (AgencyLocalTime.FromStored(occurredUtc, incident.OccurredOnOffsetMinutes, incident.TimeZoneId) is { } stored)
+            return stored.Local.Date;
 
         var zoneId = await db.AgencyConfigurations.AsNoTracking()
             .Where(c => c.AgencyId == incident.AgencyId && c.Key == ConfigurationKeys.TimeZoneId)

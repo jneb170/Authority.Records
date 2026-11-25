@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -45,8 +46,8 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
                 from link in db.IncidentArrestLinks.AsNoTracking()
                 where link.IncidentId == caseRecord.IncidentId
                 join a in db.Arrests.AsNoTracking() on link.ArrestId equals a.Id
-                orderby a.ArrestedAt
-                select new { a.Id, a.RecordNumber, a.ArrestNum, a.ArrestedAt, a.NameId })
+                orderby a.ArrestedAtUtc ?? a.ArrestedAt
+                select new { a.Id, a.RecordNumber, a.ArrestNum, a.ArrestedAt, a.ArrestedAtUtc, a.NameId })
             .ToListAsync(cancellationToken);
         var arrestIds = arrests.Select(a => a.Id).ToList();
 
@@ -97,7 +98,7 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
 
         var arrestOptions = arrests
             .Select(a => new FilingArrestOptionDto(
-                a.Id, a.RecordNumber, a.ArrestNum, clock.ArrestTimeToUtc(a.ArrestedAt), a.NameId,
+                a.Id, a.RecordNumber, a.ArrestNum, RecordTimes.Instant(a.ArrestedAtUtc, a.ArrestedAt, clock.TimeZone), a.NameId,
                 a.NameId is { } id ? NameOf(id) : null,
                 arrestCharges.Where(c => c.ArrestId == a.Id)
                     .Select(c => new FilingChargeOptionDto(
@@ -113,14 +114,14 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
         {
             var arrest = arrests.FirstOrDefault(a => a.Id == f.ArrestId);
             int? daysInCustody = f.IsDraft && f.CustodyStatus == CaseFilings.InCustody && arrest is not null
-                ? Math.Max(0, (int)(nowUtc - clock.ArrestTimeToUtc(arrest.ArrestedAt)).TotalDays)
+                ? Math.Max(0, (int)(nowUtc - RecordTimes.Instant(arrest.ArrestedAtUtc, arrest.ArrestedAt, clock.TimeZone)).TotalDays)
                 : null;
             var undisclosed = f.TakesDisclosures ? Undisclosed(disclosable.NotYetDisclosedTo(f), f) : [];
 
             return new CaseFilingDto(
                 f.Id, f.Number, f.Status, CaseFilings.StatusLabel(f.Status),
                 f.DefendantNameId, NameOf(f.DefendantNameId),
-                f.ArrestId, arrest?.ArrestNum, arrest is null ? null : clock.ArrestTimeToUtc(arrest.ArrestedAt),
+                f.ArrestId, arrest?.ArrestNum, arrest is null ? null : RecordTimes.Instant(arrest.ArrestedAtUtc, arrest.ArrestedAt, clock.TimeZone),
                 f.ProsecutorOfficeId, Label(f.ProsecutorOfficeId) ?? "Prosecutor",
                 f.CustodyStatus, CaseFilings.CustodyLabel(f.CustodyStatus),
                 daysInCustody,

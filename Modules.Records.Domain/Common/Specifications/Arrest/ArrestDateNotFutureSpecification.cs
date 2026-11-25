@@ -3,15 +3,14 @@ using ArrestEntity = Modules.Records.Domain.Entities.Arrest;
 namespace Modules.Records.Domain.Common.Specifications.Arrest;
 
 /// <summary>
-/// The arrest time is not after <c>agencyNow</c>. <see cref="ArrestEntity.ArrestedAt"/> is agency
-/// wall-clock time, so "now" must be too: comparing it with UTC let a US agency save an arrest
-/// hours in the future (#134).
+/// The arrest's instant is not after <paramref name="utcNow"/>. Compared as UTC instants (#134 step 4): the arrest's
+/// <see cref="ArrestEntity.ArrestedAtUtc"/>, or, for a row the startup backfill has not reached, its wall-clock time
+/// read in <paramref name="fallbackZone"/> (the agency's zone).
 /// </summary>
-/// <param name="agencyNow">The current wall-clock time in the arrest's agency time zone.</param>
-public sealed class ArrestDateNotFutureSpecification(DateTime agencyNow) : Specification<ArrestEntity>
+public sealed class ArrestDateNotFutureSpecification(DateTime utcNow, TimeZoneInfo fallbackZone) : Specification<ArrestEntity>
 {
     public override bool IsSatisfiedBy(ArrestEntity entity) =>
-        entity.ArrestedAt <= agencyNow;
+        (entity.ArrestedAtUtc ?? AgencyLocalTime.FromLocal(entity.ArrestedAt, fallbackZone).Utc) <= utcNow;
 
     public override string ErrorCode => "arrest.date.invalid";
     public override string Reason => "Arrest date cannot be in the future.";

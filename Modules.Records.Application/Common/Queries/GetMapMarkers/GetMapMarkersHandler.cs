@@ -24,7 +24,6 @@ public sealed class GetMapMarkersHandler
     {
         var jurisdictionId = request.JurisdictionId;
         var since          = request.Since;
-        var sinceLocal     = request.SinceAgencyLocal ?? request.Since;
         var agencyId       = _tenantProvider.GetAgencyId();
 
         // Load location coordinates indexed by LocationId for fast lookup
@@ -62,13 +61,15 @@ public sealed class GetMapMarkersHandler
                 lat, lng, refDate));
         }
 
-        // Arrests — filter by ArrestedAt; fall back to CreatedAtUtc when since is null
+        // Arrests — filter by the arrest's instant
         var arrests = await _dbContext.ArrestReadModels
             .AsNoTracking()
             .WhereAgencyScoped(agencyId)
             .Where(r => r.JurisdictionId == jurisdictionId
                      && r.LocationId != null
-                     && (sinceLocal == null || r.ArrestedAt >= sinceLocal))
+                     // #134: compared as UTC instants. A row not yet backfilled has no instant and is compared by its
+                     // wall-clock time, which is at most the zone's offset away, until the startup backfill reaches it.
+                     && (since == null || (r.ArrestedAtUtc ?? r.ArrestedAt) >= since))
             .ToListAsync(cancellationToken);
 
         foreach (var r in arrests)
@@ -81,16 +82,16 @@ public sealed class GetMapMarkersHandler
             markers.Add(new MapMarkerDto(
                 "Arrest", r.Id, r.RecordNumber, label,
                 $"/arrests/{r.RecordNumber}",
-                lat, lng, r.ArrestedAt));
+                lat, lng, r.ArrestedAtUtc ?? r.ArrestedAt));
         }
 
-        // Citations — filter by IssueDate
+        // Citations — filter by the issue instant
         var citations = await _dbContext.CitationReadModels
             .AsNoTracking()
             .WhereAgencyScoped(agencyId)
             .Where(r => r.JurisdictionId == jurisdictionId
                      && r.LocationId != null
-                     && (sinceLocal == null || r.IssueDate >= sinceLocal))
+                     && (since == null || (r.IssuedAtUtc ?? r.IssueDate) >= since))
             .ToListAsync(cancellationToken);
 
         foreach (var r in citations)
@@ -103,7 +104,7 @@ public sealed class GetMapMarkersHandler
             markers.Add(new MapMarkerDto(
                 "Citation", r.Id, r.RecordNumber, label,
                 $"/citations/{r.RecordNumber}",
-                lat, lng, r.IssueDate));
+                lat, lng, r.IssuedAtUtc ?? r.IssueDate));
         }
 
         return markers;

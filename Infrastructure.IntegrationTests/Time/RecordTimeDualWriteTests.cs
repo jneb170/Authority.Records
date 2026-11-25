@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -39,22 +40,62 @@ public sealed class RecordTimeDualWriteTests : RecordTimeHarness
     }
 
     [Fact]
-    public async Task CreateArrest_WithADateOnly_IsFlaggedTimeUnknown()
+    public async Task CreateArrest_WithTimeUnknown_IsFlagged_AndKeepsMidnightOfTheDate()
     {
-        var arrest = await CreateArrestAsync(Local(2025, 1, 10, 0, 0));
+        var arrest = await CreateArrestAsync(Local(2025, 1, 10, 15, 45), timeUnknown: true);
 
         Assert.True(arrest.ArrestedAtTimeUnknown);
-        Assert.Equal(Utc(2025, 1, 10, 6, 0), AsUtc(arrest.ArrestedAtUtc));         // midnight is kept, as CST
+        Assert.Equal(Local(2025, 1, 10, 0, 0), arrest.ArrestedAt);                   // only the date is kept
+        Assert.Equal(Utc(2025, 1, 10, 6, 0), AsUtc(arrest.ArrestedAtUtc));         // midnight, as CST
         Assert.True((await Query(db => db.ArrestReadModels.AsNoTracking().SingleAsync(r => r.Id == arrest.Id))).ArrestedAtTimeUnknown);
     }
 
     [Fact]
-    public async Task CreateArrest_InTheRepeatedFallBackHour_TakesStandardTime_AsTheOldReadersDo()
+    public async Task CreateArrest_AtARealMidnight_IsNotFlaggedTimeUnknown()
     {
+        // #134 step 4: "time unknown" is an explicit choice on the create screen, so a real 00:00 arrest is a time.
+        var arrest = await CreateArrestAsync(Local(2025, 1, 10, 0, 0));
+
+        Assert.False(arrest.ArrestedAtTimeUnknown);
+        Assert.Equal(Utc(2025, 1, 10, 6, 0), AsUtc(arrest.ArrestedAtUtc));
+    }
+
+    [Fact]
+    public async Task CreateArrest_InTheRepeatedFallBackHour_IsRefused_UntilTheUserChooses()
+    {
+        var ex = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => CreateArrestAsync(Local(2025, 11, 2, 1, 30)));
+        Assert.Contains(ex.Errors, e => e.ErrorCode == LocalTimeEntry.AmbiguousErrorCode);
+
+        var first = await CreateArrestAsync(Local(2025, 11, 2, 1, 30), choice: AmbiguousTimeChoice.Daylight);
+        Assert.Equal(Utc(2025, 11, 2, 6, 30), AsUtc(first.ArrestedAtUtc));          // 01:30 CDT
+        Assert.Equal((short)-300, first.ArrestedAtOffsetMinutes);
+
+        var second = await CreateArrestAsync(Local(2025, 11, 2, 1, 30), choice: AmbiguousTimeChoice.Standard);
+        Assert.Equal(Utc(2025, 11, 2, 7, 30), AsUtc(second.ArrestedAtUtc));         // 01:30 CST
+        Assert.Equal((short)-360, second.ArrestedAtOffsetMinutes);
+    }
+
+    [Fact]
+    public async Task CreateArrest_InTheRepeatedFallBackHour_TakesTheAgencysAssumption_WhenItDoesNotAsk()
+    {
+        await SetAgencySettingAsync(ConfigurationKeys.AmbiguousLocalTime, AmbiguousLocalTimeModes.AssumeDaylight);
+
         var arrest = await CreateArrestAsync(Local(2025, 11, 2, 1, 30));
 
-        Assert.Equal(Utc(2025, 11, 2, 7, 30), AsUtc(arrest.ArrestedAtUtc));          // 01:30 CST
-        Assert.Equal((short)-360, arrest.ArrestedAtOffsetMinutes);
+        Assert.Equal(Utc(2025, 11, 2, 6, 30), AsUtc(arrest.ArrestedAtUtc));         // 01:30 CDT
+    }
+
+    [Fact]
+    public async Task CreateCitation_InTheSpringForwardGap_IsRefused_OrShifted_ByTheAgencysSetting()
+    {
+        var ex = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => CreateCitationAsync(Local(2025, 3, 9, 2, 30)));
+        Assert.Contains(ex.Errors, e => e.ErrorCode == LocalTimeEntry.NonexistentErrorCode && e.ErrorMessage.Contains("03:30 CDT"));
+
+        await SetAgencySettingAsync(ConfigurationKeys.NonexistentLocalTime, NonexistentLocalTimeModes.ShiftForward);
+        var citation = await CreateCitationAsync(Local(2025, 3, 9, 2, 30));
+
+        Assert.Equal(Local(2025, 3, 9, 3, 30), citation.IssueDate);                  // stored as the time it names
+        Assert.Equal(Utc(2025, 3, 9, 8, 30), AsUtc(citation.IssuedAtUtc));
     }
 
     [Fact]
@@ -165,7 +206,7 @@ public sealed class RecordTimeDualWriteTests : RecordTimeHarness
         // The old column, read in the agency's current zone as the in-custody filing deadline reads it, names the
         // same instant as the new one, and the projection carries it.
         var denver = TimeZoneInfo.FindSystemTimeZoneById("America/Denver");
-        Assert.Equal(AsUtc(arrest.ArrestedAtUtc), Modules.Records.Application.Cases.CaseClock.AgencyLocalToUtc(arrest.ArrestedAt, denver));
+        Assert.Equal(AsUtc(arrest.ArrestedAtUtc), Modules.Records.Domain.Common.AgencyLocalTime.FromLocal(arrest.ArrestedAt, denver).Utc);
         Assert.Equal(AsUtc(arrest.ArrestedAtUtc), AsUtc((await Query(db => db.ArrestReadModels.AsNoTracking().SingleAsync(r => r.Id == arrest.Id))).ArrestedAtUtc));
 
         // A record created after the change takes the new zone.

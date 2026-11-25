@@ -15,12 +15,12 @@ namespace Modules.Records.Domain.Entities
         public string Description { get; private set; }
         public bool IsFinalized { get; private set; }
 
-        /// <summary>When the citation was issued, in the agency's local wall-clock time, as entered on the record screens (not UTC, unlike <c>CreatedAt</c>/<c>ModifiedAt</c>). Display and print it as stored; do not convert it with the agency time zone.</summary>
+        /// <summary>When the citation was issued, as the wall-clock time in the citation's own zone (<see cref="TimeZoneId"/>). Kept beside the #134 columns until step 5 drops it; readers use <see cref="IssuedAtUtc"/> and its offset, which name the same time.</summary>
         public DateTime IssueDate { get; private set; }
 
         /// <summary>
         /// <see cref="IssueDate"/> as a UTC instant, read in <see cref="TimeZoneId"/> (#134, option A). Written
-        /// beside <see cref="IssueDate"/>, which readers still use until #134 step 4. Null until backfilled.
+        /// beside <see cref="IssueDate"/>; readers use this since #134 step 4. Null until backfilled.
         /// </summary>
         public DateTime? IssuedAtUtc { get; private set; }
 
@@ -81,6 +81,22 @@ namespace Modules.Records.Domain.Entities
         /// stay empty until the startup backfill fills them.
         /// </param>
         public Citation(Guid jurisdictionId, Guid agencyId, string description, DateTime issueDate, string citationNum, TimeZoneInfo? agencyTimeZone = null)
+            : this(jurisdictionId, agencyId, description, issueDate, citationNum, agencyTimeZone, enteredTime: null, timeUnknown: null)
+        {
+        }
+
+        /// <summary>
+        /// A citation whose issue time the entry screen has already read (#134 step 4): <paramref name="issuedAt"/> holds
+        /// the instant, its offset and the zone it was entered in, with any ambiguous or nonexistent wall-clock time
+        /// settled under the agency's policy. <paramref name="timeUnknown"/> records that only a date was entered.
+        /// </summary>
+        public Citation(Guid jurisdictionId, Guid agencyId, string description, AgencyLocalTime issuedAt, bool timeUnknown, string citationNum)
+            : this(jurisdictionId, agencyId, description, issuedAt.Local, citationNum, agencyTimeZone: null, enteredTime: issuedAt, timeUnknown: timeUnknown)
+        {
+        }
+
+        private Citation(Guid jurisdictionId, Guid agencyId, string description, DateTime issueDate, string citationNum,
+            TimeZoneInfo? agencyTimeZone, AgencyLocalTime? enteredTime, bool? timeUnknown)
         {
             Id = Guid.NewGuid();
             JurisdictionId = jurisdictionId;
@@ -90,7 +106,7 @@ namespace Modules.Records.Domain.Entities
             CitationNum = citationNum;
             Status = RecordStatus.Draft;
 
-            RecordIssueTime(agencyTimeZone, timeEntered: true);
+            RecordIssueTime(agencyTimeZone, timeEntered: true, enteredTime, timeUnknown);
 
             AddDomainEvent(new CitationCreatedDomainEvent(
                 Id, JurisdictionId, Description, IssueDate, CitationNum,
@@ -153,6 +169,11 @@ namespace Modules.Records.Domain.Entities
         /// The court appearance date or time was entered or changed in this save. Its zone then becomes
         /// <paramref name="agencyTimeZone"/> (see <see cref="CourtAppearanceTimeZoneId"/>).
         /// </param>
+        /// <param name="enteredTime">
+        /// The issue time as the entry screen read it, when it was entered or changed in this save (#134 step 4). It
+        /// replaces <paramref name="issueDate"/> and becomes the citation's instant, offset and zone, and the time is then
+        /// known. Null when the time was not entered: the citation keeps its own.
+        /// </param>
         public void UpdateDetails(
             string description,
             DateTime issueDate,
@@ -161,21 +182,25 @@ namespace Modules.Records.Domain.Entities
             Guid? defendantNameId,
             IModificationContext context,
             TimeZoneInfo? agencyTimeZone = null,
-            bool courtAppearanceTimeEntered = false)
+            bool courtAppearanceTimeEntered = false,
+            AgencyLocalTime? enteredTime = null)
         {
             EnsureCanModify(context);
 
             if (Status != RecordStatus.Draft)
                 EnsureUserOwnsLock(context.UserId);
 
-            var timeEntered = issueDate != IssueDate;
+            if (enteredTime is { } entered)
+                issueDate = entered.Local;
+
+            var timeEntered = enteredTime is not null || issueDate != IssueDate;
             Description = description;
             IssueDate   = issueDate;
             CourtId     = courtId;
             CitationNum = citationNum;
             DefendantNameId = defendantNameId;
 
-            RecordIssueTime(agencyTimeZone, timeEntered);
+            RecordIssueTime(agencyTimeZone, timeEntered, enteredTime, timeUnknown: enteredTime is null ? null : false);
             RecordCourtAppearanceZone(agencyTimeZone, courtAppearanceTimeEntered);
 
             AddDomainEvent(new CitationDetailsUpdatedDomainEvent(
@@ -191,9 +216,27 @@ namespace Modules.Records.Domain.Entities
         /// unchanged time is read in the citation's own zone. The first zone the citation gets also becomes the
         /// court appearance's. Ambiguous and nonexistent times are read as the existing readers read them.
         /// </summary>
-        private void RecordIssueTime(TimeZoneInfo? agencyTimeZone, bool timeEntered)
+        /// <param name="enteredTime">A time the entry screen already read: it is stored as it is.</param>
+        /// <param name="timeUnknown">
+        /// Whether the officer said the time of day is unknown. Null for a caller that does not say: a time just
+        /// entered at exactly midnight is then taken as unknown (<see cref="RecordTimeZone.IsTimeNotEntered"/>), and
+        /// an unchanged time keeps its flag.
+        /// </param>
+        private void RecordIssueTime(TimeZoneInfo? agencyTimeZone, bool timeEntered, AgencyLocalTime? enteredTime = null, bool? timeUnknown = null)
         {
-            IssuedAtTimeUnknown = RecordTimeZone.IsTimeNotEntered(IssueDate);
+            if (enteredTime is { } entered)
+            {
+                IssueDate = entered.Local;
+                IssuedAtUtc = entered.Utc;
+                IssuedAtOffsetMinutes = entered.OffsetMinutes;
+                TimeZoneId = entered.TimeZoneId;
+                CourtAppearanceTimeZoneId ??= TimeZoneId;
+                IssuedAtTimeUnknown = timeUnknown ?? false;
+                return;
+            }
+
+            IssuedAtTimeUnknown = timeUnknown
+                ?? (timeEntered ? RecordTimeZone.IsTimeNotEntered(IssueDate) : IssuedAtTimeUnknown);
 
             var zone = RecordTimeZone.ForWrite(TimeZoneId, agencyTimeZone, timeEntered, out var recordTimeZoneId);
             TimeZoneId = recordTimeZoneId;

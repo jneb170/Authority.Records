@@ -24,7 +24,6 @@ public sealed class CountMapMarkersHandler
     {
         var jurisdictionId = request.JurisdictionId;
         var since          = request.Since;
-        var sinceLocal     = request.SinceAgencyLocal ?? request.Since;
         var agencyId       = _tenantProvider.GetAgencyId();
 
         // Collect location IDs that have parseable coordinates for the jurisdiction.
@@ -57,7 +56,9 @@ public sealed class CountMapMarkersHandler
             .Where(r => r.JurisdictionId == jurisdictionId
                      && r.LocationId != null
                      && validLocationIds.Contains(r.LocationId.Value)
-                     && (sinceLocal == null || r.ArrestedAt >= sinceLocal))
+                     // #134: compared as UTC instants. A row not yet backfilled has no instant and is compared by its
+                     // wall-clock time, which is at most the zone's offset away, until the startup backfill reaches it.
+                     && (since == null || (r.ArrestedAtUtc ?? r.ArrestedAt) >= since))
             .CountAsync(cancellationToken);
 
         var citationCount = await _dbContext.CitationReadModels
@@ -66,7 +67,7 @@ public sealed class CountMapMarkersHandler
             .Where(r => r.JurisdictionId == jurisdictionId
                      && r.LocationId != null
                      && validLocationIds.Contains(r.LocationId.Value)
-                     && (sinceLocal == null || r.IssueDate >= sinceLocal))
+                     && (since == null || (r.IssuedAtUtc ?? r.IssueDate) >= since))
             .CountAsync(cancellationToken);
 
         return incidentCount + arrestCount + citationCount;

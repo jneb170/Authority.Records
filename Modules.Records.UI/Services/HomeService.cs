@@ -10,13 +10,11 @@ public sealed class HomeService : IHomeService
 {
     private readonly ISender _mediator;
     private readonly ITenantProvider _tenantProvider;
-    private readonly IAgencyClock _clock;
 
-    public HomeService(ISender mediator, ITenantProvider tenantProvider, IAgencyClock clock)
+    public HomeService(ISender mediator, ITenantProvider tenantProvider)
     {
         _mediator       = mediator;
         _tenantProvider = tenantProvider;
-        _clock          = clock;
     }
 
     public async Task<IReadOnlyList<RecentActivityDto>> GetRecentActivityAsync(int take = 20)
@@ -40,7 +38,7 @@ public sealed class HomeService : IHomeService
         _mediator.Send(new GetDashboardCountsQuery(DateTime.UtcNow.AddDays(-days)));
 
     public Task<IReadOnlyList<MapMarkerDto>> GetMapMarkersAsync(DateTime? since) =>
-        _mediator.Send(new GetMapMarkersQuery(_tenantProvider.GetJurisdictionId(), since, ToAgencyLocal(since)));
+        _mediator.Send(new GetMapMarkersQuery(_tenantProvider.GetJurisdictionId(), since));
 
     public async Task<ActivityMapWindowState> GetDefaultMapWindowAsync()
     {
@@ -52,7 +50,7 @@ public sealed class HomeService : IHomeService
         {
             var since = SinceFromWindow(hours, now);
             var count = await _mediator.Send(
-                new CountMapMarkersQuery(_tenantProvider.GetJurisdictionId(), since, ToAgencyLocal(since)));
+                new CountMapMarkersQuery(_tenantProvider.GetJurisdictionId(), since));
 
             if (count >= ActivityMapWindowSelector.MinimumMarkers)
             {
@@ -64,10 +62,6 @@ public sealed class HomeService : IHomeService
         var markers = await GetMapMarkersAsync(SinceFromWindow(selectedHours, now));
         return new ActivityMapWindowState(selectedHours, markers);
     }
-
-    // Arrest and issue times are agency wall-clock values: compare them with the same moment in agency time.
-    private DateTime? ToAgencyLocal(DateTime? utc) =>
-        utc.HasValue ? _clock.ToAgencyTime(DateTime.SpecifyKind(utc.Value, DateTimeKind.Utc)) : null;
 
     private static DateTime? SinceFromWindow(int windowHours, DateTime now) =>
         windowHours == 0 ? null : now.AddHours(-windowHours);

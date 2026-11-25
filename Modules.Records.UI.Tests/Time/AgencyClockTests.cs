@@ -78,9 +78,11 @@ public sealed class AgencyClockTests : IDisposable
         var input = DateTimeLocalInputHelper.FormatLocal(EveningUtc, clock);
         Assert.Equal("2026-11-01T21:06", input);
 
-        Assert.True(DateTimeLocalInputHelper.TryParseUtcFromLocal(input, clock, out var parsed));
-        Assert.Equal(EveningUtc, parsed);
-        Assert.Equal(DateTimeKind.Utc, parsed!.Value.Kind);
+        Assert.True(DateTimeLocalInputHelper.TryParse(input, out var typed));
+        var read = clock.ReadEntry(typed, choice: null);
+        Assert.True(read.IsResolved);
+        Assert.Equal(EveningUtc, read.Time!.Value.Utc);
+        Assert.Equal(DateTimeKind.Utc, read.Time!.Value.Utc.Kind);
     }
 
     [Fact]

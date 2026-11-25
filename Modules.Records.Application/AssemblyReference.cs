@@ -47,6 +47,7 @@ namespace Modules.Records.Application
 
             // Agency wall-clock "now" for the arrest and citation future-date rules (#134).
             services.TryAddScoped<Domain.Abstractions.IAgencyTimeZoneProvider, AgencyTimeZoneProvider>();
+            services.TryAddScoped<Domain.Abstractions.ILocalTimeEntryPolicyProvider, LocalTimeEntryPolicyProvider>();
             services.TryAddScoped<IAgencyWallClock, AgencyWallClock>();
 
             return services;

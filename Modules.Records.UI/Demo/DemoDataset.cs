@@ -830,12 +830,15 @@ internal static partial class DemoDataset
 
         private DateTime Ago(TimeSpan ago) => _now - ago;
 
-        // Arrest and issue times are stored as agency wall-clock time, the way the record screens enter
-        // them (see Citation.IssueDate); the demo agency is seeded with the default (Central) zone.
+        // Arrest and issue times are entered as agency wall-clock time, the way the record screens enter them, in the
+        // demo agency's zone (seeded with the default, Central). Each seed time is an instant, so it is sent as the
+        // wall-clock time it shows in that zone with the answer that reads it back as the same instant: on a seed run
+        // near the fall-back night a time in the repeated hour would otherwise need the user's choice (#134).
         private static readonly TimeZoneInfo DemoZone = AgencyTimeZone.FromConfigValue(ConfigurationKeys.DefaultTimeZoneId);
 
-        private DateTime AgoAgencyLocal(TimeSpan ago)
-            => DateTime.SpecifyKind(TimeZoneInfo.ConvertTimeFromUtc(Ago(ago), DemoZone), DateTimeKind.Unspecified);
+        private static readonly string DemoZoneId = AgencyTimeZone.IanaId(DemoZone);
+
+        private AgencyLocalTime AgoAgencyLocal(TimeSpan ago) => AgencyLocalTime.FromUtc(Ago(ago), DemoZone);
 
         // ---- Records ----
 
@@ -944,14 +947,17 @@ internal static partial class DemoDataset
             var incident = Incidents[s.IncidentKey];
             var nameId = Names[s.PersonKey];
             var locationId = Locations[s.PlaceKey];
-            var arrestedAt = AgoAgencyLocal(s.Ago);
+            var arrestTime = AgoAgencyLocal(s.Ago);
+            var arrestedAt = arrestTime.Local;
 
             var recordNumber = await _sender.Send(new CreateArrestCommand(
                 NameId: nameId,
                 ArrestedAt: arrestedAt,
                 IncidentRecordNumbers: [incident.RecordNumber],
                 PrimaryIncidentId: incident.Id,
-                LocationId: locationId));
+                LocationId: locationId,
+                EntryTimeZoneId: DemoZoneId,
+                ArrestedAtChoice: arrestTime.ChoiceIn(DemoZone)));
 
             var arrest = await db.Arrests.AsNoTracking()
                 .Where(a => a.RecordNumber == recordNumber)
@@ -973,10 +979,14 @@ internal static partial class DemoDataset
 
         private async Task CreateCitationAsync(CitationSeed s)
         {
-            var issuedAt = AgoAgencyLocal(s.Ago);
+            var issueTime = AgoAgencyLocal(s.Ago);
+            var issuedAt = issueTime.Local;
             var incidentNumbers = s.IncidentKey is null ? new List<long>() : [Incidents[s.IncidentKey].RecordNumber];
 
-            var recordNumber = await _sender.Send(new CreateCitationCommand(s.Description, issuedAt, incidentNumbers));
+            var recordNumber = await _sender.Send(new CreateCitationCommand(
+                s.Description, issuedAt, incidentNumbers,
+                EntryTimeZoneId: DemoZoneId,
+                IssueDateChoice: issueTime.ChoiceIn(DemoZone)));
             var citation = await db.Citations.AsNoTracking()
                 .Where(c => c.RecordNumber == recordNumber)
                 .Select(c => new { c.Id, c.CitationNum })

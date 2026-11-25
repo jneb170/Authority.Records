@@ -11,7 +11,7 @@ public sealed class SaveCitationPageCommandValidatorTests
     private readonly IValidator<SaveCitationPageCommand> _validator = new SaveCitationPageCommandValidator(TestAgencyClocks.Utc());
 
     [Fact]
-    public void Validate_WithValidPayload_IsValid()
+    public async Task Validate_WithValidPayload_IsValid()
     {
         var command = new SaveCitationPageCommand(
             CitationId: Guid.NewGuid(),
@@ -31,13 +31,13 @@ public sealed class SaveCitationPageCommandValidatorTests
             ChargeIdsToAdd: [Guid.NewGuid()],
             ChargeIdsToRemove: [Guid.NewGuid()]);
 
-        var result = _validator.Validate(command);
+        var result = await _validator.ValidateAsync(command);
 
         Assert.True(result.IsValid);
     }
 
     [Fact]
-    public void Validate_WithFutureIssueDate_IsInvalid()
+    public async Task Validate_WithFutureIssueDate_IsInvalid()
     {
         var command = new SaveCitationPageCommand(
             CitationId: Guid.NewGuid(),
@@ -47,14 +47,14 @@ public sealed class SaveCitationPageCommandValidatorTests
             CourtId: null,
             CitationNum: "CT-100");
 
-        var result = _validator.Validate(command);
+        var result = await _validator.ValidateAsync(command);
 
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, error => error.PropertyName == nameof(command.IssueDate));
     }
 
     [Fact]
-    public void Validate_WithAtTimeOfNameMissingLastName_IsInvalid()
+    public async Task Validate_WithAtTimeOfNameMissingLastName_IsInvalid()
     {
         var command = new SaveCitationPageCommand(
             CitationId: Guid.NewGuid(),
@@ -65,14 +65,14 @@ public sealed class SaveCitationPageCommandValidatorTests
             CitationNum: "CT-100",
             AtTimeOfName: new NameSnapshotInput("Person", string.Empty));
 
-        var result = _validator.Validate(command);
+        var result = await _validator.ValidateAsync(command);
 
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, error => error.PropertyName == "AtTimeOfName.LastOrBusinessName");
     }
 
     [Fact]
-    public void Validate_WithOfficerProfileMissingOfficerName_IsInvalid()
+    public async Task Validate_WithOfficerProfileMissingOfficerName_IsInvalid()
     {
         var command = new SaveCitationPageCommand(
             CitationId: Guid.NewGuid(),
@@ -83,14 +83,14 @@ public sealed class SaveCitationPageCommandValidatorTests
             CitationNum: "CT-100",
             OfficerProfile: new CitationOfficerProfileInput(Guid.NewGuid(), 1234, string.Empty));
 
-        var result = _validator.Validate(command);
+        var result = await _validator.ValidateAsync(command);
 
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, error => error.PropertyName == "OfficerProfile.OfficerName");
     }
 
     [Fact]
-    public void Validate_WithTexasDetailsOverlongDocket_IsInvalid()
+    public async Task Validate_WithTexasDetailsOverlongDocket_IsInvalid()
     {
         var command = new SaveCitationPageCommand(
             CitationId: Guid.NewGuid(),
@@ -101,14 +101,14 @@ public sealed class SaveCitationPageCommandValidatorTests
             CitationNum: "CT-100",
             TexasDetails: new CitationTexasDetailsInput(new string('D', 51)));
 
-        var result = _validator.Validate(command);
+        var result = await _validator.ValidateAsync(command);
 
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, error => error.PropertyName == "TexasDetails.DocketNumber");
     }
 
     [Fact]
-    public void Validate_WithOffenseDetailsOverlongSection_IsInvalid()
+    public async Task Validate_WithOffenseDetailsOverlongSection_IsInvalid()
     {
         var command = new SaveCitationPageCommand(
             CitationId: Guid.NewGuid(),
@@ -119,7 +119,7 @@ public sealed class SaveCitationPageCommandValidatorTests
             CitationNum: "CT-100",
             OffenseDetails: new CitationOffenseDetailsInput(ViolationSection: new string('S', 51)));
 
-        var result = _validator.Validate(command);
+        var result = await _validator.ValidateAsync(command);
 
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, error => error.PropertyName == "OffenseDetails.ViolationSection");

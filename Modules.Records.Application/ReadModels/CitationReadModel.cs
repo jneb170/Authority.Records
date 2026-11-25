@@ -1,3 +1,5 @@
+using Modules.Records.Domain.Common;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.DTOs;
 
 namespace Modules.Records.Application.ReadModels;
@@ -12,8 +14,8 @@ public sealed class CitationReadModel
     public string Description { get; private set; } = string.Empty;
     public DateTime IssueDate { get; private set; }
 
-    // #134 step 2, copied from the citation: IssueDate as UTC plus offset and zone, and the court appearance's
-    // zone. Readers use IssueDate until step 4.
+    // #134, copied from the citation: IssueDate as UTC plus offset and zone, and the court appearance's zone. Readers
+    // use these (RecordTimes) since step 4; IssueDate holds the same wall-clock time until step 5 drops it.
     public DateTime? IssuedAtUtc { get; private set; }
     public short? IssuedAtOffsetMinutes { get; private set; }
     public string? TimeZoneId { get; private set; }
@@ -94,7 +96,18 @@ public sealed class CitationReadModel
         Id, RecordNumber, JurisdictionId, AgencyId,
         DefendantNameId, defendantName, defendantNameRecordNumber,
         Description, IssueDate, IsIssued, IsLocked, LockedByUserId,
-        CreatedBy, ModifiedBy, CreatedAtUtc, UpdatedAtUtc, CourtId, CitationNum, LocationId, atTimeOfName, officerProfile, vehicle, texasDetails, offenseDetails, violationFlags);
+        CreatedBy, ModifiedBy, CreatedAtUtc, UpdatedAtUtc, CourtId, CitationNum, LocationId, atTimeOfName, officerProfile, vehicle, texasDetails, offenseDetails, violationFlags,
+        RecordTimes.ZoneLabel(IssuedAtUtc, IssuedAtOffsetMinutes, TimeZoneId), IssuedAtTimeUnknown,
+        CourtAppearanceZoneLabel(offenseDetails?.CourtAppearanceDateTime));
+
+    /// <summary>
+    /// The court appearance is a future appointment kept as wall-clock time plus its zone (#134), so its label is the
+    /// zone's abbreviation at that wall-clock time. Null when there is no court time or no known zone.
+    /// </summary>
+    private string? CourtAppearanceZoneLabel(DateTime? courtAppearance)
+        => courtAppearance is { } wallClock && AgencyTimeZone.TryFind(CourtAppearanceTimeZoneId, out var zone)
+            ? AgencyLocalTime.FromLocal(wallClock, zone).ZoneLabel
+            : null;
 
     public void ApplyDetailsChanged(string description, DateTime issueDate, Guid? courtId, string citationNum, Guid? defendantNameId)
     {

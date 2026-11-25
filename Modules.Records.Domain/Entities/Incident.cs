@@ -29,8 +29,7 @@ public sealed partial class Incident
     /// <summary>
     /// UTC offset in minutes at <see cref="OccurredOn"/> in <see cref="TimeZoneId"/> (-300 for CDT), so the
     /// time can be shown as it was entered whatever the agency's zone is later (#134). Null when
-    /// <see cref="OccurredOn"/> is, or until the record is backfilled. Readers still use the agency's current
-    /// zone until #134 step 4.
+    /// <see cref="OccurredOn"/> is, or until the record is backfilled; readers then use the agency's zone.
     /// </summary>
     public short? OccurredOnOffsetMinutes { get; private set; }
 

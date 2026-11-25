@@ -43,8 +43,10 @@
                     <ValidationMessage For="() => _vm.Description" />
                 </div>
                 <div class="mb-0">
-                    <label for="citation-create-issue-date" class="form-label">Issue Date</label>
-                    <InputDate id="citation-create-issue-date" class="form-control" @bind-Value="_vm.IssueDate" />
+                    <EnteredTimeField Id="citation-create-issue-date" Label="Issue Date"
+                                      @bind-Value="_vm.IssueDate"
+                                      @bind-TimeUnknown="_vm.IssueTimeUnknown"
+                                      @bind-Choice="_vm.IssueDateChoice" />
                     <ValidationMessage For="() => _vm.IssueDate" />
                 </div>
                 <div class="mb-0">
@@ -159,10 +161,13 @@
     private string CancelUrl =>
         IncidentRecordNumber.HasValue ? $"/incidents/{IncidentRecordNumber}" : "/citations";
 
+    private static DateTime TruncateToMinute(DateTime value) => value.AddTicks(-(value.Ticks % TimeSpan.TicksPerMinute));
+
     protected override Task OnInitializedAsync()
     {
-        // The view model defaults to the server's date (UTC in production); use the agency's (issue #95).
-        _vm.IssueDate = Clock.Today;
+        // The view model defaults to the server's date (UTC in production); use the agency's (issue #95). The time
+        // is required and defaults to now, to the minute (#134, decided in #196).
+        _vm.IssueDate = TruncateToMinute(Clock.Now);
         ShortcutService.OnRelease += HandleShortcutRelease;
         ShortcutService.OnSave    += HandleShortcutSave;
         return Task.CompletedTask;
@@ -244,11 +249,18 @@
             if (!CanCreateAgencyOwnedRecord)
                 throw new InvalidOperationException("Select an active agency before creating a citation.");
 
+            if (!_vm.IssueTimeUnknown && Clock.ReadEntry(_vm.IssueDate, _vm.IssueDateChoice) is { IsResolved: false } unread)
+                throw new InvalidOperationException(unread.Message);
+
             var recordNumber = await CitationService.CreateAsync(
                 _vm.Description,
                 _vm.IssueDate,
                 _selectedIncidentRecordNumbers.AsReadOnly(),
-                _vm.CitationNum);
+                _vm.CitationNum,
+                // #134: the zone the time was entered in, the answer to any prompt, and "time unknown".
+                AgencyTimeZone.IanaId(Clock.TimeZone),
+                _vm.IssueTimeUnknown ? null : _vm.IssueDateChoice,
+                _vm.IssueTimeUnknown);
 
             if (_selectedCharges.Count > 0)
             {

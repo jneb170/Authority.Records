@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 using Modules.Records.Application.Names.Merging;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -16,18 +17,21 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
     private readonly IAgencyTimeZoneProvider? _agencyTimeZones;
+    private readonly ILocalTimeEntryPolicyProvider? _entryPolicies;
 
     public SaveCitationPageHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
         IModificationContext modificationContext,
-        IAgencyTimeZoneProvider? agencyTimeZones = null)
+        IAgencyTimeZoneProvider? agencyTimeZones = null,
+        ILocalTimeEntryPolicyProvider? entryPolicies = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
         // #134: the agency zone, read on every save (no cache), for the UTC and zone columns.
         _agencyTimeZones = agencyTimeZones;
+        _entryPolicies = entryPolicies;
     }
 
     public async Task Handle(SaveCitationPageCommand request, CancellationToken cancellationToken)
@@ -66,6 +70,11 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
         citation.SetLocation(request.LocationId, _modificationContext);
         var defendantNameId = name?.Id;
         var nameChanged = citation.DefendantNameId != defendantNameId;
+        // #134: a time typed in this save is read in the zone the screen showed, under the agency's policy.
+        var entryZone = EntryTimeZone.Resolve(request.EntryTimeZoneId, () => _agencyTimeZones?.GetTimeZone(citation.AgencyId));
+        var entered = request.IssueDate != citation.IssueDate || request.IssueDateChoice is not null
+            ? EnteredRecordTime.Read(request.IssueDate, entryZone, request.IssueDateChoice, _entryPolicies, citation.AgencyId, nameof(request.IssueDate))
+            : null;
         citation.UpdateDetails(
             request.Description,
             request.IssueDate,
@@ -73,8 +82,9 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
             request.CitationNum,
             defendantNameId,
             _modificationContext,
-            EntryTimeZone.Resolve(request.EntryTimeZoneId, () => _agencyTimeZones?.GetTimeZone(citation.AgencyId)),
-            courtAppearanceTimeEntered);
+            entryZone,
+            courtAppearanceTimeEntered,
+            entered);
 
         var snapshot = await _dbContext.CitationNameSnapshots
             .FirstOrDefaultAsync(s => s.CitationId == citation.Id && s.JurisdictionId == jurisdictionId, cancellationToken);

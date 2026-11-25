@@ -1,3 +1,5 @@
+using Modules.Records.Domain.Common;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Names.Merging;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -14,18 +16,21 @@ public sealed class UpdateArrestDetailsHandler : IRequestHandler<UpdateArrestDet
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
     private readonly IAgencyTimeZoneProvider? _agencyTimeZones;
+    private readonly ILocalTimeEntryPolicyProvider? _entryPolicies;
 
     public UpdateArrestDetailsHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
         IModificationContext modificationContext,
-        IAgencyTimeZoneProvider? agencyTimeZones = null)
+        IAgencyTimeZoneProvider? agencyTimeZones = null,
+        ILocalTimeEntryPolicyProvider? entryPolicies = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
         // #134: the agency zone, read on every save (no cache), for the UTC and zone columns.
         _agencyTimeZones = agencyTimeZones;
+        _entryPolicies = entryPolicies;
     }
 
     public async Task Handle(UpdateArrestDetailsCommand request, CancellationToken cancellationToken)
@@ -55,8 +60,12 @@ public sealed class UpdateArrestDetailsHandler : IRequestHandler<UpdateArrestDet
 
         arrest.SetLocation(request.LocationId, _modificationContext);
         var nameChanged = arrest.NameId != name.Id;
+        var entryZone = EntryTimeZone.Resolve(request.EntryTimeZoneId, () => _agencyTimeZones?.GetTimeZone(arrest.AgencyId));
+        var entered = request.ArrestedAt != arrest.ArrestedAt || request.ArrestedAtChoice is not null
+            ? EnteredRecordTime.Read(request.ArrestedAt, entryZone, request.ArrestedAtChoice, _entryPolicies, arrest.AgencyId, nameof(request.ArrestedAt))
+            : null;
         arrest.UpdateDetails(name.Id, request.ArrestedAt, request.ArrestTypeId, request.ArrestNum, request.PrimaryIncidentId, _modificationContext,
-            _agencyTimeZones?.GetTimeZone(arrest.AgencyId));
+            entryZone, entered);
 
         var snapshot = await _dbContext.ArrestNameSnapshots
             .FirstOrDefaultAsync(s => s.ArrestId == arrest.Id && s.JurisdictionId == jurisdictionId, cancellationToken);

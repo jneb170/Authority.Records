@@ -28,7 +28,7 @@ public sealed class GetArrestsByJurisdictionHandler
             .AsNoTracking()
             .WhereAgencyScoped(_tenantProvider.GetAgencyId())
             .Where(a => a.JurisdictionId == jurisdictionId)
-            .OrderByDescending(a => a.ArrestedAt)
+            .OrderByDescending(a => a.ArrestedAtUtc ?? a.ArrestedAt)
             .ToListAsync(cancellationToken);
 
         return await ArrestDtoMapper.ToDtosAsync(results, _dbContext, cancellationToken);

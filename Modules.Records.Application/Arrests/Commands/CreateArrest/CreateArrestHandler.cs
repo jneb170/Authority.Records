@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Names.Merging;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -19,13 +20,15 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
     private readonly ArrestFactory _factory;
     private readonly IModificationContext _modificationContext;
     private readonly IAgencyTimeZoneProvider? _agencyTimeZones;
+    private readonly ILocalTimeEntryPolicyProvider? _entryPolicies;
 
     public CreateArrestHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
         ArrestFactory factory,
         IModificationContext modificationContext,
-        IAgencyTimeZoneProvider? agencyTimeZones = null)
+        IAgencyTimeZoneProvider? agencyTimeZones = null,
+        ILocalTimeEntryPolicyProvider? entryPolicies = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
@@ -33,6 +36,7 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
         _modificationContext = modificationContext;
         // #134: the agency zone, read on every save (no cache), which the arrest keeps as its own.
         _agencyTimeZones = agencyTimeZones;
+        _entryPolicies = entryPolicies;
     }
 
     public async Task<long> Handle(CreateArrestCommand request, CancellationToken cancellationToken)
@@ -76,14 +80,20 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
             ? await TryGenerateArrestNumAsync(cancellationToken)
             : request.ArrestNum;
 
-        var arrest = _factory.Create(
-            jurisdictionId,
+        // #134: the time is read in the zone the screen showed, under the agency's policy, and the arrest keeps that
+        // zone. A date entered with "time unknown" is midnight in the zone.
+        var arrestedAtLocal = request.ArrestedAtTimeUnknown ? request.ArrestedAt.Date : request.ArrestedAt;
+        var entered = EnteredRecordTime.Read(
+            arrestedAtLocal,
+            EntryTimeZone.Resolve(request.EntryTimeZoneId, () => _agencyTimeZones?.GetTimeZone(agencyId)),
+            request.ArrestedAtTimeUnknown ? null : request.ArrestedAtChoice,
+            _entryPolicies,
             agencyId,
-            name.Id,
-            request.ArrestedAt,
-            arrestNum,
-            request.PrimaryIncidentId,
-            _agencyTimeZones?.GetTimeZone(agencyId));
+            nameof(request.ArrestedAt));
+
+        var arrest = entered is { } arrestedAt
+            ? _factory.Create(jurisdictionId, agencyId, name.Id, arrestedAt, request.ArrestedAtTimeUnknown, arrestNum, request.PrimaryIncidentId)
+            : _factory.Create(jurisdictionId, agencyId, name.Id, arrestedAtLocal, arrestNum, request.PrimaryIncidentId);
 
         arrest.SetLocation(request.LocationId, _modificationContext);
 

@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
@@ -13,7 +14,11 @@ public interface IArrestService
     Task<PagedResult<ArrestDto>> GetPageAsync(GetArrestsPageQuery query, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<ArrestDto>> GetByIncidentAsync(Guid incidentId);
     Task<IReadOnlyList<IncidentArrestLinkDto>> GetLinkedIncidentsAsync(Guid arrestId);
-    Task<long> CreateAsync(Guid nameId, DateTime arrestedAt, IReadOnlyList<long> incidentRecordNumbers, string arrestNum = "", Guid? primaryIncidentId = null);
+    /// <param name="entryTimeZoneId">The zone the create screen showed the time in (#134).</param>
+    /// <param name="arrestedAtChoice">The user's answer when the time happened twice as the clocks went back.</param>
+    /// <param name="arrestedAtTimeUnknown">Only the date is known; the time of day was not entered.</param>
+    Task<long> CreateAsync(Guid nameId, DateTime arrestedAt, IReadOnlyList<long> incidentRecordNumbers, string arrestNum = "", Guid? primaryIncidentId = null,
+        string? entryTimeZoneId = null, AmbiguousTimeChoice? arrestedAtChoice = null, bool arrestedAtTimeUnknown = false);
     Task<long> CreateAsync(Guid incidentId, Guid nameId, DateTime arrestedAt);
     Task LinkToIncidentAsync(Guid arrestId, Guid incidentId);
     Task UnlinkFromIncidentAsync(Guid arrestId, Guid incidentId);
@@ -35,7 +40,8 @@ public interface IArrestService
         IReadOnlyCollection<Guid>? chargeIdsToAdd = null,
         IReadOnlyCollection<Guid>? chargeIdsToRemove = null,
         NameSnapshotInput? atTimeOfName = null,
-        string? entryTimeZoneId = null);
+        string? entryTimeZoneId = null,
+        AmbiguousTimeChoice? arrestedAtChoice = null);
     Task AcquireLockAsync(Guid id);
     Task RenewLockAsync(Guid id);
     Task ReleaseLockAsync(Guid id);

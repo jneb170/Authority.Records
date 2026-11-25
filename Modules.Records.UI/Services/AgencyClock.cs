@@ -52,6 +52,28 @@ public interface IAgencyClock
     /// already local, such as an arrest time or a datetime-local input (#134: every time shown carries its zone).
     /// </summary>
     string ZoneLabel(DateTime agencyLocal);
+
+    /// <summary>The agency's policy for entered times that are ambiguous or do not exist (#134), loaded with the zone.</summary>
+    LocalTimeEntryPolicy EntryPolicy { get; }
+
+    /// <summary>
+    /// Reads a wall-clock time typed on a screen labelled with <see cref="TimeZone"/>, under <see cref="EntryPolicy"/>,
+    /// as the save will read it on the server (#134). A screen prompts when the result is not resolved.
+    /// </summary>
+    LocalTimeEntryResult ReadEntry(DateTime agencyLocal, AmbiguousTimeChoice? choice);
+
+    /// <summary>
+    /// Formats a record's stored time in the zone it was entered in, followed by that zone's label (#134 step 4): the
+    /// UTC instant plus the stored offset. A record the startup backfill has not reached (no offset) is formatted in
+    /// the agency's zone, as before.
+    /// </summary>
+    string FormatRecordTime(DateTime utc, short? offsetMinutes, string? timeZoneId, string format);
+
+    /// <summary>
+    /// Formats an arrest or citation wall-clock time with the label of the zone it was entered in
+    /// (<paramref name="storedZoneLabel"/>, from the record), or with the agency's zone when the record has none yet.
+    /// </summary>
+    string FormatWallClock(DateTime wallClock, string? storedZoneLabel, string format);
 }
 
 public sealed class AgencyClock(IAgencyConfigurationService configService, ILogger<AgencyClock> logger, TimeProvider timeProvider) : IAgencyClock
@@ -59,6 +81,8 @@ public sealed class AgencyClock(IAgencyConfigurationService configService, ILogg
     private Task? _loading;
 
     public TimeZoneInfo TimeZone { get; private set; } = AgencyTimeZone.FromConfigValue(null);
+
+    public LocalTimeEntryPolicy EntryPolicy { get; private set; } = LocalTimeEntryPolicy.Default;
 
     public Task EnsureLoadedAsync() => _loading ??= LoadAsync();
 
@@ -76,6 +100,19 @@ public sealed class AgencyClock(IAgencyConfigurationService configService, ILogg
             // Super users have no agency, and a failed lookup must never break rendering.
             logger.LogDebug(ex, "Could not load the agency time zone; using the default.");
             TimeZone = AgencyTimeZone.FromConfigValue(null);
+        }
+
+        try
+        {
+            // Separately, so a failed policy lookup keeps the zone that loaded (#134).
+            var ambiguous = await configService.GetAsync(ConfigurationKeys.AmbiguousLocalTime);
+            var nonexistent = await configService.GetAsync(ConfigurationKeys.NonexistentLocalTime);
+            EntryPolicy = LocalTimeEntryPolicy.FromConfigValues(ambiguous?.Value, nonexistent?.Value);
+        }
+        catch (Exception ex)
+        {
+            logger.LogDebug(ex, "Could not load the agency's time entry settings; using the defaults.");
+            EntryPolicy = LocalTimeEntryPolicy.Default;
         }
     }
 
@@ -102,6 +139,20 @@ public sealed class AgencyClock(IAgencyConfigurationService configService, ILogg
         return Abbreviation(TimeZone.IsDaylightSavingTime(instant), TimeZone.GetUtcOffset(instant), TimeZone);
     }
 
+    public LocalTimeEntryResult ReadEntry(DateTime agencyLocal, AmbiguousTimeChoice? choice)
+        => LocalTimeEntry.Resolve(agencyLocal, TimeZone, choice, EntryPolicy);
+
+    public string FormatRecordTime(DateTime utc, short? offsetMinutes, string? timeZoneId, string format)
+    {
+        if (AgencyLocalTime.FromStored(utc, offsetMinutes, timeZoneId) is not { } stored)
+            return Format(utc, format, withZone: true);
+
+        return $"{stored.Local.ToString(format, CultureInfo.CurrentCulture)} {stored.ZoneLabel}";
+    }
+
+    public string FormatWallClock(DateTime wallClock, string? storedZoneLabel, string format)
+        => $"{wallClock.ToString(format, CultureInfo.CurrentCulture)} {storedZoneLabel ?? ZoneLabel(wallClock)}";
+
     internal static DateTime ToAgencyTime(DateTime utc, TimeZoneInfo zone)
         // EF materializes SQLite DateTimes as Kind=Unspecified; they are stored as UTC. ConvertTimeFromUtc throws
         // on Kind=Local, so normalise first (a Local value is converted to UTC properly).
@@ -125,18 +176,8 @@ public sealed class AgencyClock(IAgencyConfigurationService configService, ILogg
 
     /// <summary>
     /// "CST"/"CDT" style abbreviation from the zone's standard/daylight name ("Central Daylight Time"), or a UTC
-    /// offset ("UTC-05:00") when the name doesn't abbreviate cleanly.
+    /// offset ("UTC-05:00") when the name doesn't abbreviate cleanly. See <see cref="AgencyTimeZone.Abbreviation(bool, TimeSpan, TimeZoneInfo)"/>.
     /// </summary>
     internal static string Abbreviation(bool isDaylightSaving, TimeSpan offset, TimeZoneInfo zone)
-    {
-        if (zone == TimeZoneInfo.Utc)
-            return "UTC";
-
-        var name = isDaylightSaving ? zone.DaylightName : zone.StandardName;
-        var words = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (words.Length is >= 2 and <= 4 && words.All(w => char.IsLetter(w[0])))
-            return string.Concat(words.Select(w => char.ToUpperInvariant(w[0])));
-
-        return $"UTC{(offset < TimeSpan.Zero ? "-" : "+")}{offset.Duration():hh\\:mm}";
-    }
+        => AgencyTimeZone.Abbreviation(isDaylightSaving, offset, zone);
 }

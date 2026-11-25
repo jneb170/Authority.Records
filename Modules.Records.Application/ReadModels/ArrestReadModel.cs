@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Common;
 
@@ -12,7 +13,8 @@ public sealed class ArrestReadModel
     public Guid? NameId { get; private set; }
     public DateTime ArrestedAt { get; private set; }
 
-    // #134 step 2, copied from the arrest: ArrestedAt as UTC plus offset and zone. Readers use ArrestedAt until step 4.
+    // #134, copied from the arrest: ArrestedAt as UTC plus offset and zone. Readers use these (RecordTimes) since step 4;
+    // ArrestedAt holds the same wall-clock time until step 5 drops it.
     public DateTime? ArrestedAtUtc { get; private set; }
     public short? ArrestedAtOffsetMinutes { get; private set; }
     public string? TimeZoneId { get; private set; }
@@ -82,7 +84,8 @@ public sealed class ArrestReadModel
         Id, RecordNumber, JurisdictionId, AgencyId,
         NameId, suspectName, nameRecordNumber, ArrestedAt, Status, IsLocked, LockedByUserId,
         CreatedBy, ModifiedBy, CreatedAtUtc, UpdatedAtUtc, ArrestTypeId, ArrestNum, LocationId,
-        PrimaryIncidentId, primaryIncidentRecordNumber, primaryIncidentNum, PrimaryMugshotUrl, atTimeOfName);
+        PrimaryIncidentId, primaryIncidentRecordNumber, primaryIncidentNum, PrimaryMugshotUrl, atTimeOfName,
+        RecordTimes.ZoneLabel(ArrestedAtUtc, ArrestedAtOffsetMinutes, TimeZoneId), ArrestedAtTimeUnknown);
 
     public void ApplyDetailsChanged(Guid? nameId, DateTime arrestedAt, Guid? arrestTypeId, string arrestNum, Guid? primaryIncidentId)
     {

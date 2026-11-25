@@ -7,7 +7,7 @@ namespace Modules.Records.Application.Arrests.Validators;
 
 public sealed class SaveArrestPageCommandValidator : AbstractValidator<SaveArrestPageCommand>
 {
-    public SaveArrestPageCommandValidator(IAgencyWallClock agencyClock)
+    public SaveArrestPageCommandValidator(IAgencyWallClock agencyClock, IApplicationDbContextFactory? dbFactory = null)
     {
         RuleFor(x => x.ArrestId)
             .NotEmpty().WithMessage("Arrest is required.");
@@ -17,8 +17,14 @@ public sealed class SaveArrestPageCommandValidator : AbstractValidator<SaveArres
 
         RuleFor(x => x.ArrestedAt)
             .NotEmpty().WithMessage("Arrest date is required.")
-            // Compared in the zone the handler reads the time in, which is the screen's (#134).
-            .LessThanOrEqualTo(x => agencyClock.NowIn(x.EntryTimeZoneId)).WithMessage("Arrest date cannot be in the future.");
+            // A time typed in this save is read in the zone the screen showed, under the agency's policy, and compared
+            // as an instant (#134). One carried over unchanged keeps its own zone and is not checked again.
+            .CustomAsync(async (at, context, cancellationToken) =>
+            {
+                var cmd = context.InstanceToValidate;
+                if (await EntryTimeValidation.IsEnteredAsync(dbFactory, db => db.Arrests.Where(a => a.Id == cmd.ArrestId).Select(a => a.ArrestedAt), at, cmd.ArrestedAtChoice, cancellationToken))
+                    EntryTimeValidation.AddFailures(context, agencyClock, at, cmd.EntryTimeZoneId, cmd.ArrestedAtChoice, "Arrest time cannot be in the future.");
+            });
 
         RuleFor(x => x.IncidentIdsToAdd)
             .Must(ids => ids is null || ids.All(id => id != Guid.Empty))

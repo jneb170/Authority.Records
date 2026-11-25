@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common;
 using FluentValidation;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
@@ -13,6 +14,17 @@ public sealed class CreateCitationCommandValidator : AbstractValidator<CreateCit
 
         RuleFor(x => x.IssueDate)
             .NotEmpty().WithMessage("Issue date is required.")
-            .LessThanOrEqualTo(_ => agencyClock.Now).WithMessage("Issue date cannot be in the future.");
+            // Read in the zone the screen showed, under the agency's policy, and compared as an instant (#134).
+            // With "time unknown" only the date is stored (midnight), so only the date is checked.
+            .Custom((at, context) => EntryTimeValidation.AddFailures(
+                context, agencyClock,
+                context.InstanceToValidate.IssueTimeUnknown ? at.Date : at,
+                context.InstanceToValidate.EntryTimeZoneId,
+                context.InstanceToValidate.IssueTimeUnknown ? null : context.InstanceToValidate.IssueDateChoice,
+                "Issue time cannot be in the future."));
+
+        RuleFor(x => x.EntryTimeZoneId)
+            .Must(EntryTimeZone.IsValid)
+            .WithMessage(EntryTimeZone.InvalidMessage);
     }
 }

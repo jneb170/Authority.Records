@@ -9,13 +9,10 @@ namespace Modules.Records.Application.Common.Queries.GetMapMarkers;
 /// Pass <c>null</c> for <paramref name="Since"/> to return all records regardless of date.
 /// </summary>
 /// <para>
-/// <paramref name="Since"/> is a UTC instant (incident <c>OccurredOn</c>, <c>CreatedAtUtc</c>). Arrest
-/// <c>ArrestedAt</c> and citation <c>IssueDate</c> are stored as agency wall-clock time, so they are compared
-/// with <paramref name="SinceAgencyLocal"/>, the same moment in the agency's time zone (falls back to
-/// <paramref name="Since"/> when not supplied).
+/// <paramref name="Since"/> is a UTC instant. Every record's time is compared with it as an instant: incident
+/// <c>OccurredOn</c> (or <c>CreatedAtUtc</c>), arrest <c>ArrestedAtUtc</c> and citation <c>IssuedAtUtc</c> (#134).
 /// </para>
 [RequiresRole(RoleGroups.AgencyStaff)]
 public sealed record GetMapMarkersQuery(
     Guid      JurisdictionId,
-    DateTime? Since,
-    DateTime? SinceAgencyLocal = null) : IRequest<IReadOnlyList<MapMarkerDto>>;
+    DateTime? Since) : IRequest<IReadOnlyList<MapMarkerDto>>;

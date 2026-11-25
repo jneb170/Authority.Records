@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 using Modules.Records.Application.DTOs;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -16,4 +17,7 @@ public sealed record UpdateCitationDetailsCommand(
     NameSnapshotInput? AtTimeOfName = null,
     CitationOfficerProfileInput? OfficerProfile = null,
     CitationTexasDetailsInput? TexasDetails = null,
-    CitationVehicleInput? Vehicle = null) : IRequest;
+    CitationVehicleInput? Vehicle = null,
+    // #134 step 4: see SaveCitationPageCommand.
+    string? EntryTimeZoneId = null,
+    AmbiguousTimeChoice? IssueDateChoice = null) : IRequest;

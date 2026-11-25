@@ -10,7 +10,7 @@ public sealed class SaveArrestPageCommandValidatorTests
     private readonly IValidator<SaveArrestPageCommand> _validator = new SaveArrestPageCommandValidator(TestAgencyClocks.Utc());
 
     [Fact]
-    public void Validate_WithValidPayload_IsValid()
+    public async Task Validate_WithValidPayload_IsValid()
     {
         var command = new SaveArrestPageCommand(
             ArrestId: Guid.NewGuid(),
@@ -23,13 +23,13 @@ public sealed class SaveArrestPageCommandValidatorTests
             ChargeIdsToAdd: [Guid.NewGuid()],
             ChargeIdsToRemove: [Guid.NewGuid()]);
 
-        var result = _validator.Validate(command);
+        var result = await _validator.ValidateAsync(command);
 
         Assert.True(result.IsValid);
     }
 
     [Fact]
-    public void Validate_WithEmptyNameId_IsInvalid()
+    public async Task Validate_WithEmptyNameId_IsInvalid()
     {
         var command = new SaveArrestPageCommand(
             ArrestId: Guid.NewGuid(),
@@ -38,14 +38,14 @@ public sealed class SaveArrestPageCommandValidatorTests
             ArrestTypeId: null,
             ArrestNum: "AR-100");
 
-        var result = _validator.Validate(command);
+        var result = await _validator.ValidateAsync(command);
 
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, error => error.PropertyName == nameof(command.NameId));
     }
 
     [Fact]
-    public void Validate_WithPrimaryIncidentInRemoveSet_IsInvalid()
+    public async Task Validate_WithPrimaryIncidentInRemoveSet_IsInvalid()
     {
         var primaryId = Guid.NewGuid();
         var command = new SaveArrestPageCommand(
@@ -57,7 +57,7 @@ public sealed class SaveArrestPageCommandValidatorTests
             PrimaryIncidentId: primaryId,
             IncidentIdsToRemove: [primaryId]);
 
-        var result = _validator.Validate(command);
+        var result = await _validator.ValidateAsync(command);
 
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, error => error.PropertyName == nameof(command.IncidentIdsToRemove));

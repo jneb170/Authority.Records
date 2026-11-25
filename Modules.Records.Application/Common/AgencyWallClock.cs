@@ -12,17 +12,51 @@ namespace Modules.Records.Application.Common;
 public sealed class AgencyWallClock(
     IAgencyTimeZoneProvider agencyTimeZones,
     ITenantProvider tenantProvider,
-    TimeProvider? timeProvider = null) : IAgencyWallClock
+    TimeProvider? timeProvider = null,
+    ILocalTimeEntryPolicyProvider? entryPolicies = null) : IAgencyWallClock
 {
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
-    public DateTime Now => AgencyTimeZone.ToAgencyTime(_timeProvider.GetUtcNow().UtcDateTime, AgencyZone());
+    public DateTime UtcNow => DateTime.SpecifyKind(_timeProvider.GetUtcNow().UtcDateTime, DateTimeKind.Utc);
 
-    public DateTime NowIn(string? entryTimeZoneId) => AgencyTimeZone.ToAgencyTime(
-        _timeProvider.GetUtcNow().UtcDateTime,
-        EntryTimeZone.Resolve(entryTimeZoneId, AgencyZone) ?? AgencyZone());
+    public DateTime Now => AgencyTimeZone.ToAgencyTime(UtcNow, AgencyZone());
+
+    public TimeZoneInfo EntryZone(string? entryTimeZoneId)
+        => EntryTimeZone.Resolve(entryTimeZoneId, AgencyZone) ?? AgencyZone();
+
+    public LocalTimeEntryPolicy EntryPolicy
+        => entryPolicies?.GetPolicy(tenantProvider.GetAgencyId()) ?? LocalTimeEntryPolicy.Default;
+
+    public LocalTimeEntryResult ReadEntry(DateTime local, string? entryTimeZoneId, AmbiguousTimeChoice? choice)
+        => LocalTimeEntry.Resolve(local, EntryZone(entryTimeZoneId), choice, EntryPolicy);
 
     private TimeZoneInfo AgencyZone() => agencyTimeZones.GetTimeZone(tenantProvider.GetAgencyId());
+}
+
+/// <summary>
+/// Reads an agency's <see cref="ConfigurationKeys.AmbiguousLocalTime"/> and
+/// <see cref="ConfigurationKeys.NonexistentLocalTime"/> settings from
+/// <see cref="IApplicationDbContext.AgencyConfigurations"/>, with the defaults when unset. Synchronous, with its own
+/// short-lived context, for the same reasons as <see cref="AgencyTimeZoneProvider"/>.
+/// </summary>
+public sealed class LocalTimeEntryPolicyProvider(IApplicationDbContextFactory dbFactory) : ILocalTimeEntryPolicyProvider
+{
+    public LocalTimeEntryPolicy GetPolicy(Guid agencyId)
+    {
+        if (agencyId == Guid.Empty)
+            return LocalTimeEntryPolicy.Default;
+
+        using var lease = dbFactory.Create();
+        var values = lease.Context.AgencyConfigurations
+            .AsNoTracking()
+            .Where(c => c.AgencyId == agencyId
+                        && (c.Key == ConfigurationKeys.AmbiguousLocalTime || c.Key == ConfigurationKeys.NonexistentLocalTime))
+            .Select(c => new { c.Key, c.Value })
+            .ToList();
+
+        string? Value(string key) => values.FirstOrDefault(v => v.Key == key)?.Value;
+        return LocalTimeEntryPolicy.FromConfigValues(Value(ConfigurationKeys.AmbiguousLocalTime), Value(ConfigurationKeys.NonexistentLocalTime));
+    }
 }
 
 /// <summary>

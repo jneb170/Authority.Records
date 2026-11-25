@@ -28,6 +28,8 @@ public sealed class GetArrestsPageHandler : IRequestHandler<GetArrestsPageQuery,
             .WhereAgencyScoped(_tenantProvider.GetAgencyId())
             .Where(a => a.JurisdictionId == jurisdictionId);
 
+        // The date range is on each arrest's own calendar: the wall-clock column holds the same local time as the
+        // #134 instant plus its stored offset, so "arrests on 3 March" means 3 March where each was made.
         if (request.ArrestedFrom.HasValue)
         {
             var from = request.ArrestedFrom.Value.Date;
@@ -85,8 +87,8 @@ public sealed class GetArrestsPageHandler : IRequestHandler<GetArrestsPageQuery,
             (ArrestListSortFields.ArrestNum,  true)  => rows.OrderByDescending(r => r.Arrest.ArrestNum),
             (ArrestListSortFields.Suspect,    false) => rows.OrderBy(r => r.SuspectLast).ThenBy(r => r.SuspectFirst),
             (ArrestListSortFields.Suspect,    true)  => rows.OrderByDescending(r => r.SuspectLast).ThenByDescending(r => r.SuspectFirst),
-            (ArrestListSortFields.ArrestedAt, false) => rows.OrderBy(r => r.Arrest.ArrestedAt),
-            (ArrestListSortFields.ArrestedAt, true)  => rows.OrderByDescending(r => r.Arrest.ArrestedAt),
+            (ArrestListSortFields.ArrestedAt, false) => rows.OrderBy(r => r.Arrest.ArrestedAtUtc ?? r.Arrest.ArrestedAt),
+            (ArrestListSortFields.ArrestedAt, true)  => rows.OrderByDescending(r => r.Arrest.ArrestedAtUtc ?? r.Arrest.ArrestedAt),
             (ArrestListSortFields.Status,     false) => rows.OrderBy(r => r.Arrest.Status),
             (ArrestListSortFields.Status,     true)  => rows.OrderByDescending(r => r.Arrest.Status),
             (_,                               false) => rows.OrderBy(r => r.Arrest.RecordNumber),

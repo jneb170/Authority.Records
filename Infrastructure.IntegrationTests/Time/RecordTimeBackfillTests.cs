@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 using Infrastructure.IntegrationTests.Common;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -46,12 +47,12 @@ public sealed class RecordTimeBackfillTests : RecordTimeHarness
         var arrests = new[]
         {
             await CreateArrestAsync(Local(2025, 7, 4, 14, 30), nameId),
-            await CreateArrestAsync(Local(2025, 1, 10, 0, 0), nameId),    // date only: time unknown
-            await CreateArrestAsync(Local(2025, 11, 2, 1, 30), nameId),   // the repeated fall-back hour
+            await CreateArrestAsync(Local(2025, 1, 10, 0, 0), nameId, timeUnknown: true),     // date only: time unknown
+            await CreateArrestAsync(Local(2025, 11, 2, 1, 30), nameId, AmbiguousTimeChoice.Standard), // the repeated fall-back hour, read as the backfill reads it
         };
         var citations = new[]
         {
-            await CreateCitationAsync(Local(2025, 3, 9, 2, 30)),          // the spring-forward gap
+            await CreateCitationAsync(Local(2025, 3, 9, 3, 30)),          // after the spring-forward gap; see below
             await CreateCitationAsync(Local(2025, 12, 24, 16, 45)),
         };
         var incidents = new[]
@@ -62,6 +63,13 @@ public sealed class RecordTimeBackfillTests : RecordTimeHarness
         };
 
         await ForgetRecordTimesAsync();
+
+        // A row written before step 4 could hold a wall-clock time in the spring-forward gap (02:30), which the
+        // writers now refuse or store as the time after the gap. The backfill reads it forward past the gap, to the
+        // same instant the writer stored for 03:30.
+        var gapCitationId = citations[0].Id;
+        await Query(db => db.Citations.Where(c => c.Id == gapCitationId)
+            .ExecuteUpdateAsync(u => u.SetProperty(c => c.IssueDate, Local(2025, 3, 9, 2, 30))));
 
         var result = await BackfillAsync(batchSize: 2);
 
