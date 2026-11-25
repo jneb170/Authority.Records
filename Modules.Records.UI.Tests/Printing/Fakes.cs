@@ -20,6 +20,7 @@ internal sealed class FakeCitationService : ICitationService
     public Task<IReadOnlyList<CitationIssueProblem>?> GetIssueProblemsAsync(Guid id)
         => Task.FromResult<IReadOnlyList<CitationIssueProblem>?>(_citation is null ? null : _issueProblems);
 
+    public Task<IReadOnlyList<CitationIssueProblem>?> GetIssueWarningsAsync(Guid id) => throw new NotImplementedException();
     public Task<CitationDto?> GetByRecordNumberAsync(long recordNumber) => Task.FromResult(_citation);
 
     public Task<CitationDto?> GetByIdAsync(Guid id) => throw new NotImplementedException();

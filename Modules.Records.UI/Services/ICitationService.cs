@@ -23,6 +23,8 @@ public interface ICitationService
 
     /// <summary>What keeps the citation from being issued (empty when it can be); null when not found.</summary>
     Task<IReadOnlyList<CitationIssueProblem>?> GetIssueProblemsAsync(Guid id);
+    /// <summary>Warnings on an issued citation that do not make it invalid, such as an appearance under the state's floor.</summary>
+    Task<IReadOnlyList<CitationIssueProblem>?> GetIssueWarningsAsync(Guid id);
     Task UpdateDetailsAsync(Guid id, Guid? defendantNameId, string description, DateTime issueDate, Guid? courtId = null, string citationNum = "", Guid? locationId = null, NameSnapshotInput? atTimeOfName = null, CitationOfficerProfileInput? officerProfile = null, CitationTexasDetailsInput? texasDetails = null, CitationVehicleInput? vehicle = null);
     Task SavePageAsync(
         Guid id,

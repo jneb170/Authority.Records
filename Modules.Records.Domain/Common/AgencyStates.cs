@@ -102,6 +102,9 @@ public sealed record StateProfile(string Code)
     /// </summary>
     public int MinimumCitationDaysToAppearance => IsTexas ? ConfigurationKeys.TexasMinimumCitationDaysToAppearance : 0;
 
+    /// <summary>The law that sets <see cref="MinimumCitationDaysToAppearance"/>, as cited on screen; null where none is on file.</summary>
+    public string? MinimumCitationDaysToAppearanceAuthority => IsTexas ? "Transportation Code sec. 543.006(a)" : null;
+
     /// <summary>
     /// Default age at which a person is prosecuted as an adult. Texas: 17 (Family Code 51.02(2) and
     /// Penal Code 8.07). Other states default to 18; an agency whose state uses another age sets

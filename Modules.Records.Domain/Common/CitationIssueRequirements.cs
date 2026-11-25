@@ -51,6 +51,9 @@ public static class CitationIssueRequirements
     /// <summary>Not an element: a problem with the appearance date (before the issue time, or too soon).</summary>
     public const string AppearanceTooSoon   = "AppearanceTooSoon";
 
+    /// <summary>Not an element: a warning on an issued citation whose appearance is sooner than the state's floor.</summary>
+    public const string AppearanceUnderStateFloor = "AppearanceUnderStateFloor";
+
     /// <summary>Token for <see cref="ConfigurationKeys.CitationIssueRequiredFields"/> meaning "nothing beyond the legal minimum".</summary>
     public const string None = "None";
 
@@ -167,7 +170,7 @@ public static class CitationIssueRequirements
             {
                 problems.Add(new CitationIssueProblem(AppearanceTooSoon, "Court appearance must be after the citation is issued"));
             }
-            else if (policy.MinimumDaysToAppearance > 0 && appearance.Date < issueDate.Date.AddDays(policy.MinimumDaysToAppearance))
+            else if (IsAppearanceUnderMinimum(issueDate, appearance, policy.MinimumDaysToAppearance))
             {
                 problems.Add(new CitationIssueProblem(AppearanceTooSoon,
                     $"Court appearance must be at least {policy.MinimumDaysToAppearance} days after the issue date"));
@@ -177,6 +180,39 @@ public static class CitationIssueRequirements
         if (Requires(DefendantSignature) && !facts.HasDefendantSignature) Missing(DefendantSignature);
 
         return problems;
+    }
+
+    /// <summary>
+    /// True when the appearance falls on a calendar day fewer than <paramref name="minimumDays"/> days
+    /// after the issue date. The rule <see cref="Evaluate"/> applies to the agency's minimum and
+    /// <see cref="IssuedWarnings"/> to the state's floor.
+    /// </summary>
+    public static bool IsAppearanceUnderMinimum(DateTime issueDate, DateTime appearance, int minimumDays)
+        => minimumDays > 0 && appearance.Date < issueDate.Date.AddDays(minimumDays);
+
+    /// <summary>
+    /// What is worth flagging on a citation that has already been issued without making it invalid:
+    /// today, an appearance set sooner than the state's floor
+    /// (<see cref="StateProfile.MinimumCitationDaysToAppearance"/>). Issuing refuses such a citation, but
+    /// one issued before the floor was enforced may carry it. It is a warning, not a problem: the
+    /// defendant may have demanded an earlier hearing, which the record cannot show, and the citation
+    /// the defendant holds stays as issued. An appearance at or before the issue time is a problem
+    /// (<see cref="Evaluate"/>), so it is not repeated here.
+    /// </summary>
+    public static IReadOnlyList<CitationIssueProblem> IssuedWarnings(DateTime issueDate, DateTime? appearance, StateProfile state)
+    {
+        var floor = state.MinimumCitationDaysToAppearance;
+        if (issueDate == default || appearance is not { } at || at <= issueDate || !IsAppearanceUnderMinimum(issueDate, at, floor))
+            return [];
+
+        var days = (at.Date - issueDate.Date).Days;
+        var authority = state.MinimumCitationDaysToAppearanceAuthority is { } law ? $" ({law})" : string.Empty;
+        return
+        [
+            new CitationIssueProblem(AppearanceUnderStateFloor,
+                $"The court appearance is {days} day{(days == 1 ? "" : "s")} after the issue date, sooner than the {floor} days " +
+                $"{state.Name} law requires{authority} unless the defendant demanded an earlier hearing."),
+        ];
     }
 }
 
