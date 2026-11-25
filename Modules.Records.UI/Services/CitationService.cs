@@ -46,8 +46,8 @@ public sealed class CitationService : ICitationService
     public Task<IReadOnlyList<CitationDto>> GetByJurisdictionAsync() =>
         _sender.Send(new GetCitationsByJurisdictionQuery());
 
-    public Task<PagedResult<CitationDto>> GetPageAsync(GetCitationsPageQuery query) =>
-        _sender.Send(query);
+    public Task<PagedResult<CitationDto>> GetPageAsync(GetCitationsPageQuery query, CancellationToken cancellationToken = default) =>
+        _sender.Send(query, cancellationToken);
 
     public Task<IReadOnlyList<CitationDto>> GetByIncidentAsync(Guid incidentId) =>
         _sender.Send(new GetCitationsByIncidentQuery(incidentId));

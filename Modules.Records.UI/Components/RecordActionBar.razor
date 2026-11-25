@@ -1,0 +1,45 @@
+@* The actions a record page offers in modify mode, below the sticky Save / Release bar (issue #132).
+   Status changes (Open, Close, Finalize, Issue...) sit in a labelled group at the start; Delete
+   sits in its own group at the far end, set off by a rule, or on its own row on a phone, so a
+   status change is never one slip away from Delete. Each action keeps its own confirmation and
+   role check in the page. *@
+@if (HasStatusGroup || HasDeleteGroup)
+{
+    <div class="action-bar record-action-bar mb-4">
+        @if (HasStatusGroup)
+        {
+            <div class="record-action-group record-status-actions" role="group" aria-labelledby="@_statusLabelId">
+                <span class="record-action-group-label" id="@_statusLabelId">@StatusLabel</span>
+                @StatusActions
+            </div>
+        }
+        @if (HasDeleteGroup)
+        {
+            <div class="record-action-group record-delete-actions" role="group" aria-label="Delete">
+                @DeleteActions
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private readonly string _statusLabelId = $"record-status-actions-{Guid.NewGuid():N}";
+
+    /// <summary>The label of the status group, such as "Report status".</summary>
+    [Parameter] public string StatusLabel { get; set; } = "Status";
+
+    /// <summary>Lifecycle buttons: Open, Close, Finalize, Archive, Issue, and hints about them.</summary>
+    [Parameter] public RenderFragment? StatusActions { get; set; }
+
+    /// <summary>Delete, and only Delete.</summary>
+    [Parameter] public RenderFragment? DeleteActions { get; set; }
+
+    /// <summary>Whether any status action applies now. False hides the group and its label.</summary>
+    [Parameter] public bool ShowStatusActions { get; set; } = true;
+
+    /// <summary>Whether the user may delete the record now (role and lifecycle).</summary>
+    [Parameter] public bool ShowDeleteActions { get; set; }
+
+    private bool HasStatusGroup => ShowStatusActions && StatusActions is not null;
+    private bool HasDeleteGroup => ShowDeleteActions && DeleteActions is not null;
+}

@@ -33,7 +33,7 @@ internal sealed class FakeCitationService : ICitationService
     public Task<CitationDto?> GetByIdAsync(Guid id) => throw new NotImplementedException();
     public Task<IReadOnlyList<CitationDto>> GetByJurisdictionAsync() => throw new NotImplementedException();
     public Task<Modules.Records.Application.Common.Paging.PagedResult<CitationDto>> GetPageAsync(
-        Modules.Records.Application.Citations.Queries.GetCitationsPage.GetCitationsPageQuery query) => throw new NotImplementedException();
+        Modules.Records.Application.Citations.Queries.GetCitationsPage.GetCitationsPageQuery query, CancellationToken cancellationToken = default) => throw new NotImplementedException();
     public Task<IReadOnlyList<CitationDto>> GetByIncidentAsync(Guid incidentId) => throw new NotImplementedException();
     public Task<IReadOnlyList<IncidentCitationLinkDto>> GetLinkedIncidentsAsync(Guid citationId) => throw new NotImplementedException();
     public Task<long> CreateAsync(string description, DateTime issueDate, IReadOnlyList<long> incidentRecordNumbers, string citationNum = "") => throw new NotImplementedException();

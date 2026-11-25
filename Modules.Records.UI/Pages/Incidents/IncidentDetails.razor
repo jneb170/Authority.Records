@@ -112,8 +112,8 @@ else if (_incident is not null)
         </div>
     }
 
-    <!-- Modify Mode Bar -->
-    <div class="record-toolbar mb-3">
+    <!-- Modify Mode Bar: Save and Release stay in view while the page scrolls (#132) -->
+    <div class="record-toolbar mb-3 @(_modifyMode ? "record-toolbar-sticky" : null)">
         @if (_incident.IsDeleted || _incident.IsVoided)
         {
             @* Deleted and voided records are read only; Restore is in the deleted banner above. *@
@@ -172,29 +172,32 @@ else if (_incident is not null)
     <!-- Action Bar (only in modify mode) -->
     @if (_modifyMode && !_incident.IsDeleted)
     {
-        <div class="action-bar record-action-bar mb-4 d-flex flex-wrap gap-2">
-            @if (_incident.Status is nameof(RecordStatus.Draft) or nameof(RecordStatus.Open))
-            {
-                var opening = _incident.Status == nameof(RecordStatus.Draft);
+        var opening = _incident.Status == nameof(RecordStatus.Draft);
+        @* Status changes and Delete are kept apart (#132); each still asks for confirmation. *@
+        <RecordActionBar StatusLabel="Report status"
+                         ShowStatusActions="@(_incident.Status is nameof(RecordStatus.Draft) or nameof(RecordStatus.Open))"
+                         ShowDeleteActions="@(opening && _canSupervise)">
+            <StatusActions>
                 @* Same check as the Open and Close commands: the agency's IncidentRequiredFields (#123). *@
                 <button class="btn btn-sm @(opening ? "btn-success" : "btn-warning")"
                         disabled="@(!(_readiness?.IsComplete ?? false))"
                         @onclick="() => RequestTransition(opening)">
-                    @(opening ? "Open" : "Close")
+                    <i class="bi @(opening ? "bi-folder2-open" : "bi-lock") me-1" aria-hidden="true"></i>@(opening ? "Open report" : "Close report")
                 </button>
                 @if (_readiness is { IsComplete: false })
                 {
-                    <span class="small text-muted align-self-center record-readiness-hint">
+                    <span class="small text-muted record-readiness-hint">
                         To @(opening ? "open" : "close") this report, add @_readiness.MissingText@(HasPendingChanges ? " and save" : "").
                     </span>
                 }
-            }
-            @if (!_incident.IsDeleted && _incident.Status == "Draft" && _canSupervise)
-            {
+            </StatusActions>
+            <DeleteActions>
                 @* Only drafts can be deleted (#122). *@
-                <button class="btn btn-outline-danger btn-sm" @onclick="() => _showDeleteConfirm = true">Delete draft</button>
-            }
-        </div>
+                <button class="btn btn-outline-danger btn-sm" @onclick="() => _showDeleteConfirm = true">
+                    <i class="bi bi-trash3 me-1" aria-hidden="true"></i>Delete draft
+                </button>
+            </DeleteActions>
+        </RecordActionBar>
     }
 
     <ConfirmDialog Visible="_showDeleteConfirm"
