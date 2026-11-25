@@ -96,7 +96,9 @@ public interface INameService
         Guid? skinToneId = null,
         bool isUnidentified = false,
         string? fingerprintClassification = null,
-        string? modusOperandi = null);
+        string? modusOperandi = null,
+        IReadOnlyList<Guid>? reviewedMatchNameIds = null,
+        string? notDuplicateReason = null);
     Task AcquireLockAsync(Guid id);
     Task RenewLockAsync(Guid id);
     Task ReleaseLockAsync(Guid id);

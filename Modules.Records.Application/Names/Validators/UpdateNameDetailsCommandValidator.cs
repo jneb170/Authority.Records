@@ -1,3 +1,4 @@
+using Modules.Records.Application.Names.Commands.CreateName;
 using FluentValidation;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -75,5 +76,14 @@ public sealed class UpdateNameDetailsCommandValidator : AbstractValidator<Update
         RuleFor(x => x.IsUnidentified)
             .Equal(false).WithMessage("Only a person can be marked unidentified.")
             .When(x => x.NameType != NameTypes.Person);
+
+        RuleFor(x => x.NotDuplicateReason)
+            .MaximumLength(CreateNameCommand.MaxNotDuplicateReasonLength)
+            .WithMessage($"The reason must not exceed {CreateNameCommand.MaxNotDuplicateReasonLength} characters.")
+            .When(x => x.NotDuplicateReason != null);
+
+        RuleFor(x => x.ReviewedMatchNameIds)
+            .Must(ids => ids!.Count <= 100).WithMessage("Too many reviewed matches.")
+            .When(x => x.ReviewedMatchNameIds != null);
     }
 }

@@ -3,6 +3,13 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Names.Commands.UpdateNameDetails;
 
+/// <summary>
+/// Saves the details of a name. An edit that changes an identifier, the name or the date of birth so
+/// that the record matches another name is checked the way a create is (issue #128): a match it makes
+/// stops the save with a <c>PossibleDuplicateNameException</c>. To save anyway, send the command again
+/// with the candidates the user reviewed in <see cref="ReviewedMatchNameIds"/> and, where asked for,
+/// <see cref="NotDuplicateReason"/>. A blocking match cannot be saved past.
+/// </summary>
 [RequiresRole(RoleGroups.RecordWriters)]
 public sealed record UpdateNameDetailsCommand(
     Guid NameId,
@@ -38,4 +45,6 @@ public sealed record UpdateNameDetailsCommand(
     Guid? SkinToneId = null,
     bool IsUnidentified = false,
     string? FingerprintClassification = null,
-    string? ModusOperandi = null) : IRequest;
+    string? ModusOperandi = null,
+    IReadOnlyList<Guid>? ReviewedMatchNameIds = null,
+    string? NotDuplicateReason = null) : IRequest;

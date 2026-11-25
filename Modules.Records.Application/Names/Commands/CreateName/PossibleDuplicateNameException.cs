@@ -11,17 +11,23 @@ public sealed record NameCreateMatch(NameMatchCandidateDto Candidate, NameCreate
 /// candidates that stopped it, best first, with the evidence and without any SSN or licence
 /// number. When <see cref="IsBlocked"/> is false the caller may send the command again with
 /// their ids in <c>ReviewedMatchNameIds</c> (and a reason when <see cref="ReasonRequired"/>).
+/// An edit of an existing name that makes it match another is stopped the same way
+/// (<see cref="IsEdit"/>), and nothing of the edit is saved.
 /// </summary>
 public sealed class PossibleDuplicateNameException : Exception
 {
-    public PossibleDuplicateNameException(IReadOnlyList<NameCreateMatch> matches, bool reasonMissing)
-        : base(BuildMessage(matches, reasonMissing))
+    public PossibleDuplicateNameException(IReadOnlyList<NameCreateMatch> matches, bool reasonMissing, bool onEdit = false)
+        : base(BuildMessage(matches, reasonMissing, onEdit))
     {
         Matches = matches;
         ReasonMissing = reasonMissing;
+        IsEdit = onEdit;
     }
 
     public IReadOnlyList<NameCreateMatch> Matches { get; }
+
+    /// <summary>Stopped an edit of an existing name rather than a create.</summary>
+    public bool IsEdit { get; }
 
     /// <summary>A match on an identifier with the same name: the existing record has to be used.</summary>
     public bool IsBlocked => Matches.Any(m => m.Action == NameCreateMatchAction.Block);
@@ -32,15 +38,26 @@ public sealed class PossibleDuplicateNameException : Exception
     /// <summary>The user did confirm every match, but the reason the agency asks for was missing.</summary>
     public bool ReasonMissing { get; }
 
-    private static string BuildMessage(IReadOnlyList<NameCreateMatch> matches, bool reasonMissing)
+    private static string BuildMessage(IReadOnlyList<NameCreateMatch> matches, bool reasonMissing, bool onEdit)
     {
         var blocking = matches.FirstOrDefault(m => m.Action == NameCreateMatchAction.Block);
         if (blocking is not null)
-            return $"Name No. {blocking.Candidate.RecordNumber} ({Display(blocking.Candidate)}) already holds this identifier " +
-                   "and the same name. Use that record instead of creating a duplicate.";
+            return onEdit
+                ? $"Name No. {blocking.Candidate.RecordNumber} ({Display(blocking.Candidate)}) already holds this identifier " +
+                  "and the same name. Check the identifier, or use that record: if they are the same person, ask for the two to be merged."
+                : $"Name No. {blocking.Candidate.RecordNumber} ({Display(blocking.Candidate)}) already holds this identifier " +
+                  "and the same name. Use that record instead of creating a duplicate.";
 
         if (reasonMissing)
-            return "Give a reason for creating this name although it matches an existing record.";
+            return onEdit
+                ? "Give a reason for saving this change although it makes the name match an existing record."
+                : "Give a reason for creating this name although it matches an existing record.";
+
+        if (onEdit)
+            return matches.Count == 1
+                ? $"With this change, this may be the same person as name No. {matches[0].Candidate.RecordNumber} ({Display(matches[0].Candidate)}). " +
+                  "Check that record, or confirm this is a different person."
+                : $"With this change, this may be the same person as {matches.Count} existing names. Check them, or confirm this is a different person.";
 
         return matches.Count == 1
             ? $"This may be the same person as name No. {matches[0].Candidate.RecordNumber} ({Display(matches[0].Candidate)}). " +
