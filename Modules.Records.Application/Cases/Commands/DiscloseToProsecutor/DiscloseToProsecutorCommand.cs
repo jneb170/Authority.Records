@@ -15,7 +15,7 @@ namespace Modules.Records.Application.Cases.Commands.DiscloseToProsecutor;
 /// is stored as sent, with a new certification. For a filing the prosecutor has (filed or accepted);
 /// for the case's primary investigator, or a supervisor or admin. Returns the disclosure number.
 /// </summary>
-[RequiresRole(RoleNames.Investigator, RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresPermission(Permissions.CaseWork)]
 public sealed record DiscloseToProsecutorCommand(Guid FilingId, bool Certified) : IRequest<int>, IRateLimitedCommand;
 
 public sealed class DiscloseToProsecutorValidator : AbstractValidator<DiscloseToProsecutorCommand>

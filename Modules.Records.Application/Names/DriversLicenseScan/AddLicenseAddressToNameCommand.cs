@@ -14,7 +14,7 @@ namespace Modules.Records.Application.Names.DriversLicenseScan;
 /// card's issue date: the address on the card was the person's as of then, which may not be where
 /// they live now. Like any change to a name's detail, it needs the name's lock.
 /// </summary>
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.NameWrite)]
 public sealed record AddLicenseAddressToNameCommand(
     Guid NameId,
     string Street1,

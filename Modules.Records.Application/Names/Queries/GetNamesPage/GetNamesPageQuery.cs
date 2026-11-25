@@ -11,7 +11,7 @@ namespace Modules.Records.Application.Names.Queries.GetNamesPage;
 /// paged in the database (issue #130). Merged-away names are left out, as on the unpaged queries.
 /// Ties in the chosen sort are broken by record number, then id, so pages never overlap.
 /// </summary>
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.NameRead)]
 public sealed record GetNamesPageQuery(
     NameSearchCriteria? Criteria = null,
     string SortField = NameListSortFields.RecordNumber,

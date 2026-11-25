@@ -5,7 +5,7 @@ using Modules.Records.Domain.Common;
 namespace Modules.Records.Application.Charges.Commands.CreateCharge;
 
 /// <summary>Creates an agency-defined catalog row (ordinances, local rows). DPS rows come from the importer.</summary>
-[RequiresRole(RoleNames.Admin)]
+[RequiresPermission(Permissions.AdminCharges)]
 public sealed record CreateChargeCommand(
     string OffenseName,
     string UcrCategory,

@@ -9,7 +9,7 @@ namespace Modules.Records.Application.Involvements.Commands.UpdateInvolvement;
 /// the old number is never reused. Returns the id of the involvement that now holds the entry:
 /// the same id when only the date changed, a new one when the role changed.
 /// </summary>
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.RecordsWrite)]
 public sealed record UpdateInvolvementCommand(
     string IndexType,
     Guid InvolvementId,

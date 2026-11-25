@@ -18,7 +18,7 @@ namespace Modules.Records.Application.Citations.Queries.GetCitationsPage;
 /// issue time): the ones that print "DRAFT - NOT VALID". The same check the citation page and the PDF
 /// use (<c>GetCitationIssueProblemsQuery</c>), run in the database. Combined with the other filters.
 /// </param>
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.CitationRead)]
 public sealed record GetCitationsPageQuery(
     string? DescriptionContains = null,
     DateTime? IssuedFrom = null,

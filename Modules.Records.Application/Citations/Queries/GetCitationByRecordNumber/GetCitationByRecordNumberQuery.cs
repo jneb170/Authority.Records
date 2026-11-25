@@ -4,5 +4,5 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Citations.Queries.GetCitationByRecordNumber;
 
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.CitationRead)]
 public sealed record GetCitationByRecordNumberQuery(long RecordNumber) : IRequest<CitationDto?>;

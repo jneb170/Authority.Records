@@ -16,7 +16,7 @@ namespace Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 /// <see cref="Modules.Records.Domain.Entities.Incident.MoveVictimNameLink"/>).
 /// <see cref="RecordType"/> is one of <see cref="NameLinkRecordTypes.Relinkable"/>.
 /// </summary>
-[RequiresRole(RoleGroups.NameIndexReviewers)]
+[RequiresPermission(Permissions.NameMerge)]
 public sealed record RelinkNameRecordCommand(
     string RecordType,
     Guid RecordId,

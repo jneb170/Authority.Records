@@ -4,5 +4,5 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Charges.Queries.GetChargesByIncident;
 
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.ChargeRead)]
 public sealed record GetChargesByIncidentQuery(Guid IncidentId) : IRequest<IReadOnlyList<RecordChargeDto>>;

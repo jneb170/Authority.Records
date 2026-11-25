@@ -4,6 +4,6 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Arrests.Commands.RenewArrestLock
 {
-    [RequiresRole(RoleGroups.RecordWriters)]
+    [RequiresPermission(Permissions.ArrestWrite)]
     public sealed record RenewArrestLockCommand(Guid ArrestId) : IRequest;
 }

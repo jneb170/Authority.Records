@@ -8,5 +8,5 @@ namespace Modules.Records.Application.Configurations.Commands.UpdateNameAutoLink
 /// new person whose FBI number exactly matches one existing person is linked to that person
 /// instead of being created again. Off by default (master indices specification, section 11).
 /// </summary>
-[RequiresRole(RoleNames.Admin)]
+[RequiresPermission(Permissions.AdminNameIndex)]
 public sealed record UpdateNameAutoLinkingCommand(bool Enabled) : IRequest;

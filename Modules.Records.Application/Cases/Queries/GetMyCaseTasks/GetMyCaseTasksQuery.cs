@@ -12,7 +12,7 @@ namespace Modules.Records.Application.Cases.Queries.GetMyCaseTasks;
 /// Includes tasks on cases someone else investigates: that is how a patrol officer sees the
 /// canvass an investigator handed them.
 /// </summary>
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.CaseRead)]
 public sealed record GetMyCaseTasksQuery : IRequest<IReadOnlyList<CaseTaskListItemDto>>;
 
 public sealed class GetMyCaseTasksHandler(

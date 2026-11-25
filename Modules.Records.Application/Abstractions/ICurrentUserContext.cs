@@ -10,6 +10,12 @@ public interface ICurrentUserContext
     bool IsInRole(string roleName);
 
     /// <summary>
+    /// True when one of the user's roles holds <paramref name="permission"/> (one of <see cref="Permissions"/>).
+    /// Check permissions, not role names: roles are bundles an agency will edit (roadmap 1.3).
+    /// </summary>
+    bool HasPermission(string permission) => RolePermissions.IsGranted(permission, IsInRole);
+
+    /// <summary>
     /// True when the current user is the shared public "Try the demo" account.
     /// The demo identity is matched by email (the legacy <c>Demo</c> role was
     /// removed), so this is the only runtime marker that distinguishes demo

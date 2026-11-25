@@ -14,7 +14,7 @@ namespace Modules.Records.Application.Cases.Queries.GetCaseFilings;
 /// The filings on a case, what each prosecutor has not received yet, and the choices the filing
 /// forms offer. Null when the case is not found or belongs to another agency.
 /// </summary>
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.CaseRead)]
 public sealed record GetCaseFilingsQuery(Guid CaseId) : IRequest<CaseFilingsDto?>;
 
 public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupService users)

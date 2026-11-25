@@ -1,5 +1,5 @@
 @page "/locations/create"
-@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = Modules.Records.Application.Abstractions.RoleGroups.RecordWriters)]
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Modules.Records.Application.Abstractions.Permissions.LocationWrite)]
 @implements IAsyncDisposable
 @inject ILocationService LocationService
 @inject IKeyboardShortcutService ShortcutService

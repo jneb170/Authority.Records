@@ -11,7 +11,7 @@ namespace Modules.Records.Application.Cases.Commands.StrikeCaseActivity;
 /// Strikes a mistaken activity-log entry. The entry stays visible, struck through, with who struck
 /// it and why. Its author can strike it; so can a supervisor or admin.
 /// </summary>
-[RequiresRole(RoleNames.Investigator, RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresPermission(Permissions.CaseWork)]
 public sealed record StrikeCaseActivityCommand(Guid ActivityId, string Reason) : IRequest;
 
 public sealed class StrikeCaseActivityValidator : AbstractValidator<StrikeCaseActivityCommand>
@@ -36,7 +36,7 @@ public sealed class StrikeCaseActivityHandler(
                     ?? throw new InvalidOperationException("Activity entry not found.");
         var userId = tenantProvider.GetUserId();
 
-        var isManager = RoleNames.CaseManagers.Any(currentUser.IsInRole);
+        var isManager = currentUser.HasPermission(Permissions.CaseSupervise);
         if (!isManager && entry.PerformedByUserId != userId)
             throw new UnauthorizedAccessException("Only the entry's author or a supervisor can strike it.");
 

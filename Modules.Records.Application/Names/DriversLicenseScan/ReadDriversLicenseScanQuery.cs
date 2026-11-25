@@ -14,7 +14,7 @@ namespace Modules.Records.Application.Names.DriversLicenseScan;
 /// as a failed result. A validation failure would also carry the scan as its attempted value.
 /// </para>
 /// </summary>
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.NameWrite)]
 public sealed record ReadDriversLicenseScanQuery(string? Payload) : IRequest<DriversLicenseScanDto>
 {
     /// <summary>Never prints the scan, so the query is safe in a log or exception message.</summary>

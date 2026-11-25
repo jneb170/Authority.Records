@@ -11,7 +11,7 @@ namespace Modules.Records.Application.Incidents.Queries.FindPossibleDuplicateInc
 /// incidents are left out by the global filters, and voided ones because they are already marked
 /// as written in error. <see cref="ExcludeIncidentId"/> leaves out the incident being edited.
 /// </summary>
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.IncidentRead)]
 public sealed record FindPossibleDuplicateIncidentsQuery(
     string? CfsNumber,
     Guid? LocationId = null,

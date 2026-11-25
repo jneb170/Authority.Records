@@ -17,7 +17,7 @@ namespace Modules.Records.Application.Charges.Queries.SearchCharges;
 /// Also return rows that follow another state's law than the agency's (admin browsing, after the agency changed
 /// state). Pickers leave it off, because such rows cannot be linked to new records.
 /// </param>
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.ChargeRead)]
 public sealed record SearchChargesQuery(
     string? Term = null,
     bool IncludeInactive = false,

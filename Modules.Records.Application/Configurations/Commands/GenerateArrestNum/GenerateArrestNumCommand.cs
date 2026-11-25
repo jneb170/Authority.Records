@@ -7,5 +7,5 @@ namespace Modules.Records.Application.Configurations.Commands.GenerateArrestNum;
 /// Atomically reserves the next ArrestNum for the current agency using the configured ArrestFormat.
 /// The sequence slot is permanently consumed even if the arrest is not saved (gaps are acceptable).
 /// </summary>
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.ArrestWrite)]
 public sealed record GenerateArrestNumCommand : IRequest<string>;

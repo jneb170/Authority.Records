@@ -8,5 +8,5 @@ namespace Modules.Records.Application.Incidents.Commands.TakeOverIncidentLock;
 /// The record writers' role check runs here; who may take over is the agency's
 /// <c>LockTakeoverRoles</c> setting, which the handler enforces.
 /// </summary>
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.IncidentWrite)]
 public sealed record TakeOverIncidentLockCommand(Guid IncidentId, string Reason) : IRequest;

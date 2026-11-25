@@ -11,7 +11,7 @@ namespace Modules.Records.Application.Cases.Commands.RequestCaseSuspension;
 /// The case's investigator asks for it to be suspended. It waits in the supervisors' "Awaiting
 /// approval" queue; nothing changes on the case until a supervisor approves. Returns the request id.
 /// </summary>
-[RequiresRole(RoleNames.Investigator, RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresPermission(Permissions.CaseWork)]
 public sealed record RequestCaseSuspensionCommand(Guid CaseId, string SuspensionReason, string Reason) : IRequest<Guid>;
 
 public sealed class RequestCaseSuspensionValidator : AbstractValidator<RequestCaseSuspensionCommand>

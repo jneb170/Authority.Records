@@ -10,7 +10,7 @@ namespace Modules.Records.Application.Names.Commands.RecordNameDescriptors;
 /// history without replacing a newer one. Returns the history entry's id, or null when the
 /// description in effect was already the same.
 /// </summary>
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.NameWrite)]
 public sealed record RecordNameDescriptorsCommand(
     Guid NameId,
     DateTime EffectiveDate,

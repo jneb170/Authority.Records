@@ -1,6 +1,6 @@
 @page "/citations/{RecordNumber:long}/texas-print"
 @layout PrintLayout
-@attribute [Authorize(Roles = RoleGroups.AgencyStaff)]
+@attribute [Authorize(Policy = Permissions.CitationRead)]
 @inject IJSRuntime JS
 @inject ICitationService CitationService
 @inject IAgencyStateService AgencyState

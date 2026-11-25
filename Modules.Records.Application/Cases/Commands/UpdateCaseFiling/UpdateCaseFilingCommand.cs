@@ -15,7 +15,7 @@ namespace Modules.Records.Application.Cases.Commands.UpdateCaseFiling;
 /// item not answered here keeps its earlier answer. For the case's primary investigator, or a
 /// supervisor or admin.
 /// </summary>
-[RequiresRole(RoleNames.Investigator, RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresPermission(Permissions.CaseWork)]
 public sealed record UpdateCaseFilingCommand(
     Guid FilingId,
     Guid DefendantNameId,

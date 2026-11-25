@@ -72,7 +72,7 @@
         </div>
         <div class="dashboard-grid-card-footer">
             <a href="/incidents" class="btn btn-sm btn-outline-secondary flex-fill">View All</a>
-            <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="createIncidentsAuth">
+            <AuthorizeView Policy="@Permissions.IncidentWrite" Context="createIncidentsAuth">
                 <a href="/incidents/create" class="btn btn-sm btn-primary flex-fill"><i class="bi bi-plus-lg me-1"></i>New</a>
             </AuthorizeView>
         </div>
@@ -89,7 +89,7 @@
         </div>
         <div class="dashboard-grid-card-footer">
             <a href="/arrests" class="btn btn-sm btn-outline-secondary flex-fill">View All</a>
-            <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="createArrestsAuth">
+            <AuthorizeView Policy="@Permissions.ArrestWrite" Context="createArrestsAuth">
                 <a href="/arrests/create" class="btn btn-sm btn-primary flex-fill"><i class="bi bi-plus-lg me-1"></i>New</a>
             </AuthorizeView>
         </div>
@@ -106,7 +106,7 @@
         </div>
         <div class="dashboard-grid-card-footer">
             <a href="/citations" class="btn btn-sm btn-outline-secondary flex-fill">View All</a>
-            <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="createCitationsAuth">
+            <AuthorizeView Policy="@Permissions.CitationWrite" Context="createCitationsAuth">
                 <a href="/citations/create" class="btn btn-sm btn-primary flex-fill"><i class="bi bi-plus-lg me-1"></i>New</a>
             </AuthorizeView>
         </div>
@@ -123,7 +123,7 @@
         </div>
         <div class="dashboard-grid-card-footer">
             <a href="/names" class="btn btn-sm btn-outline-secondary flex-fill">View All</a>
-            <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="createNamesAuth">
+            <AuthorizeView Policy="@Permissions.NameWrite" Context="createNamesAuth">
                 <a href="/names/create" class="btn btn-sm btn-primary flex-fill"><i class="bi bi-plus-lg me-1"></i>New</a>
             </AuthorizeView>
         </div>
@@ -299,7 +299,7 @@
         <div class="dashboard-section-body">
             <div class="alert alert-info mb-0">
                 <i class="bi bi-info-circle me-2"></i>
-                <AuthorizeView Roles="@RoleNames.Admin" Context="mapsAdmin">
+                <AuthorizeView Policy="@Permissions.AdminConfig" Context="mapsAdmin">
                     <Authorized>Google Maps is not configured. Add the API key under <strong>Admin → Location Settings</strong>.</Authorized>
                     <NotAuthorized>The activity map isn't available because no Google Maps key is configured for this site.</NotAuthorized>
                 </AuthorizeView>

@@ -11,7 +11,7 @@ namespace Modules.Records.Application.Charges.Commands.ImportDpsOffenseCodes;
 /// First offense date the list applies to. Optional for versions in <see cref="DpsOffenseCodeListVersions"/>.
 /// Use the revision date when importing a corrected reissue of a version already loaded.
 /// </param>
-[RequiresRole(RoleNames.Admin)]
+[RequiresPermission(Permissions.AdminCharges)]
 public sealed record ImportDpsOffenseCodesCommand(byte[] Content, DateOnly? EffectiveFrom = null)
     : IRequest<DpsOffenseCodeImportResult>;
 

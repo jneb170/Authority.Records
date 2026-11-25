@@ -5,7 +5,7 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Citations.Commands.UpdateCitationDetails;
 
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.CitationWrite)]
 public sealed record UpdateCitationDetailsCommand(
     Guid     CitationId,
     Guid?    DefendantNameId,

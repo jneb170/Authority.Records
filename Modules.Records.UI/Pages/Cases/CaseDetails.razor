@@ -1,5 +1,5 @@
 @page "/incidents/{RecordNumber:long}/case"
-@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Modules.Records.UI.Authorization.RecordsAuthorizationPolicies.RecordsRead)]
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Modules.Records.Application.Abstractions.Permissions.CaseRead)]
 @using Modules.Records.UI.Authorization
 @inject ICaseService CaseService
 @inject IIncidentService IncidentService
@@ -882,7 +882,7 @@ else
         _case.Summary.Status != nameof(CaseStatus.Closed) &&
         (IsManager || IsPrimary || (_case.Solvability?.ReportedByUserId is { } author && author == _currentUserId));
 
-    private bool IsManager => RoleNames.CaseManagers.Any(CurrentUser.IsInRole);
+    private bool IsManager => CurrentUser.HasPermission(Permissions.CaseSupervise);
     private bool IsPrimary => _case?.Summary.PrimaryInvestigatorUserId == _currentUserId;
 
     private bool SelfApproval => _case?.Approval?.SelfApprovalAllowed == true;

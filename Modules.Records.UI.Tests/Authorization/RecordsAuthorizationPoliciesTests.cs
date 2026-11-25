@@ -7,47 +7,62 @@ using Modules.Records.UI.Authorization;
 namespace Modules.Records.UI.Tests.Authorization;
 
 /// <summary>
-/// The page policies must admit the same roles as the request guards' <see cref="RoleGroups"/>,
-/// so a policy-guarded page never lets in a user whose commands the server then refuses.
+/// Each page policy is a permission name and admits exactly the roles <see cref="RolePermissions"/> gives that
+/// permission, the same map the request guards use, so a policy-guarded page never lets in a user whose requests
+/// the server then refuses (roadmap 1.3).
 /// </summary>
 public sealed class RecordsAuthorizationPoliciesTests
 {
-    public static TheoryData<string, string, bool> Cases()
+    public static TheoryData<string, string> Cases()
     {
-        var data = new TheoryData<string, string, bool>();
-        foreach (var role in RoleNames.All)
-        {
-            data.Add(RecordsAuthorizationPolicies.RecordsWrite, role, InGroup(RoleGroups.RecordWriters, role));
-            data.Add(RecordsAuthorizationPolicies.RecordsRead, role, InGroup(RoleGroups.AgencyStaff, role));
-        }
+        var data = new TheoryData<string, string>();
+        foreach (var permission in Permissions.All)
+            foreach (var role in RoleNames.All)
+                data.Add(permission, role);
         return data;
     }
 
     [Theory]
     [MemberData(nameof(Cases))]
-    public async Task Policy_AdmitsExactlyItsRoleGroup(string policy, string role, bool expected)
+    public async Task A_permission_policy_admits_exactly_the_roles_that_hold_it(string permission, string role)
     {
-        var services = new ServiceCollection().AddLogging();
-        RecordsAuthorizationPolicies.RegisterPolicies(services);
-        var authorization = services.BuildServiceProvider().GetRequiredService<IAuthorizationService>();
-        var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, role)], "test"));
+        var result = await Authorize(User(role), permission);
 
-        var result = await authorization.AuthorizeAsync(user, policy);
-
-        Assert.Equal(expected, result.Succeeded);
+        Assert.Equal(RolePermissions.For(role).Contains(permission), result);
     }
 
     [Fact]
-    public async Task RecordsWrite_RefusesDispatcher()
+    public async Task An_any_of_policy_admits_a_holder_of_either_permission()
+    {
+        var policy = PermissionPolicyProvider.AnyOf(Permissions.ChargeSeed, Permissions.AdminCharges);
+
+        Assert.True(await Authorize(User(RoleNames.Supervisor), policy));   // charge.seed only
+        Assert.True(await Authorize(User(RoleNames.Admin), policy));
+        Assert.False(await Authorize(User(RoleNames.Officer), policy));
+    }
+
+    [Fact]
+    public async Task A_signed_out_user_is_refused_and_an_unknown_policy_is_not_a_permission()
+    {
+        Assert.False(await Authorize(new ClaimsPrincipal(new ClaimsIdentity()), Permissions.IncidentRead));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Authorize(User(RoleNames.Admin), "incident.raed"));
+    }
+
+    [Fact]
+    public async Task Dispatcher_reads_but_does_not_write()
+    {
+        Assert.True(await Authorize(User(RoleNames.Dispatcher), Permissions.IncidentRead));
+        Assert.False(await Authorize(User(RoleNames.Dispatcher), Permissions.IncidentWrite));
+    }
+
+    private static ClaimsPrincipal User(string role) =>
+        new(new ClaimsIdentity([new Claim(ClaimTypes.Role, role)], "test"));
+
+    private static async Task<bool> Authorize(ClaimsPrincipal user, string policy)
     {
         var services = new ServiceCollection().AddLogging();
         RecordsAuthorizationPolicies.RegisterPolicies(services);
         var authorization = services.BuildServiceProvider().GetRequiredService<IAuthorizationService>();
-        var dispatcher = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, RoleNames.Dispatcher)], "test"));
-
-        Assert.False((await authorization.AuthorizeAsync(dispatcher, RecordsAuthorizationPolicies.RecordsWrite)).Succeeded);
+        return (await authorization.AuthorizeAsync(user, policy)).Succeeded;
     }
-
-    private static bool InGroup(string roleGroup, string role) =>
-        roleGroup.Split(',', StringSplitOptions.TrimEntries).Contains(role);
 }

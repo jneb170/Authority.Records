@@ -4,5 +4,5 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Charges.Queries.GetChargesByArrest;
 
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.ChargeRead)]
 public sealed record GetChargesByArrestQuery(Guid ArrestId) : IRequest<IReadOnlyList<RecordChargeDto>>;

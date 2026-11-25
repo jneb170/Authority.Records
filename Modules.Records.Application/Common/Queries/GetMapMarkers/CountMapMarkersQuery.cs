@@ -12,7 +12,7 @@ namespace Modules.Records.Application.Common.Queries.GetMapMarkers;
 /// <paramref name="Since"/> is a UTC instant. Every record's time is compared with it as an instant: incident
 /// <c>OccurredOn</c> (or <c>CreatedAtUtc</c>), arrest <c>ArrestedAtUtc</c> and citation <c>IssuedAtUtc</c> (#134).
 /// </para>
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.RecordsRead)]
 public sealed record CountMapMarkersQuery(
     Guid      JurisdictionId,
     DateTime? Since) : IRequest<int>;

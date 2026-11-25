@@ -4,7 +4,7 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
 
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.IncidentWrite)]
 public sealed record SaveIncidentPageCommand(
     Guid IncidentId,
     IncidentDetails Details,

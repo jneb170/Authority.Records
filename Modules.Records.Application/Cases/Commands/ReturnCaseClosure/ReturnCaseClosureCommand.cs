@@ -10,7 +10,7 @@ namespace Modules.Records.Application.Cases.Commands.ReturnCaseClosure;
 /// Sends the waiting suspension or closure request back to the investigator with what still has to
 /// be done. The case stays open and in their list. Supervisors and admins only.
 /// </summary>
-[RequiresRole(RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresPermission(Permissions.CaseSupervise)]
 public sealed record ReturnCaseClosureCommand(Guid CaseId, string Note) : IRequest;
 
 public sealed class ReturnCaseClosureValidator : AbstractValidator<ReturnCaseClosureCommand>

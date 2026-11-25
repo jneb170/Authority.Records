@@ -7,7 +7,7 @@ using Modules.Records.Domain.Abstractions;
 namespace Modules.Records.Application.Cases.Commands.DiscardCaseFiling;
 
 /// <summary>Discards a draft filing that will not be sent. It stays on the case, marked discarded.</summary>
-[RequiresRole(RoleNames.Investigator, RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresPermission(Permissions.CaseWork)]
 public sealed record DiscardCaseFilingCommand(Guid FilingId) : IRequest;
 
 public sealed class DiscardCaseFilingValidator : AbstractValidator<DiscardCaseFilingCommand>

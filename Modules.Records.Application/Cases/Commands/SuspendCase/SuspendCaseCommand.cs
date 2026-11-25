@@ -13,7 +13,7 @@ namespace Modules.Records.Application.Cases.Commands.SuspendCase;
 /// self-approval (<see cref="ConfigurationKeys.CaseClosureApproval"/>). Otherwise the investigator
 /// uses <c>RequestCaseSuspensionCommand</c>.
 /// </summary>
-[RequiresRole(RoleNames.Investigator, RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresPermission(Permissions.CaseWork)]
 public sealed record SuspendCaseCommand(Guid CaseId, string SuspensionReason, string Reason) : IRequest;
 
 public sealed class SuspendCaseValidator : AbstractValidator<SuspendCaseCommand>

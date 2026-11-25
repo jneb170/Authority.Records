@@ -14,7 +14,7 @@ namespace Modules.Records.Application.Names.Commands.SaveNameIdentifier;
 /// and <see cref="NotDuplicateReason"/> as on <c>UpdateNameDetailsCommand</c>.
 /// </para>
 /// </summary>
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.NameWrite)]
 public sealed record SaveNameIdentifierCommand(
     Guid NameId,
     Guid? ItemId,

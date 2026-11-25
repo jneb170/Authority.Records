@@ -1,5 +1,5 @@
 @page "/admin/picklists/{PicklistType}"
-@attribute [Authorize(Roles = RoleGroups.AdminOrSupervisor)]
+@attribute [Authorize(Policy = Permissions.AdminPicklists)]
 @implements IDisposable
 @inject IPicklistService PicklistService
 @inject NavigationManager Nav
@@ -131,7 +131,7 @@ else
                     </div>
                 }
             </div>
-            <AuthorizeView Roles="@RoleNames.Admin" Context="ncicAuth">
+            <AuthorizeView Policy="@Permissions.AdminCodeTables" Context="ncicAuth">
                 <div class="card-footer d-flex justify-content-end">
                     <button class="btn btn-sm btn-primary" id="loadNcicCodes" @onclick="ImportNcicAsync" disabled="@_importing">
                         @if (_importing)

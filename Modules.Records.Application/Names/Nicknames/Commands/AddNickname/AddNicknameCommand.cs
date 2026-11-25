@@ -7,5 +7,5 @@ namespace Modules.Records.Application.Names.Nicknames.Commands.AddNickname;
 /// Adds a local given name and nickname pair to the jurisdiction's nickname table, for names
 /// the standard list lacks. Returns the new pair's id.
 /// </summary>
-[RequiresRole(RoleNames.Admin)]
+[RequiresPermission(Permissions.AdminNameIndex)]
 public sealed record AddNicknameCommand(string GivenName, string Nickname) : IRequest<Guid>;

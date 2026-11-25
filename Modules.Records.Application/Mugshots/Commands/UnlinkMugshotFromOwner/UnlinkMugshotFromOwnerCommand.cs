@@ -3,7 +3,7 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Mugshots.Commands.UnlinkMugshotFromOwner;
 
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.RecordsWrite)]
 public sealed record UnlinkMugshotFromOwnerCommand(
     Guid MugshotId,
     string OwnerType,

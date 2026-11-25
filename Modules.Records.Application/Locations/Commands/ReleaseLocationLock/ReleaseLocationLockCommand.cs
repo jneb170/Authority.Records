@@ -3,5 +3,5 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Locations.Commands.ReleaseLocationLock;
 
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.LocationWrite)]
 public sealed record ReleaseLocationLockCommand(Guid LocationId) : IRequest;

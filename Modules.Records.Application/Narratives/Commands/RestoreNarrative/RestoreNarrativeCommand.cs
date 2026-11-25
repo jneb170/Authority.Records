@@ -3,5 +3,5 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Narratives.Commands.RestoreNarrative;
 
-[RequiresRole(RoleGroups.AdminOrSupervisor)]
+[RequiresPermission(Permissions.RecordsDelete)]
 public sealed record RestoreNarrativeCommand(Guid NarrativeId) : IRequest;

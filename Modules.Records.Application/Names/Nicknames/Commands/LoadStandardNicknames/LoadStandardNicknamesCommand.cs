@@ -13,5 +13,5 @@ namespace Modules.Records.Application.Names.Nicknames.Commands.LoadStandardNickn
 /// role may send it. It only ever adds the published list.
 /// </para>
 /// </summary>
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.NameRead)]
 public sealed record LoadStandardNicknamesCommand(bool OnlyWhenEmpty = false) : IRequest<int>;

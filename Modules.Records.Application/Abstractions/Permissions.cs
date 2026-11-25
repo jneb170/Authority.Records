@@ -1,0 +1,109 @@
+namespace Modules.Records.Application.Abstractions;
+
+/// <summary>
+/// The fixed catalogue of permissions (roadmap 1.3, decision D5). Each one names a check the code makes,
+/// so the list lives in code; which roles hold each one is data an agency will control (1.3R). Until roles
+/// are stored per agency, <see cref="RolePermissions"/> maps today's roles to these.
+/// </summary>
+/// <remarks>
+/// Names follow <c>area.action</c>, as in the agency-structure-and-permissions skill's catalogue. Read is
+/// always split from write, and write from supervisory acts, so a role can be given one without the other.
+/// Requests carry <see cref="RequiresPermissionAttribute"/>; pages and buttons ask the same permission through
+/// the UI's permission policies, so the screen offers exactly what the server allows.
+/// </remarks>
+public static class Permissions
+{
+    // Incidents
+    public const string IncidentRead = "incident.read";
+    public const string IncidentWrite = "incident.write";
+    /// <summary>Delete a draft or restore a deleted incident, and list deleted incidents.</summary>
+    public const string IncidentDelete = "incident.delete";
+    /// <summary>Reopen a closed report.</summary>
+    public const string IncidentReopen = "incident.reopen";
+    public const string IncidentArchive = "incident.archive";
+    /// <summary>Void a report that should never have existed, with a reason.</summary>
+    public const string IncidentVoid = "incident.void";
+
+    // Arrests
+    public const string ArrestRead = "arrest.read";
+    public const string ArrestWrite = "arrest.write";
+    public const string ArrestDelete = "arrest.delete";
+
+    // Citations
+    public const string CitationRead = "citation.read";
+    public const string CitationWrite = "citation.write";
+    public const string CitationDelete = "citation.delete";
+
+    // Master name index
+    public const string NameRead = "name.read";
+    public const string NameWrite = "name.write";
+    public const string NameDelete = "name.delete";
+    /// <summary>Review possible duplicates, and merge, unmerge and relink master names. Hard to undo.</summary>
+    public const string NameMerge = "name.merge";
+
+    // Locations
+    public const string LocationRead = "location.read";
+    public const string LocationWrite = "location.write";
+    public const string LocationDelete = "location.delete";
+
+    // What hangs off any record: narratives, people on reports, mugshots, related records, and the
+    // dashboard, map and activity feed built from them. A later stage checks the owning record too.
+    public const string RecordsRead = "records.read";
+    public const string RecordsWrite = "records.write";
+    /// <summary>Delete and restore narratives.</summary>
+    public const string RecordsDelete = "records.delete";
+
+    // Cases (follow-up investigations)
+    public const string CaseRead = "case.read";
+    /// <summary>Work a case: log activity, tasks, closure and suspension requests, prosecutor filings.</summary>
+    public const string CaseWork = "case.work";
+    /// <summary>Open, screen, assign, approve or return closure, reopen; see the caseload; act on others' cases.</summary>
+    public const string CaseSupervise = "case.supervise";
+
+    // Reference data
+    public const string ChargeRead = "charge.read";
+    /// <summary>Load the state's charge catalog into the agency.</summary>
+    public const string ChargeSeed = "charge.seed";
+    public const string PicklistRead = "picklist.read";
+    public const string ConfigRead = "config.read";
+
+    // Agency administration, each separately grantable. None of them gives access to records.
+    public const string AdminCharges = "admin.charges";
+    /// <summary>Picklist items and picklist settings.</summary>
+    public const string AdminPicklists = "admin.picklists";
+    /// <summary>NCIC code tables and the conversion of legacy descriptor codes.</summary>
+    public const string AdminCodeTables = "admin.code-tables";
+    public const string AdminConfig = "admin.config";
+    /// <summary>Nickname list and name auto-linking settings.</summary>
+    public const string AdminNameIndex = "admin.name-index";
+    /// <summary>Rebuild the read models.</summary>
+    public const string AdminMaintenance = "admin.maintenance";
+    public const string AdminUsers = "admin.users";
+    public const string AdminAgencies = "admin.agencies";
+
+    public const string AuditRead = "audit.read";
+
+    /// <summary>Generate fake records. Refused outside demo mode whoever holds it.</summary>
+    public const string DemoTestData = "demo.test-data";
+
+    // Jurisdiction-level powers of the Super role, outside any agency.
+    public const string SuperAuditRead = "super.audit-read";
+    public const string SuperJurisdictions = "super.jurisdictions";
+
+    /// <summary>Every permission, in catalogue order.</summary>
+    public static readonly IReadOnlyList<string> All =
+    [
+        IncidentRead, IncidentWrite, IncidentDelete, IncidentReopen, IncidentArchive, IncidentVoid,
+        ArrestRead, ArrestWrite, ArrestDelete,
+        CitationRead, CitationWrite, CitationDelete,
+        NameRead, NameWrite, NameDelete, NameMerge,
+        LocationRead, LocationWrite, LocationDelete,
+        RecordsRead, RecordsWrite, RecordsDelete,
+        CaseRead, CaseWork, CaseSupervise,
+        ChargeRead, ChargeSeed, PicklistRead, ConfigRead,
+        AdminCharges, AdminPicklists, AdminCodeTables, AdminConfig, AdminNameIndex, AdminMaintenance, AdminUsers, AdminAgencies,
+        AuditRead,
+        DemoTestData,
+        SuperAuditRead, SuperJurisdictions,
+    ];
+}

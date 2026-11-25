@@ -1,5 +1,5 @@
 @page "/names/duplicates"
-@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = Modules.Records.Application.Abstractions.RoleGroups.NameIndexReviewers)]
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Modules.Records.Application.Abstractions.Permissions.NameMerge)]
 @using Modules.Records.Application.Names.Duplicates.Queries.GetNameDuplicateCandidates
 @using Modules.Records.Domain.Entities
 @using Modules.Records.Domain.Matching

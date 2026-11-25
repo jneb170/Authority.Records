@@ -11,7 +11,7 @@ namespace Modules.Records.Application.Cases.Commands.ChangeCaseStatus;
 /// Moves an assigned case between Active and the Pending statuses. The primary investigator can
 /// do this on their own case; supervisors and admins on any case.
 /// </summary>
-[RequiresRole(RoleNames.Investigator, RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresPermission(Permissions.CaseWork)]
 public sealed record ChangeCaseStatusCommand(Guid CaseId, CaseStatus Status, string? Reason) : IRequest;
 
 public sealed class ChangeCaseStatusValidator : AbstractValidator<ChangeCaseStatusCommand>
@@ -35,7 +35,7 @@ public sealed class ChangeCaseStatusHandler(
         var caseRecord = await CaseCommandSupport.LoadAsync(db, request.CaseId, cancellationToken);
         var userId = tenantProvider.GetUserId();
 
-        var isManager = RoleNames.CaseManagers.Any(currentUser.IsInRole);
+        var isManager = currentUser.HasPermission(Permissions.CaseSupervise);
         if (!isManager && caseRecord.PrimaryInvestigatorUserId != userId)
             throw new UnauthorizedAccessException("Only the case's investigator or a supervisor can change its status.");
 

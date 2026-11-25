@@ -4,6 +4,6 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Incidents.Commands.RenewIncidentLock
 {
-    [RequiresRole(RoleGroups.RecordWriters)]
+    [RequiresPermission(Permissions.IncidentWrite)]
     public sealed record RenewIncidentLockCommand(Guid IncidentId) : IRequest;
 }

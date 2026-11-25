@@ -18,7 +18,7 @@ namespace Modules.Records.Application.Cases.Commands.StartCaseFiling;
 /// </summary>
 /// <param name="ArrestId">The defendant's arrest linked to the incident, when there is one.</param>
 /// <param name="RefilesFilingId">A filing the prosecutor returned, when this sends the case again.</param>
-[RequiresRole(RoleNames.Investigator, RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresPermission(Permissions.CaseWork)]
 public sealed record StartCaseFilingCommand(
     Guid CaseId,
     Guid DefendantNameId,

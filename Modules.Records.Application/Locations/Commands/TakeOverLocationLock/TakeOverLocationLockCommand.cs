@@ -8,5 +8,5 @@ namespace Modules.Records.Application.Locations.Commands.TakeOverLocationLock;
 /// The record writers' role check runs here; who may take over is the agency's
 /// <c>LockTakeoverRoles</c> setting, which the handler enforces.
 /// </summary>
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.LocationWrite)]
 public sealed record TakeOverLocationLockCommand(Guid LocationId, string Reason) : IRequest;

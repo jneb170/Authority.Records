@@ -9,7 +9,7 @@ namespace Modules.Records.Application.Names.Duplicates.Commands.ScanNameDuplicat
 /// <see cref="FullScan"/> asks for every name. The background scan runs the handler directly; a
 /// reviewer can send this to scan now.
 /// </summary>
-[RequiresRole(RoleGroups.NameIndexReviewers)]
+[RequiresPermission(Permissions.NameMerge)]
 public sealed record ScanNameDuplicatesCommand(bool FullScan = false) : IRequest<NameDuplicateScanResult>;
 
 /// <param name="NamesScanned">Names compared with the rest of the index.</param>

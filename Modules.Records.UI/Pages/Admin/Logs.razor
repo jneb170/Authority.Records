@@ -1,5 +1,5 @@
 @page "/admin/logs"
-@attribute [Authorize(Roles = RoleNames.Admin)]
+@attribute [Authorize(Policy = Permissions.AuditRead)]
 @using Microsoft.AspNetCore.Authorization
 
 <AppPageTitle Title="Admin Logs" />

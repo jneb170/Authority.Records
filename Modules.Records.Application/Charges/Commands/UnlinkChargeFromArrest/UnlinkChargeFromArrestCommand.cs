@@ -3,5 +3,5 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Charges.Commands.UnlinkChargeFromArrest;
 
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.ArrestWrite)]
 public sealed record UnlinkChargeFromArrestCommand(Guid ArrestId, Guid ChargeId) : IRequest;

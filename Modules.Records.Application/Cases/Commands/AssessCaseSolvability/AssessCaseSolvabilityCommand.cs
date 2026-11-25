@@ -13,7 +13,7 @@ namespace Modules.Records.Application.Cases.Commands.AssessCaseSolvability;
 /// Each answer is kept, so the case shows who said what. Needs no lock: it adds a row.
 /// </summary>
 /// <param name="PresentFactors">Codes from <see cref="SolvabilityFactors.All"/>; empty for "none of them".</param>
-[RequiresRole(RoleNames.Investigator, RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresPermission(Permissions.CaseWork)]
 public sealed record AssessCaseSolvabilityCommand(Guid CaseId, IReadOnlyList<string> PresentFactors)
     : IRequest<Guid>, IRateLimitedCommand;
 

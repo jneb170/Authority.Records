@@ -14,7 +14,7 @@ namespace Modules.Records.Application.Locations.Queries.GetLocationsPage;
 /// <param name="City">Contains on the city.</param>
 /// <param name="Zip">ZIP starts with.</param>
 /// <param name="CommonPlaceName">Contains on the common place name.</param>
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.LocationRead)]
 public sealed record GetLocationsPageQuery(
     string? AddressContains = null,
     string? City = null,

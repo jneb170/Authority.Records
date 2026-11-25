@@ -13,7 +13,7 @@ namespace Modules.Records.Application.Names.Commands.CreateName;
 /// identifier (FBI number, SID, or driver licence number and state) with the same name blocks by
 /// default and cannot be overridden unless the agency allows it.
 /// </summary>
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.NameWrite)]
 public sealed record CreateNameCommand(
     string NameType,
     string LastOrBusinessName,

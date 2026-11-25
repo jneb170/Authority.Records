@@ -3,5 +3,5 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Charges.Commands.ActivateCharge;
 
-[RequiresRole(RoleNames.Admin)]
+[RequiresPermission(Permissions.AdminCharges)]
 public sealed record ActivateChargeCommand(Guid ChargeId) : IRequest;

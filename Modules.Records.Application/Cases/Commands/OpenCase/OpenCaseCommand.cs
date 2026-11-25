@@ -10,7 +10,7 @@ namespace Modules.Records.Application.Cases.Commands.OpenCase;
 /// Opens the case on an incident, for an incident opened before case management existed or in an
 /// agency whose intake mode is "Manual". Idempotent: returns the existing case's id when there is one.
 /// </summary>
-[RequiresRole(RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresPermission(Permissions.CaseSupervise)]
 public sealed record OpenCaseCommand(Guid IncidentId) : IRequest<Guid>;
 
 public sealed class OpenCaseValidator : AbstractValidator<OpenCaseCommand>

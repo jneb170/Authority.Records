@@ -4,7 +4,7 @@ using Modules.Records.Application.Abstractions;
 namespace Modules.Records.Application.Arrests.Commands.GenerateTestArrests;
 
 [DemoOnly]
-[RequiresRole(RoleGroups.AdminOrSupervisor)]
+[RequiresPermission(Permissions.DemoTestData)]
 public sealed record GenerateTestArrestsCommand(
     int Count,
     DateTime ArrestedFrom,

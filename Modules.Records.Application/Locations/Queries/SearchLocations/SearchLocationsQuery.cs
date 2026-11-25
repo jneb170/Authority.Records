@@ -8,7 +8,7 @@ namespace Modules.Records.Application.Locations.Queries.SearchLocations;
 /// Flexible MLI search. All filter parameters are optional — provide any combination.
 /// Address search uses case-insensitive contains on StreetAddress, City, and CommonPlaceName.
 /// </summary>
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.LocationRead)]
 public sealed record SearchLocationsQuery(
     string? AddressContains   = null,
     string? City              = null,

@@ -8,8 +8,9 @@ namespace Modules.Records.UI.Tests.Navigation;
 
 /// <summary>
 /// Guards against sidebar links that lead straight to "access denied" (issue #97): every role that can see a
-/// <c>NavLink</c> (through its enclosing <c>AuthorizeView Roles="…"</c> blocks) must be allowed by the
-/// target page's <see cref="AuthorizeAttribute"/> roles.
+/// <c>NavLink</c> (through its enclosing <c>AuthorizeView Policy="…"</c> blocks) must be allowed by the
+/// target page's <see cref="AuthorizeAttribute"/> policy. Policies are permission names (roadmap 1.3), turned
+/// into roles with <see cref="RolePermissions"/>.
 /// </summary>
 public sealed partial class NavMenuAuthorizationTests
 {
@@ -66,9 +67,8 @@ public sealed partial class NavMenuAuthorizationTests
 
             if (m.Groups["open"].Success)
             {
-                var roles = m.Groups["roles"].Success
-                    ? ResolveRoles(m.Groups["roles"].Value).Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-                        .ToHashSet(StringComparer.OrdinalIgnoreCase)
+                var roles = m.Groups["policy"].Success
+                    ? RolesFor(ResolvePolicy(m.Groups["policy"].Value)).ToHashSet(StringComparer.OrdinalIgnoreCase)
                     : null;
                 var parent = stack.Count > 0 ? stack.Peek() : null;
                 stack.Push(Intersect(parent, roles));
@@ -83,25 +83,32 @@ public sealed partial class NavMenuAuthorizationTests
     }
 
     /// <summary>
-    /// Turns a <c>Roles</c> attribute value into its comma-separated role list: a literal is returned as is,
-    /// and <c>@RoleNames.X</c> or <c>@RoleGroups.X</c> is read from that constant.
+    /// Turns a <c>Policy</c> attribute value into its policy name: <c>@Permissions.X</c> is read from that constant,
+    /// and <c>@Name</c> from the NavMenu's own static field (a section's any-of policy).
     /// </summary>
-    private static string ResolveRoles(string value)
+    private static string ResolvePolicy(string value)
     {
-        if (!value.StartsWith('@')) return value;
-
+        Assert.True(value.StartsWith('@'), $"Unsupported Policy expression '{value}' in NavMenu.razor.");
         var parts = value[1..].Trim('(', ')').Split('.');
-        Assert.True(parts.Length == 2, $"Unsupported Roles expression '{value}' in NavMenu.razor.");
-        var type = parts[0] switch
+        if (parts is [nameof(Permissions), var name])
         {
-            nameof(RoleNames) => typeof(RoleNames),
-            nameof(RoleGroups) => typeof(RoleGroups),
-            _ => null,
-        };
-        var field = type?.GetField(parts[1], BindingFlags.Public | BindingFlags.Static);
-        Assert.True(field is { IsLiteral: true }, $"Unsupported Roles expression '{value}' in NavMenu.razor.");
-        return (string)field!.GetRawConstantValue()!;
+            var constant = typeof(Permissions).GetField(name, BindingFlags.Public | BindingFlags.Static);
+            Assert.True(constant is { IsLiteral: true }, $"Unsupported Policy expression '{value}' in NavMenu.razor.");
+            return (string)constant!.GetRawConstantValue()!;
+        }
+
+        var field = parts.Length == 1
+            ? typeof(Modules.Records.UI.Shared.NavMenu).GetField(parts[0], BindingFlags.NonPublic | BindingFlags.Static)
+            : null;
+        Assert.True(field is not null, $"Unsupported Policy expression '{value}' in NavMenu.razor.");
+        return (string)field!.GetValue(null)!;
     }
+
+    /// <summary>The roles a permission policy admits: holders of any permission it names.</summary>
+    private static IEnumerable<string> RolesFor(string policy) =>
+        policy.Split(Modules.Records.UI.Authorization.PermissionPolicyProvider.AnySeparator, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .SelectMany(RolePermissions.RolesWith)
+            .Distinct(StringComparer.OrdinalIgnoreCase);
 
     private static HashSet<string>? Intersect(HashSet<string>? a, HashSet<string>? b)
     {
@@ -119,11 +126,13 @@ public sealed partial class NavMenuAuthorizationTests
             if (routes.Count == 0) continue;
 
             var roles = type.GetCustomAttributes<AuthorizeAttribute>(inherit: true)
-                .Where(a => !string.IsNullOrWhiteSpace(a.Roles))
-                .Select(a => a.Roles!.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+                .Where(a => !string.IsNullOrWhiteSpace(a.Policy) || !string.IsNullOrWhiteSpace(a.Roles))
+                .Select(a => !string.IsNullOrWhiteSpace(a.Policy)
+                    ? RolesFor(a.Policy!).ToArray()
+                    : a.Roles!.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
                 .ToList();
 
-            // Multiple [Authorize(Roles=…)] attributes must all be satisfied: intersect them.
+            // Multiple [Authorize] attributes must all be satisfied: intersect them.
             string[]? effective = roles.Count == 0
                 ? null
                 : roles.Aggregate((x, y) => x.Intersect(y, StringComparer.OrdinalIgnoreCase).ToArray());
@@ -145,6 +154,6 @@ public sealed partial class NavMenuAuthorizationTests
         return Path.Combine(dir!.FullName, "Modules.Records.UI", "Shared", "NavMenu.razor");
     }
 
-    [GeneratedRegex("""(?<close></AuthorizeView>)|(?<open><AuthorizeView\b(?:[^>]*?\bRoles="(?<roles>[^"]*)")?[^>]*>)|<NavLink\b[^>]*?\bhref="(?<href>[^"]*)""", RegexOptions.Singleline)]
+    [GeneratedRegex("""(?<close></AuthorizeView>)|(?<open><AuthorizeView\b(?:[^>]*?\bPolicy="(?<policy>[^"]*)")?[^>]*>)|<NavLink\b[^>]*?\bhref="(?<href>[^"]*)""", RegexOptions.Singleline)]
     private static partial Regex TokenRegex();
 }

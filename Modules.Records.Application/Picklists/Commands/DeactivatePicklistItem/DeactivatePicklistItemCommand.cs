@@ -3,5 +3,5 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Picklists.Commands.DeactivatePicklistItem;
 
-[RequiresRole(RoleGroups.AdminOrSupervisor)]
+[RequiresPermission(Permissions.AdminPicklists)]
 public sealed record DeactivatePicklistItemCommand(Guid ItemId) : IRequest;

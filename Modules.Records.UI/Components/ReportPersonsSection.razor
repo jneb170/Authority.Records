@@ -18,7 +18,7 @@
         <h4 class="record-related-title">Persons</h4>
         @if (CanModify && !_adding)
         {
-            <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="addPersonAuth">
+            <AuthorizeView Policy="@Permissions.RecordsWrite" Context="addPersonAuth">
                 <button type="button" class="btn btn-sm btn-outline-primary" @onclick="StartAdd">+ Add Person</button>
             </AuthorizeView>
         }
@@ -125,7 +125,7 @@
                                         </button>
                                         @if (CanModify && _editing is null)
                                         {
-                                            <AuthorizeView Roles="@RoleGroups.RecordWriters" Context="editPersonAuth">
+                                            <AuthorizeView Policy="@Permissions.RecordsWrite" Context="editPersonAuth">
                                                 <button type="button" class="btn btn-sm btn-outline-primary ms-1" @onclick="() => StartEdit(p)">Edit</button>
                                                 <button type="button" class="btn btn-sm btn-outline-danger ms-1" @onclick="() => _confirmRemove = p">Remove</button>
                                             </AuthorizeView>

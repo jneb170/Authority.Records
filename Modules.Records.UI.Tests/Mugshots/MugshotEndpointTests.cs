@@ -69,7 +69,7 @@ public sealed class MugshotEndpointTests : IAsyncLifetime
         services.AddScoped<IMugshotStorageService, LocalMugshotStorageService>();
         services.AddAuthentication(TestAuthHandler.SchemeName)
             .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
-        services.AddAuthorization();
+        Modules.Records.UI.Authorization.RecordsAuthorizationPolicies.RegisterPolicies(services);
 
         _app = builder.Build();
         _app.BlockLegacyUploadPaths();

@@ -3,5 +3,5 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock;
 
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.RecordsWrite)]
 public sealed record AcquireNarrativeLockCommand(Guid NarrativeId) : IRequest;

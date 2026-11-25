@@ -8,5 +8,5 @@ namespace Modules.Records.Application.Incidents.Queries.GetDeletedIncidents;
 /// The agency's soft-deleted incidents, so a supervisor can find one to restore (issue #122).
 /// Limited to the roles that can restore.
 /// </summary>
-[RequiresRole(RoleGroups.AdminOrSupervisor)]
+[RequiresPermission(Permissions.IncidentDelete)]
 public sealed record GetDeletedIncidentsQuery(Guid JurisdictionId) : IRequest<IReadOnlyList<IncidentDto>>;

@@ -7,7 +7,7 @@ namespace Modules.Records.Application.Names.Nicknames.Queries.GetNicknames;
 /// A page of the jurisdiction's nickname table for the admin Nicknames page, in given-name
 /// order. <see cref="Search"/> matches either name, ignoring case and punctuation.
 /// </summary>
-[RequiresRole(RoleNames.Admin)]
+[RequiresPermission(Permissions.AdminNameIndex)]
 public sealed record GetNicknamesQuery(
     string? Search = null,
     bool IncludeInactive = true,

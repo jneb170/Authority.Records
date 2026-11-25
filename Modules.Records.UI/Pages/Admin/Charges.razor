@@ -1,5 +1,5 @@
 @page "/admin/charges"
-@attribute [Authorize(Roles = RoleGroups.AdminOrSupervisor)]
+@attribute [Authorize(Policy = Permissions.ChargeSeed + PermissionPolicyProvider.AnySeparator + Permissions.AdminCharges)]
 @inject IChargeService ChargeService
 @inject IAgencyStateService AgencyState
 @using Microsoft.AspNetCore.Authorization
@@ -419,7 +419,7 @@
         if (AuthenticationStateTask is not null)
         {
             var user = (await AuthenticationStateTask).User;
-            _canManage = user.IsInRole(RoleNames.Admin);
+            _canManage = user.HasPermission(Permissions.AdminCharges);
         }
 
         await LoadAsync();

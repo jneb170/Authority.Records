@@ -1,5 +1,5 @@
 @page "/super/jurisdictions/{JurisdictionId:guid}/admins"
-@attribute [Authorize(Roles = RoleNames.Super)]
+@attribute [Authorize(Policy = Permissions.SuperJurisdictions)]
 @using Microsoft.AspNetCore.Authorization
 @inject IJurisdictionManagementService JurisdictionService
 @inject IUserManagementService UserService

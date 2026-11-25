@@ -1,5 +1,5 @@
 @page "/admin/location-settings"
-@attribute [Authorize(Roles = RoleNames.Admin)]
+@attribute [Authorize(Policy = Permissions.AdminConfig)]
 @inject IMediator Mediator
 @inject IGoogleMapsConfigService GoogleMapsConfig
 @using MediatR

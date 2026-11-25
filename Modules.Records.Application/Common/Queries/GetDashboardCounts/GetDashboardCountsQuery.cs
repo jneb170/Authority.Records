@@ -9,7 +9,7 @@ namespace Modules.Records.Application.Common.Queries.GetDashboardCounts;
 /// (issue #135, decided in #196). The tiles used to
 /// count rows by type within the 20-item activity feed, so they always added up to 20 or less.
 /// </summary>
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.RecordsRead)]
 public sealed record GetDashboardCountsQuery(DateTime SinceUtc) : IRequest<DashboardCountsDto>;
 
 public sealed record DashboardCountsDto(

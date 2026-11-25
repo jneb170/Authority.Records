@@ -8,7 +8,7 @@ namespace Modules.Records.Application.Involvements.Commands.LinkLocationInvolvem
 /// Returns the involvement id; linking the same location in the same role again returns the
 /// existing one. Like the other report links, it does not require the report's lock.
 /// </summary>
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.RecordsWrite)]
 public sealed record LinkLocationInvolvementCommand(
     string OwnerType,
     Guid OwnerId,

@@ -4,5 +4,5 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Picklists.Queries.GetPicklistSetting;
 
-[RequiresRole(RoleGroups.AgencyStaff)]
+[RequiresPermission(Permissions.PicklistRead)]
 public sealed record GetPicklistSettingQuery(string PicklistType) : IRequest<PicklistSettingDto?>;

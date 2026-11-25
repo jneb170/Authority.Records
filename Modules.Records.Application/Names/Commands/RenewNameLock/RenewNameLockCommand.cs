@@ -4,6 +4,6 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Names.Commands.RenewNameLock
 {
-    [RequiresRole(RoleGroups.RecordWriters)]
+    [RequiresPermission(Permissions.NameWrite)]
     public sealed record RenewNameLockCommand(Guid NameId) : IRequest;
 }

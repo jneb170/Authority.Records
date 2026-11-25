@@ -12,7 +12,7 @@ namespace Modules.Records.Application.Involvements.Commands.UpdateReportPerson;
 /// the involvement that now holds the person. Like the other report links, it does not need the
 /// report's lock.
 /// </summary>
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.RecordsWrite)]
 public sealed record UpdateReportPersonCommand(
     Guid InvolvementId,
     Guid RoleId,

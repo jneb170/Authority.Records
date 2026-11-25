@@ -92,7 +92,7 @@
                                     @if (AllowDelete)
                                     {
                                         @* CanModify already implies RecordWriters (modify mode needs the lock); deleting is supervisory. *@
-                                        <AuthorizeView Roles="@RoleGroups.AdminOrSupervisor" Context="deleteAuth">
+                                        <AuthorizeView Policy="@Permissions.RecordsDelete" Context="deleteAuth">
                                             <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => DeleteAsync(n.Id)">Delete</button>
                                         </AuthorizeView>
                                     }

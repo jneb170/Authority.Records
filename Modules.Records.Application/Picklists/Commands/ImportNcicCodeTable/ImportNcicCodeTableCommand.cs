@@ -12,7 +12,7 @@ namespace Modules.Records.Application.Picklists.Commands.ImportNcicCodeTable;
 /// The result also lists the agency's codes that are not in the NCIC table, for the
 /// administrator to review.
 /// </summary>
-[RequiresRole(RoleNames.Admin)]
+[RequiresPermission(Permissions.AdminCodeTables)]
 public sealed record ImportNcicCodeTableCommand(string PicklistType) : IRequest<NcicCodeTableImportResult>;
 
 /// <param name="Added">NCIC codes added to the picklist.</param>

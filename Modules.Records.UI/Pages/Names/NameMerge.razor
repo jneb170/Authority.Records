@@ -1,5 +1,5 @@
 @page "/names/merge"
-@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = Modules.Records.Application.Abstractions.RoleGroups.NameIndexReviewers)]
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Modules.Records.Application.Abstractions.Permissions.NameMerge)]
 @using Modules.Records.Application.Names.Merging.Commands.MergeNames
 @using Modules.Records.Domain.Common
 @using Modules.Records.Domain.Matching

@@ -14,7 +14,7 @@ namespace Modules.Records.Application.Names.Merging.Commands.MergeNames;
 /// snapshot of the person. <see cref="FieldsFromRetired"/> lists the fields (see
 /// <see cref="NameMergeFields"/>) where the reviewer chose the retired record's value.
 /// </summary>
-[RequiresRole(RoleGroups.NameIndexReviewers)]
+[RequiresPermission(Permissions.NameMerge)]
 public sealed record MergeNamesCommand(
     Guid SurvivorNameId,
     Guid RetiredNameId,

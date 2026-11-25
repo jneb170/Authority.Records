@@ -1,6 +1,10 @@
 namespace Modules.Records.Application.Abstractions;
 
-/// <summary>Identity role names used for authorization checks in the application layer.</summary>
+/// <summary>
+/// Identity role names. Authorization checks ask for a <see cref="Permissions"/> entry, not a role
+/// (<see cref="RolePermissions"/> says which role holds what); role names remain for assigning users,
+/// for settings that list roles, and for the jurisdiction-level <see cref="Super"/> role.
+/// </summary>
 public static class RoleNames
 {
     public const string Super = "Super";
@@ -21,9 +25,6 @@ public static class RoleNames
     /// agency that is the normal path; supervisors are included because they work cases too.
     /// </summary>
     public static readonly IReadOnlyList<string> CaseHolders = [Investigator, Officer, Supervisor];
-
-    /// <summary>Roles that screen, assign, suspend, close and reopen cases.</summary>
-    public static readonly IReadOnlyList<string> CaseManagers = [Supervisor, Admin];
 
     /// <summary>Every role, in the order they are seeded and listed in the admin UI.</summary>
     public static readonly IReadOnlyList<string> All = [Super, Admin, Supervisor, Officer, Investigator, Dispatcher, Records];

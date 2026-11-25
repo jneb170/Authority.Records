@@ -8,5 +8,5 @@ namespace Modules.Records.Application.Citations.Commands.TakeOverCitationLock;
 /// The record writers' role check runs here; who may take over is the agency's
 /// <c>LockTakeoverRoles</c> setting, which the handler enforces.
 /// </summary>
-[RequiresRole(RoleGroups.RecordWriters)]
+[RequiresPermission(Permissions.CitationWrite)]
 public sealed record TakeOverCitationLockCommand(Guid CitationId, string Reason) : IRequest;

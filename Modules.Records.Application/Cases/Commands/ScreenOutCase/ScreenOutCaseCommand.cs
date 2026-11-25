@@ -14,7 +14,7 @@ namespace Modules.Records.Application.Cases.Commands.ScreenOutCase;
 /// </summary>
 /// <param name="DeclineReason">One of <see cref="CaseScreening.DeclineReasons"/>.</param>
 /// <param name="VictimNotifiedBy">One of <see cref="CaseScreening.VictimNotificationMethods"/>, or null when the victim has not been told.</param>
-[RequiresRole(RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresPermission(Permissions.CaseSupervise)]
 public sealed record ScreenOutCaseCommand(
     Guid CaseId,
     string DeclineReason,

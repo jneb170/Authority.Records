@@ -8,7 +8,7 @@ using Modules.Records.Domain.Entities;
 namespace Modules.Records.Application.Cases.Commands.SetFilingCaseNumber;
 
 /// <summary>Records or corrects the prosecutor's case or cause number on a filing that has gone to them.</summary>
-[RequiresRole(RoleNames.Investigator, RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresPermission(Permissions.CaseWork)]
 public sealed record SetFilingCaseNumberCommand(Guid FilingId, string? ProsecutorCaseNumber) : IRequest;
 
 public sealed class SetFilingCaseNumberValidator : AbstractValidator<SetFilingCaseNumberCommand>

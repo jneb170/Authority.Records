@@ -3,7 +3,7 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Picklists.Commands.UpdatePicklistItem;
 
-[RequiresRole(RoleGroups.AdminOrSupervisor)]
+[RequiresPermission(Permissions.AdminPicklists)]
 public sealed record UpdatePicklistItemCommand(
     Guid   ItemId,
     string Label,

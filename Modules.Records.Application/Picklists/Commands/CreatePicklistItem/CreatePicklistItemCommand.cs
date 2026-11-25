@@ -3,7 +3,7 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Picklists.Commands.CreatePicklistItem;
 
-[RequiresRole(RoleGroups.AdminOrSupervisor)]
+[RequiresPermission(Permissions.AdminPicklists)]
 public sealed record CreatePicklistItemCommand(
     string PicklistType,
     string Value,

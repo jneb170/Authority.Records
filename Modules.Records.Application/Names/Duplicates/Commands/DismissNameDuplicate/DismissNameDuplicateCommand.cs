@@ -7,5 +7,5 @@ namespace Modules.Records.Application.Names.Duplicates.Commands.DismissNameDupli
 /// Marks a possible duplicate pair as two different people or businesses. The pair leaves the
 /// queue and later scans leave it alone.
 /// </summary>
-[RequiresRole(RoleGroups.NameIndexReviewers)]
+[RequiresPermission(Permissions.NameMerge)]
 public sealed record DismissNameDuplicateCommand(Guid CandidateId) : IRequest;

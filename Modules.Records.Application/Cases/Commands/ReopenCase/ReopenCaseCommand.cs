@@ -10,7 +10,7 @@ namespace Modules.Records.Application.Cases.Commands.ReopenCase;
 /// Reopens a suspended or closed case: back to its last investigator when they can still hold
 /// cases, otherwise to the unassigned queue. Supervisors and admins only.
 /// </summary>
-[RequiresRole(RoleNames.Supervisor, RoleNames.Admin)]
+[RequiresPermission(Permissions.CaseSupervise)]
 public sealed record ReopenCaseCommand(Guid CaseId, string Reason) : IRequest;
 
 public sealed class ReopenCaseValidator : AbstractValidator<ReopenCaseCommand>

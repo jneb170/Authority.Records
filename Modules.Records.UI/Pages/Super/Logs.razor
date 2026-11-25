@@ -1,5 +1,5 @@
 @page "/super/logs"
-@attribute [Authorize(Roles = RoleNames.Super)]
+@attribute [Authorize(Policy = Permissions.SuperAuditRead)]
 @using Microsoft.AspNetCore.Authorization
 
 <AppPageTitle Title="System Logs" />

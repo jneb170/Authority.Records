@@ -9,5 +9,5 @@ namespace Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
 /// reviewer's agency, the fields where they differ, the match evidence, and anything that stops
 /// the merge. Null when either number is not a name in the jurisdiction.
 /// </summary>
-[RequiresRole(RoleGroups.NameIndexReviewers)]
+[RequiresPermission(Permissions.NameMerge)]
 public sealed record GetNameMergePreviewQuery(long FirstRecordNumber, long SecondRecordNumber) : IRequest<NameMergePreviewDto?>;
