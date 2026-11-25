@@ -744,6 +744,9 @@ else if (_incident is not null)
         {
             if (acquireLock)
                 await IncidentService.AcquireLockAsync(_incidentId);
+            // Reload before filling the form: the holder may have saved since this page loaded, and after a
+            // takeover (#127) the form must start from what they saved, or this user's Save would undo it.
+            await LoadAsync();
             EnsureAgencySelectionLock();
             _modifyMode = true;
             _editVm.IncidentNum = _incident?.Details.IncidentNum ?? string.Empty;
@@ -754,7 +757,6 @@ else if (_incident is not null)
             _editOccurredOn = _incident?.OccurredOn;
             _editSnapshot = ComputeEditSnapshot();
             StartLockTimer();
-            await LoadAsync();
         }
         catch (Exception ex)
         {

@@ -159,6 +159,31 @@ public sealed class LockTakeoverFlowTests : IDisposable
         Assert.Null(await Send(new GetLockTakeoverNoticeQuery(incidentId)));
     }
 
+    /// <summary>
+    /// A lock taken over twice: the first holder is still told who took it from them, and why, not refused with a
+    /// generic lock error because the latest takeover took it from someone else.
+    /// </summary>
+    [Fact]
+    public async Task FormerHolder_IsStillTold_AfterTheLockIsTakenOverAgain()
+    {
+        var incidentId = await SeedIncidentAsync();
+        var lieutenant = Guid.NewGuid();
+        AsOfficer();
+        await Send(new AcquireIncidentLockCommand(incidentId));
+        AsSupervisor();
+        await Send(new TakeOverIncidentLockCommand(incidentId, Reason));
+        As(lieutenant, RoleNames.Supervisor);
+        await Send(new TakeOverIncidentLockCommand(incidentId, "Sergeant called out to a scene"));
+
+        AsOfficer();
+        var officersNotice = await Send(new GetLockTakeoverNoticeQuery(incidentId));
+        Assert.Equal((_supervisor, Reason), (officersNotice!.TakenByUserId, officersNotice.Reason));
+
+        AsSupervisor();
+        var sergeantsNotice = await Send(new GetLockTakeoverNoticeQuery(incidentId));
+        Assert.Equal((lieutenant, "Sergeant called out to a scene"), (sergeantsNotice!.TakenByUserId, sergeantsNotice.Reason));
+    }
+
     [Fact]
     public async Task Officer_IsRefusedByDefault_AndTheLockStaysPut()
     {

@@ -1338,10 +1338,12 @@ else if (_name is not null)
         {
             if (acquireLock)
                 await NameService.AcquireLockAsync(_nameId);
+            // Reload before filling the form: the holder may have saved since this page loaded, and after a
+            // takeover (#127) the form must start from what they saved, or this user's Save would undo it.
+            await LoadAsync();
             _modifyMode = true;
             LoadEditFields();
             StartLockTimer();
-            await LoadAsync();
         }
         catch (Exception ex)
         {

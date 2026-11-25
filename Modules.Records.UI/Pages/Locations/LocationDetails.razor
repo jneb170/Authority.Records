@@ -775,11 +775,13 @@ else if (_location is not null)
         {
             if (acquireLock)
                 await LocationService.AcquireLockAsync(_locationId);
+            // Reload before filling the form: the holder may have saved since this page loaded, and after a
+            // takeover (#127) the form must start from what they saved, or this user's Save would undo it.
+            await LoadAsync();
             _modifyMode = true;
             _staticMapRendered = false; // will re-render static map when leaving modify mode
             LoadEditFields();
             StartLockTimer();
-            await LoadAsync();
         }
         catch (Exception ex)
         {

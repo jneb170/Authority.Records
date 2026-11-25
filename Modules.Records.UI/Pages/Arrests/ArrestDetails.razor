@@ -1020,6 +1020,9 @@ else if (_arrest is not null)
         {
             if (acquireLock)
                 await ArrestService.AcquireLockAsync(_arrestId);
+            // Reload before filling the form: the holder may have saved since this page loaded, and after a
+            // takeover (#127) the form must start from what they saved, or this user's Save would undo it.
+            await LoadAsync();
             EnsureAgencySelectionLock();
             _modifyMode = true;
             _editNameId                    = _arrest?.NameId;
@@ -1035,7 +1038,7 @@ else if (_arrest is not null)
             LoadAtTimeOfName(_arrest?.AtTimeOfName);
             _editSnapshot = ComputeEditSnapshot();
             StartLockTimer();
-            await LoadAsync();
+            _allIncidents = await IncidentService.GetByJurisdictionAsync();   // the link picker, shown in modify mode
         }
         catch (Exception ex)
         {
