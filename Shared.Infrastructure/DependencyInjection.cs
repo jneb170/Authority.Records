@@ -105,6 +105,7 @@ public static class DependencyInjection
         // -------------------------------------------------------
         // Outbox Message Processing (Background Service)
         // -------------------------------------------------------
+        services.TryAddSingleton<OutboxProcessorStatus>();
         services.AddSingleton<OutboxProcessor>();
         services.AddHostedService(sp => sp.GetRequiredService<OutboxProcessor>());
 
