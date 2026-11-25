@@ -42,6 +42,9 @@ public sealed class UpdateNameDetailsHandler : IRequestHandler<UpdateNameDetails
         var name = await query.FirstOrDefaultAsync(cancellationToken)
             ?? throw new InvalidOperationException("Name record not found.");
 
+        // The name as it is before this edit, for when the match index has no entry for it yet.
+        var unedited = NameEditDuplicateCheck.PrimaryProfileOf(name);
+
         name.SetLocations(request.PrimaryLocationId, request.SecondaryLocationId, _modificationContext);
         name.UpdateDetails(
             request.NameType,
@@ -81,8 +84,10 @@ public sealed class UpdateNameDetailsHandler : IRequestHandler<UpdateNameDetails
         var duplicates = new NameEditDuplicateCheck(_dbContext, _tenantProvider);
         var stored = await duplicates.StoredProfileAsync(jurisdictionId, name.Id, cancellationToken);
         var agencyId = _tenantProvider.GetAgencyId();
+        // Compared with the stored profile, or the name's own fields when the index has no entry, so
+        // only matches the edit makes are raised, never ones the name already had.
         var overridden = await duplicates.CheckAsync(
-            jurisdictionId, agencyId, name.Id, stored, EditedProfile(stored, request),
+            jurisdictionId, agencyId, name.Id, stored ?? unedited, EditedProfile(stored, request),
             request.ReviewedMatchNameIds, request.NotDuplicateReason, cancellationToken);
         duplicates.AddOverrideAudit(jurisdictionId, agencyId, name.Id, name.Version, overridden, request.NotDuplicateReason);
 

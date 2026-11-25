@@ -85,7 +85,7 @@ public sealed class SaveNameIdentifierHandler : IRequestHandler<SaveNameIdentifi
         var after = NameEditDuplicateCheck.WithStateIds(before, stateIds);
         var agencyId = _tenantProvider.GetAgencyId();
         var overridden = await duplicates.CheckAsync(
-            jurisdictionId, agencyId, name.Id, stored, after,
+            jurisdictionId, agencyId, name.Id, before, after,
             request.ReviewedMatchNameIds, request.NotDuplicateReason, cancellationToken);
         duplicates.AddOverrideAudit(jurisdictionId, agencyId, name.Id, name.Version, overridden, request.NotDuplicateReason);
     }
