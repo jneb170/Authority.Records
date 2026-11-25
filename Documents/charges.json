@@ -88,8 +88,9 @@
     /* ------------------------------------------------------------- */
     /* --------------------- UCR PART II OFFENSES ------------------ */
     /* ------------------------------------------------------------- */
-    /* "level" is the DPS level and degree code (FX, F1, F2, F3, FS, MA, MB, MC) and is used when
-       chargeLevel and stateClass cannot say it, such as a felony's degree. Levels are the base
+    /* "level" is the DPS level and degree code (FX, F1, F2, F3, FS, MA, MB, MC; not the wildcards F* or
+       M*) and is used when chargeLevel and stateClass cannot say it, such as a felony's degree.
+       It must agree with chargeLevel and with stateClass when that is set. Levels are the base
        level in the Texas Penal Code, checked against the statute and the DPS offense code list
        (version 20) on 2026-11-25: Forgery PC 32.21(c) state jail felony; Bribery PC 36.02(e)
        second degree felony; Issuance of Bad Check PC 32.41(f) Class C; Evading Arrest or

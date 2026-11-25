@@ -83,19 +83,40 @@ public sealed class ChargeSeedLevelTests : IDisposable
     }
 
     [Theory]
-    [InlineData("Misdemeanor", "F2")] // a felony level on a misdemeanor row
-    [InlineData("Felony", "MA")]      // a misdemeanor level on a felony row
-    [InlineData("Felony", "F9")]      // not a DPS level code
-    public async Task Seed_RejectsALevelThatIsUnknownOrDisagreesWithTheChargeLevel(string chargeLevel, string level)
+    [InlineData("Misdemeanor", "F2", null)]        // a felony level on a misdemeanor row
+    [InlineData("Felony", "MA", null)]             // a misdemeanor level on a felony row
+    [InlineData("Felony", "F9", null)]             // not a DPS level code
+    [InlineData("Felony", "F*", null)]             // a wildcard says less than the row can
+    [InlineData("Misdemeanor", "M*", "Class C")]   // a wildcard would drop the stated class
+    [InlineData("Misdemeanor", "MA", "Class B")]   // the class disagrees with the level
+    [InlineData("Felony", "F2", "Class A")]        // a felony has no misdemeanor class
+    public async Task Seed_RejectsALevelThatIsUnknownOrDisagreesWithTheRow(string chargeLevel, string level, string? stateClass)
     {
+        var stateClassJson = stateClass is null ? "null" : $"\"{stateClass}\"";
         var json = $$"""
             { "offenses": [ {
               "offenseName": "Test Offense", "ucrCategory": "Part II", "nibrsGroup": "Group B",
               "crimeAgainst": "Society", "ucrCode": "90Z", "chargeLevel": "{{chargeLevel}}",
-              "level": "{{level}}", "stateClass": null, "isCitationEligible": false } ] }
+              "level": "{{level}}", "stateClass": {{stateClassJson}}, "isCitationEligible": false } ] }
             """;
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => SeedAsync(json));
+    }
+
+    [Fact]
+    public async Task Seed_AcceptsALevelWhoseClassAgrees()
+    {
+        const string json = """
+            { "offenses": [ {
+              "offenseName": "Test Offense", "ucrCategory": "Part II", "nibrsGroup": "Group B",
+              "crimeAgainst": "Society", "ucrCode": "90Z", "chargeLevel": "Misdemeanor",
+              "level": "MA", "stateClass": "Class A", "isCitationEligible": false } ] }
+            """;
+
+        await SeedAsync(json);
+
+        await using var db = NewDb();
+        Assert.Equal(OffenseLevel.ClassAMisdemeanor, (await db.Charges.SingleAsync(c => c.OffenseName == "Test Offense")).OffenseLevel);
     }
 
     private async Task SeedAsync(string json)

@@ -35,7 +35,8 @@ internal sealed record ChargeSeedItem(
     /// <summary>
     /// The offense level. <see cref="Level"/>, a DPS level and degree code such as "F2" or "FS",
     /// is used when present, because <see cref="ChargeLevel"/> and <see cref="StateClass"/> cannot
-    /// state a felony's degree; it must agree with <see cref="ChargeLevel"/>. Without it, the level
+    /// state a felony's degree; it must be a specific code and agree with <see cref="ChargeLevel"/> and,
+    /// when set, <see cref="StateClass"/>. Without it, the level
     /// is read from <see cref="ChargeLevel"/> and <see cref="StateClass"/>.
     /// </summary>
     public OffenseLevel ResolveLevel()
@@ -46,11 +47,18 @@ internal sealed record ChargeSeedItem(
                 ?? throw new InvalidOperationException(
                     $"Charge seed '{name}': level '{ChargeLevel}' / class '{StateClass}' is not a recognised level.");
 
-        if (!OffenseLevels.TryFromDpsCode(Level, out var level))
-            throw new InvalidOperationException($"Charge seed '{name}': level '{Level}' is not a DPS level code.");
+        // The wildcard codes (F*, M*) say less than a seed row can, so only the specific codes are accepted.
+        if (!OffenseLevels.TryFromDpsCode(Level, out var level) ||
+            level is OffenseLevel.FelonyUnspecified or OffenseLevel.MisdemeanorUnspecified)
+            throw new InvalidOperationException(
+                $"Charge seed '{name}': level '{Level}' is not a specific DPS level code (FX, F1, F2, F3, FS, MA, MB or MC).");
         if (!string.Equals(level.ChargeLevelName(), ChargeLevel?.Trim(), StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException(
                 $"Charge seed '{name}': level '{Level}' is a {level.ChargeLevelName().ToLowerInvariant()}, not a {ChargeLevel}.");
+        var stateClass = string.IsNullOrWhiteSpace(StateClass) ? null : StateClass.Trim();
+        if (stateClass is not null && !string.Equals(stateClass, level.StateClassName(), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                $"Charge seed '{name}': level '{Level}' ({level.Label()}) disagrees with class '{stateClass}'.");
         return level;
     }
 }

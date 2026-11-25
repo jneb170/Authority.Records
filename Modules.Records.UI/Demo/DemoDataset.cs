@@ -579,8 +579,8 @@ internal static partial class DemoDataset
             "taproom", Days(4) + Hours(1), [AssaultBodilyInjury, "Disorderly Conduct"],
             "Responded with two other units to a fight in progress at The Fillmore Pub, 1004 E 15th St. On arrival, staff had separated two male patrons.\n\n" +
             "Witnesses and bar staff stated Kevin Doyle struck Tyler Simmons in the face after an argument at the bar, causing a laceration above his left eye. Simmons declined EMS transport.\n\n" +
-            "Doyle was arrested for assault (see linked arrest). After the two were separated, Simmons kept shouting profanities and threats at Doyle and other patrons in the parking lot and tried to restart the fight. " +
-            "He was cited for disorderly conduct and released to a sober friend.",
+            "Doyle was arrested for assault (see linked arrest). After the two were separated, Simmons stood in the parking lot shouting profanities at Doyle and the patrons who had gathered, drawing others toward another fight. " +
+            "He was cited for disorderly conduct and released at the scene.",
             RecordStatus.Closed),
 
         new("shoplift", "26-004571", "CFS-26-019050",
@@ -653,7 +653,7 @@ internal static partial class DemoDataset
             "TC 601.191", "ramirez"),
         // Not public intoxication: CCP 14.06(b) does not allow a citation in place of arrest for PC 49.02.
         new("simmons-dc", "simmons", "taproom", "taproom", Days(4),
-            "Disorderly conduct: subject shouted profanities and threats at patrons in the parking lot of The Fillmore Pub after a fight, tending to start it again.", ["Disorderly Conduct"],
+            "Disorderly conduct: subject shouted profanities at patrons in the parking lot of The Fillmore Pub after a fight, tending to incite another.", ["Disorderly Conduct"],
             "PC 42.01(a)(1)", "chen"),
         new("foster-theft", "foster", "shoplift", "mall", Days(1) + Hours(1),
             "Theft of merchandise valued at $64.18 from Walmart Neighborhood Market.", ["Theft Under $100"],
