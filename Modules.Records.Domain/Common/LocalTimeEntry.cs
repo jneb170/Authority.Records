@@ -4,16 +4,21 @@ namespace Modules.Records.Domain.Common;
 
 /// <summary>
 /// How an agency handles an entered wall-clock time that is ambiguous or does not exist in its zone
-/// (<see cref="ConfigurationKeys.AmbiguousLocalTime"/> and <see cref="ConfigurationKeys.NonexistentLocalTime"/>).
+/// (<see cref="ConfigurationKeys.AmbiguousLocalTime"/> and <see cref="ConfigurationKeys.NonexistentLocalTime"/>),
+/// and the clock its prompts write the time on (<see cref="ConfigurationKeys.TimeDisplayFormat"/>).
 /// </summary>
-public sealed record LocalTimeEntryPolicy(string Ambiguous, string Nonexistent)
+public sealed record LocalTimeEntryPolicy(string Ambiguous, string Nonexistent, string TimeDisplay = TimeDisplayFormats.Default)
 {
-    /// <summary>The recommended defaults: ask about an ambiguous time and refuse a nonexistent one.</summary>
+    /// <summary>The recommended defaults: ask about an ambiguous time, refuse a nonexistent one, and use a 24-hour clock.</summary>
     public static readonly LocalTimeEntryPolicy Default = new(AmbiguousLocalTimeModes.Default, NonexistentLocalTimeModes.Default);
 
-    /// <summary>The policy from the two stored setting values; an unset or unknown value takes its default.</summary>
-    public static LocalTimeEntryPolicy FromConfigValues(string? ambiguous, string? nonexistent)
-        => new(AmbiguousLocalTimeModes.Normalize(ambiguous), NonexistentLocalTimeModes.Normalize(nonexistent));
+    /// <summary>The policy from the stored setting values; an unset or unknown value takes its default.</summary>
+    public static LocalTimeEntryPolicy FromConfigValues(string? ambiguous, string? nonexistent, string? timeDisplay = null)
+        => new(AmbiguousLocalTimeModes.Normalize(ambiguous), NonexistentLocalTimeModes.Normalize(nonexistent),
+            TimeDisplayFormats.Normalize(timeDisplay));
+
+    /// <summary>The pattern the prompts write a time of day with, from <see cref="TimeDisplay"/>.</summary>
+    public string TimePattern => TimeDisplayFormats.TimePattern(TimeDisplay);
 }
 
 /// <summary>Why an entered time could not be read without the user's help.</summary>
@@ -63,8 +68,6 @@ public static class LocalTimeEntry
     /// <summary>The error code a validator attaches to a time that does not exist.</summary>
     public const string NonexistentErrorCode = "time.nonexistent";
 
-    private const string TimeFormat = "HH:mm";
-
     /// <param name="local">The wall-clock time as typed; its <see cref="DateTime.Kind"/> is ignored.</param>
     /// <param name="zone">The zone the screen showed the time in.</param>
     /// <param name="choice">The user's answer to an earlier prompt, if any. It is used only when the time is ambiguous.</param>
@@ -82,9 +85,9 @@ public static class LocalTimeEntry
             var message = string.Format(
                 CultureInfo.InvariantCulture,
                 "{0} does not exist on {1}: the clocks went forward. Did you mean {2}?",
-                wallClock.ToString(TimeFormat, CultureInfo.InvariantCulture),
+                wallClock.ToString(policy.TimePattern, CultureInfo.InvariantCulture),
                 wallClock.ToString("d MMMM yyyy", CultureInfo.InvariantCulture),
-                Label(shifted, zone));
+                Label(shifted, zone, policy.TimePattern));
             return new LocalTimeEntryResult(null, LocalTimeEntryProblem.Nonexistent, message, shifted);
         }
 
@@ -100,11 +103,11 @@ public static class LocalTimeEntry
             if (taken is { } c)
                 return new LocalTimeEntryResult(AgencyLocalTime.FromLocal(wallClock, zone, c), LocalTimeEntryProblem.None, null);
 
-            var options = AmbiguousOptions(wallClock, zone);
+            var options = AmbiguousOptions(wallClock, zone, policy.TimePattern);
             var message = string.Format(
                 CultureInfo.InvariantCulture,
                 "{0} on {1} happened twice: the clocks went back. Choose {2} (the first) or {3} (the second).",
-                wallClock.ToString(TimeFormat, CultureInfo.InvariantCulture),
+                wallClock.ToString(policy.TimePattern, CultureInfo.InvariantCulture),
                 wallClock.ToString("d MMMM yyyy", CultureInfo.InvariantCulture),
                 options[0].Label,
                 options[1].Label);
@@ -118,22 +121,25 @@ public static class LocalTimeEntry
     /// The two instants an ambiguous wall-clock time can mean, first (daylight) then second (standard). Empty when the
     /// time is not ambiguous in the zone.
     /// </summary>
-    public static IReadOnlyList<AmbiguousTimeOption> AmbiguousOptions(DateTime local, TimeZoneInfo zone)
+    /// <param name="timePattern">How to write the time of day; a 24-hour clock ("HH:mm") when null.</param>
+    public static IReadOnlyList<AmbiguousTimeOption> AmbiguousOptions(DateTime local, TimeZoneInfo zone, string? timePattern = null)
     {
+        timePattern ??= TimeDisplayFormats.TimePattern(null);
         if (!AgencyLocalTime.IsAmbiguous(local, zone))
             return [];
 
         var first = AgencyLocalTime.FromLocal(local, zone, AmbiguousTimeChoice.Daylight);
         var second = AgencyLocalTime.FromLocal(local, zone, AmbiguousTimeChoice.Standard);
-        var time = first.Local.ToString(TimeFormat, CultureInfo.InvariantCulture);
+        var time = first.Local.ToString(timePattern, CultureInfo.InvariantCulture);
         return
         [
-            new AmbiguousTimeOption(AmbiguousTimeChoice.Daylight, Label(first, zone), $"the first {time}, before the clocks went back"),
-            new AmbiguousTimeOption(AmbiguousTimeChoice.Standard, Label(second, zone), $"the second {time}, after the clocks went back"),
+            new AmbiguousTimeOption(AmbiguousTimeChoice.Daylight, Label(first, zone, timePattern), $"the first {time}, before the clocks went back"),
+            new AmbiguousTimeOption(AmbiguousTimeChoice.Standard, Label(second, zone, timePattern), $"the second {time}, after the clocks went back"),
         ];
     }
 
     /// <summary>"03:30 CDT": the wall-clock time and the zone's abbreviation at that instant.</summary>
-    public static string Label(AgencyLocalTime time, TimeZoneInfo zone)
-        => $"{time.Local.ToString(TimeFormat, CultureInfo.InvariantCulture)} {AgencyTimeZone.Abbreviation(zone, time.Utc)}";
+    /// <param name="timePattern">How to write the time of day; a 24-hour clock ("HH:mm") when null.</param>
+    public static string Label(AgencyLocalTime time, TimeZoneInfo zone, string? timePattern = null)
+        => $"{time.Local.ToString(timePattern ?? TimeDisplayFormats.TimePattern(null), CultureInfo.InvariantCulture)} {AgencyTimeZone.Abbreviation(zone, time.Utc)}";
 }

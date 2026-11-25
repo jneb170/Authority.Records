@@ -16,13 +16,15 @@ namespace Modules.Records.Application.Cases.Filing;
 /// </summary>
 public static class FilingPacketBuilder
 {
-    /// <summary>A record's time as printed on the packet: its own wall-clock time and zone label (#134).</summary>
-    private static string RecordTimeText(AgencyLocalTime time, bool timeUnknown) => timeUnknown
-        ? $"{time.Local.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture)} (time unknown)"
-        : $"{time.Local.ToString(DateTimeFormat, CultureInfo.InvariantCulture)} {time.ZoneLabel}";
+    /// <summary>
+    /// A record's time as printed on the packet: its own wall-clock time and zone label (#134), on the agency's
+    /// 24- or 12-hour clock (<paramref name="dateTimePattern"/>).
+    /// </summary>
+    private static string RecordTimeText(AgencyLocalTime time, bool timeUnknown, string dateTimePattern) => timeUnknown
+        ? $"{time.Local.ToString(DateFormat, CultureInfo.InvariantCulture)} (time unknown)"
+        : $"{time.Local.ToString(dateTimePattern, CultureInfo.InvariantCulture)} {time.ZoneLabel}";
 
     private const string DateFormat = "MM/dd/yyyy";
-    private const string DateTimeFormat = "MM/dd/yyyy HH:mm";
 
     /// <param name="disclosure">The disclosure being sent; null for a draft's preview.</param>
     /// <param name="items">What this disclosure carries: everything at filing, the new and changed items later.</param>
@@ -43,8 +45,14 @@ public static class FilingPacketBuilder
         // Juvenile age and the disclosure law cited depend on the agency's state.
         var state = await AgencyStateSettings.GetAsync(db, caseRecord.AgencyId, cancellationToken);
         var adultAge = state.AdultCriminalAge;
-        string Local(DateTime utc, string format = DateTimeFormat)
-            => TimeZoneInfo.ConvertTimeFromUtc(CaseCommandSupport.AsUtc(utc), zone).ToString(format, CultureInfo.InvariantCulture);
+        // Times are written on the agency's 24- or 12-hour clock, as its screens show them.
+        var timeDisplay = await db.AgencyConfigurations.AsNoTracking()
+            .Where(c => c.AgencyId == caseRecord.AgencyId && c.Key == ConfigurationKeys.TimeDisplayFormat)
+            .Select(c => c.Value)
+            .FirstOrDefaultAsync(cancellationToken);
+        var dateTimePattern = TimeDisplayFormats.DateTimePattern(timeDisplay);
+        string Local(DateTime utc, string? format = null)
+            => TimeZoneInfo.ConvertTimeFromUtc(CaseCommandSupport.AsUtc(utc), zone).ToString(format ?? dateTimePattern, CultureInfo.InvariantCulture);
 
         var incident = await db.Incidents.AsNoTracking()
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
@@ -259,12 +267,12 @@ public static class FilingPacketBuilder
                     arrest.ArrestNum,
                     // #134: printed in the zone the arrest was entered in, with that zone's label, which may differ
                     // from the packet's zone after a change to the agency's setting.
-                    RecordTimeText(RecordTimes.Read(arrest.ArrestedAtUtc, arrest.ArrestedAtOffsetMinutes, arrest.TimeZoneId, arrest.ArrestedAt, zone), arrest.ArrestedAtTimeUnknown),
+                    RecordTimeText(RecordTimes.Read(arrest.ArrestedAtUtc, arrest.ArrestedAtOffsetMinutes, arrest.TimeZoneId, arrest.ArrestedAt, zone), arrest.ArrestedAtTimeUnknown, dateTimePattern),
                     arrest.LocationId is { } al && locations.TryGetValue(al, out var arrestLocation) ? Address(arrestLocation) : null,
                     arrest.CreatedBy == Guid.Empty ? null : UserName(arrest.CreatedBy)),
             charges,
             new FilingPacketOffense(
-                offenseTime is { } offense ? RecordTimeText(offense, timeUnknown: false) : null,
+                offenseTime is { } offense ? RecordTimeText(offense, timeUnknown: false, dateTimePattern) : null,
                 incident.LocationId is { } il && locations.TryGetValue(il, out var incidentLocation) ? Address(incidentLocation) : null,
                 incident.Description),
             officers,

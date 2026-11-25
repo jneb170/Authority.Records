@@ -85,7 +85,7 @@ else if (_incident is not null)
         <div class="alert alert-danger py-2 mb-3 record-void-banner" role="alert">
             <div><i class="bi bi-slash-circle-fill me-1"></i><strong>Voided incident</strong> — this record is void and read only.</div>
             <div class="small mt-1">
-                Voided@(_voidedByName is null ? "" : $" by {_voidedByName}")@(_incident.VoidedAtUtc.HasValue ? $" on {Clock.Format(_incident.VoidedAtUtc.Value, "MM/dd/yyyy HH:mm", withZone: true)}" : "").
+                Voided@(_voidedByName is null ? "" : $" by {_voidedByName}")@(_incident.VoidedAtUtc.HasValue ? $" on {Clock.Format(_incident.VoidedAtUtc.Value, Clock.DateTimePattern, withZone: true)}" : "").
                 Reason: <span class="record-void-reason">@_incident.VoidReason</span>
             </div>
         </div>
@@ -107,7 +107,7 @@ else if (_incident is not null)
     else if (_incident.Status == nameof(RecordStatus.Open) && _incident.ReopenedAtUtc.HasValue)
     {
         <div class="alert alert-info py-2 mb-3 record-reopened-banner" role="status">
-            <i class="bi bi-arrow-counterclockwise me-1"></i><strong>Reopened</strong>@(_reopenedByName is null ? "" : $" by {_reopenedByName}") on @Clock.Format(_incident.ReopenedAtUtc.Value, "MM/dd/yyyy HH:mm", withZone: true).
+            <i class="bi bi-arrow-counterclockwise me-1"></i><strong>Reopened</strong>@(_reopenedByName is null ? "" : $" by {_reopenedByName}") on @Clock.Format(_incident.ReopenedAtUtc.Value, Clock.DateTimePattern, withZone: true).
             Reason: <span class="record-reopen-reason">@_incident.ReopenReason</span>
         </div>
     }
@@ -296,7 +296,7 @@ else if (_incident is not null)
                         {
                             <div class="form-control-plaintext form-control-sm ps-0">
                                 @(_editOccurredOn is { } shown
-                                    ? Clock.FormatRecordTime(shown, _incident?.OccurredOnOffsetMinutes, _incident?.OccurredOnTimeZoneId, "MM/dd/yyyy HH:mm")
+                                    ? Clock.FormatRecordTime(shown, _incident?.OccurredOnOffsetMinutes, _incident?.OccurredOnTimeZoneId, Clock.DateTimePattern)
                                     : "—")
                             </div>
                         }

@@ -50,6 +50,11 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .WithMessage($"NonexistentLocalTime must be one of: {string.Join(", ", NonexistentLocalTimeModes.All)}.");
 
         RuleFor(x => x.Value)
+            .Must(v => TimeDisplayFormats.All.Contains(v?.Trim()))
+            .When(x => x.Key == ConfigurationKeys.TimeDisplayFormat)
+            .WithMessage($"TimeDisplayFormat must be one of: {string.Join(", ", TimeDisplayFormats.All)}.");
+
+        RuleFor(x => x.Value)
             .Must(v => UsStates.Normalize(v) is not null)
             .When(x => x.Key == ConfigurationKeys.AgencyState)
             .WithMessage("AgencyState must be a two-letter US state or territory code, for example TX.");

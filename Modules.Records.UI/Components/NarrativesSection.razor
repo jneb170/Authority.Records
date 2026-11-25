@@ -83,7 +83,7 @@
                                     }
                                 </div>
                                 <div class="small text-muted" style="white-space: pre-wrap;">@n.Content</div>
-                                <div class="small text-muted mt-1">#@n.RecordNumber · updated @Clock.Format(n.UpdatedAtUtc, "g", withZone: true)</div>
+                                <div class="small text-muted mt-1">#@n.RecordNumber · updated @Clock.Format(n.UpdatedAtUtc, Clock.DateTimePattern, withZone: true)</div>
                             </div>
                             @if (CanModify && _editingId is null && !_adding && (CanEditItem?.Invoke(n) ?? true))
                             {

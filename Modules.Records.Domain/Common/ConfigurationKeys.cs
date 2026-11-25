@@ -147,6 +147,15 @@ public static class ConfigurationKeys
     public const string NonexistentLocalTime = "NonexistentLocalTime";
 
     /// <summary>
+    /// Whether times are shown on a 24-hour or 12-hour clock: one of <see cref="TimeDisplayFormats"/>, "24h"
+    /// (default) or "12h" (#134, decided in #196). It applies to times the app writes out: on screen, in prints
+    /// and in the prosecutor filing packet. It does not change the Texas citation, which keeps its printed AM and
+    /// PM boxes, or the date-and-time entry boxes, whose clock the browser chooses from the user's language
+    /// settings.
+    /// </summary>
+    public const string TimeDisplayFormat = "TimeDisplayFormat";
+
+    /// <summary>
     /// Two-letter USPS code of the state whose law the agency works under. It switches on the features
     /// built for one state (see <see cref="StateProfile"/>): for Texas, the Uniform Traffic Citation
     /// print, the DPS offense code list and UCR Offense Code Table imports, and the Texas prosecutor

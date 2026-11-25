@@ -89,7 +89,7 @@
         if (m.SameLocationNearTime)
             yield return m.MinutesApart is 0 ? "same location, same time" : $"same location, {m.MinutesApart} min apart";
         if (m.OccurredOnUtc is { } occurred)
-            yield return "occurred " + Clock.Format(occurred, "MM/dd/yyyy HH:mm", withZone: true);
+            yield return "occurred " + Clock.Format(occurred, Clock.DateTimePattern, withZone: true);
         if (!string.IsNullOrWhiteSpace(m.Location))
             yield return m.Location!;
     }

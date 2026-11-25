@@ -57,6 +57,15 @@ public interface IAgencyClock
     LocalTimeEntryPolicy EntryPolicy { get; }
 
     /// <summary>
+    /// The pattern for a time of day under the agency's <see cref="ConfigurationKeys.TimeDisplayFormat"/>: "HH:mm"
+    /// (the default) or "h:mm tt". Pass it, or <see cref="DateTimePattern"/>, wherever a screen shows a time.
+    /// </summary>
+    string TimePattern { get; }
+
+    /// <summary>The pattern for a date and time: "MM/dd/yyyy" followed by <see cref="TimePattern"/>.</summary>
+    string DateTimePattern { get; }
+
+    /// <summary>
     /// Reads a wall-clock time typed on a screen labelled with <see cref="TimeZone"/>, under <see cref="EntryPolicy"/>,
     /// as the save will read it on the server (#134). A screen prompts when the result is not resolved.
     /// </summary>
@@ -92,6 +101,10 @@ public sealed class AgencyClock(IAgencyConfigurationService configService, ILogg
 
     public LocalTimeEntryPolicy EntryPolicy { get; private set; } = LocalTimeEntryPolicy.Default;
 
+    public string TimePattern => EntryPolicy.TimePattern;
+
+    public string DateTimePattern => TimeDisplayFormats.DateTimePattern(EntryPolicy.TimeDisplay);
+
     public Task EnsureLoadedAsync() => _loading ??= LoadAsync();
 
     public void Reset() => _loading = null;
@@ -121,6 +134,18 @@ public sealed class AgencyClock(IAgencyConfigurationService configService, ILogg
         {
             logger.LogDebug(ex, "Could not load the agency's time entry settings; using the defaults.");
             EntryPolicy = LocalTimeEntryPolicy.Default;
+        }
+
+        try
+        {
+            // Separately again, so a failed display lookup only falls back to the 24-hour clock and keeps the entry
+            // settings above, which must match what the server's validation applies.
+            var timeDisplay = await configService.GetAsync(ConfigurationKeys.TimeDisplayFormat);
+            EntryPolicy = EntryPolicy with { TimeDisplay = TimeDisplayFormats.Normalize(timeDisplay?.Value) };
+        }
+        catch (Exception ex)
+        {
+            logger.LogDebug(ex, "Could not load the agency's time display setting; using the 24-hour clock.");
         }
     }
 
@@ -158,11 +183,11 @@ public sealed class AgencyClock(IAgencyConfigurationService configService, ILogg
         if (AgencyLocalTime.FromStored(utc, offsetMinutes, timeZoneId) is not { } stored)
             return Format(utc, format, withZone: true);
 
-        return $"{stored.Local.ToString(format, CultureInfo.CurrentCulture)} {stored.ZoneLabel}";
+        return $"{stored.Local.ToString(format, CultureInfo.InvariantCulture)} {stored.ZoneLabel}";
     }
 
     public string FormatWallClock(DateTime wallClock, string? storedZoneLabel, string format)
-        => $"{wallClock.ToString(format, CultureInfo.CurrentCulture)} {storedZoneLabel ?? ZoneLabel(wallClock)}";
+        => $"{wallClock.ToString(format, CultureInfo.InvariantCulture)} {storedZoneLabel ?? ZoneLabel(wallClock)}";
 
     internal static DateTime ToAgencyTime(DateTime utc, TimeZoneInfo zone)
         // EF materializes SQLite DateTimes as Kind=Unspecified; they are stored as UTC. ConvertTimeFromUtc throws
@@ -174,7 +199,9 @@ public sealed class AgencyClock(IAgencyConfigurationService configService, ILogg
     internal static string Format(DateTime utc, string format, TimeZoneInfo zone, bool withZone)
     {
         var local = ToAgencyTime(utc, zone);
-        var text = local.ToString(format, CultureInfo.CurrentCulture);
+        // Invariant, as the filing packet and the daylight-saving prompts are: the pattern fixes the layout, so
+        // "AM"/"PM" and the "/" date separator don't change with the server's culture.
+        var text = local.ToString(format, CultureInfo.InvariantCulture);
         if (!withZone)
             return text;
 
