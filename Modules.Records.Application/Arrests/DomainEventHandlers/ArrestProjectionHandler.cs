@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
 
@@ -68,9 +69,12 @@ public sealed class ArrestProjectionHandler :
 
         readModel.ApplyDetailsChanged(notification.NameId, notification.ArrestedAt, notification.ArrestTypeId, notification.ArrestNum, notification.PrimaryIncidentId);
         readModel.ApplyLocationChanged(notification.LocationId);
-        // #134: a payload written before step 2 carries no zone, and leaves the columns as they are.
+        // #134: a payload written before step 2 carries no zone or instant. Its ArrestedAt may differ from the one
+        // the instant was taken for, so the instant is recomputed in the zone the read model holds (idempotent).
         if (notification.TimeZoneId is not null)
             readModel.ApplyRecordedTime(notification.ArrestedAtUtc, notification.ArrestedAtOffsetMinutes, notification.TimeZoneId, notification.ArrestedAtTimeUnknown);
+        else if (ReplayedRecordTime.FromWallClock(notification.ArrestedAt, readModel.TimeZoneId) is { } replayed)
+            readModel.ApplyRecordedTime(replayed.Utc, replayed.OffsetMinutes, readModel.TimeZoneId, RecordTimeZone.IsTimeNotEntered(notification.ArrestedAt));
         readModel.ApplyModifiedAudit(notification.ModifiedBy, notification.OccurredOnUtc);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

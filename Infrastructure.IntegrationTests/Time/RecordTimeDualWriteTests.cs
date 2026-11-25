@@ -1,7 +1,10 @@
+using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Arrests.Commands.UpdateArrestDetails;
 using Modules.Records.Application.Citations.Commands.UpdateCitationDetails;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
+using Modules.Records.Domain.DomainEvents;
 
 namespace Infrastructure.IntegrationTests.Time;
 
@@ -166,6 +169,43 @@ public sealed class RecordTimeDualWriteTests : RecordTimeHarness
         var newIncident = await CreateIncidentAsync(Utc(2025, 7, 4, 19, 30));
         Assert.Equal(("America/Denver", Utc(2025, 7, 4, 20, 30), (short?)-360), (newArrest.TimeZoneId, AsUtc(newArrest.ArrestedAtUtc), newArrest.ArrestedAtOffsetMinutes));
         Assert.Equal(("America/Denver", (short?)-360), (newIncident.TimeZoneId, newIncident.OccurredOnOffsetMinutes));
+    }
+
+    /// <summary>
+    /// A details-updated payload written before step 2 has the old time column but no zone. Replayed, it must not
+    /// leave the read model's offset or instant from another time beside it; replayed twice, it writes the same.
+    /// </summary>
+    [Fact]
+    public async Task ReplayingAnOldPayload_RecomputesTheReadModelsOffsetAndInstant_InItsZone_Idempotently()
+    {
+        var nameId = await CreateNameAsync();
+        var incident = await CreateIncidentAsync(Utc(2025, 7, 4, 19, 30));          // 14:30 CDT
+        var arrest = await CreateArrestAsync(Local(2025, 7, 4, 14, 30), nameId);
+        var citation = await CreateCitationAsync(Local(2025, 7, 4, 14, 30));
+
+        for (var replay = 0; replay < 2; replay++)
+        {
+            await Publish(new IncidentDetailsUpdatedDomainEvent(incident.Id, incident.Details, OccurredOn: Utc(2025, 1, 15, 16, 0)));
+            await Publish(new ArrestDetailsUpdatedDomainEvent(arrest.Id, nameId, Local(2025, 1, 10, 9, 0), null, arrest.ArrestNum, null, null, null));
+            await Publish(new CitationDetailsUpdatedDomainEvent(citation.Id, "Speeding", Local(2025, 1, 10, 0, 0), null, citation.CitationNum, null, null, null));
+
+            var incidentRm = await Query(db => db.IncidentReadModels.AsNoTracking().SingleAsync(r => r.Id == incident.Id));
+            Assert.Equal((Utc(2025, 1, 15, 16, 0), (short?)-360, "America/Chicago"), (AsUtc(incidentRm.OccurredOn), incidentRm.OccurredOnOffsetMinutes, incidentRm.TimeZoneId));
+
+            var arrestRm = await Query(db => db.ArrestReadModels.AsNoTracking().SingleAsync(r => r.Id == arrest.Id));
+            Assert.Equal((Utc(2025, 1, 10, 15, 0), (short?)-360, "America/Chicago", false),
+                         (AsUtc(arrestRm.ArrestedAtUtc), arrestRm.ArrestedAtOffsetMinutes, arrestRm.TimeZoneId, arrestRm.ArrestedAtTimeUnknown));
+
+            var citationRm = await Query(db => db.CitationReadModels.AsNoTracking().SingleAsync(r => r.Id == citation.Id));
+            Assert.Equal((Utc(2025, 1, 10, 6, 0), (short?)-360, "America/Chicago", "America/Chicago", true),
+                         (AsUtc(citationRm.IssuedAtUtc), citationRm.IssuedAtOffsetMinutes, citationRm.TimeZoneId, citationRm.CourtAppearanceTimeZoneId, citationRm.IssuedAtTimeUnknown));
+        }
+    }
+
+    private async Task Publish(INotification notification)
+    {
+        using var scope = Provider.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<IPublisher>().Publish(notification);
     }
 
     private static DateTime AsUtc(DateTime? value) => DateTime.SpecifyKind(value!.Value, DateTimeKind.Utc);

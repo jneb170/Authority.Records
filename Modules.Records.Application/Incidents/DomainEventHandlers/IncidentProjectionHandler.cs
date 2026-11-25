@@ -64,9 +64,12 @@ public sealed class IncidentProjectionHandler :
 
         readModel.ApplyDetailsChanged(notification.Details);
         readModel.ApplyOccurredOnChanged(notification.OccurredOn);
-        // #134: a payload written before step 2 carries no zone, and leaves the columns as they are.
+        // #134: a payload written before step 2 carries no zone. Its OccurredOn may differ from the one the offset
+        // was taken for, so the offset is recomputed in the zone the read model holds (idempotent).
         if (notification.TimeZoneId is not null)
             readModel.ApplyRecordedTime(notification.OccurredOnOffsetMinutes, notification.TimeZoneId);
+        else
+            readModel.ApplyRecordedTime(ReplayedRecordTime.IncidentOffset(notification.OccurredOn, readModel.TimeZoneId), readModel.TimeZoneId);
         readModel.ApplyLocationChanged(notification.LocationId);
         readModel.ApplyModifiedAudit(notification.ModifiedBy, notification.OccurredOnUtc);
         await _dbContext.SaveChangesAsync(cancellationToken);
