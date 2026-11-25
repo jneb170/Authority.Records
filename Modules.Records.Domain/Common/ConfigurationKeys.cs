@@ -175,6 +175,23 @@ public static class ConfigurationKeys
     public const string NameDuplicateStrongMatch = "NameDuplicateStrongMatch";
 
     /// <summary>
+    /// How close in time, in minutes, an existing incident at the same location has to have occurred
+    /// for a new one to be flagged as a possible duplicate report of the same call (roadmap 2.7). The
+    /// warning never stops the report. A whole number from 0 to 1440, where 0 checks only the CFS
+    /// number; defaults to <see cref="DefaultIncidentDuplicateWindowMinutes"/> when unset or unparsable.
+    /// </summary>
+    public const string IncidentDuplicateWindowMinutes = "IncidentDuplicateWindowMinutes";
+
+    /// <summary>
+    /// Fallback for <see cref="IncidentDuplicateWindowMinutes"/>: an hour either side, long enough for
+    /// two officers' differing estimates of when the same call happened.
+    /// </summary>
+    public const int DefaultIncidentDuplicateWindowMinutes = 60;
+
+    /// <summary>The largest <see cref="IncidentDuplicateWindowMinutes"/>: a day either side.</summary>
+    public const int MaxIncidentDuplicateWindowMinutes = 1440;
+
+    /// <summary>
     /// What happens when an incident report is opened. One of <see cref="CaseIntakeModes"/>:
     /// "Queue" (default) opens an unassigned case for a supervisor to screen and assign;
     /// "ReportingOfficer" opens it already assigned to the officer who wrote the report, which

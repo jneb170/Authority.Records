@@ -115,6 +115,8 @@ builder.Services.AddScoped<INarrativeService, NarrativeService>();
 builder.Services.AddScoped<IRecordLockService, RecordLockService>();
 builder.Services.AddScoped<IReportPersonService, ReportPersonService>();
 builder.Services.AddScoped<IIncidentNibrsService, IncidentNibrsService>();
+builder.Services.AddScoped<IDriversLicenseScanService, DriversLicenseScanService>();
+builder.Services.AddScoped<IIncidentDuplicateCheckService, IncidentDuplicateCheckService>();
 builder.Services.AddScoped<Modules.Records.UI.Printing.ICitationTexasPrintModelBuilder, Modules.Records.UI.Printing.CitationTexasPrintModelBuilder>();
 builder.Services.AddScoped<IKeyboardShortcutService, KeyboardShortcutService>();
 builder.Services.AddScoped<IHotkeyConfigService, HotkeyConfigService>();

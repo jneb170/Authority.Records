@@ -320,6 +320,13 @@ else if (_incident is not null)
         </div>
     </div>
 
+    @* Another report of the same call (roadmap 2.7), while a new report is being written. *@
+    @if (_modifyMode && _incident.Status == nameof(RecordStatus.Draft))
+    {
+        <IncidentDuplicateWarning CfsNumber="@_editVm.CFSNum" LocationId="@_editLocationId"
+                                  OccurredOnUtc="@_editOccurredOn" ExcludeIncidentId="@_incident.Id" />
+    }
+
     <LocationSearchModal Visible="_showLocationModal"
                          CurrentLocationId="_editLocationId"
                          OnSelected="OnLocationSelected"

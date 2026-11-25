@@ -1,0 +1,167 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Names.Commands.AcquireNameLock;
+using Modules.Records.Application.Names.Commands.CreateName;
+using Modules.Records.Application.Names.DriversLicenseScan;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
+
+namespace Infrastructure.IntegrationTests.MasterIndices;
+
+/// <summary>
+/// Driver licence scan to prefill (roadmap 2.1) through the real pipeline: the scan maps to the
+/// agency's own picklist rows, a name created from it still goes through the duplicate check on
+/// create, and the card's address is added to the name from the location index.
+/// </summary>
+public sealed class DriversLicenseScanFlowTests : MasterIndexHarness
+{
+    private const string Lf = "\n";
+
+    /// <summary>A version 10 Texas licence for an invented person, as a wedge scanner types it.</summary>
+    private static string Scan(string number = "41872256", string last = "SAMPLE", string street = "123 MAIN ST") =>
+        "@" + Lf + "\u001e" + "\r" + "ANSI 636015100001DL00310240"
+        + "DLDAQ" + number + Lf + "DCS" + last + Lf + "DACJOHN" + Lf + "DADQUINCY" + Lf
+        + "DBB01311990" + Lf + "DBA04152030" + Lf + "DBD04152022" + Lf + "DBC1" + Lf + "DAYBRO" + Lf
+        + "DAZBLK" + Lf + "DAU070 IN" + Lf + "DAG" + street + Lf + "DAIAUSTIN" + Lf + "DAJTX" + Lf
+        + "DAK787011234  " + Lf + "DCGUSA" + Lf + "DDEN" + Lf + "DDFN" + Lf + "DDGN" + "\r";
+
+    private async Task<Guid> SeedStateAsync(string code, string label)
+    {
+        await using var db = CreateDb();
+        var item = new PicklistItem(JurisdictionId, AgencyA, PicklistTypes.State, code, label, 1);
+        db.PicklistItems.Add(item);
+        await db.SaveChangesAsync();
+        return item.Id;
+    }
+
+    private static CreateNameCommand FromScan(DriversLicenseScanDto s) =>
+        new(NameTypes.Person, s.LastName!, s.FirstName, s.MiddleName, s.SexId, s.RaceId, s.DateOfBirth,
+            s.DriversLicenseNumber, s.DriversLicenseStateId, s.HeightInches, s.WeightLbs, s.HairColorId,
+            s.EyeColorId, s.SuffixId, null, null, null, null, false, null);
+
+    [Fact]
+    public async Task Scan_MapsToTheAgencysOwnPicklistRows()
+    {
+        var male = await RoleAsync(PicklistTypes.Sex, "M");
+        var brown = await RoleAsync(PicklistTypes.EyeColor, "BRO");
+        var black = await RoleAsync(PicklistTypes.HairColor, "BLK");
+        var texas = await SeedStateAsync("TX", "Texas");
+
+        var scan = await Send(new ReadDriversLicenseScanQuery(Scan()));
+
+        Assert.True(scan.Success, scan.Error);
+        Assert.Equal(("SAMPLE", "JOHN", "QUINCY"), (scan.LastName, scan.FirstName, scan.MiddleName));
+        Assert.Equal(new DateTime(1990, 1, 31), scan.DateOfBirth);
+        Assert.Equal(male, scan.SexId);
+        Assert.Equal(brown, scan.EyeColorId);
+        Assert.Equal(black, scan.HairColorId);
+        Assert.Equal(texas, scan.DriversLicenseStateId);
+        Assert.Equal("41872256", scan.DriversLicenseNumber);
+        Assert.Equal(70, scan.HeightInches);
+        Assert.Equal(texas, scan.Address!.StateId);
+    }
+
+    [Fact]
+    public async Task AnotherAgencysPicklist_IsNotUsed()
+    {
+        await RoleAsync(PicklistTypes.Sex, "M"); // agency A's rows
+
+        ActAs(UserB, AgencyB);
+        var scan = await Send(new ReadDriversLicenseScanQuery(Scan()));
+
+        Assert.True(scan.Success);
+        Assert.Null(scan.SexId);
+        Assert.Contains("M is not an active choice", Assert.Single(scan.Fields, f => f.Label == "Sex").Note);
+    }
+
+    [Fact]
+    public async Task UnusableScan_ComesBackAsAReason_NotAnError()
+    {
+        var scan = await Send(new ReadDriversLicenseScanQuery("not a barcode at all"));
+
+        Assert.False(scan.Success);
+        Assert.Equal(AamvaBarcodeParser.NotALicenseMessage, scan.Error);
+    }
+
+    [Fact]
+    public async Task NameCreatedFromAScan_StillGoesThroughTheDuplicateCheck()
+    {
+        await RoleAsync(PicklistTypes.Sex, "M");
+        await SeedStateAsync("TX", "Texas");
+        var first = await Send(FromScan(await Send(new ReadDriversLicenseScanQuery(Scan()))));
+
+        // The same card scanned again for a new record: the same licence, state and name block.
+        var again = await Send(new ReadDriversLicenseScanQuery(Scan()));
+        var refused = await Assert.ThrowsAsync<PossibleDuplicateNameException>(() => Send(FromScan(again)));
+
+        Assert.True(refused.IsBlocked);
+        Assert.Equal(first.RecordNumber, Assert.Single(refused.Matches).Candidate.RecordNumber);
+    }
+
+    [Fact]
+    public async Task LicenceAddress_IsAddedFromTheLocationIndex_AsOfTheIssueDate_WithNoType()
+    {
+        var texas = await SeedStateAsync("TX", "Texas");
+        var nameId = await CreateNameAsync("Sample", "John");
+        await Send(new AcquireNameLockCommand(nameId));
+
+        var result = await Send(new AddLicenseAddressToNameCommand(
+            nameId, "123 Main St", "Apt 4", "Austin", texas, "78701-1234", null, new DateTime(2022, 4, 15)));
+
+        Assert.True(result.LocationCreated);
+        await using var db = CreateDb();
+        var location = await db.Locations.SingleAsync(l => l.RecordNumber == result.LocationRecordNumber);
+        Assert.Equal(("123", "Austin", "Apt 4", "78701-1234", texas), (location.StreetNumber, location.City, location.AptSuite, location.Zip, location.StateId));
+        var name = await db.Names.Include(n => n.Addresses).SingleAsync(n => n.Id == nameId);
+        var address = Assert.Single(name.Addresses);
+        Assert.Equal(result.AddressId, address.Id);
+        Assert.Equal(location.Id, address.LocationId);
+        Assert.Null(address.AddressTypeId);
+        Assert.Equal(new DateTime(2022, 4, 15), address.FromDate);
+        Assert.Null(address.ToDate);
+    }
+
+    [Fact]
+    public async Task LicenceAddress_AlreadyInTheIndex_IsReused()
+    {
+        var first = await CreateNameAsync("Sample", "John");
+        var second = await CreateNameAsync("Sample", "Jane");
+        await Send(new AcquireNameLockCommand(first));
+        await Send(new AcquireNameLockCommand(second));
+
+        var a = await Send(new AddLicenseAddressToNameCommand(first, "123 Main St", null, "Austin", null, "78701", null, null));
+        var b = await Send(new AddLicenseAddressToNameCommand(second, "123  MAIN ST", null, "AUSTIN", null, "78701-1234", null, null));
+        var elsewhere = await Send(new AddLicenseAddressToNameCommand(second, "125 Main St", null, "Austin", null, "78701", null, null));
+
+        Assert.True(a.LocationCreated);
+        Assert.False(b.LocationCreated);
+        Assert.Equal(a.LocationRecordNumber, b.LocationRecordNumber);
+        Assert.True(elsewhere.LocationCreated);
+        await using var db = CreateDb();
+        Assert.Equal(2, await db.Locations.CountAsync());
+    }
+
+    [Fact]
+    public async Task LicenceAddress_IsRefused_WhileAnotherUserHoldsTheNamesLock()
+    {
+        var nameId = await CreateNameAsync("Sample", "John");
+        await Send(new AcquireNameLockCommand(nameId));
+
+        ActAs(UserB, AgencyB);
+        await Assert.ThrowsAsync<DomainException>(() => Send(
+            new AddLicenseAddressToNameCommand(nameId, "123 Main St", null, "Austin", null, null, null, null)));
+
+        await using var db = CreateDb();
+        Assert.Equal(0, await db.Locations.CountAsync());
+    }
+
+    [Fact]
+    public async Task LicenceAddress_WithAFutureIssueDate_IsRefused()
+    {
+        var nameId = await CreateNameAsync("Sample", "John");
+        await Send(new AcquireNameLockCommand(nameId));
+
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(
+            new AddLicenseAddressToNameCommand(nameId, "123 Main St", null, "Austin", null, null, null, DateTime.UtcNow.AddDays(3))));
+    }
+}
