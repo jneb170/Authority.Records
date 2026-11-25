@@ -11,6 +11,12 @@ public sealed class ArrestReadModel
     public Guid AgencyId { get; private set; }
     public Guid? NameId { get; private set; }
     public DateTime ArrestedAt { get; private set; }
+
+    // #134 step 2, copied from the arrest: ArrestedAt as UTC plus offset and zone. Readers use ArrestedAt until step 4.
+    public DateTime? ArrestedAtUtc { get; private set; }
+    public short? ArrestedAtOffsetMinutes { get; private set; }
+    public string? TimeZoneId { get; private set; }
+    public bool ArrestedAtTimeUnknown { get; private set; }
     public string Status { get; private set; } = string.Empty;
     public bool IsLocked { get; private set; }
     public Guid? LockedByUserId { get; private set; }

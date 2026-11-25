@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
 namespace Shared.Infrastructure.Persistence.Configurations
@@ -28,6 +29,10 @@ namespace Shared.Infrastructure.Persistence.Configurations
                    .IsRequired(false);
 
             builder.Property(x => x.LocationId).IsRequired(false);
+
+            // #134 step 2: IssueDate as UTC plus offset and zone, and the court appearance's zone, dual-written.
+            builder.Property(x => x.TimeZoneId).HasMaxLength(RecordTimeZone.MaxIdLength).IsRequired(false);
+            builder.Property(x => x.CourtAppearanceTimeZoneId).HasMaxLength(RecordTimeZone.MaxIdLength).IsRequired(false);
 
             builder.Property(x => x.Status)
                    .HasConversion<int>();

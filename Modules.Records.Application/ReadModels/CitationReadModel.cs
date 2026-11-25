@@ -11,6 +11,14 @@ public sealed class CitationReadModel
     public Guid? DefendantNameId { get; private set; }
     public string Description { get; private set; } = string.Empty;
     public DateTime IssueDate { get; private set; }
+
+    // #134 step 2, copied from the citation: IssueDate as UTC plus offset and zone, and the court appearance's
+    // zone. Readers use IssueDate until step 4.
+    public DateTime? IssuedAtUtc { get; private set; }
+    public short? IssuedAtOffsetMinutes { get; private set; }
+    public string? TimeZoneId { get; private set; }
+    public string? CourtAppearanceTimeZoneId { get; private set; }
+    public bool IssuedAtTimeUnknown { get; private set; }
     public bool IsIssued { get; private set; }
     public bool IsLocked { get; private set; }
     public Guid? LockedByUserId { get; private set; }

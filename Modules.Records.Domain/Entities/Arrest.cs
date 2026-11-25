@@ -15,6 +15,28 @@ namespace Modules.Records.Domain.Entities
         public Guid? NameId { get; private set; }
         /// <summary>When the arrest was made, in the agency's local wall-clock time, as entered on the record screens (not UTC, unlike <c>CreatedAt</c>/<c>ModifiedAt</c>). Display and print it as stored; do not convert it with the agency time zone.</summary>
         public DateTime ArrestedAt { get; private set; }
+
+        /// <summary>
+        /// <see cref="ArrestedAt"/> as a UTC instant, read in <see cref="TimeZoneId"/> (#134, option A). Written
+        /// beside <see cref="ArrestedAt"/>, which readers still use until #134 step 4. Null until backfilled.
+        /// </summary>
+        public DateTime? ArrestedAtUtc { get; private set; }
+
+        /// <summary>UTC offset in minutes at <see cref="ArrestedAtUtc"/> in <see cref="TimeZoneId"/> (-300 for CDT).</summary>
+        public short? ArrestedAtOffsetMinutes { get; private set; }
+
+        /// <summary>
+        /// IANA id of the zone the arrest was entered in. The record keeps it when the agency's
+        /// <c>TimeZoneId</c> setting changes later (#196, question 2). Null until backfilled.
+        /// </summary>
+        public string? TimeZoneId { get; private set; }
+
+        /// <summary>
+        /// No time of day was entered for <see cref="ArrestedAt"/>, which then holds midnight (see
+        /// <see cref="RecordTimeZone.IsTimeNotEntered"/>). NIBRS and the custody clocks must not read it as 00:00.
+        /// </summary>
+        public bool ArrestedAtTimeUnknown { get; private set; }
+
         public bool IsFinalized { get; private set; }
 
         /// <summary>DB-generated auto-increment number. Use this in URLs and display; the GUID is for internal identity.</summary>

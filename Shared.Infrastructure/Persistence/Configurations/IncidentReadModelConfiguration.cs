@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
 namespace Shared.Infrastructure.Persistence.Configurations;
@@ -28,5 +29,7 @@ public sealed class IncidentReadModelConfiguration : IEntityTypeConfiguration<In
         builder.Property(x => x.OccurredOn)
                .HasColumnType("datetime2")
                .IsRequired(false);
+
+        builder.Property(x => x.TimeZoneId).HasMaxLength(RecordTimeZone.MaxIdLength).IsRequired(false);
     }
 }

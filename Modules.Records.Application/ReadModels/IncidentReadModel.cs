@@ -30,6 +30,10 @@ public sealed class IncidentReadModel
     public Guid?  LocationId      { get; private set; }
     public DateTime? OccurredOn   { get; private set; }
 
+    // #134 step 2, copied from the incident: OccurredOn's offset and the zone the incident was entered in.
+    public short?  OccurredOnOffsetMinutes { get; private set; }
+    public string? TimeZoneId              { get; private set; }
+
     // Set when the incident is voided (issue #122); the status column then reads "Voided".
     public string?   VoidReason     { get; private set; }
     public DateTime? VoidedAtUtc    { get; private set; }

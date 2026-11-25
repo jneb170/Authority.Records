@@ -18,6 +18,34 @@ namespace Modules.Records.Domain.Entities
         /// <summary>When the citation was issued, in the agency's local wall-clock time, as entered on the record screens (not UTC, unlike <c>CreatedAt</c>/<c>ModifiedAt</c>). Display and print it as stored; do not convert it with the agency time zone.</summary>
         public DateTime IssueDate { get; private set; }
 
+        /// <summary>
+        /// <see cref="IssueDate"/> as a UTC instant, read in <see cref="TimeZoneId"/> (#134, option A). Written
+        /// beside <see cref="IssueDate"/>, which readers still use until #134 step 4. Null until backfilled.
+        /// </summary>
+        public DateTime? IssuedAtUtc { get; private set; }
+
+        /// <summary>UTC offset in minutes at <see cref="IssuedAtUtc"/> in <see cref="TimeZoneId"/> (-300 for CDT).</summary>
+        public short? IssuedAtOffsetMinutes { get; private set; }
+
+        /// <summary>
+        /// IANA id of the zone the citation was entered in. The record keeps it when the agency's
+        /// <c>TimeZoneId</c> setting changes later (#196, question 2). Null until backfilled.
+        /// </summary>
+        public string? TimeZoneId { get; private set; }
+
+        /// <summary>
+        /// IANA id of the zone the court appearance (<c>CitationOffenseDetails.CourtAppearanceDateTime</c>) is in.
+        /// A future appointment is kept as wall-clock time plus this zone, because the court sets the wall-clock
+        /// time (#196, question 1). The court is taken to be in the citation's own zone.
+        /// </summary>
+        public string? CourtAppearanceTimeZoneId { get; private set; }
+
+        /// <summary>
+        /// No time of day was entered for <see cref="IssueDate"/>, which then holds midnight (see
+        /// <see cref="RecordTimeZone.IsTimeNotEntered"/>).
+        /// </summary>
+        public bool IssuedAtTimeUnknown { get; private set; }
+
         /// <summary>DB-generated auto-increment number. Use this in URLs and display; the GUID is for internal identity.</summary>
         public long RecordNumber { get; private set; }
 
