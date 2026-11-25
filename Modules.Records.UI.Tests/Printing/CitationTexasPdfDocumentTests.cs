@@ -214,6 +214,112 @@ public class CitationTexasPdfDocumentTests
         }
     }
 
+    // ---- The "Sec." blank (issue #124: a charging document never truncates silently) ----
+
+    // What CitationChargeStatutes gives when the citation's own section is blank and several charges are linked.
+    private const string SeveralStatutes =
+        "TRC 545.351(b)(2); TRC 545.060(a)(1); TRC 545.401(a); PC 49.04(a); TRC 521.025(a); HSC 481.121(b)(1); TRC 601.191(a)";
+
+    private static string TooLongSection => string.Join("; ", Enumerable.Repeat(SeveralStatutes, 3));
+
+    [Theory]
+    [InlineData("545.351")]
+    [InlineData("PC 31.03")]
+    [InlineData("")]
+    public void SectionLayout_ShortSection_PrintsInItsBlank_AtTheFormSize(string section)
+    {
+        var layout = CitationTexasPdfDocument.SectionLayout.For(section);
+
+        Assert.True(layout.Inline);
+        Assert.False(layout.NeedsContinuation);
+        Assert.Equal(section, layout.FormText);
+        Assert.Equal(6.6f, layout.FontSize);
+    }
+
+    [Theory]
+    [InlineData("TRC 545.351(b)(2); PC 49.04(a)")]
+    [InlineData(SeveralStatutes)]
+    public void SectionLayout_SeveralStatutes_TakeALineOfTheirOwn_InFull(string section)
+    {
+        var layout = CitationTexasPdfDocument.SectionLayout.For(section);
+
+        Assert.False(layout.Inline);
+        Assert.False(layout.NeedsContinuation);
+        Assert.Equal(section, layout.FormText);
+        Assert.True(layout.FontSize >= 4.6f);
+    }
+
+    [Fact]
+    public void SectionLayout_TooLongForTheForm_GoesToTheContinuationSheet_InFull()
+    {
+        var layout = CitationTexasPdfDocument.SectionLayout.For(TooLongSection);
+
+        Assert.True(layout.NeedsContinuation);
+        Assert.Equal(CitationTexasPdfDocument.SectionLayout.ContinuationPointer, layout.FormText);
+        Assert.Equal(TooLongSection, layout.FullText);
+    }
+
+    [Theory]
+    [InlineData(CitationPrintSize.Letter)]
+    [InlineData(CitationPrintSize.FourInch)]
+    public void SeveralLongStatutes_PrintOnTheFormPage_AtEachSizeStep(CitationPrintSize size)
+    {
+        // The longest section at each step, with the longest offense that fits, the draft banner and the
+        // notices, so a wrong threshold overflows or adds a page.
+        const string words = "Open container of alcohol in a motor vehicle on a public highway, with the driver seated behind the wheel; ";
+        var offense = string.Concat(Enumerable.Repeat(words, 5))[..330];
+        var steps = LongestAtEachStep(TooLongSection).ToList();
+        Assert.Equal(4, steps.Count); // inline, then its own line at 6.6, 5.4 and 4.6 pt
+
+        foreach (var section in steps)
+        {
+            var model = WithNotices(SampleModel() with
+            {
+                OtherViolations = offense, ViolationSection = section, IsIssued = false, MissingElements = ["Court"],
+            });
+            Assert.Single(new CitationTexasPdfDocument(model, size).GenerateImages());
+        }
+    }
+
+    [Theory]
+    [InlineData(CitationPrintSize.Letter)]
+    [InlineData(CitationPrintSize.FourInch)]
+    public void SectionTooLongForTheForm_AddsAContinuationPage(CitationPrintSize size)
+    {
+        var pages = new CitationTexasPdfDocument(SampleModel() with { ViolationSection = TooLongSection }, size).GenerateImages().Count();
+
+        Assert.Equal(2, pages);
+    }
+
+    [Theory]
+    [InlineData(CitationPrintSize.Letter)]
+    [InlineData(CitationPrintSize.FourInch)]
+    public void LongOffenseAndLongSection_ShareOneContinuationPage(CitationPrintSize size)
+    {
+        var model = SampleModel() with
+        {
+            OtherViolations = string.Join(" ", Enumerable.Repeat("failure to maintain a single marked lane and control of speed", 20)),
+            ViolationSection = TooLongSection,
+        };
+
+        Assert.Equal(2, new CitationTexasPdfDocument(model, size).GenerateImages().Count());
+    }
+
+    /// <summary>The prefixes of <paramref name="all"/> that are the longest at each layout step before the next.</summary>
+    private static IEnumerable<string> LongestAtEachStep(string all)
+    {
+        CitationTexasPdfDocument.SectionLayout? previous = null;
+        for (var length = 1; length <= all.Length; length++)
+        {
+            var layout = CitationTexasPdfDocument.SectionLayout.For(all[..length]);
+            if (previous is not null && (layout.Inline != previous.Inline || layout.FontSize != previous.FontSize || layout.NeedsContinuation))
+                yield return previous.FullText;
+            if (layout.NeedsContinuation)
+                yield break;
+            previous = layout;
+        }
+    }
+
     // ---- Notices to the defendant (CCP art. 14.06(b)(4) and (5)) ----
 
     private static CitationTexasPrintModel WithNotices(CitationTexasPrintModel model) => model with
@@ -265,7 +371,7 @@ public class CitationTexasPdfDocumentTests
                 }
                 : SampleModel();
             if (name.Contains("notices"))
-                model = WithNotices(model);
+                model = WithNotices(model) with { ViolationSection = SeveralStatutes };
             var pdf = new CitationTexasPdfDocument(model, size).GeneratePdf();
             var path = Path.Combine(Path.GetTempPath(), name);
             File.WriteAllBytes(path, pdf);

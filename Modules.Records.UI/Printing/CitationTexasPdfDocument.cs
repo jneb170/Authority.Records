@@ -20,7 +20,9 @@ namespace Modules.Records.UI.Printing;
 /// <para>
 /// Issue #124: a citation that is not issued, or lacks an element a valid citation must carry, prints
 /// with a "DRAFT — NOT VALID" watermark and a banner naming what is missing. The offense text is never
-/// cut off: it wraps, shrinks in two steps, and past that moves to a continuation sheet. The forms
+/// cut off: it wraps, shrinks in two steps, and past that moves to a continuation sheet. The "Sec." blank
+/// is treated the same way (<see cref="SectionLayout"/>), because several linked charges' statutes can
+/// fill it when the officer left the section blank. The forms
 /// vendor's imprint and stock number that the State master carries are not reproduced.
 /// </para>
 /// </summary>
@@ -68,11 +70,13 @@ public sealed class CitationTexasPdfDocument : IDocument
 
     private readonly CitationTexasPrintModel _model;
     private readonly CitationPrintSize _size;
+    private readonly SectionLayout _section;
 
     public CitationTexasPdfDocument(CitationTexasPrintModel model, CitationPrintSize size = CitationPrintSize.Letter)
     {
         _model = model;
         _size = size;
+        _section = SectionLayout.For(model.ViolationSection);
     }
 
     public DocumentMetadata GetMetadata() => new() { Title = _model.DocumentTitle };
@@ -113,12 +117,12 @@ public sealed class CitationTexasPdfDocument : IDocument
             }
         });
 
-        if (offense.NeedsContinuation)
+        if (offense.NeedsContinuation || _section.NeedsContinuation)
         {
             container.Page(page =>
             {
                 SetUpPage(page);
-                page.Content().Element(ComposeContinuation);
+                page.Content().Element(c => ComposeContinuation(c, offense));
             });
         }
     }
@@ -473,8 +477,16 @@ public sealed class CitationTexasPdfDocument : IDocument
                 row.Spacing(8);
                 row.RelativeItem().Element(x => Check(x, _model.SourceStateStatute, "State Statute"));
                 row.RelativeItem().Element(x => Check(x, _model.SourceLocalOrdinance, "Local Ordinance"));
-                row.RelativeItem().Element(x => Field(x, "Sec.", _model.ViolationSection));
+                if (_section.Inline)
+                    row.RelativeItem().Element(x => WrappingField(x, "Sec.", _section.FormText, _section.FontSize));
+                else
+                    row.RelativeItem();
             });
+            // The section is never cut off either (issue #124): too long for its blank (several linked
+            // charges' statutes), it takes a line of its own under the boxes, smaller if need be, and past
+            // that goes to the continuation sheet with a pointer here.
+            if (!_section.Inline)
+                c.Item().PaddingTop(1).Element(x => WrappingField(x, "Sec.", _section.FormText, _section.FontSize));
         });
     }
 
@@ -670,10 +682,10 @@ public sealed class CitationTexasPdfDocument : IDocument
     }
 
     /// <summary>
-    /// The full offense text when it is too long for the box on the form. The form points here, so
-    /// nothing on the charging document is silently dropped.
+    /// The full offense text, or the full section, when it is too long for its place on the form. The form
+    /// points here, so nothing on the charging document is silently dropped.
     /// </summary>
-    private void ComposeContinuation(IContainer container)
+    private void ComposeContinuation(IContainer container, OffenseLayout offense)
     {
         container.Column(col =>
         {
@@ -692,8 +704,16 @@ public sealed class CitationTexasPdfDocument : IDocument
             });
             if (_model.IsDraft)
                 col.Item().Text(DraftText).FontSize(10).Bold().FontColor(DraftColor);
-            col.Item().PaddingTop(4).Text("OTHER VIOLATIONS (describe), continued from the citation:").FontSize(LabelSize + 1);
-            col.Item().Text(_model.OtherViolations).FontSize(8.5f).LineHeight(1.2f);
+            if (offense.NeedsContinuation)
+            {
+                col.Item().PaddingTop(4).Text("OTHER VIOLATIONS (describe), continued from the citation:").FontSize(LabelSize + 1);
+                col.Item().Text(_model.OtherViolations).FontSize(8.5f).LineHeight(1.2f);
+            }
+            if (_section.NeedsContinuation)
+            {
+                col.Item().PaddingTop(4).Text("Sec., continued from the citation:").FontSize(LabelSize + 1);
+                col.Item().Text(_section.FullText).FontSize(8.5f).LineHeight(1.2f);
+            }
         });
     }
 
@@ -717,6 +737,68 @@ public sealed class CitationTexasPdfDocument : IDocument
                 <= 330 => new OffenseLayout(value, 4.6f, false),
                 _ => new OffenseLayout(ContinuationPointer, FillSize, true),
             };
+        }
+    }
+
+    /// <summary>
+    /// How the "Sec." text fits the form. A short section prints in its blank beside the State Statute and
+    /// Local Ordinance boxes, as on the State form. A longer one (the statutes of several linked charges,
+    /// joined with "; ", when the officer left the section blank) takes a line of its own under the boxes,
+    /// wrapping to at most two lines at the form size or three at a smaller size, down to 4.6 pt, the
+    /// smallest size the offense text uses. Past that it goes to the continuation sheet with a pointer.
+    /// The fill wraps rather than clamps at every step, so if the width estimate is ever short the text
+    /// takes another line instead of being cut off.
+    /// </summary>
+    internal sealed record SectionLayout(string FullText, string FormText, float FontSize, bool Inline, bool NeedsContinuation)
+    {
+        public const string ContinuationPointer = "SEE CONTINUATION SHEET ATTACHED FOR THE FULL SECTION.";
+
+        // Widths in points, from the form's fixed width: the offense panel is about 167 pt inside its
+        // border and padding; the blank beside the boxes is a third of that less the spacing, the "Sec."
+        // caption and padding (about 35 pt); a line of its own is the panel less the caption (about 152 pt).
+        // Each budget keeps a margin for the estimate and, on a wrapped line, for breaking at a word.
+        internal const float InlineWidth = 32f;
+        internal const float OwnLineWidth = 135f;
+
+        public static SectionLayout For(string? text)
+        {
+            var value = text?.Trim() ?? string.Empty;
+            if (TextWidth.Estimate(value, FillSize) <= InlineWidth)
+                return new SectionLayout(value, value, FillSize, Inline: true, NeedsContinuation: false);
+
+            foreach (var (size, lines) in new[] { (FillSize, 2), (5.4f, 3), (4.6f, 3) })
+            {
+                if (TextWidth.Estimate(value, size) <= OwnLineWidth * lines)
+                    return new SectionLayout(value, value, size, Inline: false, NeedsContinuation: false);
+            }
+
+            return new SectionLayout(value, ContinuationPointer, FillSize, Inline: false, NeedsContinuation: true);
+        }
+    }
+
+    /// <summary>
+    /// Estimates the printed width of text in the form face. Arimo is metric-compatible with Arial, whose
+    /// widths match Helvetica's; these are Helvetica's advance widths in thousandths of an em for printable
+    /// ASCII. Any other character counts as a full em, so the estimate errs wide.
+    /// </summary>
+    internal static class TextWidth
+    {
+        private static readonly short[] Ascii =
+        [
+            278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, // space to /
+            556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, // 0 to ?
+            1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, // @ to O
+            667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, // P to _
+            333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, // ` to o
+            556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,      // p to ~
+        ];
+
+        public static float Estimate(string text, float fontSize)
+        {
+            var units = 0;
+            foreach (var ch in text)
+                units += ch is >= ' ' and <= '~' ? Ascii[ch - ' '] : 1000;
+            return units * fontSize / 1000f;
         }
     }
 
@@ -746,6 +828,20 @@ public sealed class CitationTexasPdfDocument : IDocument
 
             row.RelativeItem().BorderBottom(LineThickness).MinHeight(9).PaddingBottom(1).PaddingHorizontal(1)
                 .AlignBottom().Element(c => Fill(c, value, maxLines));
+        });
+    }
+
+    /// <summary>
+    /// A labeled field whose fill wraps onto further lines instead of being cut off: for a value the
+    /// charging document must print in full.
+    /// </summary>
+    private static void WrappingField(IContainer container, string label, string value, float fontSize)
+    {
+        container.Row(row =>
+        {
+            row.AutoItem().PaddingRight(2).AlignBottom().Text(label).FontSize(LabelSize);
+            row.RelativeItem().BorderBottom(LineThickness).MinHeight(9).PaddingBottom(1).PaddingHorizontal(1)
+                .AlignBottom().Text(value).FontSize(fontSize).LineHeight(1.05f);
         });
     }
 
