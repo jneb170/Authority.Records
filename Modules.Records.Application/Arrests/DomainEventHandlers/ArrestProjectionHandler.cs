@@ -75,8 +75,12 @@ public sealed class ArrestProjectionHandler :
         // backfill fills the arrest and then copies it here.
         if (notification.CarriesRecordTime || notification.TimeZoneId is not null)
             readModel.ApplyRecordedTime(notification.ArrestedAtUtc, notification.ArrestedAtOffsetMinutes, notification.TimeZoneId, notification.ArrestedAtTimeUnknown);
-        else if (ReplayedRecordTime.FromWallClock(notification.ArrestedAt, readModel.TimeZoneId) is { } replayed)
-            readModel.ApplyRecordedTime(replayed.Utc, replayed.OffsetMinutes, readModel.TimeZoneId, RecordTimeZone.IsTimeNotEntered(notification.ArrestedAt));
+        else if (ReplayedRecordTime.HoldsZone(readModel.TimeZoneId))
+        {
+            // An unknown stored zone clears the instant and offset rather than keep ones for another ArrestedAt.
+            var replayed = ReplayedRecordTime.FromWallClock(notification.ArrestedAt, readModel.TimeZoneId);
+            readModel.ApplyRecordedTime(replayed?.Utc, replayed?.OffsetMinutes, readModel.TimeZoneId, RecordTimeZone.IsTimeNotEntered(notification.ArrestedAt));
+        }
         readModel.ApplyModifiedAudit(notification.ModifiedBy, notification.OccurredOnUtc);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

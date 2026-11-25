@@ -17,7 +17,8 @@ public sealed class SaveArrestPageCommandValidator : AbstractValidator<SaveArres
 
         RuleFor(x => x.ArrestedAt)
             .NotEmpty().WithMessage("Arrest date is required.")
-            .LessThanOrEqualTo(_ => agencyClock.Now).WithMessage("Arrest date cannot be in the future.");
+            // Compared in the zone the handler reads the time in, which is the screen's (#134).
+            .LessThanOrEqualTo(x => agencyClock.NowIn(x.EntryTimeZoneId)).WithMessage("Arrest date cannot be in the future.");
 
         RuleFor(x => x.IncidentIdsToAdd)
             .Must(ids => ids is null || ids.All(id => id != Guid.Empty))

@@ -96,6 +96,56 @@ public sealed class AgencyFutureDateValidationTests
         Assert.Equal(valid, result.IsValid);
     }
 
+    // A page left open across a change to the agency's zone sends the zone it converted with, and the save handler
+    // reads the time in that zone, so the "not in the future" rule must judge it there too. At 18:00 UTC it is
+    // 12:00 in Chicago and 13:00 in New York.
+    public static TheoryData<string, string, DateTime, bool> ZoneChangeCases => new()
+    {
+        // Agency moved from Eastern to Central: 13:00 entered in Eastern is now, not an hour ahead.
+        { "America/Chicago", "America/New_York", new DateTime(2026, 11, 24, 13, 0, 0), true },
+        { "America/Chicago", "America/New_York", new DateTime(2026, 11, 24, 13, 1, 0), false },
+        // Agency moved from Central to Eastern: 12:30 entered in Central is half an hour ahead, not in the past.
+        { "America/New_York", "America/Chicago", new DateTime(2026, 11, 24, 12, 30, 0), false },
+        { "America/New_York", "America/Chicago", new DateTime(2026, 11, 24, 12, 0, 0), true },
+        // No zone sent, or one the host doesn't know (refused by its own rule): the agency's zone.
+        { "America/Chicago", "", new DateTime(2026, 11, 24, 12, 30, 0), false },
+    };
+
+    [Theory]
+    [MemberData(nameof(ZoneChangeCases))]
+    public void SaveArrestPage_ComparesInTheZoneTheTimeWasEnteredIn(string agencyZone, string entryZone, DateTime arrestedAt, bool valid)
+    {
+        IValidator<SaveArrestPageCommand> sut = new SaveArrestPageCommandValidator(TestAgencyClocks.InZone(agencyZone, NowUtc));
+
+        var result = sut.Validate(new SaveArrestPageCommand(
+            ArrestId: Guid.NewGuid(),
+            NameId: Guid.NewGuid(),
+            ArrestedAt: arrestedAt,
+            ArrestTypeId: null,
+            ArrestNum: "AR-100",
+            EntryTimeZoneId: entryZone));
+
+        Assert.Equal(valid, result.IsValid);
+    }
+
+    [Theory]
+    [MemberData(nameof(ZoneChangeCases))]
+    public void SaveCitationPage_ComparesInTheZoneTheTimeWasEnteredIn(string agencyZone, string entryZone, DateTime issueDate, bool valid)
+    {
+        IValidator<SaveCitationPageCommand> sut = new SaveCitationPageCommandValidator(TestAgencyClocks.InZone(agencyZone, NowUtc));
+
+        var result = sut.Validate(new SaveCitationPageCommand(
+            CitationId: Guid.NewGuid(),
+            DefendantNameId: null,
+            Description: "Traffic stop",
+            IssueDate: issueDate,
+            CourtId: null,
+            CitationNum: "CT-100",
+            EntryTimeZoneId: entryZone));
+
+        Assert.Equal(valid, result.IsValid);
+    }
+
     [Fact]
     public void CentralAgency_LateEvening_UtcTomorrowIsStillTheFuture()
     {

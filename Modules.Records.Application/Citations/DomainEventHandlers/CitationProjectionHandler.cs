@@ -72,8 +72,12 @@ public sealed class CitationProjectionHandler :
         // backfill fills the citation and then copies it here.
         if (notification.CarriesRecordTime || notification.TimeZoneId is not null)
             readModel.ApplyRecordedTime(notification.IssuedAtUtc, notification.IssuedAtOffsetMinutes, notification.TimeZoneId, notification.CourtAppearanceTimeZoneId, notification.IssuedAtTimeUnknown);
-        else if (ReplayedRecordTime.FromWallClock(notification.IssueDate, readModel.TimeZoneId) is { } replayed)
-            readModel.ApplyRecordedTime(replayed.Utc, replayed.OffsetMinutes, readModel.TimeZoneId, readModel.CourtAppearanceTimeZoneId, RecordTimeZone.IsTimeNotEntered(notification.IssueDate));
+        else if (ReplayedRecordTime.HoldsZone(readModel.TimeZoneId))
+        {
+            // An unknown stored zone clears the instant and offset rather than keep ones for another IssueDate.
+            var replayed = ReplayedRecordTime.FromWallClock(notification.IssueDate, readModel.TimeZoneId);
+            readModel.ApplyRecordedTime(replayed?.Utc, replayed?.OffsetMinutes, readModel.TimeZoneId, readModel.CourtAppearanceTimeZoneId, RecordTimeZone.IsTimeNotEntered(notification.IssueDate));
+        }
         readModel.ApplyModifiedAudit(notification.ModifiedBy, notification.OccurredOnUtc);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
