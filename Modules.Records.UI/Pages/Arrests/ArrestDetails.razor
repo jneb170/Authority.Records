@@ -1205,7 +1205,10 @@ else if (_arrest is not null)
                 _pendingIncidentLinkRemoves.ToArray(),
                 _pendingChargeAdds.Keys.ToArray(),
                 _pendingChargeRemoves.ToArray(),
-                BuildAtTimeOfNameInput());
+                BuildAtTimeOfNameInput(),
+                // #134: the zone the arrest time input is labelled with, which this circuit's clock may still hold
+                // after an admin changes the agency's zone; a time entered is read in it.
+                AgencyTimeZone.IanaId(Clock.TimeZone));
             await LoadAsync();
             _editSnapshot = ComputeEditSnapshot();
             ClearPendingChanges();

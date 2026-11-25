@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 using Modules.Records.Application.Arrests.Commands.UpdateArrestDetails;
 using Modules.Records.Application.Citations.Commands.SaveCitationPage;
 using Modules.Records.Application.Citations.Commands.UpdateCitationDetails;
@@ -328,6 +329,35 @@ public sealed class RecordTimeDualWriteTests : RecordTimeHarness
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
             Send(new SaveCitationPageCommand(
                 citation.Id, null, "Speeding", Local(2025, 7, 5, 8, 0), null, citation.CitationNum, EntryTimeZoneId: "Not/AZone")));
+    }
+
+    /// <summary>
+    /// An arrest page open since before an admin changed the agency's zone still labels the arrest time with the old
+    /// zone. The command carries that zone, so the time entered is read in it and the arrest is tagged with it.
+    /// </summary>
+    [Fact]
+    public async Task SaveArrest_ReadsTheTimeInTheZoneTheScreenShowed_NotAZoneChangedSince()
+    {
+        var nameId = await CreateNameAsync();
+        var arrest = await CreateArrestAsync(Local(2025, 7, 4, 14, 30), nameId);
+        await SetAgencyTimeZoneAsync("America/Denver");
+
+        // 08:00 typed on a page still labelled Central: 13:00Z.
+        await Send(new SaveArrestPageCommand(arrest.Id, nameId, Local(2025, 7, 5, 8, 0), null, arrest.ArrestNum,
+            EntryTimeZoneId: "America/Chicago"));
+
+        arrest = await ArrestAsync(arrest.Id);
+        Assert.Equal(("America/Chicago", Utc(2025, 7, 5, 13, 0), (short?)-300),
+                     (arrest.TimeZoneId, AsUtc(arrest.ArrestedAtUtc), arrest.ArrestedAtOffsetMinutes));
+        var rm = await Query(db => db.ArrestReadModels.AsNoTracking().SingleAsync(r => r.Id == arrest.Id));
+        Assert.Equal(("America/Chicago", Utc(2025, 7, 5, 13, 0)), (rm.TimeZoneId, AsUtc(rm.ArrestedAtUtc)));
+
+        // Without one, the agency's current zone, as before.
+        await Send(new SaveArrestPageCommand(arrest.Id, nameId, Local(2025, 7, 6, 8, 0), null, arrest.ArrestNum));
+        Assert.Equal("America/Denver", (await ArrestAsync(arrest.Id)).TimeZoneId);
+
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            Send(new SaveArrestPageCommand(arrest.Id, nameId, Local(2025, 7, 6, 8, 0), null, arrest.ArrestNum, EntryTimeZoneId: "Not/AZone")));
     }
 
     private async Task Publish(INotification notification)

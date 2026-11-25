@@ -17,4 +17,8 @@ public sealed record SaveArrestPageCommand(
     IReadOnlyCollection<Guid>? IncidentIdsToRemove = null,
     IReadOnlyCollection<Guid>? ChargeIdsToAdd = null,
     IReadOnlyCollection<Guid>? ChargeIdsToRemove = null,
-    NameSnapshotInput? AtTimeOfName = null) : IRequest;
+    NameSnapshotInput? AtTimeOfName = null,
+    // #134: the zone the screen showed the arrest time in (an IANA id). A time entered in this save is read in it
+    // and the arrest is tagged with it, even if the agency's setting changed while the page was open. Null: the
+    // agency's current zone.
+    string? EntryTimeZoneId = null) : IRequest;

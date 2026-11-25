@@ -34,7 +34,8 @@ public interface IArrestService
         IReadOnlyCollection<Guid>? incidentIdsToRemove = null,
         IReadOnlyCollection<Guid>? chargeIdsToAdd = null,
         IReadOnlyCollection<Guid>? chargeIdsToRemove = null,
-        NameSnapshotInput? atTimeOfName = null);
+        NameSnapshotInput? atTimeOfName = null,
+        string? entryTimeZoneId = null);
     Task AcquireLockAsync(Guid id);
     Task RenewLockAsync(Guid id);
     Task ReleaseLockAsync(Guid id);

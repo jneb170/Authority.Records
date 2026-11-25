@@ -97,7 +97,8 @@ public sealed class ArrestService : IArrestService
         IReadOnlyCollection<Guid>? incidentIdsToRemove = null,
         IReadOnlyCollection<Guid>? chargeIdsToAdd = null,
         IReadOnlyCollection<Guid>? chargeIdsToRemove = null,
-        NameSnapshotInput? atTimeOfName = null) =>
+        NameSnapshotInput? atTimeOfName = null,
+        string? entryTimeZoneId = null) =>
         _sender.Send(new SaveArrestPageCommand(
             id,
             nameId,
@@ -110,7 +111,8 @@ public sealed class ArrestService : IArrestService
             incidentIdsToRemove,
             chargeIdsToAdd,
             chargeIdsToRemove,
-            atTimeOfName));
+            atTimeOfName,
+            entryTimeZoneId));
 
     public Task AcquireLockAsync(Guid id) =>
         _sender.Send(new AcquireArrestLockCommand(id));
