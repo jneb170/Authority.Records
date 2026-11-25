@@ -11,6 +11,12 @@ public sealed class ArrestReadModel
     public Guid AgencyId { get; private set; }
     public Guid? NameId { get; private set; }
     public DateTime ArrestedAt { get; private set; }
+
+    // #134 step 2, copied from the arrest: ArrestedAt as UTC plus offset and zone. Readers use ArrestedAt until step 4.
+    public DateTime? ArrestedAtUtc { get; private set; }
+    public short? ArrestedAtOffsetMinutes { get; private set; }
+    public string? TimeZoneId { get; private set; }
+    public bool ArrestedAtTimeUnknown { get; private set; }
     public string Status { get; private set; } = string.Empty;
     public bool IsLocked { get; private set; }
     public Guid? LockedByUserId { get; private set; }
@@ -89,6 +95,15 @@ public sealed class ArrestReadModel
     }
 
     public void ApplyLocationChanged(Guid? locationId) { LocationId = locationId; UpdatedAtUtc = DateTime.UtcNow; }
+
+    /// <summary>The #134 columns, copied from the arrest. Not a user edit, so <see cref="UpdatedAtUtc"/> stays.</summary>
+    public void ApplyRecordedTime(DateTime? arrestedAtUtc, short? arrestedAtOffsetMinutes, string? timeZoneId, bool arrestedAtTimeUnknown)
+    {
+        ArrestedAtUtc = arrestedAtUtc;
+        ArrestedAtOffsetMinutes = arrestedAtOffsetMinutes;
+        TimeZoneId = timeZoneId;
+        ArrestedAtTimeUnknown = arrestedAtTimeUnknown;
+    }
     public void ApplyPrimaryMugshot(string? primaryMugshotUrl) { PrimaryMugshotUrl = primaryMugshotUrl; UpdatedAtUtc = DateTime.UtcNow; }
 
     public void ApplyStatusChange(string status) { Status = status; UpdatedAtUtc = DateTime.UtcNow; }

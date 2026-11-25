@@ -18,17 +18,21 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
     private readonly ITenantProvider _tenantProvider;
     private readonly ArrestFactory _factory;
     private readonly IModificationContext _modificationContext;
+    private readonly IAgencyTimeZoneProvider? _agencyTimeZones;
 
     public CreateArrestHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
         ArrestFactory factory,
-        IModificationContext modificationContext)
+        IModificationContext modificationContext,
+        IAgencyTimeZoneProvider? agencyTimeZones = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _factory = factory;
         _modificationContext = modificationContext;
+        // #134: the agency zone, read on every save (no cache), which the arrest keeps as its own.
+        _agencyTimeZones = agencyTimeZones;
     }
 
     public async Task<long> Handle(CreateArrestCommand request, CancellationToken cancellationToken)
@@ -78,7 +82,8 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
             name.Id,
             request.ArrestedAt,
             arrestNum,
-            request.PrimaryIncidentId);
+            request.PrimaryIncidentId,
+            _agencyTimeZones?.GetTimeZone(agencyId));
 
         arrest.SetLocation(request.LocationId, _modificationContext);
 

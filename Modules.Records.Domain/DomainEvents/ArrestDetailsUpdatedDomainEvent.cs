@@ -8,4 +8,9 @@ public sealed record ArrestDetailsUpdatedDomainEvent(
     string   ArrestNum,
     Guid?    PrimaryIncidentId,
     Guid?    LocationId,
-    Guid?    ModifiedBy) : DomainEvent;
+    Guid?    ModifiedBy,
+    // #134 step 2, beside ArrestedAt. Absent from payloads written before it, so a replay reads them as null.
+    DateTime? ArrestedAtUtc = null,
+    short?    ArrestedAtOffsetMinutes = null,
+    string?   TimeZoneId = null,
+    bool      ArrestedAtTimeUnknown = false) : DomainEvent;

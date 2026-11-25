@@ -167,6 +167,7 @@ public sealed class RebuildReadModelsHandler
                  primaryIncidentId: a.PrimaryIncidentId);
             rm.ApplyDetailsChanged(a.NameId, a.ArrestedAt, a.ArrestTypeId, a.ArrestNum, a.PrimaryIncidentId);
             rm.ApplyLocationChanged(a.LocationId);
+            rm.ApplyRecordedTime(a.ArrestedAtUtc, a.ArrestedAtOffsetMinutes, a.TimeZoneId, a.ArrestedAtTimeUnknown);
             rm.ApplyStatusChange(a.Status.ToString());
             rm.ApplyModifiedAudit(a.ModifiedBy, a.ModifiedAt, a.CreatedAt);
             return rm;
@@ -196,6 +197,7 @@ public sealed class RebuildReadModelsHandler
                  citationNum:    c.CitationNum);
             rm.ApplyDetailsChanged(c.Description, c.IssueDate, c.CourtId, c.CitationNum, c.DefendantNameId);
             rm.ApplyLocationChanged(c.LocationId);
+            rm.ApplyRecordedTime(c.IssuedAtUtc, c.IssuedAtOffsetMinutes, c.TimeZoneId, c.CourtAppearanceTimeZoneId, c.IssuedAtTimeUnknown);
             if (c.IsIssued) rm.ApplyIssued();
             rm.ApplyModifiedAudit(c.ModifiedBy, c.ModifiedAt, c.CreatedAt);
             return rm;
@@ -245,6 +247,7 @@ public sealed class RebuildReadModelsHandler
 
             rm.ApplyLocationChanged(i.LocationId);
             rm.ApplyOccurredOnChanged(i.OccurredOn);
+            rm.ApplyRecordedTime(i.OccurredOnOffsetMinutes, i.TimeZoneId);
             if (i.IsDeleted) rm.ApplyDeleted();
             if (i.Status == RecordStatus.Voided)
                 rm.ApplyVoided(i.VoidReason ?? string.Empty, i.VoidedAtUtc ?? i.ModifiedAt ?? i.CreatedAt, i.VoidedByUserId ?? Guid.Empty);

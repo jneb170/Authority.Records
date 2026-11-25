@@ -31,7 +31,7 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
         RuleFor(x => x.Value)
             .Must(BeAKnownTimeZone)
             .When(x => x.Key == ConfigurationKeys.TimeZoneId)
-            .WithMessage("TimeZoneId must be a valid time zone, for example America/Chicago.");
+            .WithMessage("TimeZoneId must be an IANA time zone, for example America/Chicago. A Windows id such as Central Standard Time is converted to IANA when saved.");
 
         RuleFor(x => x.Value)
             .Must(v => UsStates.Normalize(v) is not null)
@@ -150,13 +150,11 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .When(x => x.Key == ConfigurationKeys.IncidentRequiredFields);
     }
 
-    private static bool BeAKnownTimeZone(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-            return false;
-
-        return TimeZoneInfo.TryFindSystemTimeZoneById(value.Trim(), out _);
-    }
+    /// <summary>
+    /// An IANA id, or a Windows id the handler can convert to one (the setting is stored as IANA only,
+    /// decided in #196). A Windows zone with no IANA equivalent is refused.
+    /// </summary>
+    private static bool BeAKnownTimeZone(string? value) => AgencyTimeZone.TryGetIanaId(value, out _);
 }
 
 public sealed class DeleteAgencyConfigurationCommandValidator : AbstractValidator<DeleteAgencyConfigurationCommand>

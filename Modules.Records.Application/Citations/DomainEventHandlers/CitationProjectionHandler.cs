@@ -45,6 +45,12 @@ public sealed class CitationProjectionHandler :
             createdBy: citation?.CreatedBy ?? Guid.Empty,
             citationNum: notification.CitationNum);
 
+        // #134: a payload written before step 2 carries no zone; take the columns from the citation then.
+        if (notification.TimeZoneId is not null)
+            readModel.ApplyRecordedTime(notification.IssuedAtUtc, notification.IssuedAtOffsetMinutes, notification.TimeZoneId, notification.CourtAppearanceTimeZoneId, notification.IssuedAtTimeUnknown);
+        else if (citation is not null)
+            readModel.ApplyRecordedTime(citation.IssuedAtUtc, citation.IssuedAtOffsetMinutes, citation.TimeZoneId, citation.CourtAppearanceTimeZoneId, citation.IssuedAtTimeUnknown);
+
         _dbContext.CitationReadModels.Add(readModel);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
@@ -59,6 +65,9 @@ public sealed class CitationProjectionHandler :
 
         readModel.ApplyDetailsChanged(notification.Description, notification.IssueDate, notification.CourtId, notification.CitationNum, notification.DefendantNameId);
         readModel.ApplyLocationChanged(notification.LocationId);
+        // #134: a payload written before step 2 carries no zone, and leaves the columns as they are.
+        if (notification.TimeZoneId is not null)
+            readModel.ApplyRecordedTime(notification.IssuedAtUtc, notification.IssuedAtOffsetMinutes, notification.TimeZoneId, notification.CourtAppearanceTimeZoneId, notification.IssuedAtTimeUnknown);
         readModel.ApplyModifiedAudit(notification.ModifiedBy, notification.OccurredOnUtc);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
@@ -120,6 +129,7 @@ public sealed class CitationProjectionHandler :
 
         readModel.ApplyDetailsChanged(citation.Description, citation.IssueDate, citation.CourtId, citation.CitationNum, citation.DefendantNameId);
         readModel.ApplyLocationChanged(citation.LocationId);
+        readModel.ApplyRecordedTime(citation.IssuedAtUtc, citation.IssuedAtOffsetMinutes, citation.TimeZoneId, citation.CourtAppearanceTimeZoneId, citation.IssuedAtTimeUnknown);
         if (citation.IsIssued)
             readModel.ApplyIssued();
         if (citation.IsLocked && citation.LockedByUserId is Guid lockedBy)

@@ -48,6 +48,7 @@ public sealed class IncidentProjectionHandler :
             status: incident.Status,
             createdAtUtc: notification.OccurredOnUtc,
             createdBy: incident.CreatedBy);
+        readModel.ApplyRecordedTime(incident.OccurredOnOffsetMinutes, incident.TimeZoneId);
 
         _dbContext.IncidentReadModels.Add(readModel);
         await _dbContext.SaveChangesAsync(cancellationToken);
@@ -63,6 +64,9 @@ public sealed class IncidentProjectionHandler :
 
         readModel.ApplyDetailsChanged(notification.Details);
         readModel.ApplyOccurredOnChanged(notification.OccurredOn);
+        // #134: a payload written before step 2 carries no zone, and leaves the columns as they are.
+        if (notification.TimeZoneId is not null)
+            readModel.ApplyRecordedTime(notification.OccurredOnOffsetMinutes, notification.TimeZoneId);
         readModel.ApplyLocationChanged(notification.LocationId);
         readModel.ApplyModifiedAudit(notification.ModifiedBy, notification.OccurredOnUtc);
         await _dbContext.SaveChangesAsync(cancellationToken);

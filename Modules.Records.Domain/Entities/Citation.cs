@@ -18,6 +18,34 @@ namespace Modules.Records.Domain.Entities
         /// <summary>When the citation was issued, in the agency's local wall-clock time, as entered on the record screens (not UTC, unlike <c>CreatedAt</c>/<c>ModifiedAt</c>). Display and print it as stored; do not convert it with the agency time zone.</summary>
         public DateTime IssueDate { get; private set; }
 
+        /// <summary>
+        /// <see cref="IssueDate"/> as a UTC instant, read in <see cref="TimeZoneId"/> (#134, option A). Written
+        /// beside <see cref="IssueDate"/>, which readers still use until #134 step 4. Null until backfilled.
+        /// </summary>
+        public DateTime? IssuedAtUtc { get; private set; }
+
+        /// <summary>UTC offset in minutes at <see cref="IssuedAtUtc"/> in <see cref="TimeZoneId"/> (-300 for CDT).</summary>
+        public short? IssuedAtOffsetMinutes { get; private set; }
+
+        /// <summary>
+        /// IANA id of the zone the citation was entered in. The record keeps it when the agency's
+        /// <c>TimeZoneId</c> setting changes later (#196, question 2). Null until backfilled.
+        /// </summary>
+        public string? TimeZoneId { get; private set; }
+
+        /// <summary>
+        /// IANA id of the zone the court appearance (<c>CitationOffenseDetails.CourtAppearanceDateTime</c>) is in.
+        /// A future appointment is kept as wall-clock time plus this zone, because the court sets the wall-clock
+        /// time (#196, question 1). The court is taken to be in the citation's own zone.
+        /// </summary>
+        public string? CourtAppearanceTimeZoneId { get; private set; }
+
+        /// <summary>
+        /// No time of day was entered for <see cref="IssueDate"/>, which then holds midnight (see
+        /// <see cref="RecordTimeZone.IsTimeNotEntered"/>).
+        /// </summary>
+        public bool IssuedAtTimeUnknown { get; private set; }
+
         /// <summary>DB-generated auto-increment number. Use this in URLs and display; the GUID is for internal identity.</summary>
         public long RecordNumber { get; private set; }
 
@@ -46,7 +74,11 @@ namespace Modules.Records.Domain.Entities
 
         private Citation() { } // EF
 
-        public Citation(Guid jurisdictionId, Guid agencyId, string description, DateTime issueDate, string citationNum)
+        /// <param name="agencyTimeZone">
+        /// The agency's zone at save time, which the citation keeps as its own (#134). Without it the UTC columns
+        /// stay empty until the startup backfill fills them.
+        /// </param>
+        public Citation(Guid jurisdictionId, Guid agencyId, string description, DateTime issueDate, string citationNum, TimeZoneInfo? agencyTimeZone = null)
         {
             Id = Guid.NewGuid();
             JurisdictionId = jurisdictionId;
@@ -56,7 +88,11 @@ namespace Modules.Records.Domain.Entities
             CitationNum = citationNum;
             Status = RecordStatus.Draft;
 
-            AddDomainEvent(new CitationCreatedDomainEvent(Id, JurisdictionId, Description, IssueDate, CitationNum));
+            RecordIssueTime(agencyTimeZone);
+
+            AddDomainEvent(new CitationCreatedDomainEvent(
+                Id, JurisdictionId, Description, IssueDate, CitationNum,
+                IssuedAtUtc, IssuedAtOffsetMinutes, TimeZoneId, CourtAppearanceTimeZoneId, IssuedAtTimeUnknown));
         }
 
         public void Open(
@@ -111,7 +147,8 @@ namespace Modules.Records.Domain.Entities
             Guid? courtId,
             string citationNum,
             Guid? defendantNameId,
-            IModificationContext context)
+            IModificationContext context,
+            TimeZoneInfo? agencyTimeZone = null)
         {
             EnsureCanModify(context);
 
@@ -124,7 +161,36 @@ namespace Modules.Records.Domain.Entities
             CitationNum = citationNum;
             DefendantNameId = defendantNameId;
 
-            AddDomainEvent(new CitationDetailsUpdatedDomainEvent(Id, Description, IssueDate, CourtId, CitationNum, DefendantNameId, LocationId, context.UserId));
+            RecordIssueTime(agencyTimeZone);
+
+            AddDomainEvent(new CitationDetailsUpdatedDomainEvent(
+                Id, Description, IssueDate, CourtId, CitationNum, DefendantNameId, LocationId, context.UserId,
+                IssuedAtUtc, IssuedAtOffsetMinutes, TimeZoneId, CourtAppearanceTimeZoneId, IssuedAtTimeUnknown));
+        }
+
+        /// <summary>
+        /// Writes <see cref="IssueDate"/> into the #134 columns beside it: the instant, its offset and the zone,
+        /// read in the citation's own zone or, if it has none yet, the agency's, which also becomes the court
+        /// appearance's zone. Ambiguous and nonexistent times are read as the existing readers read them.
+        /// </summary>
+        private void RecordIssueTime(TimeZoneInfo? agencyTimeZone)
+        {
+            IssuedAtTimeUnknown = RecordTimeZone.IsTimeNotEntered(IssueDate);
+
+            var zone = RecordTimeZone.Resolve(TimeZoneId, agencyTimeZone);
+            if (zone is null)
+            {
+                // No zone to read the wall-clock time in: the backfill fills the instant on the next start.
+                IssuedAtUtc = null;
+                IssuedAtOffsetMinutes = null;
+                return;
+            }
+
+            var time = AgencyLocalTime.FromLocal(IssueDate, zone);
+            TimeZoneId ??= time.TimeZoneId;
+            CourtAppearanceTimeZoneId ??= TimeZoneId;
+            IssuedAtUtc = time.Utc;
+            IssuedAtOffsetMinutes = time.OffsetMinutes;
         }
 
         /// <summary>

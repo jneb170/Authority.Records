@@ -15,6 +15,28 @@ namespace Modules.Records.Domain.Entities
         public Guid? NameId { get; private set; }
         /// <summary>When the arrest was made, in the agency's local wall-clock time, as entered on the record screens (not UTC, unlike <c>CreatedAt</c>/<c>ModifiedAt</c>). Display and print it as stored; do not convert it with the agency time zone.</summary>
         public DateTime ArrestedAt { get; private set; }
+
+        /// <summary>
+        /// <see cref="ArrestedAt"/> as a UTC instant, read in <see cref="TimeZoneId"/> (#134, option A). Written
+        /// beside <see cref="ArrestedAt"/>, which readers still use until #134 step 4. Null until backfilled.
+        /// </summary>
+        public DateTime? ArrestedAtUtc { get; private set; }
+
+        /// <summary>UTC offset in minutes at <see cref="ArrestedAtUtc"/> in <see cref="TimeZoneId"/> (-300 for CDT).</summary>
+        public short? ArrestedAtOffsetMinutes { get; private set; }
+
+        /// <summary>
+        /// IANA id of the zone the arrest was entered in. The record keeps it when the agency's
+        /// <c>TimeZoneId</c> setting changes later (#196, question 2). Null until backfilled.
+        /// </summary>
+        public string? TimeZoneId { get; private set; }
+
+        /// <summary>
+        /// No time of day was entered for <see cref="ArrestedAt"/>, which then holds midnight (see
+        /// <see cref="RecordTimeZone.IsTimeNotEntered"/>). NIBRS and the custody clocks must not read it as 00:00.
+        /// </summary>
+        public bool ArrestedAtTimeUnknown { get; private set; }
+
         public bool IsFinalized { get; private set; }
 
         /// <summary>DB-generated auto-increment number. Use this in URLs and display; the GUID is for internal identity.</summary>
@@ -52,7 +74,11 @@ namespace Modules.Records.Domain.Entities
         // -------------------------------
         private Arrest() { } // EF Core materialization — must NOT raise domain events
 
-        public Arrest(Guid jurisdictionId, Guid agencyId, Guid? nameId, DateTime arrestedAt, string arrestNum, Guid? primaryIncidentId)
+        /// <param name="agencyTimeZone">
+        /// The agency's zone at save time, which the arrest keeps as its own (#134). Without it the UTC columns
+        /// stay empty until the startup backfill fills them.
+        /// </param>
+        public Arrest(Guid jurisdictionId, Guid agencyId, Guid? nameId, DateTime arrestedAt, string arrestNum, Guid? primaryIncidentId, TimeZoneInfo? agencyTimeZone = null)
         {
             Id = Guid.NewGuid();
             JurisdictionId = jurisdictionId;
@@ -63,8 +89,11 @@ namespace Modules.Records.Domain.Entities
             PrimaryIncidentId = primaryIncidentId;
 
             Status = RecordStatus.Draft;
+            RecordArrestTime(agencyTimeZone);
 
-            AddDomainEvent(new ArrestCreatedDomainEvent(Id, JurisdictionId, NameId, ArrestedAt, ArrestNum, PrimaryIncidentId));
+            AddDomainEvent(new ArrestCreatedDomainEvent(
+                Id, JurisdictionId, NameId, ArrestedAt, ArrestNum, PrimaryIncidentId,
+                ArrestedAtUtc, ArrestedAtOffsetMinutes, TimeZoneId, ArrestedAtTimeUnknown));
         }
 
         // ----------------------------------------------------
@@ -87,7 +116,10 @@ namespace Modules.Records.Domain.Entities
 
         public void Finalize() => IsFinalized = true;
 
-        public void UpdateDetails(Guid? nameId, DateTime arrestedAt, Guid? arrestTypeId, string arrestNum, Guid? primaryIncidentId, IModificationContext context)
+        /// <param name="agencyTimeZone">
+        /// The agency's zone at save time. Used only when the arrest has no zone of its own yet; one that has keeps it.
+        /// </param>
+        public void UpdateDetails(Guid? nameId, DateTime arrestedAt, Guid? arrestTypeId, string arrestNum, Guid? primaryIncidentId, IModificationContext context, TimeZoneInfo? agencyTimeZone = null)
         {
             // As for incidents and citations: past Draft, only the lock holder saves. Without this a
             // user whose lock was taken over (#127) would silently overwrite the new holder's work.
@@ -101,6 +133,7 @@ namespace Modules.Records.Domain.Entities
             ArrestTypeId = arrestTypeId;
             ArrestNum    = arrestNum;
             PrimaryIncidentId = primaryIncidentId;
+            RecordArrestTime(agencyTimeZone);
 
             AddDomainEvent(new ArrestDetailsUpdatedDomainEvent(
                 Id,
@@ -110,7 +143,36 @@ namespace Modules.Records.Domain.Entities
                 ArrestNum,
                 PrimaryIncidentId,
                 LocationId,
-                context.UserId));
+                context.UserId,
+                ArrestedAtUtc,
+                ArrestedAtOffsetMinutes,
+                TimeZoneId,
+                ArrestedAtTimeUnknown));
+        }
+
+        /// <summary>
+        /// Writes <see cref="ArrestedAt"/> into the #134 columns beside it: the instant, its offset and the zone,
+        /// read in the arrest's own zone or, if it has none yet, the agency's. A time in the repeated fall-back
+        /// hour is read as standard time and one in the spring-forward gap is moved forward, as the existing
+        /// readers of <see cref="ArrestedAt"/> do, so both columns name the same instant.
+        /// </summary>
+        private void RecordArrestTime(TimeZoneInfo? agencyTimeZone)
+        {
+            ArrestedAtTimeUnknown = RecordTimeZone.IsTimeNotEntered(ArrestedAt);
+
+            var zone = RecordTimeZone.Resolve(TimeZoneId, agencyTimeZone);
+            if (zone is null)
+            {
+                // No zone to read the wall-clock time in: the backfill fills the instant on the next start.
+                ArrestedAtUtc = null;
+                ArrestedAtOffsetMinutes = null;
+                return;
+            }
+
+            var time = AgencyLocalTime.FromLocal(ArrestedAt, zone);
+            TimeZoneId ??= time.TimeZoneId;
+            ArrestedAtUtc = time.Utc;
+            ArrestedAtOffsetMinutes = time.OffsetMinutes;
         }
 
         /// <summary>

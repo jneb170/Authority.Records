@@ -41,6 +41,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<DateTime>("ArrestedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<short?>("ArrestedAtOffsetMinutes")
+                        .HasColumnType("smallint");
+
+                    b.Property<bool>("ArrestedAtTimeUnknown")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("ArrestedAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("datetime2");
 
@@ -78,6 +87,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .IsRequired()
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("TimeZoneId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
 
                     b.Property<DateTime>("UpdatedAtUtc")
                         .HasColumnType("datetime2");
@@ -331,6 +344,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<string>("CourtAppearanceTimeZoneId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.Property<Guid?>("CourtId")
                         .HasColumnType("uniqueidentifier");
 
@@ -356,6 +373,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<DateTime>("IssueDate")
                         .HasColumnType("datetime2");
 
+                    b.Property<short?>("IssuedAtOffsetMinutes")
+                        .HasColumnType("smallint");
+
+                    b.Property<bool>("IssuedAtTimeUnknown")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("IssuedAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<Guid>("JurisdictionId")
                         .HasColumnType("uniqueidentifier");
 
@@ -370,6 +396,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
 
                     b.Property<long>("RecordNumber")
                         .HasColumnType("bigint");
+
+                    b.Property<string>("TimeZoneId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
 
                     b.Property<DateTime>("UpdatedAtUtc")
                         .HasColumnType("datetime2");
@@ -519,6 +549,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<DateTime?>("OccurredOn")
                         .HasColumnType("datetime2");
 
+                    b.Property<short?>("OccurredOnOffsetMinutes")
+                        .HasColumnType("smallint");
+
                     b.Property<long>("RecordNumber")
                         .HasColumnType("bigint");
 
@@ -536,6 +569,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .IsRequired()
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("TimeZoneId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
 
                     b.Property<DateTime>("UpdatedAtUtc")
                         .HasColumnType("datetime2");
@@ -1316,6 +1353,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<DateTime>("ArrestedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<short?>("ArrestedAtOffsetMinutes")
+                        .HasColumnType("smallint");
+
+                    b.Property<bool>("ArrestedAtTimeUnknown")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("ArrestedAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
@@ -1364,6 +1410,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
 
                     b.Property<int>("Status")
                         .HasColumnType("int");
+
+                    b.Property<string>("TimeZoneId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
 
                     b.Property<long>("Version")
                         .HasColumnType("bigint");
@@ -2303,6 +2353,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<string>("CourtAppearanceTimeZoneId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.Property<Guid?>("CourtId")
                         .HasColumnType("uniqueidentifier");
 
@@ -2329,6 +2383,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .HasColumnType("bit");
 
                     b.Property<DateTime>("IssueDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<short?>("IssuedAtOffsetMinutes")
+                        .HasColumnType("smallint");
+
+                    b.Property<bool>("IssuedAtTimeUnknown")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("IssuedAtUtc")
                         .HasColumnType("datetime2");
 
                     b.Property<Guid>("JurisdictionId")
@@ -2361,6 +2424,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
 
                     b.Property<int>("Status")
                         .HasColumnType("int");
+
+                    b.Property<string>("TimeZoneId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
 
                     b.Property<long>("Version")
                         .HasColumnType("bigint");
@@ -2911,6 +2978,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<DateTime?>("OccurredOn")
                         .HasColumnType("datetime2");
 
+                    b.Property<short?>("OccurredOnOffsetMinutes")
+                        .HasColumnType("smallint");
+
                     b.Property<long>("RecordNumber")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bigint");
@@ -2934,6 +3004,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
 
                     b.Property<int>("Status")
                         .HasColumnType("int");
+
+                    b.Property<string>("TimeZoneId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
 
                     b.Property<long>("Version")
                         .HasColumnType("bigint");

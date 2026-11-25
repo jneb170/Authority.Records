@@ -14,15 +14,19 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly IAgencyTimeZoneProvider? _agencyTimeZones;
 
     public SaveArrestPageHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
-        IModificationContext modificationContext)
+        IModificationContext modificationContext,
+        IAgencyTimeZoneProvider? agencyTimeZones = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
+        // #134: the agency zone, read on every save (no cache), for the UTC and zone columns.
+        _agencyTimeZones = agencyTimeZones;
     }
 
     public async Task Handle(SaveArrestPageCommand request, CancellationToken cancellationToken)
@@ -69,7 +73,8 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             request.ArrestTypeId,
             request.ArrestNum,
             request.PrimaryIncidentId,
-            _modificationContext);
+            _modificationContext,
+            _agencyTimeZones?.GetTimeZone(arrest.AgencyId));
 
         var snapshot = await _dbContext.ArrestNameSnapshots
             .FirstOrDefaultAsync(s => s.ArrestId == arrest.Id && s.JurisdictionId == jurisdictionId, cancellationToken);
