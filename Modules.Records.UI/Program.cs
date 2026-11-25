@@ -154,6 +154,9 @@ if (!app.Environment.IsDevelopment())
 // A new service scope for the re-execution, so a Blazor page can render after another one has (a record page
 // that answered 404): each needs its own NavigationManager.
 app.UseStatusCodePagesWithReExecute("/Error/{0}", createScopeForStatusCodePages: true);
+// The status page is rendered as a GET, so a form posted to an unknown address gets the 404 page, not a
+// 400 from the not-found page's antiforgery check.
+app.UseMiddleware<StatusPageAsGetMiddleware>();
 
 app.UseHttpsRedirection();
 
