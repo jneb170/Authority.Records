@@ -33,24 +33,24 @@
     <div class="card-body" id="citation-filter-body">
         <div class="row g-2">
             <div class="col-sm-6 col-md-4">
-                <label class="form-label mb-1">Description contains</label>
-                <input class="form-control form-control-sm" @bind="_filterDescription" placeholder="Description…" />
+                <label for="citation-list-description-contains" class="form-label mb-1">Description contains</label>
+                <input id="citation-list-description-contains" class="form-control form-control-sm" @bind="_filterDescription" placeholder="Description…" />
             </div>
             <div class="col-sm-6 col-md-3">
-                <label class="form-label mb-1">Issue date from</label>
-                <input type="date" class="form-control form-control-sm"
+                <label for="citation-list-issue-date-from" class="form-label mb-1">Issue date from</label>
+                <input id="citation-list-issue-date-from" type="date" class="form-control form-control-sm"
                        value="@(_filterDateFrom.HasValue ? _filterDateFrom.Value.ToString("yyyy-MM-dd") : "")"
                        @onchange="@(e => _filterDateFrom = DateTime.TryParse(e.Value?.ToString(), out var d) ? d : null)" />
             </div>
             <div class="col-sm-6 col-md-3">
-                <label class="form-label mb-1">Issue date to</label>
-                <input type="date" class="form-control form-control-sm"
+                <label for="citation-list-issue-date-to" class="form-label mb-1">Issue date to</label>
+                <input id="citation-list-issue-date-to" type="date" class="form-control form-control-sm"
                        value="@(_filterDateTo.HasValue ? _filterDateTo.Value.ToString("yyyy-MM-dd") : "")"
                        @onchange="@(e => _filterDateTo = DateTime.TryParse(e.Value?.ToString(), out var d) ? d : null)" />
             </div>
             <div class="col-sm-6 col-md-2">
-                <label class="form-label mb-1">Issued</label>
-                <select class="form-select form-select-sm" @bind="_filterIsIssued">
+                <label for="citation-list-issued" class="form-label mb-1">Issued</label>
+                <select id="citation-list-issued" class="form-select form-select-sm" @bind="_filterIsIssued">
                     <option value="">All</option>
                     <option value="true">Issued</option>
                     <option value="false">Pending</option>

@@ -38,62 +38,62 @@
     <div class="card-body" id="name-filter-body">
         <div class="row g-2">
             <div class="col-sm-6 col-md-3">
-                <label class="form-label mb-1">Name Type</label>
-                <select class="form-select form-select-sm" @bind="_filterNameType">
+                <label for="name-list-name-type" class="form-label mb-1">Name Type</label>
+                <select id="name-list-name-type" class="form-select form-select-sm" @bind="_filterNameType">
                     <option value="">All</option>
                     <option value="@NameTypes.Person">Person</option>
                     <option value="@NameTypes.Business">Business</option>
                 </select>
             </div>
             <div class="col-sm-6 col-md-3">
-                <label class="form-label mb-1">Name contains</label>
-                <input class="form-control form-control-sm" @bind="_filterNameContains" placeholder="Last / Business name…" />
+                <label for="name-list-name-contains" class="form-label mb-1">Name contains</label>
+                <input id="name-list-name-contains" class="form-control form-control-sm" @bind="_filterNameContains" placeholder="Last / Business name…" />
             </div>
             <div class="col-sm-6 col-md-3">
-                <label class="form-label mb-1">Sex</label>
-                <PicklistSelect PicklistType="@PicklistTypes.Sex" @bind-Value="_filterSexId" />
+                <label for="name-list-sex" class="form-label mb-1">Sex</label>
+                <PicklistSelect Id="name-list-sex" PicklistType="@PicklistTypes.Sex" @bind-Value="_filterSexId" />
             </div>
             <div class="col-sm-6 col-md-3">
-                <label class="form-label mb-1">Race</label>
-                <PicklistSelect PicklistType="@PicklistTypes.Race" @bind-Value="_filterRaceId" />
+                <label for="name-list-race" class="form-label mb-1">Race</label>
+                <PicklistSelect Id="name-list-race" PicklistType="@PicklistTypes.Race" @bind-Value="_filterRaceId" />
             </div>
             <div class="col-sm-6 col-md-3">
-                <label class="form-label mb-1">DOB from</label>
-                <input type="date" class="form-control form-control-sm"
+                <label for="name-list-dob-from" class="form-label mb-1">DOB from</label>
+                <input id="name-list-dob-from" type="date" class="form-control form-control-sm"
                        value="@(_filterDobFrom.HasValue ? _filterDobFrom.Value.ToString("yyyy-MM-dd") : "")"
                        @onchange="@(e => _filterDobFrom = DateTime.TryParse(e.Value?.ToString(), out var d) ? d : null)" />
             </div>
             <div class="col-sm-6 col-md-3">
-                <label class="form-label mb-1">DOB to</label>
-                <input type="date" class="form-control form-control-sm"
+                <label for="name-list-dob-to" class="form-label mb-1">DOB to</label>
+                <input id="name-list-dob-to" type="date" class="form-control form-control-sm"
                        value="@(_filterDobTo.HasValue ? _filterDobTo.Value.ToString("yyyy-MM-dd") : "")"
                        @onchange="@(e => _filterDobTo = DateTime.TryParse(e.Value?.ToString(), out var d) ? d : null)" />
             </div>
             <div class="col-sm-6 col-md-3">
-                <label class="form-label mb-1">Age Min</label>
-                <input type="number" class="form-control form-control-sm" min="0" max="120"
+                <label for="name-list-age-min" class="form-label mb-1">Age Min</label>
+                <input id="name-list-age-min" type="number" class="form-control form-control-sm" min="0" max="120"
                        placeholder="e.g. 18" @bind="_filterAgeMin" />
             </div>
             <div class="col-sm-6 col-md-3">
-                <label class="form-label mb-1">Age Max</label>
-                <input type="number" class="form-control form-control-sm" min="0" max="120"
+                <label for="name-list-age-max" class="form-label mb-1">Age Max</label>
+                <input id="name-list-age-max" type="number" class="form-control form-control-sm" min="0" max="120"
                        placeholder="e.g. 65" @bind="_filterAgeMax" />
             </div>
             <div class="col-sm-6 col-md-3">
-                <label class="form-label mb-1">Hair Color</label>
-                <PicklistSelect PicklistType="@PicklistTypes.HairColor" @bind-Value="_filterHairColorId" />
+                <label for="name-list-hair-color" class="form-label mb-1">Hair Color</label>
+                <PicklistSelect Id="name-list-hair-color" PicklistType="@PicklistTypes.HairColor" @bind-Value="_filterHairColorId" />
             </div>
             <div class="col-sm-6 col-md-3">
-                <label class="form-label mb-1">Eye Color</label>
-                <PicklistSelect PicklistType="@PicklistTypes.EyeColor" @bind-Value="_filterEyeColorId" />
+                <label for="name-list-eye-color" class="form-label mb-1">Eye Color</label>
+                <PicklistSelect Id="name-list-eye-color" PicklistType="@PicklistTypes.EyeColor" @bind-Value="_filterEyeColorId" />
             </div>
             <div class="col-sm-6 col-md-3">
-                <label class="form-label mb-1">DL Number</label>
-                <input class="form-control form-control-sm" @bind="_filterDlNumber" placeholder="License #" />
+                <label for="name-list-dl-number" class="form-label mb-1">DL Number</label>
+                <input id="name-list-dl-number" class="form-control form-control-sm" @bind="_filterDlNumber" placeholder="License #" />
             </div>
             <div class="col-sm-6 col-md-3">
-                <label class="form-label mb-1">DL State</label>
-                <StateSelect @bind-Value="_filterDlStateId" />
+                <label for="name-list-dl-state" class="form-label mb-1">DL State</label>
+                <StateSelect Id="name-list-dl-state" @bind-Value="_filterDlStateId" />
             </div>
         </div>
         <div class="list-filter-actions">

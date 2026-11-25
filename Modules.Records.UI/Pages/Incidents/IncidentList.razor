@@ -41,22 +41,22 @@
     <div class="card-body" id="incident-filter-body">
         <div class="row g-2">
             <div class="col-sm-6 col-md-4">
-                <label class="form-label mb-1">Incident # contains</label>
-                <input class="form-control form-control-sm" @bind="_filterIncidentNum" placeholder="Incident #…" />
+                <label for="incident-list-incident-contains" class="form-label mb-1">Incident # contains</label>
+                <input id="incident-list-incident-contains" class="form-control form-control-sm" @bind="_filterIncidentNum" placeholder="Incident #…" />
             </div>
             <div class="col-sm-6 col-md-2">
-                <label class="form-label mb-1">Status</label>
-                <input class="form-control form-control-sm" @bind="_filterStatus" placeholder="Status…" />
+                <label for="incident-list-status" class="form-label mb-1">Status</label>
+                <input id="incident-list-status" class="form-control form-control-sm" @bind="_filterStatus" placeholder="Status…" />
             </div>
             <div class="col-sm-6 col-md-3">
-                <label class="form-label mb-1">Created from</label>
-                <input type="date" class="form-control form-control-sm"
+                <label for="incident-list-created-from" class="form-label mb-1">Created from</label>
+                <input id="incident-list-created-from" type="date" class="form-control form-control-sm"
                        value="@(_filterDateFrom.HasValue ? _filterDateFrom.Value.ToString("yyyy-MM-dd") : "")"
                        @onchange="@(e => _filterDateFrom = DateTime.TryParse(e.Value?.ToString(), out var d) ? d : null)" />
             </div>
             <div class="col-sm-6 col-md-3">
-                <label class="form-label mb-1">Created to</label>
-                <input type="date" class="form-control form-control-sm"
+                <label for="incident-list-created-to" class="form-label mb-1">Created to</label>
+                <input id="incident-list-created-to" type="date" class="form-control form-control-sm"
                        value="@(_filterDateTo.HasValue ? _filterDateTo.Value.ToString("yyyy-MM-dd") : "")"
                        @onchange="@(e => _filterDateTo = DateTime.TryParse(e.Value?.ToString(), out var d) ? d : null)" />
             </div>
