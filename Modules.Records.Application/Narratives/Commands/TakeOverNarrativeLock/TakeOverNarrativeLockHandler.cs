@@ -54,6 +54,6 @@ public sealed class TakeOverNarrativeLockHandler : IRequestHandler<TakeOverNarra
             LockTakeover.EnsureHolderInAgency(narrative.LockedByAgencyId, agencyId);
         narrative.TakeOverLock(context, request.Reason, lockTimeout, agencyId);
 
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        await LockTakeover.SaveAsync(_dbContext, cancellationToken);
     }
 }

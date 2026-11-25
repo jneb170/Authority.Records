@@ -42,6 +42,6 @@ public sealed class TakeOverArrestLockHandler : IRequestHandler<TakeOverArrestLo
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(_dbContext, agencyId, cancellationToken);
         arrest.TakeOverLock(context, request.Reason, lockTimeout);
 
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        await LockTakeover.SaveAsync(_dbContext, cancellationToken);
     }
 }

@@ -42,6 +42,6 @@ public sealed class TakeOverCitationLockHandler : IRequestHandler<TakeOverCitati
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(_dbContext, agencyId, cancellationToken);
         citation.TakeOverLock(context, request.Reason, lockTimeout);
 
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        await LockTakeover.SaveAsync(_dbContext, cancellationToken);
     }
 }
