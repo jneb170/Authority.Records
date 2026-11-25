@@ -140,11 +140,43 @@ public static class RecordTimeZone
     /// The zone a record's times are read in: the zone stored on the record, which it keeps when the agency's
     /// <see cref="ConfigurationKeys.TimeZoneId"/> changes later (#196, question 2), else the agency's zone at
     /// save time. Null when the record has none and no agency zone was given.
+    /// <para>
+    /// A stored zone this host does not know (a record imported from, or written on, a host with other zone data)
+    /// is read in the agency's zone, the closest thing known to where it was entered, or in the default zone when
+    /// no agency zone was given. The case is reported to <see cref="UnknownStoredZone"/>, which the host logs.
+    /// </para>
     /// </summary>
     public static TimeZoneInfo? Resolve(string? recordTimeZoneId, TimeZoneInfo? agencyTimeZone)
-        => !string.IsNullOrWhiteSpace(recordTimeZoneId)
-            ? AgencyTimeZone.FromConfigValue(recordTimeZoneId)
-            : agencyTimeZone;
+    {
+        if (string.IsNullOrWhiteSpace(recordTimeZoneId))
+            return agencyTimeZone;
+
+        if (AgencyTimeZone.TryFind(recordTimeZoneId, out var stored))
+            return stored;
+
+        var fallback = agencyTimeZone ?? AgencyTimeZone.FromConfigValue(null);
+        ReportUnknownStoredZone(recordTimeZoneId, fallback);
+        return fallback;
+    }
+
+    /// <summary>
+    /// Raised when a record's stored zone is unknown on this host and <see cref="Resolve"/> falls back: the stored
+    /// id, then the IANA id of the zone used instead. The domain has no logger, so the host subscribes and logs it
+    /// (<c>RecordTimeZoneLogging</c> in Shared.Infrastructure).
+    /// </summary>
+    public static event Action<string, string>? UnknownStoredZone;
+
+    private static void ReportUnknownStoredZone(string storedId, TimeZoneInfo fallback)
+    {
+        try
+        {
+            UnknownStoredZone?.Invoke(storedId, AgencyTimeZone.IanaId(fallback));
+        }
+        catch (Exception)
+        {
+            // Reporting must never stop a record from being saved.
+        }
+    }
 
     /// <summary>
     /// The zone to read a record's time in when the record is saved, and the zone id the record keeps (#134).

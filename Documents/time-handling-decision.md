@@ -303,6 +303,10 @@ editing an old arrest after a `TimeZoneId` change read the new wall-clock time i
 arrest's old zone, so `ArrestedAtUtc` was an hour or more away from the instant the filing
 deadline used. The citation's `CourtAppearanceTimeZoneId` keeps the zone it was first given.
 
+A record whose stored zone the host does not recognise is read in the agency's zone (the
+default zone only when no agency zone is given), not in `America/Chicago`. The record keeps
+the id it has, and `RecordTimeZoneLogging` logs a warning.
+
 Still to do after step 3: step 4 (switch the readers, validators, projector filters,
 `CaseFilingClock`, the map query, `ReportPersonRules`, `FilingPacketBuilder`, the citation
 PDF and the demo seed to the new columns, and delete the reconciling code), the `Ask` and

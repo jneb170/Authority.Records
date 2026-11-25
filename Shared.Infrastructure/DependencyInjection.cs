@@ -108,6 +108,9 @@ public static class DependencyInjection
         services.AddSingleton<OutboxProcessor>();
         services.AddHostedService(sp => sp.GetRequiredService<OutboxProcessor>());
 
+        // Logs a record whose stored time zone this host does not know (#134); the domain cannot log.
+        services.AddHostedService<Persistence.RecordTimeZoneLogging>();
+
         // -------------------------------------------------------
         // Application Maintenance (Startup / Idle-triggered)
         // -------------------------------------------------------

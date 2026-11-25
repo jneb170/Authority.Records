@@ -186,6 +186,42 @@ public class RecordTimeZoneTests
         Assert.Equal(Chicago.Id, RecordTimeZone.Resolve(Chicago.Id, null)!.Id);
     }
 
+    [Fact]
+    public void Resolve_AStoredZoneThisHostDoesNotKnow_FallsBackToTheAgencyZone_AndReportsIt()
+    {
+        var unknown = $"Nowhere/{Guid.NewGuid():N}";
+        var reported = new List<(string Stored, string Used)>();
+        void OnUnknown(string stored, string used) { if (stored == unknown) reported.Add((stored, used)); }
+        RecordTimeZone.UnknownStoredZone += OnUnknown;
+        try
+        {
+            Assert.Equal("America/Denver", RecordTimeZone.Resolve(unknown, Denver)!.Id);   // not America/Chicago
+            Assert.Equal("America/Chicago", RecordTimeZone.Resolve(unknown, null)!.Id);     // no agency zone: the default
+        }
+        finally
+        {
+            RecordTimeZone.UnknownStoredZone -= OnUnknown;
+        }
+
+        Assert.Equal([(unknown, "America/Denver"), (unknown, "America/Chicago")], reported);
+    }
+
+    [Fact]
+    public void Resolve_StillWorks_WhenTheReportThrows()
+    {
+        var unknown = $"Nowhere/{Guid.NewGuid():N}";
+        void Throw(string stored, string used) { if (stored == unknown) throw new InvalidOperationException("logger gone"); }
+        RecordTimeZone.UnknownStoredZone += Throw;
+        try
+        {
+            Assert.Equal("America/Denver", RecordTimeZone.Resolve(unknown, Denver)!.Id);
+        }
+        finally
+        {
+            RecordTimeZone.UnknownStoredZone -= Throw;
+        }
+    }
+
     [Theory]
     [InlineData(0, 0, 0, true)]
     [InlineData(0, 0, 1, false)]

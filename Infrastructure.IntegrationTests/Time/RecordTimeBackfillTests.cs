@@ -235,6 +235,35 @@ public sealed class RecordTimeBackfillTests : RecordTimeHarness
         Assert.DoesNotContain(log.Entries, e => e.Level >= LogLevel.Error);
     }
 
+    [Fact]
+    public async Task Backfill_ReadsARowWhoseStoredZoneIsUnknownOnThisHost_InItsAgencysZone_AndLogsIt()
+    {
+        var arrest = await CreateArrestAsync(Local(2025, 7, 4, 14, 30));
+        await SetAgencyTimeZoneAsync("America/Denver");
+        var unknown = $"Nowhere/{Guid.NewGuid():N}";
+        await Query(db => db.Arrests.IgnoreQueryFilters().Where(a => a.Id == arrest.Id).ExecuteUpdateAsync(s => s
+            .SetProperty(a => a.TimeZoneId, unknown)
+            .SetProperty(a => a.ArrestedAtUtc, (DateTime?)null)
+            .SetProperty(a => a.ArrestedAtOffsetMinutes, (short?)null)));
+        var log = new ListLogger();
+        var logging = new RecordTimeZoneLogging(new TypedLogger<RecordTimeZoneLogging>(log));
+        await logging.StartAsync(CancellationToken.None);
+        try
+        {
+            await BackfillAsync();
+        }
+        finally
+        {
+            await logging.StopAsync(CancellationToken.None);
+        }
+
+        var after = await ArrestAsync(arrest.Id);
+        Assert.Equal(Utc(2025, 7, 4, 20, 30), AsUtc(after.ArrestedAtUtc));   // 14:30 MDT, not CDT
+        Assert.Equal((short?)-360, after.ArrestedAtOffsetMinutes);
+        Assert.Equal(unknown, after.TimeZoneId);                              // what was recorded is kept
+        Assert.Contains(log.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains(unknown) && e.Message.Contains("America/Denver"));
+    }
+
     private static DateTime AsUtc(DateTime? value) => DateTime.SpecifyKind(value!.Value, DateTimeKind.Utc);
 
     private sealed class TestLifetime : Microsoft.Extensions.Hosting.IHostApplicationLifetime

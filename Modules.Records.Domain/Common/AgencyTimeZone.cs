@@ -76,6 +76,16 @@ public static class AgencyTimeZone
             : zone.Id;
     }
 
+    /// <summary>The zone a stored id names, if this host knows it (an IANA or a Windows id).</summary>
+    public static bool TryFind(string? value, out TimeZoneInfo zone)
+    {
+        if (!string.IsNullOrWhiteSpace(value))
+            return TryResolve(value.Trim(), out zone);
+
+        zone = TimeZoneInfo.Utc;
+        return false;
+    }
+
     private static bool TryResolve(string id, out TimeZoneInfo zone)
     {
         try
