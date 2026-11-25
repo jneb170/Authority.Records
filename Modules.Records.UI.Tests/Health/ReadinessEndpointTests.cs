@@ -26,8 +26,26 @@ namespace Modules.Records.UI.Tests.Health;
 /// </summary>
 public sealed class ReadinessEndpointTests : IAsyncLifetime
 {
-    private readonly SqliteConnection _appConnection = new("DataSource=:memory:");
-    private readonly SqliteConnection _authConnection = new("DataSource=:memory:");
+    // Named shared-cache in-memory databases, kept alive by the two open connections below.
+    // Each context opens its own connection: /health/ready runs its checks concurrently, and
+    // one SqliteConnection shared between them failed checks at random under a loaded test run.
+    private readonly string _appDatabase = InMemoryDatabase("app");
+    private readonly string _authDatabase = InMemoryDatabase("auth");
+    private readonly SqliteConnection _appConnection;
+    private readonly SqliteConnection _authConnection;
+
+    public ReadinessEndpointTests()
+    {
+        _appConnection = new SqliteConnection(_appDatabase);
+        _authConnection = new SqliteConnection(_authDatabase);
+    }
+
+    private static string InMemoryDatabase(string name) => new SqliteConnectionStringBuilder
+    {
+        DataSource = $"readiness-{name}-{Guid.NewGuid():N}",
+        Mode = SqliteOpenMode.Memory,
+        Cache = SqliteCacheMode.Shared,
+    }.ToString();
     private readonly MovableTime _time = new(DateTimeOffset.UtcNow);
     private readonly ApplicationActivityTracker _activity = new();
     private WebApplication? _app;
@@ -171,9 +189,9 @@ public sealed class ReadinessEndpointTests : IAsyncLifetime
 
         var services = builder.Services;
         services.AddHttpContextAccessor();
-        services.AddDbContext<AppDbContext>(o => o.UseSqlite(_appConnection)
+        services.AddDbContext<AppDbContext>(o => o.UseSqlite(_appDatabase)
             .ReplaceService<IMigrationsAssembly, SqliteMigrationsAssembly>(), ServiceLifetime.Transient);
-        services.AddDbContext<AuthDbContext>(o => o.UseSqlite(_authConnection)
+        services.AddDbContext<AuthDbContext>(o => o.UseSqlite(_authDatabase)
             .ReplaceService<IMigrationsAssembly, SqliteMigrationsAssembly>());
         services.AddScoped<ITenantProvider, HttpTenantProvider>();
         services.AddScoped<IDomainEventDispatcher, NoOpDomainEventDispatcher>();
