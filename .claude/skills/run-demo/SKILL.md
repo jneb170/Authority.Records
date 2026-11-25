@@ -42,6 +42,17 @@ const { start } = require('/home/user/Authority.Records/scripts/demo-browser/lib
 `start({ login: { email, password } })` signs in with credentials; `start({ login: null })` stays signed out.
 Use two `start()` calls for two independent visitors (separate browsers and cookies).
 
+## Accessibility crawl
+
+`node scripts/demo-browser/a11y.js` runs axe-core (WCAG 2.0/2.1 A and AA rules) over the main pages, the
+create forms, each record in Modify mode and a few dialogs, at 1280x800 and 390x844. Run
+`(cd scripts/demo-browser && npm ci)` once first for axe-core. Admin pages are checked as the admin account;
+start the demo with `Authentication__RequireMfa=false` exported, or let the script enrol the admin's
+two-step sign-in on a `--fresh` database (it keeps the key in `$DEMO_WORK_DIR/a11y/`). It writes
+`report.json` and `report.txt` to `$DEMO_WORK_DIR/a11y/` and exits 1 on a serious or critical finding not in
+`scripts/demo-browser/a11y-baseline.json`. It takes and releases record locks, so don't run it while you are
+holding a lock on records 10000/20000 from another script, or wait the 10 minutes for the lock to expire.
+
 ## Accounts and seeded data
 
 | Who | How | Role |
@@ -118,7 +129,9 @@ For create-heavy testing start with `DEMO_CREATE_LIMIT=1000 scripts/run-local-de
 6. **Blazor Server keeps a websocket open.** Don't use `waitUntil: 'networkidle'`; use `'load'` plus about 2 s.
 7. **`fullPage` screenshots stop at the viewport** because the layout scrolls an inner container. Use a tall
    viewport (the helper defaults to 1440x2200) instead.
-8. There is **no `<main>` element**, so scope selectors with page-specific text or classes. Headings are `h1`/`h2`.
+8. Page content is inside `<main id="main-content">`; the sidebar is `nav[aria-label="Primary"]`. Headings are
+   `h1`/`h2`. After each navigation focus moves to the page's `h1`, and the first Tab stop on a fresh page
+   is the "Skip to main content" link.
 9. **Headless Chromium can't render PDFs**, so the Texas print page shows an empty iframe. Fetch the PDF
    instead (`page.request.get('/citations/10005/texas-pdf')`), save it, and render it with
    `pdftoppm -r 150 -png file.pdf out` (installed), then view the PNG.

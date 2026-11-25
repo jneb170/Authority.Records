@@ -1,0 +1,4 @@
+{
+  "about": "Serious and critical axe-core findings that scripts/demo-browser/a11y.js accepts for now. Each entry: rule (axe rule id), route (page pattern with * wildcards, plus #modify or #<as> for Modify mode and dialogs), optional target (substring of the node's CSS selector) and a one-line reason. Fix the finding and delete its entry; the crawl lists entries that no longer match anything as stale.",
+  "entries": []
+}
