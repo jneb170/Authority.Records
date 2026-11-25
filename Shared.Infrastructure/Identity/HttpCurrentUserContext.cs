@@ -8,11 +8,16 @@ namespace Shared.Infrastructure.Identity;
 public sealed class HttpCurrentUserContext : ICurrentUserContext
 {
     private readonly IHttpContextAccessor _httpContextAccessor;
+    private readonly IAgencyRolePermissions _rolePermissions;
     private readonly string _demoEmail;
 
-    public HttpCurrentUserContext(IHttpContextAccessor httpContextAccessor, IConfiguration configuration)
+    public HttpCurrentUserContext(
+        IHttpContextAccessor httpContextAccessor,
+        IAgencyRolePermissions rolePermissions,
+        IConfiguration configuration)
     {
         _httpContextAccessor = httpContextAccessor;
+        _rolePermissions = rolePermissions;
         _demoEmail = DemoUserMatching.ResolveDemoEmail(configuration[DemoUserMatching.LoginEmailConfigKey]);
     }
 
@@ -21,6 +26,18 @@ public sealed class HttpCurrentUserContext : ICurrentUserContext
         var user = _httpContextAccessor.HttpContext?.User;
         return user?.IsInRole(roleName) ?? false;
     }
+
+    /// <summary>Asks the user's agency's roles (roadmap 1.3), so an agency's changes to them apply.</summary>
+    public bool HasPermission(string permission)
+    {
+        var user = _httpContextAccessor.HttpContext?.User;
+        return user?.Identity?.IsAuthenticated == true
+            && _rolePermissions.IsGranted(AgencyOf(user), permission, user.IsInRole);
+    }
+
+    // The agency claim, not HttpTenantProvider, which throws for a user without one (Super).
+    private static Guid AgencyOf(System.Security.Claims.ClaimsPrincipal user)
+        => Guid.TryParse(user.FindFirst("agency")?.Value, out var agencyId) ? agencyId : Guid.Empty;
 
     public bool IsDemoUser =>
         DemoUserMatching.IsDemoPrincipal(_httpContextAccessor.HttpContext?.User, _demoEmail);

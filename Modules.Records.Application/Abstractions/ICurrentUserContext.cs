@@ -11,7 +11,9 @@ public interface ICurrentUserContext
 
     /// <summary>
     /// True when one of the user's roles holds <paramref name="permission"/> (one of <see cref="Permissions"/>).
-    /// Check permissions, not role names: roles are bundles an agency will edit (roadmap 1.3).
+    /// Check permissions, not role names: roles are bundles each agency edits (roadmap 1.3). This default asks the
+    /// default role set only; the hosts' implementations ask <see cref="IAgencyRolePermissions"/> for the user's
+    /// active agency, so an agency's changes to its roles apply.
     /// </summary>
     bool HasPermission(string permission) => RolePermissions.IsGranted(permission, IsInRole);
 

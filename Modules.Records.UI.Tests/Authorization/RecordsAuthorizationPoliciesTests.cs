@@ -7,9 +7,9 @@ using Modules.Records.UI.Authorization;
 namespace Modules.Records.UI.Tests.Authorization;
 
 /// <summary>
-/// Each page policy is a permission name and admits exactly the roles <see cref="RolePermissions"/> gives that
-/// permission, the same map the request guards use, so a policy-guarded page never lets in a user whose requests
-/// the server then refuses (roadmap 1.3).
+/// Each page policy is a permission name and admits exactly the roles that hold it in the user's active agency, the
+/// same answer the request guards get, so a policy-guarded page never lets in a user whose requests the server then
+/// refuses (roadmap 1.3). With no changes in the agency, that is the default role set.
 /// </summary>
 public sealed class RecordsAuthorizationPoliciesTests
 {
@@ -65,11 +65,35 @@ public sealed class RecordsAuthorizationPoliciesTests
     private static ClaimsPrincipal User(string role) =>
         new(new ClaimsIdentity([new Claim(ClaimTypes.Role, role)], "test"));
 
-    private static async Task<bool> Authorize(ClaimsPrincipal user, string policy)
+    [Fact]
+    public async Task A_page_policy_asks_the_active_agencys_roles_not_the_defaults()
+    {
+        // The agency gave officers incident.delete and took incident.write from them; another agency did not.
+        var tailored = Guid.NewGuid();
+        var roles = new OfficersTailoredIn(tailored);
+
+        Assert.True(await Authorize(User(RoleNames.Officer), Permissions.IncidentDelete, roles, tailored));
+        Assert.False(await Authorize(User(RoleNames.Officer), Permissions.IncidentWrite, roles, tailored));
+        Assert.False(await Authorize(User(RoleNames.Officer), Permissions.IncidentDelete, roles, Guid.NewGuid()));
+        Assert.True(await Authorize(User(RoleNames.Officer), Permissions.IncidentWrite, roles, Guid.NewGuid()));
+    }
+
+    private sealed class OfficersTailoredIn(Guid agencyId) : TestAuthorization.DefaultRolesOnly
+    {
+        public override IReadOnlySet<string> For(Guid agency, string role) =>
+            agency == agencyId && role == RoleNames.Officer
+                ? new HashSet<string>(RolePermissions.For(role).Append(Permissions.IncidentDelete).Where(p => p != Permissions.IncidentWrite))
+                : base.For(agency, role);
+    }
+
+    private static async Task<bool> Authorize(
+        ClaimsPrincipal user, string policy, IAgencyRolePermissions? roles = null, Guid agencyId = default)
     {
         var services = new ServiceCollection().AddLogging();
-        RecordsAuthorizationPolicies.RegisterPolicies(services);
-        var authorization = services.BuildServiceProvider().GetRequiredService<IAuthorizationService>();
+        services.AddPagePolicies(roles, agencyId);
+        await using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var authorization = scope.ServiceProvider.GetRequiredService<IAuthorizationService>();
         return (await authorization.AuthorizeAsync(user, policy)).Succeeded;
     }
 }

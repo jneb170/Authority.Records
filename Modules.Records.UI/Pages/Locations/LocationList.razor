@@ -1,5 +1,6 @@
 @page "/locations"
 @implements IDisposable
+@inject ICurrentUserContext CurrentUser
 @inject ILocationService LocationService
 @inject IPicklistService PicklistService
 @inject NavigationManager Nav
@@ -201,7 +202,6 @@ else if (_page is not null)
         (string.IsNullOrWhiteSpace(_filterZip) ? 0 : 1) +
         (string.IsNullOrWhiteSpace(_filterCommonPlaceName) ? 0 : 1);
 
-    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
 
     // Mirror the Create command's [RequiresPermission] (the record's write permission) for the New shortcut. The
     // header link uses <AuthorizeView>. Delete is on the record's own page, not on list rows (#132).
@@ -209,7 +209,7 @@ else if (_page is not null)
 
     protected override async Task OnInitializedAsync()
     {
-        _canWrite = await AuthState.HasPermissionAsync(Permissions.LocationWrite);
+        _canWrite = CurrentUser.HasPermission(Permissions.LocationWrite);
         ShortcutService.OnNew += HandleShortcutNew;
         await LoadPageAsync(showSpinner: true);
     }

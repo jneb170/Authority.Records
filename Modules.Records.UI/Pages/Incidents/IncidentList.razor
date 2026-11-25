@@ -1,5 +1,6 @@
 @page "/incidents"
 @implements IDisposable
+@inject ICurrentUserContext CurrentUser
 @inject IIncidentService IncidentService
 @inject NavigationManager Nav
 @inject IKeyboardShortcutService ShortcutService
@@ -175,7 +176,6 @@ else if (_page is not null)
 
 @code {
     private bool _filterExpanded = false;
-    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
     private bool _canSeeDeleted;
     private bool _canWrite;
     private bool _showDeleted;
@@ -242,8 +242,8 @@ else if (_page is not null)
     protected override async Task OnInitializedAsync()
     {
         ShortcutService.OnNew += HandleShortcutNew;
-        _canSeeDeleted = await AuthState.HasPermissionAsync(Permissions.IncidentDelete);
-        _canWrite = await AuthState.HasPermissionAsync(Permissions.IncidentWrite);
+        _canSeeDeleted = CurrentUser.HasPermission(Permissions.IncidentDelete);
+        _canWrite = CurrentUser.HasPermission(Permissions.IncidentWrite);
         await LoadPageAsync(showSpinner: true);
     }
 

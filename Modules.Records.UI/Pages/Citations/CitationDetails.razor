@@ -1,5 +1,6 @@
 @page "/citations/{RecordNumber:long}"
 @page "/incidents/{IncidentRecordNumber:long}/citations/{RecordNumber:long}"
+@inject ICurrentUserContext CurrentUser
 @inject IAgencyClock Clock
 @inject IRecordLockService RecordLocks
 @implements IAsyncDisposable
@@ -1134,7 +1135,6 @@ else if (_citation is not null)
     [SupplyParameterFromQuery(Name = "autoModify")]
     public bool AutoModify { get; set; }
 
-    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
 
     // Mirrors [RequiresPermission] (the record's write permission) on Acquire*Lock, so the Modify shortcut and
     // ?autoModify don't send a command the server will refuse. The buttons use <AuthorizeView>.
@@ -1154,8 +1154,8 @@ else if (_citation is not null)
         _currentUserId = TenantProvider.GetUserId();
         await LoadAsync();
         await LoadLockTimeoutAsync();
-        _canWrite = await AuthState.HasPermissionAsync(Permissions.CitationWrite);
-        _canDelete = await AuthState.HasPermissionAsync(Permissions.CitationDelete);
+        _canWrite = CurrentUser.HasPermission(Permissions.CitationWrite);
+        _canDelete = CurrentUser.HasPermission(Permissions.CitationDelete);
 
         if (AutoModify && _canWrite)
             await EnterModifyModeAsync();

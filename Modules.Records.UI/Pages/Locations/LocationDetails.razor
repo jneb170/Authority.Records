@@ -1,5 +1,6 @@
 @page "/locations/{RecordNumber:long}"
 @implements IAsyncDisposable
+@inject ICurrentUserContext CurrentUser
 @inject ILocationService LocationService
 @inject IRecordLockService RecordLocks
 @inject IPicklistService PicklistService
@@ -403,7 +404,6 @@ else if (_location is not null)
         ? "form-label mb-1"
         : "form-label mb-0 small text-muted d-block";
 
-    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
 
     // Mirrors [RequiresPermission] (the record's write permission) on Acquire*Lock, so the Modify shortcut and
     // ?autoModify don't send a command the server will refuse. The buttons use <AuthorizeView>.
@@ -417,8 +417,8 @@ else if (_location is not null)
         _currentUserId = TenantProvider.GetUserId();
         await LoadAsync();
         await LoadLockTimeoutAsync();
-        _canWrite = await AuthState.HasPermissionAsync(Permissions.LocationWrite);
-        _canDelete = await AuthState.HasPermissionAsync(Permissions.LocationDelete);
+        _canWrite = CurrentUser.HasPermission(Permissions.LocationWrite);
+        _canDelete = CurrentUser.HasPermission(Permissions.LocationDelete);
 
         if (AutoModify && _canWrite)
             await EnterModifyModeAsync();

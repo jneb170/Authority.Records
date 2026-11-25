@@ -2,8 +2,9 @@ namespace Modules.Records.Application.Abstractions;
 
 /// <summary>
 /// The fixed catalogue of permissions (roadmap 1.3, decision D5). Each one names a check the code makes,
-/// so the list lives in code; which roles hold each one is data an agency will control (1.3R). Until roles
-/// are stored per agency, <see cref="RolePermissions"/> maps today's roles to these.
+/// so the list lives in code; which roles hold each one is data each agency controls. <see cref="RolePermissions"/>
+/// holds the default bundles; an agency's changes to them are stored per agency and applied by
+/// <see cref="IAgencyRolePermissions"/>.
 /// </summary>
 /// <remarks>
 /// Names follow <c>area.action</c>, as in the agency-structure-and-permissions skill's catalogue. Read is
@@ -80,6 +81,8 @@ public static class Permissions
     public const string AdminMaintenance = "admin.maintenance";
     public const string AdminUsers = "admin.users";
     public const string AdminAgencies = "admin.agencies";
+    /// <summary>Change which permissions each of the agency's roles holds.</summary>
+    public const string AdminRoles = "admin.roles";
 
     public const string AuditRead = "audit.read";
 
@@ -89,6 +92,9 @@ public static class Permissions
     // Jurisdiction-level powers of the Super role, outside any agency.
     public const string SuperAuditRead = "super.audit-read";
     public const string SuperJurisdictions = "super.jurisdictions";
+
+    /// <summary>True for the jurisdiction-level powers of the Super role, which no agency role can hold.</summary>
+    public static bool IsJurisdictionLevel(string permission) => permission.StartsWith("super.", StringComparison.Ordinal);
 
     /// <summary>Every permission, in catalogue order.</summary>
     public static readonly IReadOnlyList<string> All =
@@ -101,9 +107,12 @@ public static class Permissions
         RecordsRead, RecordsWrite, RecordsDelete,
         CaseRead, CaseWork, CaseSupervise,
         ChargeRead, ChargeSeed, PicklistRead, ConfigRead,
-        AdminCharges, AdminPicklists, AdminCodeTables, AdminConfig, AdminNameIndex, AdminMaintenance, AdminUsers, AdminAgencies,
+        AdminCharges, AdminPicklists, AdminCodeTables, AdminConfig, AdminNameIndex, AdminMaintenance, AdminUsers, AdminAgencies, AdminRoles,
         AuditRead,
         DemoTestData,
         SuperAuditRead, SuperJurisdictions,
     ];
+
+    /// <summary>The permissions an agency may give its roles: every one but the Super role's.</summary>
+    public static readonly IReadOnlyList<string> Agency = All.Where(p => !IsJurisdictionLevel(p)).ToArray();
 }

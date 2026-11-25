@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
+using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.UI.Services;
 
@@ -16,15 +17,21 @@ public sealed class BlazorCurrentUserContext : ICurrentUserContext
 {
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly AuthenticationStateProvider _authStateProvider;
+    private readonly ITenantProvider _tenantProvider;
+    private readonly IAgencyRolePermissions _rolePermissions;
     private readonly string _demoEmail;
 
     public BlazorCurrentUserContext(
         IHttpContextAccessor httpContextAccessor,
         AuthenticationStateProvider authStateProvider,
+        ITenantProvider tenantProvider,
+        IAgencyRolePermissions rolePermissions,
         IConfiguration configuration)
     {
         _httpContextAccessor = httpContextAccessor;
         _authStateProvider = authStateProvider;
+        _tenantProvider = tenantProvider;
+        _rolePermissions = rolePermissions;
         _demoEmail = DemoUserMatching.ResolveDemoEmail(configuration[DemoUserMatching.LoginEmailConfigKey]);
     }
 
@@ -39,6 +46,14 @@ public sealed class BlazorCurrentUserContext : ICurrentUserContext
     }
 
     public bool IsInRole(string roleName) => GetUser()?.IsInRole(roleName) ?? false;
+
+    /// <summary>Asks the active agency's roles (roadmap 1.3), so an agency's changes to them apply.</summary>
+    public bool HasPermission(string permission)
+    {
+        var user = GetUser();
+        return user?.Identity?.IsAuthenticated == true
+            && _rolePermissions.IsGranted(_tenantProvider.GetAgencyId(), permission, user.IsInRole);
+    }
 
     public bool IsDemoUser => DemoUserMatching.IsDemoPrincipal(GetUser(), _demoEmail);
 }

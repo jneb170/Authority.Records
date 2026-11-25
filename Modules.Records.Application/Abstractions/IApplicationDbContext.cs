@@ -65,6 +65,8 @@ public interface IApplicationDbContext
     DbSet<NameMerge> NameMerges { get; }
 
     DbSet<AgencyConfiguration> AgencyConfigurations { get; }
+    /// <summary>Roles an agency changed from the default (roadmap 1.3); one row per changed role.</summary>
+    DbSet<AgencyRole> AgencyRoles { get; }
     DbSet<AgencySequenceCounter> AgencySequenceCounters { get; }
 
     DbSet<PicklistItem> PicklistItems { get; }

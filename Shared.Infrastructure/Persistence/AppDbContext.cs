@@ -115,6 +115,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
 
     public DbSet<JurisdictionConfiguration> JurisdictionConfigurations => Set<JurisdictionConfiguration>();
     public DbSet<AgencyConfiguration> AgencyConfigurations => Set<AgencyConfiguration>();
+    public DbSet<AgencyRole> AgencyRoles => Set<AgencyRole>();
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => Set<AgencySequenceCounter>();
 
     public DbSet<PicklistItem> PicklistItems => Set<PicklistItem>();
