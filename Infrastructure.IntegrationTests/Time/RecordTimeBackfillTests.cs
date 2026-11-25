@@ -235,33 +235,28 @@ public sealed class RecordTimeBackfillTests : RecordTimeHarness
         Assert.DoesNotContain(log.Entries, e => e.Level >= LogLevel.Error);
     }
 
+    /// <summary>
+    /// A row whose own zone this host does not know is skipped and left empty, not read in its agency's zone: that
+    /// would store an instant and offset computed in one zone beside the id of another.
+    /// </summary>
     [Fact]
-    public async Task Backfill_ReadsARowWhoseStoredZoneIsUnknownOnThisHost_InItsAgencysZone_AndLogsIt()
+    public async Task Backfill_SkipsARowWhoseStoredZoneIsUnknownOnThisHost_AndLogsIt()
     {
         var arrest = await CreateArrestAsync(Local(2025, 7, 4, 14, 30));
+        var other = await CreateArrestAsync(Local(2025, 7, 5, 9, 0));
+        await ForgetRecordTimesAsync();
         await SetAgencyTimeZoneAsync("America/Denver");
         var unknown = $"Nowhere/{Guid.NewGuid():N}";
         await Query(db => db.Arrests.IgnoreQueryFilters().Where(a => a.Id == arrest.Id).ExecuteUpdateAsync(s => s
-            .SetProperty(a => a.TimeZoneId, unknown)
-            .SetProperty(a => a.ArrestedAtUtc, (DateTime?)null)
-            .SetProperty(a => a.ArrestedAtOffsetMinutes, (short?)null)));
-        var log = new ListLogger();
-        var logging = new RecordTimeZoneLogging(new TypedLogger<RecordTimeZoneLogging>(log));
-        await logging.StartAsync(CancellationToken.None);
-        try
-        {
-            await BackfillAsync();
-        }
-        finally
-        {
-            await logging.StopAsync(CancellationToken.None);
-        }
+            .SetProperty(a => a.TimeZoneId, unknown)));
+
+        var result = await BackfillAsync();
 
         var after = await ArrestAsync(arrest.Id);
-        Assert.Equal(Utc(2025, 7, 4, 20, 30), AsUtc(after.ArrestedAtUtc));   // 14:30 MDT, not CDT
-        Assert.Equal((short?)-360, after.ArrestedAtOffsetMinutes);
-        Assert.Equal(unknown, after.TimeZoneId);                              // what was recorded is kept
-        Assert.Contains(log.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains(unknown) && e.Message.Contains("America/Denver"));
+        Assert.Equal((unknown, (DateTime?)null, (short?)null), (after.TimeZoneId, after.ArrestedAtUtc, after.ArrestedAtOffsetMinutes));
+        Assert.Equal((1, 1), (result.Arrests.Filled, result.Arrests.Failed));
+        Assert.Equal("America/Denver", (await ArrestAsync(other.Id)).TimeZoneId);   // the rest carry on
+        Assert.Contains(Log.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains(unknown) && e.Message.Contains("not known"));
     }
 
     private static DateTime AsUtc(DateTime? value) => DateTime.SpecifyKind(value!.Value, DateTimeKind.Utc);
