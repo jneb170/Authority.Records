@@ -21,6 +21,7 @@ public sealed class OutboxProcessor : BackgroundService
     private readonly IApplicationActivityTracker _activityTracker;
     private readonly ApplicationMaintenanceOptions _options;
     private readonly ILogger<OutboxProcessor> _logger;
+    private readonly OutboxProcessorStatus? _status;
 
     public OutboxProcessor(
         IServiceProvider serviceProvider,
@@ -28,7 +29,8 @@ public sealed class OutboxProcessor : BackgroundService
         IApplicationActivityTracker activityTracker,
         IOptions<ApplicationMaintenanceOptions> options,
         ILogger<OutboxProcessor> logger,
-        int maxRetries = 5)
+        int maxRetries = 5,
+        OutboxProcessorStatus? status = null)
     {
         _serviceProvider = serviceProvider;
         _typeRegistry = typeRegistry;
@@ -36,10 +38,14 @@ public sealed class OutboxProcessor : BackgroundService
         _options = options.Value;
         _logger = logger;
         _maxRetries = maxRetries;
+        _status = status;
     }
+
+    private void RecordProgress() => _status?.RecordProgress(DateTime.UtcNow);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        RecordProgress(); // started
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -52,6 +58,7 @@ public sealed class OutboxProcessor : BackgroundService
                         observedActivityUtc);
 
                     await _activityTracker.WaitForActivityAsync(observedActivityUtc, stoppingToken);
+                    RecordProgress(); // woke: the backlog written while idle is new work, not lag
                     continue;
                 }
 
@@ -119,7 +126,10 @@ public sealed class OutboxProcessor : BackgroundService
                 .FirstOrDefaultAsync(cancellationToken);
 
             if (message is null)
+            {
+                RecordProgress(); // nothing left to deliver
                 break;
+            }
 
             var abandonedClaim = message.ProcessingStartedOnUtc is not null;
             if (abandonedClaim)
@@ -140,24 +150,32 @@ public sealed class OutboxProcessor : BackgroundService
                 // Attempt atomic claim. An abandoned claim counts as a failed attempt, since the process
                 // that held it may have died delivering it; on the last attempt it is failed instead.
                 if (abandonedClaim)
+                {
                     message.ReclaimAbandoned(_maxRetries);
+                    if (message.IsFailedPermanently)
+                    {
+                        _logger.LogError(
+                            "Outbox message {MessageId} ({Type}) permanently failed after {RetryCount} attempts, the last abandoned mid-delivery, for jurisdiction {JurisdictionId}. Moving it to the dead letter queue without delivering it again.",
+                            message.Id,
+                            message.Type,
+                            message.RetryCount,
+                            message.JurisdictionId);
+
+                        // Not saved as failed first: the dead letter row and the removal from the outbox are one
+                        // save, so a shutdown or a locked database in between cannot leave a failed message in the
+                        // outbox that nothing picks up. The removal carries the RowVersion check, so only one
+                        // processor can do it.
+                        await deadLetterWriter.DeadLetterAsync(message, dbContext, cancellationToken);
+                        RecordProgress();
+                        continue;
+                    }
+                }
                 else
+                {
                     message.MarkProcessing();
+                }
 
                 await dbContext.SaveChangesAsync(cancellationToken);
-
-                if (message.IsFailedPermanently)
-                {
-                    _logger.LogError(
-                        "Outbox message {MessageId} ({Type}) permanently failed after {RetryCount} attempts, the last abandoned mid-delivery, for jurisdiction {JurisdictionId}. Moving it to the dead letter queue without delivering it again.",
-                        message.Id,
-                        message.Type,
-                        message.RetryCount,
-                        message.JurisdictionId);
-
-                    await deadLetterWriter.DeadLetterAsync(message, dbContext, cancellationToken);
-                    continue;
-                }
 
                 _logger.LogInformation(
                     "Started processing outbox message {MessageId} ({Type}) for jurisdiction {JurisdictionId}. RetryCount: {RetryCount}, OccurredOnUtc: {OccurredOnUtc}",
@@ -250,6 +268,7 @@ public sealed class OutboxProcessor : BackgroundService
                     message.JurisdictionId);
 
                 await deadLetterWriter.DeadLetterAsync(message, dbContext, cancellationToken);
+                RecordProgress();
                 continue;
             }
 
@@ -258,6 +277,7 @@ public sealed class OutboxProcessor : BackgroundService
             try
             {
                 await dbContext.SaveChangesAsync(CancellationToken.None);
+                RecordProgress();
             }
             catch (DbUpdateConcurrencyException)
             {
