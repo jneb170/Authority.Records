@@ -339,9 +339,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
             return null;
 
         var actorIds = domainEvents
-            .Select(e => AuditLogEntryFactory.ResolveActor(e, actorUserId))
-            .Where(id => id.HasValue)
-            .Select(id => id!.Value)
+            .SelectMany(e => AuditLogEntryFactory.NamedUsers(e, actorUserId))
             .Distinct()
             .ToList();
 

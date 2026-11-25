@@ -1112,6 +1112,12 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         base.AcquireLock(context, lockTimeout);
     }
 
+    public override void TakeOverLock(IModificationContext context, string reason, TimeSpan lockTimeout)
+    {
+        EnsureNotRetired();
+        base.TakeOverLock(context, reason, lockTimeout);
+    }
+
     private static bool SameText(string? a, string? b) =>
         string.Equals(a?.Trim() ?? string.Empty, b?.Trim() ?? string.Empty, StringComparison.OrdinalIgnoreCase);
 

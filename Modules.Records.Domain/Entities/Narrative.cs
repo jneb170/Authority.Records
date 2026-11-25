@@ -92,6 +92,16 @@ public sealed class Narrative : LockableAggregateRoot<Narrative>, IMultiTenant
         LockedByAgencyId = lockingAgencyId;
     }
 
+    /// <summary>
+    /// Takes over another user's live edit lock (issue #127) and records the new holder's agency,
+    /// whose narrative timeout then governs the lock, as <see cref="AcquireLock(IModificationContext, TimeSpan, Guid)"/> does.
+    /// </summary>
+    public void TakeOverLock(IModificationContext context, string reason, TimeSpan lockTimeout, Guid lockingAgencyId)
+    {
+        base.TakeOverLock(context, reason, lockTimeout);
+        LockedByAgencyId = lockingAgencyId;
+    }
+
     public override void ReleaseLock(IModificationContext context)
     {
         base.ReleaseLock(context);

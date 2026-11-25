@@ -1,5 +1,8 @@
 @inject IAgencyClock Clock
 @inject INarrativeService NarrativeService
+@inject IRecordLockService RecordLocks
+@inject IUserLookupService UserLookupService
+@using Modules.Records.Domain.Common.Exceptions
 @using Modules.Records.Application.DTOs
 @using Modules.Records.UI.Services
 
@@ -17,7 +20,15 @@
 
         @if (_error is not null)
         {
-            <div class="alert alert-danger py-2">@_error</div>
+            <div class="alert alert-danger py-2 d-flex flex-wrap align-items-center gap-2">
+                <span>@_error</span>
+                @if (_lockedNarrative is { } locked)
+                {
+                    @* Edit was refused because someone else has this narrative open (#127). *@
+                    <LockTakeoverButton Record="LockableRecord.Narrative" RecordId="@locked.Id" HolderName="@_lockedByName"
+                                        OnTakenOver="() => BeginEdit(locked)" OnLockFreed="LockFreedAsync" />
+                }
+            </div>
         }
 
         @if (Help is not null)
@@ -127,6 +138,8 @@
     private string _draftTitle = string.Empty;
     private string _draftContent = string.Empty;
     private string? _error;
+    private NarrativeDto? _lockedNarrative;
+    private string? _lockedByName;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -201,17 +214,41 @@
     private async Task StartEditAsync(NarrativeDto n)
     {
         _error = null;
+        _lockedNarrative = null;
         try
         {
             await NarrativeService.AcquireLockAsync(n.Id);
-            _editingId = n.Id;
-            _draftTitle = n.Title;
-            _draftContent = n.Content;
+            BeginEdit(n);
+        }
+        catch (DomainException ex) when (ex.Code == "record.locked")
+        {
+            _error = ex.Message;
+            _lockedNarrative = n;
+            _lockedByName = (await NarrativeService.GetByIdAsync(n.Id))?.LockedByUserId is { } holder
+                ? await UserLookupService.GetDisplayNameAsync(holder)
+                : null;
         }
         catch (Exception ex)
         {
             _error = ex.Message;
         }
+    }
+
+    // Also the way in after "Take over lock": this user then holds the lock already (#127).
+    private void BeginEdit(NarrativeDto n)
+    {
+        _error = null;
+        _lockedNarrative = null;
+        _editingId = n.Id;
+        _draftTitle = n.Title;
+        _draftContent = n.Content;
+    }
+
+    private async Task LockFreedAsync(string message)
+    {
+        _lockedNarrative = null;
+        await LoadAsync();
+        _error = message;
     }
 
     private async Task SaveEditAsync(Guid id)
@@ -228,7 +265,8 @@
         }
         catch (Exception ex)
         {
-            _error = ex.Message;
+            // If someone took the narrative over, say who; the draft stays in the editor (#127).
+            _error = await RecordLocks.DescribeLockLossAsync(id, ex) ?? ex.Message;
         }
         finally
         {
@@ -238,10 +276,12 @@
 
     private async Task CancelEditAsync(Guid id)
     {
+        string? lockLoss = null;
         try { await NarrativeService.ReleaseLockAsync(id); }
-        catch { /* best-effort release */ }
+        catch (Exception ex) { lockLoss = await RecordLocks.DescribeLockLossAsync(id, ex); /* else best-effort release */ }
         _editingId = null;
         await LoadAsync();
+        _error = lockLoss;
     }
 
     private async Task DeleteAsync(Guid id)

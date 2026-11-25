@@ -503,7 +503,8 @@ Before modifying any record, the user must enter **Modify Mode** by acquiring a 
 2. Projection handler updates `ArrestReadModel.IsLocked = true` and `LockedByUserId`
 3. UI starts a countdown timer. When it expires or when the user clicks Release, `ReleaseLock` is called
 4. A second user attempting to acquire the lock while it is active gets a `DomainException`
-5. Users with `CanOverrideLocks = true` in their `IModificationContext` can break any lock
+5. A lock past the agency's timeout counts as free: Modify takes it with no reason (#127)
+6. A live lock held by someone else can be taken over with "Take over lock" on the record page: the `TakeOver*Lock` command checks the agency's `LockTakeoverRoles` setting in the handler (default Supervisor and Admin), requires a reason, and calls `TakeOverLock`, which raises `LockOverriddenDomainEvent` naming the previous holder; the audit trail records who took the lock from whom and why. The ambient `IModificationContext` never carries `CanOverrideLocks`; the handler grants it for that one operation. The former holder's next save, renew or release is refused by the ordinary ownership checks, and the page then says who took the lock and why (`GetLockTakeoverNoticeQuery`)
 
 ### Outbox + Synchronous Dual Dispatch
 

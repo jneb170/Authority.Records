@@ -1,4 +1,5 @@
 using FluentValidation;
+using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Configurations.Commands.DeleteAgencyConfiguration;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Domain.Common;
@@ -51,6 +52,14 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .Must(v => int.TryParse(v, out var seconds) && seconds is >= 60 and <= 86_400)
             .When(x => x.Key is ConfigurationKeys.LockTimeoutSeconds or ConfigurationKeys.NarrativeLockTimeoutSeconds)
             .WithMessage("Lock timeouts must be a whole number of seconds between 60 and 86400.");
+
+        RuleFor(x => x.Value)
+            .Custom((v, context) =>
+            {
+                if (!LockTakeoverRoles.TryParse(v, out _, out var error))
+                    context.AddFailure($"LockTakeoverRoles: {error}");
+            })
+            .When(x => x.Key == ConfigurationKeys.LockTakeoverRoles);
 
         RuleFor(x => x.Value)
             .Must(v => CaseIntakeModes.All.Contains(v?.Trim()))
