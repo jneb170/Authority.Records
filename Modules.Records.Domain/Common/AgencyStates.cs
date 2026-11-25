@@ -81,6 +81,13 @@ public sealed record StateProfile(string Code)
     /// </summary>
     public bool HasTexasOffenseLevels => IsTexas;
 
+    /// <summary>The offense levels a charge under this state's law may carry, in catalog order.</summary>
+    public IReadOnlyList<OffenseLevel> OffenseLevels =>
+        HasTexasOffenseLevels ? Common.OffenseLevels.All : [OffenseLevel.FelonyUnspecified, OffenseLevel.MisdemeanorUnspecified];
+
+    /// <summary>True when a charge under this state's law may carry <paramref name="level"/> (see <see cref="OffenseLevels"/>).</summary>
+    public bool AllowsOffenseLevel(OffenseLevel level) => OffenseLevels.Contains(level);
+
     /// <summary>
     /// A charge catalog seed ships for this state (<c>Documents/charges.{state}.json</c>), offered on the
     /// Test Data page. Only Texas has one.

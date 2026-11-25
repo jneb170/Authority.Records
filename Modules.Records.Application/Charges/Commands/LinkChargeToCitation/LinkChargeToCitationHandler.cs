@@ -41,6 +41,8 @@ public sealed class LinkChargeToCitationHandler : IRequestHandler<LinkChargeToCi
         if (alreadyLinked)
             return;
 
+        await ChargeAvailability.EnsureOfferedAsync(_dbContext, _tenantProvider.GetAgencyId(), [charge], cancellationToken);
+
         _dbContext.CitationChargeLinks.Add(new CitationChargeLink(jurisdictionId, request.CitationId, request.ChargeId, userId));
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

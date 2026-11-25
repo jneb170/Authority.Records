@@ -33,9 +33,10 @@ public sealed partial class CaseManagementFlowTests
 
     /// <summary>
     /// A case assigned to Detective A on a burglary with a suspect on the report, his arrest two days
-    /// ago linked to the incident with a catalog charge, the report narrative and one log entry.
+    /// ago linked to the incident with a catalog charge, the report narrative and one log entry. The charge follows
+    /// <paramref name="chargeState"/>'s law: the Texas burglary, or a California one for an agency set to California.
     /// </summary>
-    private async Task<FilingSetup> FilingSetupAsync()
+    private async Task<FilingSetup> FilingSetupAsync(string chargeState = UsStates.Texas)
     {
         var (incident, caseId) = await AssignedCaseAsync(DetectiveA);
         ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
@@ -63,8 +64,11 @@ public sealed partial class CaseManagementFlowTests
             db.Arrests.Add(arrest);
             db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, incident.Id, arrest.Id, ReportingOfficer));
 
-            var charge = new Charge(JurisdictionId, AgencyA, "BURGLARY OF BUILDING", "Burglary", "A", "Property", "220",
-                OffenseLevel.StateJailFelony, false, "PC", "30.02(c)(1)", "22990004");
+            var charge = chargeState == UsStates.Texas
+                ? new Charge(JurisdictionId, AgencyA, UsStates.Texas, "BURGLARY OF BUILDING", "Burglary", "A", "Property", "220",
+                    OffenseLevel.StateJailFelony, false, "PC", "30.02(c)(1)", "22990004")
+                : new Charge(JurisdictionId, AgencyA, chargeState, "BURGLARY", "Burglary", "A", "Property", "220",
+                    OffenseLevel.FelonyUnspecified, false, "PC", "459");
             db.Charges.Add(charge);
             await db.SaveChangesAsync();
             (defendantId, arrestId, chargeId) = (defendant.Id, arrest.Id, charge.Id);
@@ -232,7 +236,7 @@ public sealed partial class CaseManagementFlowTests
         Guid reduced;
         await using (var db = CreateDb())
         {
-            var charge = new Charge(JurisdictionId, AgencyA, "CRIMINAL TRESPASS", "Trespass", "B", "Society", "90J",
+            var charge = new Charge(JurisdictionId, AgencyA, UsStates.Texas, "CRIMINAL TRESPASS", "Trespass", "B", "Society", "90J",
                 OffenseLevel.ClassBMisdemeanor, false, "PC", "30.05(d)", "57070001");
             db.Charges.Add(charge);
             await db.SaveChangesAsync();
@@ -284,7 +288,7 @@ public sealed partial class CaseManagementFlowTests
     [Fact]
     public async Task An_agency_in_another_state_cites_its_own_disclosure_law_and_juvenile_age()
     {
-        var s = await FilingSetupAsync();
+        var s = await FilingSetupAsync("CA");
         await MakeDefendantSeventeenAsync(s);
         await using (var db = CreateDb())
         {
@@ -308,7 +312,7 @@ public sealed partial class CaseManagementFlowTests
     [Fact]
     public async Task An_agency_sets_the_disclosure_law_and_adult_age_its_state_uses()
     {
-        var s = await FilingSetupAsync();
+        var s = await FilingSetupAsync("CA");
         await MakeDefendantSeventeenAsync(s);
         await using (var db = CreateDb())
         {
@@ -378,6 +382,53 @@ public sealed partial class CaseManagementFlowTests
 
         var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new FileCaseCommand(filingId, CaseFilings.Portal, true)));
         Assert.Equal("case.filing.checklist", ex.Code);
+    }
+
+    [Fact]
+    public async Task A_filing_takes_only_charges_of_the_agencys_state_but_keeps_those_it_carries()
+    {
+        var s = await FilingSetupAsync();
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var draft = await StartFilingAsync(s);
+
+        Guid california;
+        await using (var db = CreateDb())
+        {
+            db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.AgencyState, "CA"));
+            var charge = new Charge(JurisdictionId, AgencyA, "CA", "TRESPASS", "Trespass", "B", "Society", "90J",
+                OffenseLevel.MisdemeanorUnspecified, false, "PC", "602");
+            db.Charges.Add(charge);
+            await db.SaveChangesAsync();
+            california = charge.Id;
+        }
+
+        // A new filing cannot cite the Texas burglary for a California case.
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => StartFilingAsync(s));
+        Assert.Contains("\"BURGLARY OF BUILDING\" follows Texas law", ex.Message);
+
+        // The draft filed before the change keeps the Texas charge it carries, and can add a California one.
+        await Send(new UpdateCaseFilingCommand(draft, s.DefendantId, s.ArrestId, s.OfficeId, CaseFilings.InCustody,
+            [new FilingChargeInput(s.ChargeId), new FilingChargeInput(california)], []));
+        await Send(new FileCaseCommand(draft, CaseFilings.Portal, true));
+
+        // The prosecutor cannot be recorded as accepting a Texas charge the filing did not carry.
+        Guid texasTrespass;
+        await using (var db = CreateDb())
+        {
+            var charge = new Charge(JurisdictionId, AgencyA, UsStates.Texas, "CRIMINAL TRESPASS", "Trespass", "B", "Society", "90J",
+                OffenseLevel.ClassBMisdemeanor, false, "PC", "30.05(d)", "57070001");
+            db.Charges.Add(charge);
+            await db.SaveChangesAsync();
+            texasTrespass = charge.Id;
+        }
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RecordFilingDecisionCommand(draft, CaseFilings.Accepted,
+            AcceptedCharges: [new FilingChargeInput(texasTrespass)])));
+
+        await Send(new RecordFilingDecisionCommand(draft, CaseFilings.Accepted,
+            AcceptedCharges: [new FilingChargeInput(s.ChargeId), new FilingChargeInput(california)]));
+        var filing = Assert.Single((await FilingsAsync(s.CaseId)).Filings);
+        Assert.Equal(["BURGLARY OF BUILDING", "TRESPASS"], filing.AcceptedCharges.Select(c => c.OffenseName));
     }
 
     [Fact]

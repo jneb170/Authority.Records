@@ -1,6 +1,7 @@
 using Modules.Records.Application.Names.Merging;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Charges;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -38,7 +39,8 @@ public static class CaseFilingSupport
     /// copies each charge from the catalog. The defendant is a person on the report or the person an
     /// arrest linked to the incident is of; the arrest is linked to the incident and of the
     /// defendant; the office is one of the agency's active prosecutor offices; each charge is active
-    /// and, when the offense date is known, in effect on it.
+    /// and, when the offense date is known, in effect on it, and each charge not in
+    /// <paramref name="alreadyOnFiling"/> follows the agency's state's law.
     /// </summary>
     public static async Task<CaseFilingDetails> ResolveDetailsAsync(
         IApplicationDbContext db,
@@ -48,7 +50,8 @@ public static class CaseFilingSupport
         Guid prosecutorOfficeId,
         string custodyStatus,
         IReadOnlyList<FilingChargeInput> charges,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyCollection<Guid>? alreadyOnFiling = null)
     {
         if (arrestId == Guid.Empty)
             arrestId = null;
@@ -82,13 +85,18 @@ public static class CaseFilingSupport
         if (!officeOk)
             throw new InvalidOperationException("Choose one of the agency's prosecutor offices.");
 
-        var details = await ResolveChargesAsync(db, caseRecord, charges, cancellationToken);
+        var details = await ResolveChargesAsync(db, caseRecord, charges, cancellationToken, alreadyOnFiling);
         return new CaseFilingDetails(defendantNameId, arrestId, prosecutorOfficeId, custodyStatus, details);
     }
 
-    /// <summary>Copies each charge from the catalog: active and, when the offense date is known, in effect on it.</summary>
+    /// <summary>
+    /// Copies each charge from the catalog: active and, when the offense date is known, in effect on it. A charge
+    /// not in <paramref name="alreadyOnFiling"/> must also follow the agency's state's law
+    /// (<see cref="ChargeAvailability"/>): a charge the filing already carries stays when the agency's state changes.
+    /// </summary>
     public static async Task<IReadOnlyList<CaseFilingChargeDetails>> ResolveChargesAsync(
-        IApplicationDbContext db, Case caseRecord, IReadOnlyList<FilingChargeInput> charges, CancellationToken cancellationToken)
+        IApplicationDbContext db, Case caseRecord, IReadOnlyList<FilingChargeInput> charges, CancellationToken cancellationToken,
+        IReadOnlyCollection<Guid>? alreadyOnFiling = null)
     {
         var ids = charges.Select(c => c.ChargeId).Distinct().ToList();
         var catalog = await db.Charges.AsNoTracking()
@@ -107,6 +115,9 @@ public static class CaseFilingSupport
             var clock = await CaseCommandSupport.GetClockAsync(db, caseRecord.AgencyId, DateTime.UtcNow, cancellationToken);
             offenseDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(CaseCommandSupport.AsUtc(utc), clock.TimeZone));
         }
+
+        await ChargeAvailability.EnsureOfferedAsync(db, caseRecord.AgencyId,
+            catalog.Values.Where(c => alreadyOnFiling?.Contains(c.Id) != true).ToList(), cancellationToken);
 
         var details = new List<CaseFilingChargeDetails>();
         foreach (var input in charges)

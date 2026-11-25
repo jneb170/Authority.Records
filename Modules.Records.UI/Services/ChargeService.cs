@@ -31,8 +31,8 @@ public sealed class ChargeService : IChargeService
         _sender = sender;
     }
 
-    public Task<IReadOnlyList<ChargeDto>> SearchAsync(string? term = null, bool includeInactive = false, bool citationEligibleOnly = false, DateOnly? effectiveOn = null, bool includeHistorical = false) =>
-        _sender.Send(new SearchChargesQuery(term, includeInactive, citationEligibleOnly, effectiveOn, includeHistorical));
+    public Task<IReadOnlyList<ChargeDto>> SearchAsync(string? term = null, bool includeInactive = false, bool citationEligibleOnly = false, DateOnly? effectiveOn = null, bool includeHistorical = false, bool includeOtherStates = false) =>
+        _sender.Send(new SearchChargesQuery(term, includeInactive, citationEligibleOnly, effectiveOn, includeHistorical, includeOtherStates));
 
     public Task<int> CountAsync(bool includeInactive = false) =>
         _sender.Send(new CountChargesQuery(includeInactive));

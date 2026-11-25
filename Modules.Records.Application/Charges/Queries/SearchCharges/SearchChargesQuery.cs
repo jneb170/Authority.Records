@@ -13,10 +13,15 @@ namespace Modules.Records.Application.Charges.Queries.SearchCharges;
 /// returned, unless <paramref name="IncludeHistorical"/> is set.
 /// </param>
 /// <param name="IncludeHistorical">Also return DPS rows closed by a later list (admin browsing).</param>
+/// <param name="IncludeOtherStates">
+/// Also return rows that follow another state's law than the agency's (admin browsing, after the agency changed
+/// state). Pickers leave it off, because such rows cannot be linked to new records.
+/// </param>
 [RequiresRole(RoleGroups.AgencyStaff)]
 public sealed record SearchChargesQuery(
     string? Term = null,
     bool IncludeInactive = false,
     bool CitationEligibleOnly = false,
     DateOnly? EffectiveOn = null,
-    bool IncludeHistorical = false) : IRequest<IReadOnlyList<ChargeDto>>;
+    bool IncludeHistorical = false,
+    bool IncludeOtherStates = false) : IRequest<IReadOnlyList<ChargeDto>>;

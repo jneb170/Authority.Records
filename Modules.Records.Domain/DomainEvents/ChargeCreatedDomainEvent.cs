@@ -13,4 +13,5 @@ public sealed record ChargeCreatedDomainEvent(
     string? StatuteCitation = null,
     string? DpsOffenseCode = null,
     DateOnly? EffectiveFrom = null,
-    int? DpsListVersion = null) : DomainEvent;
+    int? DpsListVersion = null,
+    string? State = null) : DomainEvent;

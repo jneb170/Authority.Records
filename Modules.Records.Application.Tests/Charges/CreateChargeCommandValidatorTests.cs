@@ -1,15 +1,40 @@
 using Modules.Records.Domain.Common;
 using FluentValidation;
+using Modules.Records.Application.Tests.Infrastructure;
+using Modules.Records.Domain.Entities;
 using Modules.Records.Application.Charges.Commands.CreateCharge;
 
 namespace Modules.Records.Application.Tests.Charges;
 
 public sealed class CreateChargeCommandValidatorTests
 {
-    private readonly IValidator<CreateChargeCommand> _validator = new CreateChargeCommandValidator();
+    private static readonly Guid AgencyId = Guid.NewGuid();
+    private readonly RecordPageSaveTestDbContext _db = RecordPageSaveTestDbContextFactory.Create();
+    private readonly IValidator<CreateChargeCommand> _validator;
+
+    public CreateChargeCommandValidatorTests() =>
+        _validator = new CreateChargeCommandValidator(_db, new TestTenantProvider(Guid.NewGuid(), AgencyId, Guid.NewGuid()));
+
+    [Theory]
+    [InlineData(OffenseLevel.ClassCMisdemeanor, false)]
+    [InlineData(OffenseLevel.StateJailFelony, false)]
+    [InlineData(OffenseLevel.MisdemeanorUnspecified, true)]
+    [InlineData(OffenseLevel.FelonyUnspecified, true)]
+    public async Task Validate_InAgencyOutsideTexas_AllowsOnlyFelonyOrMisdemeanor(OffenseLevel level, bool valid)
+    {
+        _db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), AgencyId, ConfigurationKeys.AgencyState, "CA"));
+        await _db.SaveChangesAsync();
+
+        var result = await _validator.ValidateAsync(
+            new CreateChargeCommand("Disturbing the Peace", "Part II", "Group B", "Society", "90C", level, false));
+
+        Assert.Equal(valid, result.IsValid);
+        if (!valid)
+            Assert.Contains("Texas offense level", Assert.Single(result.Errors).ErrorMessage);
+    }
 
     [Fact]
-    public void Validate_WithRequiredFields_IsValid()
+    public async Task Validate_WithRequiredFields_IsValid()
     {
         var command = new CreateChargeCommand(
             "Public Intoxication",
@@ -20,13 +45,13 @@ public sealed class CreateChargeCommandValidatorTests
             OffenseLevel.ClassCMisdemeanor,
             true);
 
-        var result = _validator.Validate(command);
+        var result = await _validator.ValidateAsync(command);
 
         Assert.True(result.IsValid);
     }
 
     [Fact]
-    public void Validate_WithoutOffenseName_IsInvalid()
+    public async Task Validate_WithoutOffenseName_IsInvalid()
     {
         var command = new CreateChargeCommand(
             string.Empty,
@@ -37,7 +62,7 @@ public sealed class CreateChargeCommandValidatorTests
             OffenseLevel.ClassCMisdemeanor,
             true);
 
-        var result = _validator.Validate(command);
+        var result = await _validator.ValidateAsync(command);
 
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, e => e.PropertyName == nameof(command.OffenseName));
@@ -47,7 +72,7 @@ public sealed class CreateChargeCommandValidatorTests
     [InlineData("1234567", "PC")]
     [InlineData("1234567A", "PC")]
     [InlineData("12345678", "P.C.")]
-    public void Validate_WithMalformedDpsCodeOrStatute_IsInvalid(string dpsCode, string statute)
+    public async Task Validate_WithMalformedDpsCodeOrStatute_IsInvalid(string dpsCode, string statute)
     {
         var command = new CreateChargeCommand(
             "Local Ordinance",
@@ -61,13 +86,13 @@ public sealed class CreateChargeCommandValidatorTests
             StatuteCitation: "1.01",
             DpsOffenseCode: dpsCode);
 
-        var result = _validator.Validate(command);
+        var result = await _validator.ValidateAsync(command);
 
         Assert.False(result.IsValid);
     }
 
     [Fact]
-    public void Validate_WithStatuteAndDpsCode_IsValid()
+    public async Task Validate_WithStatuteAndDpsCode_IsValid()
     {
         var command = new CreateChargeCommand(
             "Burglary of Habitation",
@@ -81,18 +106,18 @@ public sealed class CreateChargeCommandValidatorTests
             StatuteCitation: "30.02(c)(2)",
             DpsOffenseCode: "22990002");
 
-        Assert.True(_validator.Validate(command).IsValid);
+        Assert.True((await _validator.ValidateAsync(command)).IsValid);
     }
 
     [Fact]
-    public void Validate_TrafficChargeWithoutNibrsClassification_IsValid()
+    public async Task Validate_TrafficChargeWithoutNibrsClassification_IsValid()
     {
         // NIBRS does not collect traffic offenses other than DUI (#126).
         var command = new CreateChargeCommand(
             "Driving Without License", string.Empty, string.Empty, string.Empty, string.Empty,
             OffenseLevel.ClassCMisdemeanor, true);
 
-        Assert.True(_validator.Validate(command).IsValid);
+        Assert.True((await _validator.ValidateAsync(command)).IsValid);
     }
 
     [Theory]
@@ -103,12 +128,12 @@ public sealed class CreateChargeCommandValidatorTests
     [InlineData("13C", "Group A", "Society", "CrimeAgainst")]
     [InlineData("", "Group B", "", "NibrsGroup")]           // no code, so no group
     [InlineData("", "", "Society", "CrimeAgainst")]
-    public void Validate_WithInconsistentNibrsClassification_IsInvalid(string code, string group, string crimeAgainst, string property)
+    public async Task Validate_WithInconsistentNibrsClassification_IsInvalid(string code, string group, string crimeAgainst, string property)
     {
         var command = new CreateChargeCommand(
             "Local Charge", "Part II", group, crimeAgainst, code, OffenseLevel.ClassBMisdemeanor, false);
 
-        var result = _validator.Validate(command);
+        var result = await _validator.ValidateAsync(command);
 
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, e => e.PropertyName == property);
@@ -118,11 +143,11 @@ public sealed class CreateChargeCommandValidatorTests
     [InlineData("90Z", "Group B", "Person")]
     [InlineData("90Z", "Group B", "Property")]
     [InlineData("13C", "Group A", "Person")]
-    public void Validate_WithConsistentNibrsClassification_IsValid(string code, string group, string crimeAgainst)
+    public async Task Validate_WithConsistentNibrsClassification_IsValid(string code, string group, string crimeAgainst)
     {
         var command = new CreateChargeCommand(
             "Local Charge", "Part II", group, crimeAgainst, code, OffenseLevel.ClassBMisdemeanor, false);
 
-        Assert.True(_validator.Validate(command).IsValid);
+        Assert.True((await _validator.ValidateAsync(command)).IsValid);
     }
 }

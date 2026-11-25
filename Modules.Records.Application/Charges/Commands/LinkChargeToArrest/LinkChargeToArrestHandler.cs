@@ -38,6 +38,8 @@ public sealed class LinkChargeToArrestHandler : IRequestHandler<LinkChargeToArre
         if (alreadyLinked)
             return;
 
+        await ChargeAvailability.EnsureOfferedAsync(_dbContext, _tenantProvider.GetAgencyId(), [charge], cancellationToken);
+
         _dbContext.ArrestChargeLinks.Add(new ArrestChargeLink(jurisdictionId, request.ArrestId, request.ChargeId, userId));
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

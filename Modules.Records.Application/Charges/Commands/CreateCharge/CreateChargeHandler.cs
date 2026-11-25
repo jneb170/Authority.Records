@@ -1,7 +1,9 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Charges.Commands.CreateCharge;
@@ -21,10 +23,14 @@ public sealed class CreateChargeHandler : IRequestHandler<CreateChargeCommand, G
     {
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var agencyId = _tenantProvider.GetAgencyId();
+        // The row follows the law of the agency's state as it is now. CreateChargeCommandValidator checks the level
+        // against it; Charge.SetLevel refuses one the state does not use as well.
+        var state = (await AgencyStateSettings.GetAsync(_dbContext, agencyId, cancellationToken)).State;
 
         var exists = await _dbContext.Charges.AnyAsync(
             c => c.JurisdictionId == jurisdictionId &&
                  c.AgencyId == agencyId &&
+                 c.State == state.Code &&
                  c.DpsListVersion == null &&
                  c.UcrCode == request.UcrCode &&
                  c.OffenseName == request.OffenseName,
@@ -36,6 +42,7 @@ public sealed class CreateChargeHandler : IRequestHandler<CreateChargeCommand, G
         var charge = new Charge(
             jurisdictionId,
             agencyId,
+            state.Code,
             request.OffenseName,
             request.UcrCategory,
             request.NibrsGroup,

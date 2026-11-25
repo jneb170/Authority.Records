@@ -16,6 +16,9 @@ namespace Modules.Records.Domain.Entities;
 /// drops a code closes the row (<see cref="EffectiveTo"/>) and adds a new one, so records linked to the old
 /// row keep the code and literal that were valid on their offense date.</item>
 /// </list>
+/// Every row records the state whose law it follows (<see cref="State"/>). An agency is offered only the rows of
+/// its own state (<see cref="IsOfferedIn"/>), so an agency that changes <c>AgencyState</c> keeps the old state's
+/// rows for the records already linked to them without being offered them for new records.
 /// </summary>
 public sealed class Charge : AggregateRoot, IMultiTenant
 {
@@ -23,6 +26,14 @@ public sealed class Charge : AggregateRoot, IMultiTenant
 
     public Guid JurisdictionId { get; private set; }
     public Guid AgencyId { get; private set; }
+
+    /// <summary>
+    /// USPS code of the state whose law the row follows: the agency's state when an administrator added the row,
+    /// the seed file's state for a seeded row, and Texas for a DPS list row. It decides which offense levels the
+    /// row may carry (<see cref="StateProfile.AllowsOffenseLevel"/>) and whether the agency is offered the row.
+    /// </summary>
+    public string State { get; private set; } = string.Empty;
+
     public string OffenseName { get; private set; } = string.Empty;
     public string UcrCategory { get; private set; } = string.Empty;
     public string NibrsGroup { get; private set; } = string.Empty;
@@ -83,10 +94,11 @@ public sealed class Charge : AggregateRoot, IMultiTenant
 
     private Charge() { } // EF
 
-    /// <summary>Creates an agency-defined catalog row.</summary>
+    /// <summary>Creates an agency-defined catalog row that follows the law of <paramref name="state"/> (a USPS code).</summary>
     public Charge(
         Guid jurisdictionId,
         Guid agencyId,
+        string state,
         string offenseName,
         string ucrCategory,
         string nibrsGroup,
@@ -101,6 +113,8 @@ public sealed class Charge : AggregateRoot, IMultiTenant
         Id = Guid.NewGuid();
         JurisdictionId = jurisdictionId;
         AgencyId = agencyId;
+        State = UsStates.Normalize(state)
+            ?? throw new DomainException("charge.state_unknown", $"'{state}' is not a US state, district or territory code.");
         OffenseName = offenseName;
         UcrCategory = ucrCategory;
         NibrsGroup = nibrsGroup;
@@ -136,6 +150,8 @@ public sealed class Charge : AggregateRoot, IMultiTenant
             Id = Guid.NewGuid(),
             JurisdictionId = jurisdictionId,
             AgencyId = agencyId,
+            // The DPS offense code list describes Texas statutes.
+            State = UsStates.Texas,
             OffenseName = literal.Trim(),
             UcrCategory = string.Empty,
             NibrsGroup = string.Empty,
@@ -163,6 +179,13 @@ public sealed class Charge : AggregateRoot, IMultiTenant
         StatuteCode == NullIfBlank(statuteCode)?.ToUpperInvariant() &&
         StatuteCitation == NullIfBlank(statuteCitation) &&
         OffenseLevel == offenseLevel;
+
+    /// <summary>
+    /// True when an agency working under <paramref name="agencyState"/> is offered the row for new records: the row
+    /// follows that state's law. An agency whose state could not be read (<see cref="StateProfile.Unknown"/>) is
+    /// offered none.
+    /// </summary>
+    public bool IsOfferedIn(StateProfile agencyState) => State == agencyState.Code;
 
     /// <summary>True when the row applies to an offense committed on <paramref name="offenseDate"/>.</summary>
     public bool IsEffectiveOn(DateOnly offenseDate) =>
@@ -308,6 +331,11 @@ public sealed class Charge : AggregateRoot, IMultiTenant
 
     private void SetLevel(OffenseLevel offenseLevel)
     {
+        var state = new StateProfile(State);
+        if (!state.AllowsOffenseLevel(offenseLevel))
+            throw new DomainException("charge.level.state",
+                $"\"{offenseLevel.Label()}\" is a Texas offense level. A {state.Name} charge records only felony or misdemeanor.");
+
         OffenseLevel = offenseLevel;
         ChargeLevel = offenseLevel.ChargeLevelName();
         StateClass = offenseLevel.StateClassName();
@@ -327,7 +355,7 @@ public sealed class Charge : AggregateRoot, IMultiTenant
     private void RaiseCreated() =>
         AddDomainEvent(new ChargeCreatedDomainEvent(
             Id, JurisdictionId, AgencyId, OffenseName, UcrCode, ChargeLevel, IsCitationEligible,
-            OffenseLevel?.ToString(), StatuteCode, StatuteCitation, DpsOffenseCode, EffectiveFrom, DpsListVersion));
+            OffenseLevel?.ToString(), StatuteCode, StatuteCitation, DpsOffenseCode, EffectiveFrom, DpsListVersion, State));
 
     private void RaiseUpdated() =>
         AddDomainEvent(new ChargeUpdatedDomainEvent(

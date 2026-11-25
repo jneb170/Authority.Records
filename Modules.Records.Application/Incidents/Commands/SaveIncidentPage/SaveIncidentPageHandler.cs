@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Charges;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
 
@@ -67,6 +68,10 @@ public sealed class SaveIncidentPageHandler : IRequestHandler<SaveIncidentPageCo
                 .Where(l => l.IncidentId == request.IncidentId && chargeIdsToAdd.Contains(l.ChargeId))
                 .Select(l => l.ChargeId)
                 .ToListAsync(cancellationToken);
+
+            // Re-sending a charge that is already linked is a no-op; only a new link must follow the agency's state.
+            await ChargeAvailability.EnsureOfferedAsync(
+                _dbContext, _tenantProvider.GetAgencyId(), charges.Where(c => !existingChargeIds.Contains(c.Id)).ToList(), cancellationToken);
 
             foreach (var chargeId in chargeIdsToAdd.Except(existingChargeIds))
             {

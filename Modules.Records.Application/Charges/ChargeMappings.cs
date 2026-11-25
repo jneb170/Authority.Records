@@ -26,5 +26,6 @@ internal static class ChargeMappings
         charge.EffectiveTo,
         charge.DpsListVersion,
         charge.NibrsMappingKind,
-        charge.NibrsCandidateCodes);
+        charge.NibrsCandidateCodes,
+        charge.State);
 }

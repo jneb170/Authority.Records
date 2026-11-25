@@ -2243,6 +2243,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .IsRequired()
                         .HasColumnType("varbinary(max)");
 
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("nvarchar(2)");
+
                     b.Property<string>("StateClass")
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
@@ -2278,7 +2283,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
 
                     b.HasIndex("JurisdictionId", "AgencyId", "StatuteCode", "StatuteCitation");
 
-                    b.HasIndex("JurisdictionId", "AgencyId", "UcrCode", "OffenseName")
+                    b.HasIndex("JurisdictionId", "AgencyId", "State", "UcrCode", "OffenseName")
                         .IsUnique()
                         .HasFilter("[DpsListVersion] IS NULL");
 

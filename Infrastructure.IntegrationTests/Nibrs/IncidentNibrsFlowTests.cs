@@ -241,7 +241,7 @@ public sealed class IncidentNibrsFlowTests : MasterIndexHarness
         Guid burglary, theft;
         await using (var db = CreateDb())
         {
-            var b = new Charge(JurisdictionId, AgencyA, "BURGLARY OF HABITATION", "Burglary", "A", "Property", "220",
+            var b = new Charge(JurisdictionId, AgencyA, UsStates.Texas, "BURGLARY OF HABITATION", "Burglary", "A", "Property", "220",
                 OffenseLevel.SecondDegreeFelony, false, "PC", "30.02(c)(2)", "22990006");
             var t = Charge.FromDpsList(JurisdictionId, AgencyA, "23990011", "THEFT PROP >=$100<$750", "PC", "31.03(e)(2)",
                 OffenseLevel.ClassBMisdemeanor, 20, new DateOnly(2025, 9, 1));
