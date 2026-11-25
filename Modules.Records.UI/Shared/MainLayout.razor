@@ -12,12 +12,15 @@
 @using System.Security.Claims
 @using Modules.Records.UI.Services
 
+@* Skip link (WCAG 2.4.1): the first focusable element on every page. js/skipLink.js moves focus
+   to <main>; the href keeps the current page so Blazor's router doesn't navigate away. *@
+<a class="skip-link" href="@SkipLinkHref">Skip to main content</a>
 <div class="app-shell">
     @if (_sidebarOpen)
     {
         <div class="sidebar-backdrop" @onclick="CloseSidebar"></div>
     }
-    <div class="sidebar @(_sidebarOpen ? "sidebar-open" : "")">
+    <div id="app-sidebar" class="sidebar @(_sidebarOpen ? "sidebar-open" : "")">
         <NavMenu OnNavLinkClicked="CloseSidebar" />
     </div>
     <div class="content-shell">
@@ -25,9 +28,10 @@
             <Authorized>
                 @if (!_suppressBody)
                 {
-                    <div class="top-header">
-                        <button class="hamburger-btn" @onclick="ToggleSidebar" title="Menu">
-                            <i class="bi bi-list"></i>
+                    <header class="top-header">
+                        <button type="button" class="hamburger-btn" @onclick="ToggleSidebar" title="Menu"
+                                aria-label="Menu" aria-controls="app-sidebar" aria-expanded="@(_sidebarOpen ? "true" : "false")">
+                            <i class="bi bi-list" aria-hidden="true"></i>
                         </button>
                         <div class="top-header-context">
                             <span class="top-header-context-label">@CurrentWorkspaceLabel</span>
@@ -72,15 +76,15 @@
                             }
                             @if (!CurrentUser.IsDemoUser)
                             {
-                                <a href="/account/change-password" title="Change Password" class="top-header-pwd-link">
-                                    <i class="bi bi-key"></i>
+                                <a href="/account/change-password" title="Change Password" aria-label="Change Password" class="top-header-pwd-link">
+                                    <i class="bi bi-key" aria-hidden="true"></i>
                                 </a>
-                                <a href="/account/mfa" title="Two-step sign-in" class="top-header-pwd-link">
-                                    <i class="bi bi-shield-lock"></i>
+                                <a href="/account/mfa" title="Two-step sign-in" aria-label="Two-step sign-in" class="top-header-pwd-link">
+                                    <i class="bi bi-shield-lock" aria-hidden="true"></i>
                                 </a>
                             }
                         </div>
-                    </div>
+                    </header>
                 }
             </Authorized>
         </AuthorizeView>
@@ -104,13 +108,13 @@
                 <button type="button" class="btn-close demo-banner-close" aria-label="Dismiss the demo notice" @onclick="DismissDemoBannerAsync"></button>
             </div>
         }
-        <div class="main-content">
+        <main id="main-content" class="main-content">
             @* Wait for the agency time zone so pages can format timestamps synchronously (issue #95). *@
             @if (!_suppressBody && _clockReady)
             {
                 @Body
             }
-        </div>
+        </main>
     </div>
 </div>
 
@@ -135,6 +139,8 @@
     private string? _agencyName;
     private string? _role;
     private string _initials = "?";
+    // Same page plus the fragment: a bare "#main-content" resolves against <base href="/"> and would go home.
+    private string SkipLinkHref => "/" + Nav.ToBaseRelativePath(Nav.Uri).Split('#')[0] + "#main-content";
     private string CurrentWorkspaceLabel => GetWorkspaceLabel(new Uri(Nav.Uri).AbsolutePath);
     private string ActiveAgencyValue => AgencyContext.HasSelectedAgency ? AgencyContext.ActiveAgencyId.ToString() : string.Empty;
     private bool IsAgencySelectorDisabled =>
