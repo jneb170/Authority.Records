@@ -146,7 +146,29 @@ public sealed class ChargeSeedLevelTests : IDisposable
         await SeedAsync(json);
 
         await using var db = NewDb();
-        Assert.True(await db.Charges.AnyAsync(c => c.OffenseName == "Test Offense"));
+        var charge = await db.Charges.SingleAsync(c => c.OffenseName == "Test Offense");
+        // Outside Texas there is no class or degree vocabulary yet, so only "misdemeanor" is recorded.
+        Assert.Equal(OffenseLevel.MisdemeanorUnspecified, charge.OffenseLevel);
+    }
+
+    [Theory]
+    [InlineData("\"level\": \"FS\", \"stateClass\": null", "Felony")]
+    [InlineData("\"stateClass\": \"Class C\"", "Misdemeanor")]
+    public async Task Seed_RefusesTexasLevels_InAnotherStatesSeed(string levelFields, string chargeLevel)
+    {
+        await SetAgencyStateAsync("CA");
+        var json = $$"""
+            { "state": "CA", "offenses": [ {
+              "offenseName": "Test Offense", "ucrCategory": "Part II", "nibrsGroup": "Group B",
+              "crimeAgainst": "Society", "ucrCode": "90Z", "chargeLevel": "{{chargeLevel}}",
+              {{levelFields}}, "isCitationEligible": false } ] }
+            """;
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => SeedAsync(json));
+        Assert.Contains("Texas offense levels", ex.Message);
+
+        await using var db = NewDb();
+        Assert.False(await db.Charges.AnyAsync());
     }
 
     [Theory]
@@ -161,7 +183,11 @@ public sealed class ChargeSeedLevelTests : IDisposable
               "stateClass": null, "isCitationEligible": false } ] }
             """;
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => SeedAsync(json));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => SeedAsync(json));
+        Assert.Contains("\"state\" field", ex.Message);
+
+        await using var db = NewDb();
+        Assert.False(await db.Charges.AnyAsync());
     }
 
     private async Task SetAgencyStateAsync(string state)

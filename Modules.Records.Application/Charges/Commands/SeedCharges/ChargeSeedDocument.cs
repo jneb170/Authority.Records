@@ -41,10 +41,29 @@ internal sealed record ChargeSeedItem(
     /// state a felony's degree; it must be a specific code and agree with <see cref="ChargeLevel"/> and,
     /// when set, <see cref="StateClass"/>. Without it, the level
     /// is read from <see cref="ChargeLevel"/> and <see cref="StateClass"/>.
+    /// <para>
+    /// Both are the Texas level vocabulary, so a seed for a state without it
+    /// (<paramref name="texasLevels"/> false) may give only <see cref="ChargeLevel"/>, which records a
+    /// felony or misdemeanor with the degree or class left to the statute.
+    /// </para>
     /// </summary>
-    public OffenseLevel ResolveLevel()
+    public OffenseLevel ResolveLevel(bool texasLevels)
     {
         var name = OffenseName.Trim();
+        if (!texasLevels)
+        {
+            if (!string.IsNullOrWhiteSpace(Level) || !string.IsNullOrWhiteSpace(StateClass))
+                throw new InvalidOperationException(
+                    $"Charge seed '{name}': \"level\" and \"stateClass\" are Texas offense levels and can only be used in a Texas seed.");
+            return ChargeLevel?.Trim().ToUpperInvariant() switch
+            {
+                "FELONY" => OffenseLevel.FelonyUnspecified,
+                "MISDEMEANOR" => OffenseLevel.MisdemeanorUnspecified,
+                _ => throw new InvalidOperationException(
+                    $"Charge seed '{name}': level '{ChargeLevel}' is not Felony or Misdemeanor."),
+            };
+        }
+
         if (string.IsNullOrWhiteSpace(Level))
             return OffenseLevels.FromLegacy(ChargeLevel, StateClass)
                 ?? throw new InvalidOperationException(

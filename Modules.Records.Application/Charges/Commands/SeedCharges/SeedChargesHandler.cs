@@ -60,7 +60,7 @@ public sealed class SeedChargesHandler : IRequestHandler<SeedChargesCommand, Cha
             var nibrsGroup = offense.NibrsGroup.Trim();
             var crimeAgainst = offense.CrimeAgainst.Trim();
             var ucrCode = offense.UcrCode.Trim();
-            var level = offense.ResolveLevel();
+            var level = offense.ResolveLevel(agencyState.HasTexasOffenseLevels);
 
             var existingCharge = existing.FirstOrDefault(c =>
                 c.OffenseName == offenseName &&
