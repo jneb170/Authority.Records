@@ -43,7 +43,9 @@ public sealed class ChargeSeedLevelTests : IDisposable
 
     [Theory]
     [InlineData("Bribery", OffenseLevel.SecondDegreeFelony, false)]                 // PC 36.02(e)
-    [InlineData("Forgery and Counterfeiting", OffenseLevel.StateJailFelony, false)] // PC 32.21(c)
+    // PC 32.21(c), the base grade (DPS 25890003). The catch-all row can't tell a financial instrument ((d), state
+    // jail felony) or money ((e), third degree) from the facts, so it takes the base grade (#126).
+    [InlineData("Forgery and Counterfeiting", OffenseLevel.ClassAMisdemeanor, false)]
     [InlineData("Evading Arrest on Foot", OffenseLevel.ClassAMisdemeanor, false)]   // PC 38.04(b)
     [InlineData("Bad Checks", OffenseLevel.ClassCMisdemeanor, true)]                // PC 32.41(f)
     [InlineData("Public Intoxication", OffenseLevel.ClassCMisdemeanor, false)]      // CCP 14.06(b) excludes PC 49.02

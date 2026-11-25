@@ -116,8 +116,8 @@
       "nibrsGroup": "Group A",
       "crimeAgainst": "Property",
       "ucrCode": "250",
-      "chargeLevel": "Felony",
-      "level": "FS",
+      "chargeLevel": "Misdemeanor",
+      "level": "MA",
       "stateClass": null,
       "isCitationEligible": false
     },
