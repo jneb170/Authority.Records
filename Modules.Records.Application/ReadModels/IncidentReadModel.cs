@@ -136,6 +136,7 @@ public sealed class IncidentReadModel
     public void DecrementArrestCount()                     { if (ArrestCount > 0) ArrestCount--; UpdatedAtUtc = DateTime.UtcNow; }
     public void IncrementCitationCount()                   { CitationCount++; UpdatedAtUtc = DateTime.UtcNow; }
     public void DecrementCitationCount()                   { if (CitationCount > 0) CitationCount--; UpdatedAtUtc = DateTime.UtcNow; }
-    public void ApplyLockAcquired(Guid userId)             { IsLocked = true;  LockedByUserId = userId; UpdatedAtUtc = DateTime.UtcNow; }
-    public void ApplyLockReleased()                        { IsLocked = false; LockedByUserId = null;   UpdatedAtUtc = DateTime.UtcNow; }
+    // Taking or releasing the lock is not an edit: UpdatedAtUtc and ModifiedBy keep describing the last change.
+    public void ApplyLockAcquired(Guid userId)             { IsLocked = true;  LockedByUserId = userId; }
+    public void ApplyLockReleased()                        { IsLocked = false; LockedByUserId = null; }
 }

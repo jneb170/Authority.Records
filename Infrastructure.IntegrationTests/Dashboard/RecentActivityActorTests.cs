@@ -1,5 +1,12 @@
 using Infrastructure.IntegrationTests.MasterIndices;
+using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Common.Queries.GetRecentActivity;
+using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
+using Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock;
+using Modules.Records.Application.Incidents.Commands.RenewIncidentLock;
+using Modules.Records.Application.Incidents.Commands.TakeOverIncidentLock;
+using Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails;
+using Modules.Records.Domain.ValueObjects;
 
 namespace Infrastructure.IntegrationTests.Dashboard;
 
@@ -48,5 +55,62 @@ public sealed class RecentActivityActorTests : MasterIndexHarness
 
         Assert.Equal(UserA, row.ActedByUserId);
         Assert.Null(row.ActedBy);
+    }
+
+    /// <summary>
+    /// Taking, renewing, releasing or taking over a lock is not an edit. It used to move the read model's
+    /// time without changing its ModifiedBy, so the feed said "Modified by" the previous editor at the
+    /// time someone else pressed Modify; the record's own ModifiedBy moved to the lock holder, so a
+    /// read-model rebuild named them instead. The time and the person now both describe the last edit.
+    /// </summary>
+    [Fact]
+    public async Task LockActivity_LeavesTheLastEditAsTheActivity()
+    {
+        ActAs(UserA, AgencyA);
+        var incidentId = await CreateIncidentAsync(number: "26-000777");
+        await Send(new AcquireIncidentLockCommand(incidentId));
+        await Send(new UpdateIncidentDetailsCommand(incidentId,
+            new IncidentDetails { IncidentNum = "26-000777", LocalNum = string.Empty, Description = "Edited by user A" }));
+        var afterEdit = await AuditStateAsync(incidentId);
+        Assert.Equal(UserA, afterEdit.RecordModifiedBy);
+        Assert.Equal(UserA, afterEdit.ReadModelModifiedBy);
+
+        await Task.Delay(20); // so a moved timestamp would differ
+        await Send(new RenewIncidentLockCommand(incidentId));
+        ActAs(UserB, AgencyA);
+        await Send(new TakeOverIncidentLockCommand(incidentId, "User A went off shift"));
+        await Send(new ReleaseIncidentLockCommand(incidentId));
+        await Send(new AcquireIncidentLockCommand(incidentId));
+        await Send(new ReleaseIncidentLockCommand(incidentId));
+
+        Assert.Equal(afterEdit, await AuditStateAsync(incidentId));
+        var row = Assert.Single(await Send(new GetRecentActivityQuery(UserA, JurisdictionId, IncludeAllUsers: true)));
+        Assert.Equal(afterEdit.ReadModelUpdatedAtUtc, row.LastActivityAt);
+        Assert.Equal(UserA, row.ActedByUserId);
+    }
+
+    [Fact]
+    public async Task AnEditAfterTakingALock_IsStillStamped()
+    {
+        ActAs(UserA, AgencyA);
+        var incidentId = await CreateIncidentAsync(number: "26-000778");
+        ActAs(UserB, AgencyA);
+        await Send(new AcquireIncidentLockCommand(incidentId));
+        await Send(new UpdateIncidentDetailsCommand(incidentId,
+            new IncidentDetails { IncidentNum = "26-000778", LocalNum = string.Empty, Description = "Edited by user B" }));
+
+        var state = await AuditStateAsync(incidentId);
+        Assert.Equal(UserB, state.RecordModifiedBy);
+        Assert.Equal(UserB, state.ReadModelModifiedBy);
+    }
+
+    private sealed record AuditState(Guid? RecordModifiedBy, DateTime? RecordModifiedAt, Guid? ReadModelModifiedBy, DateTime ReadModelUpdatedAtUtc);
+
+    private async Task<AuditState> AuditStateAsync(Guid incidentId)
+    {
+        await using var db = CreateDb();
+        var incident = await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == incidentId);
+        var readModel = await db.IncidentReadModels.AsNoTracking().SingleAsync(r => r.Id == incidentId);
+        return new AuditState(incident.ModifiedBy, incident.ModifiedAt, readModel.ModifiedBy, readModel.UpdatedAtUtc);
     }
 }
