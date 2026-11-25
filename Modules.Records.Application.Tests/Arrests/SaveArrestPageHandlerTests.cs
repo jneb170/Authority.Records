@@ -49,8 +49,8 @@ public sealed class SaveArrestPageHandlerTests
                 LocalNum = "LOC-NEW"
             }
         });
-        var chargeToRemove = new Charge(jurisdictionId, agencyId, "Remove", "Cat", "Group", "Person", "010", OffenseLevel.MisdemeanorUnspecified, false);
-        var chargeToAdd = new Charge(jurisdictionId, agencyId, "Add", "Cat", "Group", "Person", "011", OffenseLevel.FelonyUnspecified, false);
+        var chargeToRemove = new Charge(jurisdictionId, agencyId, UsStates.Texas, "Remove", "Cat", "Group", "Person", "010", OffenseLevel.MisdemeanorUnspecified, false);
+        var chargeToAdd = new Charge(jurisdictionId, agencyId, UsStates.Texas, "Add", "Cat", "Group", "Person", "011", OffenseLevel.FelonyUnspecified, false);
 
         db.Names.Add(name);
         db.Arrests.Add(arrest);

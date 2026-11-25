@@ -63,7 +63,7 @@ public sealed partial class CaseManagementFlowTests
             db.Arrests.Add(arrest);
             db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, incident.Id, arrest.Id, ReportingOfficer));
 
-            var charge = new Charge(JurisdictionId, AgencyA, "BURGLARY OF BUILDING", "Burglary", "A", "Property", "220",
+            var charge = new Charge(JurisdictionId, AgencyA, UsStates.Texas, "BURGLARY OF BUILDING", "Burglary", "A", "Property", "220",
                 OffenseLevel.StateJailFelony, false, "PC", "30.02(c)(1)", "22990004");
             db.Charges.Add(charge);
             await db.SaveChangesAsync();
@@ -232,7 +232,7 @@ public sealed partial class CaseManagementFlowTests
         Guid reduced;
         await using (var db = CreateDb())
         {
-            var charge = new Charge(JurisdictionId, AgencyA, "CRIMINAL TRESPASS", "Trespass", "B", "Society", "90J",
+            var charge = new Charge(JurisdictionId, AgencyA, UsStates.Texas, "CRIMINAL TRESPASS", "Trespass", "B", "Society", "90J",
                 OffenseLevel.ClassBMisdemeanor, false, "PC", "30.05(d)", "57070001");
             db.Charges.Add(charge);
             await db.SaveChangesAsync();

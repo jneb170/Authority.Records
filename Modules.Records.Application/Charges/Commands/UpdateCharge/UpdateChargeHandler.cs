@@ -32,6 +32,7 @@ public sealed class UpdateChargeHandler : IRequestHandler<UpdateChargeCommand>
             c => c.Id != request.ChargeId &&
                  c.JurisdictionId == jurisdictionId &&
                  c.AgencyId == agencyId &&
+                 c.State == charge.State &&
                  c.DpsListVersion == null &&
                  c.UcrCode == request.UcrCode &&
                  c.OffenseName == request.OffenseName,

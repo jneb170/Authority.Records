@@ -143,7 +143,7 @@ public sealed class UpdateChargeValidationTests : IDisposable
     {
         using var scope = _provider.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var charge = new Charge(_jurisdictionId, _agencyId, "Issuance of Bad Check", "Part II", "Bad checks group", "Property", "90A",
+        var charge = new Charge(_jurisdictionId, _agencyId, UsStates.Texas, "Issuance of Bad Check", "Part II", "Bad checks group", "Property", "90A",
             OffenseLevel.ClassCMisdemeanor, true, "PC", "32.41");
         db.Charges.Add(charge);
         await db.SaveChangesAsync();

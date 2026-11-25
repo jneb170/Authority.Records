@@ -18,6 +18,7 @@ public sealed class ChargeTests
 
         Assert.Equal(TestJurisdictionId, charge.JurisdictionId);
         Assert.Equal(TestAgencyId, charge.AgencyId);
+        Assert.Equal(UsStates.Texas, charge.State);
         Assert.Equal("Assault Causing Bodily Injury", charge.OffenseName);
         Assert.Equal("13B", charge.UcrCode);
         Assert.Equal(OffenseLevel.ClassAMisdemeanor, charge.OffenseLevel);
@@ -41,6 +42,64 @@ public sealed class ChargeTests
         Assert.Equal("Assault Causing Bodily Injury", evt.OffenseName);
         Assert.Equal("13B", evt.UcrCode);
         Assert.Equal(nameof(OffenseLevel.ClassAMisdemeanor), evt.OffenseLevel);
+        Assert.Equal(UsStates.Texas, evt.State);
+    }
+
+    [Theory]
+    [InlineData("ca", "CA")]
+    [InlineData(" tx ", "TX")]
+    public void Constructor_NormalizesTheState(string state, string expected)
+    {
+        var charge = new Charge(TestJurisdictionId, TestAgencyId, state, "X", "", "", "", "", OffenseLevel.MisdemeanorUnspecified, false);
+
+        Assert.Equal(expected, charge.State);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("XX")]
+    public void Constructor_RejectsAnUnknownState(string state)
+    {
+        var ex = Assert.Throws<DomainException>(() =>
+            new Charge(TestJurisdictionId, TestAgencyId, state, "X", "", "", "", "", OffenseLevel.MisdemeanorUnspecified, false));
+        Assert.Equal("charge.state_unknown", ex.Code);
+    }
+
+    [Theory]
+    [InlineData(OffenseLevel.ClassCMisdemeanor)]
+    [InlineData(OffenseLevel.StateJailFelony)]
+    [InlineData(OffenseLevel.SecondDegreeFelony)]
+    public void Constructor_RejectsATexasLevel_ForAnotherState(OffenseLevel level)
+    {
+        var ex = Assert.Throws<DomainException>(() =>
+            new Charge(TestJurisdictionId, TestAgencyId, "CA", "X", "", "", "", "", level, false));
+        Assert.Equal("charge.level.state", ex.Code);
+    }
+
+    [Fact]
+    public void Update_RejectsATexasLevel_OnAnotherStatesRow()
+    {
+        var charge = new Charge(TestJurisdictionId, TestAgencyId, "CA", "X", "", "", "", "", OffenseLevel.FelonyUnspecified, false);
+
+        var ex = Assert.Throws<DomainException>(() =>
+            charge.Update("X", "", "", "", "", OffenseLevel.ThirdDegreeFelony, false));
+        Assert.Equal("charge.level.state", ex.Code);
+    }
+
+    [Fact]
+    public void IsOfferedIn_OnlyTheRowsState()
+    {
+        var charge = CreateCharge();
+
+        Assert.True(charge.IsOfferedIn(StateProfile.Texas));
+        Assert.False(charge.IsOfferedIn(new StateProfile("CA")));
+        Assert.False(charge.IsOfferedIn(StateProfile.Unknown));
+    }
+
+    [Fact]
+    public void FromDpsList_FollowsTexasLaw()
+    {
+        Assert.Equal(UsStates.Texas, DpsBurglary().State);
     }
 
     [Theory]
@@ -50,7 +109,7 @@ public sealed class ChargeTests
     [InlineData(OffenseLevel.MisdemeanorUnspecified, "Misdemeanor", null)]
     public void Level_DerivesLegacyLevelAndClass(OffenseLevel level, string chargeLevel, string? stateClass)
     {
-        var charge = new Charge(TestJurisdictionId, TestAgencyId, "X", "", "", "", "", level, false);
+        var charge = new Charge(TestJurisdictionId, TestAgencyId, UsStates.Texas, "X", "", "", "", "", level, false);
 
         Assert.Equal(chargeLevel, charge.ChargeLevel);
         Assert.Equal(stateClass, charge.StateClass);
@@ -91,7 +150,7 @@ public sealed class ChargeTests
     public void Constructor_RejectsMalformedDpsCode(string code)
     {
         Assert.Throws<DomainException>(() =>
-            new Charge(TestJurisdictionId, TestAgencyId, "X", "", "", "", "", OffenseLevel.ClassAMisdemeanor, false, dpsOffenseCode: code));
+            new Charge(TestJurisdictionId, TestAgencyId, UsStates.Texas, "X", "", "", "", "", OffenseLevel.ClassAMisdemeanor, false, dpsOffenseCode: code));
     }
 
     [Fact]
@@ -278,6 +337,7 @@ public sealed class ChargeTests
         new(
             TestJurisdictionId,
             TestAgencyId,
+            UsStates.Texas,
             "Assault Causing Bodily Injury",
             "Part II",
             "Group A",

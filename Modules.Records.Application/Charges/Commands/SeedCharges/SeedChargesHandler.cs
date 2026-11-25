@@ -45,6 +45,7 @@ public sealed class SeedChargesHandler : IRequestHandler<SeedChargesCommand, Cha
         var existing = await _dbContext.Charges
             .Where(c => c.JurisdictionId == jurisdictionId &&
                         c.AgencyId == agencyId &&
+                        c.State == seedState &&
                         c.DpsListVersion == null &&
                         offenseNames.Contains(c.OffenseName) &&
                         codes.Contains(c.UcrCode))
@@ -78,6 +79,7 @@ public sealed class SeedChargesHandler : IRequestHandler<SeedChargesCommand, Cha
                 var charge = new Charge(
                     jurisdictionId,
                     agencyId,
+                    seedState,
                     offenseName,
                     ucrCategory,
                     nibrsGroup,

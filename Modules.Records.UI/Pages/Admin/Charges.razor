@@ -193,7 +193,7 @@
                     <label class="form-label">Level / degree</label>
                     <select class="form-select form-select-sm" @bind="_editLevel">
                         <option value="">Choose...</option>
-                        @foreach (var level in OffenseLevels.All)
+                        @foreach (var level in EditorState.OffenseLevels)
                         {
                             <option value="@level">@level.Label()</option>
                         }
@@ -263,6 +263,14 @@
             {
                 <p class="small text-muted">Showing the first @SearchChargesHandler.MaxResults matches. Refine the search to see others.</p>
             }
+            @if (OtherStates.Count > 0)
+            {
+                <div class="alert alert-warning small" role="status">
+                    Charges marked with another state follow @string.Join(" or ", OtherStates.Select(UsStates.NameOf)) law, not @_state.Name law
+                    (this agency's state). They are not offered for new incidents, arrests or citations. Records already linked to them keep them.
+                    Review each one: deactivate or delete it, and add the @_state.Name charge in its place.
+                </div>
+            }
             <div class="table-responsive">
             <table class="table table-sm align-middle mb-0">
                 <thead>
@@ -285,7 +293,13 @@
                     @foreach (var charge in _charges)
                     {
                         <tr class="@(!charge.IsActive || charge.EffectiveTo is not null ? "text-muted" : string.Empty)">
-                            <td>@charge.OffenseName</td>
+                            <td>
+                                @charge.OffenseName
+                                @if (IsOtherState(charge))
+                                {
+                                    <span class="badge text-bg-warning ms-1" title="Not offered for new records: this agency's state is @_state.Name.">@UsStates.NameOf(charge.State) law</span>
+                                }
+                            </td>
                             <td class="text-nowrap">@(charge.StatuteLabel ?? "—")</td>
                             <td>@charge.LevelLabel</td>
                             @if (ShowDpsColumn)
@@ -376,12 +390,27 @@
     /// <summary>The agency's state publishes the DPS offense code list (Texas): its imports, codes and superseded rows show.</summary>
     private bool _hasDpsList;
 
+    /// <summary>The agency's state. The catalog shows every state's rows here, flagging those of another state.</summary>
+    private StateProfile _state = StateProfile.Unknown;
+
+    /// <summary>The state of the row being edited, which decides the levels offered; the agency's state for a new row.</summary>
+    private StateProfile _editState = StateProfile.Unknown;
+
+    private StateProfile EditorState => _editingId.HasValue ? _editState : _state;
+
+    // When the agency's state could not be read nothing is flagged; the server still refuses other states' links.
+    private bool IsOtherState(ChargeDto charge) => _state.Code.Length > 0 && charge.State != _state.Code;
+
+    private IReadOnlyList<string> OtherStates =>
+        _charges.Where(IsOtherState).Select(c => c.State).Distinct().Order().ToList();
+
     /// <summary>DPS codes also show when the catalog already holds some, e.g. an agency that changed state.</summary>
     private bool ShowDpsColumn => _hasDpsList || _charges.Any(c => c.DpsOffenseCode is not null);
 
     protected override async Task OnInitializedAsync()
     {
-        _hasDpsList = (await AgencyState.GetAsync()).State.HasDpsOffenseCodeList;
+        _state = (await AgencyState.GetAsync()).State;
+        _hasDpsList = _state.HasDpsOffenseCodeList;
         if (AuthenticationStateTask is not null)
         {
             var user = (await AuthenticationStateTask).User;
@@ -398,7 +427,7 @@
 
         try
         {
-            _charges = await ChargeService.SearchAsync(_searchTerm, includeInactive: _includeInactive, includeHistorical: _includeHistorical);
+            _charges = await ChargeService.SearchAsync(_searchTerm, includeInactive: _includeInactive, includeHistorical: _includeHistorical, includeOtherStates: true);
         }
         catch (Exception ex)
         {
@@ -432,6 +461,7 @@
     {
         if (!_canManage) return;
         _editingId = charge.Id;
+        _editState = new StateProfile(charge.State);
         _editOffenseName = charge.OffenseName;
         _editUcrCategory = charge.UcrCategory;
         _editNibrsGroup = charge.NibrsGroup;

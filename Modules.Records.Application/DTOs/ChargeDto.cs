@@ -23,7 +23,8 @@ public sealed record ChargeDto(
     DateOnly? EffectiveTo = null,
     int? DpsListVersion = null,
     NibrsMappingKind? NibrsMappingKind = null,
-    string? NibrsCandidateCodes = null)
+    string? NibrsCandidateCodes = null,
+    string State = "")
 {
     public bool IsAgencyDefined => DpsListVersion is null;
 

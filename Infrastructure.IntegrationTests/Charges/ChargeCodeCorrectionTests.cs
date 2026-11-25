@@ -244,7 +244,7 @@ public sealed class ChargeCodeCorrectionTests : IDisposable
     {
         await using var db = NewDb();
         var group = code.StartsWith("90") ? "Group B" : "Group A";
-        var charge = new Charge(_jurisdictionId, _agencyId, name, category, group, crimeAgainst, code, OffenseLevels.FromLegacy("Misdemeanor", stateClass)!.Value, false);
+        var charge = new Charge(_jurisdictionId, _agencyId, UsStates.Texas, name, category, group, crimeAgainst, code, OffenseLevels.FromLegacy("Misdemeanor", stateClass)!.Value, false);
         if (!isActive) charge.Deactivate();
         db.Charges.Add(charge);
         await db.SaveChangesAsync();

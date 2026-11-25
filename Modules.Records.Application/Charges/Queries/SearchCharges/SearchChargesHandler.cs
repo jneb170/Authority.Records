@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Abstractions;
 
@@ -27,9 +28,18 @@ public sealed partial class SearchChargesHandler : IRequestHandler<SearchCharges
 
         // Charges are intentionally queried from the write model today.
         // They currently behave as reference/catalog data rather than read-model-driven workflow records.
-        var query = _dbContext.Charges
+        var catalog = _dbContext.Charges
             .AsNoTracking()
             .Where(c => c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId);
+
+        if (!request.IncludeOtherStates)
+        {
+            // Only the agency's own state's rows can be linked (ChargeAvailability), so pickers offer only those.
+            var state = (await AgencyStateSettings.GetAsync(_dbContext, agencyId, cancellationToken)).State.Code;
+            catalog = catalog.Where(c => c.State == state);
+        }
+
+        var query = catalog;
 
         if (!request.IncludeInactive)
             query = query.Where(c => c.IsActive);
@@ -41,8 +51,8 @@ public sealed partial class SearchChargesHandler : IRequestHandler<SearchCharges
         {
             // Before the oldest DPS list loaded there is nothing better than that list, so an older
             // offense date is served from it rather than from agency rows alone.
-            var oldest = await _dbContext.Charges
-                .Where(c => c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId && c.EffectiveFrom != null)
+            var oldest = await catalog
+                .Where(c => c.EffectiveFrom != null)
                 .MinAsync(c => c.EffectiveFrom, cancellationToken);
             var on = oldest is { } o && requested < o ? o : requested;
 

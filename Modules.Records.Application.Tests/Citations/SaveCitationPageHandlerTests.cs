@@ -100,8 +100,8 @@ public sealed class SaveCitationPageHandlerTests
                 LocalNum = "LOC-NEW"
             }
         });
-        var chargeToRemove = new Charge(jurisdictionId, agencyId, "Remove", "Cat", "Group", "Person", "020", OffenseLevel.MisdemeanorUnspecified, true);
-        var chargeToAdd = new Charge(jurisdictionId, agencyId, "Add", "Cat", "Group", "Person", "021", OffenseLevel.FelonyUnspecified, true);
+        var chargeToRemove = new Charge(jurisdictionId, agencyId, UsStates.Texas, "Remove", "Cat", "Group", "Person", "020", OffenseLevel.MisdemeanorUnspecified, true);
+        var chargeToAdd = new Charge(jurisdictionId, agencyId, UsStates.Texas, "Add", "Cat", "Group", "Person", "021", OffenseLevel.FelonyUnspecified, true);
 
         db.Citations.Add(citation);
         db.Names.Add(defendantName);

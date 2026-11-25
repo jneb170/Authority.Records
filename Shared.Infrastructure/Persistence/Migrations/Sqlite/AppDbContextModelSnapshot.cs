@@ -2241,6 +2241,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .IsRequired()
                         .HasColumnType("BLOB");
 
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("StateClass")
                         .HasMaxLength(50)
                         .HasColumnType("TEXT");
@@ -2276,7 +2281,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
 
                     b.HasIndex("JurisdictionId", "AgencyId", "StatuteCode", "StatuteCitation");
 
-                    b.HasIndex("JurisdictionId", "AgencyId", "UcrCode", "OffenseName")
+                    b.HasIndex("JurisdictionId", "AgencyId", "State", "UcrCode", "OffenseName")
                         .IsUnique()
                         .HasFilter("[DpsListVersion] IS NULL");
 

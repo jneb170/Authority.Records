@@ -67,7 +67,7 @@ public sealed class ChargeSeedLevelTests : IDisposable
         Guid id;
         await using (var db = NewDb())
         {
-            var stale = new Charge(_jurisdictionId, _agencyId, "Bribery", "Part II", "Group A", "Property", "510",
+            var stale = new Charge(_jurisdictionId, _agencyId, UsStates.Texas, "Bribery", "Part II", "Group A", "Property", "510",
                 OffenseLevel.MisdemeanorUnspecified, false);
             db.Charges.Add(stale);
             await db.SaveChangesAsync();

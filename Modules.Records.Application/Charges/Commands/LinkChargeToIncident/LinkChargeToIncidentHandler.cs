@@ -38,6 +38,8 @@ public sealed class LinkChargeToIncidentHandler : IRequestHandler<LinkChargeToIn
         if (alreadyLinked)
             return;
 
+        await ChargeAvailability.EnsureOfferedAsync(_dbContext, _tenantProvider.GetAgencyId(), [charge], cancellationToken);
+
         _dbContext.IncidentChargeLinks.Add(new IncidentChargeLink(jurisdictionId, request.IncidentId, request.ChargeId, userId));
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

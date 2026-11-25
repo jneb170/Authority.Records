@@ -1158,9 +1158,10 @@ internal static class DpsOffenseCodeSeedFile
 /// (today only <c>charges.tx.json</c>; see <c>StateProfile.HasChargeSeed</c>). Null when there is no seed
 /// for that state.
 /// <para>
-/// Limit: <c>SeedChargesHandler</c> refuses another state's seed, but it does not touch rows already
-/// seeded. An agency seeded while it was Texas (the default when <c>AgencyState</c> is unset) that later
-/// changes its state keeps those Texas-level rows until an administrator edits or deactivates them.
+/// <c>SeedChargesHandler</c> refuses another state's seed and stamps each row with the seed's state
+/// (<c>Charge.State</c>). An agency seeded while it was Texas (the default when <c>AgencyState</c> is unset)
+/// that later changes its state keeps those rows for the records linked to them, but pickers no longer offer
+/// them and the link handlers refuse them; the Charges page flags them for an administrator to review.
 /// </para>
 /// </summary>
 internal static class ChargeSeedFile

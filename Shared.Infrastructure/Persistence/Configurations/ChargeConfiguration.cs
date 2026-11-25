@@ -10,6 +10,12 @@ internal sealed class ChargeConfiguration : IEntityTypeConfiguration<Charge>
     {
         builder.HasKey(x => x.Id);
 
+        // USPS code. Required, with no default in the model, so a row can never be saved without the state
+        // whose law it follows (the migration that added it backfilled existing rows).
+        builder.Property(x => x.State)
+               .HasMaxLength(2)
+               .IsRequired();
+
         builder.Property(x => x.OffenseName)
                .HasMaxLength(200)
                .IsRequired();
@@ -77,10 +83,11 @@ internal sealed class ChargeConfiguration : IEntityTypeConfiguration<Charge>
 
         builder.HasIndex(x => x.IsActive);
 
-        // Agency-defined rows are unique on NIBRS code and name. DPS list rows repeat literals
+        // Agency-defined rows are unique on state, NIBRS code and name: an agency that changed state can add its new
+        // state's row beside the old state's. DPS list rows repeat literals
         // (and often have several NIBRS candidates), so they are keyed on DPS code and effective date instead.
         // Both providers support partial indexes; the filters use bracket quoting, which SQLite accepts.
-        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.UcrCode, x.OffenseName })
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.State, x.UcrCode, x.OffenseName })
                .IsUnique()
                .HasFilter("[DpsListVersion] IS NULL");
 
