@@ -31,6 +31,51 @@ public static class AgencyTimeZone
             utc.Kind == DateTimeKind.Local ? utc.ToUniversalTime() : DateTime.SpecifyKind(utc, DateTimeKind.Utc),
             zone);
 
+    /// <summary>
+    /// The IANA id ("America/Chicago") for a <see cref="ConfigurationKeys.TimeZoneId"/> value. An IANA id is
+    /// returned as given (trimmed); a Windows id ("Central Standard Time") is converted to its IANA
+    /// equivalent. False when the value names no zone this host knows, or a Windows zone with no IANA
+    /// equivalent. The setting is stored as IANA only (decided in #196).
+    /// </summary>
+    public static bool TryGetIanaId(string? value, out string ianaId)
+    {
+        ianaId = string.Empty;
+        if (string.IsNullOrWhiteSpace(value))
+            return false;
+
+        var id = value.Trim();
+        if (!TimeZoneInfo.TryFindSystemTimeZoneById(id, out var zone))
+            return false;
+
+        if (zone.HasIanaId)
+        {
+            ianaId = zone.Id;
+            return true;
+        }
+
+        if (TimeZoneInfo.TryConvertWindowsIdToIanaId(id, out var converted) && converted is not null)
+        {
+            ianaId = converted;
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// The IANA id of a resolved zone, for storing on a record. A zone found by its Windows id is converted;
+    /// one with no IANA equivalent keeps the id it has.
+    /// </summary>
+    public static string IanaId(TimeZoneInfo zone)
+    {
+        if (zone.HasIanaId)
+            return zone.Id;
+
+        return TimeZoneInfo.TryConvertWindowsIdToIanaId(zone.Id, out var converted) && converted is not null
+            ? converted
+            : zone.Id;
+    }
+
     private static bool TryResolve(string id, out TimeZoneInfo zone)
     {
         try

@@ -38,3 +38,35 @@ public class AgencyTimeZoneTests
         Assert.Equal(6, TimeZoneInfo.ConvertTimeFromUtc(utc, zone).Hour);
     }
 }
+
+/// <summary>The setting and the records store IANA ids only (#196, question 8).</summary>
+public class AgencyTimeZoneIanaIdTests
+{
+    [Theory]
+    [InlineData("America/Chicago", "America/Chicago")]
+    [InlineData("  America/Phoenix ", "America/Phoenix")]
+    [InlineData("Central Standard Time", "America/Chicago")]
+    [InlineData("Mountain Standard Time", "America/Denver")]
+    [InlineData("US Mountain Standard Time", "America/Phoenix")]
+    public void TryGetIanaId_KeepsIanaIds_AndConvertsWindowsIds(string value, string expected)
+    {
+        Assert.True(AgencyTimeZone.TryGetIanaId(value, out var ianaId));
+        Assert.Equal(expected, ianaId);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    [InlineData("Not/A_Zone")]
+    [InlineData("Central Time")]
+    public void TryGetIanaId_RefusesWhatNamesNoZone(string? value)
+        => Assert.False(AgencyTimeZone.TryGetIanaId(value, out _));
+
+    [Fact]
+    public void IanaId_OfAZoneFoundByItsWindowsId_IsIana()
+    {
+        Assert.Equal("America/Chicago", AgencyTimeZone.IanaId(AgencyTimeZone.FromConfigValue("Central Standard Time")));
+        Assert.Equal("America/Chicago", AgencyTimeZone.IanaId(AgencyTimeZone.FromConfigValue("America/Chicago")));
+    }
+}

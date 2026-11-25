@@ -62,10 +62,14 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
                     : $"{state.Name} law sets that minimum."))]);
     }
 
-    /// <summary>Stores coded values in their canonical form, so " tx " is saved and shown as "TX".</summary>
+    /// <summary>
+    /// Stores coded values in their canonical form, so " tx " is saved and shown as "TX", and a Windows time
+    /// zone id ("Central Standard Time") is saved as its IANA id ("America/Chicago").
+    /// </summary>
     private static string Canonical(string key, string value) => key switch
     {
         ConfigurationKeys.AgencyState => UsStates.Normalize(value) ?? value,
+        ConfigurationKeys.TimeZoneId => AgencyTimeZone.TryGetIanaId(value, out var ianaId) ? ianaId : value,
         ConfigurationKeys.AdultCriminalAge or ConfigurationKeys.CaseFilingDisclosureLaw => value.Trim(),
         _ => value,
     };
