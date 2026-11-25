@@ -62,7 +62,7 @@
                                                     @(_target is null ? "Choose a name" : "Change")
                                                 </button>
                                             </div>
-                                            <label class="form-label small mb-1" for="relink-reason">Reason <span class="text-danger">*</span></label>
+                                            <label class="form-label small mb-1" for="relink-reason">Reason <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
                                             <textarea id="relink-reason" class="form-control form-control-sm" rows="2" maxlength="500" @bind="_reason" @bind:event="oninput"
                                                       placeholder="e.g. Wrong John Smith chosen; DOB on the report is 04/12/1988."></textarea>
                                             <div class="d-flex gap-2 mt-2">

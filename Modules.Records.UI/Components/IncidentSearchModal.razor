@@ -28,21 +28,21 @@
                             <DataAnnotationsValidator />
                             <div class="row g-3">
                                 <div class="col-md-6">
-                                    <label class="form-label">Incident Number</label>
-                                    <InputText class="form-control form-control-sm" @bind-Value="_createVm.IncidentNum" />
+                                    <label for="@($"{_uid}-incident-number")" class="form-label">Incident Number</label>
+                                    <InputText id="@($"{_uid}-incident-number")" class="form-control form-control-sm" @bind-Value="_createVm.IncidentNum" />
                                 </div>
                                 <div class="col-12">
-                                    <label class="form-label">Description <span class="text-danger">*</span></label>
-                                    <InputTextArea class="form-control form-control-sm" @bind-Value="_createVm.Description" rows="3" />
+                                    <label for="@($"{_uid}-description")" class="form-label">Description <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
+                                    <InputTextArea id="@($"{_uid}-description")" class="form-control form-control-sm" @bind-Value="_createVm.Description" rows="3" />
                                     <ValidationMessage For="() => _createVm.Description" />
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label">CFS Number</label>
-                                    <InputText class="form-control form-control-sm" @bind-Value="_createVm.CFSNum" />
+                                    <label for="@($"{_uid}-cfs-number")" class="form-label">CFS Number</label>
+                                    <InputText id="@($"{_uid}-cfs-number")" class="form-control form-control-sm" @bind-Value="_createVm.CFSNum" />
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label">Local Number</label>
-                                    <InputText class="form-control form-control-sm" @bind-Value="_createVm.LocalNum" />
+                                    <label for="@($"{_uid}-local-number")" class="form-label">Local Number</label>
+                                    <InputText id="@($"{_uid}-local-number")" class="form-control form-control-sm" @bind-Value="_createVm.LocalNum" />
                                 </div>
                             </div>
                         </EditForm>
@@ -65,6 +65,7 @@
                                 <input class="form-control form-control-sm"
                                        @bind="_searchTerm"
                                        @bind:event="oninput"
+                                       aria-label="Search incidents"
                                        placeholder="Incident #, description, CFS, or local #..." />
                             </div>
                             <div class="col-sm-3">
@@ -132,6 +133,8 @@
 }
 
 @code {
+    private readonly string _uid = ElementIds.New("incident-search-modal");
+
     [Parameter] public bool Visible { get; set; }
     [Parameter] public Guid? CurrentIncidentId { get; set; }
     [Parameter] public bool AllowClear { get; set; } = true;

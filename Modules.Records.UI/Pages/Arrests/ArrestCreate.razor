@@ -40,7 +40,7 @@
             </div>
             <div class="record-grid-2">
             <div class="mb-0">
-                <label class="form-label">Suspect</label>
+                <div class="form-label">Suspect</div>
                 <div class="d-flex align-items-center gap-2">
                     <span class="record-reference-display">@(_selectedNameDisplay ?? "— None —")</span>
                     <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _showNameModal = true">
@@ -55,21 +55,21 @@
                 </div>
             </div>
             <div class="mb-0">
-                <label class="form-label">Arrested At</label>
-                <InputDate class="form-control" @bind-Value="_vm.ArrestedAt" />
+                <label for="arrest-create-arrested-at" class="form-label">Arrested At</label>
+                <InputDate id="arrest-create-arrested-at" class="form-control" @bind-Value="_vm.ArrestedAt" />
                 <ValidationMessage For="() => _vm.ArrestedAt" />
             </div>
             <div class="mb-0">
-                <label class="form-label">Arrest Number <span class="text-muted">(auto-generated if blank)</span></label>
+                <label for="arrest-create-arrest-number-auto-generated" class="form-label">Arrest Number <span class="text-muted">(auto-generated if blank)</span></label>
                 <div class="input-group ar-generate-group">
-                    <InputText class="form-control" @bind-Value="_vm.ArrestNum" placeholder="e.g. AR-2026-000001" />
+                    <InputText id="arrest-create-arrest-number-auto-generated" class="form-control" @bind-Value="_vm.ArrestNum" placeholder="e.g. AR-2026-000001" />
                     <button type="button" class="btn btn-outline-secondary" @onclick="GenerateArrestNumAsync" disabled="@(_generatingNum || !CanCreateAgencyOwnedRecord)">
                         @if (_generatingNum) { <text>…</text> } else { <i class="bi bi-arrow-repeat" aria-hidden="true"></i><text> Generate</text> }
                     </button>
                 </div>
             </div>
             <div class="mb-0 record-field-span-2">
-                <label class="form-label">Primary Incident <span class="text-muted">(optional)</span></label>
+                <div class="form-label">Primary Incident <span class="text-muted">(optional)</span></div>
                 <div class="d-flex align-items-center gap-2 mb-2">
                     <span class="record-reference-display">@(_primaryIncidentDisplay ?? "— None —")</span>
                     <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _showPrimaryIncidentModal = true">
@@ -84,8 +84,8 @@
                 </div>
             </div>
             <div class="mb-0 record-field-span-2">
-                <label class="form-label">Additional Incident Links <span class="text-muted">(optional)</span></label>
-                <select class="form-select" multiple @onchange="OnIncidentSelectionChanged">
+                <label for="arrest-create-additional-incident-links-optional" class="form-label">Additional Incident Links <span class="text-muted">(optional)</span></label>
+                <select id="arrest-create-additional-incident-links-optional" class="form-select" multiple @onchange="OnIncidentSelectionChanged">
                     @foreach (var i in _incidents ?? [])
                     {
                         <option value="@i.RecordNumber" selected="@(_selectedIncidentRecordNumbers.Contains(i.RecordNumber))">
@@ -96,7 +96,7 @@
                 <div class="form-text">Hold Ctrl/Cmd to select multiple</div>
             </div>
             <div class="mb-0 record-field-span-2">
-                <label class="form-label">Charges <span class="text-muted">(optional)</span></label>
+                <div class="form-label">Charges <span class="text-muted">(optional)</span></div>
                 <div class="d-flex align-items-center gap-2 mb-2">
                     <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _showChargeModal = true">
                         <i class="bi bi-search me-1"></i>Add Charge

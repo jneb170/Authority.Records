@@ -192,7 +192,7 @@
         }
         else
         {
-            <div class="table-responsive">
+            <div class="table-responsive" tabindex="0" role="region" aria-label="NIBRS offenses">
                 <table class="table table-sm align-middle mb-2">
                     <thead><tr><th>Offense</th><th>Status</th><th>Location</th><th>Weapon or force</th><th></th></tr></thead>
                     <tbody>
@@ -297,7 +297,7 @@
                         var index = i;
                         if (!ShowsSlot(_offense.Bias, index, EndsBiasList))
                             break;
-                        <select id="nibrs-bias-@index" class="form-select form-select-sm mb-1" value="@_offense.Bias[index]"
+                        <select id="nibrs-bias-@index" aria-label="@(index == 0 ? null : $"Bias motivation {index + 1}")" class="form-select form-select-sm mb-1" value="@_offense.Bias[index]"
                                 @onchange="e => _offense.Bias[index] = e.Value?.ToString()">
                             <option value="">@(index == 0 ? "—" : "Add another bias…")</option>
                             @foreach (var c in NibrsCodes.BiasMotivation.Codes.Where(c => index == 0 || c.Code is not ("88" or "99")))
@@ -318,7 +318,7 @@
                             if (!ShowsSlot(_offense.Weapons, index, EndsWeaponList))
                                 break;
                             <div class="d-flex gap-2 align-items-center mb-1">
-                                <select id="nibrs-weapon-@index" class="form-select form-select-sm" value="@_offense.Weapons[index]"
+                                <select id="nibrs-weapon-@index" aria-label="@(index == 0 ? null : $"Weapon or force {index + 1}")" class="form-select form-select-sm" value="@_offense.Weapons[index]"
                                         @onchange="e => _offense.Weapons[index] = e.Value?.ToString()">
                                     <option value="">@(index == 0 ? "—" : "Add another…")</option>
                                     @foreach (var c in NibrsCodes.WeaponForce.Codes.Where(c => index == 0 || c.Code != "99"))
@@ -349,7 +349,7 @@
                             var index = i;
                             if (!ShowsSlot(_offense.Activities, index, EndsNoList))
                                 break;
-                            <select id="nibrs-activity-@index" class="form-select form-select-sm mb-1" value="@_offense.Activities[index]"
+                            <select id="nibrs-activity-@index" aria-label="@(index == 0 ? null : $"Criminal activity {index + 1}")" class="form-select form-select-sm mb-1" value="@_offense.Activities[index]"
                                     @onchange="e => _offense.Activities[index] = e.Value?.ToString()">
                                 <option value="">@(index == 0 ? "—" : "Add another…")</option>
                                 @foreach (var c in activities)
@@ -439,7 +439,7 @@
         }
         else
         {
-            <div class="table-responsive">
+            <div class="table-responsive" tabindex="0" role="region" aria-label="NIBRS victims">
                 <table class="table table-sm align-middle mb-2">
                     <thead><tr><th>#</th><th>Victim</th><th>Offenses</th><th>Injury</th><th>Relationship</th><th></th></tr></thead>
                     <tbody>
@@ -576,7 +576,7 @@
                             var index = i;
                             if (!ShowsSlot(_victim.Circumstances, index, EndsCircumstanceList))
                                 break;
-                            <select id="nibrs-circ-@index" class="form-select form-select-sm mb-1" value="@_victim.Circumstances[index]"
+                            <select id="nibrs-circ-@index" aria-label="@(index == 0 ? null : $"Circumstances {index + 1}")" class="form-select form-select-sm mb-1" value="@_victim.Circumstances[index]"
                                     @onchange="e => _victim.Circumstances[index] = e.Value?.ToString()">
                                 <option value="">@(index == 0 ? "—" : "Add another…")</option>
                                 @foreach (var c in circumstances.Where(c => index == 0 || (NibrsCodeRules.NibrsCircumstanceCategory(c.Code) == "assault" && c.Code != "10")))
@@ -714,7 +714,7 @@
         }
         else
         {
-            <div class="table-responsive">
+            <div class="table-responsive" tabindex="0" role="region" aria-label="NIBRS offenders">
                 <table class="table table-sm align-middle mb-2">
                     <thead><tr><th>#</th><th>Offender</th><th></th></tr></thead>
                     <tbody>

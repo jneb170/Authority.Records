@@ -66,7 +66,7 @@ else
                                 <td>
                                     @if (_editingKey == cfg.Key)
                                     {
-                                        <input class="form-control form-control-sm" @bind="_editValue" @oninput="OnEditValueChanged" />
+                                        <input class="form-control form-control-sm" aria-label="@($"Value for {FriendlyKey(cfg.Key)}")" @bind="_editValue" @oninput="OnEditValueChanged" />
                                     }
                                     else
                                     {
@@ -117,8 +117,8 @@ else
             <div class="card-header"><strong>New Configuration</strong></div>
             <div class="card-body">
                 <div class="mb-3">
-                    <label class="form-label">Key</label>
-                    <input class="form-control" @bind="_newKey" placeholder="e.g. IncidentFormat" list="known-keys" />
+                    <label for="configurations-key" class="form-label">Key</label>
+                    <input id="configurations-key" class="form-control" @bind="_newKey" placeholder="e.g. IncidentFormat" list="known-keys" />
                     <datalist id="known-keys">
                         <option value="@ConfigurationKeys.IncidentFormat" />
                         <option value="@ConfigurationKeys.ArrestFormat" />
@@ -135,8 +135,8 @@ else
                     <div class="form-text"><code>@ConfigurationKeys.CitationFineAlternativesNotice</code> — your wording of the notice printed on the Texas citation about alternatives to paying the full fine and costs (Code of Criminal Procedure art. 14.06(b)(4)); delete it to print the default, which cites art. 45A.252. It cannot be blank, because the notice is required. The firearm admonishment of art. 14.06(b)(5) is printed word for word from the statute and is not a setting.</div>
                 </div>
                 <div class="mb-3">
-                    <label class="form-label">Value</label>
-                    <input class="form-control" @bind="_newValue" @oninput="OnNewValueChanged"
+                    <label for="configurations-value" class="form-label">Value</label>
+                    <input id="configurations-value" class="form-control" @bind="_newValue" @oninput="OnNewValueChanged"
                            placeholder="e.g. yyyy-mmdd-xxxxxx" />
                     @if (!string.IsNullOrWhiteSpace(_newValue))
                     {

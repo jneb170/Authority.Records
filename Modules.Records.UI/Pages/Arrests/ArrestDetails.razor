@@ -164,7 +164,7 @@ else if (_arrest is not null)
             <h6 class="card-title">Arrest Details</h6>
             <div class="record-grid-3">
                 <div class="record-field-span-2">
-                    <label class="form-label mb-1">Suspect</label>
+                    <div class="form-label mb-1">Suspect</div>
                     <div class="d-flex align-items-center gap-2">
                         <span class="@(_modifyMode ? "fw-semibold" : "record-reference-display")">
                             @if (!_modifyMode && _editNameRecordNumber.HasValue)
@@ -191,18 +191,18 @@ else if (_arrest is not null)
                     </div>
                 </div>
                 <div>
-                    <label class="form-label mb-1">Arrested At (@Clock.ZoneLabel(_editArrestedAt))</label>
-                    <input type="datetime-local" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
+                    <label for="arrest-details-arrested-at" class="form-label mb-1">Arrested At (@Clock.ZoneLabel(_editArrestedAt))</label>
+                    <input id="arrest-details-arrested-at" type="datetime-local" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                            readonly="@(!_modifyMode)"
                            value="@DateTimeLocalInputHelper.Format(_editArrestedAt)"
                            @onchange="OnArrestedAtChanged" />
                 </div>
                 <div>
-                    <label class="form-label mb-1">Arrest Number</label>
+                    <label for="arrest-details-arrest-number" class="form-label mb-1">Arrest Number</label>
                     @if (_modifyMode)
                     {
                         <div class="input-group input-group-sm">
-                            <input type="text" class="form-control form-control-sm"
+                            <input id="arrest-details-arrest-number" type="text" class="form-control form-control-sm"
                                    @bind="_editArrestNum" placeholder="e.g. AR-2026-000001" />
                             <button type="button" class="btn btn-outline-secondary btn-sm"
                                     @onclick="GenerateArrestNumAsync" disabled="@_generatingArrestNum">
@@ -216,10 +216,10 @@ else if (_arrest is not null)
                     }
                 </div>
                 <div>
-                    <label class="form-label mb-1">Arrest Type</label>
+                    <label for="arrest-details-arrest-type" class="form-label mb-1">Arrest Type</label>
                     @if (_modifyMode)
                     {
-                        <PicklistSelect PicklistType="@PicklistTypes.ArrestType"
+                        <PicklistSelect Id="arrest-details-arrest-type" PicklistType="@PicklistTypes.ArrestType"
                                         @bind-Value="_editArrestTypeId"
                                         IsRequired="@_arrestTypeRequired" />
                     }
@@ -229,7 +229,7 @@ else if (_arrest is not null)
                     }
                 </div>
                 <div class="record-field-span-full">
-                    <label class="form-label mb-1">Primary Incident</label>
+                    <div class="form-label mb-1">Primary Incident</div>
                     <div class="d-flex align-items-center gap-2">
                         <span class="@(_modifyMode ? "fw-semibold" : "record-reference-display")">
                             @if (!_modifyMode && _editPrimaryIncidentRecordNumber.HasValue)
@@ -256,7 +256,7 @@ else if (_arrest is not null)
                     </div>
                 </div>
                 <div class="record-field-span-full">
-                    <label class="form-label mb-1">Location</label>
+                    <div class="form-label mb-1">Location</div>
                     <div class="d-flex align-items-center gap-2">
                         <span class="@(_modifyMode ? "fw-semibold" : "record-reference-display")">@if (!_modifyMode && _editLocationRecordNumber.HasValue) {
                             <a href="/locations/@_editLocationRecordNumber" class="record-reference-link">@_editLocationDisplay</a>
@@ -328,10 +328,10 @@ else if (_arrest is not null)
             {
                 <div class="row g-3">
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label mb-1">Name Type</label>
+                        <label for="arrest-details-name-type" class="form-label mb-1">Name Type</label>
                         @if (_modifyMode)
                         {
-                            <select class="form-select form-select-sm" @bind="_editAtTimeOfNameType">
+                            <select id="arrest-details-name-type" class="form-select form-select-sm" @bind="_editAtTimeOfNameType">
                                 <option value="@NameTypes.Person">Person</option>
                                 <option value="@NameTypes.Business">Business</option>
                             </select>
@@ -342,8 +342,8 @@ else if (_arrest is not null)
                         }
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label mb-1">@(_editAtTimeOfNameType == NameTypes.Business ? "Business Name" : "Last Name")</label>
-                        <input type="text"
+                        <label for="arrest-details-last-or-business-name" class="form-label mb-1">@(_editAtTimeOfNameType == NameTypes.Business ? "Business Name" : "Last Name")</label>
+                        <input id="arrest-details-last-or-business-name" type="text"
                                class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                readonly="@(!_modifyMode)"
                                @bind="_editAtTimeOfLastOrBusinessName"
@@ -352,26 +352,26 @@ else if (_arrest is not null)
                     @if (_editAtTimeOfNameType == NameTypes.Person)
                     {
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">First Name</label>
-                            <input type="text"
+                            <label for="arrest-details-first-name" class="form-label mb-1">First Name</label>
+                            <input id="arrest-details-first-name" type="text"
                                    class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                    readonly="@(!_modifyMode)"
                                    @bind="_editAtTimeOfFirstName"
                                    placeholder="—" />
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">Middle Name</label>
-                            <input type="text"
+                            <label for="arrest-details-middle-name" class="form-label mb-1">Middle Name</label>
+                            <input id="arrest-details-middle-name" type="text"
                                    class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                    readonly="@(!_modifyMode)"
                                    @bind="_editAtTimeOfMiddleName"
                                    placeholder="—" />
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">Suffix</label>
+                            <label for="arrest-details-suffix" class="form-label mb-1">Suffix</label>
                             @if (_modifyMode)
                             {
-                                <PicklistSelect PicklistType="@PicklistTypes.Suffix" @bind-Value="_editAtTimeOfSuffixId" />
+                                <PicklistSelect Id="arrest-details-suffix" PicklistType="@PicklistTypes.Suffix" @bind-Value="_editAtTimeOfSuffixId" />
                             }
                             else
                             {
@@ -379,18 +379,18 @@ else if (_arrest is not null)
                             }
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">Place of Birth</label>
-                            <input type="text"
+                            <label for="arrest-details-place-of-birth" class="form-label mb-1">Place of Birth</label>
+                            <input id="arrest-details-place-of-birth" type="text"
                                    class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                    readonly="@(!_modifyMode)"
                                    @bind="_editAtTimeOfPlaceOfBirth"
                                    placeholder="—" />
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">Date of Birth</label>
+                            <label for="arrest-details-date-of-birth" class="form-label mb-1">Date of Birth</label>
                             @if (_modifyMode)
                             {
-                                <input type="date"
+                                <input id="arrest-details-date-of-birth" type="date"
                                        class="form-control form-control-sm"
                                        value="@(_editAtTimeOfDateOfBirth.HasValue ? _editAtTimeOfDateOfBirth.Value.ToString("yyyy-MM-dd") : "")"
                                        @onchange="@(e => _editAtTimeOfDateOfBirth = DateTime.TryParse(e.Value?.ToString(), out var value) ? value : null)" />
@@ -401,10 +401,10 @@ else if (_arrest is not null)
                             }
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">Sex</label>
+                            <label for="arrest-details-sex" class="form-label mb-1">Sex</label>
                             @if (_modifyMode)
                             {
-                                <PicklistSelect PicklistType="@PicklistTypes.Sex" @bind-Value="_editAtTimeOfSexId" />
+                                <PicklistSelect Id="arrest-details-sex" PicklistType="@PicklistTypes.Sex" @bind-Value="_editAtTimeOfSexId" />
                             }
                             else
                             {
@@ -412,10 +412,10 @@ else if (_arrest is not null)
                             }
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">Race</label>
+                            <label for="arrest-details-race" class="form-label mb-1">Race</label>
                             @if (_modifyMode)
                             {
-                                <PicklistSelect PicklistType="@PicklistTypes.Race" @bind-Value="_editAtTimeOfRaceId" />
+                                <PicklistSelect Id="arrest-details-race" PicklistType="@PicklistTypes.Race" @bind-Value="_editAtTimeOfRaceId" />
                             }
                             else
                             {
@@ -439,10 +439,10 @@ else if (_arrest is not null)
                             }
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">Deceased Date</label>
+                            <label for="arrest-details-deceased-date" class="form-label mb-1">Deceased Date</label>
                             @if (_modifyMode)
                             {
-                                <input type="date"
+                                <input id="arrest-details-deceased-date" type="date"
                                        class="form-control form-control-sm"
                                        value="@(_editAtTimeOfDeceasedDate.HasValue ? _editAtTimeOfDeceasedDate.Value.ToString("yyyy-MM-dd") : "")"
                                        @onchange="@(e => _editAtTimeOfDeceasedDate = DateTime.TryParse(e.Value?.ToString(), out var value) ? value : null)" />
@@ -453,26 +453,26 @@ else if (_arrest is not null)
                             }
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">Height (in)</label>
-                            <input type="number"
+                            <label for="arrest-details-height-in" class="form-label mb-1">Height (in)</label>
+                            <input id="arrest-details-height-in" type="number"
                                    class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                    readonly="@(!_modifyMode)"
                                    @bind="_editAtTimeOfHeightInches"
                                    placeholder="—" />
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">Weight (lbs)</label>
-                            <input type="number"
+                            <label for="arrest-details-weight-lbs" class="form-label mb-1">Weight (lbs)</label>
+                            <input id="arrest-details-weight-lbs" type="number"
                                    class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                    readonly="@(!_modifyMode)"
                                    @bind="_editAtTimeOfWeightLbs"
                                    placeholder="—" />
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">Hair Color</label>
+                            <label for="arrest-details-hair-color" class="form-label mb-1">Hair Color</label>
                             @if (_modifyMode)
                             {
-                                <PicklistSelect PicklistType="@PicklistTypes.HairColor" @bind-Value="_editAtTimeOfHairColorId" />
+                                <PicklistSelect Id="arrest-details-hair-color" PicklistType="@PicklistTypes.HairColor" @bind-Value="_editAtTimeOfHairColorId" />
                             }
                             else
                             {
@@ -480,10 +480,10 @@ else if (_arrest is not null)
                             }
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">Eye Color</label>
+                            <label for="arrest-details-eye-color" class="form-label mb-1">Eye Color</label>
                             @if (_modifyMode)
                             {
-                                <PicklistSelect PicklistType="@PicklistTypes.EyeColor" @bind-Value="_editAtTimeOfEyeColorId" />
+                                <PicklistSelect Id="arrest-details-eye-color" PicklistType="@PicklistTypes.EyeColor" @bind-Value="_editAtTimeOfEyeColorId" />
                             }
                             else
                             {
@@ -491,39 +491,39 @@ else if (_arrest is not null)
                             }
                         </div>
                         <div class="col-sm-6 col-md-4">
-                            <label class="form-label mb-1">SSN</label>
-                            <SsnField @bind-Value="_editAtTimeOfSocialSecurityNumber" Editable="_modifyMode"
+                            <label for="arrest-details-ssn" class="form-label mb-1">SSN</label>
+                            <SsnField Id="arrest-details-ssn" @bind-Value="_editAtTimeOfSocialSecurityNumber" Editable="_modifyMode"
                                       ReadOnlyClass="form-control-plaintext form-control-sm ps-0 mb-0" />
                         </div>
                         <div class="col-sm-6 col-md-4">
-                            <label class="form-label mb-1">FBI #</label>
-                            <input type="text"
+                            <label for="arrest-details-fbi" class="form-label mb-1">FBI #</label>
+                            <input id="arrest-details-fbi" type="text"
                                    class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                    readonly="@(!_modifyMode)"
                                    @bind="_editAtTimeOfFbiNumber"
                                    placeholder="—" />
                         </div>
                         <div class="col-sm-6 col-md-4">
-                            <label class="form-label mb-1">Local #</label>
-                            <input type="text"
+                            <label for="arrest-details-local" class="form-label mb-1">Local #</label>
+                            <input id="arrest-details-local" type="text"
                                    class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                    readonly="@(!_modifyMode)"
                                    @bind="_editAtTimeOfLocalNumber"
                                    placeholder="—" />
                         </div>
                         <div class="col-sm-6 col-md-6">
-                            <label class="form-label mb-1">DL Number</label>
-                            <input type="text"
+                            <label for="arrest-details-dl-number" class="form-label mb-1">DL Number</label>
+                            <input id="arrest-details-dl-number" type="text"
                                    class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                    readonly="@(!_modifyMode)"
                                    @bind="_editAtTimeOfDriversLicenseNumber"
                                    placeholder="—" />
                         </div>
                         <div class="col-sm-6 col-md-6">
-                            <label class="form-label mb-1">DL State</label>
+                            <label for="arrest-details-dl-state" class="form-label mb-1">DL State</label>
                             @if (_modifyMode)
                             {
-                                <StateSelect @bind-Value="_editAtTimeOfDriversLicenseStateId" />
+                                <StateSelect Id="arrest-details-dl-state" @bind-Value="_editAtTimeOfDriversLicenseStateId" />
                             }
                             else
                             {
@@ -568,7 +568,7 @@ else if (_arrest is not null)
                                           ExtensionChanged="@(value => _editAtTimeOfOtherPhoneExtension = value)" />
                     </div>
                     <div class="col-12">
-                        <label class="form-label mb-1">Primary Address Link</label>
+                        <label for="arrest-details-primary-address-link" class="form-label mb-1">Primary Address Link</label>
                         <div class="d-flex align-items-center gap-2 mb-1">
                             @if (_editAtTimeOfPrimaryLocationRecordNumber.HasValue)
                             {
@@ -582,7 +582,7 @@ else if (_arrest is not null)
                         </div>
                         @if (_modifyMode)
                         {
-                            <InputTextArea class="form-control" @bind-Value="_editAtTimeOfPrimaryLocationAddress" rows="2" />
+                            <InputTextArea id="arrest-details-primary-address-link" class="form-control" @bind-Value="_editAtTimeOfPrimaryLocationAddress" rows="2" />
                         }
                         else
                         {
@@ -590,7 +590,7 @@ else if (_arrest is not null)
                         }
                     </div>
                     <div class="col-12">
-                        <label class="form-label mb-1">Secondary Address Link</label>
+                        <label for="arrest-details-secondary-address-link" class="form-label mb-1">Secondary Address Link</label>
                         <div class="d-flex align-items-center gap-2 mb-1">
                             @if (_editAtTimeOfSecondaryLocationRecordNumber.HasValue)
                             {
@@ -604,7 +604,7 @@ else if (_arrest is not null)
                         </div>
                         @if (_modifyMode)
                         {
-                            <InputTextArea class="form-control" @bind-Value="_editAtTimeOfSecondaryLocationAddress" rows="2" />
+                            <InputTextArea id="arrest-details-secondary-address-link" class="form-control" @bind-Value="_editAtTimeOfSecondaryLocationAddress" rows="2" />
                         }
                         else
                         {
@@ -697,7 +697,7 @@ else if (_arrest is not null)
         @if (_modifyMode)
         {
             <div class="record-link-picker">
-                <select class="form-select form-select-sm" @bind="_linkIncidentId">
+                <select class="form-select form-select-sm" @bind="_linkIncidentId" aria-label="Incident to link">
                     <option value="@Guid.Empty">— select incident to link —</option>
                     @if (_allIncidents is not null)
                     {

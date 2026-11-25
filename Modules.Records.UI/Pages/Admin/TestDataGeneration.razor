@@ -159,8 +159,8 @@ else
 
                 <div class="row g-3 align-items-end mb-3">
                     <div class="col-auto">
-                        <label class="form-label fw-semibold">Number of Records</label>
-                        <input type="number" class="form-control" style="width:120px"
+                        <label for="test-data-generation-number-of-records" class="form-label fw-semibold">Number of Records</label>
+                        <input id="test-data-generation-number-of-records" type="number" class="form-control" style="width:120px"
                                min="1" max="500" @bind="_generateCount" disabled="@_generating" />
                     </div>
                     <div class="col-auto">
@@ -238,15 +238,15 @@ else
 
                 <div class="row g-3 align-items-end mb-3">
                     <div class="col-md-5">
-                        <label class="form-label fw-semibold">Search Keyword</label>
-                        <input type="text" class="form-control"
+                        <label for="test-data-generation-search-keyword" class="form-label fw-semibold">Search Keyword</label>
+                        <input id="test-data-generation-search-keyword" type="text" class="form-control"
                                placeholder="e.g. police stations near Dallas TX"
                                @bind="_locKeyword"
                                disabled="@(_generatingLocations || !_hasMapsApiKey)" />
                     </div>
                     <div class="col-auto">
-                        <label class="form-label fw-semibold">Count</label>
-                        <input type="number" class="form-control" style="width:100px"
+                        <label for="test-data-generation-count" class="form-label fw-semibold">Count</label>
+                        <input id="test-data-generation-count" type="number" class="form-control" style="width:100px"
                                min="1" max="60" @bind="_locCount"
                                disabled="@(_generatingLocations || !_hasMapsApiKey)" />
                     </div>
@@ -311,56 +311,56 @@ else
 
                 <div class="row g-3 align-items-end mb-3">
                     <div class="col-auto">
-                        <label class="form-label fw-semibold">Number of Arrests</label>
-                        <input type="number" class="form-control" style="width:120px"
+                        <label for="test-data-generation-number-of-arrests" class="form-label fw-semibold">Number of Arrests</label>
+                        <input id="test-data-generation-number-of-arrests" type="number" class="form-control" style="width:120px"
                                min="1" max="250" @bind="_arrestCount" disabled="@_generatingArrests" />
                     </div>
                     <div class="col-md-3">
-                        <label class="form-label fw-semibold">Arrested From (@WindowZoneLabel(_arrestFromInput))</label>
-                        <input type="datetime-local" class="form-control"
+                        <label for="test-data-generation-arrested-from-arrestfrominput" class="form-label fw-semibold">Arrested From (@WindowZoneLabel(_arrestFromInput))</label>
+                        <input id="test-data-generation-arrested-from-arrestfrominput" type="datetime-local" class="form-control"
                                value="@_arrestFromInput"
                                @onchange="OnArrestFromChanged"
                                disabled="@_generatingArrests" />
                     </div>
                     <div class="col-md-3">
-                        <label class="form-label fw-semibold">Arrested To (@WindowZoneLabel(_arrestToInput))</label>
-                        <input type="datetime-local" class="form-control"
+                        <label for="test-data-generation-arrested-to-arresttoinput" class="form-label fw-semibold">Arrested To (@WindowZoneLabel(_arrestToInput))</label>
+                        <input id="test-data-generation-arrested-to-arresttoinput" type="datetime-local" class="form-control"
                                value="@_arrestToInput"
                                @onchange="OnArrestToChanged"
                                disabled="@_generatingArrests" />
                     </div>
                     <div class="col-auto">
-                        <label class="form-label fw-semibold">Max Uses per Name</label>
-                        <input type="number" class="form-control" style="width:120px"
+                        <label for="test-data-generation-max-uses-per-name" class="form-label fw-semibold">Max Uses per Name</label>
+                        <input id="test-data-generation-max-uses-per-name" type="number" class="form-control" style="width:120px"
                                min="1" max="250" @bind="_arrestNameMaxUses" disabled="@_generatingArrests" />
                     </div>
                     <div class="col-auto">
-                        <label class="form-label fw-semibold">Max Uses per Location</label>
-                        <input type="number" class="form-control" style="width:120px"
+                        <label for="test-data-generation-max-uses-per-location" class="form-label fw-semibold">Max Uses per Location</label>
+                        <input id="test-data-generation-max-uses-per-location" type="number" class="form-control" style="width:120px"
                                min="1" max="250" @bind="_arrestLocationMaxUses" disabled="@_generatingArrests" />
                     </div>
                 </div>
 
                 <div class="row g-3 align-items-end mb-3">
                     <div class="col-md-4">
-                        <label class="form-label fw-semibold">Name source</label>
-                        <InputSelect class="form-select" @bind-Value="_arrestNameStrategy" disabled="@_generatingArrests">
+                        <label for="test-data-generation-name-source" class="form-label fw-semibold">Name source</label>
+                        <InputSelect id="test-data-generation-name-source" class="form-select" @bind-Value="_arrestNameStrategy" disabled="@_generatingArrests">
                             <option value="@TestDataRecordLinkStrategy.Existing">Reuse existing Name records</option>
                             <option value="@TestDataRecordLinkStrategy.CreateNew">Create a new Name per arrest</option>
                             <option value="@TestDataRecordLinkStrategy.RecentlyCreatedOrCreateNew">Reuse Names created earlier in this run, or create new</option>
                         </InputSelect>
                     </div>
                     <div class="col-md-4">
-                        <label class="form-label fw-semibold">Location source</label>
-                        <InputSelect class="form-select" @bind-Value="_arrestLocationStrategy" disabled="@_generatingArrests">
+                        <label for="test-data-generation-location-source" class="form-label fw-semibold">Location source</label>
+                        <InputSelect id="test-data-generation-location-source" class="form-select" @bind-Value="_arrestLocationStrategy" disabled="@_generatingArrests">
                             <option value="@TestDataRecordLinkStrategy.Existing">Reuse existing Location records</option>
                             <option value="@TestDataRecordLinkStrategy.CreateNew">Create a new Location per arrest</option>
                             <option value="@TestDataRecordLinkStrategy.RecentlyCreatedOrCreateNew">Reuse Locations created earlier in this run, or create new</option>
                         </InputSelect>
                     </div>
                     <div class="col-md-4">
-                        <label class="form-label fw-semibold">Location Search Keyword</label>
-                        <input type="text" class="form-control"
+                        <label for="test-data-generation-location-search-keyword" class="form-label fw-semibold">Location Search Keyword</label>
+                        <input id="test-data-generation-location-search-keyword" type="text" class="form-control"
                                placeholder="e.g. police stations near Dallas TX"
                                @bind="_arrestLocationKeyword"
                                disabled="@(_generatingArrests || !ArrestLocationKeywordRequired || !_hasMapsApiKey)" />

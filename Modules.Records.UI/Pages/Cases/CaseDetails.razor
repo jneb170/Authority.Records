@@ -319,7 +319,7 @@ else
                                 </select>
                             </FormField>
                             <FormField Label="Unit" For="case-unit">
-                                <PicklistSelect PicklistType="@PicklistTypes.InvestigativeUnit" @bind-Value="_unitId" />
+                                <PicklistSelect Id="case-unit" PicklistType="@PicklistTypes.InvestigativeUnit" @bind-Value="_unitId" />
                             </FormField>
                         }
                         @if (_action == CaseAction.ChangeStatus)
@@ -350,7 +350,7 @@ else
                                 </select>
                             </FormField>
                             <FormField Label="Unit" For="case-unit">
-                                <PicklistSelect PicklistType="@PicklistTypes.InvestigativeUnit" @bind-Value="_unitId" />
+                                <PicklistSelect Id="case-unit" PicklistType="@PicklistTypes.InvestigativeUnit" @bind-Value="_unitId" />
                             </FormField>
                         }
                         @if (_action == CaseAction.ScreenOut)

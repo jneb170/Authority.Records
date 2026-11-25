@@ -137,10 +137,10 @@ else if (_location is not null)
                         </FormField>
                     </div>
                     <div class="col-sm-6 col-md-2">
-                        <label class="@LabelClass">Pre-Direction</label>
+                        <label for="location-details-pre-direction" class="@LabelClass">Pre-Direction</label>
                         @if (_modifyMode)
                         {
-                            <PicklistSelect PicklistType="@PicklistTypes.Direction" @bind-Value="_editPreDirectionId" />
+                            <PicklistSelect Id="location-details-pre-direction" PicklistType="@PicklistTypes.Direction" @bind-Value="_editPreDirectionId" />
                         }
                         else
                         {
@@ -156,10 +156,10 @@ else if (_location is not null)
                         </FormField>
                     </div>
                     <div class="col-sm-6 col-md-2">
-                        <label class="@LabelClass">Street Type</label>
+                        <label for="location-details-street-type" class="@LabelClass">Street Type</label>
                         @if (_modifyMode)
                         {
-                            <PicklistSelect PicklistType="@PicklistTypes.StreetType" @bind-Value="_editStreetTypeId" />
+                            <PicklistSelect Id="location-details-street-type" PicklistType="@PicklistTypes.StreetType" @bind-Value="_editStreetTypeId" />
                         }
                         else
                         {
@@ -167,10 +167,10 @@ else if (_location is not null)
                         }
                     </div>
                     <div class="col-sm-6 col-md-2">
-                        <label class="@LabelClass">Post-Direction</label>
+                        <label for="location-details-post-direction" class="@LabelClass">Post-Direction</label>
                         @if (_modifyMode)
                         {
-                            <PicklistSelect PicklistType="@PicklistTypes.Direction" @bind-Value="_editPostDirectionId" />
+                            <PicklistSelect Id="location-details-post-direction" PicklistType="@PicklistTypes.Direction" @bind-Value="_editPostDirectionId" />
                         }
                         else
                         {
@@ -205,10 +205,10 @@ else if (_location is not null)
                         </FormField>
                     </div>
                     <div class="col-sm-6 col-md-2">
-                        <label class="@LabelClass">State</label>
+                        <label for="location-details-state" class="@LabelClass">State</label>
                         @if (_modifyMode)
                         {
-                            <StateSelect @bind-Value="_editStateId" />
+                            <StateSelect Id="location-details-state" @bind-Value="_editStateId" />
                         }
                         else
                         {
@@ -224,10 +224,10 @@ else if (_location is not null)
                         </FormField>
                     </div>
                     <div class="col-sm-6 col-md-2">
-                        <label class="@LabelClass">Country</label>
+                        <label for="location-details-country" class="@LabelClass">Country</label>
                         @if (_modifyMode)
                         {
-                            <PicklistSelect PicklistType="@PicklistTypes.Country" @bind-Value="_editCountryId" />
+                            <PicklistSelect Id="location-details-country" PicklistType="@PicklistTypes.Country" @bind-Value="_editCountryId" />
                         }
                         else
                         {

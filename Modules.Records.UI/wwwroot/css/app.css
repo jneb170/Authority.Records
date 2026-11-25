@@ -44,6 +44,29 @@
     --ar-focus-ring: 0 0 0 0.16rem rgba(30,45,69,.18), 0 0 0 0.32rem rgba(201,162,39,.32);
 }
 
+/* Bootstrap's link blue (#0d6efd) and secondary grey (#6c757d) fall short of the 4.5:1 text
+   contrast WCAG 1.4.3 asks for on the page background (#f0f2f5): 4.0:1 and 4.2:1. Use the
+   next shade darker for text; filled buttons keep white text, which still passes. */
+:root {
+    --bs-link-color: #0a58ca;
+    --bs-link-color-rgb: 10, 88, 202;
+    --bs-link-hover-color: #084298;
+    --bs-link-hover-color-rgb: 8, 66, 152;
+    --bs-secondary-rgb: 92, 99, 106;
+}
+
+.btn-outline-primary {
+    --bs-btn-color: #0a58ca;
+}
+
+.btn-outline-secondary {
+    --bs-btn-color: #5c636a;
+}
+
+.btn-outline-danger {
+    --bs-btn-color: #b02a37;
+}
+
 /* ── Base ───────────────────────────────────────────────────── */
 html, body {
     height: 100%;
@@ -377,6 +400,7 @@ html, body {
 
 .demo-banner a {
     font-weight: 600;
+    color: #084298; /* the default link blue is 3.9:1 on the info alert */
 }
 
 .demo-banner {
@@ -820,7 +844,7 @@ h1:focus-visible,
 }
 
 .top-header-context-label {
-    color: #738194;
+    color: #5a6779;
     font-size: 0.7rem;
     font-weight: 700;
     letter-spacing: 0.12em;
@@ -850,7 +874,7 @@ h1:focus-visible,
 }
 
 .top-header-agency-label {
-    color: #738194;
+    color: #5a6779;
     font-size: 0.68rem;
     font-weight: 700;
     letter-spacing: 0.08em;
@@ -869,7 +893,7 @@ h1:focus-visible,
 }
 
 .top-header-agency-note {
-    color: #6c757d;
+    color: #5c636a;
     font-size: 0.7rem;
     text-align: right;
 }
@@ -888,7 +912,7 @@ h1:focus-visible,
 
 .top-header-user-role {
     font-size: 0.72rem;
-    color: #6c757d;
+    color: #5c636a;
     text-transform: uppercase;
     letter-spacing: 0.08em;
 }
@@ -922,7 +946,7 @@ h1:focus-visible,
 }
 
 .top-header-pwd-link {
-    color: #6c757d;
+    color: #5c636a;
     font-size: 0.9rem;
     line-height: 1;
     text-decoration: none;
@@ -955,6 +979,33 @@ h1:focus-visible,
     padding: 1.75rem;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
+}
+
+/* ── Accessibility (issue #132) ─────────────────────────────── */
+/* Skip link: off-screen until focused, then pinned over the header. */
+.skip-link {
+    position: absolute;
+    top: 0.5rem;
+    left: 0.5rem;
+    z-index: 2000;
+    padding: 0.6rem 1rem;
+    border-radius: var(--ar-radius);
+    background: var(--ar-navy);
+    color: #fff;
+    font-weight: 600;
+    text-decoration: none;
+    transform: translateY(-200%);
+}
+
+.skip-link:focus {
+    transform: none;
+    outline: 3px solid var(--ar-gold-light);
+    outline-offset: 2px;
+}
+
+/* <main> only takes focus from the skip link; the content itself shows focus. */
+.main-content:focus {
+    outline: none;
 }
 
 /* ── Cards ──────────────────────────────────────────────────── */
@@ -995,7 +1046,7 @@ h1:focus-visible,
 
 .page-header-sub {
     font-size: 0.8rem;
-    color: #6c757d;
+    color: #5c636a;
     margin-top: 0.15rem;
     line-height: 1.35;
 }
@@ -1101,7 +1152,7 @@ h1:focus-visible,
 }
 
 .dashboard-metric-detail {
-    color: #6c757d;
+    color: #5c636a;
     font-size: 0.78rem;
 }
 
@@ -1972,7 +2023,7 @@ h1:focus-visible,
 
 .record-form-note {
     margin: -0.15rem 0 0.9rem;
-    color: #6a7b90;
+    color: #56657a;
     font-size: 0.8rem;
     line-height: 1.45;
 }
@@ -2016,7 +2067,7 @@ h1:focus-visible,
 .record-form-card .form-text,
 .record-content-card .form-text {
     margin-top: 0.4rem;
-    color: #6a7b90;
+    color: #56657a;
     font-size: 0.76rem;
     line-height: 1.4;
 }
@@ -2119,7 +2170,7 @@ h1:focus-visible,
 
 .record-content-card .form-control-plaintext.text-muted,
 .record-content-card .text-muted.form-control-plaintext {
-    color: #6a7b90 !important;
+    color: #56657a !important;
 }
 
 .record-reference-display {
@@ -2217,7 +2268,7 @@ h1:focus-visible,
 
 .record-related-empty {
     margin: 0;
-    color: #6a7b90;
+    color: #56657a;
 }
 
 .record-related-empty-state .empty-state {
@@ -2278,7 +2329,7 @@ h1:focus-visible,
 
 .ar-modal-subtitle {
     margin-top: 0.15rem;
-    color: #6a7b90;
+    color: #56657a;
     font-size: 0.8rem;
 }
 
@@ -2324,7 +2375,7 @@ h1:focus-visible,
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    color: #6c757d;
+    color: #5c636a;
     background-color: #f8f9fa;
     border-bottom-width: 1px;
     white-space: nowrap;
@@ -2344,7 +2395,7 @@ h1:focus-visible,
     align-items: center;
     gap: 0.75rem;
     padding: 3rem 0;
-    color: #6c757d;
+    color: #5c636a;
     justify-content: center;
 }
 
@@ -2352,7 +2403,7 @@ h1:focus-visible,
 .empty-state {
     text-align: center;
     padding: 3rem 1rem;
-    color: #6c757d;
+    color: #5c636a;
 }
 
 .empty-state i {
@@ -2478,11 +2529,15 @@ kbd.shortcut-hint {
         max-height: 100dvh;
         z-index: 1045;
         transform: translateX(-100%);
-        transition: transform 0.25s ease;
+        /* Hidden once slid away, so its links leave the tab order (WCAG 2.4.3, 2.4.7). */
+        visibility: hidden;
+        transition: transform 0.25s ease, visibility 0s linear 0.25s;
         width: min(92vw, 20rem);
     }
     .sidebar.sidebar-open {
         transform: translateX(0);
+        visibility: visible;
+        transition: transform 0.25s ease;
     }
     /* Nav content scrolls inside the fixed drawer */
     .sidebar-nav {
@@ -2632,7 +2687,13 @@ kbd.shortcut-hint {
     }
 
     .sortable-column-header-full {
-        display: none;
+        /* Visually hidden, still read out: it names the sort button. */
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
     }
 
     .sortable-column-header-short {
@@ -2746,9 +2807,18 @@ kbd.shortcut-hint {
         flex: 1 1 auto;
     }
 
-    .top-header-agency-label,
     .top-header-agency-note {
         display: none;
+    }
+
+    /* Hidden from view but still the select's accessible name. */
+    .top-header-agency-label {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
     }
 
     .top-header-user {
@@ -2831,7 +2901,7 @@ kbd.shortcut-hint {
    Case management
    ============================================================ */
 .case-field-label {
-    color: #6a7b90;
+    color: #56657a;
     font-size: var(--ar-font-xs);
     font-weight: 600;
     letter-spacing: .02em;
@@ -2950,7 +3020,7 @@ kbd.shortcut-hint {
 .case-activity-struck .case-activity-summary,
 .case-activity-struck .case-timeline-title {
     text-decoration: line-through;
-    color: #6a7b90;
+    color: #56657a;
 }
 
 .case-strike-form {
@@ -2992,7 +3062,7 @@ kbd.shortcut-hint {
 }
 
 .case-solvability-list .is-absent {
-    color: #6a7b90;
+    color: #56657a;
 }
 
 .case-solvability-checklist {

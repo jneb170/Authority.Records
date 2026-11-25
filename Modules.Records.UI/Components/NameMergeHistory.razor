@@ -47,7 +47,7 @@
                         @if (_undoing == m.MergeId)
                         {
                             <div class="mt-2">
-                                <label class="form-label small mb-1" for="@($"unmerge-{m.MergeId}")">Reason for undoing the merge <span class="text-danger">*</span></label>
+                                <label class="form-label small mb-1" for="@($"unmerge-{m.MergeId}")">Reason for undoing the merge <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
                                 <textarea id="@($"unmerge-{m.MergeId}")" class="form-control form-control-sm" rows="2" maxlength="500" @bind="_reason" @bind:event="oninput"></textarea>
                                 <div class="d-flex gap-2 mt-2">
                                     <BusyButton Class="btn btn-sm btn-danger" Disabled="@string.IsNullOrWhiteSpace(_reason)" OnClick="() => UndoAsync(m)" BusyText="Undoing…">

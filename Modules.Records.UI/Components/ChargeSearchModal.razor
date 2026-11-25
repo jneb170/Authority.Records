@@ -15,7 +15,7 @@
                     <div class="row g-2 mb-3">
                         <div class="col-sm-9">
                             <input class="form-control form-control-sm"
-                                   @bind="_term"
+                                   @bind="_term" aria-label="Search charges"
                                    @bind:event="oninput"
                                    placeholder="Offense words, statute (PC 22.01), DPS code or NIBRS code..."
                                    @onkeydown="HandleKeyDown" />

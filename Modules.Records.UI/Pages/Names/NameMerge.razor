@@ -189,7 +189,7 @@ else
                     <li>No. @RetiredSide.RecordNumber is kept read only. Its number still opens and leads to No. @SurvivorSide.RecordNumber.</li>
                     <li>The merge can be undone from either record's page.</li>
                 </ul>
-                <label class="form-label small" for="merge-reason">Reason for merging <span class="text-danger">*</span></label>
+                <label class="form-label small" for="merge-reason">Reason for merging <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
                 <textarea id="merge-reason" class="form-control form-control-sm" rows="2" maxlength="500" @bind="_reason" @bind:event="oninput"
                           placeholder="e.g. Same SID and date of birth; booking photo matches."></textarea>
                 <div class="mt-3">

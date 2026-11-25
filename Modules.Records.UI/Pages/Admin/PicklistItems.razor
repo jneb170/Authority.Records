@@ -57,16 +57,16 @@ else
                 <h6 class="card-title">New Item</h6>
                 <div class="row g-2">
                     <div class="col-sm-4">
-                        <label class="form-label">Value <small class="text-muted">(stable key)</small></label>
-                        <input class="form-control form-control-sm" @bind="_newValue" placeholder="e.g. OnView" />
+                        <label for="picklist-items-value-stable-key" class="form-label">Value <small class="text-muted">(stable key)</small></label>
+                        <input id="picklist-items-value-stable-key" class="form-control form-control-sm" @bind="_newValue" placeholder="e.g. OnView" />
                     </div>
                     <div class="col-sm-4">
-                        <label class="form-label">Label <small class="text-muted">(display text)</small></label>
-                        <input class="form-control form-control-sm" @bind="_newLabel" placeholder="e.g. On View" />
+                        <label for="picklist-items-label-display-text" class="form-label">Label <small class="text-muted">(display text)</small></label>
+                        <input id="picklist-items-label-display-text" class="form-control form-control-sm" @bind="_newLabel" placeholder="e.g. On View" />
                     </div>
                     <div class="col-sm-2">
-                        <label class="form-label">Sort Order</label>
-                        <input type="number" class="form-control form-control-sm" @bind="_newSortOrder" />
+                        <label for="picklist-items-sort-order" class="form-label">Sort Order</label>
+                        <input id="picklist-items-sort-order" type="number" class="form-control form-control-sm" @bind="_newSortOrder" />
                     </div>
                 </div>
                 <div class="mt-2">
@@ -191,7 +191,7 @@ else
                             @if (_editingId == item.Id)
                             {
                                 <input type="number" class="form-control form-control-sm" style="width:70px"
-                                       @bind="_editSortOrder" />
+                                       aria-label="Sort order" @bind="_editSortOrder" />
                             }
                             else
                             {
@@ -202,7 +202,7 @@ else
                         <td>
                             @if (_editingId == item.Id)
                             {
-                                <input class="form-control form-control-sm" @bind="_editLabel" />
+                                <input class="form-control form-control-sm" aria-label="Label" @bind="_editLabel" />
                             }
                             else
                             {

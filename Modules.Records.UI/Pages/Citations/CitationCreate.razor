@@ -38,19 +38,19 @@
             </div>
             <div class="record-grid-2">
                 <div class="mb-0 record-field-span-2">
-                    <label class="form-label">Description</label>
-                    <InputTextArea class="form-control" @bind-Value="_vm.Description" rows="3" />
+                    <label for="citation-create-description" class="form-label">Description</label>
+                    <InputTextArea id="citation-create-description" class="form-control" @bind-Value="_vm.Description" rows="3" />
                     <ValidationMessage For="() => _vm.Description" />
                 </div>
                 <div class="mb-0">
-                    <label class="form-label">Issue Date</label>
-                    <InputDate class="form-control" @bind-Value="_vm.IssueDate" />
+                    <label for="citation-create-issue-date" class="form-label">Issue Date</label>
+                    <InputDate id="citation-create-issue-date" class="form-control" @bind-Value="_vm.IssueDate" />
                     <ValidationMessage For="() => _vm.IssueDate" />
                 </div>
                 <div class="mb-0">
-                    <label class="form-label">Citation Number <span class="text-muted">(auto-generated if blank)</span></label>
+                    <label for="citation-create-citation-number-auto-generated" class="form-label">Citation Number <span class="text-muted">(auto-generated if blank)</span></label>
                     <div class="input-group ar-generate-group">
-                        <InputText class="form-control" @bind-Value="_vm.CitationNum" placeholder="e.g. CT-2026-000001" />
+                        <InputText id="citation-create-citation-number-auto-generated" class="form-control" @bind-Value="_vm.CitationNum" placeholder="e.g. CT-2026-000001" />
                         <button type="button" class="btn btn-outline-secondary" @onclick="GenerateCitationNumAsync" disabled="@(_generatingNum || !CanCreateAgencyOwnedRecord)">
                             @if (_generatingNum) { <text>…</text> } else { <i class="bi bi-arrow-repeat" aria-hidden="true"></i><text> Generate</text> }
                         </button>
@@ -59,8 +59,8 @@
                 @if (_incidents is not null && _incidents.Any())
                 {
                     <div class="mb-0 record-field-span-2">
-                        <label class="form-label">Link to Incident <span class="text-muted">(optional)</span></label>
-                        <select class="form-select" multiple @onchange="OnIncidentSelectionChanged">
+                        <label for="citation-create-link-to-incident-optional" class="form-label">Link to Incident <span class="text-muted">(optional)</span></label>
+                        <select id="citation-create-link-to-incident-optional" class="form-select" multiple @onchange="OnIncidentSelectionChanged">
                             @foreach (var i in _incidents)
                             {
                                 <option value="@i.RecordNumber" selected="@(_selectedIncidentRecordNumbers.Contains(i.RecordNumber))">
@@ -72,7 +72,7 @@
                     </div>
                 }
                 <div class="mb-0 record-field-span-2">
-                    <label class="form-label">Charges <span class="text-muted">(optional)</span></label>
+                    <div class="form-label">Charges <span class="text-muted">(optional)</span></div>
                     <div class="d-flex align-items-center gap-2 mb-2">
                         <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _showChargeModal = true">
                             <i class="bi bi-search me-1"></i>Add Charge

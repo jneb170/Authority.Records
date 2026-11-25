@@ -227,7 +227,7 @@ else if (_citation is not null)
                     <ValidationMessage For="() => _editVm.CitationNum" />
                 </FormField>
                 <div class="record-field-span-2">
-                    <label class="form-label mb-1">Defendant</label>
+                    <div class="form-label mb-1">Defendant</div>
                     <div class="d-flex align-items-center gap-2">
                         <span class="@(_modifyMode ? "fw-semibold" : "record-reference-display")">
                             @if (!_modifyMode && _editNameRecordNumber.HasValue)
@@ -269,10 +269,10 @@ else if (_citation is not null)
                     <ValidationMessage For="() => _editVm.IssueDate" />
                 </FormField>
                 <div>
-                    <label class="form-label mb-1">Court</label>
+                    <label for="citation-details-court" class="form-label mb-1">Court</label>
                     @if (_modifyMode)
                     {
-                        <PicklistSelect PicklistType="@PicklistTypes.Court"
+                        <PicklistSelect Id="citation-details-court" PicklistType="@PicklistTypes.Court"
                                         @bind-Value="_editCourtId"
                                         IsRequired="@_courtRequired" />
                     }
@@ -282,7 +282,7 @@ else if (_citation is not null)
                     }
                 </div>
                 <div>
-                    <label class="form-label mb-1">Issued</label>
+                    <div class="form-label mb-1">Issued</div>
                     <div class="form-control-plaintext form-control-sm ps-0 mb-0">
                         <span class="record-pill @(_citation.IsIssued ? "record-pill-success" : "record-pill-warning")">
                             <i class="bi @(_citation.IsIssued ? "bi-check2-circle" : "bi-hourglass-split")" aria-hidden="true"></i>
@@ -291,7 +291,7 @@ else if (_citation is not null)
                     </div>
                 </div>
                 <div class="record-field-span-full">
-                    <label class="form-label mb-1">Location</label>
+                    <div class="form-label mb-1">Location</div>
                     <div class="d-flex align-items-center gap-2">
                         <span class="@(_modifyMode ? "fw-semibold" : "record-reference-display")">@(_editLocationDisplay ?? "— None —")</span>
                         @if (_modifyMode)
@@ -362,10 +362,10 @@ else if (_citation is not null)
             {
                 <div class="row g-3">
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label mb-1">Name Type</label>
+                        <label for="citation-details-name-type" class="form-label mb-1">Name Type</label>
                         @if (_modifyMode)
                         {
-                            <select class="form-select form-select-sm" @bind="_editAtTimeOfNameType">
+                            <select id="citation-details-name-type" class="form-select form-select-sm" @bind="_editAtTimeOfNameType">
                                 <option value="@NameTypes.Person">Person</option>
                                 <option value="@NameTypes.Business">Business</option>
                             </select>
@@ -376,8 +376,8 @@ else if (_citation is not null)
                         }
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label mb-1">@(_editAtTimeOfNameType == NameTypes.Business ? "Business Name" : "Last Name")</label>
-                        <input type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
+                        <label for="citation-details-last-or-business-name" class="form-label mb-1">@(_editAtTimeOfNameType == NameTypes.Business ? "Business Name" : "Last Name")</label>
+                        <input id="citation-details-last-or-business-name" type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                readonly="@(!_modifyMode)"
                                @bind="_editAtTimeOfLastOrBusinessName"
                                placeholder="—" />
@@ -385,31 +385,31 @@ else if (_citation is not null)
                     @if (_editAtTimeOfNameType == NameTypes.Person)
                     {
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">First Name</label>
-                            <input type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
+                            <label for="citation-details-first-name" class="form-label mb-1">First Name</label>
+                            <input id="citation-details-first-name" type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                    readonly="@(!_modifyMode)"
                                    @bind="_editAtTimeOfFirstName"
                                    placeholder="—" />
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">Middle Name</label>
-                            <input type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
+                            <label for="citation-details-middle-name" class="form-label mb-1">Middle Name</label>
+                            <input id="citation-details-middle-name" type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                    readonly="@(!_modifyMode)"
                                    @bind="_editAtTimeOfMiddleName"
                                    placeholder="—" />
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">Date of Birth</label>
-                            <input type="date" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
+                            <label for="citation-details-date-of-birth" class="form-label mb-1">Date of Birth</label>
+                            <input id="citation-details-date-of-birth" type="date" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                    readonly="@(!_modifyMode)"
                                    value="@(_editAtTimeOfDateOfBirth?.ToString("yyyy-MM-dd"))"
                                    @onchange="OnAtTimeOfDateOfBirthChanged" />
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">Sex</label>
+                            <label for="citation-details-sex" class="form-label mb-1">Sex</label>
                             @if (_modifyMode)
                             {
-                                <PicklistSelect PicklistType="@PicklistTypes.Sex" @bind-Value="_editAtTimeOfSexId" />
+                                <PicklistSelect Id="citation-details-sex" PicklistType="@PicklistTypes.Sex" @bind-Value="_editAtTimeOfSexId" />
                             }
                             else
                             {
@@ -417,10 +417,10 @@ else if (_citation is not null)
                             }
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">Race</label>
+                            <label for="citation-details-race" class="form-label mb-1">Race</label>
                             @if (_modifyMode)
                             {
-                                <PicklistSelect PicklistType="@PicklistTypes.Race" @bind-Value="_editAtTimeOfRaceId" />
+                                <PicklistSelect Id="citation-details-race" PicklistType="@PicklistTypes.Race" @bind-Value="_editAtTimeOfRaceId" />
                             }
                             else
                             {
@@ -428,17 +428,17 @@ else if (_citation is not null)
                             }
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">Driver License</label>
-                            <input type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
+                            <label for="citation-details-driver-license" class="form-label mb-1">Driver License</label>
+                            <input id="citation-details-driver-license" type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                    readonly="@(!_modifyMode)"
                                    @bind="_editAtTimeOfDriversLicenseNumber"
                                    placeholder="—" />
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">DL State</label>
+                            <label for="citation-details-dl-state" class="form-label mb-1">DL State</label>
                             @if (_modifyMode)
                             {
-                                <PicklistSelect PicklistType="@PicklistTypes.State" @bind-Value="_editAtTimeOfDriversLicenseStateId" />
+                                <PicklistSelect Id="citation-details-dl-state" PicklistType="@PicklistTypes.State" @bind-Value="_editAtTimeOfDriversLicenseStateId" />
                             }
                             else
                             {
@@ -446,22 +446,22 @@ else if (_citation is not null)
                             }
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">Height (in)</label>
-                            <InputNumber class="form-control form-control-sm" @bind-Value="_editAtTimeOfHeightInches" disabled="@(!_modifyMode)" />
+                            <label for="citation-details-height-in" class="form-label mb-1">Height (in)</label>
+                            <InputNumber id="citation-details-height-in" class="form-control form-control-sm" @bind-Value="_editAtTimeOfHeightInches" disabled="@(!_modifyMode)" />
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">Weight (lbs)</label>
-                            <InputNumber class="form-control form-control-sm" @bind-Value="_editAtTimeOfWeightLbs" disabled="@(!_modifyMode)" />
+                            <label for="citation-details-weight-lbs" class="form-label mb-1">Weight (lbs)</label>
+                            <InputNumber id="citation-details-weight-lbs" class="form-control form-control-sm" @bind-Value="_editAtTimeOfWeightLbs" disabled="@(!_modifyMode)" />
                         </div>
                         <div class="col-sm-6 col-md-3">
-                            <label class="form-label mb-1">SSN</label>
-                            <SsnField @bind-Value="_editAtTimeOfSocialSecurityNumber" Editable="_modifyMode"
+                            <label for="citation-details-ssn" class="form-label mb-1">SSN</label>
+                            <SsnField Id="citation-details-ssn" @bind-Value="_editAtTimeOfSocialSecurityNumber" Editable="_modifyMode"
                                       ReadOnlyClass="form-control-plaintext form-control-sm ps-0 mb-0" />
                         </div>
                     }
                     <div class="col-12">
-                        <label class="form-label mb-1">Primary Address</label>
-                        <textarea rows="2"
+                        <label for="citation-details-primary-address" class="form-label mb-1">Primary Address</label>
+                        <textarea id="citation-details-primary-address" rows="2"
                                   class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                   readonly="@(!_modifyMode)"
                                   @bind="_editAtTimeOfPrimaryLocationAddress"
@@ -498,7 +498,7 @@ else if (_citation is not null)
             {
                 <div class="row g-3">
                     <div class="col-12">
-                        <label class="form-label mb-1">Source Name</label>
+                        <div class="form-label mb-1">Source Name</div>
                         <div class="d-flex align-items-center gap-2">
                             <span class="@(_modifyMode ? "fw-semibold" : "record-reference-display")">
                                 @if (!_modifyMode && _editOfficerSourceRecordNumber.HasValue)
@@ -525,29 +525,29 @@ else if (_citation is not null)
                         </div>
                     </div>
                     <div class="col-sm-6 col-md-4">
-                        <label class="form-label mb-1">Officer / Complainant Name</label>
-                        <input type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
+                        <label for="citation-details-officer-complainant-name" class="form-label mb-1">Officer / Complainant Name</label>
+                        <input id="citation-details-officer-complainant-name" type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                readonly="@(!_modifyMode)"
                                @bind="_editOfficerName"
                                placeholder="—" />
                     </div>
                     <div class="col-sm-6 col-md-4">
-                        <label class="form-label mb-1">Title</label>
-                        <input type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
+                        <label for="citation-details-title" class="form-label mb-1">Title</label>
+                        <input id="citation-details-title" type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                readonly="@(!_modifyMode)"
                                @bind="_editOfficerTitle"
                                placeholder="—" />
                     </div>
                     <div class="col-sm-6 col-md-2">
-                        <label class="form-label mb-1">Badge / ID</label>
-                        <input type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
+                        <label for="citation-details-badge-id" class="form-label mb-1">Badge / ID</label>
+                        <input id="citation-details-badge-id" type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                readonly="@(!_modifyMode)"
                                @bind="_editOfficerBadgeOrIdentifier"
                                placeholder="—" />
                     </div>
                     <div class="col-sm-6 col-md-2">
-                        <label class="form-label mb-1">Unit</label>
-                        <input type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
+                        <label for="citation-details-unit" class="form-label mb-1">Unit</label>
+                        <input id="citation-details-unit" type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                readonly="@(!_modifyMode)"
                                @bind="_editOfficerUnitNumber"
                                placeholder="—" />
@@ -583,17 +583,17 @@ else if (_citation is not null)
             {
                 <div class="row g-3">
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label mb-1">Plate Number</label>
-                        <input type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
+                        <label for="citation-details-plate-number" class="form-label mb-1">Plate Number</label>
+                        <input id="citation-details-plate-number" type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                readonly="@(!_modifyMode)"
                                @bind="_editVehiclePlateNumber"
                                placeholder="—" />
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label mb-1">Plate State</label>
+                        <label for="citation-details-plate-state" class="form-label mb-1">Plate State</label>
                         @if (_modifyMode)
                         {
-                            <PicklistSelect PicklistType="@PicklistTypes.State" @bind-Value="_editVehiclePlateStateId" />
+                            <PicklistSelect Id="citation-details-plate-state" PicklistType="@PicklistTypes.State" @bind-Value="_editVehiclePlateStateId" />
                         }
                         else
                         {
@@ -601,44 +601,44 @@ else if (_citation is not null)
                         }
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label mb-1">Plate Year</label>
-                        <InputNumber class="form-control form-control-sm" @bind-Value="_editVehiclePlateYear" disabled="@(!_modifyMode)" />
+                        <label for="citation-details-plate-year" class="form-label mb-1">Plate Year</label>
+                        <InputNumber id="citation-details-plate-year" class="form-control form-control-sm" @bind-Value="_editVehiclePlateYear" disabled="@(!_modifyMode)" />
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label mb-1">Model Year</label>
-                        <InputNumber class="form-control form-control-sm" @bind-Value="_editVehicleModelYear" disabled="@(!_modifyMode)" />
+                        <label for="citation-details-model-year" class="form-label mb-1">Model Year</label>
+                        <InputNumber id="citation-details-model-year" class="form-control form-control-sm" @bind-Value="_editVehicleModelYear" disabled="@(!_modifyMode)" />
                     </div>
                     <div class="col-sm-6 col-md-4">
-                        <label class="form-label mb-1">Make</label>
-                        <input type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
+                        <label for="citation-details-make" class="form-label mb-1">Make</label>
+                        <input id="citation-details-make" type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                readonly="@(!_modifyMode)"
                                @bind="_editVehicleMake"
                                placeholder="—" />
                     </div>
                     <div class="col-sm-6 col-md-4">
-                        <label class="form-label mb-1">Style / Body</label>
-                        <input type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
+                        <label for="citation-details-style-body" class="form-label mb-1">Style / Body</label>
+                        <input id="citation-details-style-body" type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                readonly="@(!_modifyMode)"
                                @bind="_editVehicleStyle"
                                placeholder="—" />
                     </div>
                     <div class="col-sm-6 col-md-4">
-                        <label class="form-label mb-1">Color</label>
-                        <input type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
+                        <label for="citation-details-color" class="form-label mb-1">Color</label>
+                        <input id="citation-details-color" type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                readonly="@(!_modifyMode)"
                                @bind="_editVehicleColor"
                                placeholder="—" />
                     </div>
                     <div class="col-sm-6 col-md-3">
                         <div class="form-check mt-4">
-                            <InputCheckbox class="form-check-input" @bind-Value="_editVehicleIsCommercial" disabled="@(!_modifyMode)" />
-                            <label class="form-check-label">Commercial vehicle</label>
+                            <InputCheckbox id="citation-details-commercial-vehicle" class="form-check-input" @bind-Value="_editVehicleIsCommercial" disabled="@(!_modifyMode)" />
+                            <label for="citation-details-commercial-vehicle" class="form-check-label">Commercial vehicle</label>
                         </div>
                     </div>
                     <div class="col-sm-6 col-md-4">
                         <div class="form-check mt-4">
-                            <InputCheckbox class="form-check-input" @bind-Value="_editVehicleCarriesHazardousMaterial" disabled="@(!_modifyMode)" />
-                            <label class="form-check-label">Carries hazardous material</label>
+                            <InputCheckbox id="citation-details-hazardous-material" class="form-check-input" @bind-Value="_editVehicleCarriesHazardousMaterial" disabled="@(!_modifyMode)" />
+                            <label for="citation-details-hazardous-material" class="form-check-label">Carries hazardous material</label>
                         </div>
                     </div>
                 </div>
@@ -675,25 +675,25 @@ else if (_citation is not null)
                     @if (_hasTexasCitationForm || HasTexasDetailsData)
                     {
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label mb-1">Docket Number</label>
-                        <input type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
+                        <label for="citation-details-docket-number" class="form-label mb-1">Docket Number</label>
+                        <input id="citation-details-docket-number" type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                readonly="@(!_modifyMode || !_hasTexasCitationForm)"
                                @bind="_editTexasDocketNumber"
                                placeholder="—" />
                     </div>
                     <div class="col-sm-6 col-md-2">
-                        <label class="form-label mb-1">Page Number</label>
-                        <input type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
+                        <label for="citation-details-page-number" class="form-label mb-1">Page Number</label>
+                        <input id="citation-details-page-number" type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                readonly="@(!_modifyMode || !_hasTexasCitationForm)"
                                @bind="_editTexasPageNumber"
                                placeholder="—" />
                     </div>
                     }
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label mb-1">Violation Source</label>
+                        <label for="citation-details-violation-source" class="form-label mb-1">Violation Source</label>
                         @if (_modifyMode)
                         {
-                            <PicklistSelect PicklistType="@PicklistTypes.ViolationSourceType" @bind-Value="_editTexasViolationSourceTypeId" />
+                            <PicklistSelect Id="citation-details-violation-source" PicklistType="@PicklistTypes.ViolationSourceType" @bind-Value="_editTexasViolationSourceTypeId" />
                         }
                         else
                         {
@@ -701,17 +701,17 @@ else if (_citation is not null)
                         }
                     </div>
                     <div class="col-sm-6 col-md-4">
-                        <label class="form-label mb-1">Section</label>
-                        <input type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
+                        <label for="citation-details-section" class="form-label mb-1">Section</label>
+                        <input id="citation-details-section" type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                readonly="@(!_modifyMode)"
                                @bind="_editTexasViolationSection"
                                placeholder="—" />
                     </div>
                     <div class="col-sm-6 col-md-4">
-                        <label class="form-label mb-1">Violation Group</label>
+                        <label for="citation-details-violation-group" class="form-label mb-1">Violation Group</label>
                         @if (_modifyMode)
                         {
-                            <PicklistSelect PicklistType="@PicklistTypes.ViolationGroup" @bind-Value="_editTexasViolationGroupId" />
+                            <PicklistSelect Id="citation-details-violation-group" PicklistType="@PicklistTypes.ViolationGroup" @bind-Value="_editTexasViolationGroupId" />
                         }
                         else
                         {
@@ -719,25 +719,25 @@ else if (_citation is not null)
                         }
                     </div>
                     <div class="col-sm-6 col-md-8">
-                        <label class="form-label mb-1">Primary Violation Description</label>
-                        <input type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
+                        <label for="citation-details-primary-violation-description" class="form-label mb-1">Primary Violation Description</label>
+                        <input id="citation-details-primary-violation-description" type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                readonly="@(!_modifyMode)"
                                @bind="_editTexasPrimaryViolationDescription"
                                placeholder="—" />
                     </div>
                     <div class="col-sm-6 col-md-2">
-                        <label class="form-label mb-1">Speed</label>
-                        <InputNumber class="form-control form-control-sm" @bind-Value="_editTexasSpeedMph" disabled="@(!_modifyMode)" />
+                        <label for="citation-details-speed" class="form-label mb-1">Speed</label>
+                        <InputNumber id="citation-details-speed" class="form-control form-control-sm" @bind-Value="_editTexasSpeedMph" disabled="@(!_modifyMode)" />
                     </div>
                     <div class="col-sm-6 col-md-2">
-                        <label class="form-label mb-1">Zone</label>
-                        <InputNumber class="form-control form-control-sm" @bind-Value="_editTexasZoneMph" disabled="@(!_modifyMode)" />
+                        <label for="citation-details-zone" class="form-label mb-1">Zone</label>
+                        <InputNumber id="citation-details-zone" class="form-control form-control-sm" @bind-Value="_editTexasZoneMph" disabled="@(!_modifyMode)" />
                     </div>
                     <div class="col-sm-6 col-md-4">
-                        <label class="form-label mb-1">Speed Band</label>
+                        <label for="citation-details-speed-band" class="form-label mb-1">Speed Band</label>
                         @if (_modifyMode)
                         {
-                            <PicklistSelect PicklistType="@PicklistTypes.SpeedBand" @bind-Value="_editTexasSpeedBandId" />
+                            <PicklistSelect Id="citation-details-speed-band" PicklistType="@PicklistTypes.SpeedBand" @bind-Value="_editTexasSpeedBandId" />
                         }
                         else
                         {
@@ -745,29 +745,29 @@ else if (_citation is not null)
                         }
                     </div>
                     <div class="col-12">
-                        <label class="form-label mb-1">Other Violations / Narrative</label>
-                        <textarea rows="3"
+                        <label for="citation-details-other-violations-narrative" class="form-label mb-1">Other Violations / Narrative</label>
+                        <textarea id="citation-details-other-violations-narrative" rows="3"
                                   class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                   readonly="@(!_modifyMode)"
                                   @bind="_editTexasNarrativeOtherViolations"
                                   placeholder="—"></textarea>
                     </div>
                     <div class="col-12">
-                        <label class="form-label mb-1">Occurred At Text</label>
-                        <input type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
+                        <label for="citation-details-occurred-at-text" class="form-label mb-1">Occurred At Text</label>
+                        <input id="citation-details-occurred-at-text" type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                readonly="@(!_modifyMode)"
                                @bind="_editTexasOccurredAtText"
                                placeholder="—" />
                     </div>
                     <div class="col-sm-6 col-md-4">
-                        <label class="form-label mb-1">Court Appearance (@Clock.ZoneLabel(_editTexasCourtAppearanceDateTime ?? Clock.Now))</label>
-                        <input type="datetime-local" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
+                        <label for="citation-details-court-appearance" class="form-label mb-1">Court Appearance (@Clock.ZoneLabel(_editTexasCourtAppearanceDateTime ?? Clock.Now))</label>
+                        <input id="citation-details-court-appearance" type="datetime-local" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                readonly="@(!_modifyMode)"
                                value="@(_editTexasCourtAppearanceDateTime.HasValue ? DateTimeLocalInputHelper.Format(_editTexasCourtAppearanceDateTime.Value) : string.Empty)"
                                @onchange="OnTexasCourtAppearanceChanged" />
                     </div>
                     <div class="col-sm-6 col-md-8">
-                        <label class="form-label mb-1">Court Appearance Location</label>
+                        <div class="form-label mb-1">Court Appearance Location</div>
                         <div class="d-flex align-items-center gap-2">
                             <span class="@(_modifyMode ? "fw-semibold" : "record-reference-display")">@(_editTexasCourtAppearanceLocationDisplay ?? "— None —")</span>
                             @if (_modifyMode)
@@ -785,36 +785,36 @@ else if (_citation is not null)
                         </div>
                     </div>
                     <div class="col-sm-6 col-md-4">
-                        <label class="form-label mb-1">Affidavit Signed Date</label>
-                        <input type="date" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
+                        <label for="citation-details-affidavit-signed-date" class="form-label mb-1">Affidavit Signed Date</label>
+                        <input id="citation-details-affidavit-signed-date" type="date" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                readonly="@(!_modifyMode)"
                                value="@(_editTexasAffidavitSignedDate?.ToString("yyyy-MM-dd"))"
                                @onchange="OnTexasAffidavitSignedDateChanged" />
                     </div>
                     <div class="col-sm-6 col-md-4">
-                        <label class="form-label mb-1">Complainant Signature</label>
-                        <input type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
+                        <label for="citation-details-complainant-signature" class="form-label mb-1">Complainant Signature</label>
+                        <input id="citation-details-complainant-signature" type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                readonly="@(!_modifyMode)"
                                @bind="_editTexasComplainantSignatureText"
                                placeholder="—" />
                     </div>
                     <div class="col-sm-6 col-md-4">
-                        <label class="form-label mb-1">Defendant Signature</label>
-                        <input type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
+                        <label for="citation-details-defendant-signature" class="form-label mb-1">Defendant Signature</label>
+                        <input id="citation-details-defendant-signature" type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                readonly="@(!_modifyMode)"
                                @bind="_editTexasDefendantSignatureText"
                                placeholder="—" />
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="form-label mb-1">Receipt Number</label>
-                        <input type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
+                        <label for="citation-details-receipt-number" class="form-label mb-1">Receipt Number</label>
+                        <input id="citation-details-receipt-number" type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                readonly="@(!_modifyMode)"
                                @bind="_editTexasReceiptNumber"
                                placeholder="—" />
                     </div>
                     <div class="col-12 col-md-9">
-                        <label class="form-label mb-1">Accepted Bond Notes</label>
-                        <input type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
+                        <label for="citation-details-accepted-bond-notes" class="form-label mb-1">Accepted Bond Notes</label>
+                        <input id="citation-details-accepted-bond-notes" type="text" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                readonly="@(!_modifyMode)"
                                @bind="_editTexasAcceptedBondNotes"
                                placeholder="—" />
@@ -822,7 +822,7 @@ else if (_citation is not null)
 
                     <div class="col-12">
                         <div class="d-flex justify-content-between align-items-center mt-2 mb-1">
-                            <label class="form-label mb-0 fw-semibold">Violation Flags</label>
+                            <div class="form-label mb-0 fw-semibold">Violation Flags</div>
                             <span class="text-muted small">The checkbox grid printed on the UTC form — tick each violation that applies.</span>
                         </div>
                         <div class="border rounded p-2">
@@ -939,7 +939,7 @@ else if (_citation is not null)
         @if (_modifyMode)
         {
             <div class="record-link-picker">
-                <select class="form-select form-select-sm" @bind="_linkIncidentId">
+                <select class="form-select form-select-sm" @bind="_linkIncidentId" aria-label="Incident to link">
                     <option value="@Guid.Empty">— select incident to link —</option>
                     @if (_allIncidents is not null)
                     {

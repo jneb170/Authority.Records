@@ -318,10 +318,10 @@ else if (_name is not null)
                         </FormField>
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="@LabelClass">Suffix</label>
+                        <label for="name-details-suffix" class="@LabelClass">Suffix</label>
                         @if (_modifyMode)
                         {
-                            <PicklistSelect PicklistType="@PicklistTypes.Suffix" @bind-Value="_editSuffixId" />
+                            <PicklistSelect Id="name-details-suffix" PicklistType="@PicklistTypes.Suffix" @bind-Value="_editSuffixId" />
                         }
                         else
                         {
@@ -339,10 +339,10 @@ else if (_name is not null)
                         </FormField>
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="@LabelClass">Deceased Date</label>
+                        <label for="name-details-deceased-date" class="@LabelClass">Deceased Date</label>
                         @if (_modifyMode)
                         {
-                            <input type="date" class="form-control form-control-sm"
+                            <input id="name-details-deceased-date" type="date" class="form-control form-control-sm"
                                    value="@(_editDeceasedDate.HasValue ? _editDeceasedDate.Value.ToString("yyyy-MM-dd") : "")"
                                    @onchange="@(e => _editDeceasedDate = DateTime.TryParse(e.Value?.ToString(), out var d) ? d : null)" />
                         }
@@ -438,10 +438,10 @@ else if (_name is not null)
                 <h6 class="card-title">Physical Description</h6>
                 <div class="row g-3">
                     <div class="col-sm-6 col-md-3">
-                        <label class="@LabelClass">Sex</label>
+                        <label for="name-details-sex" class="@LabelClass">Sex</label>
                         @if (_modifyMode)
                         {
-                            <PicklistSelect PicklistType="@PicklistTypes.Sex" @bind-Value="_editSexId" />
+                            <PicklistSelect Id="name-details-sex" PicklistType="@PicklistTypes.Sex" @bind-Value="_editSexId" />
                         }
                         else
                         {
@@ -449,10 +449,10 @@ else if (_name is not null)
                         }
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="@LabelClass">Race</label>
+                        <label for="name-details-race" class="@LabelClass">Race</label>
                         @if (_modifyMode)
                         {
-                            <PicklistSelect PicklistType="@PicklistTypes.Race" @bind-Value="_editRaceId" />
+                            <PicklistSelect Id="name-details-race" PicklistType="@PicklistTypes.Race" @bind-Value="_editRaceId" />
                         }
                         else
                         {
@@ -460,10 +460,10 @@ else if (_name is not null)
                         }
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="@LabelClass">Ethnicity</label>
+                        <label for="name-details-ethnicity" class="@LabelClass">Ethnicity</label>
                         @if (_modifyMode)
                         {
-                            <PicklistSelect PicklistType="@PicklistTypes.Ethnicity" @bind-Value="_editEthnicityId" />
+                            <PicklistSelect Id="name-details-ethnicity" PicklistType="@PicklistTypes.Ethnicity" @bind-Value="_editEthnicityId" />
                         }
                         else
                         {
@@ -471,10 +471,10 @@ else if (_name is not null)
                         }
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="@LabelClass">Date of Birth</label>
+                        <label for="name-details-date-of-birth" class="@LabelClass">Date of Birth</label>
                         @if (_modifyMode)
                         {
-                            <input type="date" class="form-control form-control-sm"
+                            <input id="name-details-date-of-birth" type="date" class="form-control form-control-sm"
                                    value="@(_editDateOfBirth.HasValue ? _editDateOfBirth.Value.ToString("yyyy-MM-dd") : "")"
                                    max="@Clock.Today.ToString("yyyy-MM-dd")"
                                    @onchange="@(e => _editDateOfBirth = DateTime.TryParse(e.Value?.ToString(), out var d) ? d : null)" />
@@ -498,16 +498,16 @@ else if (_name is not null)
                         }
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="@LabelClass">Height</label>
+                        <label for="name-details-height" class="@LabelClass">Height</label>
                         @if (_modifyMode)
                         {
                             <div class="d-flex gap-1">
                                 <div class="input-group input-group-sm">
-                                    <input type="number" class="form-control form-control-sm" @bind="_editHeightFeet" placeholder="ft" />
+                                    <input id="name-details-height" type="number" class="form-control form-control-sm" @bind="_editHeightFeet" placeholder="ft" aria-label="Height, feet" />
                                     <span class="input-group-text">ft</span>
                                 </div>
                                 <div class="input-group input-group-sm">
-                                    <input type="number" class="form-control form-control-sm" @bind="_editHeightInchesRemainder" placeholder="in" />
+                                    <input type="number" class="form-control form-control-sm" @bind="_editHeightInchesRemainder" placeholder="in" aria-label="Height, inches" />
                                     <span class="input-group-text">in</span>
                                 </div>
                             </div>
@@ -518,17 +518,17 @@ else if (_name is not null)
                         }
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="@LabelClass">Weight (lbs)</label>
-                        <input type="number"
+                        <label for="name-details-weight-lbs" class="@LabelClass">Weight (lbs)</label>
+                        <input id="name-details-weight-lbs" type="number"
                                class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0 fw-semibold mb-0")"
                                readonly="@(!_modifyMode)"
                                @bind="_editWeightLbs" placeholder="—" />
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="@LabelClass">Hair Color</label>
+                        <label for="name-details-hair-color" class="@LabelClass">Hair Color</label>
                         @if (_modifyMode)
                         {
-                            <PicklistSelect PicklistType="@PicklistTypes.HairColor" @bind-Value="_editHairColorId" />
+                            <PicklistSelect Id="name-details-hair-color" PicklistType="@PicklistTypes.HairColor" @bind-Value="_editHairColorId" />
                         }
                         else
                         {
@@ -536,10 +536,10 @@ else if (_name is not null)
                         }
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="@LabelClass">Eye Color</label>
+                        <label for="name-details-eye-color" class="@LabelClass">Eye Color</label>
                         @if (_modifyMode)
                         {
-                            <PicklistSelect PicklistType="@PicklistTypes.EyeColor" @bind-Value="_editEyeColorId" />
+                            <PicklistSelect Id="name-details-eye-color" PicklistType="@PicklistTypes.EyeColor" @bind-Value="_editEyeColorId" />
                         }
                         else
                         {
@@ -547,10 +547,10 @@ else if (_name is not null)
                         }
                     </div>
                     <div class="col-sm-6 col-md-3">
-                        <label class="@LabelClass">Skin Tone</label>
+                        <label for="name-details-skin-tone" class="@LabelClass">Skin Tone</label>
                         @if (_modifyMode)
                         {
-                            <PicklistSelect PicklistType="@PicklistTypes.SkinTone" @bind-Value="_editSkinToneId" />
+                            <PicklistSelect Id="name-details-skin-tone" PicklistType="@PicklistTypes.SkinTone" @bind-Value="_editSkinToneId" />
                         }
                         else
                         {
@@ -569,10 +569,10 @@ else if (_name is not null)
                 <EditForm EditContext="_editContext">
                 <div class="row g-3">
                     <div class="col-sm-6 col-md-4">
-                        <label class="@LabelClass">SSN</label>
+                        <label for="name-details-ssn" class="@LabelClass">SSN</label>
                         @if (_modifyMode)
                         {
-                            <SsnField @bind-Value="_editVm.Ssn" Editable="true" />
+                            <SsnField Id="name-details-ssn" @bind-Value="_editVm.Ssn" Editable="true" />
                             <ValidationMessage For="() => _editVm.Ssn" />
                         }
                         else
@@ -623,10 +623,10 @@ else if (_name is not null)
                         </FormField>
                     </div>
                     <div class="col-sm-6">
-                        <label class="@LabelClass">DL State</label>
+                        <label for="name-details-dl-state" class="@LabelClass">DL State</label>
                         @if (_modifyMode)
                         {
-                            <StateSelect @bind-Value="_editDlStateId" />
+                            <StateSelect Id="name-details-dl-state" @bind-Value="_editDlStateId" />
                         }
                         else
                         {
@@ -662,7 +662,7 @@ else if (_name is not null)
             <h6 class="card-title">Address Links</h6>
             <div class="row g-3">
                 <div class="col-12">
-                    <label class="@LabelClass">Primary Address</label>
+                    <div class="@LabelClass">Primary Address</div>
                     <div class="d-flex align-items-center gap-2">
                         <span class="@(_modifyMode ? "fw-semibold" : "record-reference-display")">@if (!_modifyMode && _editPrimaryLocationRecordNumber.HasValue) {
                             <a href="/locations/@_editPrimaryLocationRecordNumber" class="record-reference-link">@_editPrimaryLocationDisplay</a>
@@ -683,7 +683,7 @@ else if (_name is not null)
                     <LocationMiniMap LocationId="_editPrimaryLocationId" />
                 </div>
                 <div class="col-12">
-                    <label class="@LabelClass">Secondary Address</label>
+                    <div class="@LabelClass">Secondary Address</div>
                     <div class="d-flex align-items-center gap-2">
                         <span class="@(_modifyMode ? "fw-semibold" : "record-reference-display")">@if (!_modifyMode && _editSecondaryLocationRecordNumber.HasValue) {
                             <a href="/locations/@_editSecondaryLocationRecordNumber" class="record-reference-link">@_editSecondaryLocationDisplay</a>

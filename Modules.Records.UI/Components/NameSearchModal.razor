@@ -29,22 +29,22 @@
                             <DataAnnotationsValidator />
                             <div class="row g-3">
                                 <div class="col-md-6">
-                                    <label class="form-label">Last Name <span class="text-danger">*</span></label>
-                                    <InputText class="form-control form-control-sm" @bind-Value="_createVm.LastName" />
+                                    <label for="@($"{_uid}-last-name")" class="form-label">Last Name <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
+                                    <InputText id="@($"{_uid}-last-name")" class="form-control form-control-sm" @bind-Value="_createVm.LastName" />
                                     <ValidationMessage For="() => _createVm.LastName" />
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label">First Name <span class="text-danger">*</span></label>
-                                    <InputText class="form-control form-control-sm" @bind-Value="_createVm.FirstName" />
+                                    <label for="@($"{_uid}-first-name")" class="form-label">First Name <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
+                                    <InputText id="@($"{_uid}-first-name")" class="form-control form-control-sm" @bind-Value="_createVm.FirstName" />
                                     <ValidationMessage For="() => _createVm.FirstName" />
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label">Middle Name</label>
-                                    <InputText class="form-control form-control-sm" @bind-Value="_createVm.MiddleName" />
+                                    <label for="@($"{_uid}-middle-name")" class="form-label">Middle Name</label>
+                                    <InputText id="@($"{_uid}-middle-name")" class="form-control form-control-sm" @bind-Value="_createVm.MiddleName" />
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label">Date of Birth</label>
-                                    <InputDate class="form-control form-control-sm" @bind-Value="_createVm.DateOfBirth" />
+                                    <label for="@($"{_uid}-date-of-birth")" class="form-label">Date of Birth</label>
+                                    <InputDate id="@($"{_uid}-date-of-birth")" class="form-control form-control-sm" @bind-Value="_createVm.DateOfBirth" />
                                 </div>
                             </div>
                         </EditForm>
@@ -76,6 +76,7 @@
                                 <input class="form-control form-control-sm"
                                        @bind="_searchTerm"
                                        @bind:event="oninput"
+                                       aria-label="Search names"
                                        placeholder="Name contains..." />
                             </div>
                             <div class="col-sm-3">
@@ -143,6 +144,8 @@
 }
 
 @code {
+    private readonly string _uid = ElementIds.New("name-search-modal");
+
     [Parameter] public bool Visible { get; set; }
     [Parameter] public Guid? CurrentNameId { get; set; }
     [Parameter] public bool AllowClear { get; set; } = true;

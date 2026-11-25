@@ -39,9 +39,9 @@
             </div>
             <div class="record-grid-2">
             <div class="mb-0">
-                <label class="form-label">Incident Number</label>
+                <label for="incident-create-incident-number" class="form-label">Incident Number</label>
                 <div class="input-group ar-generate-group">
-                    <InputText class="form-control" @bind-Value="_vm.IncidentNum"
+                    <InputText id="incident-create-incident-number" class="form-control" @bind-Value="_vm.IncidentNum"
                                placeholder="@(_hasFormat ? "Leave blank to auto-generate" : "")" />
                     @if (_hasFormat)
                     {
@@ -58,22 +58,22 @@
                 }
             </div>
             <div class="mb-0 record-field-span-2">
-                <label class="form-label">Description</label>
-                <InputTextArea class="form-control" @bind-Value="_vm.Description" rows="3" />
+                <label for="incident-create-description" class="form-label">Description</label>
+                <InputTextArea id="incident-create-description" class="form-control" @bind-Value="_vm.Description" rows="3" />
                 <ValidationMessage For="() => _vm.Description" />
             </div>
             <div class="mb-0">
-                <label class="form-label">CFS Number <span class="text-muted">(optional, max 30 chars)</span></label>
-                <InputText class="form-control" @bind-Value="_vm.CFSNum" maxlength="30" />
+                <label for="incident-create-cfs-number-optional-max" class="form-label">CFS Number <span class="text-muted">(optional, max 30 chars)</span></label>
+                <InputText id="incident-create-cfs-number-optional-max" class="form-control" @bind-Value="_vm.CFSNum" maxlength="30" />
                 <ValidationMessage For="() => _vm.CFSNum" />
             </div>
             <div class="mb-0">
-                <label class="form-label">Local Number <span class="text-muted">(optional)</span></label>
-                <InputText class="form-control" @bind-Value="_vm.LocalNum" />
+                <label for="incident-create-local-number-optional" class="form-label">Local Number <span class="text-muted">(optional)</span></label>
+                <InputText id="incident-create-local-number-optional" class="form-control" @bind-Value="_vm.LocalNum" />
                 <ValidationMessage For="() => _vm.LocalNum" />
             </div>
             <div class="mb-0 record-field-span-2">
-                <label class="form-label">Charges <span class="text-muted">(optional)</span></label>
+                <div class="form-label">Charges <span class="text-muted">(optional)</span></div>
                 <div class="d-flex align-items-center gap-2 mb-2">
                     <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _showChargeModal = true">
                         <i class="bi bi-search me-1"></i>Add Charge

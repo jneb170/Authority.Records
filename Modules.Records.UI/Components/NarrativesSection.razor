@@ -45,8 +45,8 @@
             @if (_adding)
             {
                 <div class="border rounded p-2 mb-3">
-                    <input class="form-control mb-2" placeholder="Title (e.g. Initial Report)" @bind="_draftTitle" maxlength="200" />
-                    <textarea class="form-control mb-2" rows="6" placeholder="Narrative…" @bind="_draftContent"></textarea>
+                    <input class="form-control mb-2" aria-label="Narrative title" placeholder="Title (e.g. Initial Report)" @bind="_draftTitle" maxlength="200" />
+                    <textarea class="form-control mb-2" rows="6" aria-label="Narrative text" placeholder="Narrative…" @bind="_draftContent"></textarea>
                     <div class="d-flex gap-2">
                         <button type="button" class="btn btn-sm btn-primary" disabled="@_busy" @onclick="CreateAsync">Save</button>
                         <button type="button" class="btn btn-sm btn-secondary" disabled="@_busy" @onclick="CancelAdd">Cancel</button>
@@ -64,8 +64,8 @@
                 <div class="border-bottom py-2">
                     @if (_editingId == n.Id)
                     {
-                        <input class="form-control mb-2" @bind="_draftTitle" maxlength="200" />
-                        <textarea class="form-control mb-2" rows="8" @bind="_draftContent"></textarea>
+                        <input class="form-control mb-2" aria-label="Narrative title" @bind="_draftTitle" maxlength="200" />
+                        <textarea class="form-control mb-2" rows="8" aria-label="Narrative text" @bind="_draftContent"></textarea>
                         <div class="d-flex gap-2">
                             <button type="button" class="btn btn-sm btn-primary" disabled="@_busy" @onclick="() => SaveEditAsync(n.Id)">Save</button>
                             <button type="button" class="btn btn-sm btn-secondary" disabled="@_busy" @onclick="() => CancelEditAsync(n.Id)">Cancel</button>

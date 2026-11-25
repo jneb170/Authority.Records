@@ -36,24 +36,24 @@
     <div class="card-body" id="location-filter-body">
         <div class="row g-2">
             <div class="col-sm-6 col-md-4">
-                <label class="form-label mb-1">Address contains</label>
-                <input class="form-control form-control-sm" @bind="_filterAddressContains" placeholder="Street address…" />
+                <label for="location-list-address-contains" class="form-label mb-1">Address contains</label>
+                <input id="location-list-address-contains" class="form-control form-control-sm" @bind="_filterAddressContains" placeholder="Street address…" />
             </div>
             <div class="col-sm-6 col-md-3">
-                <label class="form-label mb-1">City</label>
-                <input class="form-control form-control-sm" @bind="_filterCity" placeholder="City…" />
+                <label for="location-list-city" class="form-label mb-1">City</label>
+                <input id="location-list-city" class="form-control form-control-sm" @bind="_filterCity" placeholder="City…" />
             </div>
             <div class="col-sm-6 col-md-2">
-                <label class="form-label mb-1">State</label>
-                <StateSelect @bind-Value="_filterStateId" />
+                <label for="location-list-state" class="form-label mb-1">State</label>
+                <StateSelect Id="location-list-state" @bind-Value="_filterStateId" />
             </div>
             <div class="col-sm-6 col-md-2">
-                <label class="form-label mb-1">ZIP</label>
-                <input class="form-control form-control-sm" @bind="_filterZip" placeholder="ZIP…" maxlength="10" />
+                <label for="location-list-zip" class="form-label mb-1">ZIP</label>
+                <input id="location-list-zip" class="form-control form-control-sm" @bind="_filterZip" placeholder="ZIP…" maxlength="10" />
             </div>
             <div class="col-sm-6 col-md-3">
-                <label class="form-label mb-1">Common Place Name</label>
-                <input class="form-control form-control-sm" @bind="_filterCommonPlaceName" placeholder="Park, school, business…" />
+                <label for="location-list-common-place-name" class="form-label mb-1">Common Place Name</label>
+                <input id="location-list-common-place-name" class="form-control form-control-sm" @bind="_filterCommonPlaceName" placeholder="Park, school, business…" />
             </div>
         </div>
         <div class="list-filter-actions">
