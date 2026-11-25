@@ -39,6 +39,31 @@ public class StateProfileTests
     }
 
     [Fact]
+    public void Texas_CitationNotices_AreTheStatutoryAdmonishment_AndAnOverridableFineNotice()
+    {
+        var texas = StateProfile.Texas;
+
+        Assert.StartsWith("If you are convicted of a misdemeanor offense involving violence", texas.CitationFirearmAdmonishment);
+        Assert.Contains("18 U.S.C. Section 922(g)(9) or Section 46.04(b), Texas Penal Code", texas.CitationFirearmAdmonishment);
+        Assert.Contains("45A.252", texas.DefaultCitationFineAlternativesNotice);
+        Assert.Equal(texas.DefaultCitationFineAlternativesNotice, texas.CitationFineAlternativesNotice(null));
+        Assert.Equal(texas.DefaultCitationFineAlternativesNotice, texas.CitationFineAlternativesNotice("  "));
+        Assert.Equal("Ask the clerk.", texas.CitationFineAlternativesNotice(" Ask the clerk. "));
+        Assert.Equal("Transportation Code sec. 543.006(a)", texas.MinimumCitationDaysToAppearanceAuthority);
+    }
+
+    [Fact]
+    public void AnotherState_PrintsNoTexasCitationNotice_EvenWithTheSettingSet()
+    {
+        var other = StateProfile.FromConfigValue("CA");
+
+        Assert.Null(other.CitationFirearmAdmonishment);
+        Assert.Null(other.DefaultCitationFineAlternativesNotice);
+        Assert.Null(other.CitationFineAlternativesNotice("Ask the clerk."));
+        Assert.Null(other.MinimumCitationDaysToAppearanceAuthority);
+    }
+
+    [Fact]
     public void AnotherState_GetsNoTexasFormCodeListOrStatute()
     {
         var other = StateProfile.FromConfigValue("CA");

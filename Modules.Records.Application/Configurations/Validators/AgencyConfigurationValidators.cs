@@ -119,6 +119,12 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .Must(v => int.TryParse(v?.Trim(), out var days) && days is >= 0 and <= 60)
             .When(x => x.Key == ConfigurationKeys.CitationMinimumDaysToAppearance)
             .WithMessage("CitationMinimumDaysToAppearance must be a whole number of days between 0 and 60.");
+
+        RuleFor(x => x.Value)
+            .Must(v => !string.IsNullOrWhiteSpace(v) && v.Trim().Length <= ConfigurationKeys.MaxCitationFineAlternativesNoticeLength)
+            .When(x => x.Key == ConfigurationKeys.CitationFineAlternativesNotice)
+            .WithMessage($"CitationFineAlternativesNotice is the notice printed on a citation about alternatives to paying the full fine and costs. " +
+                         $"It is required by law, so it cannot be blank; delete the setting to use the default. At most {ConfigurationKeys.MaxCitationFineAlternativesNoticeLength} characters.");
         // The state's legal floor needs the agency's state, so SetAgencyConfigurationHandler checks it.
 
         RuleFor(x => x.Value)

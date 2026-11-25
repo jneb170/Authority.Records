@@ -489,4 +489,21 @@ public class CitationTexasPrintModelBuilderTests
         Assert.Equal(string.Empty, model.ViolationSection);
         Assert.False(model.SourceStateStatute);
     }
+    [Fact]
+    public async Task Notices_ComeFromTheAgencysState()
+    {
+        var citation = NewCitation();
+        var builder = new CitationTexasPrintModelBuilder(
+            new FakeCitationService(citation)
+            {
+                Notices = new(StateProfile.TexasCitationFineAlternativesNotice, StateProfile.TexasCitationFirearmAdmonishment),
+            },
+            new FakePicklistService(new()),
+            new FakeLocationService());
+
+        var model = (await builder.BuildAsync(citation.RecordNumber))!;
+
+        Assert.Equal(StateProfile.TexasCitationFineAlternativesNotice, model.FineAlternativesNotice);
+        Assert.Equal(StateProfile.TexasCitationFirearmAdmonishment, model.FirearmAdmonishment);
+    }
 }

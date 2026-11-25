@@ -254,6 +254,17 @@ public static class ConfigurationKeys
     public const string CitationMinimumDaysToAppearance = "CitationMinimumDaysToAppearance";
 
     /// <summary>
+    /// The agency's wording of the notice a citation carries about alternatives to paying the full fine
+    /// and costs for a person unable to pay (Texas: Code of Criminal Procedure art. 14.06(b)(4)), printed
+    /// on the Texas citation. Unset means the state's default
+    /// (<see cref="StateProfile.DefaultCitationFineAlternativesNotice"/>). The notice is required, so a
+    /// set value cannot be blank. At most <see cref="MaxCitationFineAlternativesNoticeLength"/> characters.
+    /// </summary>
+    public const string CitationFineAlternativesNotice = "CitationFineAlternativesNotice";
+
+    public const int MaxCitationFineAlternativesNoticeLength = 600;
+
+    /// <summary>
     /// The Texas floor under <see cref="CitationMinimumDaysToAppearance"/>: 10 days, the minimum Texas
     /// sets for a traffic notice to appear unless the person demands an earlier hearing (Transportation
     /// Code sec. 543.006(a), verified 2026-11-22). A citation record does not reliably say whether it is

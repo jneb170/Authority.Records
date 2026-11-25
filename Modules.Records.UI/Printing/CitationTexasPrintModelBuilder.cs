@@ -79,6 +79,7 @@ public sealed class CitationTexasPrintModelBuilder : ICitationTexasPrintModelBui
         var offense = citation.OffenseDetails;
         var vehicle = citation.Vehicle;
         var issueProblems = await _citationService.GetIssueProblemsAsync(citation.Id) ?? [];
+        var notices = await _citationService.GetPrintNoticesAsync();
 
         // A blank section falls back to the linked charge's statute and section; its box comes from the
         // charge when the charge says (State Statute), otherwise from the officer's own tick. The issue rule
@@ -178,6 +179,9 @@ public sealed class CitationTexasPrintModelBuilder : ICitationTexasPrintModelBui
             CourtAppearanceTime = CourtAppearanceTime(offense?.CourtAppearanceDateTime),
             CourtAddress = Display(appearanceLocationDisplay),
             DefendantSignature = Display(offense?.DefendantSignatureText),
+
+            FineAlternativesNotice = Display(notices.FineAlternatives),
+            FirearmAdmonishment = Display(notices.FirearmAdmonishment),
 
             VisibleFlags = ComputeVisibleFlagKeys(citation.ViolationFlags),
         };

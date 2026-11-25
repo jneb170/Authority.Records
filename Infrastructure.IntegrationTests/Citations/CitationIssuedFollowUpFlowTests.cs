@@ -11,6 +11,7 @@ using Modules.Records.Application.Citations.Commands.SaveCitationPage;
 using Modules.Records.Application.Citations.Queries.GetCitationChargeStatute;
 using Modules.Records.Application.Citations.Queries.GetCitationIssueProblems;
 using Modules.Records.Application.Citations.Queries.GetCitationIssueWarnings;
+using Modules.Records.Application.Citations.Queries.GetCitationPrintNotices;
 using Modules.Records.Application.Citations.Queries.GetCitationsPage;
 using Modules.Records.Application.Common.Queries.GetDashboardCounts;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
@@ -250,6 +251,39 @@ public sealed class CitationIssuedFollowUpFlowTests : IDisposable
 
         // The form prints the officer's section, so the charge's box does not complete it.
         Assert.Contains(CitationIssueRequirements.ViolationStatute, await ProblemCodesAsync(citationId));
+    }
+
+    // ---- Notices printed on the citation ------------------------------------------------------
+
+    [Fact]
+    public async Task PrintNotices_InTexas_UseTheStateDefault_OrTheAgencysWording()
+    {
+        var notices = await Send(new GetCitationPrintNoticesQuery());
+        Assert.Equal(StateProfile.TexasCitationFineAlternativesNotice, notices.FineAlternatives);
+        Assert.Equal(StateProfile.TexasCitationFirearmAdmonishment, notices.FirearmAdmonishment);
+
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationFineAlternativesNotice, "Ask the municipal court clerk about payment plans and community service."));
+        notices = await Send(new GetCitationPrintNoticesQuery());
+        Assert.Equal("Ask the municipal court clerk about payment plans and community service.", notices.FineAlternatives);
+        Assert.Equal(StateProfile.TexasCitationFirearmAdmonishment, notices.FirearmAdmonishment);
+    }
+
+    [Fact]
+    public async Task PrintNotices_OutsideTexas_AreNone()
+    {
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationFineAlternativesNotice, "Ask the clerk."));
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
+
+        Assert.Equal(CitationPrintNoticesDto.None, await Send(new GetCitationPrintNoticesQuery()));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task FineAlternativesNotice_CannotBeBlanked(string value)
+    {
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(
+            () => Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationFineAlternativesNotice, value)));
     }
 
     // ---- Helpers ------------------------------------------------------------------------------

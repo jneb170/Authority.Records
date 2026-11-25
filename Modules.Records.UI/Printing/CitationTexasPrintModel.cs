@@ -122,6 +122,13 @@ public sealed record CitationTexasPrintModel
     public string CourtAddress { get; init; } = string.Empty;
     public string DefendantSignature { get; init; } = string.Empty;
 
+    // Notices to the defendant (CCP art. 14.06(b)(4) and (5)); empty when the agency's state has none on file.
+    /// <summary>Alternatives to paying the full fine and costs for a person unable to pay (art. 14.06(b)(4)).</summary>
+    public string FineAlternativesNotice { get; init; } = string.Empty;
+    /// <summary>The statutory firearm admonishment (art. 14.06(b)(5)), printed in bold as the article allows.</summary>
+    public string FirearmAdmonishment { get; init; } = string.Empty;
+    public bool HasNotices => FineAlternativesNotice.Length > 0 || FirearmAdmonishment.Length > 0;
+
     /// <summary>The structured violation flags that should print (manual flags, plus any active
     /// charge-derived flags once that feature lands). The PDF marks a checkbox iff its key is here.</summary>
     public IReadOnlySet<ViolationFlagKey> VisibleFlags { get; init; } = new HashSet<ViolationFlagKey>();

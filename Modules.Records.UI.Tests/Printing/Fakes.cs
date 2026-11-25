@@ -20,6 +20,9 @@ internal sealed class FakeCitationService : ICitationService
     }
 
     public Task<CitationChargeStatuteDto?> GetChargeStatuteAsync(Guid id) => Task.FromResult(_chargeStatute);
+    public Modules.Records.Application.Citations.Queries.GetCitationPrintNotices.CitationPrintNoticesDto Notices { get; init; } =
+        Modules.Records.Application.Citations.Queries.GetCitationPrintNotices.CitationPrintNoticesDto.None;
+    public Task<Modules.Records.Application.Citations.Queries.GetCitationPrintNotices.CitationPrintNoticesDto> GetPrintNoticesAsync() => Task.FromResult(Notices);
 
     public Task<IReadOnlyList<CitationIssueProblem>?> GetIssueProblemsAsync(Guid id)
         => Task.FromResult<IReadOnlyList<CitationIssueProblem>?>(_citation is null ? null : _issueProblems);
