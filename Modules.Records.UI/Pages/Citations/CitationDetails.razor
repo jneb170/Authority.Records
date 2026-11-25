@@ -118,8 +118,8 @@ else if (_citation is not null)
         </div>
     }
 
-    <!-- Modify Mode Bar -->
-    <div class="record-toolbar mb-3">
+    <!-- Modify Mode Bar: Save and Release stay in view while the page scrolls (#132) -->
+    <div class="record-toolbar mb-3 @(_modifyMode ? "record-toolbar-sticky" : null)">
         @if (_modifyMode)
         {
             <div class="alert alert-warning d-flex align-items-center gap-3 py-2 mb-2 record-mode-banner">
@@ -149,16 +149,24 @@ else if (_citation is not null)
     <!-- Action Bar (only in modify mode) -->
     @if (_modifyMode)
     {
-        <div class="action-bar record-action-bar mb-4 d-flex flex-wrap gap-2">
-            @if (!_citation.IsIssued)
-            {
-                <BusyButton Class="btn btn-success btn-sm" OnClick="IssueAsync" BusyText="Issuing…">Issue Citation</BusyButton>
-            }
-            <AuthorizeView Roles="@RoleGroups.AdminOrSupervisor" Context="deleteAuth">
-                <button class="btn btn-outline-danger btn-sm" @onclick="() => _showDeleteConfirm = true">Delete</button>
-            </AuthorizeView>
-        </div>
+        @* Issuing and Delete are kept apart, and each asks for confirmation (#132). *@
+        <RecordActionBar StatusLabel="Citation status" ShowStatusActions="@(!_citation.IsIssued)" ShowDeleteActions="@_canDelete">
+            <StatusActions>
+                <button class="btn btn-success btn-sm" @onclick="() => _showIssueConfirm = true">Issue Citation</button>
+            </StatusActions>
+            <DeleteActions>
+                <button class="btn btn-outline-danger btn-sm" @onclick="() => _showDeleteConfirm = true">
+                    <i class="bi bi-trash3 me-1" aria-hidden="true"></i>Delete
+                </button>
+            </DeleteActions>
+        </RecordActionBar>
     }
+
+    <ConfirmDialog Visible="_showIssueConfirm"
+                   Title="Issue Citation"
+                   Message="Issue this citation? An issued citation can't be set back to pending. Unsaved changes are saved first."
+                   OnConfirm="ConfirmIssueAsync"
+                   OnCancel="() => _showIssueConfirm = false" />
 
     <ConfirmDialog Visible="_showDeleteConfirm"
                    Title="Delete Citation"
@@ -1101,6 +1109,8 @@ else if (_citation is not null)
     // Mirrors [RequiresRole(RoleGroups.RecordWriters)] on Acquire*Lock, so the Modify shortcut and
     // ?autoModify don't send a command the server will refuse. The buttons use <AuthorizeView>.
     private bool _canWrite;
+    // Mirrors [RequiresRole(RoleGroups.AdminOrSupervisor)] on the SoftDelete command.
+    private bool _canDelete;
 
     /// <summary>The agency's state prints the Texas Uniform Traffic Citation (see <see cref="StateProfile"/>).</summary>
     private bool _hasTexasCitationForm;
@@ -1115,6 +1125,7 @@ else if (_citation is not null)
         await LoadAsync();
         await LoadLockTimeoutAsync();
         _canWrite = await AuthState.IsInRoleGroupAsync(RoleGroups.RecordWriters);
+        _canDelete = await AuthState.IsInRoleGroupAsync(RoleGroups.AdminOrSupervisor);
 
         if (AutoModify && _canWrite)
             await EnterModifyModeAsync();
@@ -1575,6 +1586,26 @@ else if (_citation is not null)
     }
 
     // Issuing checks the saved record, so unsaved edits are saved first (issue #124).
+    private bool _showIssueConfirm;
+    private bool _issuing;
+
+    private async Task ConfirmIssueAsync()
+    {
+        if (_issuing)
+            return;
+
+        _showIssueConfirm = false;
+        _issuing = true;
+        try
+        {
+            await IssueAsync();
+        }
+        finally
+        {
+            _issuing = false;
+        }
+    }
+
     private async Task IssueAsync()
     {
         if (HasPendingChanges && !await TrySaveAsync())

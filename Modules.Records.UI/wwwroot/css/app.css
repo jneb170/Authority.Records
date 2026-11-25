@@ -1857,6 +1857,66 @@ h1:focus-visible,
     color: #912018;
 }
 
+/* Modify mode on a record page (issue #132): Save and Release stay in view while the page scrolls,
+   and the action bar (RecordActionBar) keeps status changes and Delete in separate groups, with
+   Delete pushed to the far end behind a rule, or onto its own row on a narrow screen. */
+/* The negative top cancels .main-content's top padding, so the bar sticks flush to the top of
+   the scrolling area instead of leaving a strip of scrolled content above it. */
+.record-toolbar-sticky {
+    position: sticky;
+    top: -1.75rem;
+    z-index: 1010;
+}
+
+@media (max-width: 767.98px) {
+    .record-toolbar-sticky {
+        top: -1rem;
+    }
+}
+
+.record-toolbar-sticky .record-mode-banner {
+    box-shadow: 0 6px 16px rgba(15, 23, 42, 0.12);
+}
+
+.action-bar.record-action-bar {
+    align-items: center;
+    column-gap: 1.5rem;
+    row-gap: 0.5rem;
+}
+
+.record-action-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.record-action-group-label {
+    color: #4a5868;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+}
+
+.record-delete-actions {
+    margin-left: auto;
+    padding-left: 1.5rem;
+    border-left: 1px solid rgba(30, 45, 69, .15);
+}
+
+@media (max-width: 575.98px) {
+    .record-delete-actions {
+        width: 100%;
+        margin-left: 0;
+        margin-top: 0.75rem;
+        padding-top: 0.75rem;
+        padding-left: 0;
+        border-left: 0;
+        border-top: 1px solid rgba(30, 45, 69, .15);
+    }
+}
+
 .record-content-card,
 .record-form-card {
     border: 1px solid rgba(30,45,69,.08);

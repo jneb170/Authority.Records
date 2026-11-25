@@ -75,8 +75,8 @@ else if (_arrest is not null)
     <StatusMessage Kind="error" Message="@_actionError" OnDismiss="() => _actionError = null" />
     <StatusMessage Kind="success" Message="@_saveSuccessMessage" OnDismiss="() => _saveSuccessMessage = null" />
 
-    <!-- Modify Mode Bar -->
-    <div class="record-toolbar mb-3">
+    <!-- Modify Mode Bar: Save and Release stay in view while the page scrolls (#132) -->
+    <div class="record-toolbar mb-3 @(_modifyMode ? "record-toolbar-sticky" : null)">
         @if (_modifyMode)
         {
             <div class="alert alert-warning d-flex align-items-center gap-3 py-2 mb-2 record-mode-banner">
@@ -106,24 +106,31 @@ else if (_arrest is not null)
     <!-- Action Bar (only in modify mode) -->
     @if (_modifyMode)
     {
-        <div class="action-bar record-action-bar mb-4 d-flex flex-wrap gap-2">
-            @if (_arrest.Status == "Draft")
-            {
-                <BusyButton Class="btn btn-success btn-sm" OnClick="OpenAsync" BusyText="Opening…">Open</BusyButton>
-            }
-            @if (_arrest.Status == "Open")
-            {
-                <BusyButton Class="btn btn-info btn-sm" OnClick="FinalizeAsync" BusyText="Finalizing…">Finalize</BusyButton>
-                <BusyButton Class="btn btn-warning btn-sm" OnClick="CloseAsync" BusyText="Closing…">Close</BusyButton>
-            }
-            @if (_arrest.Status is "Closed")
-            {
-                <BusyButton Class="btn btn-secondary btn-sm" OnClick="ArchiveAsync" BusyText="Archiving…">Archive</BusyButton>
-            }
-            <AuthorizeView Roles="@RoleGroups.AdminOrSupervisor" Context="deleteAuth">
-                <button class="btn btn-outline-danger btn-sm" @onclick="() => _showDeleteConfirm = true">Delete</button>
-            </AuthorizeView>
-        </div>
+        @* Status changes and Delete are kept apart, and each asks for confirmation (#132). *@
+        <RecordActionBar StatusLabel="Arrest status"
+                         ShowStatusActions="@(_arrest.Status is "Draft" or "Open" or "Closed")"
+                         ShowDeleteActions="@_canDelete">
+            <StatusActions>
+                @if (_arrest.Status == "Draft")
+                {
+                    <button class="btn btn-success btn-sm" @onclick="() => RequestTransition(ArrestTransition.Open)">Open</button>
+                }
+                @if (_arrest.Status == "Open")
+                {
+                    <button class="btn btn-info btn-sm" @onclick="() => RequestTransition(ArrestTransition.Finalize)">Finalize</button>
+                    <button class="btn btn-warning btn-sm" @onclick="() => RequestTransition(ArrestTransition.Close)">Close</button>
+                }
+                @if (_arrest.Status is "Closed")
+                {
+                    <button class="btn btn-secondary btn-sm" @onclick="() => RequestTransition(ArrestTransition.Archive)">Archive</button>
+                }
+            </StatusActions>
+            <DeleteActions>
+                <button class="btn btn-outline-danger btn-sm" @onclick="() => _showDeleteConfirm = true">
+                    <i class="bi bi-trash3 me-1" aria-hidden="true"></i>Delete
+                </button>
+            </DeleteActions>
+        </RecordActionBar>
     }
 
     <ConfirmDialog Visible="_showDeleteConfirm"
@@ -131,6 +138,12 @@ else if (_arrest is not null)
                    Message="Are you sure you want to delete this arrest record?"
                    OnConfirm="SoftDeleteAsync"
                    OnCancel="() => _showDeleteConfirm = false" />
+
+    <ConfirmDialog Visible="_pendingTransition is not null"
+                   Title="@TransitionTitle"
+                   Message="@TransitionMessage"
+                   OnConfirm="ConfirmTransitionAsync"
+                   OnCancel="() => _pendingTransition = null" />
 
     <UnsavedChangesDialog Visible="_showReleaseConfirm"
                           SaveLabel="@(_pendingNewRecord ? "Save & New" : "Save & Release")"
@@ -833,6 +846,8 @@ else if (_arrest is not null)
     // Mirrors [RequiresRole(RoleGroups.RecordWriters)] on Acquire*Lock, so the Modify shortcut and
     // ?autoModify don't send a command the server will refuse. The buttons use <AuthorizeView>.
     private bool _canWrite;
+    // Mirrors [RequiresRole(RoleGroups.AdminOrSupervisor)] on the SoftDelete command.
+    private bool _canDelete;
 
     protected override async Task OnInitializedAsync()
     {
@@ -841,6 +856,7 @@ else if (_arrest is not null)
         await LoadAsync();
         await LoadLockTimeoutAsync();
         _canWrite = await AuthState.IsInRoleGroupAsync(RoleGroups.RecordWriters);
+        _canDelete = await AuthState.IsInRoleGroupAsync(RoleGroups.AdminOrSupervisor);
 
         if (AutoModify && _canWrite)
             await EnterModifyModeAsync();
@@ -1341,10 +1357,60 @@ else if (_arrest is not null)
         _lockTimeout = LockTimeout.FromConfigValue(cfg?.Value);
     }
 
-    private Task OpenAsync()        => RunActionAsync(() => ArrestService.OpenAsync(_arrestId), "Arrest opened.");
-    private Task CloseAsync()       => RunActionAsync(() => ArrestService.CloseAsync(_arrestId), "Arrest closed.");
-    private Task ArchiveAsync()     => RunActionAsync(() => ArrestService.ArchiveAsync(_arrestId), "Arrest archived.");
-    private Task FinalizeAsync()    => RunActionAsync(() => ArrestService.FinalizeAsync(_arrestId), "Arrest finalized.");
+    // Status changes ask first (#132). The commands still check the lifecycle and the lock.
+    private enum ArrestTransition { Open, Finalize, Close, Archive }
+
+    private ArrestTransition? _pendingTransition;
+    private bool _transitionRunning;
+
+    private string ArrestLabel => string.IsNullOrWhiteSpace(_arrest?.ArrestNum) ? $"#{RecordNumber}" : _arrest.ArrestNum;
+
+    private string TransitionTitle => _pendingTransition switch
+    {
+        ArrestTransition.Open     => "Open Arrest",
+        ArrestTransition.Finalize => "Finalize Arrest",
+        ArrestTransition.Close    => "Close Arrest",
+        ArrestTransition.Archive  => "Archive Arrest",
+        _                         => "Change Arrest Status",
+    };
+
+    private string TransitionMessage => _pendingTransition switch
+    {
+        ArrestTransition.Open     => $"Open arrest {ArrestLabel}? Its status changes from Draft to Open.",
+        ArrestTransition.Finalize => $"Finalize arrest {ArrestLabel}? It is marked final.",
+        ArrestTransition.Close    => $"Close arrest {ArrestLabel}? Its status changes from Open to Closed.",
+        ArrestTransition.Archive  => $"Archive arrest {ArrestLabel}? Its status changes from Closed to Archived.",
+        _                         => string.Empty,
+    };
+
+    private void RequestTransition(ArrestTransition transition)
+    {
+        _actionError = null;
+        _pendingTransition = transition;
+    }
+
+    private async Task ConfirmTransitionAsync()
+    {
+        if (_transitionRunning || _pendingTransition is not { } transition)
+            return;
+
+        _pendingTransition = null;
+        _transitionRunning = true;
+        try
+        {
+            await (transition switch
+            {
+                ArrestTransition.Open     => RunActionAsync(() => ArrestService.OpenAsync(_arrestId), "Arrest opened."),
+                ArrestTransition.Finalize => RunActionAsync(() => ArrestService.FinalizeAsync(_arrestId), "Arrest finalized."),
+                ArrestTransition.Close    => RunActionAsync(() => ArrestService.CloseAsync(_arrestId), "Arrest closed."),
+                _                         => RunActionAsync(() => ArrestService.ArchiveAsync(_arrestId), "Arrest archived."),
+            });
+        }
+        finally
+        {
+            _transitionRunning = false;
+        }
+    }
 
     private async Task SoftDeleteAsync()
     {
