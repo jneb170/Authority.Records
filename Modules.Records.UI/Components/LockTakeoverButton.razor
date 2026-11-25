@@ -1,0 +1,152 @@
+@using Modules.Records.Domain.Common.Exceptions
+@using Modules.Records.Domain.Common.Primitives
+@inject IRecordLockService RecordLocks
+
+@* "Take over lock" for a record locked by another user (issue #127). Shown only when the agency's
+   LockTakeoverRoles setting includes one of the viewer's roles; the TakeOver*Lock handlers check
+   the same setting again. Asks for the reason, which goes in the audit trail with the previous
+   holder's name, then hands back to the page to enter modify mode. *@
+@if (_permitted)
+{
+    <button type="button" class="btn btn-sm btn-outline-dark lock-takeover-button" @onclick="Open">
+        <i class="bi bi-unlock me-1" aria-hidden="true"></i>Take over lock
+    </button>
+}
+
+@if (_open)
+{
+    <div class="modal d-block ar-modal-backdrop" tabindex="-1" role="dialog" aria-modal="true"
+         aria-labelledby="lock-takeover-title" @onkeydown="HandleKeyAsync">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content ar-modal-content">
+                <div class="modal-header ar-modal-header">
+                    <div class="ar-modal-title-wrap">
+                        <span class="ar-modal-icon">
+                            <i class="bi bi-unlock" aria-hidden="true"></i>
+                        </span>
+                        <div>
+                            <h5 class="modal-title mb-0" id="lock-takeover-title">Take over lock</h5>
+                            <div class="ar-modal-subtitle">The takeover and your reason go in the audit trail.</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-body ar-modal-body">
+                    <p>
+                        @(HolderName ?? "Another user") has this record open in modify mode. If you take over,
+                        their unsaved changes will not be saved, and they are told you took the lock when they
+                        next save.
+                    </p>
+                    <label class="form-label" for="lock-takeover-reason">Reason <span class="text-danger" aria-hidden="true">*</span></label>
+                    <textarea id="lock-takeover-reason" class="form-control" rows="3" maxlength="@LockTakeoverRules.ReasonMaxLength"
+                              aria-required="true" aria-describedby="lock-takeover-reason-help"
+                              placeholder="For example: officer went off shift with the report open"
+                              @ref="_reasonInput" @bind="_reason" @bind:event="oninput"></textarea>
+                    <div id="lock-takeover-reason-help" class="form-text">@(_reason?.Length ?? 0) / @LockTakeoverRules.ReasonMaxLength characters</div>
+                    @if (_error is not null)
+                    {
+                        <div class="alert alert-danger py-2 mt-2 mb-0" role="alert">@_error</div>
+                    }
+                </div>
+                <div class="modal-footer ar-modal-footer">
+                    <button type="button" class="btn btn-secondary" disabled="@_busy" @onclick="Cancel">Cancel</button>
+                    <button type="button" class="btn btn-primary" disabled="@(!HasReason || _busy)" @onclick="ConfirmAsync">
+                        @(_busy ? "Taking over…" : "Take over and modify")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public LockableRecord Record { get; set; }
+    [Parameter, EditorRequired] public Guid RecordId { get; set; }
+
+    /// <summary>Display name of the user who holds the lock now, if known.</summary>
+    [Parameter] public string? HolderName { get; set; }
+
+    /// <summary>Raised once the viewer holds the lock: the page enters modify mode without acquiring it again.</summary>
+    [Parameter] public EventCallback OnTakenOver { get; set; }
+
+    /// <summary>
+    /// Raised with a message when the lock was released or expired before the takeover (the page
+    /// reloads and offers Modify instead).
+    /// </summary>
+    [Parameter] public EventCallback<string> OnLockFreed { get; set; }
+
+    private bool _permitted;
+    private bool _open;
+    private bool _busy;
+    private bool _focused;
+    private string? _reason;
+    private string? _error;
+    private ElementReference _reasonInput;
+
+    private bool HasReason => !string.IsNullOrWhiteSpace(_reason);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _permitted = await RecordLocks.CanTakeOverAsync(); }
+        catch { _permitted = false; }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_open && !_focused)
+        {
+            _focused = true;
+            try { await _reasonInput.FocusAsync(); } catch { /* element gone */ }
+        }
+    }
+
+    private void Open()
+    {
+        _reason = null;
+        _error = null;
+        _focused = false;
+        _open = true;
+    }
+
+    private void Cancel()
+    {
+        if (_busy) return;
+        _open = false;
+    }
+
+    // Enter belongs to the textarea; only Escape is a shortcut here.
+    private Task HandleKeyAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") Cancel();
+        return Task.CompletedTask;
+    }
+
+    private async Task ConfirmAsync()
+    {
+        if (!HasReason || _busy) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            await RecordLocks.TakeOverAsync(Record, RecordId, _reason!.Trim());
+            _open = false;
+            await OnTakenOver.InvokeAsync();
+        }
+        catch (DomainException ex) when (ex.Code == "record.lock.takeover.free")
+        {
+            _open = false;
+            await OnLockFreed.InvokeAsync(ex.Message);
+        }
+        catch (FluentValidation.ValidationException ex)
+        {
+            _error = string.Join(" ", ex.Errors.Select(e => e.ErrorMessage).Distinct());
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

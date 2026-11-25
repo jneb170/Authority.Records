@@ -1,5 +1,6 @@
 @page "/names/{RecordNumber:long}"
 @inject IAgencyClock Clock
+@inject IRecordLockService RecordLocks
 @implements IAsyncDisposable
 @inject INameService NameService
 @inject IPicklistService PicklistService
@@ -189,8 +190,11 @@ else if (_name is not null)
         }
         else if (_name.IsLocked && _name.LockedByUserId != _currentUserId)
         {
-            <div class="alert alert-secondary py-2 mb-2">
-                <i class="bi bi-lock-fill me-1"></i>Record is locked by @(_lockedByName ?? "another user") — read only
+            <div class="alert alert-secondary py-2 mb-2 d-flex flex-wrap align-items-center gap-2">
+                <span><i class="bi bi-lock-fill me-1"></i>Record is locked by @(_lockedByName ?? "another user") — read only</span>
+                @* A supervisor can free a record left open by someone who has gone off shift (#127). *@
+                <LockTakeoverButton Record="LockableRecord.Name" RecordId="@_nameId" HolderName="@_lockedByName"
+                                    OnTakenOver="ModifyAfterTakeoverAsync" OnLockFreed="LockFreedAsync" />
             </div>
         }
         else if (!_name.IsRetired)
@@ -1292,12 +1296,32 @@ else if (_name is not null)
         catch (Exception ex) { _actionError = ex.Message; }
     }
 
-    private async Task EnterModifyModeAsync()
+    private Task EnterModifyModeAsync() => StartModifyModeAsync(acquireLock: true);
+
+    // After "Take over lock" this user already holds the lock (#127).
+    private Task ModifyAfterTakeoverAsync() => StartModifyModeAsync(acquireLock: false);
+
+    // The lock was released or expired before the takeover: the page now offers Modify.
+    private async Task LockFreedAsync(string message)
+    {
+        _actionError = message;
+        await LoadAsync();
+    }
+
+    // A refused save, renew or release says who took the lock over, and why (#127).
+    private async Task ShowLockLossAsync(Exception ex)
+    {
+        if (await RecordLocks.DescribeLockLossAsync(_nameId, ex) is { } notice)
+            _actionError = notice;
+    }
+
+    private async Task StartModifyModeAsync(bool acquireLock)
     {
         _actionError = null;
         try
         {
-            await NameService.AcquireLockAsync(_nameId);
+            if (acquireLock)
+                await NameService.AcquireLockAsync(_nameId);
             _modifyMode = true;
             LoadEditFields();
             StartLockTimer();
@@ -1316,7 +1340,7 @@ else if (_name is not null)
         _modifyMode = false;
         _showSwitchTypeConfirm = false;
         _createdForeignRecords.Clear();
-        try { await NameService.ReleaseLockAsync(_nameId); } catch { /* best-effort */ }
+        try { await NameService.ReleaseLockAsync(_nameId); } catch (Exception ex) { await ShowLockLossAsync(ex); }
         await LoadAsync();
     }
 
@@ -1428,7 +1452,7 @@ else if (_name is not null)
         }
         catch (Exception ex)
         {
-            _actionError = ex.Message;
+            _actionError = await RecordLocks.DescribeLockLossAsync(_nameId, ex) ?? ex.Message;
             try { await LoadAsync(); } catch { _actionError += " (State may be out of sync — please refresh the page.)"; }
             return false;
         }
@@ -1585,7 +1609,12 @@ else if (_name is not null)
         _renewing = true;
         _lastServerRenewUtc = now;
         try { await NameService.RenewLockAsync(_nameId); }
-        catch { /* best-effort; the cleanup sweep honors the last successful renew */ }
+        catch (Exception ex)
+        {
+            // Best-effort; the cleanup sweep honors the last successful renew. A lock taken
+            // over by someone else is said straight away (#127).
+            await ShowLockLossAsync(ex);
+        }
         finally { _renewing = false; }
     }
 
