@@ -1,6 +1,7 @@
 using FluentValidation;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Citations.Commands.SaveCitationPage;
+using Modules.Records.Application.Common;
 
 namespace Modules.Records.Application.Citations.Validators;
 
@@ -119,5 +120,9 @@ public sealed class SaveCitationPageCommandValidator : AbstractValidator<SaveCit
         RuleFor(x => x.ViolationFlags)
             .Must(flags => flags is null || flags.All(Enum.IsDefined))
             .WithMessage("One or more violation flags are not recognized.");
+
+        RuleFor(x => x.EntryTimeZoneId)
+            .Must(EntryTimeZone.IsValid)
+            .WithMessage(EntryTimeZone.InvalidMessage);
     }
 }

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Charges;
 using Modules.Records.Application.Citations;
+using Modules.Records.Application.Common;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
 
@@ -51,8 +52,9 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
                 ?? throw new InvalidOperationException("Linked name not found.");
         }
 
-        // #134: whether this save enters or changes the court appearance time, which then takes the agency's
-        // zone. Read before UpdateDetails so the details-updated event carries the court zone it ends with.
+        // #134: whether this save enters or changes the court appearance time, which then takes the zone the
+        // screen showed it in. Read before UpdateDetails so the details-updated event carries the court zone it
+        // ends with.
         var storedCourtAppearance = await _dbContext.CitationOffenseDetails
             .AsNoTracking()
             .Where(d => d.CitationId == citation.Id)
@@ -71,7 +73,7 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
             request.CitationNum,
             defendantNameId,
             _modificationContext,
-            _agencyTimeZones?.GetTimeZone(citation.AgencyId),
+            EntryTimeZone.Resolve(request.EntryTimeZoneId, () => _agencyTimeZones?.GetTimeZone(citation.AgencyId)),
             courtAppearanceTimeEntered);
 
         var snapshot = await _dbContext.CitationNameSnapshots

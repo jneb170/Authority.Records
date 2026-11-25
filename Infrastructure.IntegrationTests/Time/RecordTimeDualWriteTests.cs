@@ -276,6 +276,34 @@ public sealed class RecordTimeDualWriteTests : RecordTimeHarness
         Assert.Equal("America/Phoenix", (await Query(db => db.CitationReadModels.AsNoTracking().SingleAsync(r => r.Id == citation.Id))).CourtAppearanceTimeZoneId);
     }
 
+    /// <summary>
+    /// A citation page open since before an admin changed the agency's zone still labels the issue and court
+    /// appearance inputs with the old zone. The command carries that zone, so the times entered are read in it and
+    /// the citation and its court appearance are tagged with it, not with the zone the agency has moved to.
+    /// </summary>
+    [Fact]
+    public async Task SaveCitation_ReadsTimesInTheZoneTheScreenShowed_NotAZoneChangedSince()
+    {
+        var citation = await CreateCitationAsync(Local(2025, 7, 4, 14, 30));
+        await SetAgencyTimeZoneAsync("America/Denver");
+
+        // 08:00 and a 09:00 court date typed on a page still labelled Central.
+        await Send(new SaveCitationPageCommand(
+            citation.Id, null, "Speeding", Local(2025, 7, 5, 8, 0), null, citation.CitationNum,
+            OffenseDetails: new CitationOffenseDetailsInput(CourtAppearanceDateTime: Local(2025, 8, 1, 9, 0)),
+            EntryTimeZoneId: "America/Chicago"));
+
+        citation = await CitationAsync(citation.Id);
+        Assert.Equal(("America/Chicago", "America/Chicago", (short?)-300, Utc(2025, 7, 5, 13, 0)),
+                     (citation.TimeZoneId, citation.CourtAppearanceTimeZoneId, citation.IssuedAtOffsetMinutes, AsUtc(citation.IssuedAtUtc)));
+        var rm = await Query(db => db.CitationReadModels.AsNoTracking().SingleAsync(r => r.Id == citation.Id));
+        Assert.Equal(("America/Chicago", "America/Chicago"), (rm.TimeZoneId, rm.CourtAppearanceTimeZoneId));
+
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            Send(new SaveCitationPageCommand(
+                citation.Id, null, "Speeding", Local(2025, 7, 5, 8, 0), null, citation.CitationNum, EntryTimeZoneId: "Not/AZone")));
+    }
+
     private async Task Publish(INotification notification)
     {
         using var scope = Provider.CreateScope();

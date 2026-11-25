@@ -1503,7 +1503,10 @@ else if (_citation is not null)
                 _pendingIncidentLinkAdds.Keys.ToArray(),
                 _pendingIncidentLinkRemoves.ToArray(),
                 _pendingChargeAdds.Keys.ToArray(),
-                _pendingChargeRemoves.ToArray());
+                _pendingChargeRemoves.ToArray(),
+                // #134: the zone the issue and court appearance inputs are labelled with, which this circuit's
+                // clock may still hold after an admin changes the agency's zone; times entered are read in it.
+                AgencyTimeZone.IanaId(Clock.TimeZone));
             await LoadAsync();
             _editSnapshot = ComputeEditSnapshot();
             ClearPendingChanges();

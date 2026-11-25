@@ -108,7 +108,8 @@ public sealed class CitationService : ICitationService
         IReadOnlyCollection<Guid>? incidentIdsToAdd = null,
         IReadOnlyCollection<Guid>? incidentIdsToRemove = null,
         IReadOnlyCollection<Guid>? chargeIdsToAdd = null,
-        IReadOnlyCollection<Guid>? chargeIdsToRemove = null) =>
+        IReadOnlyCollection<Guid>? chargeIdsToRemove = null,
+        string? entryTimeZoneId = null) =>
         _sender.Send(new SaveCitationPageCommand(
             id,
             defendantNameId,
@@ -126,7 +127,8 @@ public sealed class CitationService : ICitationService
             incidentIdsToAdd,
             incidentIdsToRemove,
             chargeIdsToAdd,
-            chargeIdsToRemove));
+            chargeIdsToRemove,
+            entryTimeZoneId));
 
     public Task AcquireLockAsync(Guid id) =>
         _sender.Send(new AcquireCitationLockCommand(id));

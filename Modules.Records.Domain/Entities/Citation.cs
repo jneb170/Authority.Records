@@ -37,8 +37,8 @@ namespace Modules.Records.Domain.Entities
         /// IANA id of the zone the court appearance (<c>CitationOffenseDetails.CourtAppearanceDateTime</c>) is in.
         /// A future appointment is kept as wall-clock time plus this zone, because the court sets the wall-clock
         /// time (#196, question 1). It starts as the citation's own zone. When the court date or time is entered
-        /// or changed it becomes the agency's zone at that save, the zone the screen labelled it with; otherwise
-        /// it is kept, even when the issue time is re-entered in another zone.
+        /// or changed it becomes the zone the screen labelled it with (the entry zone passed to
+        /// <see cref="UpdateDetails"/>); otherwise it is kept, even when the issue time is re-entered in another zone.
         /// </summary>
         public string? CourtAppearanceTimeZoneId { get; private set; }
 
@@ -144,9 +144,10 @@ namespace Modules.Records.Domain.Entities
         }
 
         /// <param name="agencyTimeZone">
-        /// The agency's zone at save time. When <paramref name="issueDate"/> changes it was entered now, on a
-        /// screen that shows the agency's zone, so it is read in that zone, which becomes the citation's. When it
-        /// does not change the citation keeps its own zone, or takes this one if it has none yet.
+        /// The zone the entry screen showed: the agency's zone, as the screen loaded it (#134). When
+        /// <paramref name="issueDate"/> changes it was entered now, in that zone, so it is read in that zone, which
+        /// becomes the citation's. When it does not change the citation keeps its own zone, or takes this one if it
+        /// has none yet.
         /// </param>
         /// <param name="courtAppearanceTimeEntered">
         /// The court appearance date or time was entered or changed in this save. Its zone then becomes
@@ -211,8 +212,8 @@ namespace Modules.Records.Domain.Entities
         }
 
         /// <summary>
-        /// A court date or time just entered was typed on a screen labelled with the agency's zone, so that zone
-        /// becomes the court appearance's. Without an agency zone the stored one is kept (the startup backfill
+        /// A court date or time just entered was typed on a screen labelled with <paramref name="agencyTimeZone"/>,
+        /// so that zone becomes the court appearance's. Without an agency zone the stored one is kept (the startup backfill
         /// fills an empty one with the citation's zone). An unchanged court time keeps its zone (#134).
         /// </summary>
         private void RecordCourtAppearanceZone(TimeZoneInfo? agencyTimeZone, bool courtAppearanceTimeEntered)

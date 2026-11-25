@@ -1,8 +1,7 @@
 using FluentValidation;
 using Modules.Records.Application.Common;
-using Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails;
 
-namespace Modules.Records.Application.Incidents.Validators;
+namespace Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails;
 
 public sealed class UpdateIncidentDetailsCommandValidator : AbstractValidator<UpdateIncidentDetailsCommand>
 {
