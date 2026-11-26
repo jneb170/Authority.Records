@@ -262,3 +262,27 @@ what other decisions are needed: none block the sprint (theme pick, required che
 - 18:10 Owner agrees with the declined findings on #239 (3), #241 (2) and #243 (4). Threads
   left open on GitHub; not resolved by the conductor (not asked to). Do not treat this as
   agreement with later declines: keep listing new ones.
+
+### 18:26 hourly check: merge queue
+
+- Cause of the merge refusals: the `master` ruleset requires branches to be up to date
+  (strict). Check names are fine. Asked the owner at 18:16 to untick it; no answer yet.
+- **Merge queue in force from 18:28** (told all 16 sessions): one merge at a time, in the
+  conductor's order; a session says "ready", waits for "your turn", then merges `master`,
+  waits for the three checks, merges, reports. Order: #258 (SSN test; turn given 18:28),
+  #259 (QA timing tests), #239 (Indices), #248 (Permissions), #245 (Config), #242 (NIBRS),
+  #261 (charge row), #257 (conductor's rule book). Put #262 (API PR 3) near the front
+  when it is ready: three React sessions wait on it. #244 (PostgreSQL) when it has two
+  green runs; its turn is its hold.
+- When the owner unticks the rule: tell all sessions the queue is off and the normal
+  merge step applies; update the rule book.
+- Merged since 17:26: #243, #246, #241 (API slice A; told Names, Locations, Incidents web
+  sessions), #255 (CSV exports; four declined threads for the owner).
+- Started 18:15: lock take-over in the React app (`session_01NCKqUjPBvxpLATpYiqoWDc`,
+  `claude/sprint-web-lock-takeover`, Opus 5.5 `xhigh`).
+- Open PRs: #262 API PR 3, #261 charge row, #260 Names (web), #259 QA, #258 SSN test,
+  #257 rule book, #256 Locations (web), #254 Incidents (web) spec, #250 Incidents,
+  #248 Permissions, #245 Config, #244 Persistence, #242 NIBRS, #239 Indices.
+- `master`: last push run green at #241; check #255's run at the next check.
+- State pushes are batched to hourly checks, because each push re-runs CI on the
+  conductor's open PR.
