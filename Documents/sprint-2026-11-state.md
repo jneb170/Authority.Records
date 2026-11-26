@@ -230,3 +230,19 @@ what other decisions are needed: none block the sprint (theme pick, required che
 - 17:39 #243 merged (Data 1.7 PR 2), the first feature code PR; merges work with the
   conversation rule off. Routed Incidents-in-React's questions: allowed lifecycle actions
   with refusal reasons (API), charge in effect on the occurred-on date (NIBRS).
+- 17:50 API: #241 round 2 fixed, round 3 running; then its PR 3 (map settings behind
+  `location.read`, `GET /users/display-names`, date-of-birth rule), arrests, citations,
+  allowed actions. It will not add a location duplicate check: that is a matching rule
+  for 1.12 (Indices). Tell Names, Locations and Incidents web sessions when #241 merges,
+  and Locations when PR 3 merges.
+- 17:50 Started the QA track (`session_01NCKqUfc3V8L591jH9qin3J`, `claude/sprint-qa`,
+  Opus 5.5 `high`): round 1 is flaky tests (third one seen: `DebouncerTests.
+  ABurstOfCalls_RunsOnlyTheLast`), then repeating checks of `master`. It reads this file
+  for what merged, so keep the Merged PRs notes current.
+- 17:52 Owner made `Front end` and `Accessibility crawl` required checks on `master`.
+  So a PR's head commit must have all three checks green: after pushing any commit,
+  including a merge of `master`, wait for them. If `master` only gained documents, do not
+  merge it into the branch at all. Put this wording in the rule book at the next update.
+- 17:45 Lost-update bug in the React incident editor (`toUpdateRequest` sends untouched
+  fields as first loaded), found by Locations (web): assigned to Incidents (web), with a
+  test and a rule in the conventions skill; Names (web) told.
