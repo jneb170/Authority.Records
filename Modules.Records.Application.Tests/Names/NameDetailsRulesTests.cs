@@ -2,6 +2,7 @@ using FluentValidation;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Application.Names.Validators;
+using Modules.Records.Application.Tests.Common;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Tests.Names;
@@ -82,6 +83,33 @@ public sealed class NameDetailsRulesTests
         Assert.Contains(Update.Validate(ToUpdate(before)).Errors, e => e.PropertyName == nameof(UpdateNameDetailsCommand.DeceasedDate));
         Assert.True(Create.Validate(sameDay).IsValid);
         Assert.True(Update.Validate(ToUpdate(sameDay)).IsValid);
+    }
+
+    // 03:00 UTC on 25 Nov 2026 is still 21:00 on 24 Nov in a Central agency (UTC-6).
+    public static TheoryData<DateTime, bool> BirthDates => new()
+    {
+        { new DateTime(2026, 11, 24), true },          // the agency's today
+        { new DateTime(2026, 11, 24, 23, 0, 0), true }, // its today, whatever the time part
+        { new DateTime(2026, 11, 25), false },         // already today in UTC, but tomorrow for the agency
+    };
+
+    [Theory]
+    [MemberData(nameof(BirthDates))]
+    public void DateOfBirth_IsNotAfterTheAgencysToday_OnCreateAndSave(DateTime dateOfBirth, bool valid)
+    {
+        var clock = TestAgencyClocks.Central(new DateTime(2026, 11, 25, 3, 0, 0, DateTimeKind.Utc));
+        var person = Person() with { DateOfBirth = dateOfBirth, DeceasedDate = null };
+
+        var created = new CreateNameCommandValidator(clock).Validate(person);
+        var saved = new UpdateNameDetailsCommandValidator(clock).Validate(ToUpdate(person));
+
+        Assert.Equal(valid, created.IsValid);
+        Assert.Equal(valid, saved.IsValid);
+        if (!valid)
+        {
+            Assert.Contains(created.Errors, e => e.PropertyName == nameof(CreateNameCommand.DateOfBirth));
+            Assert.Contains(saved.Errors, e => e.PropertyName == nameof(UpdateNameDetailsCommand.DateOfBirth));
+        }
     }
 
     /// <summary>A person with every field the page can fill, as NameCreate sends it.</summary>
