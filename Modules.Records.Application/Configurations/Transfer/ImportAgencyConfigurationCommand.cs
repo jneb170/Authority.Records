@@ -17,7 +17,7 @@ namespace Modules.Records.Application.Configurations.Transfer;
 /// is audited as its own entry, with the old and the new value, under the caller's agency.
 /// </summary>
 /// <param name="Sections">The sections to import; each must be listed in the document.</param>
-/// <param name="BaseFingerprint">The preview's <see cref="ConfigurationImportPreview.BaseFingerprint"/>. Refused with <see cref="ConfigurationChangedCode"/> when the agency's configuration changed since.</param>
+/// <param name="BaseFingerprint">The preview's <see cref="ConfigurationImportPreview.BaseFingerprint"/>. Refused with <see cref="ConfigurationChangedCode"/> when the agency's configuration changed since, or the document or <paramref name="ChangeStateAndTimeZone"/> is not the one previewed.</param>
 [RequiresPermission(Permissions.AdminConfig)]
 public sealed record ImportAgencyConfigurationCommand(
     AgencyConfigurationDocument Document,
@@ -80,8 +80,7 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
         var target = await AgencySettings.ReadAsync(_dbContext, agencyId, cancellationToken);
         var plan = ConfigurationImportPlan.Build(request.Document, request.ChangeStateAndTimeZone, target, agencyId, _agencyRoles, _currentUser);
         if (!string.Equals(plan.BaseFingerprint, request.BaseFingerprint, StringComparison.Ordinal))
-            throw new DomainException(ImportAgencyConfigurationCommand.ConfigurationChangedCode,
-                "The agency's configuration changed after the preview. Preview the file again before importing it.");
+            throw Changed();
 
         var rows = plan.Rows.Where(r => request.Sections.Contains(r.Section)).ToList();
         var refused = rows.Where(r => r.Kind == ImportRowKind.Refused)
@@ -100,6 +99,10 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
             rows.Count(r => r.Kind == ImportRowKind.Unchanged),
             rows.Count(r => r.Kind == ImportRowKind.Skipped));
     }
+
+    private static DomainException Changed() =>
+        new(ImportAgencyConfigurationCommand.ConfigurationChangedCode,
+            "The agency's configuration, the file or the choice of state and time zone changed after the preview. Preview the file again before importing it.");
 
     private async Task ApplySettingsAsync(
         IReadOnlyList<ImportRow> rows, Guid jurisdictionId, Guid agencyId, Guid userId, CancellationToken cancellationToken)
@@ -122,21 +125,15 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
         foreach (var row in changes)
         {
             var stored = existing.Where(c => c.Key == row.Key).OrderBy(c => c.IsDeleted).FirstOrDefault();
-            switch (row.Kind)
-            {
-                case ImportRowKind.ResetToDefault:
-                    stored?.SoftDelete(userId);
-                    break;
-                case ImportRowKind.Add when stored is not null:
-                    stored.RestoreWith(row.IncomingValue!, userId);
-                    break;
-                case ImportRowKind.Add:
-                    _dbContext.AgencyConfigurations.Add(new AgencyConfiguration(jurisdictionId, agencyId, row.Key, row.IncomingValue!));
-                    break;
-                case ImportRowKind.Change:
-                    stored!.Update(row.IncomingValue!);
-                    break;
-            }
+            // Read again for the save: a row changed or reset since the plan was read means the plan is stale.
+            var active = stored is { IsDeleted: false };
+            if (row.Kind == ImportRowKind.Add ? active : !active)
+                throw Changed();
+            var value = row.Kind == ImportRowKind.ResetToDefault ? null : row.IncomingValue!;
+            if (stored is not null)
+                stored.ApplyImported(value, userId);
+            else if (value is not null)
+                _dbContext.AgencyConfigurations.Add(AgencyConfiguration.Imported(jurisdictionId, agencyId, row.Key, value));
         }
 
         // One save, so one transaction: every change, or none.

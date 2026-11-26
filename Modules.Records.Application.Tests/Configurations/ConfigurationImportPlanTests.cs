@@ -52,6 +52,48 @@ public sealed class ConfigurationImportPlanTests
     }
 
     [Fact]
+    public void A_setting_that_identifies_the_agency_is_never_imported_or_reset()
+    {
+        var preview = Plan(Document((ConfigurationKeys.AgencyOri, "TX1111111")), Stored((ConfigurationKeys.PrintHeaderText, "Our PD")));
+        Assert.Equal(ImportRowKind.Skipped, Row(preview, ConfigurationKeys.AgencyOri).Kind);
+        Assert.DoesNotContain(preview.Rows, r => r.Key == ConfigurationKeys.PrintHeaderText);
+    }
+
+    [Fact]
+    public void A_section_the_file_does_not_list_is_not_compared()
+    {
+        var preview = Plan(Document((ConfigurationKeys.CaseStalledAfterDays, "21")) with { Sections = [] },
+            Stored((ConfigurationKeys.LockTimeoutSeconds, "900")));
+        Assert.Empty(preview.Rows);
+    }
+
+    [Fact]
+    public void An_invalid_state_or_time_zone_is_refused_even_when_the_agency_keeps_its_own()
+    {
+        var preview = Plan(Document((ConfigurationKeys.AgencyState, "ZZZ"), (ConfigurationKeys.TimeZoneId, "Mars/Base")), Stored());
+        Assert.Equal(ImportRowKind.Refused, Row(preview, ConfigurationKeys.AgencyState).Kind);
+        Assert.Equal(ImportRowKind.Refused, Row(preview, ConfigurationKeys.TimeZoneId).Kind);
+        Assert.False(preview.CanImport);
+    }
+
+    [Fact]
+    public void A_list_in_another_order_is_unchanged()
+    {
+        var preview = Plan(Document((ConfigurationKeys.LockTakeoverRoles, "Admin,Supervisor")), Stored((ConfigurationKeys.LockTakeoverRoles, "Supervisor,Admin")));
+        Assert.Equal(ImportRowKind.Unchanged, Row(preview, ConfigurationKeys.LockTakeoverRoles).Kind);
+    }
+
+    [Fact]
+    public void A_value_longer_than_the_column_in_its_stored_form_is_refused()
+    {
+        var preview = Plan(Document((ConfigurationKeys.CaseFilingDisclosureLaw, new string('x', ConfigurationKeys.MaxValueLength + 1))), Stored());
+        Assert.Equal(ImportRowKind.Refused, Row(preview, ConfigurationKeys.CaseFilingDisclosureLaw).Kind);
+        // Spaces around it do not count, as on the settings page.
+        var padded = Plan(Document((ConfigurationKeys.CaseStalledAfterDays, new string(' ', ConfigurationKeys.MaxValueLength) + "21")), Stored());
+        Assert.Equal(ImportRowKind.Add, Row(padded, ConfigurationKeys.CaseStalledAfterDays).Kind);
+    }
+
+    [Fact]
     public void Values_are_compared_in_their_stored_form()
     {
         var preview = Plan(Document((ConfigurationKeys.CaseStalledAfterDays, " 021 ")), Stored((ConfigurationKeys.CaseStalledAfterDays, "21")));
@@ -119,6 +161,11 @@ public sealed class ConfigurationImportPlanTests
         var a = ConfigurationImportPlan.Fingerprint(Stored((ConfigurationKeys.CaseStalledAfterDays, "21")));
         Assert.Equal(a, ConfigurationImportPlan.Fingerprint(Stored((ConfigurationKeys.CaseStalledAfterDays, "21"), (ConfigurationKeys.ReadModelRebuildSchedule, "x"))));
         Assert.NotEqual(a, ConfigurationImportPlan.Fingerprint(Stored((ConfigurationKeys.CaseStalledAfterDays, "22"))));
+        // The file and the choice of state and time zone are part of what the preview showed.
+        var stored = Stored((ConfigurationKeys.CaseStalledAfterDays, "21"));
+        var document = Document((ConfigurationKeys.CaseStalledAfterDays, "22"));
+        Assert.NotEqual(ConfigurationImportPlan.Fingerprint(stored, document), ConfigurationImportPlan.Fingerprint(stored, document, changeStateAndTimeZone: true));
+        Assert.NotEqual(ConfigurationImportPlan.Fingerprint(stored, document), ConfigurationImportPlan.Fingerprint(stored, Document((ConfigurationKeys.CaseStalledAfterDays, "23"))));
         // Key and value boundaries count: "ab"="c" is not "a"="bc".
         Assert.NotEqual(ConfigurationImportPlan.Fingerprint(Stored(("ab", "c"))), ConfigurationImportPlan.Fingerprint(Stored(("a", "bc"))));
     }
@@ -136,7 +183,7 @@ public sealed class ConfigurationImportPlanTests
         validator.TestValidate(good with { Sections = ["users"] }).ShouldHaveValidationErrorFor(d => d.Sections);
         validator.TestValidate(good with { Settings = null }).ShouldHaveValidationErrorFor(d => d.Settings);
         Assert.False(validator.Validate(good with { Settings = [new("A", "1"), new("A", "2")] }).IsValid);
-        Assert.False(validator.Validate(good with { Settings = [new("A", new string('x', ConfigurationKeys.MaxValueLength + 1))] }).IsValid);
+        Assert.False(validator.Validate(good with { Settings = [new("A", new string('x', AgencyConfigurationDocument.MaxRawValueLength + 1))] }).IsValid);
         Assert.False(validator.Validate(good with { Settings = [null!] }).IsValid);
         Assert.False(validator.Validate(good with { Settings = Enumerable.Range(0, AgencyConfigurationDocument.MaxSettings + 1).Select(i => new ExportedSetting($"K{i}", "v")).ToList() }).IsValid);
     }

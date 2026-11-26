@@ -9,7 +9,8 @@ namespace Modules.Records.Application.Configurations.Transfer;
 /// The caller's agency's configuration as a document (roadmap 1.26) to import into another agency: every setting it
 /// stored, and the required ones always, at their effective value. An optional setting left at its default is absent, so
 /// the other agency follows the default too. Holds nothing sensitive: no ids, users, records, System settings,
-/// jurisdiction settings (the map key is a secret) or keys that are not settings.
+/// jurisdiction settings (the map key is a secret) or keys that are not settings; nor the settings that identify the agency
+/// (<see cref="SettingDefinition.IdentifiesAgency"/>: its ORI, its report heading).
 /// </summary>
 /// <remarks>
 /// A stored value the rules now refuse (shown as Refused on the settings page) is left out, so the file holds only
@@ -45,7 +46,7 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
         var context = new SettingContext(settings.State, agencyId, _agencyRoles);
 
         var exported = new List<ExportedSetting>();
-        foreach (var definition in SettingsCatalog.All.Where(d => d.Scope == SettingScope.Agency))
+        foreach (var definition in SettingsCatalog.All.Where(d => d.Scope == SettingScope.Agency && !d.IdentifiesAgency))
         {
             var stored = settings.StoredValue(definition.Key);
             if (definition.Required)

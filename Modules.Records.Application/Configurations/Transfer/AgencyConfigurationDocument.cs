@@ -25,6 +25,9 @@ public sealed record AgencyConfigurationDocument(
 
     /// <summary>Most settings a document may hold: every declared setting fits many times over.</summary>
     public const int MaxSettings = 500;
+
+    /// <summary>The longest value a file may carry before it is put in stored form (spaces around it included).</summary>
+    public const int MaxRawValueLength = 2 * ConfigurationKeys.MaxValueLength;
 }
 
 /// <summary>Where a document came from, for the preview; never used to choose the target agency.</summary>
@@ -41,6 +44,7 @@ public static class ConfigurationSections
 }
 
 /// <summary>The shape every import and preview checks before comparing anything.</summary>
+/// <remarks><see cref="AgencyConfigurationDocument.MaxRawValueLength"/> is the file's bound; the stored form's is the column's.</remarks>
 public sealed class AgencyConfigurationDocumentValidator : AbstractValidator<AgencyConfigurationDocument>
 {
     public AgencyConfigurationDocumentValidator()
@@ -68,10 +72,11 @@ public sealed class AgencyConfigurationDocumentValidator : AbstractValidator<Age
             .When(d => d.Settings is not null)
             .WithMessage($"A file can hold at most {AgencyConfigurationDocument.MaxSettings} settings.");
 
+        // The value's stored form is measured against the column when the rows are compared; this only bounds the file.
         RuleForEach(d => d.Settings)
-            .Must(s => s is not null && !string.IsNullOrWhiteSpace(s.Key) && s.Key.Length <= 100 && s.Value is not null && s.Value.Length <= ConfigurationKeys.MaxValueLength)
+            .Must(s => s is not null && !string.IsNullOrWhiteSpace(s.Key) && s.Key.Length <= 100 && s.Value is not null && s.Value.Length <= AgencyConfigurationDocument.MaxRawValueLength)
             .When(d => d.Settings is not null)
-            .WithMessage($"Each setting needs a key of at most 100 characters and a value of at most {ConfigurationKeys.MaxValueLength}.");
+            .WithMessage($"Each setting needs a key of at most 100 characters and a value of at most {AgencyConfigurationDocument.MaxRawValueLength}.");
 
         RuleFor(d => d.Settings)
             .Must(s => s!.Select(x => x.Key).Distinct(StringComparer.Ordinal).Count() == s!.Count)

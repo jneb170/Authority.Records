@@ -37,6 +37,9 @@ public sealed class AgencyConfigurationService : IAgencyConfigurationService
     public async Task ResetAsync(string key) =>
         await _sender.Send(new ResetAgencySettingCommand(key));
 
+    public Task<AgencyConfigurationDocument> ExportAsync() =>
+        _sender.Send(new ExportAgencyConfigurationQuery());
+
     public Task<ConfigurationImportPreview> PreviewImportAsync(AgencyConfigurationDocument document, bool changeStateAndTimeZone) =>
         _sender.Send(new PreviewAgencyConfigurationImportQuery(document, changeStateAndTimeZone));
 

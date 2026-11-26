@@ -43,7 +43,8 @@ public sealed record ImportRow(
 
 /// <summary>
 /// What importing a file would change in the caller's agency, without changing it (roadmap 1.26). Pass
-/// <see cref="BaseFingerprint"/> to the import, which refuses if the agency's configuration changed since.
+/// <see cref="BaseFingerprint"/> to the import with the same file and choice of state and time zone; the import refuses if
+/// any of them, or the agency's configuration, changed since.
 /// </summary>
 /// <param name="StateOrTimeZoneDiffers">The file's state or time zone is not the agency's. Shown at the top of the preview: they change only when the import says so.</param>
 /// <param name="CanImport">No row is refused.</param>
@@ -87,7 +88,8 @@ internal static class ConfigurationImportPlan
         var context = new SettingContext(state, agencyId, roles);
 
         var rows = new List<ImportRow>();
-        if (document.Settings is not null)
+        // Only a section the file lists is compared, and so only it can be imported.
+        if (document.Settings is not null && document.Sections?.Contains(ConfigurationSections.Settings) == true)
         {
             foreach (var setting in document.Settings)
                 rows.Add(PlanIncoming(setting, target, context, changeStateAndTimeZone, currentUser));
@@ -108,7 +110,7 @@ internal static class ConfigurationImportPlan
         var zoneDiffers = incomingTimeZone is not null && !SameValue(ConfigurationKeys.TimeZoneId, incomingTimeZone, currentTimeZone);
 
         return new ConfigurationImportPreview(
-            Fingerprint(target),
+            Fingerprint(target, document, changeStateAndTimeZone),
             document.Source,
             document.Sections,
             target.State.Code,
@@ -133,12 +135,20 @@ internal static class ConfigurationImportPlan
             return Row(ImportRowKind.Refused, setting.Value, $"{setting.Key} is not a setting.");
         if (definition.Scope == SettingScope.System)
             return Row(ImportRowKind.Skipped, setting.Value, "Kept by the application; never imported.");
+        if (definition.IdentifiesAgency)
+            return Row(ImportRowKind.Skipped, setting.Value, "It identifies one agency, so it is never imported; your agency keeps its own.");
         if (!MayChange(definition, currentUser))
             return KeptWithoutPermission(definition, current, target, context) is { } refusal
                 ? Row(ImportRowKind.Refused, setting.Value, refusal)
                 : Row(ImportRowKind.Skipped, setting.Value, $"Changing it needs the {definition.Permission} permission.");
 
         var value = definition.Canonical(setting.Value);
+        // The set command measures the stored form against the column; so does the import.
+        if (value.Length > ConfigurationKeys.MaxValueLength)
+            return Row(ImportRowKind.Refused, value, $"{setting.Key} is longer than {ConfigurationKeys.MaxValueLength} characters.");
+        // A state or time zone the agency keeps must still be one: the file is refused rather than misdescribed.
+        if (IsStateOrTimeZone(definition.Key) && definition.Validate(setting.Value) is { } invalid)
+            return Row(ImportRowKind.Refused, value, invalid);
         if (IsStateOrTimeZone(definition.Key) && !changeStateAndTimeZone)
         {
             var kept = definition.Key == ConfigurationKeys.AgencyState ? target.State.Code : target.Effective(definition.Key);
@@ -153,7 +163,7 @@ internal static class ConfigurationImportPlan
 
         if (current is null)
             return Row(ImportRowKind.Add, value);
-        return string.Equals(current, value, StringComparison.Ordinal)
+        return SameStored(definition, current, value)
             ? Row(ImportRowKind.Unchanged, value)
             : Row(ImportRowKind.Change, value);
     }
@@ -169,6 +179,9 @@ internal static class ConfigurationImportPlan
         // Written by the application; an export never holds it, so its absence means nothing.
         if (definition.Scope == SettingScope.System)
             return null;
+        // Never in an export, so its absence means nothing: kept, and not worth a row.
+        if (definition.IdentifiesAgency)
+            return null;
         if (definition.Required)
             return Row(ImportRowKind.Skipped, "A required setting the file does not hold; kept.");
 
@@ -181,13 +194,25 @@ internal static class ConfigurationImportPlan
     }
 
     /// <summary>
-    /// A value the importer may not change is kept, so when the import changes the state it must still be allowed in
-    /// the new one (the set command refuses a change of state over such a value too).
+    /// A value the importer may not change is kept, so when the import changes the state it must still meet the new
+    /// state's floor: the same check the set command makes before a change of state.
     /// </summary>
     private static string? KeptWithoutPermission(SettingDefinition definition, string? current, AgencySettings target, SettingContext context) =>
-        current is not null && context.State.Code != target.State.Code && definition.Validate(current, context) is { } error
+        current is not null && context.State.Code != target.State.Code && definition.StateMinimum is not null
+        && definition.CheckForAgency?.Invoke(definition.Canonical(current), context) is { } error
             ? $"{error} It is kept, because changing it needs the {definition.Permission} permission; change or reset it first."
             : null;
+
+    /// <summary>The stored value already is the incoming one: the same text, or for a list the same codes in any order.</summary>
+    private static bool SameStored(SettingDefinition definition, string current, string value)
+    {
+        if (string.Equals(current, value, StringComparison.Ordinal))
+            return true;
+        if (definition.Kind != SettingKind.ChoiceList)
+            return false;
+        static HashSet<string> Codes(string v) => v.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.Ordinal);
+        return Codes(definition.Canonical(current)).SetEquals(Codes(value));
+    }
 
     private static bool MayChange(SettingDefinition definition, ICurrentUserContext? currentUser) =>
         definition.Permission == Permissions.AdminConfig || currentUser?.HasPermission(definition.Permission) == true;
@@ -200,16 +225,26 @@ internal static class ConfigurationImportPlan
         && string.Equals(SettingsCatalog.Get(key).Canonical(a), SettingsCatalog.Get(key).Canonical(b), StringComparison.Ordinal);
 
     /// <summary>
-    /// A hash of the agency's stored settings (System ones aside, which the application changes on its own), so an import
-    /// can tell whether anything changed since its preview.
+    /// A hash of what the preview compared: the agency's stored settings (System ones aside, which the application changes
+    /// on its own), the file's settings and whether the state and time zone are taken. An import whose fingerprint differs
+    /// would apply something its preview did not show, so it is refused.
     /// </summary>
-    public static string Fingerprint(AgencySettings target)
+    public static string Fingerprint(AgencySettings target, AgencyConfigurationDocument? document = null, bool changeStateAndTimeZone = false)
     {
         var text = new StringBuilder();
+        static void Pair(StringBuilder text, string key, string value) =>
+            text.Append(key.Length).Append(':').Append(key).Append(value.Length).Append(':').Append(value).Append('\n');
+
         foreach (var row in target.Stored
                      .Where(s => SettingsCatalog.Find(s.Key)?.Scope != SettingScope.System)
                      .OrderBy(s => s.Key, StringComparer.Ordinal))
-            text.Append(row.Key.Length).Append(':').Append(row.Key).Append(row.Value.Length).Append(':').Append(row.Value).Append('\n');
+            Pair(text, row.Key, row.Value);
+        text.Append("file\n");
+        foreach (var section in (document?.Sections ?? []).Order(StringComparer.Ordinal))
+            text.Append(section.Length).Append(':').Append(section).Append('\n');
+        foreach (var setting in (document?.Settings ?? []).OrderBy(s => s.Key, StringComparer.Ordinal))
+            Pair(text, setting.Key, setting.Value);
+        text.Append(changeStateAndTimeZone ? "state:take\n" : "state:keep\n");
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
     }
 }

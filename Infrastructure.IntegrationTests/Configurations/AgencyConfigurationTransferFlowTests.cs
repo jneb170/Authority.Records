@@ -63,18 +63,20 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
 
         var a = await ReadAsync(AgencyA);
         var b = await ReadAsync(AgencyB);
-        foreach (var definition in SettingsCatalog.All.Where(d => d.Scope == SettingScope.Agency))
+        foreach (var definition in SettingsCatalog.All.Where(d => d.Scope == SettingScope.Agency && !d.IdentifiesAgency))
             Assert.Equal(a.Effective(definition.Key), b.Effective(definition.Key));
         Assert.Null(b.StoredValue(ConfigurationKeys.LockTimeoutSeconds));
 
         // Each change is its own audit entry, filed under the agency imported into.
         await using var read = CreateContext();
         var audit = await read.AuditLogReadModels.IgnoreQueryFilters()
-            .Where(x => x.RecordType == "Configuration" && x.AgencyId == AgencyB)
-            .Select(x => x.Message)
+            .Where(x => x.RecordType == "Configuration" && x.AgencyId == AgencyB && x.Message.Contains("By import"))
+            .Select(x => new { x.Message, x.UserId })
             .ToListAsync();
-        Assert.Contains(audit, m => m.Contains(ConfigurationKeys.CaseStalledAfterDays) && m.Contains("\"21\""));
-        Assert.Contains(audit, m => m.Contains(ConfigurationKeys.LockTimeoutSeconds) && m.Contains("reset to the default"));
+        Assert.Contains(audit, x => x.Message.Contains(ConfigurationKeys.CaseStalledAfterDays) && x.Message.Contains("\"21\""));
+        Assert.Contains(audit, x => x.Message.Contains(ConfigurationKeys.LockTimeoutSeconds) && x.Message.Contains("reset to the default"));
+        Assert.Contains(audit, x => x.Message.Contains(ConfigurationKeys.AgencyState) && x.Message.Contains("changed from \"TX\" to \"OK\""));
+        Assert.All(audit, x => Assert.Equal(UserId, x.UserId));
 
         // Importing the same file again changes nothing.
         var again = await PreviewAsync(document, changeStateAndTimeZone: true);
@@ -143,6 +145,40 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task Moving_to_the_files_state_resets_a_value_under_its_floor()
+    {
+        // A Texas starter file, imported by an Oklahoma agency whose adult age (16) Texas law does not allow.
+        _tenant.AgencyId = AgencyA;
+        await SetAsync(ConfigurationKeys.AgencyState, "TX");
+        var document = await ExportAsync();
+
+        _tenant.AgencyId = AgencyB;
+        await SetAsync(ConfigurationKeys.AgencyState, "OK");
+        await SetAsync(ConfigurationKeys.AdultCriminalAge, "16");
+        var preview = await PreviewAsync(document, changeStateAndTimeZone: true);
+        Assert.Equal(ImportRowKind.ResetToDefault, preview.Rows.Single(r => r.Key == ConfigurationKeys.AdultCriminalAge).Kind);
+        await ImportAsync(document, preview.BaseFingerprint, changeStateAndTimeZone: true);
+
+        var b = await ReadAsync(AgencyB);
+        Assert.Equal("TX", b.State.Code);
+        Assert.Equal("17", b.Effective(ConfigurationKeys.AdultCriminalAge));
+    }
+
+    [Fact]
+    public async Task An_import_with_another_choice_of_state_than_its_preview_is_refused()
+    {
+        _tenant.AgencyId = AgencyA;
+        await SetAsync(ConfigurationKeys.AgencyState, "OK");
+        var document = await ExportAsync();
+
+        _tenant.AgencyId = AgencyB;
+        var preview = await PreviewAsync(document, changeStateAndTimeZone: false);
+        var changed = await Assert.ThrowsAsync<DomainException>(() => ImportAsync(document, preview.BaseFingerprint, changeStateAndTimeZone: true));
+        Assert.Equal(ImportAgencyConfigurationCommand.ConfigurationChangedCode, changed.Code);
+        Assert.Equal("TX", (await ReadAsync(AgencyB)).State.Code);
+    }
+
+    [Fact]
     public async Task A_setting_reset_earlier_is_restored_rather_than_added_twice()
     {
         _tenant.AgencyId = AgencyB;
@@ -163,6 +199,30 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
         var row = Assert.Single(rows);
         Assert.False(row.IsDeleted);
         Assert.Equal("30", row.Value);
+        Assert.Contains(await read.AuditLogReadModels.IgnoreQueryFilters().Select(a => a.Message).ToListAsync(),
+            m => m == $"Configuration {ConfigurationKeys.CaseStalledAfterDays} set to \"30\" (was the default). By import of a configuration file.");
+    }
+
+    [Fact]
+    public async Task The_settings_that_identify_an_agency_are_neither_exported_nor_imported()
+    {
+        _tenant.AgencyId = AgencyA;
+        await SetAsync(ConfigurationKeys.AgencyOri, "TX1111111");
+        await SetAsync(ConfigurationKeys.PrintHeaderText, "Agency A Police");
+        var document = await ExportAsync();
+        Assert.DoesNotContain(document.Settings!, s => s.Key is ConfigurationKeys.AgencyOri or ConfigurationKeys.PrintHeaderText);
+
+        // A hand-made file that names another ORI changes nothing, and leaving it out resets nothing.
+        _tenant.AgencyId = AgencyB;
+        await SetAsync(ConfigurationKeys.AgencyOri, "TX2222222");
+        var withOri = document with { Settings = [.. document.Settings!, new ExportedSetting(ConfigurationKeys.AgencyOri, "TX1111111")] };
+        var preview = await PreviewAsync(withOri, false);
+        Assert.Equal(ImportRowKind.Skipped, preview.Rows.Single(r => r.Key == ConfigurationKeys.AgencyOri).Kind);
+        await ImportAsync(withOri, preview.BaseFingerprint, false);
+        Assert.Equal("TX2222222", (await ReadAsync(AgencyB)).StoredValue(ConfigurationKeys.AgencyOri));
+
+        var without = await PreviewAsync(document, false);
+        Assert.DoesNotContain(without.Rows, r => r.Key == ConfigurationKeys.AgencyOri);
     }
 
     private async Task SetAsync(string key, string value)

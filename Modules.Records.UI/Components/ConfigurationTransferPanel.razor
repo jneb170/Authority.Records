@@ -1,9 +1,12 @@
 @* Export and import of the agency's settings (roadmap 1.26, PR 4), on the Agency Settings page. *@
 @using System.Text.Json
+@using Microsoft.JSInterop
 @using FluentValidation
 @using Modules.Records.Application.Configurations.Transfer
 @using Modules.Records.Domain.Common.Exceptions
 @inject IAgencyConfigurationService ConfigService
+@inject IJSRuntime JS
+@inject ILogger<ConfigurationTransferPanel> Logger
 
 <section class="card mb-4" aria-labelledby="configuration-transfer">
     <div class="card-header">
@@ -15,9 +18,12 @@
             configuration, with your settings, shows what would change, and applies it only when you confirm.
             A setting the file leaves out goes back to its default. The file holds no records, users or secrets.
         </p>
-        <a class="btn btn-sm btn-outline-primary mb-3" href="/api/v1/configuration/export" download>
-            <i class="bi bi-download" aria-hidden="true"></i> Export settings
-        </a>
+        @* Built in this circuit, for the agency the user is working in (an /api link would act as their primary agency). *@
+        <div class="mb-3">
+            <BusyButton Class="btn btn-sm btn-outline-primary" BusyText="Exporting…" OnClick="ExportAsync">
+                <i class="bi bi-download" aria-hidden="true"></i> Export settings
+            </BusyButton>
+        </div>
 
         <div class="mb-2">
             <label class="form-label" for="configuration-import-file">Configuration file to import (.json, at most 1 MB)</label>
@@ -117,6 +123,32 @@
     private string? _fileError;
     private List<string> _importErrors = [];
 
+    private static readonly JsonSerializerOptions ExportJson = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+
+    private async Task ExportAsync()
+    {
+        _fileError = null;
+        try
+        {
+            var document = await ConfigService.ExportAsync();
+            var fileName = $"agency-configuration-{document.ExportedAtUtc:yyyy-MM-dd}.json";
+            await JS.InvokeVoidAsync("authorityDownload", fileName, "application/json", JsonSerializer.Serialize(document, ExportJson));
+        }
+        catch (Exception ex)
+        {
+            _fileError = Failure(ex, "The export failed.");
+        }
+    }
+
+    /// <summary>A refusal's own message, or for anything else a plain one (logged), so the page keeps working.</summary>
+    private string Failure(Exception ex, string what)
+    {
+        if (ex is UnauthorizedAccessException)
+            return ex.Message;
+        Logger.LogError(ex, "Configuration transfer failed");
+        return $"{what} Nothing was changed. Try again, and if it keeps failing, report the time it happened.";
+    }
+
     private int Count(ImportRowKind kind) => _preview?.Rows.Count(r => r.Kind == kind) ?? 0;
 
     private static string KindText(ImportRowKind kind) => kind switch
@@ -151,6 +183,11 @@
             _fileError = "The file is not a configuration file: it is not valid JSON.";
             return;
         }
+        catch (Exception ex)
+        {
+            _fileError = Failure(ex, "The file could not be read.");
+            return;
+        }
 
         if (_document is null)
         {
@@ -163,6 +200,8 @@
     private async Task OnStateFlagChangedAsync(ChangeEventArgs e)
     {
         _changeStateAndTimeZone = e.Value is true;
+        // The old comparison does not hold for the new choice: no Import button until the new one is shown.
+        _preview = null;
         await PreviewAsync();
     }
 
@@ -177,6 +216,11 @@
         {
             _preview = null;
             _fileError = string.Join(" ", ex.Errors.Select(e => e.ErrorMessage).Distinct());
+        }
+        catch (Exception ex)
+        {
+            _preview = null;
+            _fileError = Failure(ex, "The file could not be compared with your settings.");
         }
     }
 
@@ -199,6 +243,10 @@
             // Someone changed a setting since the preview: show the new comparison and let the admin decide again.
             await PreviewAsync();
             _importErrors = [ex.Message + " The comparison above is up to date."];
+        }
+        catch (Exception ex)
+        {
+            _importErrors = [Failure(ex, "The import failed.")];
         }
     }
 

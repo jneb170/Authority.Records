@@ -84,6 +84,7 @@ internal sealed class FakeAgencyConfigurationService : IAgencyConfigurationServi
     public Task DeleteAsync(string key) => throw new NotImplementedException();
     public Task<Modules.Records.Application.Configurations.Queries.GetAgencySettings.AgencySettingsView> GetSettingsAsync() => throw new NotImplementedException();
     public Task ResetAsync(string key) => throw new NotImplementedException();
+    public Task<Modules.Records.Application.Configurations.Transfer.AgencyConfigurationDocument> ExportAsync() => throw new NotImplementedException();
     public Task<Modules.Records.Application.Configurations.Transfer.ConfigurationImportPreview> PreviewImportAsync(
         Modules.Records.Application.Configurations.Transfer.AgencyConfigurationDocument document, bool changeStateAndTimeZone) => throw new NotImplementedException();
     public Task<Modules.Records.Application.Configurations.Transfer.ConfigurationImportResult> ImportAsync(

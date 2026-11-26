@@ -17,6 +17,9 @@ public interface IAgencyConfigurationService
     /// <summary>Returns a setting to its recommended default; a required setting cannot be reset.</summary>
     Task ResetAsync(string key);
 
+    /// <summary>The agency's configuration as a file to import into another agency (roadmap 1.26).</summary>
+    Task<AgencyConfigurationDocument> ExportAsync();
+
     /// <summary>What importing a configuration file would change in the agency, without changing it (roadmap 1.26).</summary>
     Task<ConfigurationImportPreview> PreviewImportAsync(AgencyConfigurationDocument document, bool changeStateAndTimeZone);
 
