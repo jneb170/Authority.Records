@@ -3,8 +3,7 @@ import { createRoot } from 'react-dom/client';
 import '../theme/fonts';
 import '../theme/tokens.css';
 import '../theme/global.css';
-import { AppFrame } from '../layout/AppFrame';
-import { agency, user } from './fixtures';
+import { PrototypeFrame } from './PrototypeFrame';
 import { IncidentFormPrototype } from './IncidentFormPrototype';
 import { IncidentListPrototype } from './IncidentListPrototype';
 
@@ -24,8 +23,6 @@ const container = document.getElementById('root');
 if (!container) throw new Error('No #root element');
 createRoot(container).render(
   <StrictMode>
-    <AppFrame agency={agency} user={user} current="Incidents">
-      {screen === 'form' ? <IncidentFormPrototype /> : <IncidentListPrototype />}
-    </AppFrame>
+    <PrototypeFrame>{screen === 'form' ? <IncidentFormPrototype /> : <IncidentListPrototype />}</PrototypeFrame>
   </StrictMode>,
 );

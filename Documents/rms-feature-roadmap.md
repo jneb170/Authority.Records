@@ -392,7 +392,7 @@ it for resubmission.
 
 ### 1.3 Permissions model
 
-Effort L · Value 5 · Status: a fixed permission catalogue checked on every request and on the pages and links that narrow access, held through flat roles whose permissions each agency can change (migration steps 2 and 4), with the Command and Analyst defaults added; units, scope, modules and restrictions not built · Depends on: builds on decision D5; later stage with 1.12
+Effort L · Value 5 · Status: a fixed permission catalogue checked on every request and on the pages and links that narrow access, held through flat roles whose permissions each agency can change (migration steps 2 and 4), with the Command and Analyst defaults added; units, scope, modules and restrictions not built (being built in the 2026-11 sprint: `Documents/specs/1.3-permissions-remaining.md`) · Depends on: builds on decision D5; later stage with 1.12
 
 **Why.** The CJIS Security Policy requires least privilege, and any agency larger than a
 handful of officers needs to keep juvenile, sealed, sensitive and internal affairs records
@@ -841,7 +841,7 @@ agency needs one. Personnel assignments needed by 1.3 are part of 1.3, not this 
 
 ### 1.25 Authenticated HTTP API
 
-Effort L · Value 4 · Status: first slices built: `/api/v1` in the UI host with cookie sign-in (same accounts and second factor, rate-limited), antiforgery on unsafe methods, problem-details errors, an OpenAPI document for signed-in users, incidents (list, search, read, create, save under the lock, narratives), names and locations (list, read, create, save under the lock, and name matching with the duplicate check's 409) and the picklist and charge lookups. Conventions in `.claude/skills/http-api-conventions/SKILL.md`. Not yet: name profile items (aliases, identifiers, addresses), merging, mugshots, the other record types, per-agency client credentials, TypeScript types, and auditing beyond what the commands already record · Depends on: nothing to build; 1.3, 1.4 and 1.6 before outside systems use it with real records
+Effort L · Value 4 · Status: first slices built: `/api/v1` in the UI host with cookie sign-in (same accounts and second factor, rate-limited), antiforgery on unsafe methods, problem-details errors, an OpenAPI document for signed-in users, incidents (list, search, read, create, save under the lock, narratives), names and locations (list, read, create, save under the lock, and name matching with the duplicate check's 409) and the picklist and charge lookups, the client settings (`/agency/settings`) and sign-in options (`/auth/options`) the React front end reads, and TypeScript types generated from a committed OpenAPI snapshot (`web/openapi/v1.json`). Conventions in `.claude/skills/http-api-conventions/SKILL.md`. Not yet: name profile items (aliases, identifiers, addresses), merging, mugshots, the other record types, per-agency client credentials, and auditing beyond what the commands already record · Depends on: nothing to build; 1.3, 1.4 and 1.6 before outside systems use it with real records
 
 **Why.** RFPs ask for a full API. An offline field client (3.10), a native app (6.1), an
 inbound CAD interface (1G.2) and any replacement front end (decision D0) all need one.

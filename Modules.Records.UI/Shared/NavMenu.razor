@@ -1,4 +1,5 @@
 @inject Microsoft.Extensions.Options.IOptions<Modules.Records.Application.Abstractions.DemoModeOptions> DemoMode
+@inject NavigationManager Navigation
 <a href="/" class="sidebar-brand" @onclick="OnNavClicked">
     <span class="sidebar-brand-icon-wrap">
         <img src="/favicon.svg" width="24" height="24" alt="" />
@@ -271,6 +272,14 @@
 
 <div class="sidebar-footer">
     <div class="sidebar-footer-label">Session</div>
+    @* The React front end (Documents/specs/frontend-shell.md), same sign-in. Not a Blazor route: a full page load. *@
+    <a href="/app/" class="nav-link" title="New interface (preview)" @onclick="OpenNewInterface" @onclick:preventDefault>
+        <i class="bi bi-window-sidebar" aria-hidden="true"></i>
+        <span class="nav-link-label">
+            <span class="nav-label-full">New interface (preview)</span>
+            <span class="nav-label-short">New UI</span>
+        </span>
+    </a>
     <a href="/account/logout" class="nav-link" title="Sign Out" @onclick="OnNavClicked">
         <i class="bi bi-box-arrow-left"></i>
         <span class="nav-link-label">
@@ -306,4 +315,6 @@
     private void ToggleAdministration() => _administrationExpanded = !_administrationExpanded;
     private void ToggleSuperAdmin() => _superAdminExpanded = !_superAdminExpanded;
     private Task OnNavClicked() => OnNavLinkClicked.InvokeAsync();
+
+    private void OpenNewInterface() => Navigation.NavigateTo("/app/", forceLoad: true);
 }

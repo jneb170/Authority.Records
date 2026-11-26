@@ -1,58 +1,40 @@
-import { useState, type ReactNode } from 'react';
-import {
-  Briefcase,
-  FileText,
-  Gavel,
-  Home,
-  MapPin,
-  Menu,
-  Search,
-  Settings,
-  ShieldCheck,
-  Ticket,
-  Users,
-} from 'lucide-react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
+import { Menu, X } from 'lucide-react';
 import styles from './AppFrame.module.css';
 
-export interface NavEntry {
-  label: string;
-  href: string;
-  icon: ReactNode;
-  current?: boolean;
-}
-
-export const operationsNav: NavEntry[] = [
-  { label: 'Home', href: '#', icon: <Home aria-hidden="true" /> },
-  { label: 'Incidents', href: '#', icon: <FileText aria-hidden="true" /> },
-  { label: 'Cases', href: '#', icon: <Briefcase aria-hidden="true" /> },
-  { label: 'Arrests', href: '#', icon: <Gavel aria-hidden="true" /> },
-  { label: 'Citations', href: '#', icon: <Ticket aria-hidden="true" /> },
-  { label: 'Names', href: '#', icon: <Users aria-hidden="true" /> },
-  { label: 'Locations', href: '#', icon: <MapPin aria-hidden="true" /> },
-];
-
-export const adminNav: NavEntry[] = [
-  { label: 'Configuration', href: '#', icon: <Settings aria-hidden="true" /> },
-  { label: 'Users and roles', href: '#', icon: <ShieldCheck aria-hidden="true" /> },
-];
-
 export interface AppFrameProps {
-  agency: string;
-  user: { name: string; role: string; initials: string };
-  current: string;
+  /** The primary navigation's content (sections of links). The frame supplies the <nav> landmark. */
+  nav: ReactNode;
+  /** The header's content after the Menu button: agency, search, user. */
+  header: ReactNode;
+  /** A banner under the header (the demo notice). */
+  banner?: ReactNode;
   children: ReactNode;
+  /** The current route's path. The phone drawer closes when it changes (a link was followed). */
+  currentPath?: string;
 }
 
 /**
- * The frame every screen sits in: skip link, header, primary navigation and the main landmark.
- * Structure only; every visual choice comes from the tokens.
+ * The frame every screen sits in: skip link, header, primary navigation and the main landmark, as in the Blazor
+ * MainLayout. On phone width the navigation is a drawer behind the Menu button. Structure only; every visual choice
+ * comes from the tokens.
  */
-export function AppFrame({ agency, user, current, children }: AppFrameProps) {
-  // On phone width the navigation is a drawer behind the Menu button; on wider screens it is always shown.
+const NavDrawer = createContext<{ close: () => void }>({ close: () => {} });
+
+/** Closes the phone navigation drawer; a navigation link calls it when followed (even to the page already open). */
+export const useCloseNavDrawer = () => useContext(NavDrawer).close;
+
+export function AppFrame({ nav, header, banner, children, currentPath }: AppFrameProps) {
   const [navOpen, setNavOpen] = useState(false);
+  const [openedAt, setOpenedAt] = useState(currentPath);
+  if (openedAt !== currentPath) {
+    // Adjusting state while rendering, as React recommends for "reset when a prop changes".
+    setOpenedAt(currentPath);
+    setNavOpen(false);
+  }
   return (
     <div className={styles.frame}>
-      <a className={styles.skipLink} href="#main-content">
+      <a className={styles.skipLink} href="#main-content" onClick={focusMain}>
         Skip to main content
       </a>
       <nav
@@ -67,8 +49,7 @@ export function AppFrame({ agency, user, current, children }: AppFrameProps) {
             </span>
             <span className={styles.brandName}>Authority Records</span>
           </div>
-          <NavSection title="Operations" entries={operationsNav} current={current} />
-          <NavSection title="Administration" entries={adminNav} current={current} />
+          <NavDrawer.Provider value={{ close: () => setNavOpen(false) }}>{nav}</NavDrawer.Provider>
         </div>
       </nav>
       <div className={styles.column}>
@@ -81,30 +62,11 @@ export function AppFrame({ agency, user, current, children }: AppFrameProps) {
             aria-expanded={navOpen}
             onClick={() => setNavOpen((open) => !open)}
           >
-            <Menu aria-hidden="true" />
+            {navOpen ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}
           </button>
-          <div className={styles.agency}>
-            <span className={styles.agencyLabel}>Agency</span>
-            <span className={styles.agencyName}>{agency}</span>
-          </div>
-          <div className={styles.search} role="search">
-            <Search aria-hidden="true" />
-            <label htmlFor="global-search" className="sr-only">
-              Search records
-            </label>
-            <input id="global-search" type="search" placeholder="Search names, incidents, cases" />
-            <kbd aria-hidden="true">/</kbd>
-          </div>
-          <div className={styles.user}>
-            <span className={styles.avatar} aria-hidden="true">
-              {user.initials}
-            </span>
-            <span className={styles.userText}>
-              <span className={styles.userName}>{user.name}</span>
-              <span className={styles.userRole}>{user.role}</span>
-            </span>
-          </div>
+          {header}
         </header>
+        {banner}
         <main id="main-content" tabIndex={-1} className={styles.main}>
           {children}
         </main>
@@ -113,20 +75,29 @@ export function AppFrame({ agency, user, current, children }: AppFrameProps) {
   );
 }
 
-function NavSection({ title, entries, current }: { title: string; entries: NavEntry[]; current: string }) {
+/** The skip link moves focus into main, not just the scroll position (WCAG 2.4.1, as skipLink.js does in Blazor). */
+function focusMain(event: React.MouseEvent) {
+  const main = document.getElementById('main-content');
+  if (main) {
+    event.preventDefault();
+    main.focus();
+  }
+}
+
+export interface FrameNavLinkProps {
+  icon: ReactNode;
+  label: string;
+  current?: boolean;
+}
+
+/** Styles for links in the frame's navigation, for screens that render their own link element. */
+export const frameStyles = styles;
+
+export function NavSectionList({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className={styles.navSection}>
       <h2 className={styles.navTitle}>{title}</h2>
-      <ul className={styles.navList}>
-        {entries.map((e) => (
-          <li key={e.label}>
-            <a href={e.href} className={styles.navLink} aria-current={e.label === current ? 'page' : undefined}>
-              {e.icon}
-              <span>{e.label}</span>
-            </a>
-          </li>
-        ))}
-      </ul>
+      <ul className={styles.navList}>{children}</ul>
     </div>
   );
 }

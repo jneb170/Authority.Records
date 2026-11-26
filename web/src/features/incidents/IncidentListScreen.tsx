@@ -1,0 +1,211 @@
+// The incident list: filters, sort and page live in the URL (routes.tsx), the server filters, sorts and pages
+// (GET /api/v1/incidents, as the Blazor IncidentList does since #130), and each row opens the incident.
+import { useState, type FormEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
+import { Plus, Search, X } from 'lucide-react';
+import { useAgencySettings } from '../../api/agency';
+import { hasPermission, useCurrentUser } from '../../auth/session';
+import { Permissions } from '../../auth/permissions';
+import { Button } from '../../components/Button';
+import { DataTable, type DataColumn } from '../../components/DataTable';
+import { LockBadge } from '../../components/LockBadge';
+import { PageHeader } from '../../components/PageHeader';
+import { Pager } from '../../components/Pager';
+import { ProblemMessage } from '../../components/ProblemMessage';
+import { StatusBadge } from '../../components/StatusBadge';
+import { SelectField, TextField } from '../../components/fields';
+import { showBinding, useShortcuts } from '../../layout/shortcuts';
+import { formatInstant, utcInstant } from '../../time/zonedTime';
+import { incidentListQuery, IncidentSort, type Incident, type IncidentListParams } from './api';
+import styles from './incidents.module.css';
+
+const statuses = ['Draft', 'Open', 'Closed', 'Archived', 'Voided'];
+
+export function IncidentListScreen({ params }: { params: IncidentListParams }) {
+  const navigate = useNavigate({ from: '/incidents' });
+  const user = useCurrentUser();
+  const { data: settings, error: settingsError } = useAgencySettings();
+  const { data, error, isFetching } = useQuery(incidentListQuery(params));
+  const canCreate = hasPermission(user, Permissions.incidentWrite);
+
+  const update = (change: Partial<IncidentListParams>) => void navigate({ search: (prev) => ({ ...prev, ...change }) });
+
+  const bindings = useShortcuts({
+    // Creating moves to React with the incident editor's next slice; until then New opens the classic page.
+    new: canCreate ? () => window.location.assign('/incidents/create') : undefined,
+  });
+
+  // Times show in the agency's zone and clock; until its settings arrive a time shows as "…", never a guessed zone.
+  const when = (utc: string) =>
+    settings ? formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat) : '…';
+  const page = data?.page;
+
+  const columns: DataColumn<Incident>[] = [
+    {
+      id: 'incidentNum',
+      header: 'Incident #',
+      sortKey: IncidentSort.incidentNum,
+      isRowHeader: true,
+      phone: 'title',
+      cell: (i) => <span className={styles.incidentNum}>{i.details.incidentNum || `ID ${i.recordNumber}`}</span>,
+    },
+    {
+      id: 'recordNumber',
+      header: 'ID',
+      sortKey: IncidentSort.recordNumber,
+      cell: (i) => <span className={styles.mono}>{i.recordNumber}</span>,
+    },
+    {
+      id: 'description',
+      header: 'Description',
+      sortKey: IncidentSort.description,
+      cell: (i) => <span className={styles.description}>{i.details.description || '—'}</span>,
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      sortKey: IncidentSort.status,
+      phone: 'badge',
+      cell: (i) => <StatusBadge status={i.status} />,
+    },
+    { id: 'arrests', header: 'Arrests', sortKey: IncidentSort.arrests, align: 'end', cell: (i) => i.arrestCount },
+    {
+      id: 'lock',
+      header: 'Lock',
+      cell: (i) =>
+        i.isLocked ? (
+          <LockBadge isYou={i.lockedByUserId === user.userId} />
+        ) : (
+          <span className={styles.muted}>Not locked</span>
+        ),
+    },
+    {
+      id: 'created',
+      header: 'Created',
+      sortKey: IncidentSort.created,
+      cell: (i) => <span className={styles.when}>{when(i.createdAtUtc)}</span>,
+    },
+  ];
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="Records"
+        title="Incidents"
+        meta={page ? `${page.totalCount.toLocaleString()} incident reports` : 'Incident reports'}
+        actions={
+          canCreate && (
+            <a className={styles.primaryLink} href="/incidents/create">
+              <Plus aria-hidden="true" />
+              New incident
+              {bindings && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}
+            </a>
+          )
+        }
+      />
+      {settingsError !== undefined && settingsError !== null && (
+        <ProblemMessage error={settingsError} action="Could not load your agency's settings" />
+      )}
+      {/* Keyed on the URL's filters, so Back and Forward show the filters of the list they restore. */}
+      <Filters
+        key={JSON.stringify([params.q, params.status, params.from, params.to])}
+        params={params}
+        onApply={(f) => update({ ...f, page: 1 })}
+      />
+      {error ? (
+        <ProblemMessage error={error} action="Could not load incidents" />
+      ) : (
+        <div className={styles.listCard}>
+          <DataTable
+            label="Incidents"
+            columns={columns}
+            rows={page?.items ?? []}
+            rowKey={(i) => i.id}
+            rowHref={(i) => `/app/incidents/${i.id}`}
+            sort={{ key: params.sort, descending: params.desc }}
+            onSortChange={(s) => update({ sort: s.key, desc: s.descending, page: 1 })}
+            isLoading={isFetching}
+            empty={hasFilters(params) ? 'No incidents match your filters.' : 'No incidents yet.'}
+          />
+          {page && (
+            <Pager
+              label="Incident pages"
+              page={page.pageNumber}
+              pageSize={page.pageSize}
+              totalCount={page.totalCount}
+              onPageChange={(p) => update({ page: p })}
+              onPageSizeChange={(size) => update({ size, page: 1 })}
+            />
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+function hasFilters(p: IncidentListParams) {
+  return Boolean(p.q || p.status || p.from || p.to);
+}
+
+type FilterValues = Pick<IncidentListParams, 'q' | 'status' | 'from' | 'to'>;
+
+/** Filters apply on Search (or Enter), not on every keystroke, so a slow connection is not flooded with requests. */
+function Filters({ params, onApply }: { params: IncidentListParams; onApply: (f: FilterValues) => void }) {
+  const [values, setValues] = useState<FilterValues>({
+    q: params.q,
+    status: params.status,
+    from: params.from,
+    to: params.to,
+  });
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    onApply(values);
+  };
+  const clear = () => {
+    const empty = { q: undefined, status: undefined, from: undefined, to: undefined };
+    setValues(empty);
+    onApply(empty);
+  };
+  return (
+    <form role="search" aria-label="Filter incidents" className={styles.filters} onSubmit={submit}>
+      <TextField
+        label="Incident # contains"
+        type="search"
+        value={values.q ?? ''}
+        onChange={(q) => setValues((v) => ({ ...v, q }))}
+        className={styles.filterWide}
+      />
+      <SelectField
+        label="Status"
+        options={[{ id: '', label: 'All statuses' }, ...statuses.map((s) => ({ id: s, label: s }))]}
+        selectedKey={values.status ?? ''}
+        onSelectionChange={(status) => setValues((v) => ({ ...v, status: status || undefined }))}
+      />
+      <TextField
+        label="Created from"
+        type="date"
+        value={values.from ?? ''}
+        onChange={(from) => setValues((v) => ({ ...v, from: from || undefined }))}
+      />
+      <TextField
+        label="Created to"
+        type="date"
+        value={values.to ?? ''}
+        onChange={(to) => setValues((v) => ({ ...v, to: to || undefined }))}
+      />
+      <div className={styles.filterActions}>
+        <Button type="submit" variant="secondary">
+          <Search aria-hidden="true" />
+          Search
+        </Button>
+        {hasFilters(params) && (
+          <Button variant="quiet" onPress={clear}>
+            <X aria-hidden="true" />
+            Clear
+          </Button>
+        )}
+      </div>
+    </form>
+  );
+}

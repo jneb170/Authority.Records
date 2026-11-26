@@ -1,0 +1,47 @@
+import { formatInstant, resolveLocal, toLocalInput, toOffsetIso } from './zonedTime';
+
+const chicago = 'America/Chicago';
+
+describe('resolveLocal', () => {
+  it('finds the one instant of an ordinary time', () => {
+    const r = resolveLocal('2026-11-26T13:40', chicago);
+    expect(r).toEqual({ kind: 'exact', instant: Date.UTC(2026, 10, 26, 19, 40), offset: -360 });
+  });
+
+  it('finds both instants of a time in the repeated hour (fall back)', () => {
+    const r = resolveLocal('2026-11-01T01:30', chicago);
+    expect(r?.kind).toBe('ambiguous');
+    if (r?.kind !== 'ambiguous') return;
+    expect(r.earlier.offset).toBe(-300); // daylight
+    expect(r.later.offset).toBe(-360); // standard
+  });
+
+  it('flags a time in the skipped hour (spring forward) and gives the shifted instant', () => {
+    const r = resolveLocal('2026-03-08T02:30', chicago);
+    expect(r?.kind).toBe('nonexistent');
+    if (r?.kind !== 'nonexistent') return;
+    expect(toLocalInput(r.shifted.instant, chicago)).toBe('2026-03-08T03:30');
+  });
+
+  it('rejects text that is not a datetime-local value', () => {
+    expect(resolveLocal('26/11/2026 13:40', chicago)).toBeUndefined();
+  });
+});
+
+describe('round trip', () => {
+  it('shows an instant in the zone and writes it back with the same offset', () => {
+    const instant = Date.UTC(2026, 6, 4, 2, 15);
+    const local = toLocalInput(instant, chicago);
+    expect(local).toBe('2026-07-03T21:15');
+    const r = resolveLocal(local, chicago);
+    expect(r?.kind === 'exact' && toOffsetIso(r.instant, r.offset)).toBe('2026-07-03T21:15:00-05:00');
+  });
+});
+
+describe('formatInstant', () => {
+  it('follows the agency clock', () => {
+    const instant = Date.UTC(2026, 10, 26, 19, 40);
+    expect(formatInstant(instant, chicago, '24h')).toContain('13:40');
+    expect(formatInstant(instant, chicago, '12h')).toMatch(/01:40\s?PM/);
+  });
+});

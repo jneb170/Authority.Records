@@ -58,3 +58,30 @@ licence.
   `Modules.Records.UI/wwwroot/lib/bootstrap-icons/LICENSE`.
 - **Changes:** none. To upgrade, replace the files from the new package versions and update
   the versions here.
+
+## The React front end's libraries and fonts
+
+- **What:** the JavaScript, CSS and font files Vite builds from `web/` into
+  `Modules.Records.UI/wwwroot/app/`, served at `/app/` (`Documents/specs/frontend-shell.md`). They
+  bundle these npm packages, at the versions locked in `web/package-lock.json`:
+
+  | Package | Licence |
+  |---|---|
+  | `react`, `react-dom` | MIT |
+  | `react-aria-components` (Adobe) | Apache-2.0 |
+  | `@tanstack/react-router`, `@tanstack/react-query` | MIT |
+  | `react-hook-form`, `@hookform/resolvers` | MIT |
+  | `zod` | MIT |
+  | `openapi-fetch` | MIT |
+  | `lucide-react` (icons) | ISC |
+  | `@fontsource/ibm-plex-sans`, `@fontsource/ibm-plex-mono` (IBM Plex) | SIL Open Font License 1.1 |
+  | `@fontsource-variable/inter` (Inter) | SIL Open Font License 1.1 |
+  | `@fontsource-variable/source-serif-4` (Source Serif 4) | SIL Open Font License 1.1 |
+  | `@fontsource/atkinson-hyperlegible-next` (Atkinson Hyperlegible Next) | SIL Open Font License 1.1 |
+
+- **Source:** the npm registry, installed with `npm ci` from the lockfile.
+- **Licence:** as listed. Each package's full licence text is in its `LICENSE` file in the
+  package (`web/node_modules/<package>/LICENSE` after `npm ci`). The fonts are served unmodified,
+  as the packages ship them, and keep their embedded copyright and licence metadata.
+- **Changes:** none. Only the font weights the design tokens use are imported
+  (`web/src/theme/fonts.ts`).
