@@ -275,9 +275,36 @@ public sealed record FindNameMatchesRequest(
 /// </summary>
 /// <param name="Address">The full address as one line, when it was captured that way.</param>
 /// <param name="Coordinates">"latitude, longitude".</param>
-/// <param name="ExpectedVersion">A save only (a create ignores it): the <c>version</c> the location was read with. A save
-/// over a newer version is a 409 <c>concurrency</c>; left out, the save is not checked.</param>
 public sealed record LocationRequest(
+    string? StreetAddress,
+    string? City,
+    string? StreetNumber = null,
+    Guid? PreDirectionId = null,
+    Guid? StreetTypeId = null,
+    Guid? PostDirectionId = null,
+    Guid? StateId = null,
+    Guid? CountryId = null,
+    string? Zip = null,
+    string? AptSuite = null,
+    string? Coordinates = null,
+    string? CommonPlaceName = null,
+    string? Comments = null,
+    string? Address = null)
+{
+    public CreateLocationCommand ToCommand() => new(
+        StreetAddress ?? string.Empty, City ?? string.Empty, StreetNumber,
+        PreDirectionId, StreetTypeId, PostDirectionId,
+        StateId, CountryId, Zip, AptSuite,
+        Coordinates, CommonPlaceName, Comments, Address);
+}
+
+/// <summary>
+/// A save of a location, sent while holding its lock: the fields of <see cref="LocationRequest"/>, every one replaced
+/// (a field left out is cleared), and the version the location was read with.
+/// </summary>
+/// <param name="ExpectedVersion">The <c>version</c> the location was read with. A save over a newer version is a 409
+/// <c>concurrency</c>; left out, the save is not checked.</param>
+public sealed record UpdateLocationRequest(
     string? StreetAddress,
     string? City,
     string? StreetNumber = null,
@@ -294,13 +321,7 @@ public sealed record LocationRequest(
     string? Address = null,
     Guid? ExpectedVersion = null)
 {
-    public CreateLocationCommand ToCommand() => new(
-        StreetAddress ?? string.Empty, City ?? string.Empty, StreetNumber,
-        PreDirectionId, StreetTypeId, PostDirectionId,
-        StateId, CountryId, Zip, AptSuite,
-        Coordinates, CommonPlaceName, Comments, Address);
-
-    public UpdateLocationDetailsCommand ToUpdateCommand(Guid id) => new(
+    public UpdateLocationDetailsCommand ToCommand(Guid id) => new(
         id, StreetAddress ?? string.Empty, City ?? string.Empty, StreetNumber,
         PreDirectionId, StreetTypeId, PostDirectionId,
         StateId, CountryId, Zip, AptSuite,

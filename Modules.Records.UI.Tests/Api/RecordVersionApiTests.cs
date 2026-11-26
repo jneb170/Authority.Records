@@ -143,7 +143,7 @@ public sealed class RecordVersionApiTests(ApiTestHost host) : IClassFixture<ApiT
 
         foreach (var dto in new[] { "IncidentDto", "ArrestDto", "NameDto", "LocationDto", "NarrativeDto" })
             Assert.True(schemas.GetProperty(dto).GetProperty("properties").TryGetProperty("version", out _), dto);
-        foreach (var request in new[] { "UpdateIncidentRequest", "UpdateArrestRequest", "UpdateNameRequest", "LocationRequest", "UpdateNarrativeRequest" })
+        foreach (var request in new[] { "UpdateIncidentRequest", "UpdateArrestRequest", "UpdateNameRequest", "UpdateLocationRequest", "UpdateNarrativeRequest" })
             Assert.True(schemas.GetProperty(request).GetProperty("properties").TryGetProperty("expectedVersion", out _), request);
     }
 
