@@ -53,3 +53,32 @@ test('a narrative is added, edited under its own lock, and deleted', async ({ pa
   await expect(section.getByText('No narratives on this report yet.')).toBeVisible();
   noErrors();
 });
+
+test('a narrative being added stays on screen when the report leaves edit mode, and can still be added', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/incidents/new');
+  await page.getByRole('textbox', { name: 'Description' }).fill(`Narrative kept ${Date.now()}`);
+  await page.getByRole('button', { name: /Create report/ }).click();
+  await expect(page.getByText('You are editing')).toBeVisible();
+
+  const section = page.getByRole('region', { name: 'Narratives' });
+  const add = section.getByRole('form', { name: 'Add a narrative' });
+  await add.getByRole('textbox', { name: /^Title/ }).fill('Typed before release');
+  await add.getByRole('textbox', { name: /^Narrative/ }).fill('This text must not be lost.');
+
+  // Releasing the report's lock ends edit mode; the narrative's text stays, with a way to add or discard it.
+  await page.getByRole('button', { name: /^Release/ }).click();
+  await expect(page.getByText('You are editing')).toHaveCount(0);
+  await expect(add.getByText('The report left edit mode; your narrative is still here.')).toBeVisible();
+  await expect(add.getByRole('textbox', { name: /^Narrative/ })).toHaveValue('This text must not be lost.');
+
+  await add.getByRole('button', { name: /Add narrative/ }).click();
+  await expect(section.getByRole('article', { name: 'Typed before release' })).toContainText(
+    'This text must not be lost.',
+  );
+  await expect(section.getByRole('form', { name: 'Add a narrative' })).toHaveCount(0);
+  noErrors();
+});
