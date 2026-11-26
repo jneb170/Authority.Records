@@ -1,4 +1,5 @@
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -24,6 +25,11 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
 {
     public async Task<CaseFilingsDto?> Handle(GetCaseFilingsQuery request, CancellationToken cancellationToken)
     {
+        // A case is the follow-up of an incident: reading it needs the incident too (roadmap 1.3).
+        var access = db.Access;
+        if (!access.CanReadCases)
+            return null;
+
         var caseRecord = await db.Cases.AsNoTracking().FirstOrDefaultAsync(c => c.Id == request.CaseId, cancellationToken);
         if (caseRecord is null)
             return null;
@@ -47,7 +53,7 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
         var arrests = await (
                 from link in db.IncidentArrestLinks.AsNoTracking()
                 where link.IncidentId == caseRecord.IncidentId
-                join a in db.Arrests.AsNoTracking() on link.ArrestId equals a.Id
+                join a in db.Arrests.AsNoTracking().WhereVisibleTo(access) on link.ArrestId equals a.Id
                 select new { a.Id, a.RecordNumber, a.ArrestNum, a.ArrestedAt, a.ArrestedAtUtc, a.NameId })
             .ToListAsync(cancellationToken);
         var arrestIds = arrests.Select(a => a.Id).ToList();
@@ -120,11 +126,12 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
                 ? Math.Max(0, (int)(nowUtc - RecordTimes.Instant(arrest.ArrestedAtUtc, arrest.ArrestedAt, clock.TimeZone)).TotalDays)
                 : null;
             var undisclosed = f.TakesDisclosures ? Undisclosed(disclosable.NotYetDisclosedTo(f), f) : [];
+            var hiddenArrest = f.ArrestId is not null && !access.CanReadArrests;
 
             return new CaseFilingDto(
                 f.Id, f.Number, f.Status, CaseFilings.StatusLabel(f.Status),
                 f.DefendantNameId, NameOf(f.DefendantNameId),
-                f.ArrestId, arrest?.ArrestNum, arrest is null ? null : RecordTimes.Instant(arrest.ArrestedAtUtc, arrest.ArrestedAt, clock.TimeZone),
+                hiddenArrest ? null : f.ArrestId, arrest?.ArrestNum, arrest is null ? null : RecordTimes.Instant(arrest.ArrestedAtUtc, arrest.ArrestedAt, clock.TimeZone),
                 f.ProsecutorOfficeId, Label(f.ProsecutorOfficeId) ?? "Prosecutor",
                 f.CustodyStatus, CaseFilings.CustodyLabel(f.CustodyStatus),
                 daysInCustody,
@@ -146,7 +153,8 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
                 f.Disclosures.OrderBy(d => d.Number)
                     .Select(d => new CaseFilingDisclosureDto(d.Number, d.DisclosedAtUtc, UserName(d.CertifiedByUserId), d.ItemCount, d.IsSupplemental))
                     .ToList(),
-                undisclosed);
+                undisclosed,
+                hiddenArrest);
         }).ToList();
 
         return new CaseFilingsDto(

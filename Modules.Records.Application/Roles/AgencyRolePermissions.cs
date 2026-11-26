@@ -8,9 +8,13 @@ namespace Modules.Records.Application.Roles;
 /// Reads an agency's stored roles through a short-lived context and keeps them in <see cref="AgencyRoleCache"/>.
 /// What a stored role holds is always limited to the agency permissions and always includes the role's locked
 /// permissions, whatever the row says, so a hand-edited or out-of-date row cannot grant a Super power or lock the
-/// agency out of its own administration.
+/// agency out of its own administration. <see cref="IsGranted"/> also asks <see cref="IAgencyModules"/>: a permission
+/// of a module the agency switched off is held by nobody.
 /// </summary>
-internal sealed class AgencyRolePermissions(IApplicationDbContextFactory contexts, AgencyRoleCache cache) : IAgencyRolePermissions
+internal sealed class AgencyRolePermissions(
+    IApplicationDbContextFactory contexts,
+    AgencyRoleCache cache,
+    IAgencyModules modules) : IAgencyRolePermissions
 {
     private static readonly HashSet<string> AgencyRoles = new(RoleNames.Agency, StringComparer.Ordinal);
     private static readonly HashSet<string> AgencyPermissions = new(Permissions.Agency, StringComparer.Ordinal);
@@ -24,7 +28,8 @@ internal sealed class AgencyRolePermissions(IApplicationDbContextFactory context
     }
 
     public bool IsGranted(Guid agencyId, string permission, Func<string, bool> isInRole)
-        => RoleNames.All.Any(role => isInRole(role) && For(agencyId, role).Contains(permission));
+        => modules.Allows(agencyId, permission)
+           && RoleNames.All.Any(role => isInRole(role) && For(agencyId, role).Contains(permission));
 
     public void Invalidate(Guid agencyId) => cache.Invalidate(agencyId);
 

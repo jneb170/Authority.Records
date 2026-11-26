@@ -52,6 +52,8 @@ public sealed class ExportFilingPacketHandler(
                 .Select(p => p.Content)
                 .FirstOrDefaultAsync(cancellationToken)
                 ?? throw new InvalidOperationException("The packet for that disclosure was not stored.");
+            // The stored packet is the record of what was disclosed to the prosecutor, so it is exported as stored to
+            // anyone who may print this case's packets, whatever they can read now (roadmap 1.3, decided in the spec).
             packet = FilingPacket.Deserialize(stored);
         }
         else

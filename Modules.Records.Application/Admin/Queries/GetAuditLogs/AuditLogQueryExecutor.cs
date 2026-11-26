@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.ReadModels;
 
 namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
@@ -12,7 +13,8 @@ internal static class AuditLogQueryExecutor
         IQueryable<AuditLogReadModel> query,
         AuditLogSearchRequest request,
         IUserLookupService userLookupService,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        RecordAccess? linkAccess = null)
     {
         var pageNumber = Math.Max(1, request.PageNumber);
         var pageSize = Math.Clamp(request.PageSize, 10, 200);
@@ -59,7 +61,7 @@ internal static class AuditLogQueryExecutor
         // name another agency's record, whose number the reader must not learn from the link (roadmap 1.4).
         static bool Linkable(AuditLogReadModel row) =>
             row.Category == AuditCategories.Change || row.Outcome == AuditOutcomes.Succeeded;
-        var recordLinks = await LoadRecordLinksAsync(db, rows.Where(Linkable).ToList(), cancellationToken);
+        var recordLinks = await LoadRecordLinksAsync(db, rows.Where(Linkable).ToList(), linkAccess, cancellationToken);
 
         // An access row is linked only to a record in the actor's own jurisdiction and, for an agency's record, agency:
         // a read that succeeded is not proof the reader may see the record (a query with a looser filter), and the
@@ -269,13 +271,19 @@ internal static class AuditLogQueryExecutor
     private static async Task<Dictionary<Guid, (long RecordNumber, string NavigationUrl, Guid JurisdictionId, Guid? AgencyId)>> LoadRecordLinksAsync(
         IApplicationDbContext db,
         IReadOnlyList<AuditLogReadModel> rows,
+        RecordAccess? access,
         CancellationToken cancellationToken)
     {
         var links = new Dictionary<Guid, (long RecordNumber, string NavigationUrl, Guid JurisdictionId, Guid? AgencyId)>();
 
+        // A reader is linked only to records they may read (roadmap 1.3: its module on, its read permission held);
+        // Super's search passes no access and links every record.
+        IQueryable<T> Visible<T>(IQueryable<T> query, Func<IQueryable<T>, RecordAccess, IQueryable<T>> filter) =>
+            access is null ? query : filter(query, access);
+
         await AddLinksAsync(
             rows, "Incident",
-            ids => db.IncidentReadModels
+            ids => Visible(db.IncidentReadModels, static (q, a) => q.WhereVisibleTo(a))
                 .Where(x => ids.Contains(x.Id))
                 .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId)),
             "/incidents/",
@@ -284,7 +292,7 @@ internal static class AuditLogQueryExecutor
 
         await AddLinksAsync(
             rows, "Arrest",
-            ids => db.ArrestReadModels
+            ids => Visible(db.ArrestReadModels, static (q, a) => q.WhereVisibleTo(a))
                 .Where(x => ids.Contains(x.Id))
                 .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId)),
             "/arrests/",
@@ -293,7 +301,7 @@ internal static class AuditLogQueryExecutor
 
         await AddLinksAsync(
             rows, "Citation",
-            ids => db.CitationReadModels
+            ids => Visible(db.CitationReadModels, static (q, a) => q.WhereVisibleTo(a))
                 .Where(x => ids.Contains(x.Id))
                 .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId)),
             "/citations/",
@@ -302,7 +310,7 @@ internal static class AuditLogQueryExecutor
 
         await AddLinksAsync(
             rows, "Name",
-            ids => db.NameReadModels
+            ids => Visible(db.NameReadModels, static (q, a) => q.WhereVisibleTo(a))
                 .Where(x => ids.Contains(x.Id))
                 .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, null)),
             "/names/",
@@ -311,7 +319,7 @@ internal static class AuditLogQueryExecutor
 
         await AddLinksAsync(
             rows, "Location",
-            ids => db.LocationReadModels
+            ids => Visible(db.LocationReadModels, static (q, a) => q.WhereVisibleTo(a))
                 .Where(x => ids.Contains(x.Id))
                 .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, null)),
             "/locations/",

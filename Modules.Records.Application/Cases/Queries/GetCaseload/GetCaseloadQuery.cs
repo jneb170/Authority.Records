@@ -31,7 +31,7 @@ public sealed class GetCaseloadHandler(
 
         var open = await db.CaseReadModels.AsNoTracking()
             .Where(c => c.JurisdictionId == tenantProvider.GetJurisdictionId())
-            .WhereAgencyScoped(agencyId)
+            .WhereVisibleTo(db.Access)
             .Listed()
             .Where(c => c.PrimaryInvestigatorUserId != null && c.Status != suspended && c.Status != closed)
             .ToListAsync(cancellationToken);

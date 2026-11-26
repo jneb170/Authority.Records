@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common;
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
@@ -82,6 +83,10 @@ public static class FilingPacketBuilder
         var arrest = filing.ArrestId is { } arrestId
             ? await db.Arrests.AsNoTracking().FirstOrDefaultAsync(a => a.Id == arrestId, cancellationToken)
             : null;
+        // The packet is what the prosecutor is given, so it is never built without an arrest it names: a user who
+        // cannot read arrests (roadmap 1.3) is refused rather than handed a packet that silently leaves it out.
+        if (arrest is not null && !db.Access.CanReadArrests)
+            throw new InvalidOperationException(CaseFilingSupport.HiddenArrest);
 
         var nameIds = involvements.Select(i => i.NameId).Append(filing.DefendantNameId).Distinct().ToList();
         var names = await db.Names.AsNoTracking()

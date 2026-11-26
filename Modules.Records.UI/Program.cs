@@ -264,6 +264,9 @@ await Modules.Records.UI.Setup.SuperUserBootstrapper.RunAsync(
 if (app.Configuration.GetValue("Demo:Enabled", true))
 {
     var demoLogger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("DemoSeeder");
+
+    // A mistyped module key must stop the demo, not leave an unfinished module showing (roadmap 1.3).
+    Modules.Records.UI.Demo.DemoModules.Parse(app.Configuration[Modules.Records.UI.Demo.DemoModules.ConfigKey]);
     await DemoSeeder.SeedAsync(app.Services, demoLogger);
 }
 

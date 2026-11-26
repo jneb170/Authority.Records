@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
@@ -262,6 +263,14 @@ internal static class AuditLogEntryFactory
             var reset = role.FollowsDefault ? " It now follows the default." : "";
             return new AuditLogMetadata("Warning", "Role", "PermissionsChanged",
                 Truncate($"Role {role.RoleName} changed: {change}.{reset}", AuditMessageMaxLength));
+        }
+
+        // A module switched on or off names it, so the log shows when a whole area appeared or disappeared (1.3).
+        if (domainEvent is AgencyModuleChangedDomainEvent module)
+        {
+            var name = ModuleCatalog.Find(module.ModuleKey)?.Name ?? module.ModuleKey;
+            return new AuditLogMetadata("Warning", "Module", module.IsEnabled ? "SwitchedOn" : "SwitchedOff",
+                $"Module {name} switched {(module.IsEnabled ? "on" : "off")}.");
         }
 
         if (domainEvent is PicklistCodeTableImportedDomainEvent imported)

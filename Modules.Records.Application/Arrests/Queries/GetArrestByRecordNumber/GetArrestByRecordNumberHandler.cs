@@ -22,7 +22,7 @@ public sealed class GetArrestByRecordNumberHandler : IRequestHandler<GetArrestBy
     {
         var rm = await _dbContext.ArrestReadModels
             .AsNoTracking()
-            .WhereAgencyScoped(_tenantProvider.GetAgencyId())
+            .WhereVisibleTo(_dbContext.Access)
             .FirstOrDefaultAsync(a => a.RecordNumber == request.RecordNumber, cancellationToken);
 
         if (rm is null)
