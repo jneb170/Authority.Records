@@ -4,6 +4,7 @@ import { createRoute } from '@tanstack/react-router';
 import { pageSizes } from '../../components/Pager';
 import { signedInRoute } from '../../routes/base';
 import { z } from 'zod';
+import { IncidentByNumberScreen } from './IncidentByNumberScreen';
 import { IncidentCreateScreen } from './IncidentCreateScreen';
 import { IncidentListScreen } from './IncidentListScreen';
 import { IncidentScreen } from './IncidentScreen';
@@ -29,6 +30,7 @@ const listSearch = z.object({
     .optional()
     .catch(undefined),
   desc: z.boolean().optional().catch(undefined),
+  deleted: z.boolean().optional().catch(undefined),
   page: z.number().int().min(1).optional().catch(undefined),
   size: z
     .number()
@@ -77,4 +79,13 @@ const detail = createRoute({
   },
 });
 
-export const incidentRoutes = [list, create, detail] as const;
+const byNumber = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/incidents/by-number/$recordNumber',
+  component: function IncidentByNumberRoute() {
+    const { recordNumber } = byNumber.useParams();
+    return <IncidentByNumberScreen recordNumber={recordNumber} />;
+  },
+});
+
+export const incidentRoutes = [list, create, byNumber, detail] as const;

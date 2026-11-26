@@ -32,6 +32,7 @@ import {
   saveIncident,
   type Incident,
 } from './api';
+import { DuplicateWarning } from './DuplicateWarning';
 import { incidentEditability } from './editability';
 import { takeHandover } from './handover';
 import { LifecycleBar } from './LifecycleBar';
@@ -55,6 +56,7 @@ import {
   incidentFormSchema,
   incidentLimits,
   occurredOnValues,
+  occurredOnIso,
   toUpdateRequest,
   withLatest,
   type IncidentFormValues,
@@ -483,6 +485,18 @@ function IncidentEditor({
             </div>
           </section>
 
+          {editing && incident.status === 'Draft' && (
+            <DuplicateWarning
+              request={{
+                cfsNumber: watch('cfsNum'),
+                locationId: location.value,
+                occurredOn: occurredOnIso(watch(), zone, settings),
+                excludeIncidentId: incident.id,
+              }}
+              zone={zone}
+              clock={clock}
+            />
+          )}
           <section className={styles.card} aria-labelledby="sec-offenses">
             <h2 id="sec-offenses" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
               Offenses

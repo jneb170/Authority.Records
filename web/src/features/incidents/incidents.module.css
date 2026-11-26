@@ -411,3 +411,16 @@
   outline: var(--focus-ring-width) solid var(--color-focus);
   outline-offset: var(--focus-ring-offset);
 }
+
+.listMode {
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.inlineIcon {
+  width: 0.875rem;
+  height: 0.875rem;
+  margin-left: var(--space-1);
+  vertical-align: -0.1em;
+}

@@ -17,7 +17,13 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { SelectField, TextField } from '../../components/fields';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
-import { incidentListQuery, IncidentSort, type Incident, type IncidentListParams } from './api';
+import {
+  deletedIncidentListQuery,
+  incidentListQuery,
+  IncidentSort,
+  type Incident,
+  type IncidentListParams,
+} from './api';
 import styles from './incidents.module.css';
 
 const statuses = ['Draft', 'Open', 'Closed', 'Archived', 'Voided'];
@@ -26,8 +32,13 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
   const navigate = useNavigate({ from: '/incidents' });
   const user = useCurrentUser();
   const { data: settings, error: settingsError } = useAgencySettings();
-  const { data, error, isFetching } = useQuery(incidentListQuery(params));
   const canCreate = hasPermission(user, Permissions.incidentWrite);
+  // The deleted list is for incident.delete, as on the classic list; the server refuses it to anyone else.
+  const canSeeDeleted = hasPermission(user, Permissions.incidentDelete);
+  const deleted = Boolean(params.deleted) && canSeeDeleted;
+  const current = useQuery({ ...incidentListQuery(params), enabled: !deleted });
+  const removed = useQuery({ ...deletedIncidentListQuery(params), enabled: deleted });
+  const { data, error, isFetching } = deleted ? removed : current;
 
   const update = (change: Partial<IncidentListParams>) => void navigate({ search: (prev) => ({ ...prev, ...change }) });
 
@@ -92,7 +103,9 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
       <PageHeader
         eyebrow="Records"
         title="Incidents"
-        meta={page ? `${page.totalCount.toLocaleString()} incident reports` : 'Incident reports'}
+        meta={
+          page ? `${page.totalCount.toLocaleString()} ${deleted ? 'deleted ' : ''}incident reports` : 'Incident reports'
+        }
         actions={
           canCreate && (
             <Link className={styles.primaryLink} to="/incidents/new">
@@ -105,6 +118,22 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
       />
       {settingsError !== undefined && settingsError !== null && (
         <ProblemMessage error={settingsError} action="Could not load your agency's settings" />
+      )}
+      {canSeeDeleted && (
+        <p className={styles.listMode}>
+          {deleted ? (
+            <>
+              Showing deleted reports. Open one to restore it.{' '}
+              <Link to="/incidents" search={(prev) => ({ ...prev, deleted: undefined, page: 1 })}>
+                Show current reports
+              </Link>
+            </>
+          ) : (
+            <Link to="/incidents" search={(prev) => ({ ...prev, deleted: true, page: 1 })}>
+              Show deleted reports
+            </Link>
+          )}
+        </p>
       )}
       {/* Keyed on the URL's filters, so Back and Forward show the filters of the list they restore. */}
       <Filters
@@ -125,7 +154,13 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
             sort={{ key: params.sort, descending: params.desc }}
             onSortChange={(s) => update({ sort: s.key, desc: s.descending, page: 1 })}
             isLoading={isFetching}
-            empty={hasFilters(params) ? 'No incidents match your filters.' : 'No incidents yet.'}
+            empty={
+              hasFilters(params)
+                ? 'No incidents match your filters.'
+                : deleted
+                  ? 'No deleted incidents.'
+                  : 'No incidents yet.'
+            }
           />
           {page && (
             <Pager

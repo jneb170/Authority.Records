@@ -26,6 +26,8 @@ export interface IncidentListParams {
   desc: boolean;
   page: number;
   size: number;
+  /** The deleted reports instead of the current ones (incident.delete). */
+  deleted?: boolean | undefined;
 }
 
 /** The server's sort keys (IncidentListSortFields). */

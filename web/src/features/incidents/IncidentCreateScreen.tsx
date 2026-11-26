@@ -23,7 +23,15 @@ import { formatInstant, resolveLocal, utcInstant } from '../../time/zonedTime';
 import { createIncident, incidentKeys, incidentListQuery, saveIncident, type Charge } from './api';
 import { startReport, type StartReportOutcome } from './createIncident';
 import { handOver } from './handover';
-import { incidentFormSchema, incidentLimits, occurredOnChoices, type IncidentFormValues } from './incidentForm';
+import {
+  incidentFormSchema,
+  incidentLimits,
+  occurredOnChoices,
+  occurredOnIso,
+  type IncidentFormValues,
+} from './incidentForm';
+import { DuplicateWarning } from './DuplicateWarning';
+import type { PossibleDuplicate } from './api';
 import { LocationPicker } from './LocationPicker';
 import { OffensesSection } from './OffensesSection';
 import { noStagedCharges, occurredOnDate, stageAdd, stageRemove, type StagedCharges } from './offenses';
@@ -148,10 +156,19 @@ function StartReportForm({ settings }: { settings: AgencySettings }) {
   }, [leaving, destination, navigate]);
 
   // Set synchronously, so a second press before the re-render (busy is state, read from this render) cannot POST again.
+  // Matches of the possible-duplicate check: Create asks once while any are on screen, as the classic page does.
+  const [duplicates, setDuplicates] = useState<PossibleDuplicate[]>([]);
+  // A ref: "Create anyway" submits at once, before a re-render would show a state change.
+  const duplicatesConfirmed = useRef(false);
+  const [askDuplicates, setAskDuplicates] = useState(false);
   const inFlight = useRef(false);
   const submit = handleSubmit(
     async (values) => {
       if (inFlight.current || busy || uncertain || noId !== undefined) return;
+      if (duplicates.length > 0 && !duplicatesConfirmed.current) {
+        setAskDuplicates(true);
+        return;
+      }
       inFlight.current = true;
       setBusy(true);
       setProblem(undefined);
@@ -209,7 +226,10 @@ function StartReportForm({ settings }: { settings: AgencySettings }) {
           place and offenses were not saved.{' '}
           {noId > 0 ? (
             <>
-              <a href={`/incidents/${noId}`}>Open incident {noId}</a> and add them there.
+              <Link to="/incidents/by-number/$recordNumber" params={{ recordNumber: String(noId) }}>
+                Open incident {noId}
+              </Link>{' '}
+              and add them there.
             </>
           ) : (
             'Find it among your drafts and add them there.'
@@ -334,6 +354,39 @@ function StartReportForm({ settings }: { settings: AgencySettings }) {
           />
         </section>
 
+        <DuplicateWarning
+          request={{
+            cfsNumber: watch('cfsNum'),
+            locationId: location.value,
+            occurredOn: occurredOnIso(watch(), zone, settings),
+          }}
+          zone={zone}
+          clock={settings.timeDisplayFormat}
+          onMatches={(m) => {
+            setDuplicates(m);
+            duplicatesConfirmed.current = false;
+            setAskDuplicates(false);
+          }}
+        />
+        {askDuplicates && (
+          <StatusMessage
+            kind="warning"
+            title="Create this report anyway?"
+            actions={
+              <Button
+                onPress={() => {
+                  duplicatesConfirmed.current = true;
+                  setAskDuplicates(false);
+                  void submit();
+                }}
+              >
+                Create anyway: it is a different call, or I have checked
+              </Button>
+            }
+          >
+            The reports above may be of the same call. Open them to check before creating another.
+          </StatusMessage>
+        )}
         <div className={styles.formActions}>
           <Button type="submit" variant="primary" isDisabled={busy || uncertain || noId !== undefined}>
             <FilePlus2 aria-hidden="true" />
