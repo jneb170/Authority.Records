@@ -26,7 +26,7 @@ Keep this list current. A restarted session picks up from the first unchecked li
 - [x] **Report** the moment `frontend-conventions/SKILL.md` is on `master` (reported 2026-11-26).
 
 **Item finished.** Left for later items: incident creation, offenses, people, narratives, NIBRS and lifecycle
-actions in React (they link to the Blazor pages); lock takeover in the banner once the API has it (1.25 slice A);
+actions in React (they link to the Blazor pages); lock takeover in the banner (built since, in `LockBanner`, once the API had it);
 the map key and start point in `/agency/settings` (1.25 slice F); a render test of `IncidentScreen` with server
 validation errors; a Docker image build check (not run locally: Docker Hub rate limit).
 
@@ -279,9 +279,10 @@ check.
   user's own actions, and every 30 seconds only while the user has given input in the last
   two minutes (see [No background keep-alive](#sign-in-and-the-session)). A SignalR hub is
   not needed for the shell.
-- **Lock takeover** (#127, a supervisor with `LockTakeoverRoles`) has no API endpoint. The
-  shell's lock banner links to the Blazor record page for it until one exists (see
-  [API gaps](#api-gaps)).
+- **Lock takeover** (#127, a supervisor with `LockTakeoverRoles`) is in the lock banner, over
+  `POST /{id}/lock/take-over`, for every record type the API has it for; the banner links to
+  the Blazor record page only for a type it has not. How a screen gets it:
+  `.claude/skills/frontend-conventions/SKILL.md`, "Record locks".
 - **Escape** releases the lock only when no popover, menu or dialog consumed the key.
 
 ## Forms and validation
@@ -351,8 +352,7 @@ session:
   same values for any signed-in user); tenant from the principal.
 - **`GET /api/v1/auth/options`**, anonymous: whether the demo sign-in is offered
   (`Demo:Enabled`). Nothing else.
-- **Lock takeover** over HTTP: not built by the shell; the shell links to the Blazor page.
-  Listed for the API session.
+- **Lock takeover** over HTTP: built in 1.25 slice A, and the banner uses it (see above).
 
 ## Effect on other tracks
 
