@@ -16,6 +16,7 @@ const mock = vi.hoisted(() => ({
   acquire: vi.fn(async () => undefined),
   renew: vi.fn(async () => undefined),
   release: vi.fn(async () => undefined),
+  takeOver: vi.fn<(reason: string) => Promise<void>>(),
 }));
 
 vi.mock('@tanstack/react-router', () => ({ useBlocker: () => ({ status: 'idle' }) }));
@@ -31,6 +32,7 @@ vi.mock('./api', async (original) => ({
     acquire: mock.acquire,
     renew: mock.renew,
     release: mock.release,
+    takeOver: mock.takeOver,
     releaseUrl: `/api/v1/narratives/${id}/lock`,
   }),
 }));
@@ -104,6 +106,7 @@ beforeEach(() => {
   mock.acquire.mockResolvedValue(undefined);
   mock.renew.mockResolvedValue(undefined);
   mock.release.mockResolvedValue(undefined);
+  mock.takeOver.mockResolvedValue(undefined);
   mock.list.mockResolvedValue([narrative()]);
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -168,6 +171,47 @@ describe('NarrativesSection refusals', () => {
     expect(await screen.findByText(/Not allowed/)).toBeInTheDocument();
     expect(text).toHaveValue('Officer arrived. Refused.');
     expect(screen.getByRole('form', { name: /Edit the narrative/ })).toBeInTheDocument();
+  });
+});
+
+describe('NarrativesSection lock take-over', () => {
+  const held = (canTakeOver: boolean) =>
+    new ApiProblem(409, {
+      title: 'Locked',
+      status: 409,
+      code: 'record.locked',
+      detail: 'Officer Two is editing this narrative.',
+      lockedBy: { userId: 'u2', displayName: 'Officer Two' },
+      canTakeOver,
+    });
+
+  it('offers no take-over when the refusal does not allow one', async () => {
+    mock.acquire.mockRejectedValue(held(false));
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: /Edit/ }));
+    expect(await screen.findByText('Officer Two is editing this narrative.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Take over the lock' })).not.toBeInTheDocument();
+  });
+
+  it('takes over with a reason, then edits from the newest version', async () => {
+    // Refused on Edit, still theirs when the take-over asks, then this user's.
+    mock.acquire.mockRejectedValueOnce(held(true)).mockRejectedValueOnce(held(true)).mockResolvedValue(undefined);
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: /Edit/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Take over the lock' }));
+
+    const dialog = await screen.findByRole('dialog', { name: /Take over Officer Two’s lock/ });
+    mock.list.mockResolvedValue([narrative({ version: 'v2', content: 'Saved by Officer Two.' })]);
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /^Reason/ }), 'Shift change');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Take over and edit' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(mock.takeOver).toHaveBeenCalledWith('Shift change');
+    const editor = screen.getByRole('form', { name: /Edit the narrative/ });
+    const text = within(editor).getByRole('textbox', { name: /^Narrative/ });
+    await waitFor(() => expect(text).not.toHaveAttribute('readonly'));
+    expect(text).toHaveValue('Saved by Officer Two.');
+    await waitFor(() => expect(within(editor).getByRole('textbox', { name: /^Title/ })).toHaveFocus());
   });
 });
 
