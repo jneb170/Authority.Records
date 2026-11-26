@@ -1,5 +1,7 @@
 using MediatR;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.PropertyItems.Commands.SoftDeletePropertyItem;
@@ -25,6 +27,13 @@ public sealed class SoftDeletePropertyItemHandler : IRequestHandler<SoftDeletePr
     public async Task Handle(SoftDeletePropertyItemCommand request, CancellationToken cancellationToken)
     {
         var item = await PropertyItemRules.FindAsync(_dbContext, _tenantProvider, request.PropertyItemId, cancellationToken);
+
+        // Someone is editing it, perhaps in another agency: their save would land on a deleted item.
+        var timeout = await LockTimeoutResolver.ResolveAsync(
+            _dbContext, item.LockedByAgencyId ?? _tenantProvider.GetAgencyId(), cancellationToken);
+        if (item.IsLockedByAnother(_tenantProvider.GetUserId(), timeout))
+            throw new DomainException("record.locked", "Someone is editing this property item. Try again when they have finished.");
+
         item.SoftDelete(_tenantProvider.GetUserId());
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

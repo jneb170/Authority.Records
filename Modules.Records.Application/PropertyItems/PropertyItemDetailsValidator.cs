@@ -32,8 +32,16 @@ public sealed class PropertyItemDetailsValidator : AbstractValidator<PropertyIte
             .Empty()
             .When(x => x.SerialNumberState != PropertySerialStates.Known)
             .WithMessage("A serial number is recorded only when its state is Known.");
-        RuleFor(x => x.SerialNumber).MaximumLength(PropertyItem.SerialNumberAsMarkedMaxLength);
-        RuleFor(x => x.OwnerAppliedNumber).MaximumLength(PropertyItem.SerialNumberAsMarkedMaxLength);
+        RuleFor(x => x.SerialNumber)
+            .MaximumLength(PropertyItem.SerialNumberAsMarkedMaxLength)
+            .Must(s => PropertyNumbers.Normalize(s) is not { Length: > PropertyItem.SerialNumberMaxLength })
+            .WithMessage($"A serial number cannot have more than {PropertyItem.SerialNumberMaxLength} letters and digits.");
+        RuleFor(x => x.OwnerAppliedNumber)
+            .MaximumLength(PropertyItem.SerialNumberAsMarkedMaxLength)
+            .Must(s => string.IsNullOrWhiteSpace(s) || PropertyNumbers.Normalize(s) is not null)
+            .WithMessage("An owner-applied number must have at least one letter or digit.")
+            .Must(s => PropertyNumbers.Normalize(s) is not { Length: > PropertyItem.SerialNumberMaxLength })
+            .WithMessage($"An owner-applied number cannot have more than {PropertyItem.SerialNumberMaxLength} letters and digits.");
 
         RuleFor(x => x.IsIdentifiable)
             .Equal(true)

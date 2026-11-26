@@ -1,15 +1,19 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.PropertyItems.Commands.RestorePropertyItem;
 
-/// <summary>Restores a deleted property item.</summary>
+/// <summary>
+/// Restores a deleted property item and returns its cross-references: while it was deleted the same
+/// item may have been entered again, and restoring it makes the pair live.
+/// </summary>
 [RequiresPermission(Permissions.PropertyDelete)]
-public sealed record RestorePropertyItemCommand(Guid PropertyItemId) : IRequest;
+public sealed record RestorePropertyItemCommand(Guid PropertyItemId) : IRequest<IReadOnlyList<PropertyMatchCandidateDto>>;
 
-public sealed class RestorePropertyItemHandler : IRequestHandler<RestorePropertyItemCommand>
+public sealed class RestorePropertyItemHandler : IRequestHandler<RestorePropertyItemCommand, IReadOnlyList<PropertyMatchCandidateDto>>
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
@@ -20,7 +24,7 @@ public sealed class RestorePropertyItemHandler : IRequestHandler<RestoreProperty
         _tenantProvider = tenantProvider;
     }
 
-    public async Task Handle(RestorePropertyItemCommand request, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<PropertyMatchCandidateDto>> Handle(RestorePropertyItemCommand request, CancellationToken cancellationToken)
     {
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         // Only the soft-delete filter is lifted: another agency's item that cannot be told apart
@@ -32,5 +36,9 @@ public sealed class RestorePropertyItemHandler : IRequestHandler<RestoreProperty
 
         item.Restore(_tenantProvider.GetUserId());
         await _dbContext.SaveChangesAsync(cancellationToken);
+
+        var scored = await new PropertyMatchFinder(_dbContext).FindAsync(
+            jurisdictionId, PropertyMatchFinder.ProfileOf(item), item.Id, cancellationToken);
+        return scored.Take(PropertyMatchFinder.MaxCandidatesReturned).Select(PropertyMatchFinder.ToDto).ToList();
     }
 }

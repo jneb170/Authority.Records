@@ -356,8 +356,9 @@ public sealed class LockCleanupService
                 expiredAtUtc,
                 r.LockedByUserId,
                 r.LockedAtUtc,
-                // Incidents, arrests and citations are agency-owned; name and location locks
-                // are on the shared master index, so their rows stay jurisdiction-wide (#118).
+                // Incidents, arrests and citations are agency-owned; name, location and property
+                // locks are on the shared master index, so their rows stay jurisdiction-wide (#118),
+                // except a property item that cannot be told apart, which is its agency's (1.10, D6).
                 agencyId: aggregateType is "Incident" or "Arrest" or "Citation" ? r.AgencyId : r.AuditAgencyId));
 
     // -----------------------------------------------------------------------

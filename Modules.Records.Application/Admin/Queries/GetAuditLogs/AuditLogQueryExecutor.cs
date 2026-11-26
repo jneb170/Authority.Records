@@ -168,6 +168,13 @@ internal static class AuditLogQueryExecutor
             ids,
             cancellationToken);
 
+        // Property items (roadmap 1.10). No record link yet: the item's screen comes with the React
+        // front end. The read model's filters keep another agency's hidden items out.
+        await AddAggregateIdsAsync(
+            db.PropertyItemReadModels.Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
+            ids,
+            cancellationToken);
+
         return ids;
     }
 

@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261126161340_AddPropertyIndex")]
+    [Migration("20261126164211_AddPropertyIndex")]
     partial class AddPropertyIndex
     {
         /// <inheritdoc />
@@ -5135,7 +5135,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT");
 
                     b.Property<long>("RecordNumber")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")
                         .HasAnnotation("SqlServer:IdentityIncrement", 1)
                         .HasAnnotation("SqlServer:IdentitySeed", 40000L)

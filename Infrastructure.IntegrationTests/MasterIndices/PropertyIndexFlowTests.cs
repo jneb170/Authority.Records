@@ -257,7 +257,7 @@ public sealed class PropertyIndexFlowTests : MasterIndexHarness
         var page = await Send(new SearchPropertyBySerialQuery("8812"));
         Assert.Equal(item.Id, Assert.Single(page.Items).Id);
 
-        await Assert.ThrowsAnyAsync<Exception>(() => Send(new SearchPropertyBySerialQuery("881")));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new SearchPropertyBySerialQuery("881")));
     }
 
     [Fact]
@@ -269,7 +269,7 @@ public sealed class PropertyIndexFlowTests : MasterIndexHarness
         Assert.True((await Send(new GetPropertyItemByIdQuery(item.Id)))!.IsLocked);
 
         ActAs(UserB, AgencyB);
-        await Assert.ThrowsAnyAsync<Exception>(
+        await Assert.ThrowsAsync<Modules.Records.Domain.Common.Exceptions.DomainException>(
             () => Send(new UpdatePropertyItemDetailsCommand(item.Id, Laptop() with { Color = "Gold" })));
 
         ActAs(UserA, AgencyA);
@@ -288,9 +288,26 @@ public sealed class PropertyIndexFlowTests : MasterIndexHarness
         Assert.Null(await Send(new GetPropertyItemByIdQuery(item.Id)));
         Assert.Equal(0, (await Send(new GetPropertyItemsPageQuery())).TotalCount);
 
-        await Send(new RestorePropertyItemCommand(item.Id));
+        await SetDuplicateModeAsync(AgencyA, PropertyDuplicateMatchModes.Advise);
+        var again = await Send(new CreatePropertyItemCommand(Laptop()));
+
+        var crossReferences = await Send(new RestorePropertyItemCommand(item.Id));
+        Assert.Equal(again.Id, Assert.Single(crossReferences).PropertyItemId);
         Assert.NotNull(await Send(new GetPropertyItemByIdQuery(item.Id)));
-        Assert.Equal(1, (await Send(new GetPropertyItemsPageQuery())).TotalCount);
+        Assert.Equal(2, (await Send(new GetPropertyItemsPageQuery())).TotalCount);
+    }
+
+    [Fact]
+    public async Task Delete_WhileAnotherUserEditsTheItem_IsRefused()
+    {
+        ActAs(UserA, AgencyA);
+        var item = await Send(new CreatePropertyItemCommand(Laptop()));
+        await Send(new AcquirePropertyItemLockCommand(item.Id));
+
+        ActAs(UserB, AgencyB);
+        await Assert.ThrowsAsync<Modules.Records.Domain.Common.Exceptions.DomainException>(
+            () => Send(new SoftDeletePropertyItemCommand(item.Id)));
+        Assert.NotNull(await Send(new GetPropertyItemByIdQuery(item.Id)));
     }
 
     [Fact]
@@ -314,6 +331,59 @@ public sealed class PropertyIndexFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task AReplayedCreateAfterDelete_DoesNotBringTheRowBack()
+    {
+        ActAs(UserA, AgencyA);
+        var item = await Send(new CreatePropertyItemCommand(Laptop()));
+        await Send(new SoftDeletePropertyItemCommand(item.Id));
+
+        await Publish(new Modules.Records.Domain.DomainEvents.PropertyItemCreatedDomainEvent(item.Id, JurisdictionId));
+
+        await using var db = CreateDb();
+        Assert.False(await db.PropertyItemReadModels.IgnoreQueryFilters().AnyAsync(r => r.Id == item.Id));
+    }
+
+    [Fact]
+    public async Task RestoringAnItemThatIsNotDeleted_ChangesNothing()
+    {
+        ActAs(UserA, AgencyA);
+        var item = await Send(new CreatePropertyItemCommand(Laptop()));
+
+        await Send(new RestorePropertyItemCommand(item.Id));
+
+        await using var db = CreateDb();
+        Assert.False(await db.OutboxMessages.AnyAsync(o => o.AggregateId == item.Id && o.Type.Contains("Restored")));
+    }
+
+    [Fact]
+    public async Task AnotherAgencysLiveLock_IsJudgedByTheHoldersTimeout()
+    {
+        // Agency B times locks out after 60 seconds, agency A keeps the 10-minute default. A lock A
+        // took two minutes ago is live by A's measure, so B must not simply acquire over it.
+        await using (var db = CreateDb())
+        {
+            db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyB, ConfigurationKeys.LockTimeoutSeconds, "60"));
+            await db.SaveChangesAsync();
+        }
+
+        ActAs(UserA, AgencyA);
+        var item = await Send(new CreatePropertyItemCommand(Laptop()));
+        await Send(new AcquirePropertyItemLockCommand(item.Id));
+        await using (var db = CreateDb())
+        {
+            await db.PropertyItems.Where(p => p.Id == item.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.LockedAtUtc, DateTime.UtcNow.AddMinutes(-2)));
+        }
+
+        ActAs(UserB, AgencyB);
+        await Assert.ThrowsAsync<Modules.Records.Domain.Common.Exceptions.DomainException>(
+            () => Send(new AcquirePropertyItemLockCommand(item.Id)));
+
+        await using (var db = CreateDb())
+            Assert.Equal(UserA, (await db.PropertyItems.SingleAsync(p => p.Id == item.Id)).LockedByUserId);
+    }
+
+    [Fact]
     public async Task OutboxAndAudit_HoldNoSerialOrOwnerAppliedNumber()
     {
         ActAs(UserA, AgencyA);
@@ -330,6 +400,12 @@ public sealed class PropertyIndexFlowTests : MasterIndexHarness
             Assert.DoesNotContain("TXDL5550", p);
         });
         var audit = await db.AuditLogReadModels.Where(a => a.AggregateId == item.Id).Select(a => a.Payload).ToListAsync();
-        Assert.All(audit, p => Assert.DoesNotContain("TXDL5550", p));
+        Assert.NotEmpty(audit);
+        Assert.All(audit, p =>
+        {
+            Assert.DoesNotContain("C02XK1234", p);
+            Assert.DoesNotContain("ZZQ987654", p);
+            Assert.DoesNotContain("TXDL5550", p);
+        });
     }
 }

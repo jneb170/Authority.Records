@@ -44,6 +44,8 @@ internal sealed class RecordLockStateResolver(IApplicationDbContextFactory dbFac
         // The paged list queries (issue #130): only the rows on the page are checked.
         typeof(PagedResult<IncidentDto>), typeof(PagedResult<ArrestDto>), typeof(PagedResult<CitationDto>),
         typeof(PagedResult<NameDto>), typeof(PagedResult<LocationDto>), typeof(PagedResult<NarrativeDto>),
+        // The property index's list and serial search (roadmap 1.10).
+        typeof(PagedResult<PropertyItemListItemDto>),
     ];
 
     /// <summary>True when a query response of this declared type carries record lock state.</summary>
@@ -96,6 +98,14 @@ internal sealed class RecordLockStateResolver(IApplicationDbContextFactory dbFac
 
     public async Task<PagedResult<NarrativeDto>> ApplyAsync(PagedResult<NarrativeDto> page, CancellationToken ct) =>
         page with { Items = await ApplyAsync(page.Items, ct) };
+
+    public async Task<PagedResult<PropertyItemListItemDto>> ApplyAsync(PagedResult<PropertyItemListItemDto> page, CancellationToken ct) =>
+        page with
+        {
+            Items = await ApplyAsync(page.Items, d => d.Id, d => d.IsLocked,
+                (d, holder) => d with { IsLocked = holder.HasValue },
+                db => db.PropertyItems, narrative: false, ct)
+        };
 
     private async Task<IReadOnlyList<TDto>> ApplyAsync<TDto, TEntity>(
         IReadOnlyList<TDto> dtos,

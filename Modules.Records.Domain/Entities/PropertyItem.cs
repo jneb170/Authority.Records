@@ -183,8 +183,12 @@ public sealed class PropertyItem : LockableAggregateRoot<PropertyItem>, IMultiTe
         AddDomainEvent(new PropertyItemSoftDeletedDomainEvent(Id, userId));
     }
 
+    /// <summary>Restores a deleted item. Restoring one that is not deleted changes nothing and raises nothing.</summary>
     public override void Restore(Guid userId)
     {
+        if (!IsDeleted)
+            return;
+
         base.Restore(userId);
         DeletedBy = null;
         DeletedAtUtc = null;

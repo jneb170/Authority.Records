@@ -277,7 +277,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
 
     /// <summary>
     /// Which agency's audit trail a row belongs to (issue #118): the owner of an agency-owned
-    /// aggregate; none for the shared master index (names, locations), whose history every
+    /// aggregate; none for the shared master index (names, locations, identifiable property items), whose history every
     /// agency in the jurisdiction can see; otherwise the acting user's agency, so that e.g.
     /// narratives and links written while working an incident stay with that agency.
     /// </summary>
@@ -463,6 +463,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<Name>().Property(x => x.RecordNumber).ValueGeneratedNever();
         modelBuilder.Entity<Location>().Property(x => x.RecordNumber).ValueGeneratedNever();
         modelBuilder.Entity<Narrative>().Property(x => x.RecordNumber).ValueGeneratedNever();
+        modelBuilder.Entity<PropertyItem>().Property(x => x.RecordNumber).ValueGeneratedNever();
 
         // datetime2 is SQL Server-specific; SQLite stores DateTime as TEXT.
         modelBuilder.Entity<Incident>().Property(x => x.OccurredOn).HasColumnType("TEXT");
