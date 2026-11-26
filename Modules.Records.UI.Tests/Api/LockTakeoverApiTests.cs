@@ -220,6 +220,7 @@ public sealed class LockTakeoverApiTests(ApiTestHost host) : IClassFixture<ApiTe
 
         Assert.Equal(HttpStatusCode.NoContent, (await holder.PostAsync($"{path}/lock")).StatusCode);
         var version = (await JsonAsync(await holder.GetAsync(path))).GetProperty("version").GetGuid();
+        var lockTrail = await host.LockAuditCountAsync(id);
 
         var seen = await JsonAsync(await supervisor.GetAsync($"{path}/lock"));
         Assert.True(seen.GetProperty("isLocked").GetBoolean());
@@ -234,6 +235,7 @@ public sealed class LockTakeoverApiTests(ApiTestHost host) : IClassFixture<ApiTe
         var record = await JsonAsync(await holder.GetAsync(path));
         Assert.Equal(holderAccount.UserId, record.GetProperty("lockedByUserId").GetGuid());
         Assert.Equal(version, record.GetProperty("version").GetGuid());
+        Assert.Equal(lockTrail, await host.LockAuditCountAsync(id));
 
         // Taken over: the former holder reads who took it, while the taker still holds it.
         Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PostAsync($"{path}/lock/take-over",
@@ -242,12 +244,16 @@ public sealed class LockTakeoverApiTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Equal(supervisorAccount.UserId, taken.GetProperty("lockedBy").GetProperty("userId").GetGuid());
         Assert.Equal(supervisorAccount.UserId, taken.GetProperty("takenOver").GetProperty("userId").GetGuid());
         Assert.Equal("Records review", taken.GetProperty("takenOver").GetProperty("reason").GetString());
+        Assert.Equal(JsonValueKind.Null, (await JsonAsync(await other.GetAsync($"{path}/lock"))).GetProperty("takenOver").ValueKind);
 
-        // Once the taker lets it go, an old takeover explains nothing.
+        // Once the taker lets it go, an old takeover explains nothing, even when they lock it again later.
         Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"{path}/lock")).StatusCode);
         var released = await JsonAsync(await holder.GetAsync($"{path}/lock"));
         Assert.False(released.GetProperty("isLocked").GetBoolean());
         Assert.Equal(JsonValueKind.Null, released.GetProperty("takenOver").ValueKind);
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PostAsync($"{path}/lock")).StatusCode);
+        Assert.Equal(JsonValueKind.Null, (await JsonAsync(await holder.GetAsync($"{path}/lock"))).GetProperty("takenOver").ValueKind);
+        Assert.False((await Problem.ReadAsync(await holder.PostAsync($"{path}/lock"), HttpStatusCode.Conflict)).TryGetProperty("takenOver", out _));
 
         Assert.Equal(HttpStatusCode.NotFound, (await holder.GetAsync($"/api/v1/{area}/{Guid.NewGuid()}/lock")).StatusCode);
     }
@@ -304,6 +310,23 @@ public sealed class LockTakeoverApiTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Equal(secondAccount.UserId, (await JsonAsync(await first.GetAsync($"/api/v1/names/{id}"))).GetProperty("lockedByUserId").GetGuid());
         Assert.Equal(HttpStatusCode.NoContent, (await first.PostAsync($"/api/v1/names/{id}/lock/take-over",
             new { reason = "Records review", expectedHolderUserId = secondAccount.UserId })).StatusCode);
+
+        // An empty id is not a user.
+        var empty = await Problem.ReadAsync(await second.PostAsync($"/api/v1/names/{id}/lock/take-over",
+            new { reason = "Records review", expectedHolderUserId = Guid.Empty }), HttpStatusCode.BadRequest);
+        Assert.Equal("validation", Problem.Code(empty));
+    }
+
+    /// <summary>Another agency's record is not found, as its read is: the lock read reveals nothing more.</summary>
+    [Fact]
+    public async Task AnotherAgencysRecordsLock_IsNotFound()
+    {
+        using var agencyA = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, ApiTestHost.AgencyA));
+        using var agencyB = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, ApiTestHost.AgencyB));
+        var id = await CreateIncidentAsync(agencyA);
+        Assert.Equal(HttpStatusCode.NoContent, (await agencyA.PostAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await agencyB.GetAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
     }
 
     private static async Task<Guid> CreateInAsync(string area, ApiClient client) => area switch

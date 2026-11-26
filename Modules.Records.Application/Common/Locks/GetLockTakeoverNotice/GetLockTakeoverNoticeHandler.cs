@@ -59,7 +59,14 @@ public sealed class GetLockTakeoverNoticeHandler(
                 return null;
 
             var name = takeover.UserDisplayName ?? await users.GetDisplayNameAsync(takenBy, cancellationToken);
-            return new LockTakeoverNoticeDto(takenBy, name, takeover.OccurredOnUtc, reason);
+            var lockMovedSince = await db.AuditLogReadModels
+                .AsNoTracking()
+                .AnyAsync(a =>
+                    a.AggregateId == request.RecordId &&
+                    a.ActionType.StartsWith("Lock") &&
+                    a.OccurredOnUtc > takeover.OccurredOnUtc,
+                    cancellationToken);
+            return new LockTakeoverNoticeDto(takenBy, name, takeover.OccurredOnUtc, reason) { LockUnchangedSince = !lockMovedSince };
         }
 
         return null;
