@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Components.Authorization;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Roles;
 using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.Persistence;
 
@@ -111,6 +112,35 @@ public sealed class UserManagementService(
     private static IdentityResult Refused() =>
         IdentityResult.Failed(new IdentityError { Code = "OutsideAgency", Description = OutsideYourAgencies });
 
+    /// <summary>D37 for <paramref name="roles"/> given in each of <paramref name="agencies"/>, as the overload below.</summary>
+    private Task<IdentityResult?> RoleGrantRefusalAsync(IReadOnlySet<Guid> callerAgencies, IReadOnlyCollection<string> roles, IEnumerable<Guid> agencies)
+    {
+        var agencyList = agencies.Where(a => a != Guid.Empty).Distinct().ToList();
+        return RoleGrantRefusalAsync(callerAgencies, roles.SelectMany(role => agencyList.Select(agency => (role, agency))));
+    }
+
+    /// <summary>
+    /// The refusal of giving each role in its agency (roadmap 1.3, D37, <see cref="UserRoleAssignmentRule"/>), or null
+    /// when the caller holds, in each of those agencies, every permission the role grants there. Enforced here, server
+    /// side, because no MediatR request fronts user administration yet (1.3 PR 7 adds <c>SetUserRolesCommand</c>).
+    /// </summary>
+    private async Task<IdentityResult?> RoleGrantRefusalAsync(IReadOnlySet<Guid> callerAgencies, IEnumerable<(string Role, Guid AgencyId)> grants)
+    {
+        var list = grants.ToList();
+        if (list.Count == 0)
+            return null;
+
+        var caller = (await authStateProvider.GetAuthenticationStateAsync()).User;
+        // Resolved per call, not injected: the role permissions reach the database through contexts whose tenant
+        // provider depends on this service (see GetCallerAgencyIdsAsync).
+        using var scope = serviceScopeFactory.CreateScope();
+        var rolePermissions = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
+        var refusal = UserRoleAssignmentRule.Refusal(rolePermissions, caller.IsInRole, callerAgencies, list);
+        return refusal is null
+            ? null
+            : IdentityResult.Failed(new IdentityError { Code = UserRoleAssignmentRule.RoleNotHeldCode, Description = refusal });
+    }
+
     public async Task<UserDto?> GetByIdAsync(string userId)
     {
         using var scope = serviceScopeFactory.CreateScope();
@@ -150,6 +180,13 @@ public sealed class UserManagementService(
             (!callerAgencies.Contains(primaryAgencyId) || agencyIds.Any(a => !callerAgencies.Contains(a))))
             return (Refused(), null);
 
+        // Nobody gives a role they do not hold (D37), in each agency the new user belongs to.
+        var roleList = roles.ToList();
+        var agencyList = agencyIds.ToList();
+        if (callerAgencies is not null
+            && await RoleGrantRefusalAsync(callerAgencies, roleList, agencyList.Append(primaryAgencyId)) is { } refusal)
+            return (refusal, null);
+
         var user = new ApplicationUser
         {
             UserName = email,
@@ -165,11 +202,9 @@ public sealed class UserManagementService(
         var result = await userManager.CreateAsync(user, password);
         if (!result.Succeeded) return (result, null);
 
-        var roleList = roles.ToList();
         if (roleList.Count > 0)
             await userManager.AddToRolesAsync(user, roleList);
 
-        var agencyList = agencyIds.ToList();
         if (agencyList.Count > 0)
         {
             authDb.UserAgencies.AddRange(
@@ -187,6 +222,19 @@ public sealed class UserManagementService(
         var user = await userManager.FindByIdAsync(userId);
         if (user is null)
             return IdentityResult.Failed(new IdentityError { Description = "User not found." });
+
+        // Nobody changes their own roles (roadmap 1.3, D27), Super included; editing the rest of one's own account is
+        // allowed. Checked before anything is written.
+        var currentRoles = await userManager.GetRolesAsync(user);
+        var desiredRoles = roles.ToList();
+        var toAdd = desiredRoles.Except(currentRoles).ToList();
+        var toRemove = currentRoles.Except(desiredRoles).ToList();
+        if ((toAdd.Count > 0 || toRemove.Count > 0) && userId == await GetCallerIdAsync())
+            return IdentityResult.Failed(new IdentityError
+            {
+                Code = UserRoleAssignmentRule.OwnRolesCode,
+                Description = UserRoleAssignmentRule.OwnRoles,
+            });
 
         var requestedAgencies = agencyIds.ToList();
         var callerAgencies = await GetCallerAgencyIdsAsync();
@@ -214,6 +262,15 @@ public sealed class UserManagementService(
                 primaryAgencyId = user.AgencyId;
             else if (!callerAgencies.Contains(primaryAgencyId))
                 return Refused();
+
+            // Nobody gives what they do not hold (D37): a role added takes effect in every agency the user will belong
+            // to, and an agency added gives the user's other roles there too. Taking a role or an agency away is allowed.
+            var finalAgencies = requestedAgencies.Append(primaryAgencyId).Where(a => a != Guid.Empty).ToHashSet();
+            var kept = currentRoles.Intersect(desiredRoles).ToList();
+            var grants = toAdd.SelectMany(role => finalAgencies.Select(agency => (role, agency)))
+                .Concat(kept.SelectMany(role => finalAgencies.Where(a => !targetAgencies.Contains(a)).Select(agency => (role, agency))));
+            if (await RoleGrantRefusalAsync(callerAgencies, grants) is { } refusal)
+                return refusal;
         }
 
         user.FirstName = firstName;
@@ -234,10 +291,6 @@ public sealed class UserManagementService(
         if (!result.Succeeded) return result;
 
         // Sync roles
-        var currentRoles = await userManager.GetRolesAsync(user);
-        var desiredRoles = roles.ToList();
-        var toAdd = desiredRoles.Except(currentRoles).ToList();
-        var toRemove = currentRoles.Except(desiredRoles).ToList();
         if (toRemove.Count > 0) await userManager.RemoveFromRolesAsync(user, toRemove);
         if (toAdd.Count > 0) await userManager.AddToRolesAsync(user, toAdd);
 

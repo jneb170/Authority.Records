@@ -30,11 +30,14 @@ public sealed class SetAgencyRolePermissionsHandler(
         var defaults = RolePermissions.For(request.RoleName).ToArray();
 
         // Nobody grants what they do not hold (roadmap 1.3, D37): every permission this change adds to the role, a reset
-        // to the default included, must be one the editor holds in this agency. Removing is always allowed. The code's
-        // defaults set an agency up; Super holds no admin.roles.
+        // to the default included, must be one the editor's roles grant in this agency. Removing is always allowed. The
+        // code's defaults set an agency up; Super holds no admin.roles. "Holds" is by role, before module switches and
+        // unit limits: an administrator outside the unit a module is limited to, or of an agency that switched a module
+        // off, still holds its permissions by role and may prepare the roles that use it.
         var current = row?.EffectivePermissions(defaults) ?? (IReadOnlySet<string>)defaults.ToHashSet(StringComparer.Ordinal);
+        var held = roles.GrantedBy(agencyId, currentUser.IsInRole);
         var unheld = request.Permissions
-            .Where(p => !current.Contains(p) && !currentUser.HasPermission(p))
+            .Where(p => !current.Contains(p) && !held.Contains(p))
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
             .ToList();
