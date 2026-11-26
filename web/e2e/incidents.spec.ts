@@ -96,7 +96,7 @@ test('a save over a version saved meanwhile is refused, and the newest version c
   await page.getByRole('textbox', { name: 'Description' }).fill(`Version check ${Date.now()}`);
   await page.getByRole('button', { name: /Create report/ }).click();
   await expect(page.getByText('You are editing')).toBeVisible();
-  const id = new URL(page.url()).pathname.split('/').pop()!;
+  const id = new URL(page.url()).pathname.split('/').pop() ?? '';
 
   const description = page.getByRole('textbox', { name: 'Description' });
   await description.fill('Changed on screen, not saved yet.');
