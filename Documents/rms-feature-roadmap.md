@@ -198,7 +198,7 @@ Short version of the market research behind this roadmap (sources at the end):
 |---|---|---|---|---|---|
 | 0.x | Open defects: #134, #210, #211 | 0 | S each | 4 | Three open: one step left on #134, one owner decision on #210, #211 parked |
 | 0.1 | Always-on public demo: automatic rollback, uptime alerts, nightly reset, feature switches, landing page | 0 | M | 4 | In progress: health endpoint, automatic rollback, hourly check and nightly reset done |
-| 1.1 | Supervisor report review and approval | 1 | M | 5 | Not built |
+| 1.1 | Supervisor report review and approval | 1 | M | 5 | Specified, `Documents/specs/1.1-report-approval.md` |
 | 1.2 | NIBRS completion: clearance, arrestee, Group B, Texas segments, resubmission | 1 | L | 5 | Partly in #181 |
 | 1.3 | Permissions model: units, assignments, module access, scoped permissions, record restrictions, default roles | 1 | L | 5 | Permission catalogue; default roles editable per agency |
 | 1.3R | Role editor and unit setup: agencies change the default roles or create their own | 1 | M | 4 | Default roles editable; creating roles and units not built |
@@ -343,7 +343,7 @@ Item 1.6 was split into 1.6D (PostgreSQL), 1.6I (the AWS platform as code) and 1
 
 ### 1.1 Supervisor report review and approval
 
-Effort M · Value 5 · Status: not built · Depends on: builds on #123; later stage with 1.3
+Effort M · Value 5 · Status: specified in `Documents/specs/1.1-report-approval.md`, not built · Depends on: builds on #123; later stage with 1.3
 
 **Why.** Every RMS routes reports to a supervisor before they become official. Today an
 incident moves Draft → Open → Closed → Archived with no review step. Since #123 it can't leave
@@ -392,7 +392,7 @@ it for resubmission.
 
 ### 1.3 Permissions model
 
-Effort L · Value 5 · Status: a fixed permission catalogue checked on every request and on the pages and links that narrow access, held through flat roles whose permissions each agency can change (migration steps 2 and 4), with the Command and Analyst defaults added; units, scope, modules and restrictions not built · Depends on: builds on decision D5; later stage with 1.12
+Effort L · Value 5 · Status: a fixed permission catalogue checked on every request and on the pages and links that narrow access, held through flat roles whose permissions each agency can change (migration steps 2 and 4), with the Command and Analyst defaults added; units, scope, modules and restrictions not built (being built in the 2026-11 sprint: `Documents/specs/1.3-permissions-remaining.md`) · Depends on: builds on decision D5; later stage with 1.12
 
 **Why.** The CJIS Security Policy requires least privilege, and any agency larger than a
 handful of officers needs to keep juvenile, sealed, sensitive and internal affairs records
