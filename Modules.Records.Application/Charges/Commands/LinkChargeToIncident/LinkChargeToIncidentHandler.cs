@@ -25,8 +25,10 @@ public sealed class LinkChargeToIncidentHandler : IRequestHandler<LinkChargeToIn
         _ = await _dbContext.Incidents.FirstOrDefaultAsync(i => i.Id == request.IncidentId, cancellationToken)
             ?? throw new InvalidOperationException("Incident not found.");
 
-        var charge = await _dbContext.Charges.FirstOrDefaultAsync(c => c.Id == request.ChargeId, cancellationToken)
-            ?? throw new InvalidOperationException("Charge not found.");
+        // The agency's own catalog only (roadmap 1.3, D32): another agency's charge is not found.
+        var agencyId = _tenantProvider.GetAgencyId();
+        var charge = await _dbContext.Charges.FirstOrDefaultAsync(c => c.Id == request.ChargeId && c.AgencyId == agencyId, cancellationToken)
+            ?? throw new InvalidOperationException(ChargeAvailability.NotFoundMessage);
 
         if (!charge.IsActive)
             throw new InvalidOperationException("Only active charges can be linked.");
@@ -38,7 +40,7 @@ public sealed class LinkChargeToIncidentHandler : IRequestHandler<LinkChargeToIn
         if (alreadyLinked)
             return;
 
-        await ChargeAvailability.EnsureOfferedAsync(_dbContext, _tenantProvider.GetAgencyId(), [charge], cancellationToken);
+        await ChargeAvailability.EnsureOfferedAsync(_dbContext, agencyId, [charge], cancellationToken);
 
         _dbContext.IncidentChargeLinks.Add(new IncidentChargeLink(jurisdictionId, request.IncidentId, request.ChargeId, userId));
         await _dbContext.SaveChangesAsync(cancellationToken);

@@ -711,6 +711,36 @@ public sealed partial class CaseManagementFlowTests
     }
 
     [Fact]
+    public async Task A_filing_takes_no_charge_of_another_agencys_catalog()
+    {
+        // Roadmap 1.3, D32: charges are each agency's own catalog. Agency B's row of the same offense, in the same state,
+        // is refused as if it did not exist, starting a filing and adding it to one.
+        var s = await FilingSetupAsync();
+        Guid otherAgencys;
+        await using (var db = CreateDb())
+        {
+            var charge = new Charge(JurisdictionId, AgencyB, UsStates.Texas, "BURGLARY OF BUILDING", "Burglary", "A", "Property", "220",
+                OffenseLevel.StateJailFelony, false, "PC", "30.02(c)(1)", "22990004");
+            db.Charges.Add(charge);
+            await db.SaveChangesAsync();
+            otherAgencys = charge.Id;
+        }
+
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new StartCaseFilingCommand(s.CaseId, s.DefendantId, s.ArrestId, s.OfficeId, CaseFilings.InCustody,
+                [new FilingChargeInput(otherAgencys, 1)])));
+        Assert.Equal("Charge not found.", refused.Message);
+
+        var filingId = await StartFilingAsync(s);
+        refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new UpdateCaseFilingCommand(filingId, s.DefendantId, s.ArrestId, s.OfficeId, CaseFilings.InCustody,
+                [new FilingChargeInput(s.ChargeId, 2), new FilingChargeInput(otherAgencys, 1)])));
+        Assert.Equal("Charge not found.", refused.Message);
+        Assert.Equal([s.ChargeId], Assert.Single((await FilingsAsync(s.CaseId)).Filings).Charges.Select(c => c.ChargeId));
+    }
+
+    [Fact]
     public async Task Deleting_the_arrest_takes_the_case_out_of_To_file()
     {
         var s = await FilingSetupAsync();
