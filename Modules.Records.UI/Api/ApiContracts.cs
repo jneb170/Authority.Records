@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Queries.FindPossibleDuplicateIncidents;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
@@ -308,6 +309,18 @@ public sealed record LocationRequest(
 /// </summary>
 public sealed record ReasonRequest(string? Reason);
 
+/// <summary>Submitting a report for review (roadmap 1.1). approveNow: approve it in the same action, where the agency allows self-approval.</summary>
+public sealed record SubmitForReviewRequest(bool? ApproveNow);
+
+/// <summary>
+/// A decision on, or the withdrawal of, the pending submission <c>reviewId</c> (roadmap 1.1): the id the client read,
+/// so a resubmission it never saw is refused (<c>incident.review.stale</c>). The note goes with an approval only.
+/// </summary>
+public sealed record ReviewDecisionRequest(Guid? ReviewId, string? Note);
+
+/// <summary>Returning the pending submission <c>reviewId</c> with the comments its authors must address (roadmap 1.1).</summary>
+public sealed record ReturnReviewRequest(Guid? ReviewId, string? Comments);
+
 /// <summary>
 /// Sent with a 409 when the caller's own lock was taken over (issue #127): who took it, when, and the reason they
 /// gave. Changes the caller made since their last save were not saved.
@@ -372,6 +385,18 @@ public sealed class CalendarDateJsonConverter : JsonConverter<DateTime?>
             writer.WriteNullValue();
     }
 }
+
+/// <summary>The new value of the setting named in the route.</summary>
+public sealed record SetSettingRequest(string? Value)
+{
+    public SetAgencyConfigurationCommand ToCommand(string key) => new(key, Value!);
+}
+
+/// <summary>Body of <c>PUT /api/v1/modules/{key}</c>. <paramref name="ExpectedVersion"/> is the version the list returned.</summary>
+public sealed record SetAgencyModuleRequest(bool Enabled, long ExpectedVersion);
+
+/// <summary>The module's version after the change, for the next change.</summary>
+public sealed record SetAgencyModuleResponse(string Key, long Version);
 
 /// <summary>
 /// Reads a time as the arrest and citation screens enter it: the time on the clock (<c>2026-11-26T14:30:00</c>, with or

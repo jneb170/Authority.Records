@@ -194,6 +194,9 @@ public sealed class GetAuditLogsHandlerTests
 
     private sealed class AuditLogTestDbContext : DbContext, IApplicationDbContext
     {
+    /// <summary>What the handler under test may see: every record type of this agency (roadmap 1.3).</summary>
+    public RecordAccess Access { get; set; } = RecordAccess.AllOf(Guid.Empty);
+
         public DbSet<AuditLogReadModel> AuditLogReadModels { get; set; } = null!;
 
         public DbSet<Incident> Incidents => throw new NotImplementedException();
@@ -238,12 +241,15 @@ public sealed class GetAuditLogsHandlerTests
         public DbSet<LocationReadModel> LocationReadModels { get; set; } = null!;
         public DbSet<PropertyItemReadModel> PropertyItemReadModels { get; set; } = null!;
         public DbSet<PropertyItem> PropertyItems { get; set; } = null!;
+        public DbSet<PropertyInvolvement> PropertyInvolvements { get; set; } = null!;
+        public DbSet<PropertyReportItemNumber> PropertyReportItemNumbers { get; set; } = null!;
         public DbSet<MugshotReadModel> MugshotReadModels => throw new NotImplementedException();
         public DbSet<MugshotLinkReadModel> MugshotLinkReadModels => throw new NotImplementedException();
         public DbSet<IncidentArrestLinkReadModel> IncidentArrestLinkReadModels => throw new NotImplementedException();
         public DbSet<IncidentCitationLinkReadModel> IncidentCitationLinkReadModels => throw new NotImplementedException();
         public DbSet<AgencyConfiguration> AgencyConfigurations => throw new NotImplementedException();
         public DbSet<AgencyRole> AgencyRoles => throw new NotImplementedException();
+        public DbSet<AgencyModule> AgencyModules => throw new NotImplementedException();
         public DbSet<AgencySequenceCounter> AgencySequenceCounters => throw new NotImplementedException();
         public DbSet<IncidentContributor> IncidentContributors => throw new NotImplementedException();
         public DbSet<PicklistItem> PicklistItems => throw new NotImplementedException();
@@ -268,6 +274,7 @@ public sealed class GetAuditLogsHandlerTests
         {
             // The report's copy of a person is an owned value of the involvement, as in AppDbContext.
             modelBuilder.Entity<NameInvolvement>().OwnsOne(x => x.Snapshot);
+            modelBuilder.Entity<PropertyInvolvement>().OwnsOne(x => x.Snapshot);
 
             // Unused here, and its JSON-converted values need the production mapping.
 

@@ -1,0 +1,89 @@
+// The arrest list's filters with the router and the API replaced: what the typing pause asks the URL for, and that an
+// identifier never reaches it.
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
+import { axe } from 'vitest-axe';
+import type { ArrestListParams } from './api';
+
+type Nav = { search: (prev: object) => Record<string, unknown>; replace?: boolean };
+const navigate = vi.fn<(nav: Nav) => void>();
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
+  useNavigate: () => navigate,
+  useRouterState: () => undefined,
+}));
+vi.mock('../../api/agency', () => ({
+  useAgencySettings: () => ({
+    data: {
+      timeZoneId: 'America/Chicago',
+      timeDisplayFormat: '24h',
+      lockTimeoutSeconds: 600,
+      hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Alt+S', release: 'Escape' },
+    },
+    error: null,
+  }),
+}));
+vi.mock('../../auth/session', () => ({
+  useCurrentUser: () => ({ userId: 'me', permissions: ['arrest.read'] }),
+  hasPermission: (u: { permissions: string[] }, p: string) => u.permissions.includes(p),
+}));
+vi.mock('./api', async (original) => ({
+  ...(await original<typeof import('./api')>()),
+  arrestListQuery: (params: ArrestListParams) => ({
+    queryKey: ['arrests', 'list', params],
+    queryFn: () => Promise.resolve({ items: [], pageNumber: 1, pageSize: 50, totalCount: 0 }),
+  }),
+}));
+
+const { ArrestListScreen } = await import('./ArrestListScreen');
+
+const params: ArrestListParams = { sort: 'num', desc: true, page: 1, size: 50 };
+
+function mount() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <ArrestListScreen params={params} />
+    </QueryClientProvider>,
+  );
+}
+
+/** The search each navigate call asked for, and whether it replaced the history entry. */
+const asked = () =>
+  navigate.mock.calls.map(
+    ([nav]) => ({ ...nav.search({}), replace: nav.replace }) as { q?: unknown; replace?: boolean },
+  );
+
+describe('the arrest list filters', () => {
+  beforeEach(() => navigate.mockClear());
+
+  it('applies the suspect text after a pause: the first pause adds a history entry, the next ones replace it', async () => {
+    const { container } = mount();
+    const box = screen.getByRole('searchbox', { name: 'Suspect name contains' });
+    await userEvent.type(box, 'Rey');
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+    await userEvent.type(box, 'es');
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(2));
+    expect(asked()).toEqual([
+      expect.objectContaining({ q: 'Rey', page: 1, replace: false }),
+      expect.objectContaining({ q: 'Reyes', page: 1, replace: true }),
+    ]);
+    expect(box).toHaveValue('Reyes');
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('never sends an SSN or licence number, and says why', async () => {
+    mount();
+    const box = screen.getByRole('searchbox', { name: 'Suspect name contains' });
+    await userEvent.type(box, '123-45-6789');
+    expect(await screen.findByText(/never searched here/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(asked().every((s) => s.q === undefined)).toBe(true);
+    // Clear is offered while the box holds the refused term, though nothing was applied.
+    expect(screen.getByRole('button', { name: 'Clear' })).toBeInTheDocument();
+  });
+});

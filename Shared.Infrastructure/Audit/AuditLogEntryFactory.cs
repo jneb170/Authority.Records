@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
@@ -264,6 +265,14 @@ internal static class AuditLogEntryFactory
                 Truncate($"Role {role.RoleName} changed: {change}.{reset}", AuditMessageMaxLength));
         }
 
+        // A module switched on or off names it, so the log shows when a whole area appeared or disappeared (1.3).
+        if (domainEvent is AgencyModuleChangedDomainEvent module)
+        {
+            var name = ModuleCatalog.Find(module.ModuleKey)?.Name ?? module.ModuleKey;
+            return new AuditLogMetadata("Warning", "Module", module.IsEnabled ? "SwitchedOn" : "SwitchedOff",
+                $"Module {name} switched {(module.IsEnabled ? "on" : "off")}.");
+        }
+
         if (domainEvent is PicklistCodeTableImportedDomainEvent imported)
         {
             return new AuditLogMetadata("Information", "Picklist", "Imported",
@@ -374,6 +383,13 @@ internal static class AuditLogEntryFactory
             case ReportPersonSnapshotRefreshedDomainEvent:
                 return new AuditLogMetadata("Information", "Involvement", "PersonSnapshotRefreshed",
                     "A report's copy of a person was refreshed from the name record.");
+            // What a report says about property: changed field names only, never remarks or numbers.
+            case PropertyInvolvementDetailsUpdatedDomainEvent:
+                return new AuditLogMetadata("Information", "Involvement", "PropertyDetailsUpdated",
+                    "Details of property on a report updated.");
+            case ReportPropertySnapshotRefreshedDomainEvent:
+                return new AuditLogMetadata("Information", "Involvement", "PropertySnapshotRefreshed",
+                    "A report's copy of a property item was refreshed from the index.");
             case NameLinkMovedDomainEvent moved:
                 return new AuditLogMetadata("Information", moved.RecordType switch
                     {

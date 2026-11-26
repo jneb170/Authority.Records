@@ -28,7 +28,7 @@ public sealed class GetCitationsPageHandler : IRequestHandler<GetCitationsPageQu
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var query = _dbContext.CitationReadModels
             .AsNoTracking()
-            .WhereAgencyScoped(_tenantProvider.GetAgencyId())
+            .WhereVisibleTo(_dbContext.Access)
             .Where(c => c.JurisdictionId == jurisdictionId);
 
         if (!string.IsNullOrWhiteSpace(request.DescriptionContains))

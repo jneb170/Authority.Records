@@ -1,0 +1,130 @@
+// Start a report and its pickers (Documents/specs/web-incidents.md, PR 2), driven by keyboard and by role and name.
+import { expect, test, type Page } from '@playwright/test';
+import { signInAsVisitor, watchForErrors } from './helpers';
+
+/** Opens a draft or open report nobody holds: other tests add reports, so the list's order moves. */
+async function openEditableIncident(page: Page) {
+  await page
+    .locator('[role="row"][data-href]')
+    .filter({ hasText: 'Not locked' })
+    .filter({ has: page.getByText(/^(Draft|Open)$/) })
+    .last()
+    .click();
+  await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
+}
+
+/** Types into a picker and chooses the first result with the keyboard. */
+async function chooseFirst(page: Page, picker: string, text: string) {
+  const box = page.getByRole('combobox', { name: picker });
+  // Focus, then type as a user does: fill() may scroll the page after the list has opened, and React Aria closes a
+  // popover when the page under it scrolls.
+  await box.clear();
+  await page.keyboard.type(text);
+  // Wait for a result (the list's "Searching…" line is an option to the accessibility tree too).
+  await expect(
+    page
+      .getByRole('option')
+      .filter({ hasText: new RegExp(text, 'i') })
+      .first(),
+  ).toBeVisible();
+  await box.press('ArrowDown');
+  await box.press('Enter');
+}
+
+test('a report started with its time, place and an offense lands in the editor, editing', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  // The hotkeys are the agency's: wait until they are known (the New button shows its key).
+  await expect(page.getByRole('link', { name: /New incident/ }).locator('kbd')).toBeVisible();
+  await page.keyboard.press('Alt+n');
+  await expect(page.getByRole('heading', { level: 1, name: 'New incident' })).toBeVisible();
+
+  const description = `Started in the new interface ${Date.now()}`;
+  await page.getByRole('textbox', { name: 'Description' }).fill(description);
+  await page.getByLabel('Occurred on').fill('2026-11-20T14:30');
+  await chooseFirst(page, 'Location', 'Ave');
+  await expect(page.getByRole('button', { name: 'Clear the location' })).toBeVisible();
+  await chooseFirst(page, 'Add an offense', 'theft');
+  const offenses = page.getByRole('list', { name: 'Offenses' });
+  await expect(offenses.getByRole('listitem')).toHaveCount(1);
+  await expect(offenses).toContainText('To be added');
+
+  await page.keyboard.press('Alt+s');
+  await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}$/);
+  await expect(page.getByText('You are editing')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Description' })).toHaveValue(description);
+  await expect(page.getByRole('textbox', { name: /Incident number/ })).not.toHaveValue('');
+  await expect(page.getByRole('list', { name: 'Offenses' }).getByRole('listitem')).toHaveCount(1);
+  await expect(page.getByRole('list', { name: 'Offenses' })).not.toContainText('To be added');
+  noErrors();
+});
+
+test('a new location is created from the typed text when none matches', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/incidents/new');
+  const street = `Playwright Way ${Date.now()}`;
+  const box = page.getByRole('combobox', { name: 'Location' });
+  await box.focus();
+  await page.keyboard.type(`77 ${street}`);
+  await page.getByRole('option', { name: /New location from/ }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'New location' });
+  await expect(dialog.getByRole('textbox', { name: 'Street number' })).toHaveValue('77');
+  await expect(dialog.getByRole('textbox', { name: /^Street/ }).nth(1)).toHaveValue(street);
+  await dialog.getByRole('button', { name: 'Create location' }).click();
+  await expect(dialog.getByText('Enter the city.')).toBeVisible();
+  await dialog.getByRole('textbox', { name: /City/ }).fill('Plano');
+  await dialog.getByRole('button', { name: 'Create location' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText(street)).toBeVisible();
+  noErrors();
+});
+
+test('in the editor an offense is added and removed with the save, and Escape in a picker keeps the lock', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await openEditableIncident(page);
+  await page.getByRole('button', { name: /^Modify/ }).click();
+  await expect(page.getByText('You are editing')).toBeVisible();
+
+  // The section, not the list: a report with no offenses shows a sentence instead of an empty list.
+  const offenses = page.getByRole('region', { name: 'Offenses' });
+  await expect(offenses.getByText('Loading the offenses…')).toHaveCount(0);
+  const before = await offenses.getByRole('listitem').count();
+  const box = page.getByRole('combobox', { name: 'Add an offense' });
+  await box.focus();
+  await page.keyboard.type('assault');
+  await expect(
+    page
+      .getByRole('option')
+      .filter({ hasText: /assault/i })
+      .first(),
+  ).toBeVisible();
+  await box.press('Escape');
+  await box.press('Escape');
+  await expect(page.getByText('You are editing')).toBeVisible();
+
+  // A charge not on the report yet (earlier runs may have left one there).
+  await box.clear();
+  await page.keyboard.type('theft');
+  await page.getByRole('option').filter({ hasText: /theft/i }).filter({ hasNotText: 'On the report' }).first().click();
+  await expect(offenses.getByRole('listitem')).toHaveCount(before + 1);
+  await page.getByRole('button', { name: /^Save/ }).click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await expect(offenses.getByRole('listitem')).toHaveCount(before + 1);
+
+  await page.getByRole('button', { name: /^Modify/ }).click();
+  await offenses
+    .getByRole('listitem')
+    .last()
+    .getByRole('button', { name: /Remove/ })
+    .click();
+  await expect(offenses).toContainText('To be removed');
+  await page.getByRole('button', { name: /^Save/ }).click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await expect(offenses.getByRole('listitem')).toHaveCount(before);
+  noErrors();
+});

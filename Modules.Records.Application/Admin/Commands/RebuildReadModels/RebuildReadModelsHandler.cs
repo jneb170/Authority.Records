@@ -436,8 +436,15 @@ public sealed class RebuildReadModelsHandler
             .Where(x => x.JurisdictionId == jid)
             .ToListAsync(cancellationToken);
 
+        var propertyInvolvements = await _db.PropertyInvolvements
+            .IgnoreQueryFilters([QueryFilterNames.Agency])
+            .AsNoTracking()
+            .Where(x => x.JurisdictionId == jid)
+            .ToListAsync(cancellationToken);
+
         var involvementReadModels = nameInvolvements.Cast<InvolvementLink>()
             .Concat(locationInvolvements)
+            .Concat(propertyInvolvements)
             .Select(InvolvementProjectionHandler.ToReadModel)
             .ToList();
 

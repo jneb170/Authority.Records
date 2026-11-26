@@ -13,12 +13,17 @@ namespace Modules.Records.Application.Tests.Infrastructure;
 /// </summary>
 internal sealed class TestAppDbContext : DbContext, IApplicationDbContext
 {
+    /// <summary>What the handler under test may see: every record type of this agency (roadmap 1.3).</summary>
+    public RecordAccess Access { get; set; } = RecordAccess.AllOf(Guid.Empty);
+
     public TestAppDbContext(DbContextOptions<TestAppDbContext> options) : base(options) { }
 
     public DbSet<Location>          Locations          { get; set; } = null!;
     public DbSet<LocationReadModel> LocationReadModels { get; set; } = null!;
     public DbSet<PropertyItemReadModel> PropertyItemReadModels { get; set; } = null!;
     public DbSet<PropertyItem> PropertyItems { get; set; } = null!;
+    public DbSet<PropertyInvolvement> PropertyInvolvements { get; set; } = null!;
+    public DbSet<PropertyReportItemNumber> PropertyReportItemNumbers { get; set; } = null!;
 
     // ---- unused members (stubs) ----
     public DbSet<Incident>                      Incidents                      => throw new NotImplementedException();
@@ -66,6 +71,7 @@ internal sealed class TestAppDbContext : DbContext, IApplicationDbContext
     public DbSet<AuditLogReadModel>             AuditLogReadModels             => throw new NotImplementedException();
     public DbSet<AgencyConfiguration>           AgencyConfigurations           => throw new NotImplementedException();
     public DbSet<AgencyRole> AgencyRoles => throw new NotImplementedException();
+    public DbSet<AgencyModule> AgencyModules => throw new NotImplementedException();
     public DbSet<AgencySequenceCounter>         AgencySequenceCounters         => throw new NotImplementedException();
     public DbSet<IncidentContributor> IncidentContributors => throw new NotImplementedException();
     public DbSet<PicklistItem>                  PicklistItems                  => throw new NotImplementedException();
@@ -88,6 +94,7 @@ internal sealed class TestAppDbContext : DbContext, IApplicationDbContext
     {
         // The report's copy of a person is an owned value of the involvement, as in AppDbContext.
         modelBuilder.Entity<NameInvolvement>().OwnsOne(x => x.Snapshot);
+        modelBuilder.Entity<PropertyInvolvement>().OwnsOne(x => x.Snapshot);
 
         // Unused here, and its JSON-converted values need the production mapping.
 

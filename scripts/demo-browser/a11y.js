@@ -71,13 +71,20 @@ const DEFAULT_PAGES = [
     { route: '/app/incidents', dark },
     { route: '/app/incidents', clicks: [APP_FREE_ROW], as: 'incident', dark },
     { route: '/app/incidents', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'incident editing', dark },
+    { route: '/app/incidents/new', dark },
+    // Lock take-over between two visitors (crawlTakeOver): the dialog, editing after it, the former holder's notice.
+    { route: '/app/incidents', takeOver: true, as: 'lock take-over', dark },
     { route: '/app/locations', dark },
     { route: '/app/locations', clicks: [APP_FREE_ROW], as: 'location', dark },
     { route: '/app/locations', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'location editing', dark },
     { route: '/app/locations/new', dark },
+    { route: '/app/arrests', dark },
+    { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW], as: 'arrest', dark },
+    { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'arrest editing', dark },
     { route: '/app/names', dark },
     { route: '/app/names', clicks: ['button:has-text("Refine")'], as: 'name search refine', dark },
     { route: '/app/names', clicks: ['[role="row"][data-href]'], as: 'name profile', dark },
+    { route: '/app/names', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'name editing', dark },
   ]),
 ];
 
@@ -153,6 +160,37 @@ async function leaveModify(t) {
   }
 }
 
+// Lock take-over in the React LockBanner, between two visitors (each "Explore the live demo" is its own Supervisor,
+// whom the default LockTakeoverRoles lets take over): a second visitor holds the first free incident, this visitor's
+// Modify is refused and offers the take-over. Checked: the dialog, editing after the take-over, and the former
+// holder's notice once their Save is refused. Nothing is saved; the lock is released at the end.
+async function crawlTakeOver(t, vp, dark, check) {
+  const h = await start({ width: vp.width, height: vp.height, login: 'demo' });
+  try {
+    await h.page.emulateMedia({ colorScheme: dark ? 'dark' : 'light' });
+    await h.go('/app/incidents', 2500);
+    await h.page.locator(APP_FREE_ROW).first().click({ timeout: 10000 });
+    await h.page.locator('button:has-text("Modify")').first().click({ timeout: 10000 });
+    await h.page.getByText('You are editing').waitFor({ timeout: 10000 });
+    await t.go(new URL(h.page.url()).pathname, 2500);
+    await t.page.locator('button:has-text("Modify")').first().click({ timeout: 10000 });
+    await t.page.locator('button:has-text("Take over the lock")').click({ timeout: 10000 });
+    await t.page.getByRole('dialog').waitFor({ timeout: 10000 });
+    await t.page.waitForTimeout(500);
+    await check(t.page, 'dialog');
+    await t.page.keyboard.type('Accessibility crawl');
+    await t.page.keyboard.press('Enter');
+    await t.page.getByText('You are editing').waitFor({ timeout: 10000 });
+    await check(t.page, 'editing');
+    await h.page.locator('button:has-text("Save")').first().click({ timeout: 10000 });
+    await h.page.getByText('took over your lock').first().waitFor({ timeout: 10000 });
+    await check(h.page, 'former holder');
+  } finally {
+    await t.page.locator('button:has-text("Release")').first().click({ timeout: 5000 }).catch(() => {});
+    await h.browser.close();
+  }
+}
+
 async function runAxe(page) {
   // Evaluate rather than addScriptTag: the app's Content-Security-Policy blocks inline scripts.
   if (!(await page.evaluate(() => typeof window.axe !== 'undefined'))) await page.evaluate(axeSource);
@@ -187,6 +225,16 @@ async function runAxe(page) {
       for (const p of set) {
         try {
           await t.page.emulateMedia({ colorScheme: p.dark ? 'dark' : 'light' });
+          if (p.takeOver) {
+            await crawlTakeOver(t, vp, p.dark, async (page, step) => {
+              const q = { ...p, as: `${p.as} ${step}` };
+              const violations = await runAxe(page);
+              results.push({ viewport: vp.name, route: p.route, modify: false, as: q.as, key: key(q), path: new URL(page.url()).pathname, violations });
+              const n = violations.reduce((sum, v) => sum + v.nodes.length, 0);
+              console.log(`${n ? '..' : 'ok'} ${vp.name.padEnd(7)} ${label(q).padEnd(36)} ${n} node(s) in ${violations.length} rule(s)`);
+            });
+            continue;
+          }
           await t.go(p.route, 2500);
           if (p.modify) await enterModify(t);
           for (const sel of p.clicks || []) {

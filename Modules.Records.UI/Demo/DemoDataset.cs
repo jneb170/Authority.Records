@@ -99,6 +99,8 @@ internal static partial class DemoDataset
             logger.LogWarning(ex, "Demo dataset: could not apply the demo agency configuration.");
         }
 
+        await ApplyDemoModulesSafelyAsync(sp, logger, switchOff: false);
+
         try
         {
             await RelocateLegacyPlacesAsync(sp, db, jurisdictionId, logger);
@@ -190,29 +192,56 @@ internal static partial class DemoDataset
             // Databases seeded before citations had to carry a court, officer and appearance (issue #124).
             await CompleteSeededCitationsSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoNibrs.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
+            await ApplyDemoModulesSafelyAsync(sp, logger);
             return;
         }
 
-        var seeder = new Seeder(sp, db, logger);
-        await seeder.RunAsync();
-
-        // On a fresh database the configuration step above ran before any incidents existed.
+        // The hidden modules are switched off even if a seeding step throws, so the public demo never shows them.
         try
         {
-            await EnsureIncidentCounterAsync(db, jurisdictionId, agencyId);
+            var seeder = new Seeder(sp, db, logger);
+            await seeder.RunAsync();
+
+            // On a fresh database the configuration step above ran before any incidents existed.
+            try
+            {
+                await EnsureIncidentCounterAsync(db, jurisdictionId, agencyId);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Demo dataset: could not continue the incident number sequence.");
+            }
+
+            await EnsureCasesSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
+            await DemoNibrs.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
+
+            logger.LogInformation(
+                "Demo dataset seeded for agency {AgencyId}: {Locations} locations, {Names} names, {Incidents} incidents, {Arrests} arrests, {Citations} citations ({Failures} step(s) failed).",
+                agencyId, seeder.Locations.Count, seeder.Names.Count, seeder.Incidents.Count,
+                seeder.Arrests.Count, seeder.Citations.Count, seeder.Failures);
+        }
+        finally
+        {
+            await ApplyDemoModulesSafelyAsync(sp, logger);
+        }
+    }
+
+    // Modules hidden from the demo (roadmap 1.3). Switched off only after every seeding step, because a switched-off
+    // module takes its permissions from the demo admin too: seeding first keeps its records in the dataset, so removing
+    // the key brings the module back with its data. Before seeding (switchOff: false) only the modules no longer listed
+    // are switched back on. The keys were checked at start-up.
+    private static async Task ApplyDemoModulesSafelyAsync(IServiceProvider sp, ILogger logger, bool switchOff = true)
+    {
+        try
+        {
+            var disabled = DemoModules.Parse(sp.GetRequiredService<IConfiguration>()[DemoModules.ConfigKey]);
+            await DemoModules.ApplyAsync(sp.GetRequiredService<ISender>(), disabled, switchOff);
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Demo dataset: could not continue the incident number sequence.");
+            // An error, not a warning: a module meant to be hidden from the public demo is still showing.
+            logger.LogError(ex, "Demo dataset: could not apply {Key}; the modules it lists may still be showing.", DemoModules.ConfigKey);
         }
-
-        await EnsureCasesSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
-        await DemoNibrs.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
-
-        logger.LogInformation(
-            "Demo dataset seeded for agency {AgencyId}: {Locations} locations, {Names} names, {Incidents} incidents, {Arrests} arrests, {Citations} citations ({Failures} step(s) failed).",
-            agencyId, seeder.Locations.Count, seeder.Names.Count, seeder.Incidents.Count,
-            seeder.Arrests.Count, seeder.Citations.Count, seeder.Failures);
     }
 
     private static async Task EnsureCasesSafelyAsync(IServiceProvider sp, AppDbContext db, Guid jurisdictionId, Guid agencyId, ILogger logger)
@@ -232,9 +261,8 @@ internal static partial class DemoDataset
     // ------------------------------------------------------------------
 
     /// <summary>
-    /// Settings a working department would have. Without them the Configurations page was empty and
-    /// Generate produced "2026-000001" next to seeded numbers like "26-004102". Only keys that are missing are
-    /// written, so an admin's later changes are kept.
+    /// Settings a working department would have. Without them Generate produced "2026-000001" next to seeded
+    /// numbers like "26-004102". Only keys that are missing are written, so an admin's later changes are kept.
     /// </summary>
     internal static readonly (string Key, string Value)[] AgencyConfiguration =
     [
@@ -244,11 +272,10 @@ internal static partial class DemoDataset
         (ConfigurationKeys.AgencyState, UsStates.Texas),
         // NIBRS DE 1: a placeholder Texas ORI, so the demo's NIBRS check does not report error 101 on every incident.
         (ConfigurationKeys.AgencyOri, "TX0000000"),
-        (ConfigurationKeys.LockTimeoutSeconds, "600"),
         (ConfigurationKeys.NarrativeLockTimeoutSeconds, "3600"),
-        // The recommended default, written out so it shows on the settings page (#127).
-        (ConfigurationKeys.LockTakeoverRoles, Modules.Records.Application.Common.Locks.LockTakeoverRoles.DefaultValue),
         (ConfigurationKeys.MapStartCoordinates, "33.0200,-96.6990"),
+        // Settings at their recommended default are not written: the settings page lists every setting with its
+        // default (roadmap 1.26), and a stored copy of the default would pin it.
         (ConfigurationKeys.CaseIntakeMode, CaseIntakeModes.Queue),
         // Far shorter than a real agency's month, so the demo dataset (two weeks deep) has a quiet case to show.
         (ConfigurationKeys.CaseStalledAfterDays, "4"),
@@ -259,12 +286,9 @@ internal static partial class DemoDataset
         // The prosecutor's intake deadline for a defendant in custody; unanswered checklist items warn.
         (ConfigurationKeys.CaseFilingInCustodyDays, "3"),
         (ConfigurationKeys.CaseFilingChecklistMode, CaseFilingChecklistModes.Warn),
-        // The recommended default, written out so it shows on the demo agency's settings page.
-        (ConfigurationKeys.IncidentRequiredFields, IncidentReportRequirements.DefaultValue),
-        // Report review (roadmap 1.1): the default report types, and self-approval because every demo visitor is
-        // a Supervisor working alone and could otherwise never open a report they wrote. The seeded submissions
-        // give a visitor someone else's reports to approve or return.
-        (ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.Default),
+        // Report review (roadmap 1.1): self-approval, because every demo visitor is a Supervisor working alone and could
+        // otherwise never open a report they wrote. The report types stay at the recommended default (not written, so not
+        // pinned). The seeded submissions give a visitor someone else's reports to approve or return.
         (ConfigurationKeys.ReportApprovalMode, ReportApprovalModes.SelfApproval),
     ];
 

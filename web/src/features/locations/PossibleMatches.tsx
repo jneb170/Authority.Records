@@ -131,9 +131,10 @@ const search = (addressContains: string, city: string, pageSize: number) => ({
 export function PossibleMatches({ query }: { query: MatchQuery | null }) {
   // No placeholder data: while a new street is looked up the panel says so, never the last street's matches.
   const results = useQueries({
+    // Typed as a list: inferred as a tuple, the empty branch can make TypeScript read every result as `never`.
     queries: query
       ? [search(query.name, query.city, streetRows), ...query.numbered.map((n) => search(n, query.city, numberedRows))]
-      : [],
+      : ([] as ReturnType<typeof search>[]),
   });
 
   // Nothing to look for yet, or the check is refused (a role that may create but not read): no panel at all.
