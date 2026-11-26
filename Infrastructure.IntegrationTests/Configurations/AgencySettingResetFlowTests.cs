@@ -93,6 +93,22 @@ public sealed class AgencySettingResetFlowTests : IDisposable
         Assert.All(settings.Values, s => Assert.True(s.CanChange));
     }
 
+    [Fact]
+    public async Task A_setting_for_another_states_form_can_only_be_reset()
+    {
+        // Stored while the agency was in Texas, then the agency moved.
+        await SetAsync(ConfigurationKeys.CitationFineAlternativesNotice, "Notice text.");
+        await SetAsync(ConfigurationKeys.AgencyState, "OK");
+
+        await using var db = CreateContext();
+        var view = await new GetAgencySettingsHandler(db, _tenant, new DefaultRoles(), new AdminUser())
+            .Handle(new GetAgencySettingsQuery(), CancellationToken.None);
+        var notice = view.Areas.SelectMany(a => a.Settings).Single(s => s.Key == ConfigurationKeys.CitationFineAlternativesNotice);
+        Assert.Equal(SettingStatus.Refused, notice.Status);
+        Assert.False(notice.CanChange);
+        Assert.StartsWith("The stored value \"Notice text.\" is no longer accepted:", notice.Problem);
+    }
+
     private async Task SetAsync(string key, string value)
     {
         await using var db = CreateContext();

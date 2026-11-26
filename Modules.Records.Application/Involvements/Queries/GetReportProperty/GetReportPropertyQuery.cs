@@ -1,0 +1,101 @@
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
+
+namespace Modules.Records.Application.Involvements.Queries.GetReportProperty;
+
+/// <summary>
+/// The property on a report, in item number then role order: the report's copy of each item and
+/// what the report says about it (roadmap 1.10). Null when the report is not visible to the caller,
+/// so another agency's report and a missing one look the same. Unlinked involvements are left out.
+/// </summary>
+[RequiresPermission(Permissions.PropertyRead)]
+public sealed record GetReportPropertyQuery(string OwnerType, Guid OwnerId) : IRequest<IReadOnlyList<ReportPropertyDto>?>;
+
+/// <summary>One property item in one role on a report.</summary>
+public sealed record ReportPropertyDto(
+    Guid InvolvementId,
+    Guid PropertyItemId,
+    long ItemRecordNumber,
+    int ItemNumber,
+    Guid RoleId,
+    string RoleValue,
+    string RoleLabel,
+    string? NibrsLossType,
+    int SequenceNumber,
+    DateTime? InvolvedOn,
+    string PropertyDescriptionCode,
+    string PropertyDescriptionLabel,
+    bool IsIdentifiable,
+    string? ArticleTypeCode,
+    string? Make,
+    string? Model,
+    string SerialNumberState,
+    string? SerialNumberAsMarked,
+    string? OwnerAppliedNumberAsMarked,
+    string? Color,
+    string? Description,
+    string? GunMakeCode,
+    string? Caliber,
+    int? Quantity,
+    long? Value,
+    bool IsValueUnknown,
+    Guid? ValueSourceId,
+    Guid? LocationId,
+    string? Remarks,
+    IReadOnlyList<ReportPropertyDrugLineDto> DrugLines,
+    DateTime? CopiedAtUtc);
+
+public sealed record ReportPropertyDrugLineDto(
+    Guid DrugTypeId, string DrugTypeCode, decimal? Quantity, Guid MeasurementId, string MeasurementCode);
+
+public sealed class GetReportPropertyHandler : IRequestHandler<GetReportPropertyQuery, IReadOnlyList<ReportPropertyDto>?>
+{
+    private readonly IApplicationDbContext _dbContext;
+
+    public GetReportPropertyHandler(IApplicationDbContext dbContext) => _dbContext = dbContext;
+
+    public async Task<IReadOnlyList<ReportPropertyDto>?> Handle(GetReportPropertyQuery request, CancellationToken cancellationToken)
+    {
+        // The same owner check as the report's persons, so a later permission on the owner type applies to both.
+        if (!await AgencyRecordAccess.CanAccessOwnerAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken))
+            return null;
+
+        var involvements = await _dbContext.PropertyInvolvements
+            .AsNoTracking()
+            .Include(x => x.DrugLines)
+            .Where(x => x.OwnerType == request.OwnerType && x.OwnerId == request.OwnerId)
+            .ToListAsync(cancellationToken);
+
+        var roleIds = involvements.Select(x => x.RoleId).Distinct().ToList();
+        var roles = await _dbContext.PicklistItems.AsNoTracking()
+            .Where(p => roleIds.Contains(p.Id))
+            .ToDictionaryAsync(p => p.Id, p => new { p.Value, p.Label }, cancellationToken);
+
+        return involvements
+            .OrderBy(x => x.ItemNumber).ThenBy(x => roles.GetValueOrDefault(x.RoleId)?.Label).ThenBy(x => x.SequenceNumber)
+            .Select(x =>
+            {
+                var role = roles.GetValueOrDefault(x.RoleId);
+                var copy = x.Snapshot;
+                var code = copy?.PropertyDescriptionCode ?? string.Empty;
+                return new ReportPropertyDto(
+                    x.Id, x.PropertyItemId, copy?.SourceRecordNumber ?? 0, x.ItemNumber,
+                    x.RoleId, role?.Value ?? string.Empty, role?.Label ?? string.Empty,
+                    PropertyInvolvementRoles.LossTypeOf(role?.Value), x.SequenceNumber, x.InvolvedOn,
+                    code, NibrsCodes.PropertyDescription.MeaningOf(code) ?? code, copy?.IsIdentifiable ?? true,
+                    copy?.ArticleTypeCode, copy?.Make, copy?.Model, copy?.SerialNumberState ?? PropertySerialStates.Unknown,
+                    copy?.SerialNumberAsMarked, copy?.OwnerAppliedNumberAsMarked, copy?.Color, copy?.Description,
+                    copy?.GunMakeCode, copy?.Caliber,
+                    x.Quantity, x.Value, x.IsValueUnknown, x.ValueSourceId, x.LocationId, x.Remarks,
+                    x.DrugLines.OrderBy(d => d.LineNumber)
+                        .Select(d => new ReportPropertyDrugLineDto(d.DrugTypeId, d.DrugTypeCode, d.Quantity, d.MeasurementId, d.MeasurementCode))
+                        .ToList(),
+                    copy?.CopiedAtUtc);
+            })
+            .ToList();
+    }
+}

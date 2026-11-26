@@ -57,6 +57,8 @@ public static class PicklistAdminMetadata
         PicklistTypes.HighwayType => "Citation roadway type values used for roadway description.",
         PicklistTypes.NameInvolvementRole => "The role a person or business plays on a report: victim, suspect, witness and so on.",
         PicklistTypes.LocationInvolvementRole => "The role a location plays on a report: occurred at, arrest location, recovery location, residence of.",
+        PicklistTypes.PropertyInvolvementRole => "What happened to property on a report. The six NIBRS types of loss (stolen, recovered, seized, damaged, burned, counterfeited) are fixed; local roles such as found or safekeeping are not reported to NIBRS.",
+        PicklistTypes.PropertyValueSource => "Whose estimate a property value on a report is: owner, officer, receipt, insurer.",
         PicklistTypes.VehicleInvolvementRole => "The role a vehicle plays on a report: suspect vehicle, stolen, towed and so on.",
         PicklistTypes.OrganizationInvolvementRole => "The role an organization plays on a report: victim business, suspect group, employer.",
         PicklistTypes.Ethnicity => "NCIC and NIBRS ethnicity codes (H, N, U).",
@@ -101,6 +103,7 @@ public static class PicklistAdminMetadata
             => "mli",
         PicklistTypes.NameInvolvementRole or PicklistTypes.LocationInvolvementRole
             or PicklistTypes.VehicleInvolvementRole or PicklistTypes.OrganizationInvolvementRole
+            or PicklistTypes.PropertyInvolvementRole or PicklistTypes.PropertyValueSource
             => "involvement",
         PicklistTypes.VehicleColor or PicklistTypes.VehicleMake or PicklistTypes.VehicleStyle or PicklistTypes.PlateType
             or PicklistTypes.VehicleType or PicklistTypes.VehicleStatus or PicklistTypes.VehiclePersonRole

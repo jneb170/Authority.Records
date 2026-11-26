@@ -105,7 +105,10 @@ test('a name another user is editing is read only and says so', async ({ browser
   await signInAsVisitor(b);
   await b.goto(url);
   await expect(b.getByText(/Read only while/)).toBeVisible();
-  await expect(b.getByRole('button', { name: /^Modify/ })).toHaveCount(0);
+  // Modify asks the server, which refuses and names the holder (take-over: lock-takeover.spec.ts).
+  await b.getByRole('button', { name: /^Modify/ }).click();
+  await expect(b.getByRole('alert').filter({ hasText: /is editing this name/ })).toBeVisible();
+  await expect(b.getByText('You are editing')).toHaveCount(0);
 
   await a.getByRole('button', { name: /^Release/ }).click();
   await expect(a.getByRole('button', { name: /^Modify/ })).toBeVisible();
