@@ -26,6 +26,8 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
 
         Assert.Equal("Incident 26-PRINT01", report.RecordLabel);
         Assert.Equal("DRAFT", report.Watermark);
+        var front = (ReportFields)report.Sections[0].Blocks[0];
+        Assert.Contains(front.Fields, f => f.Label == "Supervisor review" && !string.IsNullOrEmpty(f.Value));
         Assert.Equal("Police records", report.Header.AgencyHeader);
         Assert.Equal("Pat Printer", report.Header.PrintedBy);
         Assert.Equal("District Attorney", report.Header.Recipient);

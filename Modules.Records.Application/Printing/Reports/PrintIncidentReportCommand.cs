@@ -99,6 +99,8 @@ public sealed class PrintIncidentReportHandler(
                 new("Incident number", number),
                 new("Record", incident.RecordNumber.ToString(System.Globalization.CultureInfo.InvariantCulture)),
                 new("Status", incident.Status),
+                // Roadmap 1.1: where the report stands in supervisor review, so an unapproved copy never reads as final.
+                new("Supervisor review", ReviewStatuses.Label(incident.ReviewStatus)),
                 new("Occurred", incident.OccurredOn is { } on ? p.RecordTime(on, incident.OccurredOnOffsetMinutes, incident.OccurredOnTimeZoneId) : "Not recorded"),
                 new("Location", location ?? (incident.LocationId is null ? "Not recorded" : "Not shown")),
                 new("Entered by", names.GetValueOrDefault(incident.CreatedBy, "Unknown")),
@@ -260,7 +262,11 @@ public sealed class PrintIncidentReportHandler(
         var header = await p.HeaderAsync(reservation, request.Recipient, juvenile, cancellationToken);
 
         return new RecordReport(header, "Incident report", $"Incident {number}",
-            incident.IsVoided ? "VOID" : incident.Status == nameof(RecordStatus.Draft) ? "DRAFT" : null,
+            incident.IsVoided ? "VOID"
+                : incident.Status == nameof(RecordStatus.Draft) ? "DRAFT"
+                : incident.ReviewStatus is ReviewStatuses.Pending or ReviewStatuses.Returned
+                    or ReviewStatuses.Reopened or ReviewStatuses.Amended ? "NOT APPROVED"
+                : null,
             built, notIncluded);
     }
 
