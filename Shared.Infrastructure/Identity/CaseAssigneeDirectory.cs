@@ -8,14 +8,16 @@ namespace Shared.Infrastructure.Identity;
 
 /// <summary>
 /// Case assignees from Identity: active users who belong to the agency (as their primary agency
-/// or through an agency membership) and hold Investigator, Officer or Supervisor.
+/// or through an agency membership) and hold Investigator, Officer or Supervisor, of those roles that may work
+/// cases (<see cref="Permissions.CaseWork"/>) in the agency, so an agency that takes case work from a role stops
+/// being offered its members (roadmap 1.3).
 /// <para>
 /// The temporary per-visitor accounts of the public demo (marked with the demo-visitor claim)
 /// can hold cases but are left out of listings, which would otherwise fill with hundreds of
 /// "Demo Visitor" supervisors.
 /// </para>
 /// </summary>
-public sealed class CaseAssigneeDirectory(AuthDbContext authDb) : ICaseAssigneeDirectory
+public sealed class CaseAssigneeDirectory(AuthDbContext authDb, IAgencyRolePermissions agencyRoles) : ICaseAssigneeDirectory
 {
     public async Task<IReadOnlyList<CaseAssigneeDto>> GetAssigneesAsync(Guid agencyId, CancellationToken cancellationToken = default)
     {
@@ -65,7 +67,11 @@ public sealed class CaseAssigneeDirectory(AuthDbContext authDb) : ICaseAssigneeD
     private async Task<List<(ApplicationUser User, string Role)>> QueryAsync(
         Guid agencyId, string? userId, CancellationToken cancellationToken)
     {
-        var roleNames = RoleNames.CaseHolders.ToList();
+        var roleNames = RoleNames.CaseHolders
+            .Where(r => agencyRoles.For(agencyId, r).Contains(Permissions.CaseWork))
+            .ToList();
+        if (roleNames.Count == 0)
+            return [];
 
         var memberIds = authDb.UserAgencies
             .Where(m => m.AgencyId == agencyId)

@@ -3,8 +3,8 @@
 @inject IRecordLockService RecordLocks
 
 @* "Take over lock" for a record locked by another user (issue #127). Shown only when the agency's
-   LockTakeoverRoles setting includes one of the viewer's roles; the TakeOver*Lock handlers check
-   the same setting again. Asks for the reason, which goes in the audit trail with the previous
+   LockTakeoverRoles setting includes one of the viewer's roles and their roles may edit this kind of
+   record; the TakeOver*Lock requests check both again. Asks for the reason, which goes in the audit trail with the previous
    holder's name, then hands back to the page to enter modify mode. *@
 @if (_permitted)
 {
@@ -86,7 +86,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        try { _permitted = await RecordLocks.CanTakeOverAsync(); }
+        try { _permitted = await RecordLocks.CanTakeOverAsync(Record); }
         catch { _permitted = false; }
     }
 

@@ -5,12 +5,19 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
+using Modules.Records.Domain.Common;
 using Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions;
 using Modules.Records.Application.Roles.Queries.GetAgencyRoles;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.Entities;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
+using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.DomainEvents;
 using Shared.Infrastructure.Persistence;
 using Infrastructure.IntegrationTests.TestInfrastructure;
@@ -181,6 +188,82 @@ public sealed class AgencyRolePermissionsTests : IDisposable
         Assert.False(await db.AgencyRoles.AnyAsync());
     }
 
+    [Fact]
+    public async Task A_stored_row_cannot_grant_a_Super_power_an_unknown_name_or_drop_a_locked_permission()
+    {
+        // Rows written around the command (by hand, or by an older version), which the validator never saw.
+        ActAs(RoleNames.Admin, AgencyA);
+        await using (var db = CreateDb())
+        {
+            var admin = AgencyRole.Create(JurisdictionId, AgencyA, RoleNames.Admin);
+            admin.SetPermissions([Permissions.IncidentRead, Permissions.SuperJurisdictions], RolePermissions.For(RoleNames.Admin).ToArray());
+            var dispatcher = AgencyRole.Create(JurisdictionId, AgencyA, RoleNames.Dispatcher);
+            dispatcher.SetPermissions(["bogus.permission", Permissions.AuditRead], RolePermissions.For(RoleNames.Dispatcher).ToArray());
+            var officer = AgencyRole.Create(JurisdictionId, AgencyA, RoleNames.Officer);
+            officer.SetPermissions([Permissions.IncidentRead], RolePermissions.For(RoleNames.Officer).ToArray());
+            officer.SoftDelete(Guid.NewGuid());
+            var super = AgencyRole.Create(JurisdictionId, AgencyA, RoleNames.Super);
+            super.SetPermissions([Permissions.IncidentRead], RolePermissions.For(RoleNames.Super).ToArray());
+            db.AgencyRoles.AddRange(admin, dispatcher, officer, super);
+            await db.SaveChangesAsync();
+        }
+
+        using var scope = _provider.CreateScope();
+        var roles = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
+
+        Assert.Equal(
+            [Permissions.AdminRoles, Permissions.AdminUsers, Permissions.IncidentRead],
+            roles.For(AgencyA, RoleNames.Admin).Order(StringComparer.Ordinal));
+        Assert.Equal([Permissions.AuditRead], roles.For(AgencyA, RoleNames.Dispatcher));
+        Assert.True(roles.For(AgencyA, RoleNames.Officer).SetEquals(RolePermissions.For(RoleNames.Officer)));   // deleted row ignored
+        Assert.True(roles.For(AgencyA, RoleNames.Super).SetEquals(RolePermissions.For(RoleNames.Super)));       // never from a row
+        Assert.True(roles.For(AgencyB, RoleNames.Admin).SetEquals(RolePermissions.For(RoleNames.Admin)));
+        Assert.Empty(roles.For(AgencyA, "Reserve officer"));
+    }
+
+    [Fact]
+    public async Task The_HTTP_current_user_asks_the_agency_in_its_claim_and_Super_keeps_its_own_powers()
+    {
+        ActAs(RoleNames.Admin, AgencyA);
+        await SetOfficer(RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.IncidentRead), expectedVersion: 0);
+
+        using var scope = _provider.CreateScope();
+        var roles = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
+        ICurrentUserContext As(params Claim[] claims) => new HttpCurrentUserContext(
+            new FixedHttpContext(new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test")) }),
+            roles,
+            new ConfigurationBuilder().Build());
+
+        var officerInA = As(new Claim(ClaimTypes.Role, RoleNames.Officer), new Claim("agency", AgencyA.ToString()));
+        var officerInB = As(new Claim(ClaimTypes.Role, RoleNames.Officer), new Claim("agency", AgencyB.ToString()));
+        var super = As(new Claim(ClaimTypes.Role, RoleNames.Super));   // no agency claim
+        var signedOut = new HttpCurrentUserContext(
+            new FixedHttpContext(new DefaultHttpContext()), roles, new ConfigurationBuilder().Build());
+
+        Assert.False(officerInA.HasPermission(Permissions.IncidentRead));
+        Assert.True(officerInA.HasPermission(Permissions.IncidentWrite));
+        Assert.True(officerInB.HasPermission(Permissions.IncidentRead));
+        Assert.True(super.HasPermission(Permissions.SuperJurisdictions));
+        Assert.False(super.HasPermission(Permissions.IncidentRead));
+        Assert.False(signedOut.HasPermission(Permissions.IncidentRead));
+    }
+
+    [Fact]
+    public async Task Lock_takeover_may_name_a_role_only_once_it_edits_records_in_the_agency()
+    {
+        ActAs(RoleNames.Admin, AgencyA);
+        var setting = new SetAgencyConfigurationCommand(ConfigurationKeys.LockTakeoverRoles, "Supervisor,Dispatcher");
+
+        var ex = await Assert.ThrowsAsync<ValidationException>(() => Send(setting));
+        Assert.Contains("Dispatcher cannot edit records in this agency", ex.Message);
+
+        var dispatcher = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Dispatcher);
+        await Send(new SetAgencyRolePermissionsCommand(
+            RoleNames.Dispatcher, [.. dispatcher.Permissions, Permissions.RecordsWrite], dispatcher.Version));
+
+        await Send(setting);
+    }
+
     private Task<long> SetOfficer(IEnumerable<string> permissions, long expectedVersion)
         => Send(new SetAgencyRolePermissionsCommand(RoleNames.Officer, permissions.ToList(), expectedVersion));
 
@@ -231,6 +314,12 @@ public sealed class AgencyRolePermissionsTests : IDisposable
         public bool IsInRole(string roleName) => roleName == actor.Role;
         public bool HasPermission(string permission) => roles.IsGranted(actor.AgencyId, permission, IsInRole);
         public bool IsDemoUser => false;
+    }
+
+    /// <summary>One request's context per user; <see cref="HttpContextAccessor"/> shares one across instances.</summary>
+    private sealed class FixedHttpContext(HttpContext context) : IHttpContextAccessor
+    {
+        public HttpContext? HttpContext { get => context; set { } }
     }
 
     private sealed class NoUserNames : IUserLookupService

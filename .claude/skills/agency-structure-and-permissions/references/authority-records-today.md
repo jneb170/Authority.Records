@@ -92,7 +92,10 @@ role name in a component or handler: case handlers ask `HasPermission(Permission
 
 Role names remain where a role, not a permission, is the subject: assigning users, the
 `LockTakeoverRoles` setting, `RoleNames.CaseHolders` (who can be made primary investigator), and the
-Super checks that choose the tenant context.
+Super checks that choose the tenant context. Each is still bounded by the agency's roles: the takeover
+setting can only be saved with roles that hold `records.write` in the agency and the "Take over lock"
+button also needs the record's write permission; a case holder role offers its members as assignees
+only while it holds `case.work` in the agency.
 
 **Aggregate policies (lifecycle, not identity).** `DefaultAuthorizationPolicy<T>` and its
 per-aggregate subclasses check lock ownership and record status. `IModificationContext`

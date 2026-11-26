@@ -6,6 +6,7 @@ using FluentValidation;
 using FluentValidation.Results;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Application.Common.Locks;
 
 namespace Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 
@@ -13,11 +14,14 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly IAgencyRolePermissions _agencyRoles;
 
-    public SetAgencyConfigurationHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public SetAgencyConfigurationHandler(
+        IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyRolePermissions agencyRoles)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _agencyRoles = agencyRoles;
     }
 
     public async Task<Guid> Handle(SetAgencyConfigurationCommand request, CancellationToken cancellationToken)
@@ -26,6 +30,7 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
         var agencyId = _tenantProvider.GetAgencyId();
         var value = Canonical(request.Key, request.Value);
         await EnsureNotBelowStateFloorAsync(request.Key, value, agencyId, cancellationToken);
+        EnsureTakeoverRolesEditRecords(request.Key, value, agencyId);
 
         var existing = await _dbContext.AgencyConfigurations
             .FirstOrDefaultAsync(c => c.AgencyId == agencyId && c.Key == request.Key, cancellationToken);
@@ -60,6 +65,22 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
                 (state.IsTexas
                     ? $"Texas sets {floor} days as the minimum for a traffic notice to appear (Transportation Code sec. 543.006(a))."
                     : $"{state.Name} law sets that minimum."))]);
+    }
+
+    /// <summary>
+    /// A lock takeover puts the record in modify mode, so the roles named in LockTakeoverRoles must edit records in
+    /// this agency, which depends on the agency's roles (roadmap 1.3) and so is checked here, not in the validator.
+    /// </summary>
+    private void EnsureTakeoverRolesEditRecords(string key, string value, Guid agencyId)
+    {
+        if (key != ConfigurationKeys.LockTakeoverRoles || !LockTakeoverRoles.TryParse(value, out var roles, out _))
+            return;
+
+        var readOnly = LockTakeoverRoles.NotEditingRecords(roles, _agencyRoles, agencyId);
+        if (readOnly.Count > 0)
+            throw new ValidationException([new ValidationFailure(nameof(SetAgencyConfigurationCommand.Value),
+                $"LockTakeoverRoles: {string.Join(", ", readOnly)} cannot edit records in this agency, so cannot take over a record. " +
+                "Give the role records.write on the Roles page first, or leave it out.")]);
     }
 
     /// <summary>

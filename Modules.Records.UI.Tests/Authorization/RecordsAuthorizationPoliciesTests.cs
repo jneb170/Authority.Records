@@ -78,6 +78,50 @@ public sealed class RecordsAuthorizationPoliciesTests
         Assert.True(await Authorize(User(RoleNames.Officer), Permissions.IncidentWrite, roles, Guid.NewGuid()));
     }
 
+    [Fact]
+    public async Task A_page_policy_loads_the_active_agency_before_deciding()
+    {
+        // The router authorizes before the layout loads the active agency. A user whose primary agency is A but who
+        // chose B must be judged by B's roles, as their requests will be.
+        var agencyA = Guid.NewGuid();
+        var agencyB = Guid.NewGuid();
+        var active = new ActiveAgencyNotYetLoaded(primary: agencyA, chosen: agencyB);
+
+        var services = new ServiceCollection().AddLogging();
+        services.AddSingleton<Modules.Records.UI.Services.IActiveAgencyContext>(active);
+        services.AddScoped<Modules.Records.Domain.Abstractions.ITenantProvider>(_ => active);
+        services.AddPagePolicies(new OfficersTailoredIn(agencyB));
+        await using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var authorization = scope.ServiceProvider.GetRequiredService<IAuthorizationService>();
+
+        Assert.True((await authorization.AuthorizeAsync(User(RoleNames.Officer), Permissions.IncidentDelete)).Succeeded);
+        Assert.True(active.HasLoaded);
+    }
+
+    /// <summary>An active-agency context that, like the real one, answers with the primary agency until loaded.</summary>
+    private sealed class ActiveAgencyNotYetLoaded(Guid primary, Guid chosen)
+        : Modules.Records.UI.Services.IActiveAgencyContext, Modules.Records.Domain.Abstractions.ITenantProvider
+    {
+        public event Action? Changed { add { } remove { } }
+        public IReadOnlyList<Modules.Records.UI.Services.ActiveAgencyOption> AvailableAgencies => [];
+        public Guid ActiveAgencyId => HasLoaded ? chosen : Guid.Empty;
+        public Guid DefaultAgencyId => primary;
+        public string? ActiveAgencyName => null;
+        public bool HasLoaded { get; private set; }
+        public bool HasAvailableAgencies => true;
+        public bool HasSelectedAgency => HasLoaded;
+        public bool IsSelectionLocked => false;
+        public Task EnsureLoadedAsync() { HasLoaded = true; return Task.CompletedTask; }
+        public Task<bool> SetActiveAgencyAsync(Guid agencyId) => Task.FromResult(false);
+        public IDisposable AcquireSelectionLock() => new MemoryStream();
+
+        public Guid GetJurisdictionId() => Guid.Empty;
+        public Guid GetAgencyId() => HasLoaded ? chosen : primary;
+        public Guid GetUserId() => Guid.Empty;
+        public void SetJurisdictionId(Guid jurisdictionId) { }
+    }
+
     private sealed class OfficersTailoredIn(Guid agencyId) : TestAuthorization.DefaultRolesOnly
     {
         public override IReadOnlySet<string> For(Guid agency, string role) =>
