@@ -34,7 +34,10 @@ public sealed class GetPropertyItemByIdHandler : IRequestHandler<GetPropertyItem
             return null;
 
         var agencyId = _tenantProvider.GetAgencyId();
-        var lockTimeout = await LockTimeoutResolver.ResolveAsync(_dbContext, agencyId, cancellationToken);
+        // A shared item's lock is judged by the holder's agency's timeout, as the lock commands judge
+        // it, so the page shows a lock exactly when Modify would be refused.
+        var lockTimeout = await LockTimeoutResolver.ResolveAsync(
+            _dbContext, item.LockedByAgencyId ?? agencyId, cancellationToken);
         var labels = await PropertyItemRules.NcicLabelsAsync(_dbContext, _tenantProvider,
             [(PicklistTypes.ArticleType, item.ArticleTypeCode), (PicklistTypes.GunType, item.GunTypeCode),
              (PicklistTypes.GunMake, item.GunMakeCode)],

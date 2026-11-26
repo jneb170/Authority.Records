@@ -161,6 +161,7 @@ public sealed class PropertyIndexFlowTests : MasterIndexHarness
 
         ActAs(UserB, AgencyB);
         Assert.Null(await Send(new GetPropertyItemByIdQuery(cash.Id)));
+        Assert.Null(await Send(new GetPropertyCrossReferencesQuery(cash.Id)));
         Assert.Equal(0, (await Send(new GetPropertyItemsPageQuery(IdentifiableOnly: false))).TotalCount);
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => Send(new UpdatePropertyItemDetailsCommand(cash.Id, Cash() with { Description = "Changed" })));
@@ -379,8 +380,62 @@ public sealed class PropertyIndexFlowTests : MasterIndexHarness
         await Assert.ThrowsAsync<Modules.Records.Domain.Common.Exceptions.DomainException>(
             () => Send(new AcquirePropertyItemLockCommand(item.Id)));
 
+        // What B reads agrees with what B may do: the item shows as locked, by A's user.
+        var seen = await Send(new GetPropertyItemByIdQuery(item.Id));
+        Assert.True(seen!.IsLocked);
+        Assert.Equal(UserA, seen.LockedByUserId);
+        Assert.True(Assert.Single((await Send(new GetPropertyItemsPageQuery())).Items).IsLocked);
+
+        // Nor may B take it over: A's user holds it, and only A's agency can.
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => Send(new TakeOverPropertyItemLockCommand(item.Id, "Officer went off shift")));
+
         await using (var db = CreateDb())
             Assert.Equal(UserA, (await db.PropertyItems.SingleAsync(p => p.Id == item.Id)).LockedByUserId);
+    }
+
+    [Fact]
+    public async Task TakeOverAndRenew_WithinTheAgency()
+    {
+        var colleague = Guid.NewGuid();
+        ActAs(UserA, AgencyA);
+        var item = await Send(new CreatePropertyItemCommand(Laptop()));
+        await Send(new AcquirePropertyItemLockCommand(item.Id));
+        await Send(new RenewPropertyItemLockCommand(item.Id));
+
+        ActAs(colleague, AgencyA);
+        await Assert.ThrowsAsync<Modules.Records.Domain.Common.Exceptions.DomainException>(
+            () => Send(new RenewPropertyItemLockCommand(item.Id)));
+        await Send(new TakeOverPropertyItemLockCommand(item.Id, "Officer went off shift"));
+
+        var seen = await Send(new GetPropertyItemByIdQuery(item.Id));
+        Assert.Equal(colleague, seen!.LockedByUserId);
+        await using var db = CreateDb();
+        Assert.Equal(AgencyA, (await db.PropertyItems.SingleAsync(p => p.Id == item.Id)).LockedByAgencyId);
+        var row = await db.PropertyItemReadModels.SingleAsync(r => r.Id == item.Id);
+        Assert.Equal(colleague, row.LockedByUserId);
+    }
+
+    [Fact]
+    public async Task TheList_FiltersAndSortsOnItsColumns()
+    {
+        ActAs(UserA, AgencyA);
+        await SetDuplicateModeAsync(AgencyA, PropertyDuplicateMatchModes.Advise);
+        var laptop = await Send(new CreatePropertyItemCommand(Laptop("SER00001", "Apple")));
+        var tv = await Send(new CreatePropertyItemCommand(Laptop("SER00002", "Zenith") with
+        {
+            PropertyDescriptionCode = "26", Model = "Console", Description = "Wood cabinet"
+        }));
+
+        Assert.Equal(tv.Id, Assert.Single((await Send(new GetPropertyItemsPageQuery(PropertyDescriptionCode: "26"))).Items).Id);
+        Assert.Equal(laptop.Id, Assert.Single((await Send(new GetPropertyItemsPageQuery(Make: "appl"))).Items).Id);
+        Assert.Equal(tv.Id, Assert.Single((await Send(new GetPropertyItemsPageQuery(Model: "cons"))).Items).Id);
+        Assert.Equal(tv.Id, Assert.Single((await Send(new GetPropertyItemsPageQuery(DescriptionContains: "WOOD"))).Items).Id);
+
+        var byMake = await Send(new GetPropertyItemsPageQuery(SortField: PropertyListSortFields.Make, SortDescending: false));
+        Assert.Equal([laptop.Id, tv.Id], byMake.Items.Select(i => i.Id));
+        var byDescription = await Send(new GetPropertyItemsPageQuery(SortField: PropertyListSortFields.Description, SortDescending: true));
+        Assert.Equal([tv.Id, laptop.Id], byDescription.Items.Select(i => i.Id));
     }
 
     [Fact]

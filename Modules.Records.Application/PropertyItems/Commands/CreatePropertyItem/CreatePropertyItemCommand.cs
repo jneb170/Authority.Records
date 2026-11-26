@@ -22,7 +22,7 @@ public sealed record CreatePropertyItemCommand(
 {
     // The serial and owner-applied numbers stay out of logs.
     public override string ToString() =>
-        $"{nameof(CreatePropertyItemCommand)} {{ Description = {Details.PropertyDescriptionCode}, Reviewed = {ReviewedMatchItemIds?.Count ?? 0} }}";
+        $"{nameof(CreatePropertyItemCommand)} {{ Description = {Details?.PropertyDescriptionCode}, Reviewed = {ReviewedMatchItemIds?.Count ?? 0} }}";
 }
 
 /// <summary>The new item and the items it may be (every candidate, strong or not).</summary>

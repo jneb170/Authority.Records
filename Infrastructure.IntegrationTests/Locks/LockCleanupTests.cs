@@ -339,6 +339,15 @@ public sealed class LockCleanupTests : IDisposable
             sharedId = shared.Id;
             hiddenId = hidden.Id;
 
+            // The read model as a lock event would have left it.
+            db.PropertyItemReadModels.AddRange(PropertyItemReadModel.From(shared), PropertyItemReadModel.From(hidden));
+            await db.SaveChangesAsync();
+            await db.PropertyItemReadModels.IgnoreQueryFilters()
+                .Where(r => r.Id == sharedId || r.Id == hiddenId)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(r => r.IsLocked, true)
+                    .SetProperty(r => r.LockedByUserId, (Guid?)userId));
+
             await db.PropertyItems.IgnoreQueryFilters()
                 .Where(p => p.Id == sharedId || p.Id == hiddenId)
                 .ExecuteUpdateAsync(s => s
@@ -353,7 +362,15 @@ public sealed class LockCleanupTests : IDisposable
         using (var scope = _provider.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            Assert.Null((await db.PropertyItems.IgnoreQueryFilters().SingleAsync(p => p.Id == hiddenId)).LockedByUserId);
+            foreach (var id in new[] { sharedId, hiddenId })
+            {
+                var item = await db.PropertyItems.IgnoreQueryFilters().SingleAsync(p => p.Id == id);
+                Assert.Null(item.LockedByUserId);
+                Assert.Null(item.LockedByAgencyId);
+                var row = await db.PropertyItemReadModels.IgnoreQueryFilters().SingleAsync(r => r.Id == id);
+                Assert.False(row.IsLocked);
+                Assert.Null(row.LockedByUserId);
+            }
 
             var rows = await db.AuditLogReadModels.IgnoreQueryFilters()
                 .Where(a => a.RecordType == "PropertyItem" && a.EventType == "SystemLockExpired")
