@@ -104,7 +104,6 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         Assert.Equal("Roe, Richard", order.Parties.Single(p => p.Role == ProtectionOrderPartyRole.Restrained).DisplayName);
         Assert.Equal("Spouse", order.Parties.Single(p => p.Role == ProtectionOrderPartyRole.Protected).RelationshipLabel);
         Assert.Equal(["04", "07"], order.Conditions.Select(c => c.NcicCode).Order());
-        Assert.False(order.RestrainedPersonIsJuvenile);
         Assert.False(order.HasConfidentialDetails);
         Assert.Equal(created.Id, (await Send(new GetProtectionOrderByRecordNumberQuery(created.RecordNumber)))!.Id);
     }
@@ -294,7 +293,7 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task A_name_merge_moves_the_party_in_every_agency_and_refuses_two_names_on_one_order()
+    public async Task A_name_merge_moves_the_party_in_every_agency_and_never_refuses_or_reveals_an_order_naming_both()
     {
         var restrained = await CreateNameAsync("Roe", "Merge");
         var victim = await CreateNameAsync("Doe", "Merge");
@@ -311,12 +310,25 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         ActWith(Officer);
         Assert.Equal(created.Id, Assert.Single(await Send(new GetProtectionOrdersForNameQuery(victimDuplicate))).Id);
 
-        // The two sides of one order are never merged into one person.
+        // A merge of the two sides of agency B's order is not refused, so the reviewer in agency A learns nothing of it.
         ActAs(UserA, AgencyA);
         ActWith(Supervisor);
-        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new MergeNamesCommand(restrained, victimDuplicate, [], "Same person")));
-        Assert.Equal(ProtectionOrder.LinkedConflictCode, refused.Code);
-        Assert.DoesNotContain("order", refused.Message, StringComparison.OrdinalIgnoreCase);
+        await Send(new MergeNamesCommand(restrained, victimDuplicate, [], "Same person"));
+
+        // Agency B still finds the order on the survivor, is told to check it, and can still edit it.
+        ActAs(UserB, AgencyB);
+        ActWith(RecordsClerk);
+        Assert.Contains(await Send(new GetProtectionOrdersForNameQuery(restrained)), o => o.Id == created.Id);
+        var order = (await Send(new GetProtectionOrderByIdQuery(created.Id)))!;
+        Assert.Contains(order.Advisories, a => a.Code == "parties-are-one-person");
+        var edit = await DetailsAsync(restrained, victimDuplicate) with
+        {
+            IssuingCourtName = "Corrected court",
+            Parties = order.Parties.Select(p => new ProtectionOrderPartyInput(p.Id, p.Role, p.NameId, p.NameAsOnOrder, p.RelationshipId)).ToList(),
+            Places = order.Places.Select(p => new ProtectionOrderPlaceInput(p.Id, p.Kind, p.MinimumDistance, p.DistanceUnit)).ToList(),
+        };
+        await Send(new UpdateProtectionOrderCommand(created.Id, edit, order.Version));
+        Assert.Equal("Corrected court", (await Send(new GetProtectionOrderByIdQuery(created.Id)))!.IssuingCourtName);
     }
 
     [Fact]
@@ -326,8 +338,68 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         var juvenile = await CreateNameAsync("Roe", "Junior", dob: today.AddYears(-15).ToDateTime(TimeOnly.MinValue));
         var created = await CreateOrderAsync(juvenile, await CreateNameAsync("Doe", "Parent"));
 
+        Assert.True(await JuvenileFlagAsync(created.Id));
+
+        // Merged into an adult's record, the restrained person is worked out again.
+        var adult = await CreateNameAsync("Roe", "Senior", dob: new DateTime(1970, 1, 1));
+        ActWith(Supervisor);
+        await Send(new MergeNamesCommand(adult, juvenile, [], "Same person, wrong date of birth"));
+        Assert.False(await JuvenileFlagAsync(created.Id));
+    }
+
+    private async Task<bool> JuvenileFlagAsync(Guid orderId)
+    {
+        await using var db = CreateDb();
+        return await db.ProtectionOrders.IgnoreQueryFilters().Where(o => o.Id == orderId).Select(o => o.RestrainedPersonIsJuvenile).SingleAsync();
+    }
+
+    [Fact]
+    public async Task A_restrained_address_that_is_the_victims_home_is_read_only_with_the_confidential_details()
+    {
+        var restrained = await CreateNameAsync("Roe", "Home");
+        var victim = await CreateNameAsync("Doe", "Home");
         ActWith(RecordsClerk);
-        Assert.True((await Send(new GetProtectionOrderByIdQuery(created.Id)))!.RestrainedPersonIsJuvenile);
+        var details = await DetailsAsync(restrained, victim) with
+        {
+            RestrainedAddress = new PostalAddress(HiddenStreet, "Springfield", "TX", "75002", null, null),
+        };
+        var created = await Send(new CreateProtectionOrderCommand(details,
+            new ProtectionOrderExpiry(ProtectionOrderExpiryKind.Date, details.IssuedOn.AddDays(75))));
+        Assert.NotNull((await Send(new GetProtectionOrderByIdQuery(created.Id)))!.RestrainedAddress);
+        await AddConfidentialDetailsAsync(created.Id);
+
+        ActWith(Officer);
+        var seen = (await Send(new GetProtectionOrderByIdQuery(created.Id)))!;
+        Assert.Null(seen.RestrainedAddress);
+        Assert.True(seen.RestrainedAddressWithheld);
+
+        ActWith(RecordsClerk);
+        var confidential = (await Send(new GetProtectionOrderConfidentialDetailsQuery(created.Id)))!;
+        Assert.Equal(HiddenStreet, confidential.RestrainedAddress!.Street);
+        Assert.Contains(confidential.Advisories, a => a.Code == "restrained-address-is-protected");
+    }
+
+    [Fact]
+    public async Task No_read_of_an_order_outside_its_confidential_details_carries_one_even_for_a_records_clerk()
+    {
+        var victim = await CreateNameAsync("Doe", "Json");
+        var created = await CreateOrderAsync(await CreateNameAsync("Roe", "Json"), victim);
+        await AddConfidentialDetailsAsync(created.Id);
+
+        ActWith(RecordsClerk);
+        var reads = new object?[]
+        {
+            await Send(new GetProtectionOrderByIdQuery(created.Id)),
+            await Send(new GetProtectionOrderByRecordNumberQuery(created.RecordNumber)),
+            await Send(new GetProtectionOrdersPageQuery()),
+            await Send(new GetProtectionOrdersForNameQuery(victim)),
+        };
+        foreach (var json in reads.Select(r => System.Text.Json.JsonSerializer.Serialize(r)))
+        {
+            Assert.DoesNotContain(HiddenStreet, json);
+            Assert.DoesNotContain(HiddenPhone, json);
+            Assert.DoesNotContain(PlaceDescription, json);
+        }
     }
 
     [Fact]

@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Names.Merging;
@@ -97,7 +97,17 @@ internal static class ProtectionOrderRules
         {
             var name = await ActiveNames.FindAsync(db, party.NameId, jurisdictionId, cancellationToken)
                 ?? throw new InvalidOperationException("Name record not found.");
-            parties.Add(party with { NameId = name.Id });
+            var nameId = name.Id;
+
+            // A party a merge left on the retired name (both names were on the order, D28) is the same person: it keeps
+            // its link, so an edit is not refused as a change of person, until the records unit corrects the order.
+            if (party.PartyId is { } partyId
+                && existing?.Parties.FirstOrDefault(p => p.Id == partyId) is { } stored
+                && stored.NameId != nameId
+                && (await ActiveNames.FindAsync(db, stored.NameId, jurisdictionId, cancellationToken))?.Id == nameId)
+                nameId = stored.NameId;
+
+            parties.Add(party with { NameId = nameId });
         }
 
         return (details with { Parties = parties }, typeValue);
@@ -119,6 +129,19 @@ internal static class ProtectionOrderRules
             .FirstOrDefaultAsync(cancellationToken);
         var age = PersonAge.On(dateOfBirth, order.IssuedOn.ToDateTime(TimeOnly.MinValue));
         return age is { } years && years < agency.AdultCriminalAge;
+    }
+
+    /// <summary>
+    /// Works the juvenile flag (D24) out again after a merge, an unmerge or a relink moved <paramref name="partyId"/> to
+    /// another name, when that party is the restrained person. Read with the order's own agency's settings.
+    /// </summary>
+    public static async Task RefreshJuvenileAfterNameMoveAsync(
+        IApplicationDbContext db, ProtectionOrder order, Guid partyId, CancellationToken cancellationToken)
+    {
+        if (order.GetRestrainedParty().Id != partyId)
+            return;
+        var agency = await ProtectionOrderAgency.ReadAsync(db, order.AgencyId, cancellationToken);
+        order.SetRestrainedPersonIsJuvenile(await RestrainedPersonIsJuvenileAsync(db, agency, order, cancellationToken));
     }
 
     /// <summary>The advisories the type's state rule gives for the order's dates (D7). Never a refusal.</summary>

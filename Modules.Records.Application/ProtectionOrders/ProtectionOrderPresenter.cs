@@ -16,17 +16,20 @@ internal sealed class ProtectionOrderPresenter
 {
     private readonly IReadOnlyDictionary<Guid, (string Value, string Label)> _picklist;
     private readonly IReadOnlyDictionary<Guid, NameSummary> _names;
+    private readonly IReadOnlyDictionary<Guid, Guid> _activeNameOf;
     private readonly ProtectionOrderAgency _agency;
     private readonly DateOnly _today;
 
     private ProtectionOrderPresenter(
         IReadOnlyDictionary<Guid, (string Value, string Label)> picklist,
         IReadOnlyDictionary<Guid, NameSummary> names,
+        IReadOnlyDictionary<Guid, Guid> activeNameOf,
         ProtectionOrderAgency agency,
         DateOnly today)
     {
         _picklist = picklist;
         _names = names;
+        _activeNameOf = activeNameOf;
         _agency = agency;
         _today = today;
     }
@@ -61,7 +64,26 @@ internal sealed class ProtectionOrderPresenter
                 .Select(n => new NameSummary(n.Id, n.RecordNumber, n.NameType, n.LastOrBusinessName, n.FirstName, n.MiddleName, n.DateOfBirth))
                 .ToDictionaryAsync(n => n.Id, cancellationToken);
 
-        return new ProtectionOrderPresenter(picklist, names, agency, agency.Today(nowUtc));
+        // The name each party's name was merged into, if any, so two parties who are now one person are noticed. Read to
+        // decide (#284): the ids decide an advisory and are never shown.
+        var activeNameOf = nameIds.ToDictionary(id => id, id => id);
+        var pending = nameIds;
+        for (var depth = 0; depth < 10 && pending.Count > 0; depth++)
+        {
+            var merged = await db.Names.AsNoTracking()
+                .ReadToDecide(db.Access)
+                .Where(n => pending.Contains(n.Id) && n.MergedIntoNameId != null)
+                .Select(n => new { n.Id, Into = n.MergedIntoNameId!.Value })
+                .ToDictionaryAsync(n => n.Id, n => n.Into, cancellationToken);
+            if (merged.Count == 0)
+                break;
+            foreach (var nameId in nameIds)
+                if (merged.TryGetValue(activeNameOf[nameId], out var into))
+                    activeNameOf[nameId] = into;
+            pending = merged.Values.Distinct().ToList();
+        }
+
+        return new ProtectionOrderPresenter(picklist, names, activeNameOf, agency, agency.Today(nowUtc));
     }
 
     public string? ValueOf(Guid picklistId) => _picklist.TryGetValue(picklistId, out var item) ? item.Value : null;
@@ -103,7 +125,8 @@ internal sealed class ProtectionOrderPresenter
             order.ReceivedOn,
             order.ReceivedFrom,
             order.BradyIndicator,
-            order.GetRestrainedAddress(),
+            order.RestrainedAddressIsProtected() ? null : order.GetRestrainedAddress(),
+            order.RestrainedAddressIsProtected(),
             order.OtherTerms,
             status,
             soon,
@@ -121,13 +144,25 @@ internal sealed class ProtectionOrderPresenter
                 c.AppliesTo,
                 c.Details)).ToList(),
             order.Places.Select(ToPlaceDto).ToList(),
-            ProtectionOrderRules.Advisories(order, RuleFor(order)),
+            [.. ProtectionOrderRules.Advisories(order, RuleFor(order)), .. MergeAdvisories(order)],
             order.HasConfidentialDetails(),
-            order.RestrainedPersonIsJuvenile,
             order.IsLocked,
             order.LockedByUserId,
             order.CreatedAt,
             order.ContentVersion);
+    }
+
+    /// <summary>
+    /// D28: a merge leaves an order alone when both names were on it, so two of its parties can now be one person. Its
+    /// own agency is told, so the records unit corrects the order.
+    /// </summary>
+    private IEnumerable<ProtectionOrderAdvisoryDto> MergeAdvisories(ProtectionOrder order)
+    {
+        var people = order.Parties.Select(p => _activeNameOf.GetValueOrDefault(p.NameId, p.NameId)).ToList();
+        if (people.Distinct().Count() < people.Count)
+            yield return new("parties-are-one-person",
+                "Two parties on this order are now one person in the name index, after a name merge. Check the order with " +
+                "the court's copy and correct its parties, or ask for the merge to be undone.");
     }
 
     public ProtectionOrderListItemDto ToListItem(ProtectionOrder order)

@@ -131,14 +131,12 @@ public sealed class GetProtectionOrderHandlers :
 
         // D11: a shared residence (exclusive possession, PCO 03) is worth a second look.
         var advisories = new List<ProtectionOrderAdvisoryDto>();
-        if (order.GetRestrainedAddress() is { Street: not null } restrained
-            && contacts.Any(c => c.Address is { Street: not null } a
-                                 && string.Equals(a.Street, restrained.Street, StringComparison.OrdinalIgnoreCase)
-                                 && string.Equals(a.City, restrained.City, StringComparison.OrdinalIgnoreCase)))
+        if (order.RestrainedAddressIsProtected())
             advisories.Add(new("restrained-address-is-protected",
-                "The restrained person's address on the order is a protected person's address. Check the order (exclusive possession of the residence)."));
+                "The restrained person's address on the order is a protected person's address, so it is withheld from the order's " +
+                "other readers. Check the order (exclusive possession of the residence)."));
 
-        return new ProtectionOrderConfidentialDetailsDto(order.Id, contacts, places, advisories);
+        return new ProtectionOrderConfidentialDetailsDto(order.Id, contacts, places, advisories, order.GetRestrainedAddress());
     }
 
     private async Task<ProtectionOrderDto?> ReadAsync(

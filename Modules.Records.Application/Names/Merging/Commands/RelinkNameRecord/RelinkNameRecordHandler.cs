@@ -5,6 +5,7 @@ using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Application.Involvements;
+using Modules.Records.Application.ProtectionOrders;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -130,7 +131,8 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                     .WhereVisibleTo(access)
                     .FirstOrDefaultAsync(o => o.Parties.Any(p => p.Id == request.RecordId && p.NameId == request.FromNameId), cancellationToken)
                     ?? throw NotFound();
-                order.MoveNameLink(request.FromNameId, target.Id, userId, lockTimeout);
+                var movedPartyId = order.MoveNameLink(request.FromNameId, target.Id, null, reason, userId, lockTimeout);
+                await ProtectionOrderRules.RefreshJuvenileAfterNameMoveAsync(_db, order, movedPartyId, cancellationToken);
                 await _db.SaveChangesAsync(cancellationToken);
                 break;
 

@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.UI.Helpers;

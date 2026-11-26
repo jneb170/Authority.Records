@@ -28,6 +28,9 @@ public sealed record ProtectionOrderDto(
     ProtectionOrderSource ReceivedFrom,
     BradyIndicator BradyIndicator,
     PostalAddress? RestrainedAddress,
+    // True when the restrained person's address is a protected person's (a shared home): it is withheld here and read
+    // with the confidential details (D11).
+    bool RestrainedAddressWithheld,
     string? OtherTerms,
     ProtectionOrderStatus Status,
     bool ExpiringSoon,
@@ -38,7 +41,6 @@ public sealed record ProtectionOrderDto(
     IReadOnlyList<ProtectionOrderPlaceDto> Places,
     IReadOnlyList<ProtectionOrderAdvisoryDto> Advisories,
     bool HasConfidentialDetails,
-    bool RestrainedPersonIsJuvenile,
     bool IsLocked,
     Guid? LockedByUserId,
     DateTime? CreatedAtUtc,
@@ -147,7 +149,10 @@ public sealed record ProtectionOrderConfidentialDetailsDto(
     Guid ProtectionOrderId,
     IReadOnlyList<ProtectedContactDto> Contacts,
     IReadOnlyList<ProtectedPlaceDescriptionDto> Places,
-    IReadOnlyList<ProtectionOrderAdvisoryDto> Advisories);
+    IReadOnlyList<ProtectionOrderAdvisoryDto> Advisories,
+    // The restrained person's address as on the order, here too, since the order's own view withholds it when it is a
+    // protected person's (RestrainedAddressWithheld).
+    PostalAddress? RestrainedAddress);
 
 public sealed record ProtectedContactDto(
     Guid PartyId,

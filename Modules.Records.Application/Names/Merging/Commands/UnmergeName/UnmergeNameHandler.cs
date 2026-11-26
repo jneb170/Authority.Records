@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.ProtectionOrders;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -104,7 +105,8 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
                 if (party is null || party.NameId != survivorId || order.Parties.Any(p => p.NameId == retiredId))
                     continue;
                 var timeout = await locks.TimeoutForAsync(order.AgencyId, cancellationToken);
-                locks.Move(order.AgencyId, () => order.MoveNameLink(survivorId, retiredId, userId, timeout));
+                locks.Move(order.AgencyId, () => order.MoveNameLink(survivorId, retiredId, merge.Id, null, userId, timeout));
+                await ProtectionOrderRules.RefreshJuvenileAfterNameMoveAsync(_db, order, party.Id, cancellationToken);
             }
         }
 

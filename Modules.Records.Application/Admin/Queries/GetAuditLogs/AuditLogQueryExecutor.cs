@@ -1,4 +1,4 @@
-﻿using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;

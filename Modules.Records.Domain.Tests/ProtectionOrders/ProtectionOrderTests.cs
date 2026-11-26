@@ -157,6 +157,36 @@ public sealed class ProtectionOrderTests
 
         Assert.Equal(second.Id, order.ProtectedContacts.Single().PartyId);
         Assert.Empty(order.Places);
+        // The edit took confidential details away, so it is a confidential change too, naming fields only.
+        var confidential = order.DomainEvents.OfType<ProtectionOrderConfidentialDetailsUpdatedDomainEvent>().Last();
+        Assert.Equal(["Places.Description", "ProtectedContacts"], confidential.ChangedFields);
+    }
+
+    [Fact]
+    public void A_party_cannot_become_another_person()
+    {
+        var order = Create();
+        var victimParty = order.GetProtectedParties().Single();
+
+        var refused = Assert.Throws<DomainException>(() => order.Update(Details(parties:
+        [
+            new(order.GetRestrainedParty().Id, ProtectionOrderPartyRole.Restrained, Restrained),
+            new(victimParty.Id, ProtectionOrderPartyRole.Protected, Guid.NewGuid()),
+        ]), Context, Today));
+        Assert.Contains("another person", refused.Message);
+    }
+
+    [Fact]
+    public void A_restrained_address_that_is_a_protected_persons_is_known_as_such()
+    {
+        var order = Create();
+        Assert.False(order.RestrainedAddressIsProtected());
+
+        order.UpdateConfidentialDetails(
+            [new(order.GetProtectedParties().Single().Id, new PostalAddress("100 ELM ST", "springfield", "TX", null, null, null), null, null, null, null)],
+            [], Context);
+
+        Assert.True(order.RestrainedAddressIsProtected());
     }
 
     [Fact]
@@ -213,11 +243,13 @@ public sealed class ProtectionOrderTests
         var order = Create();
         var survivor = Guid.NewGuid();
 
-        var partyId = order.MoveNameLink(Victim, survivor, User, TimeSpan.FromMinutes(10));
+        var partyId = order.MoveNameLink(Victim, survivor, null, "Linked to the wrong record", User, TimeSpan.FromMinutes(10));
 
         Assert.Equal(survivor, order.Parties.Single(p => p.Id == partyId).NameId);
-        Assert.Contains(order.DomainEvents, e => e is ProtectionOrderPartyNameMovedDomainEvent);
-        var refused = Assert.Throws<DomainException>(() => order.MoveNameLink(survivor, Restrained, User, TimeSpan.FromMinutes(10)));
+        Assert.True(order.Names(survivor));
+        var moved = order.DomainEvents.OfType<ProtectionOrderPartyNameMovedDomainEvent>().Single();
+        Assert.Equal("Linked to the wrong record", moved.Reason);
+        var refused = Assert.Throws<DomainException>(() => order.MoveNameLink(survivor, Restrained, null, null, User, TimeSpan.FromMinutes(10)));
         Assert.Equal(ProtectionOrder.LinkedConflictCode, refused.Code);
         Assert.DoesNotContain("order", refused.Message, StringComparison.OrdinalIgnoreCase);
     }
@@ -228,7 +260,7 @@ public sealed class ProtectionOrderTests
         var order = Create();
         order.AcquireLock(new TestContext(Guid.NewGuid()), TimeSpan.FromMinutes(10));
 
-        var refused = Assert.Throws<DomainException>(() => order.MoveNameLink(Victim, Guid.NewGuid(), User, TimeSpan.FromMinutes(10)));
+        var refused = Assert.Throws<DomainException>(() => order.MoveNameLink(Victim, Guid.NewGuid(), Guid.NewGuid(), null, User, TimeSpan.FromMinutes(10)));
         Assert.Equal("record.locked", refused.Code);
     }
 

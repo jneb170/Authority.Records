@@ -1,4 +1,4 @@
-namespace Modules.Records.Domain.DomainEvents;
+﻿namespace Modules.Records.Domain.DomainEvents;
 
 // Protection order events (roadmap 1.18) carry ids, enum values and changed field names only. Names, addresses,
 // phone numbers, conditions' details and notes can identify or locate a victim, so they stay in the order's tables
@@ -19,12 +19,17 @@ public sealed record ProtectionOrderConfidentialDetailsUpdatedDomainEvent(
     IReadOnlyList<string> ChangedFields,
     Guid ChangedByUserId) : DomainEvent;
 
-/// <summary>A name merge, unmerge or relink moved a party from one name to another.</summary>
+/// <summary>
+/// A name merge, unmerge or relink moved a party from one name to another: <paramref name="MergeId"/> for a merge or an
+/// unmerge, the reviewer's <paramref name="Reason"/> for a relink, as <see cref="NameLinkMovedDomainEvent"/> carries them.
+/// </summary>
 public sealed record ProtectionOrderPartyNameMovedDomainEvent(
     Guid ProtectionOrderId,
     Guid PartyId,
     Guid FromNameId,
     Guid ToNameId,
+    Guid? MergeId,
+    string? Reason,
     Guid ChangedByUserId) : DomainEvent;
 
 /// <summary>An order entered in error was deleted. The reason stays on the order.</summary>

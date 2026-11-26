@@ -1,4 +1,4 @@
-using Modules.Records.Domain.Abstractions;
+﻿using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Implementations;
@@ -172,6 +172,16 @@ public sealed class ProtectionOrder : LockableAggregateRoot<ProtectionOrder>, IM
     public PostalAddress? GetRestrainedAddress() => PostalAddress.Normalize(new PostalAddress(
         RestrainedStreet, RestrainedCity, RestrainedState, RestrainedZip, RestrainedCounty, RestrainedCountyCode));
 
+    /// <summary>
+    /// True when the restrained person's address on the order is a protected person's recorded address (a shared home,
+    /// exclusive possession, PCO 03): it is then the victim's address too, and is withheld with the confidential details.
+    /// </summary>
+    public bool RestrainedAddressIsProtected() =>
+        GetRestrainedAddress() is { Street: not null } restrained
+        && _protectedContacts.Any(c => c.GetAddress() is { Street: not null } address
+                                       && string.Equals(address.Street, restrained.Street, StringComparison.OrdinalIgnoreCase)
+                                       && string.Equals(address.City, restrained.City, StringComparison.OrdinalIgnoreCase));
+
     /// <summary>True when any confidential detail is recorded, so a reader without the permission can be told it exists.</summary>
     public bool HasConfidentialDetails() =>
         _protectedContacts.Any(c => !c.IsEmpty()) || _places.Any(p => !string.IsNullOrWhiteSpace(p.Description));
@@ -227,6 +237,7 @@ public sealed class ProtectionOrder : LockableAggregateRoot<ProtectionOrder>, IM
         EnsureCanModify(context);
 
         var before = Snapshot();
+        _confidentialRemoved.Clear();
         ApplyFacts(details, agencyToday);
         ApplyParties(details.Parties);
         ApplyConditions(details.Conditions);
@@ -240,6 +251,8 @@ public sealed class ProtectionOrder : LockableAggregateRoot<ProtectionOrder>, IM
             MarkContentChanged();
             AddDomainEvent(new ProtectionOrderDetailsUpdatedDomainEvent(Id, changed, context.UserId));
         }
+        if (_confidentialRemoved.Count > 0)
+            AddDomainEvent(new ProtectionOrderConfidentialDetailsUpdatedDomainEvent(Id, _confidentialRemoved.ToList(), context.UserId));
         return changed;
     }
 
@@ -316,7 +329,7 @@ public sealed class ProtectionOrder : LockableAggregateRoot<ProtectionOrder>, IM
     /// corrects the order first. Index upkeep: it needs no lock, but refuses while another user is editing the order.
     /// </summary>
     /// <returns>The moved party's id.</returns>
-    public Guid MoveNameLink(Guid fromNameId, Guid toNameId, Guid userId, TimeSpan lockTimeout)
+    public Guid MoveNameLink(Guid fromNameId, Guid toNameId, Guid? mergeId, string? reason, Guid userId, TimeSpan lockTimeout)
     {
         var party = _parties.FirstOrDefault(p => p.NameId == fromNameId)
             ?? throw new InvalidOperationException("The order does not name that person.");
@@ -329,9 +342,12 @@ public sealed class ProtectionOrder : LockableAggregateRoot<ProtectionOrder>, IM
                 "These names are linked in a way a merge cannot resolve. Ask the records unit.");
 
         party.MoveTo(toNameId);
-        AddDomainEvent(new ProtectionOrderPartyNameMovedDomainEvent(Id, party.Id, fromNameId, toNameId, userId));
+        AddDomainEvent(new ProtectionOrderPartyNameMovedDomainEvent(Id, party.Id, fromNameId, toNameId, mergeId, reason, userId));
         return party.Id;
     }
+
+    /// <summary>True when a party of the order is linked to <paramref name="nameId"/>.</summary>
+    public bool Names(Guid nameId) => _parties.Any(p => p.NameId == nameId);
 
     /// <summary>The refusal of a name move that would put one person on an order twice.</summary>
     public const string LinkedConflictCode = "name.merge.linked-conflict";
@@ -482,6 +498,9 @@ public sealed class ProtectionOrder : LockableAggregateRoot<ProtectionOrder>, IM
                     ?? throw Invalid("A party given is not on this order.");
                 if (party.Role != input.Role)
                     throw Invalid("A party's side of the order cannot change: remove the person and add them again.");
+                // What was recorded for one person (their confidential details, D11) must never pass to another.
+                if (party.NameId != input.NameId)
+                    throw Invalid("A party cannot become another person: remove the party and add the other person.");
                 party.Set(input, nameAsOnOrder);
             }
             else
@@ -495,9 +514,13 @@ public sealed class ProtectionOrder : LockableAggregateRoot<ProtectionOrder>, IM
         foreach (var removed in _parties.Except(kept).ToList())
         {
             _parties.Remove(removed);
-            _protectedContacts.RemoveAll(c => c.PartyId == removed.Id);
+            if (_protectedContacts.RemoveAll(c => c.PartyId == removed.Id) > 0)
+                _confidentialRemoved.Add("ProtectedContacts");
         }
     }
+
+    // Confidential details an edit removed with their party or place, so the edit is also a confidential change (D11).
+    private readonly SortedSet<string> _confidentialRemoved = new(StringComparer.Ordinal);
 
     private void ApplyConditions(IReadOnlyList<ProtectionOrderConditionInput> inputs)
     {
@@ -558,6 +581,8 @@ public sealed class ProtectionOrder : LockableAggregateRoot<ProtectionOrder>, IM
             kept.Add(place);
         }
 
+        if (_places.Any(p => !kept.Contains(p) && p.Description is not null))
+            _confidentialRemoved.Add("Places.Description");
         _places.RemoveAll(p => !kept.Contains(p));
     }
 

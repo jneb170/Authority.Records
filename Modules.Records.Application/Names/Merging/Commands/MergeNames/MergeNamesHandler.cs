@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Names.Matching;
+using Modules.Records.Application.ProtectionOrders;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -83,17 +84,23 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
 
         // Protection order parties in every agency (roadmap 1.18, D28), deleted orders too, so an order never stays on a
         // merged-away name and drops off the survivor's record. Not counted in what the reviewer is told: the order may
-        // be another agency's. Both names on one order refuse the merge, naming no record.
+        // be another agency's. An order that already names the survivor is left as it is and never refuses the merge,
+        // because a refusal only orders could cause would tell the reviewer that the two people share one: the order
+        // still shows on the survivor's record (the name section follows merges), and its own agency is advised to
+        // check it ("parties-are-one-person").
         var orders = await _db.ProtectionOrders
             .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
             .Where(o => o.JurisdictionId == jurisdictionId && o.Parties.Any(p => p.NameId == retiredId))
             .ToListAsync(cancellationToken);
         foreach (var order in orders)
         {
+            if (order.Names(survivorId))
+                continue;
             var timeout = await locks.TimeoutForAsync(order.AgencyId, cancellationToken);
             var partyId = Guid.Empty;
-            locks.Move(order.AgencyId, () => partyId = order.MoveNameLink(retiredId, survivorId, userId, timeout));
+            locks.Move(order.AgencyId, () => partyId = order.MoveNameLink(retiredId, survivorId, merge.Id, null, userId, timeout));
             merge.Record(NameMergeEntryKinds.ProtectionOrderParty, partyId, order.Id.ToString("D"));
+            await ProtectionOrderRules.RefreshJuvenileAfterNameMoveAsync(_db, order, partyId, cancellationToken);
         }
 
         // Current involvements only: unlinked ones are history of what the report once said.
