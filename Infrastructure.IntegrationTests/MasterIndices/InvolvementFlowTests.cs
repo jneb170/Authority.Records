@@ -1,3 +1,4 @@
+using Authority.Records.Testing;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
@@ -394,7 +395,7 @@ public sealed class InvolvementFlowTests : MasterIndexHarness
         Assert.All(audit, a => Assert.Equal(AgencyA, a.AgencyId));
         foreach (var stored in payloads.Concat(audit.Select(a => a.Payload)))
         {
-            Assert.DoesNotContain("1234", stored);
+            IdentifierLeakAssert.NotInJson(stored, IdentifierLeakAssert.SsnFragments(ssn));
             Assert.DoesNotContain("Carter", stored);
             Assert.DoesNotContain("Marcus", stored);
         }

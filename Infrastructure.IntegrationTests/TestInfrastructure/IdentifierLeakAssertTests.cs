@@ -1,0 +1,76 @@
+using Authority.Records.Testing;
+using Xunit.Sdk;
+
+namespace Infrastructure.IntegrationTests.TestInfrastructure;
+
+/// <summary>
+/// The leak check itself: it ignores the digits a GUID or timestamp holds by chance, and catches
+/// an SSN or a fragment of one wherever else it is planted.
+/// </summary>
+public sealed class IdentifierLeakAssertTests
+{
+    private static readonly string[] Ssn = IdentifierLeakAssert.SsnFragments("212-55-1234");
+
+    [Fact]
+    public void SsnFragments_AreTheNumberAsWritten_ItsDigits_LastFour_AndAreaNumber() =>
+        Assert.Equal(["212-55-1234", "212551234", "1234", "212"], IdentifierLeakAssert.SsnFragments("212-55-1234"));
+
+    [Fact]
+    public void GuidsAndTimestamps_ThatHoldTheDigits_DoNotFail()
+    {
+        const string json = """
+            {
+              "NameId": "00001234-0212-4000-8000-212551234000",
+              "OccurredOnUtc": "2026-11-26T21:21:12.1234567Z",
+              "DateOfBirth": "1985-03-07T00:00:00",
+              "Offset": "2026-11-26T12:12:34.212+00:00",
+              "Message": "Merged 9f1234ab-0212-4000-8000-000000001234 at 2026-11-26T12:12:34.1234567Z",
+              "Payload": "{\"EventId\":\"21212121-1234-4212-8212-123412341234\",\"Version\":3}",
+              "ByName": { "abcd1234-0000-4000-8000-000000000212": true },
+              "Compact": "00001234000040008000212551234000",
+              "RowVersion": "AAAA212AAAA1234AAAAAAA==",
+              "Score": 60
+            }
+            """;
+
+        IdentifierLeakAssert.NotInJson(json, Ssn);
+        IdentifierLeakAssert.NotInText(
+            "Event { Id = 00001234-0212-4000-8000-212551234000, At = 2026-11-26T21:21:12.1234567Z }", Ssn);
+    }
+
+    [Theory]
+    [InlineData("""{ "MiddleName": "212-55-1234" }""")] // the number as written
+    [InlineData("""{ "Note": "SSN 212551234" }""")] // its digits
+    [InlineData("""{ "Note": "ending in 1234" }""")] // last four
+    [InlineData("""{ "Note": "area 212" }""")] // area number
+    [InlineData("""{ "SsnLastFour": 1234 }""")] // a number
+    [InlineData("""{ "Ssn": 212551234 }""")]
+    [InlineData("""{ "Id": "212551234" }""")] // no field is skipped by its name, only by its value
+    [InlineData("""{ "OccurredOnUtc": "212-55-1234" }""")]
+    [InlineData("""{ "Note": "00001234-0000-4000-8000-000000000000 1234" }""")] // beside a GUID
+    [InlineData("""{ "Note": "2026-11-26T12:00:00Z 212" }""")] // beside a timestamp
+    [InlineData("""{ "Note": "000000001234-0000-4000-8000-000000000000" }""")] // not a GUID: a group too long
+    [InlineData("""{ "Payload": "{\"Ssn\":\"212-55-1234\"}" }""")] // inside JSON held in a string
+    [InlineData("""{ "Payload": "[1, {\"x\": 1234}]" }""")]
+    [InlineData("""{ "ByNumber": { "212551234": true } }""")] // a property name
+    [InlineData("""[{ "Evidence": [{ "Description": "x" }, { "Description": "ends 1234" }] }]""")] // deep in an array
+    [InlineData("""{ "Payload": "{ not json 1234" }""")] // a string that only looks like JSON
+    public void APlantedSsnOrFragment_IsCaught(string json) =>
+        Assert.ThrowsAny<XunitException>(() => IdentifierLeakAssert.NotInJson(json, Ssn));
+
+    [Theory]
+    [InlineData("Profile { Ssn = 212-55-1234 }")]
+    [InlineData("Profile { Id = 00001234-0000-4000-8000-000000000000, Last4 = 1234 }")]
+    [InlineData("Profile { Area = 212 }")]
+    public void APlantedSsnInText_IsCaught(string text) =>
+        Assert.ThrowsAny<XunitException>(() => IdentifierLeakAssert.NotInText(text, Ssn));
+
+    [Fact]
+    public void TheFailure_NamesThePath()
+    {
+        var failure = Assert.ThrowsAny<XunitException>(() =>
+            IdentifierLeakAssert.NotInJson("""[{ "Evidence": [{ "Description": "ends 1234" }] }]""", Ssn));
+
+        Assert.Contains("$[0].Evidence[0].Description", failure.Message);
+    }
+}
