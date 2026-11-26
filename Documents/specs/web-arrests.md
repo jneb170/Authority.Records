@@ -241,6 +241,9 @@ arrest, using the incident branch's `withLatest` and `reset(latest, { keepDirtyV
   and the user has edited the snapshot, the save stops and says so: "{Other user} changed the arrestee to {name}
   while you were editing. Your changes to the arrestee details were made for {old name}." It offers "Show the newest
   version". The edits are never merged into another person's snapshot.
+- **An incident waiting for supervisor review** (report approval, #250) refuses any change to its links: an arrest
+  save that adds or removes a link to it answers 422 `incident.review.pending`. The screen shows that refusal on the
+  incident row the user tried to change, in the server's words, and keeps everything else they typed and staged.
 - **The staged incident and charge adds and removes are reconciled with the newest read.** An add that is already
   linked, or a remove that is no longer linked, is dropped. A remove of the incident that is now the primary is shown
   as a conflict on that row and not sent. Nothing else is sent.
@@ -376,7 +379,7 @@ it does, using the classic page's wording:
 | Finalize | status Open or Closed, not yet final, `arrest.write`, nobody else holds a live lock | "It is marked final. Closing its incidents requires it." The server is the one that decides |
 | Close | status Open, `arrest.write`, and the user is editing (holds the lock) | "After closing you can archive it, or release it. A closed arrest cannot be edited or locked again." The 422 with the agency's unmet rules is shown as the server words it |
 | Archive | status Closed, and the user still holds the lock | "Archiving cannot be undone." |
-| Delete | `arrest.delete`, and the user is editing | The classic page offers it in modify mode only, so in Draft and Open. The server would delete in any status; this keeps the classic page's choice |
+| Delete | status Draft, `arrest.delete`, and the user is editing | The owner decided on 2026-11-26 that only a draft arrest can be deleted (the conductor's note); the server enforces it |
 
 - **Close is offered only while editing**, as on the classic page. After Close the screen keeps the lock, makes the
   fields read only, and offers only Archive and Release. Closing outside edit mode would leave an arrest nobody can
@@ -395,6 +398,8 @@ it does, using the classic page's wording:
 
 After a delete the screen goes to the list with "Arrest #n deleted." and an "Undo" that restores it
 (`POST /restore`, `arrest.delete`). This is the only way to restore over the API until a deleted-arrests list exists.
+A deleted record of any type is visible only to holders of that type's delete permission (owner decision,
+2026-11-26), so the list of deleted arrests, when it comes, is shown for `arrest.delete` only.
 
 ### Narratives (PR 5)
 
@@ -464,7 +469,7 @@ agency-setting approach of the lock take-over branch, or Vitest with a stubbed u
 | "Copy current Name" | Classic link | Not possible over the API for the same name |
 | Mugshots, relationships | Classic links, only for users with the permission the server checks | No endpoints yet; the workflow stays whole |
 | Lock take-over | The shared `LockBanner` (#265); no classic link once it is on `master` | Arrests are in its `takeOverRoutes` |
-| Shared pickers | `LocationPicker`, the charge picker and `useDebounced` move from `features/incidents/` to `components/` with the incident session's agreement, rather than being imported across features or copied | One picker per index across the app |
+| Shared pickers | `LocationPicker`, the charge picker and `useDebounced` move from `features/incidents/` to `components/` with the incident session's agreement, rather than being imported across features or copied. Until they move, no merged PR imports from `features/incidents` (the conductor, 2026-11-26) | One picker per index across the app |
 | Age at arrest | Shown, labelled computed; no juvenile flag | A juvenile determination is state law, and not this item |
 | Arrest number generation | No "Generate" button; blank means generated, on create only | No endpoint; the server generates on create anyway |
 
