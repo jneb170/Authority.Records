@@ -514,3 +514,14 @@ what other decisions are needed: none block the sprint (theme pick, required che
   about two hours from 20:53); Incidents (web) (shell file for the "switched off" page and
   landing rule; file names when #282 merges); Audit (#263 merge, then the `[Audited]`
   marker rule to broadcast, Data and the two new sessions included).
+- 21:27 #267 merged (bc0bd1f): property on reports (application layer). Indices next:
+  PR 3b (owner link, owner search, `PropertyStolenNotice` setting, demo data). Told the
+  1.10 and 1.9 sessions to agree how a stolen or recovered vehicle is recorded (once, not
+  as property and again as a vehicle) before the 1.9 spec merges.
+- 21:35 Permissions: `ReadToDecide(access)` (beside `WhereVisibleTo`; pins the agency,
+  lifts only soft delete, ignores read permissions and module switches) goes into #284;
+  spec D36. **When #284 merges, add to the rule book and broadcast:** "A protective check
+  (withholding, marking or restricting a record because of a linked record) reads what it
+  needs through `ReadToDecide(access)`, never `WhereVisibleTo` and never a bare
+  `IgnoreQueryFilters`. Its values only decide and are never shown or exported, and the
+  check fails closed when it cannot read (spec D36)." Dashboard counts are nullable too.
