@@ -40,6 +40,9 @@ public abstract class MasterIndexHarness : IDisposable
     /// <summary>Display names the user lookup returns, by user id; empty unless a test fills it.</summary>
     protected readonly Dictionary<Guid, string> UserNames = new();
 
+    /// <summary>Files the mugshot storage holds (photos, the print logo), by storage key.</summary>
+    protected readonly MemoryFileStorage StoredFiles = new();
+
     private readonly SqliteConnection _connection;
     private readonly Actor _actor = new();
     protected readonly ServiceProvider Provider;
@@ -60,11 +63,15 @@ public abstract class MasterIndexHarness : IDisposable
         services.AddSingleton(_actor);
         services.AddScoped<ITenantProvider>(sp => new ActorTenant(sp.GetRequiredService<Actor>(), JurisdictionId));
         services.AddScoped<IModificationContext>(sp => new UserModificationContext(sp.GetRequiredService<Actor>().UserId));
-        services.AddScoped<ICurrentUserContext, TestCurrentUser>();
+        services.AddScoped<ICurrentUserContext>(sp => sp.GetRequiredService<Actor>().Permissions is { } held
+            ? new PermissionSetUser(held)
+            : new TestCurrentUser());
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddApplication();
         services.AddScoped<ArrestFactory>(); // CreateArrestHandler needs it; AddApplication() doesn't register domain factories
         services.AddSingleton<IUserLookupService>(new TestUserNames(UserNames));
+        services.AddSingleton<ICaseAssigneeDirectory>(new NoCaseAssignees()); // OpenCaseCommand needs one
+        services.AddSingleton<IMugshotStorageService>(StoredFiles); // the record prints read the agency's logo
 
         Provider = services.BuildServiceProvider();
 
@@ -242,6 +249,49 @@ public abstract class MasterIndexHarness : IDisposable
     {
         public Guid UserId { get; set; } = UserA;
         public Guid AgencyId { get; set; } = AgencyA;
+
+        /// <summary>When set, the actor holds exactly these permissions instead of an Admin's.</summary>
+        public IReadOnlySet<string>? Permissions { get; set; }
+    }
+
+    /// <summary>Acts with exactly <paramref name="permissions"/>: <c>null</c> restores the default Admin.</summary>
+    protected void ActWith(IReadOnlySet<string>? permissions) => _actor.Permissions = permissions;
+
+    private sealed class NoCaseAssignees : ICaseAssigneeDirectory
+    {
+        public Task<IReadOnlyList<CaseAssigneeDto>> GetAssigneesAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<CaseAssigneeDto>>([]);
+        public Task<bool> CanHoldCasesAsync(Guid userId, Guid agencyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+    }
+
+    protected sealed class MemoryFileStorage : IMugshotStorageService
+    {
+        public Dictionary<string, byte[]> Files { get; } = [];
+
+        public Task<MugshotStorageSaveResult> SaveAsync(Guid jurisdictionId, Guid mugshotId, byte[] content, string fileName,
+            string contentType, CancellationToken cancellationToken)
+        {
+            var key = $"{jurisdictionId:N}/{mugshotId:N}{Path.GetExtension(fileName)}";
+            Files[key] = content;
+            return Task.FromResult(new MugshotStorageSaveResult(key, content.LongLength));
+        }
+
+        public Task<Stream?> OpenReadAsync(string storagePath, CancellationToken cancellationToken) =>
+            Task.FromResult<Stream?>(Files.TryGetValue(storagePath, out var bytes) ? new MemoryStream(bytes) : null);
+
+        public Task DeleteAsync(string storagePath, CancellationToken cancellationToken)
+        {
+            Files.Remove(storagePath);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class PermissionSetUser(IReadOnlySet<string> held) : ICurrentUserContext
+    {
+        public bool IsInRole(string roleName) => false;
+        public bool HasPermission(string permission) => held.Contains(permission);
+        public bool IsDemoUser => false;
     }
 
     private sealed class ActorTenant(Actor actor, Guid jurisdictionId) : ITenantProvider

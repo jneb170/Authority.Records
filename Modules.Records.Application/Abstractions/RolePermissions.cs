@@ -12,14 +12,14 @@ public static class RolePermissions
     private static readonly string[] Reads =
     [
         Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead, Permissions.NameRead,
-        Permissions.LocationRead, Permissions.RecordsRead, Permissions.CaseRead, Permissions.ChargeRead,
+        Permissions.LocationRead, Permissions.PropertyRead, Permissions.RecordsRead, Permissions.CaseRead, Permissions.ChargeRead,
         Permissions.PicklistRead, Permissions.ConfigRead, Permissions.RecordsPrint,
     ];
 
     private static readonly string[] Writes =
     [
         Permissions.IncidentWrite, Permissions.ArrestWrite, Permissions.CitationWrite, Permissions.NameWrite,
-        Permissions.LocationWrite, Permissions.RecordsWrite,
+        Permissions.LocationWrite, Permissions.PropertyWrite, Permissions.RecordsWrite,
     ];
 
     /// <summary>Supervisory acts on records and the agency set-up supervisors share with administrators.</summary>
@@ -27,7 +27,7 @@ public static class RolePermissions
     [
         Permissions.IncidentDelete, Permissions.IncidentReopen, Permissions.IncidentArchive, Permissions.IncidentVoid,
         Permissions.IncidentClear, Permissions.ArrestDelete, Permissions.CitationDelete, Permissions.NameDelete, Permissions.LocationDelete,
-        Permissions.RecordsDelete, Permissions.CaseSupervise, Permissions.ChargeSeed, Permissions.AdminPicklists,
+        Permissions.PropertyDelete, Permissions.RecordsDelete, Permissions.CaseSupervise, Permissions.ChargeSeed, Permissions.AdminPicklists,
         Permissions.DemoTestData,
     ];
 

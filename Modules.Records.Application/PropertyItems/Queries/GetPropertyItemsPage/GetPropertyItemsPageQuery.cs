@@ -1,0 +1,142 @@
+using FluentValidation;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Application.ReadModels;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.PropertyItems.Queries.GetPropertyItemsPage;
+
+/// <summary>
+/// One page of the jurisdiction's property index, filtered, sorted and paged in the database. Text
+/// filters ignore case. No serial or owner-applied number filter: those searches take a request body
+/// (<c>FindPropertyMatchesQuery</c>), because numbers never travel in a URL. Items that cannot be told
+/// apart are left out unless <paramref name="IdentifiableOnly"/> is false, and then only the caller's
+/// agency's own are listed (D6).
+/// </summary>
+/// <param name="PropertyDescriptionCode">NIBRS DE 15 code, exact.</param>
+/// <param name="ArticleTypeCode">NCIC article type code, exact.</param>
+/// <param name="Make">Contains on the make.</param>
+/// <param name="Model">Contains on the model.</param>
+/// <param name="DescriptionContains">Contains on the description.</param>
+[RequiresPermission(Permissions.PropertyRead)]
+public sealed record GetPropertyItemsPageQuery(
+    string? PropertyDescriptionCode = null,
+    string? ArticleTypeCode = null,
+    string? Make = null,
+    string? Model = null,
+    string? DescriptionContains = null,
+    bool IdentifiableOnly = true,
+    string SortField = PropertyListSortFields.RecordNumber,
+    bool SortDescending = true,
+    int PageNumber = 1,
+    int PageSize = ListPaging.DefaultPageSize) : IRequest<PagedResult<PropertyItemListItemDto>>;
+
+/// <summary>The columns the property list sorts by.</summary>
+public static class PropertyListSortFields
+{
+    public const string RecordNumber = "num";
+    public const string Description = "description";
+    public const string Make = "make";
+    public const string Created = "created";
+
+    public static readonly IReadOnlySet<string> All =
+        new HashSet<string>(StringComparer.Ordinal) { RecordNumber, Description, Make, Created };
+}
+
+public sealed class GetPropertyItemsPageQueryValidator : AbstractValidator<GetPropertyItemsPageQuery>
+{
+    public GetPropertyItemsPageQueryValidator()
+    {
+        this.AddPagingRules(x => x.PageNumber, x => x.PageSize);
+        RuleFor(x => x.SortField).Must(PropertyListSortFields.All.Contains).WithMessage("Unknown sort column.");
+        RuleFor(x => x.PropertyDescriptionCode).MaximumLength(PropertyItem.CodeMaxLength);
+        RuleFor(x => x.ArticleTypeCode).MaximumLength(PropertyItem.CodeMaxLength);
+        RuleFor(x => x.Make).MaximumLength(PropertyItem.MakeMaxLength);
+        RuleFor(x => x.Model).MaximumLength(PropertyItem.ModelMaxLength);
+        RuleFor(x => x.DescriptionContains).MaximumLength(200);
+    }
+}
+
+public sealed class GetPropertyItemsPageHandler
+    : IRequestHandler<GetPropertyItemsPageQuery, PagedResult<PropertyItemListItemDto>>
+{
+    private readonly IApplicationDbContext _dbContext;
+    private readonly ITenantProvider _tenantProvider;
+
+    public GetPropertyItemsPageHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    {
+        _dbContext = dbContext;
+        _tenantProvider = tenantProvider;
+    }
+
+    public async Task<PagedResult<PropertyItemListItemDto>> Handle(
+        GetPropertyItemsPageQuery request, CancellationToken cancellationToken)
+    {
+        var jurisdictionId = _tenantProvider.GetJurisdictionId();
+        var query = _dbContext.PropertyItemReadModels
+            .AsNoTracking()
+            .Where(r => r.JurisdictionId == jurisdictionId);
+
+        if (request.IdentifiableOnly)
+            query = query.Where(r => r.IsIdentifiable);
+        if (Code(request.PropertyDescriptionCode) is { } description)
+            query = query.Where(r => r.PropertyDescriptionCode == description);
+        if (Code(request.ArticleTypeCode) is { } article)
+            query = query.Where(r => r.ArticleTypeCode == article);
+        if (Lower(request.Make) is { } make)
+            query = query.Where(r => r.Make != null && r.Make.ToLower().Contains(make));
+        if (Lower(request.Model) is { } model)
+            query = query.Where(r => r.Model != null && r.Model.ToLower().Contains(model));
+        if (Lower(request.DescriptionContains) is { } text)
+            query = query.Where(r => r.Description != null && r.Description.ToLower().Contains(text));
+
+        var (rows, totalCount, page) = await Sort(query, request.SortField, request.SortDescending)
+            .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
+
+        return new PagedResult<PropertyItemListItemDto>(rows.Select(ToDto).ToList(), totalCount, page, request.PageSize);
+    }
+
+    internal static PropertyItemListItemDto ToDto(PropertyItemReadModel r) => new(
+        r.Id,
+        r.RecordNumber,
+        r.PropertyDescriptionCode,
+        PropertyItemRules.DescriptionLabel(r.PropertyDescriptionCode),
+        r.IsIdentifiable,
+        r.ArticleTypeCode,
+        r.Make,
+        r.Model,
+        r.SerialNumberState,
+        r.SerialNumberAsMarked,
+        r.Color,
+        r.IsLocked);
+
+    private static string? Code(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToUpperInvariant();
+
+    private static string? Lower(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToLower();
+
+    private static IOrderedQueryable<PropertyItemReadModel> Sort(
+        IQueryable<PropertyItemReadModel> query, string field, bool descending)
+    {
+        IOrderedQueryable<PropertyItemReadModel> ordered = (field, descending) switch
+        {
+            (PropertyListSortFields.Description, false) => query.OrderBy(r => r.PropertyDescriptionCode),
+            (PropertyListSortFields.Description, true)  => query.OrderByDescending(r => r.PropertyDescriptionCode),
+            (PropertyListSortFields.Make,        false) => query.OrderBy(r => r.Make).ThenBy(r => r.Model),
+            (PropertyListSortFields.Make,        true)  => query.OrderByDescending(r => r.Make).ThenByDescending(r => r.Model),
+            (PropertyListSortFields.Created,     false) => query.OrderBy(r => r.CreatedAtUtc),
+            (PropertyListSortFields.Created,     true)  => query.OrderByDescending(r => r.CreatedAtUtc),
+            (_,                                  false) => query.OrderBy(r => r.RecordNumber),
+            _                                           => query.OrderByDescending(r => r.RecordNumber),
+        };
+
+        return descending
+            ? ordered.ThenByDescending(r => r.RecordNumber).ThenBy(r => r.Id)
+            : ordered.ThenBy(r => r.RecordNumber).ThenBy(r => r.Id);
+    }
+}

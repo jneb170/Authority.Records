@@ -64,6 +64,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<CitationReadModel> CitationReadModels => Set<CitationReadModel>();
     public DbSet<NameReadModel> NameReadModels => Set<NameReadModel>();
     public DbSet<LocationReadModel> LocationReadModels => Set<LocationReadModel>();
+    public DbSet<PropertyItemReadModel> PropertyItemReadModels => Set<PropertyItemReadModel>();
     public DbSet<MugshotReadModel> MugshotReadModels => Set<MugshotReadModel>();
     public DbSet<MugshotLinkReadModel> MugshotLinkReadModels => Set<MugshotLinkReadModel>();
     public DbSet<NarrativeReadModel> NarrativeReadModels => Set<NarrativeReadModel>();
@@ -94,6 +95,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<Charge> Charges => Set<Charge>();
     public DbSet<Name> Names => Set<Name>();
     public DbSet<Location> Locations => Set<Location>();
+    public DbSet<PropertyItem> PropertyItems => Set<PropertyItem>();
     public DbSet<Mugshot> Mugshots => Set<Mugshot>();
     public DbSet<MugshotLink> MugshotLinks => Set<MugshotLink>();
     public DbSet<Narrative> Narratives => Set<Narrative>();
@@ -277,14 +279,16 @@ public class AppDbContext : DbContext, IApplicationDbContext
 
     /// <summary>
     /// Which agency's audit trail a row belongs to (issue #118): the owner of an agency-owned
-    /// aggregate; none for the shared master index (names, locations), whose history every
+    /// aggregate; none for the shared master index (names, locations, identifiable property items), whose history every
     /// agency in the jurisdiction can see; otherwise the acting user's agency, so that e.g.
     /// narratives and links written while working an incident stay with that agency.
     /// </summary>
     private static Guid? ResolveAuditAgencyId(AggregateRoot? aggregate, Guid? actorAgencyId) => aggregate switch
     {
         IAgencyOwned owned => owned.AgencyId,
-        Name or Location => null,
+        // An item that cannot be told apart is its agency's only (roadmap 1.10, D6), and so is its history.
+        PropertyItem { IsIdentifiable: false } item => item.AgencyId,
+        Name or Location or PropertyItem => null,
         _ => actorAgencyId
     };
 
@@ -365,7 +369,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// <summary>
     /// SQLite has no IDENTITY columns, so RecordNumber (a SqlServer identity column)
     /// is assigned here for newly added aggregates. Mirrors the SqlServer seeds
-    /// (10000 for most aggregates, 20000 for Location) and increments by one, keeping
+    /// (10000 for most aggregates, 20000 for Location, 30000 for Narrative, 40000 for
+    /// PropertyItem) and increments by one, keeping
     /// the short, sequential, URL-friendly numbers users expect. No-op on SqlServer.
     /// </summary>
     private void AssignSqliteRecordNumbers()
@@ -379,6 +384,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
         AssignSqliteRecordNumbers<Name>(seed: 10000);
         AssignSqliteRecordNumbers<Location>(seed: 20000);
         AssignSqliteRecordNumbers<Narrative>(seed: 30000);
+        AssignSqliteRecordNumbers<PropertyItem>(seed: 40000);
     }
 
     private void AssignSqliteRecordNumbers<T>(long seed) where T : class
@@ -439,10 +445,88 @@ public class AppDbContext : DbContext, IApplicationDbContext
         // Store these configurations in Persistence/Configurations folder for better organization.
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
 
+        // Every provider: whether each DateTime is a UTC instant or a local value. PostgreSQL enforces
+        // it; applying it everywhere keeps the SQLite tests and production reading the same kinds.
+        DateTimeKindConvention.Apply(modelBuilder, postgres: Database.IsNpgsql());
+
         if (Database.IsSqlite())
         {
             ApplySqliteOverrides(modelBuilder);
         }
+        else if (Database.IsNpgsql())
+        {
+            ApplyPostgresOverrides(modelBuilder);
+        }
+    }
+
+    /// <summary>
+    /// The SQL Server index filters in the entity configurations, written again for PostgreSQL. Looked
+    /// up, not rewritten: PostgreSQL quotes identifiers with double quotes and has a real boolean type,
+    /// and a filter this table does not know stops the model from building rather than being guessed at.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, string> PostgresIndexFilters =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["[IncidentNum] <> ''"] = "\"IncidentNum\" <> ''",
+            ["[DpsListVersion] IS NULL"] = "\"DpsListVersion\" IS NULL",
+            ["[DpsListVersion] IS NOT NULL"] = "\"DpsListVersion\" IS NOT NULL",
+            ["[IsDeleted] = 0"] = "\"IsDeleted\" = false",
+        };
+
+    // The annotation UseIdentityColumn(seed, increment) leaves on a property. Read by name because the
+    // SQL Server provider's own reader falls back to a model-wide default of 1 when a property has none.
+    private const string SqlServerIdentitySeedAnnotation = "SqlServer:IdentitySeed";
+
+    /// <summary>
+    /// PostgreSQL (roadmap 1.6D). The entity configurations are written for SQL Server; this restates
+    /// what PostgreSQL needs said differently. It goes by what the configurations declare, never by a
+    /// list of entities, so a new aggregate that follows the existing ones needs no change here.
+    /// See <c>.claude/skills/production-operations/references/postgresql.md</c>.
+    /// </summary>
+    private static void ApplyPostgresOverrides(ModelBuilder modelBuilder)
+    {
+        var unknownFilters = new List<string>();
+
+        foreach (var entityType in modelBuilder.Model.GetEntityTypes())
+        {
+            foreach (var property in entityType.GetDeclaredProperties())
+            {
+                // RecordNumber and anything else declared with UseIdentityColumn(seed, 1): Npgsql makes
+                // the column an identity but does not read SQL Server's seed, so numbering would start
+                // at 1 instead of 10000. The numbers are in URLs.
+                if (property.FindAnnotation(SqlServerIdentitySeedAnnotation)?.Value is { } seed)
+                    property.SetIdentityStartValue(Convert.ToInt64(seed));
+
+                // datetime2 does not exist in PostgreSQL. Without it the DateTime convention decides.
+                if (string.Equals(property.GetColumnType(), "datetime2", StringComparison.OrdinalIgnoreCase))
+                    property.SetColumnType(null);
+            }
+
+            foreach (var index in entityType.GetDeclaredIndexes())
+            {
+                var filter = index.GetFilter();
+                if (filter is null)
+                    continue;
+
+                if (PostgresIndexFilters.TryGetValue(filter, out var postgresFilter))
+                    index.SetFilter(postgresFilter);
+                else if (!PostgresIndexFilters.Values.Contains(filter))
+                    unknownFilters.Add($"{entityType.DisplayName()} ({string.Join(", ", index.Properties.Select(p => p.Name))}): {filter}");
+            }
+        }
+
+        if (unknownFilters.Count > 0)
+        {
+            throw new InvalidOperationException(
+                "These index filters have no PostgreSQL form: " + string.Join("; ", unknownFilters) + ". " +
+                "Add each to AppDbContext.PostgresIndexFilters with its PostgreSQL spelling " +
+                "(identifiers in double quotes, true and false for booleans). " +
+                "See .claude/skills/production-operations/references/postgresql.md.");
+        }
+
+        // No rowversion type either. As on SQLite, every RowVersion is a plain concurrency token (bytea)
+        // that UpdateRowVersions() fills, so the tests and production check the same thing.
+        UseApplicationRowVersions(modelBuilder, columnType: null);
     }
 
     private static void ApplySqliteOverrides(ModelBuilder modelBuilder)
@@ -459,6 +543,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<Name>().Property(x => x.RecordNumber).ValueGeneratedNever();
         modelBuilder.Entity<Location>().Property(x => x.RecordNumber).ValueGeneratedNever();
         modelBuilder.Entity<Narrative>().Property(x => x.RecordNumber).ValueGeneratedNever();
+        modelBuilder.Entity<PropertyItem>().Property(x => x.RecordNumber).ValueGeneratedNever();
 
         // datetime2 is SQL Server-specific; SQLite stores DateTime as TEXT.
         modelBuilder.Entity<Incident>().Property(x => x.OccurredOn).HasColumnType("TEXT");
@@ -475,23 +560,35 @@ public class AppDbContext : DbContext, IApplicationDbContext
         // IsRowVersion() emits a SQL Server 'rowversion' column. SQLite has no equivalent.
         // Demote to plain concurrency-token BLOB; UpdateRowVersions() seeds the value
         // with Guid.NewGuid().ToByteArray() on Added/Modified.
+        UseApplicationRowVersions(modelBuilder, columnType: "BLOB");
+    }
+
+    /// <summary>
+    /// Makes every <c>RowVersion</c> a concurrency token the application fills
+    /// (<see cref="UpdateRowVersions"/>), for providers with no server-generated row version.
+    /// </summary>
+    /// <param name="modelBuilder">The model being built.</param>
+    /// <param name="columnType">The column type to set, or null to leave the provider's default for a byte array.</param>
+    private static void UseApplicationRowVersions(ModelBuilder modelBuilder, string? columnType)
+    {
         foreach (var entityType in modelBuilder.Model.GetEntityTypes())
         {
             var rowVersionProp = entityType.FindProperty("RowVersion");
             if (rowVersionProp is null)
                 continue;
 
-            var columnType = rowVersionProp.GetColumnType();
+            var declaredType = rowVersionProp.GetColumnType();
             var isSqlServerRowVersion =
                 rowVersionProp.ValueGenerated == ValueGenerated.OnAddOrUpdate
-                && (string.Equals(columnType, "rowversion", System.StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(columnType, "timestamp", System.StringComparison.OrdinalIgnoreCase));
+                && (string.Equals(declaredType, "rowversion", System.StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(declaredType, "timestamp", System.StringComparison.OrdinalIgnoreCase));
 
             if (isSqlServerRowVersion || rowVersionProp.ClrType == typeof(byte[]))
             {
                 rowVersionProp.ValueGenerated = ValueGenerated.Never;
                 rowVersionProp.IsConcurrencyToken = true;
-                rowVersionProp.SetColumnType("BLOB");
+                if (columnType is not null)
+                    rowVersionProp.SetColumnType(columnType);
             }
         }
     }
@@ -571,6 +668,21 @@ public class AppDbContext : DbContext, IApplicationDbContext
         // Not an AggregateRoot either.
         modelBuilder.Entity<NameDuplicateScanState>()
             .HasQueryFilter(c => c.JurisdictionId == CurrentTenantId);
+
+        // Property items are a shared index, but an item that cannot be told apart from others like
+        // it (cash, loose drugs) is the entering agency's only (roadmap 1.10, D6). Named Agency so
+        // that the maintenance paths that switch the agency filter off see every item.
+        modelBuilder.Entity<PropertyItem>()
+            .HasQueryFilter(QueryFilterNames.Agency,
+                p => !IsAgencyScoped || p.IsIdentifiable || p.AgencyId == CurrentAgencyId);
+
+        // The read model is not an AggregateRoot, so it gets the same filters by hand: the
+        // jurisdiction, and the agency rule for items that cannot be told apart.
+        modelBuilder.Entity<PropertyItemReadModel>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, p => p.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<PropertyItemReadModel>()
+            .HasQueryFilter(QueryFilterNames.Agency,
+                p => !IsAgencyScoped || p.IsIdentifiable || p.AgencyId == CurrentAgencyId);
     }
 
 

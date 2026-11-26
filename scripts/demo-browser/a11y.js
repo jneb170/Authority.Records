@@ -71,6 +71,9 @@ const DEFAULT_PAGES = [
     { route: '/app/incidents', dark },
     { route: '/app/incidents', clicks: [APP_FREE_ROW], as: 'incident', dark },
     { route: '/app/incidents', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'incident editing', dark },
+    { route: '/app/names', dark },
+    { route: '/app/names', clicks: ['button:has-text("Refine")'], as: 'name search refine', dark },
+    { route: '/app/names', clicks: ['[role="row"][data-href]'], as: 'name profile', dark },
   ]),
 ];
 
