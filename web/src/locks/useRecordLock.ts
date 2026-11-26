@@ -93,7 +93,9 @@ export function useRecordLock(
     };
     c.postMessage({ type: 'who-edits', recordKey, tabId } satisfies LockMessage);
     return () => {
-      // The set of other editors is kept: the release-on-leave cleanup below runs after this one and still needs it.
+      // React runs this cleanup before the release-on-leave one below, so tell the other editors here, while the
+      // channel is still open, that this one has stopped. The set of other editors is kept: that cleanup needs it.
+      if (acquiredHere.current) c.postMessage({ type: 'stopped', recordKey, tabId } satisfies LockMessage);
       c.close();
       channel.current = undefined;
     };
@@ -145,9 +147,10 @@ export function useRecordLock(
       await routesRef.current.renew();
       extend();
     } catch (error) {
-      // The server refused (the lock lapsed or was taken over): editing is over. A network failure is not a refusal:
-      // the lock may still be ours, so keep editing; the next input tries again and the countdown tells the truth.
-      if (error instanceof ApiProblem) lose(error);
+      // The server refused (a 4xx: the lock lapsed or was taken over): editing is over. A network failure or a 5xx from
+      // the proxy is not a refusal: the lock may still be ours, so keep editing; the next input tries again and the
+      // countdown tells the truth.
+      if (error instanceof ApiProblem && error.status >= 400 && error.status < 500) lose(error);
     } finally {
       renewing.current = false;
     }

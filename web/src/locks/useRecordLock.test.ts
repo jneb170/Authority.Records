@@ -130,4 +130,18 @@ describe('useRecordLock', () => {
     expect(fetch).not.toHaveBeenCalled();
     other.unmount();
   });
+
+  it('tells the other editors when it leaves, so their later leave can release', async () => {
+    vi.useRealTimers();
+    const theirs = renderHook(() => useRecordLock('thing:3', 600, routes()));
+    await act(() => theirs.result.current.startEditing());
+    const mine = renderHook(() => useRecordLock('thing:3', 600, routes()));
+    await act(() => mine.result.current.startEditing());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    mine.unmount(); // another editor is still there: no release
+    expect(fetch).not.toHaveBeenCalled();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    theirs.unmount(); // the last editor leaves: it releases
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
 });
