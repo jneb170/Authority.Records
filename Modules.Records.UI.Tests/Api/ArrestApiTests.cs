@@ -296,6 +296,126 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.Equal(onView, saved.GetProperty("arrestTypeId").GetGuid());
     }
 
+    /// <summary>
+    /// 1.25 PR 8: the arrest type and charges come with the create, under the save's rules, so a create is one call: a
+    /// type that is not the agency's, or a charge that is not found, creates nothing.
+    /// </summary>
+    [Fact]
+    public async Task ACreate_TakesTheArrestTypeAndCharges_AndCreatesNothingWhenOneIsRefused()
+    {
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var nameId = await CreatePersonAsync(officer);
+        var onView = await host.AddPicklistItemAsync(agency, PicklistTypes.ArrestType, "OV", "On view");
+        var otherAgencysType = await host.AddPicklistItemAsync(Guid.NewGuid(), PicklistTypes.ArrestType, "WA", "Warrant");
+        var chargeId = await host.AddChargeAsync(agency);
+
+        var created = await JsonAsync(await officer.PostAsync("/api/v1/arrests", new
+        {
+            nameId, arrestedAt = "2026-11-20T14:30:00", arrestTypeId = onView, chargeIds = new[] { chargeId },
+        }), HttpStatusCode.Created);
+        var id = created.GetProperty("id").GetGuid();
+        Assert.Equal(onView, created.GetProperty("arrestTypeId").GetGuid());
+        Assert.Equal(chargeId, Assert.Single((await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}/charges"))).EnumerateArray())
+            .GetProperty("chargeId").GetGuid());
+
+        await Problem.ReadAsync(await officer.PostAsync("/api/v1/arrests", new
+        {
+            nameId, arrestedAt = "2026-11-20T14:30:00", arrestTypeId = otherAgencysType,
+        }), HttpStatusCode.UnprocessableEntity);
+        await Problem.ReadAsync(await officer.PostAsync("/api/v1/arrests", new
+        {
+            nameId, arrestedAt = "2026-11-20T14:30:00", chargeIds = new[] { Guid.NewGuid() },
+        }), HttpStatusCode.UnprocessableEntity);
+        var listed = (await JsonAsync(await officer.GetAsync("/api/v1/arrests?pageSize=200"))).GetProperty("items").EnumerateArray();
+        Assert.Equal(id, Assert.Single(listed).GetProperty("id").GetGuid());
+    }
+
+    /// <summary>
+    /// 1.25 PR 8: a date-only arrest keeps its date only when its date is corrected (<c>arrestedAtTimeUnknown</c>), and
+    /// an arrest answers the instant and the zone its time was entered in.
+    /// </summary>
+    [Fact]
+    public async Task ADateOnlyArrest_StaysDateOnly_WhenItsDateIsCorrected_AndAnswersItsInstantAndZone()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var nameId = await CreatePersonAsync(officer);
+        var id = (await JsonAsync(await officer.PostAsync("/api/v1/arrests", new
+        {
+            nameId, arrestedAt = "2026-11-20", arrestedAtTimeUnknown = true, entryTimeZoneId = "America/Chicago",
+        }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
+
+        var corrected = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new
+        {
+            nameId, arrestedAt = "2026-11-19T00:00:00", arrestedAtTimeUnknown = true, entryTimeZoneId = "America/Chicago",
+        }));
+        Assert.True(corrected.GetProperty("arrestedAtTimeUnknown").GetBoolean());
+        Assert.Equal("2026-11-19T00:00:00", corrected.GetProperty("arrestedAt").GetString());
+        Assert.Equal("America/Chicago", corrected.GetProperty("arrestedAtTimeZoneId").GetString());
+        Assert.Equal(new DateTimeOffset(2026, 11, 19, 6, 0, 0, TimeSpan.Zero), corrected.GetProperty("arrestedAtUtc").GetDateTimeOffset());
+        Assert.EndsWith("Z", corrected.GetProperty("arrestedAtUtc").GetString());
+
+        // Saying the time is known now records it as known.
+        var timed = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new
+        {
+            nameId, arrestedAt = "2026-11-19T21:15:00", arrestedAtTimeUnknown = false, entryTimeZoneId = "America/Chicago",
+        }));
+        Assert.False(timed.GetProperty("arrestedAtTimeUnknown").GetBoolean());
+    }
+
+    /// <summary>1.25 PR 8: an arrest says when its live lock lapses unless renewed, by the agency's lock timeout.</summary>
+    [Fact]
+    public async Task AnArrest_SaysWhenItsLockLapses()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var id = await CreateArrestAsync(officer);
+        Assert.Equal(JsonValueKind.Null, (await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}"))).GetProperty("lockExpiresAtUtc").ValueKind);
+
+        var before = DateTimeOffset.UtcNow;
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
+        var expires = (await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}"))).GetProperty("lockExpiresAtUtc");
+        var timeout = TimeSpan.FromSeconds(Modules.Records.Domain.Common.ConfigurationKeys.DefaultLockTimeoutSeconds);
+        Assert.EndsWith("Z", expires.GetString());
+        Assert.InRange(expires.GetDateTimeOffset(), before + timeout - TimeSpan.FromSeconds(5), DateTimeOffset.UtcNow + timeout + TimeSpan.FromSeconds(5));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.DeleteAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
+        Assert.Equal(JsonValueKind.Null, (await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}"))).GetProperty("lockExpiresAtUtc").ValueKind);
+    }
+
+    /// <summary>
+    /// 1.25 PR 8: "Copy current Name" copies the arrestee afresh from the same linked name (<c>refreshAtTimeOfName</c>);
+    /// sending the snapshot as well is refused, since the two ask for different things.
+    /// </summary>
+    [Fact]
+    public async Task CopyCurrentName_RefreshesTheSnapshotFromTheSameName()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var lastName = $"Refresh{Guid.NewGuid():N}";
+        var nameId = await CreatePersonAsync(officer, lastName);
+        var id = await CreateArrestAsync(officer, nameId);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/names/{nameId}/lock")).StatusCode);
+        await JsonAsync(await officer.PutAsync($"/api/v1/names/{nameId}", new { nameType = "Person", lastOrBusinessName = lastName, firstName = "Patricia" }));
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.DeleteAsync($"/api/v1/names/{nameId}/lock")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
+
+        var kept = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00" }));
+        Assert.Equal("Pat", kept.GetProperty("atTimeOfName").GetProperty("firstName").GetString());
+
+        var refreshed = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}",
+            new { nameId, arrestedAt = "2026-11-20T14:30:00", refreshAtTimeOfName = true }));
+        Assert.Equal("Patricia", refreshed.GetProperty("atTimeOfName").GetProperty("firstName").GetString());
+        Assert.NotEqual(kept.GetProperty("version").GetGuid(), refreshed.GetProperty("version").GetGuid());
+
+        var both = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new
+        {
+            nameId, arrestedAt = "2026-11-20T14:30:00", refreshAtTimeOfName = true,
+            atTimeOfName = new { nameType = "Person", lastOrBusinessName = lastName },
+        }), HttpStatusCode.BadRequest);
+        Assert.True(both.GetProperty("errors").TryGetProperty("RefreshAtTimeOfName", out _));
+    }
+
     [Fact]
     public async Task AnotherUsersLock_StopsTheSave_TheTransitions_AndTheDelete()
     {

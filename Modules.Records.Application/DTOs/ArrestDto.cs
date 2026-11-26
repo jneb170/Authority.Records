@@ -42,4 +42,10 @@ public sealed record ArrestDto(
     /// the record has it.
     /// </summary>
     public Guid Version { get; init; }
+
+    /// <summary>
+    /// When the live lock lapses unless its holder renews it (1.25 PR 8), by the reader's agency timeout, the one a
+    /// Modify of theirs would use; null when no live lock is held. Worked out at read time with the holder.
+    /// </summary>
+    public DateTime? LockExpiresAtUtc { get; init; }
 }
