@@ -90,5 +90,51 @@ internal static class PropertyItemRules
         return (type, code) => code is null ? null : labels.GetValueOrDefault((type, code), code);
     }
 
+    /// <summary>
+    /// The item's involvements in every agency, linked ones only (the agency filter is lifted). Used
+    /// for yes-or-no guards whose refusals name no report and no agency.
+    /// </summary>
+    private static IQueryable<PropertyInvolvement> AllLinkedInvolvements(IApplicationDbContext db, Guid itemId) =>
+        db.PropertyInvolvements.IgnoreQueryFilters([QueryFilterNames.Agency]).Where(x => x.PropertyItemId == itemId);
+
+    /// <summary>D15: an item on any agency's report is not deleted ("merge, never delete").</summary>
+    public static async Task EnsureNotOnReportsAsync(IApplicationDbContext db, Guid itemId, CancellationToken cancellationToken)
+    {
+        if (await AllLinkedInvolvements(db, itemId).AnyAsync(cancellationToken))
+            throw new InvalidOperationException("This property item is on reports, so it cannot be deleted.");
+    }
+
+    /// <summary>
+    /// The guards on a correction that depend on the item's reports: an item can be made not
+    /// identifiable only while every report it is on is one report of the entering agency (D6),
+    /// it can stop being drugs only while no report has drug lines for it, and it can become a
+    /// vehicle only while no report records more than one of it.
+    /// </summary>
+    public static async Task EnsureCorrectionFitsReportsAsync(
+        IApplicationDbContext db, PropertyItem item, PropertyItemDetails next, CancellationToken cancellationToken)
+    {
+        if (item.IsIdentifiable && !next.IsIdentifiable)
+        {
+            var reports = await AllLinkedInvolvements(db, item.Id)
+                .Select(x => new { x.AgencyId, x.OwnerType, x.OwnerId })
+                .Distinct()
+                .ToListAsync(cancellationToken);
+            if (reports.Count > 1 || reports.Any(r => r.AgencyId != item.AgencyId))
+                throw new InvalidOperationException(
+                    "This item is on another report, so it can be told apart and stays in the shared index.");
+        }
+
+        if (item.IsDrugs && next.PropertyDescriptionCode?.Trim() != NibrsCodes.PropertyDrugs
+            && await AllLinkedInvolvements(db, item.Id).AnyAsync(x => x.DrugLines.Any(), cancellationToken))
+            throw new InvalidOperationException(
+                "Reports list drugs for this item, so its description must stay drugs until those lines are removed.");
+
+        if (!NibrsCodes.MotorVehicleDescriptions.Contains(item.PropertyDescriptionCode)
+            && next.PropertyDescriptionCode?.Trim() is { } nextCode && NibrsCodes.MotorVehicleDescriptions.Contains(nextCode)
+            && await AllLinkedInvolvements(db, item.Id).AnyAsync(x => x.Quantity > 1, cancellationToken))
+            throw new InvalidOperationException(
+                "A report records more than one of this item, and a vehicle is one item per vehicle, so it cannot be described as a vehicle.");
+    }
+
     public static string DescriptionLabel(string code) => NibrsCodes.PropertyDescription.MeaningOf(code) ?? code;
 }

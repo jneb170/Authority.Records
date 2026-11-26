@@ -43,7 +43,7 @@ the cell values `999`, `LAD` and `LOTR`).
 | Each code is tied to the specific Texas statute and citation where the level and degree are stated | V (DPS page) |
 | The Version 20 spreadsheet (`v20offensecodes.xls`, Excel 97-2003) has three sheets with the same 2,704 rows in code, alphabetical and statute order; columns Code, Literal, Citation, Statute, L/D. L/D values: FX, F1, F2, F3, FS, F*, MA, MB, MC, M*. The 43 generic Class C codes (statute `X`, citation `CLASS C`) are included in it. No effective date and no NIBRS code per row | V (file read 2026-11-22; copy in `Documents/dps/`) |
 | The 43 generic codes are the list's only `MC` rows, so no Class C offense has a code of its own. A Class C statute is either an agency-defined row without a DPS code or reported under the generic code for its subject, which the Texas UCR Offense Code Table marks `LAD`, a local agency decision | V (UCR table, which has the same rows, read 2026-11-26) |
-| PC 38.02, Failure to Identify, has four codes: 48990015 FAIL TO IDENTIFY GIVING FALSE/FICTITIOUS INFO, 38.02(c)(2), MB; 48990008 FAIL TO ID FUGITIVE FRM JUSTICE REFUSE TO GIVE, 38.02(d)(1), MB; 48990009 FAIL TO ID FUGITIVE INTENT GIVE FALSE INFO, 38.02(d)(2), MA; 48990031 FAIL ID INTENT REFUSE GIVE ACCURTE ID INFO IAT, 38.02(d-1), MB. None for the Class C grades, (a) and (b-1); the generic choice is 48999999 OBSTRUCT POLICE CLASS C. The UCR table maps 48990008 and 48990031 to 90Z, and 48990015 and 48990009 to "26A, 26C". The seed's two Failure to Identify rows both stay 90Z: the owner decided in #196 that 26A and 26C are fraud codes and need something of value obtained | V (UCR table read 2026-11-26). Statute text in `statutes-and-deadlines.md` |
+| PC 38.02, Failure to Identify, has four codes: 48990015 FAIL TO IDENTIFY GIVING FALSE/FICTITIOUS INFO, 38.02(c)(2), MB; 48990008 FAIL TO ID FUGITIVE FRM JUSTICE REFUSE TO GIVE, 38.02(d)(1), MB; 48990009 FAIL TO ID FUGITIVE INTENT GIVE FALSE INFO, 38.02(d)(2), MA; 48990031 FAIL ID INTENT REFUSE GIVE ACCURTE ID INFO IAT, 38.02(d-1), MB. None for the Class C grades, (a) and (b-1); the generic choice is 48999999 OBSTRUCT POLICE CLASS C. The UCR table maps 48990008 and 48990031 to 90Z, and 48990015 and 48990009 to "26A, 26C". The seed's three Failure to Identify rows (Class B, and the Class C refusals under (a) and (b-1)) all stay 90Z: the owner decided in #196 that 26A and 26C are fraud codes and need something of value obtained | V (UCR table and Version 20 list read 2026-11-26). Statute text in `statutes-and-deadlines.md` |
 | The list is reissued after every legislative session. Version 20 is effective 9/1/2025 (files dated 12/04/2025); Version 19 was effective 9/1/2023. A workbook lists the changes in each version | V (DPS page). Check for a newer version; most new laws take effect September 1 of odd-numbered years |
 | Class C charges on adults can be reported using generic "MC" offense codes, published as a separate spreadsheet. DPS also lists offenses for which the victim's age must be reported (CCP art. 66.102(h)) | V (DPS page) |
 
@@ -131,9 +131,9 @@ Design:
 
 1. **Replace the generic charge seed** (done 2026-11-22: DPS Version 20 is imported beside the generic rows; see `Documents/dps/README.md`). `Documents/charges.tx.json` (the Texas demo seed) is organised by UCR
    category and mostly has no statute, degree or DPS code; the two fraud rows added for issue #210 carry
-   all three, and the generic "Fraud" row is retired. The Class C Failure to Identify row for refusal
-   after arrest (PC 38.02(a), also #210) has a statute and level but no DPS code, because the list has
-   none for it. See `authority-records-mapping.md`.
+   all three, and the generic "Fraud" row is retired. The two Class C Failure to Identify rows, for refusal
+   after arrest (PC 38.02(a), also #210) and for a detained driver's refusal (PC 38.02(b-1)), have a
+   statute and level but no DPS code, because the list has none for either. See `authority-records-mapping.md`.
 2. **Reportability is derived, then confirmable.** Compute it from the catalog row and
    the family violence flag; let records staff override with a reason.
 3. **A "criminal history reporting" queue** for records staff: reportable arrests without
