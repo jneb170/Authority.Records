@@ -23,11 +23,11 @@ public sealed class NibrsIncidentCheckTests
     }
 
     private static List<string> Numbers(Incident incident) =>
-        NibrsIncidentCheck.Run(incident).Select(f => f.ErrorNumber).ToList();
+        Check(incident).Select(f => f.ErrorNumber).ToList();
 
     private static void AssertOnly(Incident incident, string number)
     {
-        var findings = NibrsIncidentCheck.Run(incident);
+        var findings = Check(incident);
         Assert.True(findings.Count > 0 && findings.All(f => f.ErrorNumber == number),
             $"Expected only {number}, got: {string.Join("; ", findings.Select(f => $"{f.ErrorNumber} {f.Message}"))}");
     }
@@ -35,7 +35,7 @@ public sealed class NibrsIncidentCheckTests
     [Fact]
     public void CompleteIncident_HasNoFindings()
     {
-        Assert.Empty(NibrsIncidentCheck.Run(Assault().Incident));
+        Assert.Empty(Check(Assault().Incident));
     }
 
     [Fact]
@@ -44,14 +44,19 @@ public sealed class NibrsIncidentCheckTests
         var incident = Create();
         incident.AddOffender(Offender(), Context);
 
-        Assert.Empty(NibrsIncidentCheck.Run(incident));
+        Assert.Empty(Check(incident));
     }
 
     [Fact]
     public void EveryRuleNumber_IsInTheRuleTable()
     {
         Assert.Equal(NibrsRules.All.Count, NibrsRules.All.Select(r => r.Number).Distinct().Count());
-        Assert.All(NibrsRules.All, r => Assert.Matches("^[0-9]{3}$", r.Number));
+        Assert.All(NibrsRules.All, r => Assert.Matches(r.Source switch
+        {
+            NibrsRuleSource.Fbi => "^[0-9]{3,4}$",
+            NibrsRuleSource.TexasDps => "^T-[0-9]{3,4}$",
+            _ => "^RMS-[0-9]{3}$",
+        }, r.Number));
     }
 
     // ---------------------------------------------------------------------
@@ -64,7 +69,7 @@ public sealed class NibrsIncidentCheckTests
         var incident = Create(OccurredOn);
         incident.AddOffense("13A", Offense(weapons: ["20"]), Context);
 
-        var findings = NibrsIncidentCheck.Run(incident);
+        var findings = Check(incident);
 
         Assert.Equal(2, findings.Count(f => f.ErrorNumber == "075"));
     }
@@ -139,7 +144,7 @@ public sealed class NibrsIncidentCheckTests
         var (incident, offense, _, _) = Assault();
         incident.UpdateOffense(offense.Id, "13A", new IncidentOffenseDetails { Weapons = [new NibrsWeapon("20")] }, Context);
 
-        var findings = NibrsIncidentCheck.Run(incident);
+        var findings = Check(incident);
 
         Assert.Equal(4, findings.Count(f => f.ErrorNumber == "201")); // DE 7, 8, 8A, 9
         Assert.All(findings, f => Assert.Equal(offense.Id, f.ItemId));
@@ -221,7 +226,7 @@ public sealed class NibrsIncidentCheckTests
     [Fact]
     public void DrugOffenseWithPossessing_HasNoFindings()
     {
-        Assert.Empty(NibrsIncidentCheck.Run(DrugIncident(["P", "J"])));
+        Assert.Empty(Check(DrugIncident(["P", "J"])));
     }
 
     [Fact]
@@ -315,7 +320,7 @@ public sealed class NibrsIncidentCheckTests
         var (incident, _, victim, _) = Assault();
         incident.UpdateVictim(victim.Id, victim.Details with { Relationships = [] }, Context);
 
-        var finding = Assert.Single(NibrsIncidentCheck.Run(incident));
+        var finding = Assert.Single(Check(incident));
         Assert.Equal("401", finding.ErrorNumber);
         Assert.Contains("01", finding.Message);
     }
@@ -328,14 +333,14 @@ public sealed class NibrsIncidentCheckTests
         incident.AddUnknownOffender(Context);
         incident.AddVictim(Person(["13A"], injuries: ["L"], circumstances: ["10"]), Context);
 
-        Assert.Empty(NibrsIncidentCheck.Run(incident));
+        Assert.Empty(Check(incident));
     }
 
     [Fact]
     public void PropertyCrime_RelationshipIsOptional()
     {
         var incident = BurglaryOf(location: "20", premises: null);
-        Assert.Empty(NibrsIncidentCheck.Run(incident));
+        Assert.Empty(Check(incident));
     }
 
     [Fact]
@@ -413,7 +418,7 @@ public sealed class NibrsIncidentCheckTests
         var (incident, _, victim, _) = Assault();
         incident.UpdateVictim(victim.Id, victim.Details with { Age = null, Race = null }, Context);
 
-        var finding = Assert.Single(NibrsIncidentCheck.Run(incident));
+        var finding = Assert.Single(Check(incident));
         Assert.Equal("453", finding.ErrorNumber);
         Assert.Contains("age and race", finding.Message);
     }
@@ -511,7 +516,7 @@ public sealed class NibrsIncidentCheckTests
         incident.AddOffender(Offender(), Context);
         incident.AddVictim(Person(["36B"], age: "19", relationships: [(1, "BG")]), Context);
 
-        var finding = Assert.Single(NibrsIncidentCheck.Run(incident));
+        var finding = Assert.Single(Check(incident));
         Assert.Equal(("481", NibrsFindingSeverity.Warning), (finding.ErrorNumber, finding.Severity));
     }
 
@@ -589,7 +594,7 @@ public sealed class NibrsIncidentCheckTests
     [Fact]
     public void Brawl_EachVictimWasTheOtherOffender_HasNoFindings()
     {
-        Assert.Empty(NibrsIncidentCheck.Run(Brawl()));
+        Assert.Empty(Check(Brawl()));
     }
 
     [Fact]
@@ -642,7 +647,7 @@ public sealed class NibrsIncidentCheckTests
         incident.UpdateOffender(offender.Id, Offender(age: "1216"), Context);
         incident.UpdateVictim(victim.Id, victim.Details with { Age = "1216", Relationships = [new NibrsRelationship(1, "SE")] }, Context);
 
-        Assert.DoesNotContain(NibrsIncidentCheck.Run(incident), f => f.ErrorNumber is "450" or "550");
+        Assert.DoesNotContain(Check(incident), f => f.ErrorNumber is "450" or "550");
     }
 
     // ---------------------------------------------------------------------
@@ -667,12 +672,14 @@ public sealed class NibrsIncidentCheckTests
         return incident;
     }
 
+    /// <summary>A murder; the victim's injury is a gunshot wound when a firearm is among the weapons, otherwise other major injury.</summary>
     private static Incident Murder(string[] weapons, string[]? circumstances = null)
     {
         var incident = Create(OccurredOn);
         incident.AddOffense("09A", Offense(weapons: weapons), Context);
         incident.AddOffender(Offender(), Context);
-        incident.AddVictim(Person(["09A"], sex: "M", injuries: ["G"], circumstances: circumstances ?? ["01"], relationships: [(1, "AQ")]), Context);
+        var injury = weapons.Any(w => NibrsCodes.FirearmWeapons.Contains(w[..2])) ? "G" : "O";
+        incident.AddVictim(Person(["09A"], sex: "M", injuries: [injury], circumstances: circumstances ?? ["01"], relationships: [(1, "AQ")]), Context);
         return incident;
     }
 

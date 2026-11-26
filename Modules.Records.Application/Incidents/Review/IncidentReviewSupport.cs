@@ -1,0 +1,67 @@
+using Modules.Records.Domain.Abstractions;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Incidents.Nibrs;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Incidents.Review;
+
+/// <summary>
+/// What the review commands and queries share (roadmap 1.1): the agency's review settings, the report's
+/// authors and the NIBRS counts recorded with a submission.
+/// </summary>
+public static class IncidentReviewSupport
+{
+    /// <summary>
+    /// The agency's review settings for <paramref name="reportType"/> (one of <see cref="ReportApprovalTypes"/>),
+    /// read now through the settings catalog, with the defaults where a key is unset or invalid.
+    /// </summary>
+    public static async Task<ReportReviewPolicy> GetPolicyAsync(
+        IApplicationDbContext db, Guid agencyId, string reportType, CancellationToken cancellationToken)
+    {
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        return new ReportReviewPolicy(
+            ReportApprovalTypes.FromConfigValue(settings.Effective(ConfigurationKeys.ReportApprovalRequired)).Contains(reportType),
+            ReportApprovalModes.FromConfigValue(settings.Effective(ConfigurationKeys.ReportApprovalMode)),
+            ReportApprovalNibrsModes.FromConfigValue(settings.Effective(ConfigurationKeys.ReportApprovalNibrsErrors)));
+    }
+
+    /// <summary>
+    /// Everyone who changed the report since its last approval (or ever, if it was never approved), as the
+    /// save-time freeze records them. The incident adds its creator and pending submitter to make its authors
+    /// (<see cref="Incident.AuthorsOf"/>).
+    /// </summary>
+    public static async Task<IReadOnlyCollection<Guid>> GetContributorsAsync(
+        IApplicationDbContext db, Incident incident, CancellationToken cancellationToken)
+    {
+        var since = incident.ApprovedAtUtc;
+        return await db.IncidentContributors
+            .AsNoTracking()
+            .Where(c => c.IncidentId == incident.Id && (since == null || c.LastChangedAtUtc > since))
+            .Select(c => c.UserId)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// The FBI edits of the NIBRS check (#181) on the incident's segments, run against the agency's NIBRS context
+    /// (state, ORI, cargo theft, the incident date) as the NIBRS page runs it: errors and warnings.
+    /// </summary>
+    public static async Task<(int Errors, int Warnings)> CountNibrsFindingsAsync(
+        IApplicationDbContext db, Incident incident, CancellationToken cancellationToken)
+    {
+        var context = await IncidentNibrsContext.BuildAsync(db, incident, cancellationToken);
+        var findings = NibrsIncidentCheck.Run(incident, context).ToList();
+        return (findings.Count(f => f.Severity == NibrsFindingSeverity.Error),
+                findings.Count(f => f.Severity == NibrsFindingSeverity.Warning));
+    }
+
+    /// <summary>The incident in the user's jurisdiction, tracked, or not found. The agency query filter keeps other agencies' out.</summary>
+    public static async Task<Incident> LoadAsync(
+        IApplicationDbContext db, ITenantProvider tenantProvider, Guid incidentId, CancellationToken cancellationToken)
+        => await db.Incidents
+               .FirstOrDefaultAsync(i => i.Id == incidentId && i.JurisdictionId == tenantProvider.GetJurisdictionId(), cancellationToken)
+           ?? throw new InvalidOperationException("Incident not found.");
+}

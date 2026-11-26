@@ -201,6 +201,26 @@ internal static class AuditLogEntryFactory
                 $"Incident voided (was {voided.PreviousStatus}). Reason: {voided.Reason}");
         }
 
+        // Supervisor review (roadmap 1.1). No comments or notes: they stay on the report, for its authors and reviewers.
+        switch (domainEvent)
+        {
+            case IncidentReviewSubmittedDomainEvent submitted:
+                return new AuditLogMetadata("Information", "Incident", "ReviewSubmitted",
+                    $"Submitted for review (NIBRS: {submitted.NibrsErrorCount} errors, {submitted.NibrsWarningCount} warnings).");
+            case IncidentReviewWithdrawnDomainEvent withdrawn:
+                return new AuditLogMetadata("Information", "Incident", "ReviewWithdrawn",
+                    withdrawn.OnVoid ? "Submission for review withdrawn when the report was voided." : "Submission for review withdrawn.");
+            case IncidentReviewApprovedDomainEvent approved:
+                var what = approved.IsSelfApproval ? "Self-approved" : "Approved";
+                var opened = approved.OpenedReport ? " and opened" : string.Empty;
+                var nibrsNote = approved.NibrsErrorCount > 0 ? $" with {approved.NibrsErrorCount} NIBRS error(s)" : string.Empty;
+                return new AuditLogMetadata(approved.IsSelfApproval ? "Warning" : "Information", "Incident", "ReviewApproved",
+                    $"{what}{opened}{nibrsNote}.");
+            case IncidentReviewReturnedDomainEvent:
+                return new AuditLogMetadata("Information", "Incident", "ReviewReturned",
+                    "Returned to the author with comments.");
+        }
+
         // The court appearance and the earlier-hearing demand live on the offense details, which raise no events of
         // their own (#219): the message names the old and new values of both, so the log alone shows how the appearance
         // time and the demand changed. The other offense details (the court location among them) are not covered.
@@ -257,6 +277,32 @@ internal static class AuditLogEntryFactory
                 Modules.Records.Application.Configurations.Settings.SettingsCatalog.Find(deleted.Key) is null
                     ? $"Configuration {deleted.Key} deleted (was \"{deleted.PreviousValue}\"); it is not a setting."
                     : $"Configuration {deleted.Key} reset to the default (was \"{deleted.PreviousValue}\").");
+        }
+
+        // NIBRS exceptional clearance (DE 4, DE 5): the code, date and reason, and the case behind it.
+        if (domainEvent is IncidentExceptionalClearanceChangedDomainEvent clearance)
+        {
+            // Before the free-text reason, so truncation never cuts it off.
+            var selfApproved = clearance.SelfApproved
+                ? " Self-approved: made by the case's own investigator, which the agency's self-approval setting allows."
+                : string.Empty;
+            if (clearance.Code is null)
+            {
+                return new AuditLogMetadata("Warning", "Incident", "ExceptionalClearanceRemoved", Truncate(
+                    $"Exceptional clearance removed (was {clearance.PreviousCode} on {clearance.PreviousDate:yyyy-MM-dd}).{selfApproved} Reason: {clearance.Reason}",
+                    AuditMessageMaxLength));
+            }
+
+            var label = Modules.Records.Domain.Common.Nibrs.NibrsCodes.ClearedExceptionally.Describe(clearance.Code);
+            var through = clearance.CaseId is null ? string.Empty : " by closing its case";
+            var replaced = clearance.PreviousCode is null ? string.Empty : $" (was {clearance.PreviousCode} on {clearance.PreviousDate:yyyy-MM-dd})";
+            var reason = clearance.Reason is null ? string.Empty : $" Reason: {clearance.Reason}";
+            var confirmed = clearance.ConditionsConfirmedByUserId is { } by && by != clearance.UserId
+                ? "The four conditions were confirmed by whoever asked for the case's closure."
+                : "The four conditions were confirmed.";
+            return new AuditLogMetadata("Information", "Incident", "ExceptionalClearanceSet", Truncate(
+                $"Incident cleared exceptionally{through}: {label}, {clearance.Date:yyyy-MM-dd}{replaced}. {confirmed}{selfApproved}{reason}",
+                AuditMessageMaxLength));
         }
 
         // NIBRS segments: the label names the offense code or the victim or offender number, never a descriptor.

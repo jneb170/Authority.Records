@@ -56,7 +56,44 @@ public sealed class IncidentConfiguration : IEntityTypeConfiguration<Incident>
         // #134 step 2: the offset and zone of OccurredOn, dual-written beside it.
         builder.Property(x => x.TimeZoneId).HasMaxLength(RecordTimeZone.MaxIdLength).IsRequired(false);
 
+        // NIBRS Administrative Segment fields (roadmap 1.2): DE 2A and DE 4, DE 5.
+        builder.Property(x => x.ExceptionalClearance).HasMaxLength(1).IsRequired(false);
+        builder.Property(x => x.ExceptionalClearanceDate).IsRequired(false);
+        builder.Ignore(x => x.IsClearedExceptionally);
+
         ConfigureNibrsSegments(builder);
+        ConfigureReview(builder);
+    }
+
+    /// <summary>
+    /// Supervisor review (roadmap 1.1): the review state beside the status, the last approval, and the history of
+    /// submissions, owned by the incident and loaded with it.
+    /// </summary>
+    private static void ConfigureReview(EntityTypeBuilder<Incident> builder)
+    {
+        builder.Property(x => x.ReviewStatus)
+               .HasMaxLength(ReviewStatuses.MaxLength)
+               .IsRequired()
+               .HasDefaultValue(ReviewStatuses.NotRequired);
+        builder.HasIndex(x => new { x.AgencyId, x.ReviewStatus });
+
+        builder.Ignore(x => x.PendingReview);
+        builder.Ignore(x => x.LatestReview);
+        builder.Ignore(x => x.IsAwaitingReview);
+
+        builder.OwnsMany(x => x.Reviews, r =>
+        {
+            r.ToTable("IncidentReviews");
+            r.WithOwner().HasForeignKey(x => x.IncidentId);
+            r.HasKey(x => x.Id);
+            r.Property(x => x.Id).ValueGeneratedNever();
+            r.HasIndex(x => new { x.IncidentId, x.SubmittedAtUtc });
+            r.HasIndex(x => new { x.Outcome, x.SubmittedAtUtc });
+            r.Property(x => x.Outcome).HasMaxLength(ReviewOutcomes.MaxLength).IsRequired();
+            r.Property(x => x.Comments).HasMaxLength(ReportReviewRules.MaxCommentsLength);
+            r.Ignore(x => x.IsPending);
+        });
+        builder.Navigation(x => x.Reviews).HasField("_reviews").UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 
     /// <summary>

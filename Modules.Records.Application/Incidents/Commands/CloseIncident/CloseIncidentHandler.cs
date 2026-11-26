@@ -50,8 +50,12 @@ public sealed class CloseIncidentHandler : IRequestHandler<CloseIncidentCommand>
                 _dbContext, incident.Id, cancellationToken);
         }
 
+        // A report that still awaits approval doesn't close while the agency requires it (roadmap 1.1). Read now,
+        // so turning approval off lets a reopened report close; force never skips it.
+        var review = await Review.IncidentReviewSupport.GetPolicyAsync(
+            _dbContext, incident.AgencyId, Domain.Common.ReportApprovalTypes.Incident, cancellationToken);
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(_dbContext, incident.AgencyId, cancellationToken);
-        incident.Close(_modificationContext, _lifecyclePolicy, request.Force, lockTimeout);
+        incident.Close(_modificationContext, _lifecyclePolicy, request.Force, lockTimeout, approvalRequiredNow: review.ApprovalRequired);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
