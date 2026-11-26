@@ -34,32 +34,46 @@ namespace Infrastructure.IntegrationTests.AgencyIsolation;
 /// 1.3, D5 and issue #118). The queries are found by reflection, so a new parent-id query is covered as soon as it
 /// exists. Agency B's records carry children (charges, people, narratives, photos, NIBRS segments, a case and its
 /// log) so a query that forgot to check its parent would hand them over; agency A holds nothing, so anything that
-/// comes back is agency B's.
+/// comes back is agency B's. Queries by a shared index record's id (a person, place or item only agency B's records
+/// name) are checked the same way for the agency records they show, except those that answer with the index record
+/// itself, which is jurisdiction-wide by design (D29) and listed in <see cref="SharedIndexQueries"/>.
 /// </summary>
 public sealed class ParentIdQueryGuardTests : MasterIndexHarness
 {
     private static readonly string[] ParentIdSuffixes = ["IncidentId", "ArrestId", "CitationId", "OwnerId", "CaseId", "FilingId"];
+
+    /// <summary>
+    /// The shared index's own ids. A query by one of them is checked too, sent with a person, place and item that only
+    /// agency B's records name: what it says of agency records must be agency A's, so nothing (D29: only the links are
+    /// filtered). The queries that answer with the index record itself are in <see cref="SharedIndexQueries"/>.
+    /// </summary>
+    private static readonly string[] IndexIdSuffixes = ["IndexEntryId", "NameId", "LocationId", "ItemId"];
 
     /// <summary>The agency-owned owner types an <c>OwnerType</c> parameter is tried with.</summary>
     private static readonly string[] AgencyOwnerTypes = [InvolvementOwnerTypes.Incident, InvolvementOwnerTypes.Arrest, InvolvementOwnerTypes.Citation];
 
     /// <summary>
     /// Shared master-index records (names, locations, property items) are jurisdiction-wide by design (D29): anyone
-    /// with the index's read permission in any agency of the jurisdiction sees the record itself, so an
-    /// <c>OwnerType</c> of the index is not tried here, and a query that reads only the shared index by a parent id
-    /// would be listed below. Only an index record's links to agency records are filtered, which the agency owner
-    /// types above exercise.
+    /// with the index's read permission in any agency of the jurisdiction sees the record itself, its history and its
+    /// matches. So an <c>OwnerType</c> of the index is not tried, and these queries, which answer with the index record
+    /// itself, are left out. Only an index record's links to agency records are filtered, which the agency owner types
+    /// and the other index-id queries (a name's or place's reports, a name's links) exercise.
     /// </summary>
     private static readonly HashSet<string> SharedIndexQueries = new(StringComparer.Ordinal)
     {
-        // None take a parent id today: GetNameByIdQuery, GetLocationByIdQuery, GetNameLinksQuery, GetPropertyItemByIdQuery
-        // and the like name their record as Id, NameId, LocationId or ItemId, which are not parent ids.
+        "GetNameProfileQuery",            // the name record itself, with its own details (its links are filtered)
+        "GetNameMergesQuery",             // the name's merge history, the index's own (D35 filters its counts)
+        "GetNameProposedUpdatesQuery",    // updates proposed to the name record
+        "FindNameMatchesQuery",           // matching against the index
+        "FindPropertyMatchesQuery",       // matching against the property index
+        "GetPropertyItemByIdQuery",       // the property item itself
+        "GetPropertyCrossReferencesQuery",// other index items that share an identifier
     };
 
     /// <summary>Text every seeded record of agency B carries, so a leak shows in a result's JSON.</summary>
     private const string Marker = "BRAVO";
 
-    private sealed record AgencyBRecords(Guid IncidentId, Guid ArrestId, Guid CitationId, Guid CaseId, string CfsNumber);
+    private sealed record AgencyBRecords(Guid IncidentId, Guid ArrestId, Guid CitationId, Guid CaseId, string CfsNumber, Guid PersonId, Guid LocationId);
 
     [Fact]
     public async Task Every_parent_id_query_sent_with_another_agencys_ids_returns_nothing()
@@ -82,7 +96,8 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
             "GetCitationsByIncidentQuery", "GetIncidentsByArrestQuery", "GetIncidentsByCitationQuery",
             "GetChargesByIncidentQuery", "GetChargesByArrestQuery", "GetChargesByCitationQuery",
             "GetNarrativesByOwnerQuery", "GetInvolvementsByOwnerQuery", "GetReportPersonsQuery",
-            "GetMugshotsByOwnerQuery", "GetIncidentNibrsQuery", "GetCaseFilingsQuery",
+            "GetMugshotsByOwnerQuery", "GetIncidentNibrsQuery", "GetCaseFilingsQuery", "GetInvolvementsByIndexEntryQuery",
+            "GetNameLinksQuery",
         }, seenByB);
 
         ActAs(UserA, AgencyA);
@@ -117,6 +132,17 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
     }
 
     [Fact]
+    public void Every_shared_index_exclusion_names_a_query_by_an_index_id()
+    {
+        // A renamed or removed query must leave the list, so nothing is excluded by a stale name.
+        var byIndexId = typeof(DependencyInjection).Assembly.GetTypes()
+            .Where(t => typeof(IBaseRequest).IsAssignableFrom(t) && t.GetProperties().Any(IsParentId))
+            .Select(t => t.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.Empty(SharedIndexQueries.Where(q => !byIndexId.Contains(q)));
+    }
+
+    [Fact]
     public void The_queries_with_a_parent_id_are_found()
     {
         var names = ParentIdQueryTypes().Select(t => t.Name).ToHashSet();
@@ -139,7 +165,7 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
 
     private static bool IsParentId(PropertyInfo p) =>
         (p.PropertyType == typeof(Guid) || p.PropertyType == typeof(Guid?))
-        && ParentIdSuffixes.Any(s => p.Name.EndsWith(s, StringComparison.Ordinal));
+        && ParentIdSuffixes.Concat(IndexIdSuffixes).Any(s => p.Name.EndsWith(s, StringComparison.Ordinal));
 
     /// <summary>The request built with agency B's ids, once for each owner type when it takes one.</summary>
     private static IEnumerable<(Type Type, object Request)> Variants(Type type, AgencyBRecords b)
@@ -172,7 +198,12 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
             if (name.EndsWith("CitationId", StringComparison.Ordinal)) return b.CitationId;
             if (name.EndsWith("CaseId", StringComparison.Ordinal)) return b.CaseId;
             if (name.EndsWith("FilingId", StringComparison.Ordinal)) return Guid.NewGuid(); // agency B has no filing
+            if (name.EndsWith("IndexEntryId", StringComparison.Ordinal) || name.EndsWith("NameId", StringComparison.Ordinal)) return b.PersonId;
+            if (name.EndsWith("LocationId", StringComparison.Ordinal)) return b.LocationId;
+            if (name.EndsWith("ItemId", StringComparison.Ordinal)) return Guid.NewGuid();
         }
+
+        if (name == "IndexType") return MasterIndexTypes.Name;
 
         if (name == "OwnerType") return ownerType;
         if (name.Contains("Cfs", StringComparison.OrdinalIgnoreCase)) return b.CfsNumber;
@@ -247,12 +278,14 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
         ActAs(UserB, AgencyB);
         const string cfs = "BRAVO-CFS-0001";
 
+        var locationId = await CreateLocationAsync("Bravo St", "Bravoville");
         var incident = new IncidentFactory().Create(new CreateIncidentRequest
         {
             JurisdictionId = JurisdictionId,
             AgencyId = AgencyB,
             Details = new IncidentDetails { IncidentNum = "26-BRAVO1", Description = "BRAVO incident secret", LocalNum = "BRAVO-L1", CFSNum = cfs },
         });
+        incident.SetLocation(locationId, new UserModificationContext(UserB));
         await using (var db = CreateDb())
         {
             db.Incidents.Add(incident);
@@ -315,6 +348,6 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
         await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.CaseActivityType));
         await Send(new LogCaseActivityCommand(caseId, "WitnessInterview", DateTime.UtcNow.AddHours(-1), "BRAVO interview", null));
 
-        return new AgencyBRecords(incident.Id, arrestId, citationId, caseId, cfs);
+        return new AgencyBRecords(incident.Id, arrestId, citationId, caseId, cfs, personId, locationId);
     }
 }
