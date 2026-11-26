@@ -198,7 +198,7 @@ Short version of the market research behind this roadmap (sources at the end):
 |---|---|---|---|---|---|
 | 0.x | Open defects: #134, #210, #211 | 0 | S each | 4 | Three open: one step left on #134, one owner decision on #210, #211 parked |
 | 0.1 | Always-on public demo: automatic rollback, uptime alerts, nightly reset, feature switches, landing page | 0 | M | 4 | In progress: health endpoint, automatic rollback, hourly check and nightly reset done |
-| 1.1 | Supervisor report review and approval | 1 | M | 5 | Not built |
+| 1.1 | Supervisor report review and approval | 1 | M | 5 | Specified, `Documents/specs/1.1-report-approval.md` |
 | 1.2 | NIBRS completion: clearance, arrestee, Group B, Texas segments, resubmission | 1 | L | 5 | Partly in #181 |
 | 1.3 | Permissions model: units, assignments, module access, scoped permissions, record restrictions, default roles | 1 | L | 5 | Permission catalogue; default roles editable per agency |
 | 1.3R | Role editor and unit setup: agencies change the default roles or create their own | 1 | M | 4 | Default roles editable; creating roles and units not built |
@@ -343,7 +343,7 @@ Item 1.6 was split into 1.6D (PostgreSQL), 1.6I (the AWS platform as code) and 1
 
 ### 1.1 Supervisor report review and approval
 
-Effort M · Value 5 · Status: not built · Depends on: builds on #123; later stage with 1.3
+Effort M · Value 5 · Status: specified in `Documents/specs/1.1-report-approval.md`, not built · Depends on: builds on #123; later stage with 1.3
 
 **Why.** Every RMS routes reports to a supervisor before they become official. Today an
 incident moves Draft → Open → Closed → Archived with no review step. Since #123 it can't leave
@@ -392,7 +392,7 @@ it for resubmission.
 
 ### 1.3 Permissions model
 
-Effort L · Value 5 · Status: a fixed permission catalogue checked on every request and on the pages and links that narrow access, held through flat roles whose permissions each agency can change (migration steps 2 and 4), with the Command and Analyst defaults added; units, scope, modules and restrictions not built · Depends on: builds on decision D5; later stage with 1.12
+Effort L · Value 5 · Status: a fixed permission catalogue checked on every request and on the pages and links that narrow access, held through flat roles whose permissions each agency can change (migration steps 2 and 4), with the Command and Analyst defaults added; units, scope, modules and restrictions not built (being built in the 2026-11 sprint: `Documents/specs/1.3-permissions-remaining.md`) · Depends on: builds on decision D5; later stage with 1.12
 
 **Why.** The CJIS Security Policy requires least privilege, and any agency larger than a
 handful of officers needs to keep juvenile, sealed, sensitive and internal affairs records
@@ -515,26 +515,12 @@ recorded as the agency's responsibility.
 
 ### 1.6D PostgreSQL for production and the demo
 
-Effort M · Value 5 · Status: SQLite in the demo; SQL Server supported; two SQLite-only branches in `AppDbContext` and `SqliteRecordNumberRepair` · Depends on: builds on decision D2
+Effort M · Value 5 · Status: planned, see the Progress checklist in `Documents/specs/1.6D-postgresql.md`. SQLite in the demo; SQL Server supported; two SQLite-only branches in `AppDbContext` and `SqliteRecordNumberRepair` · Depends on: builds on decision D2
 
-**Before starting.** Plan this item in a session of its own before any provider code is
-written, at the model and effort `CLAUDE.md`'s "Suggesting next steps" gives for planning
-1.6D. No skill or reference file covers PostgreSQL or Npgsql yet. That session changes
-nothing under `Shared.Infrastructure`, `deploy/` or `.github/workflows/`, and delivers:
-- `.claude/skills/production-operations/references/postgresql.md`, linked from that
-  skill, whose description then mentions PostgreSQL and Npgsql. It lists every place
-  behavior differs between SQLite, SQL Server and PostgreSQL in this codebase, with the
-  file each affects: case-insensitive comparison, timestamp types and the UTC-only rule,
-  record numbers from sequences, the `RowVersion` concurrency token and its SQLite seeding
-  in `AppDbContext`, raw SQL, and the provider branches. It also says what the in-memory
-  SQLite tests hide, and what CI, `scripts/run-local-demo.sh`, the cloud setup script, the
-  compose file and the nightly demo reset each need. Every statement is marked verified in
-  the code, verified in Npgsql or PostgreSQL documentation (page cited), or unverified.
-- The PRs in order: what each proves, what keeps `master` demo-ready after it, how it is
-  rolled back, and the model and effort for it.
-- The decisions the owner must make before the first PR, each with a recommendation.
-
-Delete this paragraph and list when that plan has merged.
+**Plan.** `Documents/specs/1.6D-postgresql.md` has the pull requests in order with a
+Progress checklist, and the decisions taken.
+`.claude/skills/production-operations/references/postgresql.md` lists every place SQLite,
+SQL Server and PostgreSQL differ in this codebase and how each statement was verified.
 
 **Why.** SQLite allows one writer at a time, cannot be shared by more than one app server,
 and has no replication or failover, so no agency can run on it. PostgreSQL is chosen over
