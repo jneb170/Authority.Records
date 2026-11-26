@@ -79,19 +79,20 @@ internal static partial class ConfigurationImportPlan
         Dictionary<string, IReadOnlySet<string>> planned, Func<ImportRowKind, string?, string?, string?, ImportRow> row)
     {
         var current = target.PermissionsOf(name);
+        var now = target.CustomizedRoles.ContainsKey(name) ? "The agency's own permissions" : "The default permissions";
         var added = chosen.Except(current, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
         var removed = current.Except(chosen, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
         if (added.Count == 0 && removed.Count == 0)
-            return row(ImportRowKind.Unchanged, null, null, null);
+            return row(ImportRowKind.Unchanged, null, null, now);
 
         var notHeld = added.Where(p => currentUser?.HasPermission(p) != true).ToList();
         var change = Describe(added, removed);
         if (notHeld.Count > 0)
             return row(ImportRowKind.Refused, change,
-                $"It would grant {string.Join(", ", notHeld)}, which you do not hold yourself. An import never hands out a permission its importer lacks.", null);
+                $"It would grant {string.Join(", ", notHeld)}, which you do not hold yourself. An import never hands out a permission its importer lacks.", now);
 
         planned[name] = chosen;
-        return row(ImportRowKind.Change, change, null, null);
+        return row(ImportRowKind.Change, change, null, now);
     }
 
     private static string Describe(IReadOnlyList<string> added, IReadOnlyList<string> removed) =>
