@@ -271,3 +271,7 @@ Modules.Records.Application.Printing.Export.ExportCitationListCommand	Admin,Anal
 Modules.Records.Application.Printing.Export.ExportNameListCommand	Admin,Analyst,Command,Records,Supervisor
 Modules.Records.Application.Printing.Export.ExportLocationListCommand	Admin,Analyst,Command,Records,Supervisor
 Modules.Records.Application.Printing.Export.ExportCaseListCommand	Admin,Analyst,Command,Records,Supervisor
+Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement.LinkPropertyInvolvementCommand	Admin,Investigator,Officer,Records,Supervisor
+Modules.Records.Application.Involvements.Commands.UpdatePropertyInvolvement.UpdatePropertyInvolvementCommand	Admin,Investigator,Officer,Records,Supervisor
+Modules.Records.Application.Involvements.Commands.RefreshReportProperty.RefreshReportPropertyCommand	Admin,Investigator,Officer,Records,Supervisor
+Modules.Records.Application.Involvements.Queries.GetReportProperty.GetReportPropertyQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor

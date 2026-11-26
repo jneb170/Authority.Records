@@ -1,3 +1,7 @@
+using Modules.Records.Domain.Common.Primitives;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Application.Involvements.ReportProperty;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
@@ -22,6 +26,9 @@ public sealed class UpdateInvolvementHandler : IRequestHandler<UpdateInvolvement
 
         await InvolvementRules.ResolveWritableOwnerAgencyAsync(_dbContext, involvement.OwnerType, involvement.OwnerId, cancellationToken);
 
+        if (involvement is PropertyInvolvement)
+            await EnsurePropertyChangeAsync(involvement, request, cancellationToken);
+
         if (involvement.RoleId == request.RoleId)
         {
             involvement.ChangeInvolvedOn(request.InvolvedOn, userId);
@@ -43,5 +50,30 @@ public sealed class UpdateInvolvementHandler : IRequestHandler<UpdateInvolvement
 
         await InvolvementRules.SaveAsync(_dbContext, cancellationToken);
         return moved.Id;
+    }
+
+    /// <summary>
+    /// Property on a report (roadmap 1.10): the report status and date rules, no None or Unknown
+    /// role, and no move from Stolen to Recovered, which would erase the theft: a recovery is an
+    /// involvement of its own.
+    /// </summary>
+    private async Task EnsurePropertyChangeAsync(
+        InvolvementLink involvement, UpdateInvolvementCommand request, CancellationToken cancellationToken)
+    {
+        var current = await PropertyReportRules.RoleValueAsync(_dbContext, involvement.RoleId, cancellationToken);
+        var next = request.RoleId == involvement.RoleId
+            ? current
+            : await PropertyReportRules.RoleValueAsync(_dbContext, request.RoleId, cancellationToken);
+
+        PropertyReportRules.EnsureItemRole(next);
+        if (PropertyInvolvementRoles.IsStolen(current) && PropertyInvolvementRoles.IsRecovered(next))
+            throw new InvalidOperationException(
+                "Moving stolen property to recovered would erase the theft. Record the recovery as its own entry on the report.");
+
+        await PropertyReportRules.EnsureReportMayChangeAsync(
+            _dbContext, involvement.OwnerType, involvement.OwnerId, next, refreshingCopy: false, cancellationToken,
+            fromRoleValue: current);
+        await PropertyReportRules.EnsureDateAsync(
+            _dbContext, involvement.AgencyId, involvement.OwnerType, involvement.OwnerId, next, request.InvolvedOn, cancellationToken);
     }
 }

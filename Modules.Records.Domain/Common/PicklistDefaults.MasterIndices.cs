@@ -37,6 +37,31 @@ public static partial class PicklistDefaults
                 ("RecoveryLocation", "Recovery Location"),
                 ("ResidenceOf",      "Residence Of"),
             ],
+            // Property on a report (roadmap 1.10, D2). A value that is a NIBRS DE 14 code from 2 to 7
+            // is that type of loss; the six official items cannot be deactivated or recoded
+            // (PropertyInvolvementRoles). The others are local and not reported to NIBRS. None (1)
+            // and Unknown (8) are not item roles (D3).
+            PicklistTypes.PropertyInvolvementRole =>
+            [
+                ("7",           "Stolen"),
+                ("5",           "Recovered"),
+                ("6",           "Seized"),
+                ("4",           "Destroyed/Damaged/Vandalized"),
+                ("2",           "Burned"),
+                ("3",           "Counterfeited/Forged"),
+                ("EVIDENCE",    "Evidence"),
+                ("FOUND",       "Found"),
+                ("LOST",        "Lost"),
+                ("SAFEKEEPING", "Safekeeping"),
+            ],
+            PicklistTypes.PropertyValueSource =>
+            [
+                ("Owner",    "Owner or victim"),
+                ("Officer",  "Officer"),
+                ("Receipt",  "Receipt or appraisal"),
+                ("Insurer",  "Insurer"),
+                ("Other",    "Other"),
+            ],
             PicklistTypes.VehicleInvolvementRole =>
             [
                 ("SuspectVehicle", "Suspect Vehicle"),

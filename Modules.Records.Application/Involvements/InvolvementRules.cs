@@ -134,6 +134,10 @@ internal static class InvolvementRules
             .Where(x => x.OwnerType == ownerType && x.OwnerId == ownerId && x.LocationId == indexEntryId && x.RoleId == roleId)
             .Select(x => (Guid?)x.Id)
             .FirstOrDefaultAsync(cancellationToken),
+        MasterIndexTypes.Property => db.PropertyInvolvements
+            .Where(x => x.OwnerType == ownerType && x.OwnerId == ownerId && x.PropertyItemId == indexEntryId && x.RoleId == roleId)
+            .Select(x => (Guid?)x.Id)
+            .FirstOrDefaultAsync(cancellationToken),
         _ => throw new InvalidOperationException($"Unsupported master index type '{indexType}'.")
     };
 
@@ -147,6 +151,9 @@ internal static class InvolvementRules
                 break;
             case LocationInvolvement location:
                 db.LocationInvolvements.Add(location);
+                break;
+            case PropertyInvolvement property:
+                db.PropertyInvolvements.Add(property);
                 break;
             default:
                 throw new InvalidOperationException($"Unsupported master index type '{involvement.IndexType}'.");
@@ -203,6 +210,8 @@ internal static class InvolvementRules
     {
         MasterIndexTypes.Name => db.NameInvolvements,
         MasterIndexTypes.Location => db.LocationInvolvements,
+        // The drug lines go with a property involvement moved to another role.
+        MasterIndexTypes.Property => db.PropertyInvolvements.Include(x => x.DrugLines),
         _ => throw new InvalidOperationException($"Unsupported master index type '{indexType}'.")
     };
 }

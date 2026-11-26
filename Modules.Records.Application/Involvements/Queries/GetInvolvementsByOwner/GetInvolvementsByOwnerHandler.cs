@@ -64,6 +64,7 @@ public sealed class GetInvolvementsByOwnerHandler
     {
         var nameIds = EntryIds(rows, MasterIndexTypes.Name);
         var locationIds = EntryIds(rows, MasterIndexTypes.Location);
+        var propertyIds = EntryIds(rows, MasterIndexTypes.Property);
 
         HashSet<Guid> liveNames = nameIds.Count == 0
             ? []
@@ -78,8 +79,18 @@ public sealed class GetInvolvementsByOwnerHandler
                 .Select(l => l.Id)
                 .ToListAsync(cancellationToken)).ToHashSet();
 
+        // Property items through their filters too: deleted ones, and another agency's items that
+        // cannot be told apart, are left out (roadmap 1.10, D6).
+        HashSet<Guid> liveProperty = propertyIds.Count == 0
+            ? []
+            : (await _dbContext.PropertyItems.AsNoTracking()
+                .Where(p => propertyIds.Contains(p.Id))
+                .Select(p => p.Id)
+                .ToListAsync(cancellationToken)).ToHashSet();
+
         return rows.Where(r => r.IndexType switch
         {
+            MasterIndexTypes.Property => liveProperty.Contains(r.IndexEntryId),
             MasterIndexTypes.Name => liveNames.Contains(r.IndexEntryId),
             MasterIndexTypes.Location => liveLocations.Contains(r.IndexEntryId),
             _ => true
