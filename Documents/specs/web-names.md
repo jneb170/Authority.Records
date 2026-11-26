@@ -1,0 +1,331 @@
+# Names in the React app
+
+Step 4 of the migration sequence in `Documents/frontend-stack-decision.md` ("move one
+read-heavy module first"), carried through to the whole Names module: name search, the
+name profile, and create and edit under the record lock, at `/app/names`. Sprint track:
+Front end (`Documents/sprint-2026-11.md`). Model and effort: Opus 5.5 `high`.
+
+Read with `.claude/skills/frontend-conventions/SKILL.md` and
+`Documents/specs/frontend-shell.md`, which this specification does not repeat. The
+incident screens (`web/src/features/incidents/`) are the pattern; this item copies them.
+
+## Progress
+
+Keep this list current. A restarted session picks up from the first unchecked line.
+
+- [ ] **PR 1. This specification** (no code). Attacked by a fresh agent on 2026-11-26;
+  its 12 findings are folded in.
+- [ ] **PR 2. Search and profile (read)**, after #241 (API slice A) merges and the name
+  routes have response schemas (gap 10). `web/src/features/names/`: the search-first list
+  (`/app/names`) and the read-only profile (`/app/names/$nameId`); picklist labels; the
+  navigation entry moves to `to: '/names'`; `nameWrite` and `nameDelete` in
+  `web/src/auth/permissions.ts`; picklist labels through `GET /lookups/picklist-items`
+  (from #241); Vitest, Playwright, the axe crawl.
+- [ ] **PR 3. Edit under the lock.** Modify, Save and Release on the profile; the SSN
+  "replace" field; Person/Business switch; the possible-duplicate review on save
+  (409 `name.possible-duplicate` and `name.duplicate-blocked`); delete once
+  `DELETE /api/v1/names/{id}` is on `master` (API slice A, #241).
+- [ ] **PR 4. Create with search before create.** `/app/names/new`: the live
+  possible-matches panel (`POST /api/v1/names/matches`), the duplicate review on submit,
+  the "linked to an existing record" answer; "New name" from a search carries the search
+  into the form. Needs `CreateNameResponse` in the OpenAPI document (see
+  [API gaps](#what-the-api-cannot-do-yet)).
+- [ ] **Item finished**: `ARCHITECTURE.md`, the conventions skill if a pattern changed,
+  the roadmap's status line, report to the conductor.
+
+## Who it is for
+
+- **Patrol officer** (`Documents/personas.md`): finds a person by whatever a witness gave
+  (part of a name, an age, a sex and race), never re-types someone the index already has,
+  and enters a new person from the keyboard without leaving the search.
+- **Records clerk**: dense, sortable results; a profile that shows everything on one
+  screen; clear duplicate warnings with the evidence.
+- **Investigator**: opens a profile quickly from a search and reads it on a phone or
+  tablet as well as at a desk.
+
+## What is on `master` and what this item uses
+
+| Endpoint | Used for |
+|---|---|
+| `GET /api/v1/names` | The list: name type, name contains, sex, race, hair, eye, date of birth range, height and weight ranges, sort, page, page size |
+| `GET /api/v1/names/{id}` | The profile (SSN masked `***-**-1234`) |
+| `POST /api/v1/names/matches` | Search before create (identifiers in the body, never the URL) |
+| `POST /api/v1/names`, `PUT /api/v1/names/{id}` | Create; save the name's details |
+| `POST`, `DELETE /api/v1/names/{id}/lock`, `POST .../lock/renew` | The record lock |
+| `GET /api/v1/picklists/{type}` | Sex, Race, Ethnicity, HairColor, EyeColor, SkinTone, Suffix, State (active items) |
+| `GET /api/v1/locations/{id}` | The primary and secondary address lines |
+| `GET /api/v1/agency/settings` | Time zone (for "today" and ages), clock, lock timeout, hotkeys |
+| `GET /api/v1/auth/me` | Permissions: `name.read`, `name.write`, `name.delete`, `name.merge` |
+
+Coming from API slice A (#241, open): `GET /names/by-number/{n}`, `DELETE /names/{id}`,
+`POST /names/{id}/restore`, `POST /names/{id}/lock/take-over`,
+`GET /lookups/picklist-items?ids=` (labels of inactive items). Each is used by the PR that
+follows its merge; until then the screen links to the classic page for it.
+
+## Screens
+
+### Name search (`/app/names`)
+
+Search-first (issue #211): the page opens on the search form, with the results below.
+
+- **One search box first**, "Part of a name (last, first or middle)" (`nameContains`, at
+  most 100 characters, `GetNamesPageQueryValidator`; its 400 key `Criteria.NameContains`
+  goes on the field). The server looks for the whole term inside each name field
+  (`NameSearchCriteria`), so "Smith, John" finds nothing: the field's description says to
+  type one name, and the screen does not split terms the server does not split (gap 13).
+  Aliases are not searched, as on the Blazor list (gap 13).
+- **Refine** (always visible on desktop, a disclosure on phone width): type (All, Person,
+  Business), sex, race, hair, eye, date of birth from and to, **age from and to** (0 to
+  120), height from and to (feet and inches), weight from and to (lb). Age is turned into a
+  date-of-birth range exactly as the Blazor list does (min age sets "born on or before
+  today minus min years"; max age sets "born on or after today minus (max + 1) years plus
+  one day"), with "today" in the agency's time zone, and an age overrides a typed date of
+  birth bound on the same side, as on the Blazor list. .NET's `AddYears` turns 29
+  February into 28 February; the screen does the same. An "age from" above "age to" is
+  sent as the Blazor list sends it (an empty result), with the description "Age from is
+  above age to" under the fields, not a block. Filters apply on Search or Enter, never on
+  each keystroke.
+- **Focus:** as the conventions, focus goes to the `h1` after in-app navigation; the
+  search box is the first Tab stop after it (and the skip link's target on first load is
+  `main`, whose first control is the search box).
+- **Before any search** the results show the jurisdiction's names newest first (the
+  Blazor list's default), titled "Recently added". Decision 1 explains why this is not
+  hidden.
+- **Columns:** photo (the primary mugshot thumbnail when `primaryMugshotUrl` is set,
+  `alt` naming the person; nothing when unset), record number, type, last or business
+  name, first, middle, date of birth, age, lock ("Locked by you" or "Locked"; the API
+  carries the holder's id only, gap 9). Sort by record number (default,
+  descending), type, last name, first name, date of birth, age (`NameListSortFields`).
+  Page sizes from `Pager` (25, 50, 100, 200; default 50). A summary line says the total and how
+  many filters are applied.
+- **Every filter, sort and page is in the URL** (`routes.tsx`, Zod with fallbacks). The
+  URL never carries an identifier (SSN, licence, FBI number); the list has no identifier
+  filters. A name fragment and a date of birth do reach browser history and proxy logs,
+  as `GET /names` accepts today, the same as the Blazor list's address.
+- **Phone width:** cards with name as title, type badge, date of birth and age labelled.
+- **"New name"** (with `name.write`, and the agency's New hotkey) opens `/app/names/new`
+  carrying the searched name and the refine values that map to fields (type, sex, race,
+  date of birth when the range is a single day; never an identifier), so an officer who did not find the person
+  does not type them again (PR 4; until then it opens the classic create page).
+- **The licence search** of the Blazor list is not offered (the API leaves it out on
+  purpose: an identifier never travels in a URL). A "Search by licence in the classic
+  view" link stays until an identifier search exists in the API (gap 1).
+
+### Name profile (`/app/names/$nameId`)
+
+Everything the Blazor details page shows that `/api/v1` returns, read-only in PR 2:
+
+- **Header:** breadcrumb to the search (with the search it came from, through router
+  history), the name ("Last, First Middle Suffix", or the business name), the type, age
+  (from date of birth, today in the agency zone) or "Deceased", the primary mugshot, the
+  record number, the lock badge, "Open in the classic view" (`/names/{recordNumber}`).
+- **Merged-away banner:** a name with `mergedIntoNameId` says "Merged into name
+  No. {mergedIntoRecordNumber}" (or "another name" when the number is missing, as the
+  Blazor page) with a link to that name in this app, and offers no edit.
+- **Not found:** a bad id, a name in another jurisdiction or a deleted name is a 404:
+  the not-found screen with a link back to the search. A 403 is a `ProblemMessage`.
+- **Sections (cards):** Identity (names, suffix, place of birth, date of birth, deceased
+  date, US citizen, unidentified); Phones (primary, work or "secondary" for a business,
+  other, with extensions); Physical description (sex, race, ethnicity, height as ft and in,
+  weight, hair, eye, skin tone); Identification (SSN exactly as the API returns it, FBI
+  number, local number, fingerprint classification); Driver's licence (number and state);
+  Modus operandi; Addresses (primary and secondary location lines from
+  `GET /locations/{id}`, each linking to the location: the React location screen once the
+  Locations track has it, else the classic page; a 403 or 404 there affects that card only,
+  saying "You cannot open this address" or "Address not found"); Record (created and updated, in the
+  agency zone and clock). A business shows no person-only section.
+- **Picklist values** are shown by label, read by id through
+  `GET /lookups/picklist-items?ids=` (#241), which covers the whole jurisdiction and
+  inactive items, as the Blazor page reads them (`GetPicklistItemsByIdsQuery`). Names are
+  shared by every agency in the jurisdiction, and `GET /picklists/{type}` lists only the
+  caller's agency's active items, so it is used for the options of a select, never for a
+  stored value's label. A failed label read shows "Unknown value" for that field only.
+- **Not yet in the API** (gaps 2 to 9): aliases, other dates of birth, identifiers, scars
+  and tattoos, address history, emails, employers, description history, the mugshot
+  gallery, proposed updates, merge history, linked records, relationships, print. One card
+  "More in the classic view" lists them with a link to `/names/{recordNumber}` (and
+  `/names/{recordNumber}/relationships`, `/names/{recordNumber}/print`), shown only to
+  users the classic page would show each to (merge history and links: `name.merge`).
+- **Merge** ("Merge with another name", `name.merge`) is a link to the classic
+  `/names/merge?first={recordNumber}` (gap 7).
+
+### Edit under the lock (PR 3)
+
+- **Modify** (`name.write`, not merged away, not held by someone else) acquires the lock
+  through `useRecordLock` and turns the cards into fields in place, as `IncidentScreen`
+  does. Renew on input, Release with a discard confirm, unsaved-changes blocker, the
+  agency's Modify, Save, Release hotkeys, `LockBanner`. A 409 lock conflict keeps the
+  edits; takeover links to the classic page until slice A's takeover route merges.
+- **Fields and their client checks**, each mirroring the server (comment names the
+  source, `CreateNameCommandValidator` and `UpdateNameDetailsCommandValidator` in
+  `Modules.Records.Application/Names/Validators/`): last or business name required;
+  lengths from `Name`'s constants and the validators; height 1 to 120 inches and weight 1
+  to 1000 lb as the validators; fingerprint classification letters and digits only,
+  upper-cased, at most `Name.FingerprintClassificationMaxLength`; modus operandi at most
+  `Name.ModusOperandiMaxLength`; deceased not before birth. "Date of birth not after
+  today" is only the Blazor field's `max` (`NameCreate.razor`, `NameDetails.razor`), not a
+  server rule: the screen keeps it, citing the Blazor page, and gap 14 asks for a
+  validator rule. Height is entered as feet and inches and sent as inches. Last, first,
+  middle and place of birth are put in name case on leaving the field, as the Blazor
+  pages do (`NameCaseConverter`; mirrored in TypeScript with its tests' cases). Anything
+  else is the server's 400, put on its field by `serverFields`.
+- **Picklist selects keep a value they do not list.** A stored value that is not among
+  the agency's active items (another agency's, or deactivated) is shown as an extra
+  option with its label and is sent back unchanged unless the user picks another (a
+  Vitest case covers it).
+- **Identifier inputs** (SSN, licence number, FBI number, local number) have
+  `autocomplete="off"`, as `SsnField.razor`, so the browser does not store them.
+- **SSN:** a stored SSN shows masked with a "Replace" button; replacing opens an empty
+  input with "Keep current". Kept, the masked value is sent back (the API keeps the stored
+  number); cleared on purpose, `null`. The full number never appears on screen once saved.
+- **Person or Business:** a switch with a confirm ("Saving as a business clears the
+  person-only details"); the person-only values are then sent as `null`, as the Blazor
+  page does.
+- **Fields this screen does not edit** (the two location ids until a location picker
+  exists) are sent back exactly as loaded (`toUpdateRequest`, like `incidentForm.ts`).
+- **Possible duplicate on save:** a 409 `name.possible-duplicate` shows the review panel
+  (below) under the form; "Save anyway" resends with `reviewedMatchNameIds` (every match's
+  `nameId`) and `notDuplicateReason`. `name.duplicate-blocked` shows the matches with no
+  override. Each match, in both, has "Open this record" (`NameDuplicateReview.razor`).
+- **A name deleted or merged while being edited**: the save's 404 or 422 is a
+  `ProblemMessage`, the edits stay on screen, and the unsaved-changes blocker still asks.
+- **Delete** (`name.delete`), once `DELETE /names/{id}` is on `master`: in edit mode, with
+  a confirm whose Cancel takes focus, then back to the search with a status message.
+  Restore has no Blazor button; it is not added here (decision 5).
+
+### Create with search before create (PR 4)
+
+- **`/app/names/new`** (`name.write`): the same field cards as edit, Person by default;
+  focus on the `h1` as the conventions, the name type the first Tab stop after it.
+- **Possible matches while typing** (only with `name.read`, which
+  `FindNameMatchesQuery` requires): once the last or business name has at least 2
+  characters, the form sends `POST /names/matches` (at most 10, the Blazor panel's
+  number) 400 ms after the user stops typing in a field the check reads (type, names, date
+  of birth, sex, licence number and state, FBI number, SSN once it has 9 digits, primary
+  phone, unidentified; person-only values as `null` for a business), as
+  `NameMatchPanel.razor` does, only when those values changed, and cancels the previous
+  request. This is the user's input, not a timer (no polling while idle). It is a
+  mutation, not a query, so no identifier becomes a query-cache key, and nothing of it is
+  kept after the form closes. A 400 shows nothing; any other failure says "Possible
+  matches could not be loaded; you can still create the name", as the Blazor panel. The panel ("Possible matches already in the index", a polite
+  live region announcing only the count) lists each candidate: record number and name
+  linking to its profile (new tab, so the form is kept), date of birth, strength and
+  score, and the evidence for and against as text, not colour alone. "Use this record"
+  opens it in place of creating (after the unsaved-changes confirm).
+- **On submit:** 409 `name.possible-duplicate` → the review panel: matches with evidence,
+  "I have checked these records and this is a different person or business" (checkbox),
+  the reason (required when `reasonRequired`, at most 500 characters,
+  `CreateNameCommand.MaxNotDuplicateReasonLength`), "Create new record anyway" resending
+  with `reviewedMatchNameIds` and `notDuplicateReason`; `reasonMissing` puts the error on
+  the reason. `name.duplicate-blocked` → the matches and "Open this record", no override.
+- **Success:** 201 opens the new profile read-only with "Created." (decision 4). A role
+  that may create but not read names gets no name in the answer: the form clears and says
+  "Name No. {recordNumber} created". 200 with `linkedToExisting` opens the existing record with
+  the notice the Blazor page gives ("This person was already in the index…", and whether
+  details were proposed, listing `detailsProposed`).
+- **Licence scan** (the keyboard-wedge AAMVA panel) needs slice E's
+  `POST /names/licence-scan`: until then a "Scan a licence in the classic view" link
+  (gap 6).
+
+## Decisions taken
+
+1. **Search-first, but the newest names still show before a search.** Issue #211 defers
+   removing "list all" until a real agency's data is loaded, and the API allows the
+   unfiltered list to every `name.read` user, so hiding it would hide what the server
+   allows. The screen leads with the search and labels the unfiltered view "Recently
+   added". Removing it for a large agency is a server-side choice (a per-agency setting in
+   the list query), recorded on #211, not a screen rule.
+2. **Routes use the name's id** (GUID), as the conventions require; the classic links use
+   the record number. When `GET /names/by-number/{n}` merges, `/app/names/by-number/$n`
+   redirects to the id route so a record number from paperwork opens directly.
+3. **The profile and the editor are one screen** with the cards switching to fields under
+   the lock, as the incident editor does, rather than a separate edit page.
+4. **After create, the new profile opens read-only**, not in modify mode as the Blazor
+   page does (`?autoModify=true`): the lock would otherwise be taken on every create and
+   left to lapse when the officer goes back to the report. A "Modify" is one key away.
+5. **No restore button**: the Blazor pages have none, and a deleted name is not reachable
+   from the list. Restore belongs with a deleted-names view, out of scope here.
+6. **The live match panel's delay is 400 ms** (Blazor: 300 ms over SignalR); not an agency
+   setting, as it changes nothing an agency decides.
+
+## What the API cannot do yet
+
+For the conductor and the API track (slice E unless noted). The screen links to the
+classic page for each until the endpoint is on `master`.
+
+1. **Identifier search** (licence number and state on the list): left out of `GET /names`
+   on purpose. Needs a POST search, or `POST /names/matches` without a required last name.
+2. **Profile items**: aliases, other dates of birth, identifiers, scars, marks and tattoos,
+   address history, emails, employers (slice E).
+3. **Description history** (descriptors) (slice E).
+4. **Proposed updates** and resolving them (slice E).
+5. **Mugshot gallery**: list, upload, set primary, remove (slice E). The primary image is
+   already shown through `primaryMugshotUrl`.
+6. **Licence barcode read** and adding its address (slice E).
+7. **Merge, unmerge, merge history, linked records, relink, the duplicates queue**
+   (slice E).
+8. **Relationships** (slice F). **Print** (Data track, 1.7).
+9. **Who holds the lock, who created and last changed the name**: the list and the
+   record carry user ids only (`lockedByUserId`, `createdBy`, `modifiedBy`); there is no
+   user display-name lookup. The screens say "Locked" (or "Locked by you"), and the
+   profile shows the times only. A refused Modify's 409 names the holder, as for incidents.
+10. **The name routes have no response schemas** in the OpenAPI document: `GET
+    /names/{id}`, `GET /names/by-number/{n}` (#241), `PUT /names/{id}` and `POST /names`
+    answer "OK" with no body type, so the generated types cannot type them (compare
+    `IncidentApiEndpoints.cs`, `.Produces<IncidentDto>()`). Needs `.Produces<NameDto>()`,
+    `.Produces(204)` on the PUT and `.Produces<CreateNameResponse>(201)` and `(200)` on the
+    POST: documentation only, with a snapshot regeneration. Asked of the conductor on
+    2026-11-26 (add it to #241, or this item's PR 2 adds it after #241 merges, under the
+    snapshot rule; one of the two, never both). The 409 duplicate body
+    (`matches`, `blocked`, `reasonRequired`, `reasonMissing`) is typed in
+    `web/src/api/problems.ts` from `ApiProblems.PossibleDuplicate`, as the lock fields are.
+11. **Lock takeover, by record number, delete, restore, inactive picklist labels**: slice
+    A (#241), in review.
+12. **Choosing a primary or secondary address**: a location picker over `GET /locations`
+    is possible today but belongs with the Locations track's React screens; until then the
+    two ids are kept as loaded and changed in the classic view.
+13. **A search by full name or alias**: the server matches the whole term inside each
+    name field and does not search aliases (`NameSearchCriteria`); splitting "John Smith"
+    into words and searching aliases belong in the query (with 3.2's indexed search).
+14. **"Date of birth not after today"** is not a server rule for the primary date of
+    birth (only for additional ones, `name.dob.future`); it belongs in the validators.
+
+## Accessibility and keyboard
+
+As the conventions: one `PageHeader`; the search is a `form role="search"`; the results a
+labelled `DataTable` with `aria-sort`; the pager a labelled `nav`; matches as a list with
+the count in a polite live region; the duplicate review takes focus when it appears on a
+failed save or create (an `h2` with `tabIndex=-1`); every evidence item has text; the
+mugshot has `alt` text; dialogs put focus on the safe choice. New, Modify, Save, Release
+are the agency's hotkeys. The axe crawl covers the search (with and without results), the
+profile (person and business) and, from PR 3 and 4, edit mode and the create form with
+matches, at desktop and phone width in light and dark.
+
+## Testing
+
+- **Vitest:** the form mapping (`toUpdateRequest`, `toCreateRequest`: SSN kept, replaced
+  and cleared; height feet and inches; business clears person-only fields; untouched
+  values sent as loaded; a picklist value not in the options kept), name case, the
+  age-to-date-of-birth range in a zone near midnight and on 29 February, the URL schema's
+  fallbacks, the match panel and review panel with an axe check.
+- **Playwright** (`web/e2e/names.spec.ts`, signed in as a visitor): search by part of a
+  seeded name and open the profile; sort and page; Modify, change a phone, Save, see it
+  saved; a second visitor sees the lock; create a name that matches a seeded one, see the
+  matches, create anyway with a reason; a stale link to an unknown id shows not found; no
+  console errors or CSP violations.
+- **axe crawl:** the `/app/names` entries in `scripts/demo-browser/a11y.js`.
+
+## Out of scope
+
+- Removing the Blazor Names pages (a later step), and any change to them.
+- Any `/api/v1` change except gap 10's documentation fix, if the API track does not make
+  it.
+- The duplicates queue, merge and the other slice E tools as React screens: they follow
+  when the endpoints exist, as a later item.
+- A deleted-names view and restore.
+
+## Notes
+
+- Inventory of the Blazor pages: `Modules.Records.UI/Pages/Names/` (2026-11-26).
+- Related: issue #211 (search-first), #128 (duplicate check), #121 (SSN masking),
+  `Documents/specs/1.25-http-api-remaining.md` (slices A and E).
