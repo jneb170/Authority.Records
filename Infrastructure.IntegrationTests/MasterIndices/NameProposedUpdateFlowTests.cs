@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Authority.Records.Testing;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Configurations.Commands.UpdateNameAutoLinking;
 using Modules.Records.Application.Names.Commands.AcquireNameLock;
@@ -48,10 +50,9 @@ public sealed class NameProposedUpdateFlowTests : MasterIndexHarness
         await using var db = CreateDb();
         var audit = await db.AuditLogReadModels.AsNoTracking().SingleAsync(a => a.ActionType == "UpdateProposed");
         Assert.Contains("Height, Social Security number, Primary phone", audit.Message);
-        var outbox = string.Join("\n", await db.OutboxMessages.Select(o => o.Content).ToListAsync());
-        var logged = string.Join("\n", await db.AuditLogReadModels.Select(a => a.Message + a.Payload).ToListAsync());
-        Assert.DoesNotContain("6789", outbox + logged);
-        Assert.DoesNotContain("0199", outbox + logged);
+        string[] proposedValues = [.. IdentifierLeakAssert.SsnFragments("123-45-6789"), "512-555-0199", "5125550199", "0199"];
+        IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(await db.OutboxMessages.Select(o => o.Content).ToListAsync()), proposedValues);
+        IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(await db.AuditLogReadModels.AsNoTracking().ToListAsync()), proposedValues);
     }
 
     [Fact]

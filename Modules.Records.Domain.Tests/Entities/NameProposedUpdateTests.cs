@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Authority.Records.Testing;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
@@ -26,7 +28,9 @@ public sealed class NameProposedUpdateTests
         var raised = Assert.IsType<NameUpdateProposedDomainEvent>(Assert.Single(proposal.DomainEvents));
         Assert.Equal((proposal.Id, NameId), (raised.ProposalId, raised.NameId));
         Assert.Equal(["Height", "Social Security number"], raised.Fields);
-        Assert.DoesNotContain("6789", raised.ToString());
+        var ssnFragments = IdentifierLeakAssert.SsnFragments("123-45-6789");
+        IdentifierLeakAssert.NotInText(raised.ToString(), ssnFragments);
+        IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(raised, raised.GetType()), ssnFragments); // as the outbox stores it
     }
 
     [Fact]
