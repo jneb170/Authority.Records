@@ -967,7 +967,7 @@ else if (_arrest is not null)
                 _charges = await ChargeService.GetByArrestAsync(_arrestId);
 
                 if (_modifyMode)
-                    _allIncidents = await IncidentService.GetByJurisdictionAsync();
+                    _allIncidents = CurrentUser.HasPermission(Permissions.IncidentRead) ? await IncidentService.GetByJurisdictionAsync() : [];
 
                 // Resolve ArrestType label for read-only display
                 var setting = await PicklistService.GetSettingAsync(PicklistTypes.ArrestType);
@@ -1055,7 +1055,7 @@ else if (_arrest is not null)
             LoadAtTimeOfName(_arrest?.AtTimeOfName);
             _editSnapshot = ComputeEditSnapshot();
             StartLockTimer();
-            _allIncidents = await IncidentService.GetByJurisdictionAsync();   // the link picker, shown in modify mode
+            _allIncidents = CurrentUser.HasPermission(Permissions.IncidentRead) ? await IncidentService.GetByJurisdictionAsync() : [];   // the link picker, shown in modify mode
         }
         catch (Exception ex)
         {
@@ -1235,6 +1235,12 @@ else if (_arrest is not null)
         if (!_editNameId.HasValue)
         {
             _actionError = "A linked name is required before saving.";
+            return;
+        }
+        // The agency's setting makes the arrest type required; the save command refuses it too.
+        if (_arrestTypeRequired && !_editArrestTypeId.HasValue)
+        {
+            _actionError = "Arrest type is required.";
             return;
         }
         if (ArrestedAtEntered is { } typedTime && Clock.ReadEntry(typedTime, _arrestedAtChoice) is { IsResolved: false } unread)

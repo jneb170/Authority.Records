@@ -12,6 +12,12 @@ namespace Modules.Records.Application.Tests.Common.Queries.GetMapMarkers;
 
 public sealed class GetMapMarkersHandlerTests
 {
+    private static MapMarkersTestDbContext WithAccess(MapMarkersTestDbContext db, Guid agencyId)
+    {
+        db.Access = RecordAccess.AllOf(agencyId);
+        return db;
+    }
+
     [Fact]
     public async Task Handle_ExcludesIncidents_FromOtherAgencies()
     {
@@ -26,7 +32,7 @@ public sealed class GetMapMarkersHandlerTests
         db.IncidentReadModels.Add(CreateIncident(Guid.NewGuid(), 9001, jurisdictionId, otherAgencyId, locationId));
         await db.SaveChangesAsync();
 
-        var handler = new GetMapMarkersHandler(db, new FakeTenantProvider(jurisdictionId, agencyId));
+        var handler = new GetMapMarkersHandler(WithAccess(db, agencyId), new FakeTenantProvider(jurisdictionId, agencyId));
 
         var result = await handler.Handle(new GetMapMarkersQuery(jurisdictionId, null), CancellationToken.None);
 
@@ -49,7 +55,7 @@ public sealed class GetMapMarkersHandlerTests
         db.ArrestReadModels.Add(CreateArrest(Guid.NewGuid(), 9002, jurisdictionId, otherAgencyId, locationId));
         await db.SaveChangesAsync();
 
-        var handler = new GetMapMarkersHandler(db, new FakeTenantProvider(jurisdictionId, agencyId));
+        var handler = new GetMapMarkersHandler(WithAccess(db, agencyId), new FakeTenantProvider(jurisdictionId, agencyId));
 
         var result = await handler.Handle(new GetMapMarkersQuery(jurisdictionId, null), CancellationToken.None);
 
@@ -72,7 +78,7 @@ public sealed class GetMapMarkersHandlerTests
         db.CitationReadModels.Add(CreateCitation(Guid.NewGuid(), 9004, jurisdictionId, otherAgencyId, locationId));
         await db.SaveChangesAsync();
 
-        var handler = new GetMapMarkersHandler(db, new FakeTenantProvider(jurisdictionId, agencyId));
+        var handler = new GetMapMarkersHandler(WithAccess(db, agencyId), new FakeTenantProvider(jurisdictionId, agencyId));
 
         var result = await handler.Handle(new GetMapMarkersQuery(jurisdictionId, null), CancellationToken.None);
 
@@ -92,7 +98,7 @@ public sealed class GetMapMarkersHandlerTests
         db.IncidentReadModels.Add(CreateIncident(Guid.NewGuid(), 1001, jurisdictionId, Guid.NewGuid(), locationId));
         await db.SaveChangesAsync();
 
-        var handler = new GetMapMarkersHandler(db, new FakeTenantProvider(jurisdictionId, Guid.Empty));
+        var handler = new GetMapMarkersHandler(WithAccess(db, Guid.Empty), new FakeTenantProvider(jurisdictionId, Guid.Empty));
 
         var result = await handler.Handle(new GetMapMarkersQuery(jurisdictionId, null), CancellationToken.None);
 
@@ -114,7 +120,7 @@ public sealed class GetMapMarkersHandlerTests
         db.IncidentReadModels.Add(CreateIncident(Guid.NewGuid(), 1002, jurisdictionId, agencyId, locationWithoutCoords));
         await db.SaveChangesAsync();
 
-        var handler = new GetMapMarkersHandler(db, new FakeTenantProvider(jurisdictionId, agencyId));
+        var handler = new GetMapMarkersHandler(WithAccess(db, agencyId), new FakeTenantProvider(jurisdictionId, agencyId));
 
         var result = await handler.Handle(new GetMapMarkersQuery(jurisdictionId, null), CancellationToken.None);
 
@@ -143,7 +149,7 @@ public sealed class GetMapMarkersHandlerTests
         db.CitationReadModels.Add(citation);
         await db.SaveChangesAsync();
 
-        var handler = new GetMapMarkersHandler(db, new FakeTenantProvider(jurisdictionId, agencyId));
+        var handler = new GetMapMarkersHandler(WithAccess(db, agencyId), new FakeTenantProvider(jurisdictionId, agencyId));
         var query = new GetMapMarkersQuery(jurisdictionId, Since: new DateTime(2026, 5, 24, 20, 0, 0, DateTimeKind.Utc));
 
         var result = await handler.Handle(query, CancellationToken.None);
@@ -169,7 +175,7 @@ public sealed class GetMapMarkersHandlerTests
         db.CitationReadModels.Add(CreateCitation(Guid.NewGuid(), 3001, jurisdictionId, agencyId, locationId, new DateTime(2026, 5, 24, 16, 0, 0)));
         await db.SaveChangesAsync();
 
-        var handler = new GetMapMarkersHandler(db, new FakeTenantProvider(jurisdictionId, agencyId));
+        var handler = new GetMapMarkersHandler(WithAccess(db, agencyId), new FakeTenantProvider(jurisdictionId, agencyId));
         var query = new GetMapMarkersQuery(jurisdictionId, Since: new DateTime(2026, 5, 24, 20, 0, 0, DateTimeKind.Utc));
 
         var result = await handler.Handle(query, CancellationToken.None);
@@ -178,7 +184,7 @@ public sealed class GetMapMarkersHandlerTests
         Assert.All(result, r => Assert.Equal(new DateTime(2026, 5, 24, 21, 0, 0, DateTimeKind.Utc), r.OccurredAt));
         Assert.All(result, r => Assert.Equal(DateTimeKind.Utc, r.OccurredAt.Kind));
 
-        var count = await new CountMapMarkersHandler(db, new FakeTenantProvider(jurisdictionId, agencyId)).Handle(
+        var count = await new CountMapMarkersHandler(WithAccess(db, agencyId), new FakeTenantProvider(jurisdictionId, agencyId)).Handle(
             new CountMapMarkersQuery(jurisdictionId, query.Since), CancellationToken.None);
         Assert.Equal(2, count);
     }
@@ -238,6 +244,9 @@ public sealed class GetMapMarkersHandlerTests
     private sealed class MapMarkersTestDbContext(DbContextOptions<MapMarkersTestDbContext> options)
         : DbContext(options), IApplicationDbContext
     {
+    /// <summary>What the handler under test may see: every record type of this agency (roadmap 1.3).</summary>
+    public RecordAccess Access { get; set; } = RecordAccess.AllOf(Guid.Empty);
+
         public DbSet<IncidentReadModel>  IncidentReadModels  { get; set; } = null!;
         public DbSet<ArrestReadModel>    ArrestReadModels    { get; set; } = null!;
         public DbSet<CitationReadModel>  CitationReadModels  { get; set; } = null!;
@@ -289,7 +298,9 @@ public sealed class GetMapMarkersHandlerTests
         public DbSet<AuditLogReadModel>             AuditLogReadModels             => throw new NotImplementedException();
         public DbSet<AgencyConfiguration>           AgencyConfigurations           => throw new NotImplementedException();
         public DbSet<AgencyRole> AgencyRoles => throw new NotImplementedException();
+        public DbSet<AgencyModule> AgencyModules => throw new NotImplementedException();
         public DbSet<AgencySequenceCounter>         AgencySequenceCounters         => throw new NotImplementedException();
+        public DbSet<IncidentContributor> IncidentContributors => throw new NotImplementedException();
         public DbSet<PicklistItem>                  PicklistItems                  => throw new NotImplementedException();
         public DbSet<PicklistSetting>               PicklistSettings               => throw new NotImplementedException();
         public DbSet<NameInvolvement> NameInvolvements => throw new NotImplementedException();

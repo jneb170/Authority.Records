@@ -1,3 +1,5 @@
+using Modules.Records.Domain.Common;
+using Modules.Records.Application.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -16,6 +18,11 @@ public sealed class GetChargesByCitationHandler : IRequestHandler<GetChargesByCi
 
     public async Task<IReadOnlyList<RecordChargeDto>> Handle(GetChargesByCitationQuery request, CancellationToken cancellationToken)
     {
+        // A charge link is part of its citation: the user must be able to read that citation (roadmap 1.3), which
+        // also keeps another agency's out.
+        if (!await AgencyRecordAccess.CanAccessOwnerAsync(_dbContext, NarrativeOwnerTypes.Citation, request.CitationId, cancellationToken))
+            return [];
+
         return await (
             from link in _dbContext.CitationChargeLinks.AsNoTracking()
             join charge in _dbContext.Charges.AsNoTracking() on link.ChargeId equals charge.Id

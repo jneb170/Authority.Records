@@ -21,7 +21,7 @@ public sealed class GetCaseByIncidentHandler(
     {
         var row = await db.CaseReadModels.AsNoTracking()
             .Where(c => c.JurisdictionId == tenantProvider.GetJurisdictionId())
-            .WhereAgencyScoped(tenantProvider.GetAgencyId())
+            .WhereVisibleTo(db.Access)
             .FirstOrDefaultAsync(c => c.IncidentRecordNumber == request.IncidentRecordNumber, cancellationToken);
         if (row is null)
             return null;
@@ -138,9 +138,11 @@ public sealed class GetCaseByIncidentHandler(
                 a.AssessedByUserId, names.GetValueOrDefault(a.AssessedByUserId))));
         }
 
-        var hasArrest = await db.IncidentArrestLinks.AsNoTracking()
+        // Only what the reader can read (roadmap 1.3): an arrest of a switched-off module is not mentioned.
+        var access = db.Access;
+        var hasArrest = access.CanReadArrests && await db.IncidentArrestLinks.AsNoTracking()
             .AnyAsync(l => l.IncidentId == source.IncidentId, cancellationToken);
-        var hasCitation = await db.IncidentCitationLinks.AsNoTracking()
+        var hasCitation = access.CanReadCitations && await db.IncidentCitationLinks.AsNoTracking()
             .AnyAsync(l => l.IncidentId == source.IncidentId, cancellationToken);
 
         var typeLabels = await CaseTaskQueries.TypeLabelsAsync(
@@ -181,7 +183,7 @@ public sealed class GetCaseByIncidentHandler(
             r.Id, r.Kind, r.Disposition, CaseDispositions.Label(r.Disposition), r.Reason,
             r.RequestedByUserId, names.GetValueOrDefault(r.RequestedByUserId), r.RequestedAtUtc,
             r.Outcome, r.DecidedByUserId, r.DecidedByUserId is { } decider ? names.GetValueOrDefault(decider) : null,
-            r.DecidedAtUtc, r.DecisionNote);
+            r.DecidedAtUtc, r.DecisionNote, r.ExceptionalClearanceCode, r.ExceptionalClearanceDate);
         var returned = source.ReturnedClosureRequest;
         var approval = new CaseApprovalDto(
             source.PendingClosureRequest is { } waiting ? ToRequestDto(waiting) : null,
@@ -217,7 +219,8 @@ public sealed class GetCaseByIncidentHandler(
             : null;
 
         return new CaseDetailDto(
-            CaseListMapper.Map(row, names, units, clock, screening, offenses.GetValueOrDefault(source.IncidentId)),
+            CaseListMapper.ForReader(
+                CaseListMapper.Map(row, names, units, clock, screening, offenses.GetValueOrDefault(source.IncidentId)), db.Access),
             source.DispositionReason,
             hasArrest,
             history.OrderByDescending(h => h.On).ThenByDescending(h => h.Order).Select(h => h.Entry).ToList(),

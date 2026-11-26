@@ -11,6 +11,9 @@ namespace Modules.Records.Application.Tests.Infrastructure;
 internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSaveTestDbContext> options)
     : DbContext(options), IApplicationDbContext
 {
+    /// <summary>What the handler under test may see: every record type of this agency (roadmap 1.3).</summary>
+    public RecordAccess Access { get; set; } = RecordAccess.AllOf(Guid.Empty);
+
     public int SaveChangesCallCount { get; private set; }
 
     public DbSet<Incident> Incidents { get; set; } = null!;
@@ -63,7 +66,9 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<AuditLogReadModel> AuditLogReadModels => throw new NotImplementedException();
     public DbSet<AgencyConfiguration> AgencyConfigurations { get; set; } = null!;
     public DbSet<AgencyRole> AgencyRoles { get; set; } = null!;
+    public DbSet<AgencyModule> AgencyModules { get; set; } = null!;
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => throw new NotImplementedException();
+    public DbSet<IncidentContributor> IncidentContributors { get; set; } = null!;
     public DbSet<PicklistItem> PicklistItems { get; set; } = null!;
     public DbSet<PicklistSetting> PicklistSettings => throw new NotImplementedException();
     public DbSet<NameInvolvement> NameInvolvements => throw new NotImplementedException();

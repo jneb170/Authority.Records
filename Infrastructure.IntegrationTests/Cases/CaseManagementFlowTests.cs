@@ -81,7 +81,11 @@ public sealed partial class CaseManagementFlowTests : IDisposable
         _provider = services.BuildServiceProvider();
 
         using var scope = _provider.CreateScope();
-        scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreated();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.Database.EnsureCreated();
+
+        // These flows open reports directly, as before report review (roadmap 1.1).
+        TestReportApproval.OpenReportsWithoutReview(db, JurisdictionId, AgencyA, AgencyB);
 
         _directory.Add(DetectiveA, AgencyA);
         _directory.Add(DetectiveB, AgencyA);
@@ -338,6 +342,7 @@ public sealed partial class CaseManagementFlowTests : IDisposable
         _actor.UserId = userId;
         _actor.AgencyId = agencyId;
         _actor.Roles = roles.ToHashSet();
+        _actor.Withheld = [];
         _actor.Permissions = null;
     }
 
@@ -374,6 +379,9 @@ public sealed partial class CaseManagementFlowTests : IDisposable
         public Guid AgencyId { get; set; }
         public HashSet<string> Roles { get; set; } = [];
 
+        /// <summary>Permissions taken away from the actor's roles, as an agency can on its Roles page.</summary>
+        public HashSet<string> Withheld { get; set; } = [];
+
         /// <summary>The permissions an edited role holds; null for the roles' defaults.</summary>
         public HashSet<string>? Permissions { get; set; }
     }
@@ -390,7 +398,8 @@ public sealed partial class CaseManagementFlowTests : IDisposable
     {
         public bool IsInRole(string roleName) => actor.Roles.Contains(roleName);
         public bool HasPermission(string permission) =>
-            actor.Permissions?.Contains(permission) ?? RolePermissions.IsGranted(permission, IsInRole);
+            !actor.Withheld.Contains(permission)
+            && (actor.Permissions?.Contains(permission) ?? RolePermissions.IsGranted(permission, IsInRole));
         public bool IsDemoUser => false;
     }
 

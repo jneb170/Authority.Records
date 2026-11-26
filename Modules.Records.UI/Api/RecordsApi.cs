@@ -15,6 +15,12 @@ namespace Modules.Records.UI.Api;
 /// </summary>
 public static class RecordsApi
 {
+    /// <summary>Response fields that carry the time on the clock in the record's zone (#134), with no offset.</summary>
+    private static readonly HashSet<(Type, string)> WallClockResponseFields =
+    [
+        (typeof(Modules.Records.Application.DTOs.ArrestDto), "arrestedAt"),
+    ];
+
     public static IServiceCollection AddRecordsApi(this IServiceCollection services)
     {
         services.AddOptions<ApiOptions>().BindConfiguration(ApiOptions.SectionName);
@@ -62,6 +68,19 @@ public static class RecordsApi
                 {
                     schema.Type = Microsoft.OpenApi.JsonSchemaType.String | Microsoft.OpenApi.JsonSchemaType.Null;
                     schema.Format = "date";
+                }
+                // A time on the clock (WallClockDateTimeJsonConverter, and the DTO fields that answer one): no offset,
+                // so not an RFC 3339 date-time, which a client would read in its own zone.
+                if (context.JsonPropertyInfo is { } property
+                    && (property.CustomConverter is WallClockDateTimeJsonConverter
+                        || WallClockResponseFields.Contains((property.DeclaringType, property.Name))))
+                {
+                    schema.Type = Microsoft.OpenApi.JsonSchemaType.String;
+                    schema.Format = null;
+                    schema.Pattern = WallClockDateTimeJsonConverter.Pattern;
+                    schema.Description = property.CustomConverter is WallClockDateTimeJsonConverter
+                        ? "The time on the clock, with no offset or Z (2026-11-26T14:30:00), in the zone named by entryTimeZoneId."
+                        : "The time on the clock, with no offset (2026-11-26T14:30:00), in the zone the record was entered in, which its zone label names.";
                 }
                 // The web JSON defaults also read a number sent as a string, so the generator describes every number
                 // as "integer or string" with a digits pattern. The API always writes numbers, and a client should
@@ -171,11 +190,14 @@ public static class RecordsApi
         api.MapAuthApi();
         api.MapIncidentApi();
         api.MapNarrativeApi();
+        api.MapArrestApi();
         api.MapNameApi();
         api.MapLocationApi();
         api.MapLookupApi();
         api.MapUserApi();
+        api.MapModuleApi();
         api.MapAgencyApi();
+        api.MapOutputApi();
 
         var document = endpoints.MapOpenApi(ApiRoutes.OpenApiDocumentPattern);
         if (!endpoints.ServiceProvider.GetRequiredService<IOptions<ApiOptions>>().Value.OpenApiAnonymous)
