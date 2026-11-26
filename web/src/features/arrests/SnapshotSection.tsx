@@ -62,6 +62,20 @@ export function SnapshotSection({
   const age = ageOn(dateOfBirth, arrestedOn);
   const titleId = `${formId}-sec-snapshot`;
 
+  // Another arrestee staged: the details on screen are the previous person's and are not sent (the server copies the
+  // new person's on save), so none of them is shown under the new name, where they would read as theirs.
+  if (replacedBy)
+    return (
+      <section className={styles.card} aria-labelledby={titleId}>
+        <h2 id={titleId} className={styles.cardTitle}>
+          Arrestee at the time of arrest
+        </h2>
+        <p className={styles.cardIntro} role="status">
+          Will be copied from {replacedBy}&rsquo;s name record when you save. Edit it after saving.
+        </p>
+      </section>
+    );
+
   return (
     <section className={styles.card} aria-labelledby={titleId}>
       <h2 id={titleId} className={styles.cardTitle}>
@@ -82,12 +96,7 @@ export function SnapshotSection({
           )}
         </div>
       )}
-      {replacedBy && (
-        <p className={styles.cardIntro} role="status">
-          Will be copied from {replacedBy}&rsquo;s name record when you save. Edit it after saving.
-        </p>
-      )}
-      {!snapshot && isReadOnly && !replacedBy && (
+      {!snapshot && isReadOnly && (
         <p className={styles.muted}>
           No details were recorded for the arrestee at the time. Saving the arrest copies them from the name record.
         </p>

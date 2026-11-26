@@ -24,6 +24,8 @@ export interface ArresteePickerProps {
   /** Whether the choice is staged, is the current arrestee already, or waits for the user's word (a dialog). */
   onChoose: (name: { id: string; label: string }) => 'staged' | 'same' | 'asking';
   onUndo: () => void;
+  /** Typing in the search is the user's input: it renews the lock. */
+  onActivity?: () => void;
 }
 
 /** "Doe, John Q" for a person; the business name for a business. */
@@ -34,7 +36,7 @@ export function nameLabel(n: Pick<NameResult, 'lastOrBusinessName' | 'firstName'
 
 const searchId = 'arrest-arrestee-search';
 
-export function ArresteePicker({ current, staged, editing, onChoose, onUndo }: ArresteePickerProps) {
+export function ArresteePicker({ current, staged, editing, onChoose, onUndo, onActivity }: ArresteePickerProps) {
   const [announcement, say] = useAnnouncement();
   const currentLabel = current.label ?? 'No name linked';
   return (
@@ -74,6 +76,7 @@ export function ArresteePicker({ current, staged, editing, onChoose, onUndo }: A
       </p>
       {editing && (
         <NameSearch
+          onActivity={onActivity}
           onChoose={(n) => {
             const outcome = onChoose(n);
             // Choosing the current arrestee changes nothing (and drops a staged change): said, as the incidents say
@@ -90,7 +93,13 @@ export function ArresteePicker({ current, staged, editing, onChoose, onUndo }: A
   );
 }
 
-function NameSearch({ onChoose }: { onChoose: (name: { id: string; label: string }) => void }) {
+function NameSearch({
+  onChoose,
+  onActivity,
+}: {
+  onChoose: (name: { id: string; label: string }) => void;
+  onActivity?: (() => void) | undefined;
+}) {
   const [text, setText] = useState('');
   const blocked = looksLikeIdentifier(text);
   const term = useDebouncedValue(safeNameTerm(text)?.trim() ?? '');
@@ -102,9 +111,14 @@ function NameSearch({ onChoose }: { onChoose: (name: { id: string; label: string
       <SearchComboBox<NameResult>
         id={searchId}
         label="Change the arrestee"
-        description={blocked ? identifierNotSearched : 'Search the name index by last name, or "Last, First".'}
+        // The name index search matches one part of the name (NameContains: the last, first or middle name), so
+        // "Doe, John" finds nothing; the hint and the empty text say what it takes, never to add the person.
+        description={blocked ? identifierNotSearched : 'Part of the last, first or middle name, such as "Doe".'}
         inputValue={text}
-        onInputChange={setText}
+        onInputChange={(value) => {
+          setText(value);
+          onActivity?.();
+        }}
         items={items}
         getKey={(n) => n.id}
         textValue={(n) => nameLabel(n)}
@@ -122,8 +136,9 @@ function NameSearch({ onChoose }: { onChoose: (name: { id: string; label: string
         }}
         // Still loading while the typed text waits out the pause, so "none" is never said before the search ran.
         isLoading={isFetching || term !== (safeNameTerm(text)?.trim() ?? '')}
-        emptyText="No names match. Add the person on the Names screen first."
-        minLength={2}
+        emptyText="No names match. Search one part of the name, such as the last name."
+        // A held-back term was never searched: the list stays closed rather than say nothing matched.
+        minLength={blocked ? Number.POSITIVE_INFINITY : 2}
       />
       {error && <ProblemMessage error={error} action="Could not search names" />}
     </>

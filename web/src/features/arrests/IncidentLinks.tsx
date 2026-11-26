@@ -28,6 +28,8 @@ export interface IncidentLinksProps {
   conflicts: readonly string[];
   /** A save refused because of a link (an incident waiting for review, `incident.review.pending`), in its words. */
   refusal: unknown;
+  /** Typing in the search is the user's input: it renews the lock. */
+  onActivity?: () => void;
 }
 
 const label = (i: { incidentNum: string; recordNumber: number }) => i.incidentNum || `Incident ${i.recordNumber}`;
@@ -39,7 +41,16 @@ function focusRow(id: string) {
   requestAnimationFrame(() => (document.getElementById(rowId(id)) ?? document.getElementById(searchId))?.focus());
 }
 
-export function IncidentLinks({ arrest, time, editing, staged, onStage, conflicts, refusal }: IncidentLinksProps) {
+export function IncidentLinks({
+  arrest,
+  time,
+  editing,
+  staged,
+  onStage,
+  conflicts,
+  refusal,
+  onActivity,
+}: IncidentLinksProps) {
   const { data, error, isPending } = useQuery(arrestIncidentsQuery(arrest.id));
   const [announcement, setAnnouncement] = useAnnouncement();
   const linked = (data ?? []).map((l) => ({
@@ -172,6 +183,7 @@ export function IncidentLinks({ arrest, time, editing, staged, onStage, conflict
       </p>
       {editing && (
         <IncidentSearch
+          onActivity={onActivity}
           isOnArrest={onArrest}
           onChoose={(i) => {
             const already = onArrest(i.id);
@@ -190,9 +202,11 @@ export function IncidentLinks({ arrest, time, editing, staged, onStage, conflict
 function IncidentSearch({
   onChoose,
   isOnArrest,
+  onActivity,
 }: {
   onChoose: (i: IncidentRef) => void;
   isOnArrest: (id: string) => boolean;
+  onActivity?: (() => void) | undefined;
 }) {
   const [text, setText] = useState('');
   // An SSN-shaped term is never sent: it would travel in the search's URL (searchTerm.ts).
@@ -213,7 +227,10 @@ function IncidentSearch({
             : 'Incident number, ID, description, CFS or local number.'
         }
         inputValue={text}
-        onInputChange={setText}
+        onInputChange={(value) => {
+          setText(value);
+          onActivity?.();
+        }}
         items={items}
         getKey={(i) => i.id}
         textValue={(i) =>
@@ -254,7 +271,8 @@ function IncidentSearch({
         // Still loading while the typed text waits out the pause, so "none" is never said before the search ran.
         isLoading={isFetching || term !== (blocked ? '' : text.trim())}
         emptyText="No incidents match."
-        minLength={1}
+        // A held-back term was never searched: the list stays closed rather than say nothing matched.
+        minLength={blocked ? Number.POSITIVE_INFINITY : 1}
       />
       {error && <ProblemMessage error={error} action="Could not search incidents" />}
     </>

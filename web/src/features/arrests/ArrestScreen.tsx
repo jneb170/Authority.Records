@@ -203,6 +203,13 @@ function ArrestEditor({
     return () => subscription.unsubscribe();
   }, [watch, lock, form]);
 
+  // Staging a link or another arrestee is the user's input too (the incident screen's stage() renews the same way):
+  // it renews the lock, so a user who only searches and stages is not timed out mid-work.
+  const stageLinks = (update: StagedLinks | ((l: StagedLinks) => StagedLinks)) => {
+    lock.noteActivity();
+    setLinks(update);
+  };
+
   // Mirrors [RequiresPermission(arrest.write)] on the lock and save commands, and the server's refusal to lock or save
   // a closed or archived arrest. An arrest with no linked name can be saved only once one is chosen (NameId is
   // required), which needs the name search (name.read).
@@ -347,8 +354,16 @@ function ArrestEditor({
       arrest,
     );
   const release = async () => {
-    if (dirty) setConfirmRelease(true);
-    else await lock.stopEditing();
+    if (dirty) {
+      setConfirmRelease(true);
+      return;
+    }
+    // Nothing that would still change the arrest, but staging a newer read made a no-op may remain: it goes too, so
+    // read mode and the next Modify do not show it.
+    setLinks(noLinks);
+    setLinkConflicts([]);
+    setLinkRefusal(undefined);
+    await lock.stopEditing();
   };
   const showNewest = () => {
     reset(defaults);
@@ -365,14 +380,14 @@ function ArrestEditor({
   const snapshotDirty = snapshotFields.some((f) => formState.dirtyFields[f]);
   const chooseArrestee = (name: { id: string; label: string }): 'staged' | 'same' | 'asking' => {
     if (name.id === arrest.nameId) {
-      setLinks((l) => ({ ...l, arrestee: undefined }));
+      stageLinks((l) => ({ ...l, arrestee: undefined }));
       return 'same';
     }
     if (snapshotDirty) {
       setPendingArrestee(name);
       return 'asking';
     }
-    setLinks((l) => ({ ...l, arrestee: name }));
+    stageLinks((l) => ({ ...l, arrestee: name }));
     return 'staged';
   };
   const discardSnapshotEdits = () => {
@@ -619,7 +634,8 @@ function ArrestEditor({
                         staged={links.arrestee}
                         editing={editing}
                         onChoose={chooseArrestee}
-                        onUndo={() => setLinks((l) => ({ ...l, arrestee: undefined }))}
+                        onUndo={() => stageLinks((l) => ({ ...l, arrestee: undefined }))}
+                        onActivity={lock.noteActivity}
                       />
                     </dd>
                   </>
@@ -686,8 +702,9 @@ function ArrestEditor({
               time={time}
               editing={editing}
               staged={links}
+              onActivity={lock.noteActivity}
               onStage={(next) => {
-                setLinks(next);
+                stageLinks(next);
                 // A refusal was about what was staged then; once that changes it no longer describes the screen.
                 setLinkRefusal(undefined);
               }}
@@ -753,7 +770,7 @@ function ArrestEditor({
         onCancel={() => setPendingArrestee(undefined)}
         onConfirm={() => {
           discardSnapshotEdits();
-          setLinks((l) => ({ ...l, arrestee: pendingArrestee }));
+          stageLinks((l) => ({ ...l, arrestee: pendingArrestee }));
           setPendingArrestee(undefined);
         }}
       >

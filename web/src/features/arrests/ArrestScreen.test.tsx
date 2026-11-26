@@ -31,6 +31,8 @@ const incB = 'aaaa0000-0000-4000-8000-000000000002';
 let linkedIncidents: unknown[] = [];
 /** The next save's answer: undefined is a 204, an Error is a refusal. */
 let saveAnswer: unknown;
+/** How many times the lock was renewed. */
+let renewals = 0;
 /** The answer to Modify (the lock acquire): undefined takes the lock, an Error refuses it. */
 let acquireAnswer: unknown;
 
@@ -119,7 +121,10 @@ vi.mock('./api', async (original) => ({
   }),
   arrestLockRoutes: () => ({
     acquire: () => (acquireAnswer instanceof Error ? Promise.reject(acquireAnswer) : Promise.resolve()),
-    renew: () => Promise.resolve(),
+    renew: () => {
+      renewals += 1;
+      return Promise.resolve();
+    },
     release: () => Promise.resolve(),
     releaseUrl: '/api/v1/arrests/x/lock',
   }),
@@ -396,7 +401,9 @@ describe('the arrest record', () => {
     expect(option).not.toHaveTextContent('9999');
     await userEvent.keyboard('{ArrowDown}{Enter}');
     expect(screen.getByText(/Will be copied from Roe, Rick/)).toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: 'Place of birth' })).toHaveAttribute('readonly');
+    // The previous person's details are not shown under the new name, where they would read as Roe's.
+    expect(screen.queryByRole('textbox', { name: 'Place of birth' })).toBeNull();
+    expect(screen.queryByText(/1234/)).toBeNull();
     await userEvent.click(firstSave());
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toMatchObject({ nameId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', atTimeOfName: null });
@@ -413,6 +420,8 @@ describe('the arrest record', () => {
     const dialog = await screen.findByRole('alertdialog', { name: 'Change the arrestee?' });
     expect(dialog).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Discard and change' }));
+    // Undone, the details come back as they were recorded: the edit was discarded.
+    await userEvent.click(screen.getByRole('button', { name: 'Undo the change of arrestee' }));
     expect(screen.getByRole('textbox', { name: 'Place of birth' })).toHaveValue('');
   });
 
@@ -611,5 +620,54 @@ describe('the arrest record', () => {
     await userEvent.keyboard('{ArrowDown}{Enter}');
     expect(await screen.findByText(/Doe, John is already the arrestee\./)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Undo the change of arrestee' })).toBeNull();
+  });
+
+  it('renews the lock when the user only searches and stages links', async () => {
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    // A third of the lock's timeout has passed since it was taken: the next input renews it (useRecordLock).
+    const start = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(start + 250_000);
+    try {
+      const before = renewals;
+      await userEvent.type(screen.getByRole('combobox', { name: 'Link an incident' }), '2');
+      await waitFor(() => expect(renewals).toBe(before + 1));
+      // And staging alone, once another third has passed.
+      clock.mockReturnValue(start + 500_000);
+      await screen.findByRole('option', { name: /26-000222/ });
+      await userEvent.keyboard('{ArrowDown}{Enter}');
+      await waitFor(() => expect(renewals).toBe(before + 2));
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('keeps the name list closed for a held-back term, and never suggests adding the person', async () => {
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    expect(screen.getByText(/Part of the last, first or middle name/)).toBeInTheDocument();
+    await userEvent.type(screen.getByRole('combobox', { name: 'Change the arrestee' }), '123-45-67');
+    expect(screen.getByText(/never searched here/)).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 400));
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.queryByText(/No names match/)).toBeNull();
+  });
+
+  it('drops staging a newer read made a no-op when the user releases', async () => {
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    await userEvent.type(screen.getByRole('combobox', { name: 'Change the arrestee' }), 'Roe');
+    await screen.findByRole('option', { name: /Roe, Rick/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    // Another user saves the same arrestee; the re-read arrives.
+    record = { ...base, nameId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', suspectName: 'Roe, Rick' };
+    client.setQueryData(['arrests', 'detail', id], record);
+    await userEvent.click(screen.getByRole('button', { name: /^Release/ }));
+    await waitFor(() => expect(screen.queryByText(/You are editing/)).toBeNull());
+    expect(screen.queryByText(/Replaces the arrestee on save/)).toBeNull();
+    expect(screen.queryByText(/Will be copied from/)).toBeNull();
   });
 });
