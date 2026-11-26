@@ -196,7 +196,7 @@ Short version of the market research behind this roadmap (sources at the end):
 
 | ID | Feature | Tier | Effort | Value | Status |
 |---|---|---|---|---|---|
-| 0.x | Open defects: #124, #132, #134, #210, #211 | 0 | S each | 4 | Five open: three of the twelve first listed, each partly fixed, and two follow-ups from #196 |
+| 0.x | Open defects: #124, #132, #134, #210, #211 | 0 | S each | 4 | Five open: three partly fixed, two follow-ups from #196 |
 | 0.1 | Always-on public demo: automatic rollback, uptime alerts, nightly reset, feature switches, landing page | 0 | M | 4 | In progress: health endpoint, automatic rollback, hourly check and nightly reset done |
 | 1.1 | Supervisor report review and approval | 1 | M | 5 | Not built |
 | 1.2 | NIBRS completion: clearance, arrestee, Group B, Texas segments, resubmission | 1 | L | 5 | Partly in #181 |
@@ -284,8 +284,9 @@ Fix these before demonstrating to an agency. An evaluator who finds an empty inc
 can be closed or a citation issued without a court date will stop looking at features.
 Nine of the twelve defects first listed here are fixed and closed (#123, #126, #127, #128,
 #129, #130, #131, #133 and #135). The three still open are partly fixed, and #210 and #211
-are follow-ups the owner agreed in #196. Each row says what is left; the issue's latest
-status comment has the detail.
+are follow-ups the owner agreed in #196. #211 is parked work, kept here so it is not lost;
+it blocks no demonstration. Each row says what is left; the issue's latest status comment
+has the detail.
 
 | Issue | Problem | What is left | Why it matters |
 |---|---|---|---|
