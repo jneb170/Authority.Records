@@ -1237,6 +1237,12 @@ else if (_arrest is not null)
             _actionError = "A linked name is required before saving.";
             return;
         }
+        // The agency's setting makes the arrest type required; the save command refuses it too.
+        if (_arrestTypeRequired && !_editArrestTypeId.HasValue)
+        {
+            _actionError = "Arrest type is required.";
+            return;
+        }
         if (ArrestedAtEntered is { } typedTime && Clock.ReadEntry(typedTime, _arrestedAtChoice) is { IsResolved: false } unread)
         {
             _actionError = unread.Message;

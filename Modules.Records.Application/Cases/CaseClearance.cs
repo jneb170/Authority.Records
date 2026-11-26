@@ -1,0 +1,171 @@
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
+using Modules.Records.Application.Configurations;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Cases;
+
+/// <summary>
+/// The exceptional clearance a case closure asks for, as the screen or API sends it: the NIBRS
+/// DE 4 reason (A to E), the DE 5 date, and the user's confirmation of the four conditions.
+/// </summary>
+public sealed record CaseClearanceInput(string Code, DateOnly Date, bool ConditionsConfirmed);
+
+/// <summary>
+/// Closing a case as <see cref="CaseDispositions.ClearedExceptionally"/> clears its incident
+/// exceptionally in the same save (roadmap 1.2). Shared by the close and approve handlers.
+/// </summary>
+internal static class CaseClearance
+{
+    /// <summary>The reason recorded when a case's closure replaces an earlier exceptional clearance.</summary>
+    public const string ReplacedByCaseClosure = "Replaced by the closure of the incident's case as cleared by exceptional means.";
+
+    /// <summary>
+    /// Separation of duties for a clearance set or removed on the incident directly rather than by
+    /// closing its case. While the incident's case is still being worked (anything but closed), its
+    /// end, clearance included, goes through the case, where a supervisor approves; and the case's
+    /// own investigator does not clear or unclear it directly unless the agency allows
+    /// self-approval (<see cref="ConfigurationKeys.CaseClosureApproval"/>). An incident with no case,
+    /// or whose case is closed, is cleared directly by a holder of <see cref="Permissions.IncidentClear"/>.
+    /// </summary>
+    /// <param name="removing">
+    /// Removing a clearance is allowed while the case is open (a reopened case can show the
+    /// clearance no longer holds); setting one is not.
+    /// </param>
+    /// <returns>
+    /// True when the change is self-approved: the case's own investigator makes it because the
+    /// agency allows self-approval. The audit trail says so (separation of duties, permission model).
+    /// </returns>
+    public static async Task<bool> EnsureDirectChangeAllowedAsync(
+        IApplicationDbContext db, Incident incident, Guid userId, bool removing, CancellationToken cancellationToken)
+    {
+        var caseRecord = await db.Cases.AsNoTracking()
+            .Where(c => c.IncidentId == incident.Id)
+            .Select(c => new { c.Status, c.PrimaryInvestigatorUserId })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (caseRecord is null)
+            return false;
+
+        if (!removing && caseRecord.Status != CaseStatus.Closed)
+        {
+            throw new DomainException("nibrs.clearance.case-open",
+                $"Incident {incident.IncidentNum} has a case that is still open. Clear it exceptionally by closing the case as "
+                + "\"Cleared by exceptional means\".");
+        }
+
+        if (caseRecord.PrimaryInvestigatorUserId != userId)
+            return false;
+
+        if (!await CaseCommandSupport.AllowsSelfApprovalAsync(db, incident.AgencyId, cancellationToken))
+        {
+            throw new DomainException("nibrs.clearance.own-case",
+                "You are the investigator on this incident's case, so someone else changes its exceptional clearance.");
+        }
+
+        return true;
+    }
+
+    /// <summary>The clearance to record with the closure, or null for any other disposition.</summary>
+    public static CaseExceptionalClearance? From(CaseClearanceInput? input) =>
+        input is null ? null : CaseExceptionalClearance.Create(input.Code, input.Date);
+
+    /// <summary>
+    /// Whoever closes in one step or approves a closure that clears the incident needs
+    /// <see cref="Permissions.IncidentClear"/>, as setting the clearance directly does. Under
+    /// self-approval an investigator without it asks for closure, and a holder approves.
+    /// </summary>
+    public static void EnsureMayClear(ICurrentUserContext currentUser)
+    {
+        if (!currentUser.HasPermission(Permissions.IncidentClear))
+            throw new UnauthorizedAccessException(
+                "Closing a case as cleared by exceptional means clears its incident, which needs the permission to set exceptional clearances. "
+                + "Ask for closure instead, or ask someone who holds it.");
+    }
+
+    /// <summary>
+    /// Refuses a clearance dated after the agency's today when the investigator asks for closure, the
+    /// rule the incident applies on approval (DE 5, error 105), so a request is not accepted that no
+    /// approver could approve.
+    /// </summary>
+    public static async Task EnsureDateNotInFutureAsync(
+        IApplicationDbContext db,
+        Case caseRecord,
+        CaseExceptionalClearance clearance,
+        CancellationToken cancellationToken)
+    {
+        var settings = await AgencyNibrsSettings.GetAsync(db, caseRecord.AgencyId, cancellationToken);
+        if (clearance.Date > settings.Today(DateTime.UtcNow))
+        {
+            throw new Domain.Common.Exceptions.DomainException("nibrs.clearance.future-date",
+                "The exceptional clearance date can't be after today (DE 5, error 105).");
+        }
+    }
+
+    /// <summary>
+    /// Applies the clearance to the case's incident, tracked by <paramref name="db"/> so the caller's
+    /// save writes it with the case. The incident's own rules apply: refused when it is voided,
+    /// archived, deleted or open in another user's hands, or when the date is after today.
+    /// <para>
+    /// The case closure's free-text reason is not copied to the incident: it stays in the case
+    /// history, as the case events keep it out of the audit trail. When the closure replaces an
+    /// earlier clearance, the reason recorded is that the case's closure replaced it.
+    /// </para>
+    /// </summary>
+    public static async Task ApplyAsync(
+        IApplicationDbContext db,
+        Case caseRecord,
+        CaseExceptionalClearance clearance,
+        IModificationContext context,
+        CancellationToken cancellationToken,
+        Guid? conditionsConfirmedByUserId = null)
+    {
+        var incident = await db.Incidents.FirstOrDefaultAsync(i => i.Id == caseRecord.IncidentId, cancellationToken)
+                       ?? throw new InvalidOperationException("The case's incident was not found, so it can't be cleared.");
+        var settings = await AgencyNibrsSettings.GetAsync(db, incident.AgencyId, cancellationToken);
+        var lockTimeout = await LockTimeoutResolver.ResolveAsync(db, incident.AgencyId, cancellationToken);
+
+        var reason = incident.IsClearedExceptionally ? ReplacedByCaseClosure : null;
+        incident.ClearExceptionally(
+            clearance.Code, clearance.Date, conditionsConfirmed: true, reason, caseRecord.Id,
+            settings.Today(DateTime.UtcNow), context, lockTimeout, conditionsConfirmedByUserId);
+    }
+}
+
+/// <summary>The clearance input's rules, for the close and request-closure validators.</summary>
+internal static class CaseClearanceValidation
+{
+    public static void Add<T>(AbstractValidator<T> validator, Func<T, string> disposition, Func<T, CaseClearanceInput?> clearance)
+    {
+        validator.RuleFor(x => clearance(x)).NotNull()
+            .When(x => disposition(x) == CaseDispositions.ClearedExceptionally)
+            .WithName("ExceptionalClearance")
+            .WithMessage("\"Cleared by exceptional means\" needs the reason (A to E) and the date the incident was cleared.");
+
+        validator.RuleFor(x => clearance(x)).Null()
+            .When(x => disposition(x) != CaseDispositions.ClearedExceptionally)
+            .WithName("ExceptionalClearance")
+            .WithMessage("An exceptional clearance goes only with the disposition \"Cleared by exceptional means\".");
+
+        validator.RuleFor(x => clearance(x)!.Code)
+            .Must(c => NibrsCodes.ClearedExceptionally.Contains(c?.Trim().ToUpperInvariant()))
+            .When(x => clearance(x) is not null)
+            .WithName("ExceptionalClearance.Code")
+            .WithMessage("Choose how the incident was cleared exceptionally: A to E.");
+
+        validator.RuleFor(x => clearance(x)!.Date).NotEmpty()
+            .When(x => clearance(x) is not null)
+            .WithName("ExceptionalClearance.Date")
+            .WithMessage("Enter the date the incident was cleared.");
+
+        validator.RuleFor(x => clearance(x)!.ConditionsConfirmed).Equal(true)
+            .When(x => clearance(x) is not null)
+            .WithName("ExceptionalClearance.ConditionsConfirmed")
+            .WithMessage("Confirm all four conditions for an exceptional clearance.");
+    }
+}

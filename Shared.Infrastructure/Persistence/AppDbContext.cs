@@ -447,10 +447,88 @@ public class AppDbContext : DbContext, IApplicationDbContext
         // Store these configurations in Persistence/Configurations folder for better organization.
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
 
+        // Every provider: whether each DateTime is a UTC instant or a local value. PostgreSQL enforces
+        // it; applying it everywhere keeps the SQLite tests and production reading the same kinds.
+        DateTimeKindConvention.Apply(modelBuilder, postgres: Database.IsNpgsql());
+
         if (Database.IsSqlite())
         {
             ApplySqliteOverrides(modelBuilder);
         }
+        else if (Database.IsNpgsql())
+        {
+            ApplyPostgresOverrides(modelBuilder);
+        }
+    }
+
+    /// <summary>
+    /// The SQL Server index filters in the entity configurations, written again for PostgreSQL. Looked
+    /// up, not rewritten: PostgreSQL quotes identifiers with double quotes and has a real boolean type,
+    /// and a filter this table does not know stops the model from building rather than being guessed at.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, string> PostgresIndexFilters =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["[IncidentNum] <> ''"] = "\"IncidentNum\" <> ''",
+            ["[DpsListVersion] IS NULL"] = "\"DpsListVersion\" IS NULL",
+            ["[DpsListVersion] IS NOT NULL"] = "\"DpsListVersion\" IS NOT NULL",
+            ["[IsDeleted] = 0"] = "\"IsDeleted\" = false",
+        };
+
+    // The annotation UseIdentityColumn(seed, increment) leaves on a property. Read by name because the
+    // SQL Server provider's own reader falls back to a model-wide default of 1 when a property has none.
+    private const string SqlServerIdentitySeedAnnotation = "SqlServer:IdentitySeed";
+
+    /// <summary>
+    /// PostgreSQL (roadmap 1.6D). The entity configurations are written for SQL Server; this restates
+    /// what PostgreSQL needs said differently. It goes by what the configurations declare, never by a
+    /// list of entities, so a new aggregate that follows the existing ones needs no change here.
+    /// See <c>.claude/skills/production-operations/references/postgresql.md</c>.
+    /// </summary>
+    private static void ApplyPostgresOverrides(ModelBuilder modelBuilder)
+    {
+        var unknownFilters = new List<string>();
+
+        foreach (var entityType in modelBuilder.Model.GetEntityTypes())
+        {
+            foreach (var property in entityType.GetDeclaredProperties())
+            {
+                // RecordNumber and anything else declared with UseIdentityColumn(seed, 1): Npgsql makes
+                // the column an identity but does not read SQL Server's seed, so numbering would start
+                // at 1 instead of 10000. The numbers are in URLs.
+                if (property.FindAnnotation(SqlServerIdentitySeedAnnotation)?.Value is { } seed)
+                    property.SetIdentityStartValue(Convert.ToInt64(seed));
+
+                // datetime2 does not exist in PostgreSQL. Without it the DateTime convention decides.
+                if (string.Equals(property.GetColumnType(), "datetime2", StringComparison.OrdinalIgnoreCase))
+                    property.SetColumnType(null);
+            }
+
+            foreach (var index in entityType.GetDeclaredIndexes())
+            {
+                var filter = index.GetFilter();
+                if (filter is null)
+                    continue;
+
+                if (PostgresIndexFilters.TryGetValue(filter, out var postgresFilter))
+                    index.SetFilter(postgresFilter);
+                else if (!PostgresIndexFilters.Values.Contains(filter))
+                    unknownFilters.Add($"{entityType.DisplayName()} ({string.Join(", ", index.Properties.Select(p => p.Name))}): {filter}");
+            }
+        }
+
+        if (unknownFilters.Count > 0)
+        {
+            throw new InvalidOperationException(
+                "These index filters have no PostgreSQL form: " + string.Join("; ", unknownFilters) + ". " +
+                "Add each to AppDbContext.PostgresIndexFilters with its PostgreSQL spelling " +
+                "(identifiers in double quotes, true and false for booleans). " +
+                "See .claude/skills/production-operations/references/postgresql.md.");
+        }
+
+        // No rowversion type either. As on SQLite, every RowVersion is a plain concurrency token (bytea)
+        // that UpdateRowVersions() fills, so the tests and production check the same thing.
+        UseApplicationRowVersions(modelBuilder, columnType: null);
     }
 
     private static void ApplySqliteOverrides(ModelBuilder modelBuilder)
@@ -484,23 +562,35 @@ public class AppDbContext : DbContext, IApplicationDbContext
         // IsRowVersion() emits a SQL Server 'rowversion' column. SQLite has no equivalent.
         // Demote to plain concurrency-token BLOB; UpdateRowVersions() seeds the value
         // with Guid.NewGuid().ToByteArray() on Added/Modified.
+        UseApplicationRowVersions(modelBuilder, columnType: "BLOB");
+    }
+
+    /// <summary>
+    /// Makes every <c>RowVersion</c> a concurrency token the application fills
+    /// (<see cref="UpdateRowVersions"/>), for providers with no server-generated row version.
+    /// </summary>
+    /// <param name="modelBuilder">The model being built.</param>
+    /// <param name="columnType">The column type to set, or null to leave the provider's default for a byte array.</param>
+    private static void UseApplicationRowVersions(ModelBuilder modelBuilder, string? columnType)
+    {
         foreach (var entityType in modelBuilder.Model.GetEntityTypes())
         {
             var rowVersionProp = entityType.FindProperty("RowVersion");
             if (rowVersionProp is null)
                 continue;
 
-            var columnType = rowVersionProp.GetColumnType();
+            var declaredType = rowVersionProp.GetColumnType();
             var isSqlServerRowVersion =
                 rowVersionProp.ValueGenerated == ValueGenerated.OnAddOrUpdate
-                && (string.Equals(columnType, "rowversion", System.StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(columnType, "timestamp", System.StringComparison.OrdinalIgnoreCase));
+                && (string.Equals(declaredType, "rowversion", System.StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(declaredType, "timestamp", System.StringComparison.OrdinalIgnoreCase));
 
             if (isSqlServerRowVersion || rowVersionProp.ClrType == typeof(byte[]))
             {
                 rowVersionProp.ValueGenerated = ValueGenerated.Never;
                 rowVersionProp.IsConcurrencyToken = true;
-                rowVersionProp.SetColumnType("BLOB");
+                if (columnType is not null)
+                    rowVersionProp.SetColumnType(columnType);
             }
         }
     }

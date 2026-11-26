@@ -53,7 +53,7 @@
         }
         else
         {
-            @if (CanModify && _data.UnreportedChargeCodes.Count > 0)
+            @if (CanModify && _editing is null && _data.UnreportedChargeCodes.Count > 0)
             {
                 <div class="alert alert-info py-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
                     <span class="small">
@@ -75,6 +75,7 @@
             @OffensesBlock()
             @VictimsBlock()
             @OffendersBlock()
+            @AdministrativeBlock()
             @FindingsBlock()
         }
     </div>
@@ -97,6 +98,7 @@
     private IncidentNibrsDto? _data;
     private string? _error;
     private bool _busy;
+    private int _cargoTheftRenderKey;
     private (Guid, bool, int)? _loadedFor;
 
     private string? _editing; // "offense", "victim", "offender"
@@ -802,6 +804,61 @@
     }
 
     // ---------------------------------------------------------------------
+    // Administrative segment (DE 2A, DE 4, DE 5)
+    // ---------------------------------------------------------------------
+
+    private RenderFragment AdministrativeBlock() => __builder =>
+    {
+        var admin = _data!.Administrative;
+        // DE 2A is asked only when the agency reports it (NibrsReportsCargoTheft), for the offenses it
+        // applies to, or to clear an answer left from an offense since removed.
+        var showCargoTheft = admin.ReportsCargoTheft && (admin.UsesCargoTheft || admin.CargoTheft is not null);
+        if (!showCargoTheft && admin.ExceptionalClearance is null)
+            return;
+
+        <h6 class="mt-3 mb-1 small text-uppercase text-muted">Administrative</h6>
+        @if (showCargoTheft)
+        {
+            <div class="d-flex align-items-center gap-2 flex-wrap small mb-1">
+                <label class="form-label small mb-0" for="nibrs-cargo-theft">Cargo theft (DE 2A)</label>
+                @if (CanModify && _editing is null)
+                {
+                    <select @key="_cargoTheftRenderKey" id="nibrs-cargo-theft" class="form-select form-select-sm w-auto" disabled="@_busy"
+                            value="@(admin.CargoTheft switch { true => "Y", false => "N", _ => "" })"
+                            @onchange="OnCargoTheftChanged">
+                        <option value="">Not answered</option>
+                        <option value="Y">Y = Yes</option>
+                        <option value="N">N = No</option>
+                    </select>
+                }
+                else
+                {
+                    <span id="nibrs-cargo-theft">@(admin.CargoTheft switch { true => "Y = Yes", false => "N = No", _ => "Not answered" })</span>
+                }
+            </div>
+        }
+        @if (admin.ExceptionalClearance is not null)
+        {
+            <div class="small" data-testid="nibrs-exceptional-clearance">
+                Cleared exceptionally (DE 4): @admin.ExceptionalClearanceLabel, on @admin.ExceptionalClearanceDate?.ToString("yyyy-MM-dd") (DE 5)
+            </div>
+        }
+    };
+
+    private async Task OnCargoTheftChanged(ChangeEventArgs e)
+    {
+        bool? value = (e.Value as string) switch { "Y" => true, "N" => false, _ => null };
+        await RunAsync(() => NibrsService.SetCargoTheftAsync(IncidentId, value));
+        if (_error is { } error)
+        {
+            // The save failed (the lock was lost, say): show the stored answer again, not the choice.
+            await LoadAsync();
+            _error = error;
+            _cargoTheftRenderKey++;
+        }
+    }
+
+    // ---------------------------------------------------------------------
     // Findings
     // ---------------------------------------------------------------------
 
@@ -818,7 +875,7 @@
                         <i class="bi @(error ? "bi-x-circle-fill text-danger" : "bi-exclamation-triangle-fill text-warning") mt-1" aria-hidden="true"></i>
                         <div>
                             <span class="fw-semibold">@f.ItemLabel</span>: @f.Message
-                            <span class="text-muted">(@(error ? "error" : "warning")@(string.IsNullOrEmpty(f.ErrorNumber) ? "" : $" {f.ErrorNumber}"))</span>
+                            <span class="text-muted">(@NibrsRules.Describe(f.ErrorNumber))</span>
                         </div>
                     </li>
                 }

@@ -43,5 +43,10 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
             e.ToTable("UserAgencies");
             e.HasKey(ua => new { ua.UserId, ua.AgencyId });
         });
+
+        // The accounts model has no DateTime today (its timestamps are DateTimeOffset, which carries its
+        // own offset). Applied anyway, so that one added later gets a kind, or an error that says how to
+        // give it one, exactly as in AppDbContext.
+        DateTimeKindConvention.Apply(builder, postgres: Database.IsNpgsql());
     }
 }

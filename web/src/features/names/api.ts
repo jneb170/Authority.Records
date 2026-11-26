@@ -1,0 +1,143 @@
+// Names over /api/v1/names (Modules.Records.UI/Api/NameApiEndpoints.cs). One query-key factory, so every mutation
+// invalidates exactly what it changed. A name in a response carries its SSN masked (***-**-1234); nothing here
+// unmasks or stores it.
+import { keepPreviousData, queryOptions } from '@tanstack/react-query';
+import { api, unwrap } from '../../api/client';
+import type { components } from '../../api/schema.gen';
+
+export type Name = components['schemas']['NameDto'];
+export type NamesPage = components['schemas']['PagedResultOfNameDto'];
+export type PicklistItem = components['schemas']['PicklistItemDto'];
+
+/** The list's filters, sort and page, as they appear in the URL (see routes.tsx). No identifier is ever one of them. */
+export interface NameListParams {
+  q?: string | undefined;
+  type?: 'Person' | 'Business' | undefined;
+  sex?: string | undefined;
+  race?: string | undefined;
+  hair?: string | undefined;
+  eye?: string | undefined;
+  dobFrom?: string | undefined;
+  dobTo?: string | undefined;
+  ageMin?: number | undefined;
+  ageMax?: number | undefined;
+  heightMin?: number | undefined;
+  heightMax?: number | undefined;
+  weightMin?: number | undefined;
+  weightMax?: number | undefined;
+  sort: string;
+  desc: boolean;
+  page: number;
+  size: number;
+}
+
+/** The server's sort keys (NameListSortFields). */
+export const NameSort = {
+  recordNumber: 'num',
+  type: 'type',
+  lastName: 'lastname',
+  firstName: 'firstname',
+  dateOfBirth: 'dob',
+  age: 'age',
+} as const;
+
+export const nameKeys = {
+  all: ['names'] as const,
+  list: (params: NameListParams, dobFrom: string | undefined, dobTo: string | undefined) =>
+    ['names', 'list', params, dobFrom, dobTo] as const,
+  detail: (id: string) => ['names', 'detail', id] as const,
+};
+
+/**
+ * One page of names. `dobFrom` and `dobTo` are the date-of-birth bounds after the ages were turned into dates
+ * (`dateOfBirthRange`), so the request is exactly what the Blazor list sends.
+ */
+export const nameListQuery = (params: NameListParams, dobFrom: string | undefined, dobTo: string | undefined) =>
+  queryOptions({
+    queryKey: nameKeys.list(params, dobFrom, dobTo),
+    queryFn: ({ signal }) =>
+      unwrap(() =>
+        api.GET('/api/v1/names', {
+          signal,
+          params: {
+            query: {
+              NameContains: params.q || undefined,
+              NameType: params.type,
+              SexId: params.sex,
+              RaceId: params.race,
+              HairColorId: params.hair,
+              EyeColorId: params.eye,
+              DateOfBirthFrom: dobFrom,
+              DateOfBirthTo: dobTo,
+              HeightInchesMin: params.heightMin,
+              HeightInchesMax: params.heightMax,
+              WeightLbsMin: params.weightMin,
+              WeightLbsMax: params.weightMax,
+              Sort: params.sort,
+              Descending: params.desc,
+              Page: params.page,
+              PageSize: params.size,
+            },
+          },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+  });
+
+export const nameQuery = (id: string) =>
+  queryOptions({
+    queryKey: nameKeys.detail(id),
+    queryFn: ({ signal }) =>
+      unwrap(() =>
+        api.GET('/api/v1/names/{id}', { signal, params: { path: { id } } }),
+      ) as Promise<unknown> as Promise<Name>,
+  });
+
+export const nameLockRoutes = (id: string) => ({
+  acquire: () => unwrap(() => api.POST('/api/v1/names/{id}/lock', { params: { path: { id } } })),
+  renew: () => unwrap(() => api.POST('/api/v1/names/{id}/lock/renew', { params: { path: { id } } })),
+  release: () => unwrap(() => api.DELETE('/api/v1/names/{id}/lock', { params: { path: { id } } })),
+  releaseUrl: `/api/v1/names/${encodeURIComponent(id)}/lock`,
+});
+
+/** The picklists a name uses (PicklistTypes in Modules.Records.Domain). */
+export const NamePicklists = {
+  sex: 'Sex',
+  race: 'Race',
+  ethnicity: 'Ethnicity',
+  hairColor: 'HairColor',
+  eyeColor: 'EyeColor',
+  skinTone: 'SkinTone',
+  suffix: 'Suffix',
+  state: 'State',
+} as const;
+
+/** The agency's active items in one picklist, in display order. They change rarely, so they are kept a while. */
+export const picklistQuery = (type: string) =>
+  queryOptions({
+    queryKey: ['picklists', type],
+    queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/picklists/{type}', { signal, params: { path: { type } } })),
+    staleTime: 10 * 60_000,
+  });
+
+/**
+ * The labels of stored picklist values, by id, inactive items and other agencies' items in the jurisdiction included
+ * (GET /api/v1/picklist-items, as the Blazor page reads them). Ids that are not a picklist item are left out.
+ */
+export const picklistLabelsQuery = (ids: string[]) =>
+  queryOptions({
+    queryKey: ['picklists', 'labels', ids],
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/picklist-items', { signal, params: { query: { ids } } })) as Promise<
+        Record<string, string>
+      >,
+    staleTime: 10 * 60_000,
+    enabled: ids.length > 0,
+  });
+
+export const locationQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['locations', 'detail', id],
+    queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/locations/{id}', { signal, params: { path: { id } } })),
+    staleTime: 60_000,
+  });

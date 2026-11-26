@@ -103,6 +103,7 @@ public sealed class LockTakeoverApiTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("names")]
     [InlineData("locations")]
     [InlineData("narratives")]
+    [InlineData("arrests")]
     public async Task EveryLockableRecordInTheApi_CanBeTakenOver(string area)
     {
         var supervisorAccount = await host.CreateUserAsync(RoleNames.Supervisor);
@@ -112,6 +113,7 @@ public sealed class LockTakeoverApiTests(ApiTestHost host) : IClassFixture<ApiTe
         {
             "names" => await CreatePersonAsync(holder),
             "locations" => await CreateLocationAsync(holder),
+            "arrests" => await CreateArrestAsync(holder),
             _ => (await JsonAsync(await holder.PostAsync($"/api/v1/incidents/{await CreateIncidentAsync(holder)}/narratives",
                 new { title = "Statement", content = "Text" }), HttpStatusCode.Created)).GetProperty("id").GetGuid(),
         };
@@ -133,7 +135,7 @@ public sealed class LockTakeoverApiTests(ApiTestHost host) : IClassFixture<ApiTe
         using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
         var paths = (await JsonAsync(await client.GetAsync("/api/v1/openapi.json"))).GetProperty("paths");
 
-        foreach (var area in new[] { "incidents", "names", "locations", "narratives" })
+        foreach (var area in new[] { "incidents", "names", "locations", "narratives", "arrests" })
             Assert.True(paths.TryGetProperty($"/api/v1/{area}/{{id}}/lock/take-over", out _), area);
     }
 }
