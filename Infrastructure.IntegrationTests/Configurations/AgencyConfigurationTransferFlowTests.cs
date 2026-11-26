@@ -1,0 +1,233 @@
+using FluentValidation;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Configurations.Transfer;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Infrastructure.IntegrationTests.Common;
+using Infrastructure.IntegrationTests.TestInfrastructure;
+
+namespace Infrastructure.IntegrationTests.Configurations;
+
+/// <summary>
+/// Roadmap 1.26, export and import against the real <c>AppDbContext</c> on SQLite: a configuration exported from one
+/// agency and imported into another gives the same effective settings, all or nothing, audited under the target.
+/// </summary>
+public sealed class AgencyConfigurationTransferFlowTests : IDisposable
+{
+    private static readonly Guid JurisdictionId = Guid.NewGuid();
+    private static readonly Guid AgencyA = Guid.NewGuid();
+    private static readonly Guid AgencyB = Guid.NewGuid();
+    private static readonly Guid UserId = Guid.NewGuid();
+
+    private readonly SqliteConnection _connection;
+    private readonly DbContextOptions<SqliteTestAppDbContext> _options;
+    private readonly Tenant _tenant = new();
+
+    public AgencyConfigurationTransferFlowTests()
+    {
+        _connection = new SqliteConnection("DataSource=:memory:");
+        _connection.Open();
+        _options = new DbContextOptionsBuilder<SqliteTestAppDbContext>().UseSqlite(_connection).Options;
+        using var context = CreateContext();
+        context.Database.EnsureCreated();
+    }
+
+    [Fact]
+    public async Task Export_from_one_agency_and_import_into_another_gives_the_same_effective_settings()
+    {
+        _tenant.AgencyId = AgencyA;
+        await SetAsync(ConfigurationKeys.AgencyState, "OK");
+        await SetAsync(ConfigurationKeys.TimeZoneId, "America/Denver");
+        await SetAsync(ConfigurationKeys.AdultCriminalAge, "18");
+        await SetAsync(ConfigurationKeys.CaseStalledAfterDays, "21");
+        await SetAsync(ConfigurationKeys.IncidentFormat, "yyyy-xxxxx");
+        var document = await ExportAsync();
+
+        _tenant.AgencyId = AgencyB;
+        await SetAsync(ConfigurationKeys.AgencyState, "TX");
+        await SetAsync(ConfigurationKeys.TimeZoneId, "America/Chicago");
+        await SetAsync(ConfigurationKeys.LockTimeoutSeconds, "600"); // absent from the file: reset
+        var preview = await PreviewAsync(document, changeStateAndTimeZone: true);
+        Assert.True(preview.CanImport);
+        Assert.True(preview.StateOrTimeZoneDiffers);
+        Assert.Equal(ImportRowKind.ResetToDefault, preview.Rows.Single(r => r.Key == ConfigurationKeys.LockTimeoutSeconds).Kind);
+        Assert.Equal(ImportRowKind.Change, preview.Rows.Single(r => r.Key == ConfigurationKeys.AgencyState).Kind);
+
+        var result = await ImportAsync(document, preview.BaseFingerprint, changeStateAndTimeZone: true);
+        Assert.Equal(1, result.Reset);
+
+        var a = await ReadAsync(AgencyA);
+        var b = await ReadAsync(AgencyB);
+        foreach (var definition in SettingsCatalog.All.Where(d => d.Scope == SettingScope.Agency))
+            Assert.Equal(a.Effective(definition.Key), b.Effective(definition.Key));
+        Assert.Null(b.StoredValue(ConfigurationKeys.LockTimeoutSeconds));
+
+        // Each change is its own audit entry, filed under the agency imported into.
+        await using var read = CreateContext();
+        var audit = await read.AuditLogReadModels.IgnoreQueryFilters()
+            .Where(x => x.RecordType == "Configuration" && x.AgencyId == AgencyB)
+            .Select(x => x.Message)
+            .ToListAsync();
+        Assert.Contains(audit, m => m.Contains(ConfigurationKeys.CaseStalledAfterDays) && m.Contains("\"21\""));
+        Assert.Contains(audit, m => m.Contains(ConfigurationKeys.LockTimeoutSeconds) && m.Contains("reset to the default"));
+
+        // Importing the same file again changes nothing.
+        var again = await PreviewAsync(document, changeStateAndTimeZone: true);
+        Assert.All(again.Rows, r => Assert.Equal(ImportRowKind.Unchanged, r.Kind));
+    }
+
+    [Fact]
+    public async Task Without_the_flag_the_agency_keeps_its_state_and_time_zone_and_values_meet_its_floors()
+    {
+        _tenant.AgencyId = AgencyA;
+        await SetAsync(ConfigurationKeys.AgencyState, "OK");
+        await SetAsync(ConfigurationKeys.TimeZoneId, "America/Denver");
+        await SetAsync(ConfigurationKeys.CaseStalledAfterDays, "21");
+        var document = await ExportAsync();
+
+        _tenant.AgencyId = AgencyB;
+        await SetAsync(ConfigurationKeys.AgencyState, "TX");
+        await SetAsync(ConfigurationKeys.TimeZoneId, "America/Chicago");
+        var preview = await PreviewAsync(document, changeStateAndTimeZone: false);
+        Assert.Equal(ImportRowKind.Skipped, preview.Rows.Single(r => r.Key == ConfigurationKeys.AgencyState).Kind);
+        Assert.Equal(ImportRowKind.Skipped, preview.Rows.Single(r => r.Key == ConfigurationKeys.TimeZoneId).Kind);
+
+        await ImportAsync(document, preview.BaseFingerprint, changeStateAndTimeZone: false);
+        var b = await ReadAsync(AgencyB);
+        Assert.Equal("TX", b.State.Code);
+        Assert.Equal("America/Chicago", b.Effective(ConfigurationKeys.TimeZoneId));
+        Assert.Equal("21", b.Effective(ConfigurationKeys.CaseStalledAfterDays));
+    }
+
+    [Fact]
+    public async Task A_value_under_the_target_states_floor_refuses_the_whole_import()
+    {
+        // Oklahoma has no adult-age floor of its own; Texas law sets 17 (Penal Code 8.07).
+        _tenant.AgencyId = AgencyA;
+        await SetAsync(ConfigurationKeys.AgencyState, "OK");
+        await SetAsync(ConfigurationKeys.AdultCriminalAge, "16");
+        await SetAsync(ConfigurationKeys.CaseStalledAfterDays, "21");
+        var document = await ExportAsync();
+
+        _tenant.AgencyId = AgencyB;
+        await SetAsync(ConfigurationKeys.AgencyState, "TX");
+        var preview = await PreviewAsync(document, changeStateAndTimeZone: false);
+        Assert.False(preview.CanImport);
+        Assert.Equal(ImportRowKind.Refused, preview.Rows.Single(r => r.Key == ConfigurationKeys.AdultCriminalAge).Kind);
+
+        var refused = await Assert.ThrowsAsync<ValidationException>(() => ImportAsync(document, preview.BaseFingerprint, false));
+        Assert.Contains(refused.Errors, e => e.PropertyName == ConfigurationKeys.AdultCriminalAge);
+        // All or nothing: the valid row was not applied either.
+        Assert.Null((await ReadAsync(AgencyB)).StoredValue(ConfigurationKeys.CaseStalledAfterDays));
+    }
+
+    [Fact]
+    public async Task An_import_after_the_agency_changed_is_refused_until_previewed_again()
+    {
+        _tenant.AgencyId = AgencyA;
+        await SetAsync(ConfigurationKeys.CaseStalledAfterDays, "21");
+        var document = await ExportAsync();
+
+        _tenant.AgencyId = AgencyB;
+        var preview = await PreviewAsync(document, false);
+        await SetAsync(ConfigurationKeys.CaseStalledAfterDays, "9");
+
+        var changed = await Assert.ThrowsAsync<DomainException>(() => ImportAsync(document, preview.BaseFingerprint, false));
+        Assert.Equal(ImportAgencyConfigurationCommand.ConfigurationChangedCode, changed.Code);
+        Assert.Equal("9", (await ReadAsync(AgencyB)).StoredValue(ConfigurationKeys.CaseStalledAfterDays));
+    }
+
+    [Fact]
+    public async Task A_setting_reset_earlier_is_restored_rather_than_added_twice()
+    {
+        _tenant.AgencyId = AgencyB;
+        await SetAsync(ConfigurationKeys.CaseStalledAfterDays, "14");
+        var empty = await ExportAsync();
+        var reset = await PreviewAsync(empty with { Settings = empty.Settings!.Where(s => s.Key != ConfigurationKeys.CaseStalledAfterDays).ToList() }, false);
+        await ImportAsync(empty with { Settings = empty.Settings!.Where(s => s.Key != ConfigurationKeys.CaseStalledAfterDays).ToList() }, reset.BaseFingerprint, false);
+
+        var withValue = empty with { Settings = [.. empty.Settings!.Where(s => s.Key != ConfigurationKeys.CaseStalledAfterDays), new ExportedSetting(ConfigurationKeys.CaseStalledAfterDays, "30")] };
+        var add = await PreviewAsync(withValue, false);
+        Assert.Equal(ImportRowKind.Add, add.Rows.Single(r => r.Key == ConfigurationKeys.CaseStalledAfterDays).Kind);
+        await ImportAsync(withValue, add.BaseFingerprint, false);
+
+        await using var read = CreateContext();
+        var rows = await read.AgencyConfigurations.IgnoreQueryFilters()
+            .Where(c => c.AgencyId == AgencyB && c.Key == ConfigurationKeys.CaseStalledAfterDays)
+            .ToListAsync();
+        var row = Assert.Single(rows);
+        Assert.False(row.IsDeleted);
+        Assert.Equal("30", row.Value);
+    }
+
+    private async Task SetAsync(string key, string value)
+    {
+        await using var db = CreateContext();
+        await new SetAgencyConfigurationHandler(db, _tenant, new DefaultRoles())
+            .Handle(new SetAgencyConfigurationCommand(key, value), CancellationToken.None);
+    }
+
+    private async Task<AgencyConfigurationDocument> ExportAsync()
+    {
+        await using var db = CreateContext();
+        return await new ExportAgencyConfigurationHandler(db, _tenant, new DefaultRoles(), new Names())
+            .Handle(new ExportAgencyConfigurationQuery(), CancellationToken.None);
+    }
+
+    private async Task<ConfigurationImportPreview> PreviewAsync(AgencyConfigurationDocument document, bool changeStateAndTimeZone)
+    {
+        await using var db = CreateContext();
+        return await new PreviewAgencyConfigurationImportHandler(db, _tenant, new DefaultRoles(), new AdminUser())
+            .Handle(new PreviewAgencyConfigurationImportQuery(document, changeStateAndTimeZone), CancellationToken.None);
+    }
+
+    private async Task<ConfigurationImportResult> ImportAsync(AgencyConfigurationDocument document, string fingerprint, bool changeStateAndTimeZone)
+    {
+        await using var db = CreateContext();
+        return await new ImportAgencyConfigurationHandler(db, _tenant, new DefaultRoles(), new AdminUser())
+            .Handle(new ImportAgencyConfigurationCommand(document, [ConfigurationSections.Settings], fingerprint, changeStateAndTimeZone), CancellationToken.None);
+    }
+
+    private async Task<AgencySettings> ReadAsync(Guid agencyId)
+    {
+        await using var db = CreateContext();
+        return await AgencySettings.ReadAsync(db, agencyId, CancellationToken.None);
+    }
+
+    private SqliteTestAppDbContext CreateContext() => new(_options, _tenant, new TestDomainEventDispatcher());
+
+    public void Dispose() => _connection.Dispose();
+
+    private sealed class Tenant : ITenantProvider
+    {
+        public Guid AgencyId { get; set; } = AgencyA;
+        public Guid GetJurisdictionId() => JurisdictionId;
+        public Guid GetAgencyId() => AgencyId;
+        public Guid GetUserId() => UserId;
+        public void SetJurisdictionId(Guid id) { }
+    }
+
+    private sealed class DefaultRoles : IAgencyRolePermissions
+    {
+        public IReadOnlySet<string> For(Guid agencyId, string role) => RolePermissions.For(role);
+        public bool IsGranted(Guid agencyId, string permission, Func<string, bool> isInRole) => RolePermissions.IsGranted(permission, isInRole);
+        public void Invalidate(Guid agencyId) { }
+    }
+
+    private sealed class AdminUser : ICurrentUserContext
+    {
+        public bool IsInRole(string roleName) => roleName == RoleNames.Admin;
+        public bool IsDemoUser => false;
+    }
+
+    private sealed class Names : IAgencyNameLookup
+    {
+        public Task<string?> GetNameAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<string?>(agencyId == AgencyA ? "Agency A" : "Agency B");
+    }
+}
