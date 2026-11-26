@@ -24,6 +24,11 @@ current copy. The copy on `master` is only as recent as that branch's last merge
 
 | Track | Item | Session | Branch | Model, effort | State |
 |---|---|---|---|---|---|
+| API | 1.25 remaining endpoints | `session_01NCKqUiCfe4SC6vUzNfAKCP` | `claude/sprint-api-125` | Opus 5.5 `xhigh` | Started 15:37 |
+| Persistence | 1.6D plan and first PR | `session_01NCKqUgJXZSvrBz36RrLxPk` | `claude/sprint-postgres-16d` | Fable 5.2 `high` | Started 15:37. Rest of 1.6D goes to a new Opus 5.5 `xhigh` session |
+| Indices | 1.10 property index (back end and API) | `session_01NCKqUi3ZCWTQ1zRXndHbhB` | `claude/sprint-property-110` | Opus 5.5 `high` | Started 15:37 |
+| NIBRS | 1.2 NIBRS completion | `session_01NCKqUhVJEDW9Npox9xZwym` | `claude/sprint-nibrs-12` | Opus 5.5 `xhigh` | Started 15:37 |
+| Front end | Theme prototypes and React shell | `session_01NCKqUfqDVUHnRQkcjwsrUY` | `claude/sprint-frontend-shell` | Opus 5.5 `high` | Started 15:37 |
 
 ## Queue (next item per track)
 
@@ -37,17 +42,26 @@ current copy. The copy on `master` is only as recent as that branch's last merge
 | NIBRS | 1.2 → 1.15 → 1.10N → 1.21 |
 | Indices | 1.10 → 1.12 → 1.9 → 1.13 → 1.14 |
 | Data and records unit | 1.7 → 1.19 → 1.20 → 3.1 |
-| API and front end | 1.25 remaining → theme prototypes → shell → name search → new-module screens |
+| API | 1.25 remaining (running) |
+| Front end | theme prototypes and shell (running) → name search in React → new-module screens |
 | QA | continuous, from the second wave |
+
+Second wave (start once the first wave's specification PRs have merged): Data 1.7,
+Permissions 1.3, Audit 1.4, Configuration 1.26, Incidents 1.1, QA.
 | Extra | 1.17, 1.18, 1.16, 1.11 |
 
-Screens waiting for the React shell: none yet.
+Screens waiting for the React shell: none yet (1.10 property will be the first).
+
+Status page: https://claude.ai/artifact/PaSbtBoWMUUYFis4TfDSfW (source file
+`sprint-board.html` in the conductor's scratchpad; if it is gone, read the artifact back).
+Hourly check: scheduled task `trig_01D5NeotP29EVdjGzxYNErBC`.
 
 ## Merged PRs
 
 | PR | Track | What it added | Where to click |
 |---|---|---|---|
 | #224 | (before the sprint) | Roadmap tier 0 table brought up to date | – |
+| #225 | Setup | Rule book, checkpoint deploys, React go-ahead | – |
 
 ## Checkpoints
 
