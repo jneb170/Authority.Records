@@ -551,6 +551,31 @@ public sealed partial class CaseManagementFlowTests
     }
 
     [Fact]
+    public async Task A_draft_changed_to_another_defendant_takes_no_retired_charge_with_it()
+    {
+        var s = await FilingSetupAsync();
+        var fraud = await RetiredChargeAsync("Fraud", onArrest: s.ArrestId);
+        var accomplice = await AddSuspectAsync(s.Incident, "KEENE", "ROBERT");
+
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var draft = await Send(new StartCaseFilingCommand(s.CaseId, s.DefendantId, s.ArrestId, s.OfficeId, CaseFilings.InCustody,
+            [new FilingChargeInput(s.ChargeId), new FilingChargeInput(fraud)]));
+
+        // The draft's charges are Doyle's record: changed to name his accomplice, the retired charge is new to the filing.
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new UpdateCaseFilingCommand(
+            draft, accomplice, null, s.OfficeId, CaseFilings.AtLargeNoWarrant,
+            [new FilingChargeInput(s.ChargeId), new FilingChargeInput(fraud)])));
+        Assert.Equal(Retired("Fraud"), ex.Message);
+
+        // Kept on Doyle's draft, without the arrest, the charge stays.
+        await Send(new UpdateCaseFilingCommand(draft, s.DefendantId, null, s.OfficeId, CaseFilings.OnBond,
+            [new FilingChargeInput(s.ChargeId), new FilingChargeInput(fraud)]));
+        var filing = (await FilingsAsync(s.CaseId)).Filings.Single(f => f.Id == draft);
+        Assert.Equal(("DOYLE, MARTIN J", CaseFilings.OnBond), (filing.DefendantName, filing.CustodyStatus));
+        Assert.Equal(["BURGLARY OF BUILDING", "Fraud"], filing.Charges.Select(c => c.OffenseName));
+    }
+
+    [Fact]
     public async Task A_filing_takes_no_retired_charge_from_an_arrest_that_names_no_one()
     {
         var s = await FilingSetupAsync();

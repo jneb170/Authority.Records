@@ -49,6 +49,11 @@ public static class CaseFilingSupport
     /// </summary>
     /// <param name="alreadyOnFiling">Charges the filing being changed already carries.</param>
     /// <param name="refiles">The returned filing this one refiles, when it is a refiling.</param>
+    /// <param name="filingDefendantNameId">
+    /// The defendant the filing being changed is against. Its charges (<paramref name="alreadyOnFiling"/>) are on that
+    /// defendant's record, so when the change names another defendant they lose the exemption from the active check,
+    /// as an arrest's or a returned filing's charges do; they keep the exemption from the state check.
+    /// </param>
     public static async Task<CaseFilingDetails> ResolveDetailsAsync(
         IApplicationDbContext db,
         Case caseRecord,
@@ -59,7 +64,8 @@ public static class CaseFilingSupport
         IReadOnlyList<FilingChargeInput> charges,
         CancellationToken cancellationToken,
         IReadOnlyCollection<Guid>? alreadyOnFiling = null,
-        CaseFiling? refiles = null)
+        CaseFiling? refiles = null,
+        Guid? filingDefendantNameId = null)
     {
         if (arrestId == Guid.Empty)
             arrestId = null;
@@ -111,7 +117,10 @@ public static class CaseFilingSupport
         if (!officeOk)
             throw new InvalidOperationException("Choose one of the agency's prosecutor offices.");
 
-        var details = await ResolveChargesAsync(db, caseRecord, charges, cancellationToken, alreadyOnFiling, onRecord);
+        var sameDefendant = filingDefendantNameId is not { } was
+            || await ActiveNameIdAsync(db, was, caseRecord, cancellationToken) == defendantNameId;
+        var details = await ResolveChargesAsync(db, caseRecord, charges, cancellationToken, alreadyOnFiling, onRecord,
+            alreadyOnFilingMayBeRetired: sameDefendant);
         return new CaseFilingDetails(defendantNameId, arrestId, prosecutorOfficeId, custodyStatus, details);
     }
 
@@ -135,9 +144,11 @@ public static class CaseFilingSupport
     /// </param>
     public static async Task<IReadOnlyList<CaseFilingChargeDetails>> ResolveChargesAsync(
         IApplicationDbContext db, Case caseRecord, IReadOnlyList<FilingChargeInput> charges, CancellationToken cancellationToken,
-        IReadOnlyCollection<Guid>? alreadyOnFiling = null, IReadOnlyCollection<Guid>? onRecord = null)
+        IReadOnlyCollection<Guid>? alreadyOnFiling = null, IReadOnlyCollection<Guid>? onRecord = null,
+        bool alreadyOnFilingMayBeRetired = true)
     {
-        bool MayBeRetired(Guid id) => alreadyOnFiling?.Contains(id) == true || onRecord?.Contains(id) == true;
+        bool MayBeRetired(Guid id) =>
+            (alreadyOnFilingMayBeRetired && alreadyOnFiling?.Contains(id) == true) || onRecord?.Contains(id) == true;
 
         var ids = charges.Select(c => c.ChargeId).Distinct().ToList();
         var catalog = await db.Charges.AsNoTracking()
