@@ -146,15 +146,15 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
     hook wait for it too; the banner's own wait for the newest read does not depend on it.
   - The former holder finds out on their next save, renew or release: the HTTP client reports every lock refusal
     (`web/src/locks/lockEvents.ts`), and while a screen edits, **any other write about the record first renews the
-    lock and is not sent if that is refused**. Names, locations and Draft incidents may be saved without the lock
+    lock and is not sent if that is refused or gets no answer**. Names, locations and Draft incidents may be saved without the lock
     when nobody holds it, so without this a former holder's save after the new holder released would put stale
     values over the new ones. The banner then says who took the lock, when (the agency's zone and clock) and why,
     keeps what they typed on screen read only so they can copy it, offers no Save or Modify, and offers **Show the
     newest version**, which calls `onRelease`: the screen confirms discarding the changes and resets the form, as
     `IncidentScreen.tsx` does. A screen with a form must pass that `onRelease`.
   - An edit that ended unsaved (lapsed, lost) keeps its values protected: **Modify again** first renews, so a lock
-    taken over meanwhile ends in the notice rather than a fresh lock over the new holder's work; a refused Modify
-    again stays in that state; **Show the newest version** is always offered there; and take-over is offered only
+    taken over meanwhile ends in the notice rather than a fresh lock over the new holder's work (and when that
+    renewal gets no answer, it takes no lock and says so); a refused Modify again stays in that state; **Show the newest version** is always offered there; and take-over is offered only
     from a clean view, so a take-over never starts with stale values and nothing typed is dropped without the user
     choosing.
   - `classicHref` (the classic page, for take-over) is shown only for a record type the API cannot take over yet
