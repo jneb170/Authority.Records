@@ -391,6 +391,10 @@ export function toUpdateRequest(
       // Record versions (API 1.25 PR 5): null is not checked, as before the field existed. The arrests screen sends
       // the version its edit began with in its own change ("Record versions" in the http-api-conventions skill).
       expectedVersion: null,
+      // API 1.25 PR 8: null keeps what the arrest says (a time typed here is known, as before the field existed); the
+      // screen offers no "time unknown" box or "Copy current Name" yet.
+      arrestedAtTimeUnknown: null,
+      refreshAtTimeOfName: false,
     } satisfies Required<UpdateArrestRequest>,
   };
 }
