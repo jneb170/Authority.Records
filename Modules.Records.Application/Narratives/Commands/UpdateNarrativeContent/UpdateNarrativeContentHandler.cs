@@ -10,16 +10,19 @@ public sealed class UpdateNarrativeContentHandler : IRequestHandler<UpdateNarrat
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
     private readonly IModificationContext _modificationContext;
 
     public UpdateNarrativeContentHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
-        IModificationContext modificationContext)
+        IModificationContext modificationContext,
+        ICurrentUserContext currentUser)
     {
         _dbContext           = dbContext;
         _tenantProvider      = tenantProvider;
         _modificationContext = modificationContext;
+        _currentUser         = currentUser;
     }
 
     public async Task Handle(UpdateNarrativeContentCommand request, CancellationToken cancellationToken)
@@ -32,7 +35,8 @@ public sealed class UpdateNarrativeContentHandler : IRequestHandler<UpdateNarrat
             ?? throw new InvalidOperationException("Narrative record not found.");
 
         await AgencyRecordAccess.EnsureCanAccessNarrativeAsync(_dbContext, narrative.Id, cancellationToken);
-        await IncidentNarrativeGuard.EnsureCanChangeAsync(_dbContext, narrative.Id, cancellationToken);
+        await IncidentNarrativeGuard.EnsureCanChangeAsync(
+            _dbContext, _currentUser, _tenantProvider.GetUserId(), narrative.Id, narrative.CreatedBy, NarrativeChange.Edit, cancellationToken);
 
         narrative.UpdateContent(request.Title, request.Content, _modificationContext);
 

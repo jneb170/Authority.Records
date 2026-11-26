@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Cases;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -46,7 +47,8 @@ public sealed class OpenIncidentHandler : IRequestHandler<OpenIncidentCommand>
         if (wasDraft)
             await IncidentReportReadiness.EnsureCompleteAsync(_dbContext, incident, "open", cancellationToken);
 
-        incident.Open(_modificationContext, _lifecyclePolicy);
+        var lockTimeout = await LockTimeoutResolver.ResolveAsync(_dbContext, incident.AgencyId, cancellationToken);
+        incident.Open(_modificationContext, _lifecyclePolicy, lockTimeout);
 
         // Case intake: opening the report starts the follow-up record in the same save, so an
         // opened incident is never left without its case because a later step failed.
