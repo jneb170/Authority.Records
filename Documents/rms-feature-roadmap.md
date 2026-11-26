@@ -196,7 +196,7 @@ Short version of the market research behind this roadmap (sources at the end):
 
 | ID | Feature | Tier | Effort | Value | Status |
 |---|---|---|---|---|---|
-| 0.x | Open defects: #134, #210, #211 | 0 | S each | 4 | Three open: one step left on #134, one owner decision on #210, #211 parked |
+| 0.x | Open defects: #134, #211 | 0 | S each | 4 | Two open: one step left on #134, #211 parked |
 | 0.1 | Always-on public demo: automatic rollback, uptime alerts, nightly reset, feature switches, landing page | 0 | M | 4 | In progress: health endpoint, automatic rollback, hourly check and nightly reset done |
 | 1.1 | Supervisor report review and approval | 1 | M | 5 | Specified, `Documents/specs/1.1-report-approval.md` |
 | 1.2 | NIBRS completion: clearance, arrestee, Group B, Texas segments, resubmission | 1 | L | 5 | Partly in #181 |
@@ -284,15 +284,17 @@ Fix these before demonstrating to an agency. An evaluator who finds an empty inc
 can be closed or a citation issued without a court date will stop looking at features.
 Eleven of the twelve defects first listed here are fixed and closed (#123, #124, #126,
 #127, #128, #129, #130, #131, #132, #133 and #135). #134 has one step left, which waits on
-a deploy. #210 and #211 are follow-ups the owner agreed in #196: #210 waits on an owner
-decision, and #211 is parked work, kept here so it is not lost. Neither blocks a
-demonstration. Each row says what is left; the issue's latest status comment has the
-detail.
+a deploy. #210 and #211 are follow-ups the owner agreed in #196. #210 is done and closed:
+the generic Fraud row is retired in favour of rows for PC 32.31 and 32.51(c)(1), and a
+Class C row for refusing to identify after arrest (PC 38.02(a)) sits beside the Class B
+Failure to Identify row, without a DPS code because the DPS list has none for it (the owner
+chose that over the generic `48999999 OBSTRUCT POLICE CLASS C`). #211 is parked work, kept
+here so it is not lost, and does not block a demonstration. Each row says what is left; the
+issue's latest status comment has the detail.
 
 | Issue | Problem | What is left | Why it matters |
 |---|---|---|---|
 | [#134](https://github.com/jneb170/Authority.Records/issues/134) | Time handling inconsistencies and daylight-saving ambiguity | Step 5 of `Documents/time-handling-decision.md`: dropping the old wall-clock columns once a deploy snapshot holds the finished backfill. Steps 1 to 4 (zone labels, the UTC, offset and zone columns, the backfill, and the daylight-saving prompts) are done | NIBRS dates, deadlines and statistics depend on it |
-| [#210](https://github.com/jneb170/Authority.Records/issues/210) | Charge catalog follow-ups from #196 | An owner decision on a Class C row for refusing to identify after arrest (PC 38.02(a)): the DPS list has no code for it, so it would be an agency-defined row (the generic `48999999 OBSTRUCT POLICE CLASS C` is a local agency choice). The fraud statutes are done: the generic Fraud row is retired, and rows for PC 32.31 and 32.51(c)(1) replace it | Every NIBRS item depends on correct codes |
 | [#211](https://github.com/jneb170/Authority.Records/issues/211) | Deferred from #196: rename `Charge.UcrCode`, a search-first Names list, keyset paging | Nothing to do yet: each waits for other work (1.26, a real agency's data, 3.2) | Bundled so none is lost |
 
 ### 0.1 Always-on public demo
@@ -515,7 +517,7 @@ recorded as the agency's responsibility.
 
 ### 1.6D PostgreSQL for production and the demo
 
-Effort M · Value 5 · Status: planned, see the Progress checklist in `Documents/specs/1.6D-postgresql.md`. SQLite in the demo; SQL Server supported; two SQLite-only branches in `AppDbContext` and `SqliteRecordNumberRepair` · Depends on: builds on decision D2
+Effort M · Value 5 · Status: in progress, see the Progress checklist in `Documents/specs/1.6D-postgresql.md`. Done: the Npgsql provider can be selected (`DefaultDatabaseProvider=Postgres`), the model builds for PostgreSQL, and `Build & Test` runs it on a real server. Still to do: the host does not start on PostgreSQL yet; SQLite in the demo; SQL Server supported; two SQLite-only branches in `AppDbContext` and `SqliteRecordNumberRepair` · Depends on: builds on decision D2
 
 **Plan.** `Documents/specs/1.6D-postgresql.md` has the pull requests in order with a
 Progress checklist, and the decisions taken.
@@ -865,7 +867,7 @@ as the Blazor UI.
 
 ### 1.26 Agency configuration and setup
 
-Effort L · Value 5 · Status: key and value settings with code defaults, editable picklists · Depends on: nothing to build; later stage with 1.3R (the setup gains the roles and units steps)
+Effort L · Value 5 · Status: in progress (`Documents/specs/1.26-agency-configuration.md`). The settings catalog is built: every setting is declared once with its type, default, range and legal floor, unknown keys are refused, and a setting can be reset to its default. The settings page, export and import, and new-agency setup are next. Editable picklists. · Depends on: nothing to build; later stage with 1.3R (the setup gains the roles and units steps)
 
 **Why.** Configurability is only useful if an agency can find the settings, see the
 recommended value, and get started without configuring everything first. This item turns

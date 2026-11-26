@@ -103,6 +103,8 @@ public class StateProfileTests
     [Theory]
     [InlineData("TX", null, 17)]
     [InlineData("TX", "18", 18)]
+    [InlineData("TX", "16", 17)] // never under the Texas age, even if stored before the floor (roadmap 1.26)
+    [InlineData("CA", "16", 16)] // no age on file outside Texas
     [InlineData("CA", null, 18)]
     [InlineData("CA", "17", 17)]
     [InlineData("CA", "15", 18)]
