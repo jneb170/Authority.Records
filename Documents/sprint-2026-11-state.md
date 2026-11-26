@@ -687,3 +687,17 @@ what other decisions are needed: none block the sprint (theme pick, required che
   `report/build_later_tiers.py`), and the first re-issued with tier 2 and tier 5 counts
   corrected (2.1 licence scan is partly built since #202; 5.2 and 5.4 partly delivered).
   QA asked to correct the roadmap table's status column for 2.1, 2.6, 5.2, 5.4.
+- 23:08 QA #298 merged (8d760f17): charge search LIKE escape, outline-warning contrast,
+  nicknames crawl entry. Next QA PR: `a11y.yml` push trigger and roadmap status fixes.
+- **23:10 #284 merged (c7901bf9)**: agency structure, the QA fixes for #248 (switched-off
+  pages, withheld counts), `ReadToDecide`. **Hold released 23:12**: Indices #286 goes
+  first among migrations, NIBRS #275 after it (regardless at 23:45), snapshot PRs (#285,
+  #297, #292, #295) at once. Rules added to the rule book (decision-only reads; agency
+  structure) and broadcast.
+- **Live hole reported by Permissions (fixed in its next PR, 4a):** through the Users
+  page a holder of `admin.users` can add themselves to a role with permissions they lack,
+  and, because Identity roles are global, an administrator of agency A can make a user of
+  agency B an Admin there. PR 4a applies D37 to user-role assignment. Told the owner;
+  asked Permissions to land it as early as it can and say by 02:00 if it will miss the
+  03:30 deploy. Note: times I wrote in messages around 23:00 ran about twenty minutes
+  fast; use `date -u` before writing a time.
