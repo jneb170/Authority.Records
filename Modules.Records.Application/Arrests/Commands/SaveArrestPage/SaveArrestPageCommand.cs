@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Domain.Common;
 using Modules.Records.Application.DTOs;
 using MediatR;
@@ -6,6 +7,7 @@ using Modules.Records.Application.Abstractions;
 namespace Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 
 [RequiresPermission(Permissions.ArrestWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Arrest, SubjectKey = nameof(ArrestId))]
 public sealed record SaveArrestPageCommand(
     Guid ArrestId,
     Guid NameId,

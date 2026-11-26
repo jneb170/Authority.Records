@@ -20,6 +20,14 @@
         <div class="card-body">
             <div class="row g-2">
                 <div class="col-sm-6 col-lg-2">
+                    <label for="@($"{_uid}-category")" class="form-label mb-1">Show</label>
+                    <select id="@($"{_uid}-category")" class="form-select form-select-sm" @bind="_category" @bind:after="OnCategoryChanged">
+                        <option value="@AuditLogCategoryFilters.Changes">Changes to records</option>
+                        <option value="@AuditLogCategoryFilters.Access">Access (views, searches, refusals)</option>
+                        <option value="">Everything</option>
+                    </select>
+                </div>
+                <div class="col-sm-6 col-lg-2">
                     <label for="@($"{_uid}-level")" class="form-label mb-1">Level</label>
                     <select id="@($"{_uid}-level")" class="form-select form-select-sm" @bind="_severity">
                         <option value="">All</option>
@@ -301,6 +309,8 @@ else if (_result is not null)
     private List<string> _availableRecordTypes = [];
     private List<string> _availableActionTypes = [];
 
+    // Changes by default: access rows (roadmap 1.4) far outnumber them.
+    private string _category = AuditLogCategoryFilters.Changes;
     private string _severity = string.Empty;
     private string _recordType = string.Empty;
     private string _recordNumberText = string.Empty;
@@ -353,8 +363,17 @@ else if (_result is not null)
         await LoadAsync();
     }
 
+    // Record types and actions differ between changes and access rows (the lists follow the category), so a choice
+    // made under one would hide everything under the other.
+    private void OnCategoryChanged()
+    {
+        _recordType = string.Empty;
+        _actionType = string.Empty;
+    }
+
     private async Task ClearFiltersAsync()
     {
+        _category = AuditLogCategoryFilters.Changes;
         _severity = string.Empty;
         _recordType = string.Empty;
         _recordNumberText = string.Empty;
@@ -411,6 +430,7 @@ else if (_result is not null)
         try
         {
             var request = new AuditLogSearchRequest(
+                Category: NullIfEmpty(_category),
                 Severity: NullIfEmpty(_severity),
                 RecordType: NullIfEmpty(_recordType),
                 RecordNumber: ParseLong(_recordNumberText),

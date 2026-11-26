@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -10,4 +11,5 @@ namespace Modules.Records.Application.Incidents.Commands.ArchiveIncident;
 /// each agency can change that on the Roles page (roadmap 1.3), rather than through a one-off setting.
 /// </summary>
 [RequiresPermission(Permissions.IncidentArchive)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
 public sealed record ArchiveIncidentCommand(Guid IncidentId) : IRequest;

@@ -63,6 +63,8 @@ export interface TextFieldProps extends FieldChrome {
   multiline?: boolean;
   rows?: number;
   name?: string;
+  /** Only where the dialog pattern puts focus on the field (a dialog that opens to ask for it). */
+  autoFocus?: boolean;
 }
 
 export function TextField({

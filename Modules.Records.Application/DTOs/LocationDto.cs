@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 namespace Modules.Records.Application.DTOs;
 
 public sealed record LocationDto(
@@ -23,8 +24,11 @@ public sealed record LocationDto(
     Guid CreatedBy,
     Guid? ModifiedBy,
     DateTime CreatedAtUtc,
-    DateTime UpdatedAtUtc)
+    DateTime UpdatedAtUtc) : IAuditSubject
 {
+    /// <summary>The location, for the audit row of a search or list that returned it (roadmap 1.4).</summary>
+    public AuditSubject GetAuditSubject() => new(AuditSubjects.Location, Id, RecordNumber);
+
     /// <summary>
     /// The record's content version (1.25 PR 5), to send back as <c>expectedVersion</c> with a save; a save over a
     /// newer one is refused. Read from the record itself by <c>RecordVersionBehavior</c>, so every answer that carries

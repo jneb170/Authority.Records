@@ -1,6 +1,48 @@
 {
   "components": {
     "schemas": {
+      "AgencyConfigurationDocument": {
+        "properties": {
+          "exportedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "sections": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/ExportedSetting"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/ConfigurationSource"
+          },
+          "version": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "format",
+          "version",
+          "exportedAtUtc",
+          "source",
+          "sections",
+          "settings"
+        ],
+        "type": "object"
+      },
       "AgencyModuleDto": {
         "properties": {
           "dependsOn": {
@@ -752,6 +794,122 @@
         ],
         "type": "object"
       },
+      "ConfigurationImportPreview": {
+        "properties": {
+          "baseFingerprint": {
+            "type": "string"
+          },
+          "canImport": {
+            "type": "boolean"
+          },
+          "changeStateAndTimeZone": {
+            "type": "boolean"
+          },
+          "currentState": {
+            "type": "string"
+          },
+          "currentTimeZone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incomingState": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incomingTimeZone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ImportRow"
+            },
+            "type": "array"
+          },
+          "sections": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ConfigurationSource"
+          },
+          "stateOrTimeZoneDiffers": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "baseFingerprint",
+          "source",
+          "sections",
+          "currentState",
+          "incomingState",
+          "currentTimeZone",
+          "incomingTimeZone",
+          "stateOrTimeZoneDiffers",
+          "changeStateAndTimeZone",
+          "rows",
+          "canImport"
+        ],
+        "type": "object"
+      },
+      "ConfigurationImportResult": {
+        "properties": {
+          "added": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "changed": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "reset": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "skipped": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "unchanged": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "added",
+          "changed",
+          "reset",
+          "unchanged",
+          "skipped"
+        ],
+        "type": "object"
+      },
+      "ConfigurationSource": {
+        "properties": {
+          "agencyName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agencyName",
+          "state"
+        ],
+        "type": "object"
+      },
       "CreateArrestRequest": {
         "properties": {
           "arrestNum": {
@@ -1214,6 +1372,21 @@
         ],
         "type": "object"
       },
+      "ExportedSetting": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "type": "object"
+      },
       "FindNameMatchesRequest": {
         "properties": {
           "dateOfBirth": {
@@ -1314,6 +1487,102 @@
       "IFormFile": {
         "format": "binary",
         "type": "string"
+      },
+      "ImportConfigurationRequest": {
+        "properties": {
+          "baseFingerprint": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "changeStateAndTimeZone": {
+            "default": false,
+            "type": "boolean"
+          },
+          "document": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AgencyConfigurationDocument"
+              }
+            ]
+          },
+          "sections": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "document",
+          "sections",
+          "baseFingerprint"
+        ],
+        "type": "object"
+      },
+      "ImportRow": {
+        "properties": {
+          "currentValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incomingValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ImportRowKind"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "section": {
+            "type": "string"
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "section",
+          "key",
+          "title",
+          "kind",
+          "currentValue",
+          "incomingValue",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "ImportRowKind": {
+        "enum": [
+          "Add",
+          "Change",
+          "Unchanged",
+          "ResetToDefault",
+          "Skipped",
+          "Refused"
+        ]
       },
       "IncidentArrestLinkDto": {
         "properties": {
@@ -3613,6 +3882,28 @@
         },
         "type": "object"
       },
+      "PreviewConfigurationImportRequest": {
+        "properties": {
+          "changeStateAndTimeZone": {
+            "default": false,
+            "type": "boolean"
+          },
+          "document": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AgencyConfigurationDocument"
+              }
+            ]
+          }
+        },
+        "required": [
+          "document"
+        ],
+        "type": "object"
+      },
       "PrintReportRequest": {
         "properties": {
           "recipient": {
@@ -5874,6 +6165,89 @@
         "summary": "Export the citations list, as filtered and sorted, to CSV",
         "tags": [
           "Prints and exports"
+        ]
+      }
+    },
+    "/api/v1/configuration/export": {
+      "get": {
+        "description": "Every setting the agency stored, and the required ones (AgencyState, TimeZoneId) always, at their effective value; a setting left at its default is absent, which an import takes as the default. A stored value the rules now refuse is left out. Holds no ids, users, records, System or jurisdiction settings, or secrets. Sent as an attachment.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgencyConfigurationDocument"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The agency's configuration as a file, to import into another agency",
+        "tags": [
+          "Configuration"
+        ]
+      }
+    },
+    "/api/v1/configuration/import": {
+      "post": {
+        "description": "All or nothing. A 409 configuration-changed when the agency's configuration changed since the preview (preview again); a 400 with the refused rows under errors, keyed by setting. Every change is audited with the old and new value.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportConfigurationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationImportResult"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Apply a configuration file to the agency, as its preview showed",
+        "tags": [
+          "Configuration"
+        ]
+      }
+    },
+    "/api/v1/configuration/import/preview": {
+      "post": {
+        "description": "Each row is Add, Change, Unchanged, ResetToDefault (stored but absent from the file), Skipped (with the reason) or Refused (with the reason; any refused row stops the import). The file's state and time zone are taken only with changeStateAndTimeZone; otherwise the agency keeps its own and the values are checked against its state. Pass baseFingerprint to the import. A file over 1 MB is refused.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewConfigurationImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationImportPreview"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What importing a configuration file would change in the agency, without changing anything",
+        "tags": [
+          "Configuration"
         ]
       }
     },

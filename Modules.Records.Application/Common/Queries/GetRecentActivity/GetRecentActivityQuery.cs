@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -10,6 +11,7 @@ namespace Modules.Records.Application.Common.Queries.GetRecentActivity;
 /// user's agency regardless of who touched them.
 /// </summary>
 [RequiresPermission(Permissions.RecordsRead)]
+[Audited(AuditKind.List)]
 public sealed record GetRecentActivityQuery(
     Guid UserId,
     Guid JurisdictionId,

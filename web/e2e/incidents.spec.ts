@@ -49,7 +49,7 @@ test('editing under the lock: keyboard shortcuts, a client error in the summary,
   noErrors();
 });
 
-test('a record another user is editing is read only and says so', async ({ browser }) => {
+test('a record another user is editing is read only and says who when Modify is refused', async ({ browser }) => {
   const a = await (await browser.newContext()).newPage();
   const b = await (await browser.newContext()).newPage();
   await signInAsVisitor(a);
@@ -61,7 +61,10 @@ test('a record another user is editing is read only and says so', async ({ brows
   await signInAsVisitor(b);
   await b.goto(url);
   await expect(b.getByText(/Read only while/)).toBeVisible();
-  await expect(b.getByRole('button', { name: /^Modify/ })).toHaveCount(0);
+  await expect(b.getByRole('textbox', { name: 'Description' })).toHaveAttribute('readonly', '');
+  // Modify asks the server, which refuses and names the holder (take-over: lock-takeover.spec.ts).
+  await b.getByRole('button', { name: /^Modify/ }).click();
+  await expect(b.getByRole('alert').filter({ hasText: /is editing this incident/ })).toBeVisible();
   await expect(b.getByRole('textbox', { name: 'Description' })).toHaveAttribute('readonly', '');
 
   await a.getByRole('button', { name: /^Release/ }).click();
