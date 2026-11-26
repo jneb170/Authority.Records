@@ -1,7 +1,7 @@
 // Start a report (Documents/specs/web-incidents.md): the first page of the incident report entered once, in the order
 // of the paper form, then handed to the editor, which takes the lock. The Blazor create page takes numbers,
 // description and charges; time and place are added here too so the officer does not have to find them again.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useController, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -147,9 +147,12 @@ function StartReportForm({ settings }: { settings: AgencySettings }) {
       void navigate({ to: '/incidents/$incidentId', params: { incidentId: destination }, search: { edit: true } });
   }, [leaving, destination, navigate]);
 
+  // Set synchronously, so a second press before the re-render (busy is state, read from this render) cannot POST again.
+  const inFlight = useRef(false);
   const submit = handleSubmit(
     async (values) => {
-      if (busy || uncertain || noId !== undefined) return;
+      if (inFlight.current || busy || uncertain || noId !== undefined) return;
+      inFlight.current = true;
       setBusy(true);
       setProblem(undefined);
       setUnplaced([]);
@@ -171,6 +174,7 @@ function StartReportForm({ settings }: { settings: AgencySettings }) {
           if (!(e instanceof ApiProblem) || e.status >= 500 || e.code === ProblemCodes.serverError) setUncertain(true);
         }
       } finally {
+        inFlight.current = false;
         setBusy(false);
       }
     },
@@ -200,9 +204,16 @@ function StartReportForm({ settings }: { settings: AgencySettings }) {
       />
 
       {noId !== undefined && (
-        <StatusMessage kind="warning" title={`Created as ID ${noId}`}>
-          The report was created, but the server could not read it back, so its time, place and offenses were not saved.{' '}
-          <a href={`/incidents/${noId}`}>Open incident {noId}</a> and add them there.
+        <StatusMessage kind="warning" title={noId > 0 ? `Created as ID ${noId}` : 'Created'}>
+          The report was created, but it could not be read back (your roles may not allow reading it), so its time,
+          place and offenses were not saved.{' '}
+          {noId > 0 ? (
+            <>
+              <a href={`/incidents/${noId}`}>Open incident {noId}</a> and add them there.
+            </>
+          ) : (
+            'Find it among your drafts and add them there.'
+          )}
         </StatusMessage>
       )}
       {problem !== undefined && (
@@ -291,6 +302,7 @@ function StartReportForm({ settings }: { settings: AgencySettings }) {
               onChange={location.onChange}
               canCreate={hasPermission(user, Permissions.locationWrite)}
               agencyState={settings.state}
+              error={formState.errors.locationId?.message}
             />
           </div>
         </section>
@@ -360,9 +372,12 @@ function RecentDrafts({
   userId: string;
   onCheckedThem: () => void;
 }) {
-  const { data, error } = useQuery(
-    incidentListQuery({ status: 'Draft', sort: 'created', desc: true, page: 1, size: 25 }),
-  );
+  // Read afresh every time: a list cached by an earlier uncertain attempt would not show a draft created since.
+  const { data, error } = useQuery({
+    ...incidentListQuery({ status: 'Draft', sort: 'created', desc: true, page: 1, size: 25 }),
+    staleTime: 0,
+    refetchOnMount: 'always',
+  });
   const mine = (data?.page.items ?? []).filter((i) => i.createdBy === userId).slice(0, 5);
   return (
     <StatusMessage

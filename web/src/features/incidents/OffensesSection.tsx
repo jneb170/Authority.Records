@@ -106,15 +106,17 @@ export function OffensesSection({
           id={pickerId}
           label="Add an offense"
           description={
-            occurredOnDate
-              ? `Words, a statute or a code. Charges in effect on ${occurredOnDate}.`
-              : 'Words, a statute or a code. Enter the occurred-on time to see the charges in effect then.'
+            search.isError
+              ? 'Could not search the charges. Try again.'
+              : occurredOnDate
+                ? `Words, a statute or a code. Charges in effect on ${occurredOnDate}.`
+                : 'Words, a statute or a code. Enter the occurred-on time to see the charges in effect then.'
           }
           inputValue={text}
           onInputChange={setText}
           items={results}
           isLoading={search.isFetching || term !== text.trim()}
-          emptyText="No charge matches."
+          emptyText={search.isError ? 'Could not search the charges. Try again.' : 'No charge matches.'}
           getKey={(c) => c.id}
           textValue={(c) =>
             `${c.offenseName}, ${chargeSummary(c)}${isOnReport(c.id, linked ?? [], staged) ? ', already on the report' : ''}`

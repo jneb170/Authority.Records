@@ -21,7 +21,12 @@ async function chooseFirst(page: Page, picker: string, text: string) {
   await box.clear();
   await page.keyboard.type(text);
   // Wait for a result (the list's "Searching…" line is an option to the accessibility tree too).
-  await expect(page.getByRole('option').filter({ hasText: new RegExp(text, 'i') }).first()).toBeVisible();
+  await expect(
+    page
+      .getByRole('option')
+      .filter({ hasText: new RegExp(text, 'i') })
+      .first(),
+  ).toBeVisible();
   await box.press('ArrowDown');
   await box.press('Enter');
 }
@@ -92,7 +97,12 @@ test('in the editor an offense is added and removed with the save, and Escape in
   const box = page.getByRole('combobox', { name: 'Add an offense' });
   await box.focus();
   await page.keyboard.type('assault');
-  await expect(page.getByRole('option').filter({ hasText: /assault/i }).first()).toBeVisible();
+  await expect(
+    page
+      .getByRole('option')
+      .filter({ hasText: /assault/i })
+      .first(),
+  ).toBeVisible();
   await box.press('Escape');
   await box.press('Escape');
   await expect(page.getByText('You are editing')).toBeVisible();
@@ -107,7 +117,11 @@ test('in the editor an offense is added and removed with the save, and Escape in
   await expect(offenses.getByRole('listitem')).toHaveCount(before + 1);
 
   await page.getByRole('button', { name: /^Modify/ }).click();
-  await offenses.getByRole('listitem').last().getByRole('button', { name: /Remove/ }).click();
+  await offenses
+    .getByRole('listitem')
+    .last()
+    .getByRole('button', { name: /Remove/ })
+    .click();
   await expect(offenses).toContainText('To be removed');
   await page.getByRole('button', { name: /^Save/ }).click();
   await expect(page.getByText('Saved.')).toBeVisible();

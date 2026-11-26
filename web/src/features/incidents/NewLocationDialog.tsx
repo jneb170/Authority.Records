@@ -69,6 +69,8 @@ export function NewLocationDialog({ typed, agencyState, onCancel, onChosen }: Ne
   const [problem, setProblem] = useState<unknown>();
   const [matches, setMatches] = useState<Location[]>();
   const [busy, setBusy] = useState(false);
+  /** Set when the location was created but could not be read back: its record number (0 when unknown). */
+  const [unreadable, setUnreadable] = useState<number>();
 
   // The agency's state is the default, through the State picklist's values (as the Blazor modal matches them).
   const defaultStateId = useMemo(
@@ -97,7 +99,7 @@ export function NewLocationDialog({ typed, agencyState, onCancel, onChosen }: Ne
     // The dialog is a portal inside the report's form in the React tree: keep its submit from reaching that form.
     event.preventDefault();
     event.stopPropagation();
-    if (!check() || busy) return;
+    if (!check() || busy || unreadable !== undefined) return;
     setBusy(true);
     setProblem(undefined);
     try {
@@ -121,9 +123,16 @@ export function NewLocationDialog({ typed, agencyState, onCancel, onChosen }: Ne
         commonPlaceName: values.commonPlaceName.trim() || null,
         stateId: chosenState || null,
       };
-      const created = await createLocation(body);
+      // A 201 carries only { recordNumber } when the read-back failed or your roles may create but not read
+      // locations (LocationApiEndpoints.CreateAsync): the location exists, but there is no id to put on the report.
+      const created: unknown = await createLocation(body);
       void queryClient.invalidateQueries({ queryKey: ['locations'] });
-      onChosen(created);
+      if (created && typeof created === 'object' && 'id' in created && typeof created.id === 'string') {
+        onChosen(created as Location);
+      } else {
+        const recordNumber = (created as { recordNumber?: unknown } | undefined)?.recordNumber;
+        setUnreadable(typeof recordNumber === 'number' ? recordNumber : 0);
+      }
     } catch (e) {
       if (e instanceof ApiProblem && e.code === ProblemCodes.validation) {
         const placed: Partial<Record<Field, string>> = {};
@@ -194,9 +203,18 @@ export function NewLocationDialog({ typed, agencyState, onCancel, onChosen }: Ne
               </StatusMessage>
             )}
             {problem !== undefined && <ProblemMessage error={problem} action="Could not create the location" />}
+            {unreadable !== undefined && (
+              <StatusMessage
+                kind="warning"
+                title={unreadable > 0 ? `Location ${unreadable} was created` : 'The location was created'}
+              >
+                It could not be read back, so it was not put on the report. Search for it in the picker, or ask someone
+                who can read locations to add it.
+              </StatusMessage>
+            )}
             <div className={dialogStyles.actions}>
-              <Button onPress={onCancel}>Cancel</Button>
-              <Button type="submit" variant="primary" isDisabled={busy}>
+              <Button onPress={onCancel}>{unreadable !== undefined ? 'Close' : 'Cancel'}</Button>
+              <Button type="submit" variant="primary" isDisabled={busy || unreadable !== undefined}>
                 {matches && matches.length > 0 ? 'Create anyway' : 'Create location'}
               </Button>
             </div>

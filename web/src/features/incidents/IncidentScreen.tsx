@@ -156,11 +156,14 @@ function IncidentEditor({
   // on arrival so the officer lands editing. Both once; the parameter is then dropped so Back and reload do not
   // repeat them.
   const arrived = useRef(false);
+  // Values handed over are the only copy of what the officer entered: leaving asks even when the lock was not taken.
+  const [handedOver, setHandedOver] = useState(false);
   useEffect(() => {
     if (arrived.current) return;
     arrived.current = true;
     const handover = takeHandover(queryClient, incident.id);
     if (handover) {
+      setHandedOver(true);
       form.setValue('occurredOn', handover.values.occurredOn, { shouldDirty: true });
       form.setValue('occurredOnChoice', handover.values.occurredOnChoice, { shouldDirty: true });
       form.setValue('locationId', handover.values.locationId, { shouldDirty: true });
@@ -237,7 +240,7 @@ function IncidentEditor({
 
   // Leaving with unsaved edits asks first, for links inside the app and for closing the tab, also after the lock
   // lapsed or was lost (the values are still on screen, waiting for Modify again).
-  const unsaved = pending && (editing || lock.mode === 'lapsed' || lock.mode === 'lost');
+  const unsaved = pending && (editing || handedOver || lock.mode === 'lapsed' || lock.mode === 'lost');
   const blocker = useBlocker({
     shouldBlockFn: () => unsaved,
     enableBeforeUnload: () => unsaved,
@@ -410,11 +413,11 @@ function IncidentEditor({
             <h2 id="sec-offenses" className={styles.cardTitle}>
               Offenses
             </h2>
-            {charges.error ? (
-              <ProblemMessage error={charges.error} action="Could not load the offenses" />
-            ) : (
+            {charges.error && <ProblemMessage error={charges.error} action="Could not load the offenses" />}
+            {/* Staged charges (from a handover too) stay visible when the linked ones could not be read: the save sends them. */}
+            {(!charges.error || hasStagedCharges(staged)) && (
               <OffensesSection
-                linked={charges.data}
+                linked={charges.error ? [] : charges.data}
                 staged={staged}
                 onAdd={(c) => stage((s) => stageAdd(s, c, charges.data ?? []))}
                 onRemove={(chargeId) => stage((s) => stageRemove(s, chargeId))}

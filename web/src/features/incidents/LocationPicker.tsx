@@ -41,13 +41,17 @@ export function LocationPicker({ id, value, onChange, canCreate, agencyState, er
       <SearchComboBox<Location>
         id={id}
         label={value ? 'Change the location' : 'Location'}
-        description="Type part of the address or the place's name."
+        description={
+          search.isError
+            ? 'Could not search the locations. Try again.'
+            : "Type part of the address or the place's name."
+        }
         error={error}
         inputValue={text}
         onInputChange={setText}
         items={results}
         isLoading={search.isFetching || term !== text.trim()}
-        emptyText="No location matches."
+        emptyText={search.isError ? 'Could not search the locations. Try again.' : 'No location matches.'}
         getKey={(l) => l.id}
         textValue={(l) => `${locationLine(l)}, ${locationSub(l)}, location ${l.recordNumber}`}
         renderItem={(l) => (
