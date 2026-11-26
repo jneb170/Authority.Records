@@ -83,6 +83,11 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
             if (!await roles.RoleExistsAsync(role))
                 await roles.CreateAsync(new IdentityRole(role));
         }
+
+        // The test agencies open incident reports without review (roadmap 1.1); see SetAgencySettingAsync.
+        foreach (var agency in new[] { AgencyA, AgencyB })
+            await SetAgencySettingAsync(agency, Modules.Records.Domain.Common.ConfigurationKeys.ReportApprovalRequired,
+                Modules.Records.Domain.Common.ReportApprovalTypes.None);
     }
 
     /// <summary>
@@ -168,6 +173,29 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         var agencyRole = Modules.Records.Domain.Entities.AgencyRole.Create(JurisdictionId, agencyId, role);
         agencyRole.SetPermissions(permissions, RolePermissions.For(role));
         db.AgencyRoles.Add(agencyRole);
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Test arrangement only: sets an agency setting, as the settings page would. The two test agencies start with
+    /// <c>ReportApprovalRequired</c> = <c>None</c> (roadmap 1.1), so tests that open incident reports through the API
+    /// do so directly, as before review existed; a review test sets it back to <c>Incident,Supplement</c> here.
+    /// </summary>
+    public async Task SetAgencySettingAsync(Guid agencyId, string key, string value)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                .UseSqlite(connection).Options,
+            new FixedTenant(JurisdictionId, agencyId),
+            new NoDispatch());
+        var existing = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.FirstOrDefaultAsync(
+            db.AgencyConfigurations, c => c.AgencyId == agencyId && c.Key == key);
+        if (existing is null)
+            db.AgencyConfigurations.Add(new Modules.Records.Domain.Entities.AgencyConfiguration(JurisdictionId, agencyId, key, value));
+        else
+            existing.Update(value);
         await db.SaveChangesAsync();
     }
 

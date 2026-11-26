@@ -84,11 +84,8 @@ public sealed partial class CaseManagementFlowTests : IDisposable
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         db.Database.EnsureCreated();
 
-        // These flows open reports directly, as before report review (roadmap 1.1), which is tested with the
-        // agency defaults in Review/IncidentReviewFlowTests.
-        foreach (var agency in new[] { AgencyA, AgencyB })
-            db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, agency, ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.None));
-        db.SaveChanges();
+        // These flows open reports directly, as before report review (roadmap 1.1).
+        TestReportApproval.OpenReportsWithoutReview(db, JurisdictionId, AgencyA, AgencyB);
 
         _directory.Add(DetectiveA, AgencyA);
         _directory.Add(DetectiveB, AgencyA);

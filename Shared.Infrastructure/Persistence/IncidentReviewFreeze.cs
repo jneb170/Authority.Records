@@ -17,8 +17,6 @@ namespace Shared.Infrastructure.Persistence;
 /// <list type="bullet">
 /// <item>A save that changes an incident report, or one of its children, while the report waits for review is
 /// refused (<c>incident.review.pending</c>), except the review transition itself.</item>
-/// <item>Each incident it touches in the review flow has its concurrency token moved, so a child write racing a
-/// submit fails on one side instead of slipping past it.</item>
 /// <item>The acting user is recorded as a contributor to each report whose content the save changes: the
 /// contributors since the last approval are among the report's authors, who may not decide its review.</item>
 /// </list>
@@ -168,25 +166,10 @@ internal static class IncidentReviewFreeze
                     "This report is waiting for review, so it can't be changed. Its author can withdraw the submission.");
             }
 
-            if (statusBefore != ReviewStatuses.NotRequired)
-                await MoveConcurrencyTokenAsync(db, tracked, incident.Id, cancellationToken);
         }
 
         await RecordContributorsAsync(db, actor, incidents.Where(i => content.Contains(i.Id))
             .Select(i => (i.Id, i.JurisdictionId, i.AgencyId)).ToList(), cancellationToken);
-    }
-
-    private static async Task MoveConcurrencyTokenAsync(
-        AppDbContext db, EntityEntry<Incident>? tracked, Guid incidentId, CancellationToken cancellationToken)
-    {
-        if (tracked is null)
-        {
-            var incident = await db.Incidents.IgnoreQueryFilters().FirstAsync(i => i.Id == incidentId, cancellationToken);
-            tracked = db.Entry(incident);
-        }
-
-        // UpdateRowVersions gives every modified row a new token; marking it modified is enough.
-        tracked.Property(nameof(Incident.RowVersion)).IsModified = true;
     }
 
     private static async Task RecordContributorsAsync(
