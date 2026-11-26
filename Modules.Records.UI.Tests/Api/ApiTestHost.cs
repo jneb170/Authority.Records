@@ -280,6 +280,19 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         return await command.ExecuteScalarAsync() as string;
     }
 
+    /// <summary>The output log rows (1.7) an agency holds, of one output type.</summary>
+    public async Task<long> RecordOutputCountAsync(Guid agencyId, string outputType, string outcome = "Completed")
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM RecordOutputs WHERE upper(AgencyId) = upper($agency) AND OutputType = $type AND Outcome = $outcome";
+        command.Parameters.AddWithValue("$agency", agencyId.ToString());
+        command.Parameters.AddWithValue("$type", outputType);
+        command.Parameters.AddWithValue("$outcome", outcome);
+        return (long)(await command.ExecuteScalarAsync())!;
+    }
+
     /// <summary>Test arrangement only: soft-deletes a location in the table, as the delete command would.</summary>
     public async Task SoftDeleteLocationAsync(Guid locationId)
     {

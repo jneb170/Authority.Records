@@ -306,6 +306,12 @@ treat as an unknown 4xx is not breaking.
   `GET /api/v1/locations/map-settings` (`location.read`, as the location pages and search are), not on
   `/agency/settings`, which every role reads. The home page's activity map, which Blazor shows to every signed-in
   user, is a different screen and gets its own answer when it is built.
+- **Files.** A route that returns a file (a report PDF, a CSV export: `OutputApiEndpoints`) declares it with
+  `.Produces(200, typeof(IFormFile), "application/pdf")`, which the document gives as a binary string (`byte[]` would
+  read as base64 text), and answers `TypedResults.File(bytes, type, fileName)`, an attachment. One that writes a log
+  row is a `POST` with the antiforgery token even though it changes no record. Their request bodies
+  (`PrintReportRequest`, the `*ExportRequest` records) live beside the routes in `OutputApiEndpoints.cs`, not in
+  `ApiContracts.cs`, so the prints track does not edit the API track's shared files.
 - **Client settings.** A setting a screen needs (a timeout, a format, a required-field list) is added to
   `GetClientSettingsQuery`, read by `GET /api/v1/agency/settings`, with its code default, not given its own route.
 
