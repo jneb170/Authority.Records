@@ -82,6 +82,8 @@ internal sealed class FakeAgencyConfigurationService : IAgencyConfigurationServi
     public Task<IReadOnlyList<AgencyConfigurationDto>> GetAllAsync() => throw new NotImplementedException();
     public Task SetAsync(string key, string value) => throw new NotImplementedException();
     public Task DeleteAsync(string key) => throw new NotImplementedException();
+    public Task<Modules.Records.Application.Configurations.Queries.GetAgencySettings.AgencySettingsView> GetSettingsAsync() => throw new NotImplementedException();
+    public Task ResetAsync(string key) => throw new NotImplementedException();
     public Task<string> GenerateIncidentNumAsync() => throw new NotImplementedException();
     public Task<string> GenerateArrestNumAsync() => throw new NotImplementedException();
     public Task<string> GenerateCitationNumAsync() => throw new NotImplementedException();

@@ -1,3 +1,5 @@
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.DomainEvents;
@@ -123,8 +125,19 @@ public sealed class PicklistItem : AggregateRoot, IMultiTenant
         AddDomainEvent(new PicklistItemUpdatedDomainEvent(Id, Label, SortOrder));
     }
 
+    /// <summary>
+    /// True for an item an agency may relabel but never switch off: the six property roles that are
+    /// NIBRS types of loss (roadmap 1.10, D2). Switching one off would stop that loss being reported,
+    /// which configuration may never do.
+    /// </summary>
+    public bool CannotBeSwitchedOff =>
+        PicklistType == PicklistTypes.PropertyInvolvementRole && PropertyInvolvementRoles.OfficialLossTypes.Contains(Value);
+
     public void Deactivate()
     {
+        if (CannotBeSwitchedOff)
+            throw new DomainException("picklist.locked",
+                "This role is a NIBRS type of loss, so it cannot be switched off. You can change its label.");
         IsActive = false;
         AddDomainEvent(new PicklistItemDeactivatedDomainEvent(Id));
     }
