@@ -302,7 +302,12 @@ public sealed partial class CaseManagementFlowTests
         var report = narratives.Single(n => !n.IsSupplement);
 
         await Send(new UpdateNarrativeContentCommand(mine.Id, "Follow-up", "Canvass done; two witnesses"));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SoftDeleteNarrativeCommand(mine.Id)));
+
+        // The case path never deletes: even holding records.delete, a user without incident.write is refused by the guard.
+        ActAsWithPermissions(DetectiveA, AgencyA, noIncidentWrite.Append(Permissions.RecordsDelete), RoleNames.Investigator);
+        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SoftDeleteNarrativeCommand(mine.Id)));
+        Assert.StartsWith("Deleting or restoring this report's narratives", refused.Message);
+        ActAsWithPermissions(DetectiveA, AgencyA, noIncidentWrite, RoleNames.Investigator);
         Assert.Equal("incident.supplement.author", (await Assert.ThrowsAsync<DomainException>(() => Send(
             new UpdateNarrativeContentCommand(report.Id, "Initial report", "Rewritten")))).Code);
     }

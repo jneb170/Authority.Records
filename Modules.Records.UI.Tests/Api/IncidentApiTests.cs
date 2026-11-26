@@ -92,7 +92,7 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         {
             description = new string('x', 501),
             cfsNum = new string('9', 31),
-            incidentNum = new string('1', 31),
+            incidentNum = new string('1', 451),
             localNum = new string('2', 31),
         });
 
@@ -102,14 +102,14 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         // The property names and messages CreateIncidentCommandValidator gives the UI.
         Assert.Equal("Description must not exceed 500 characters.", errors.GetProperty("Details.Description")[0].GetString());
         Assert.Equal("CFSNum must not exceed 30 characters.", errors.GetProperty("Details.CFSNum")[0].GetString());
-        Assert.Equal("IncidentNum must not exceed 30 characters.", errors.GetProperty("Details.IncidentNum")[0].GetString());
+        Assert.Equal("IncidentNum must not exceed 450 characters.", errors.GetProperty("Details.IncidentNum")[0].GetString());
         Assert.Equal("LocalNum must not exceed 30 characters.", errors.GetProperty("Details.LocalNum")[0].GetString());
     }
 
     [Fact]
     public async Task Save_WithTooLongNumbers_Returns400WithTheValidatorsFieldErrors()
     {
-        // The page's inputs stop at 30 characters; a client is not behind them, so the validator checks (not the database).
+        // The columns stop at 30 characters (450 for the incident number); a client is not behind the page's inputs, so the validator checks, not the database.
         var officer = await host.CreateUserAsync(RoleNames.Officer);
         using var client = await host.SignedInAsync(officer);
         var id = await CreateIncidentAsync(client);
@@ -117,7 +117,7 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
 
         var response = await client.PutAsync($"/api/v1/incidents/{id}", new
         {
-            incidentNum = new string('1', 31),
+            incidentNum = new string('1', 451),
             localNum = new string('2', 31),
             cfsNum = new string('3', 31),
         });
@@ -125,9 +125,13 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var problem = await Problem.ReadAsync(response, HttpStatusCode.BadRequest);
         Assert.Equal("validation", Problem.Code(problem));
         var errors = problem.GetProperty("errors");
-        Assert.Equal("IncidentNum must not exceed 30 characters.", errors.GetProperty("Details.IncidentNum")[0].GetString());
+        Assert.Equal("IncidentNum must not exceed 450 characters.", errors.GetProperty("Details.IncidentNum")[0].GetString());
         Assert.Equal("LocalNum must not exceed 30 characters.", errors.GetProperty("Details.LocalNum")[0].GetString());
         Assert.Equal("CFSNum must not exceed 30 characters.", errors.GetProperty("Details.CFSNum")[0].GetString());
+
+        // An agency's numbering format may make a longer incident number than the page's other numbers; it saves.
+        var longNumber = await client.PutAsync($"/api/v1/incidents/{id}", new { incidentNum = "PLANO-POLICE-INCIDENT-2026-000123" });
+        Assert.Equal(HttpStatusCode.OK, longNumber.StatusCode);
 
         // The description's limit is the domain's, a refusal the incident page shows at the field.
         var description = await Problem.ReadAsync(await client.PutAsync($"/api/v1/incidents/{id}", new

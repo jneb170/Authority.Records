@@ -2746,6 +2746,7 @@
         ]
       },
       "post": {
+        "description": "201 with the record; or with only { recordNumber } when your roles may create but not read it.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3306,6 +3307,7 @@
         ]
       },
       "post": {
+        "description": "201 with the narrative; or with only { recordNumber } when your roles may add narratives but not read them. A supplement is written by the case's primary investigator or a supervisor.",
         "parameters": [
           {
             "in": "path",
@@ -3621,6 +3623,7 @@
         ]
       },
       "post": {
+        "description": "201 with the record; or with only { recordNumber } when your roles may create but not read it.",
         "requestBody": {
           "content": {
             "application/json": {

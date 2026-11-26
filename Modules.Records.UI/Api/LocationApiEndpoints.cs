@@ -36,7 +36,8 @@ public static class LocationApiEndpoints
         locations.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync).Produces<LocationDto>()
             .WithSummary("One location, by its record number (the number in the Locations pages' addresses)");
         locations.MapPost("/", CreateAsync).Produces<LocationDto>(StatusCodes.Status201Created)
-            .WithSummary("Create a location");
+            .WithSummary("Create a location")
+            .WithDescription("201 with the record; or with only { recordNumber } when your roles may create but not read it.");
         locations.MapPut("/{id:guid}", SaveAsync).Produces<LocationDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Save the location's details (requires the lock while someone else may hold it)")
             .WithDescription("Replaces every field in the body; a field left out is cleared.");

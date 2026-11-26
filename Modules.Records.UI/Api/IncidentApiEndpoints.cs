@@ -68,7 +68,8 @@ public static class IncidentApiEndpoints
         incidents.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync).Produces<IncidentDto>()
             .WithSummary("One incident, by its record number (the number in the incident pages' addresses)");
         incidents.MapPost("/", CreateAsync).Produces<IncidentDto>(StatusCodes.Status201Created)
-            .WithSummary("Create a draft incident");
+            .WithSummary("Create a draft incident")
+            .WithDescription("201 with the record; or with only { recordNumber } when your roles may create but not read it.");
         incidents.MapPut("/{id:guid}", SaveAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Save the incident's fields and charge links (requires the lock)");
         incidents.MapDelete("/{id:guid}", DeleteAsync).Produces(StatusCodes.Status204NoContent)
@@ -104,7 +105,9 @@ public static class IncidentApiEndpoints
         incidents.MapGet("/{id:guid}/narratives", ListNarrativesAsync).Produces<IReadOnlyList<NarrativeDto>>()
             .WithSummary("The incident's narratives, in display order");
         incidents.MapPost("/{id:guid}/narratives", AddNarrativeAsync).Produces<NarrativeDto>(StatusCodes.Status201Created)
-            .WithSummary("Add a narrative (or a supplement) to the incident");
+            .WithSummary("Add a narrative (or a supplement) to the incident")
+            .WithDescription("201 with the narrative; or with only { recordNumber } when your roles may add narratives but not read them. "
+                + "A supplement is written by the case's primary investigator or a supervisor.");
 
         incidents.MapGet("/{id:guid}/charges", ListChargesAsync).Produces<IReadOnlyList<RecordChargeDto>>()
             .WithSummary("The charges linked to the incident");

@@ -194,10 +194,10 @@ public static class IncidentNarrativeGuard
             .AsNoTracking()
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .Where(i => i.Id == incidentId)
-            .Select(i => new IncidentState(i.Status, i.IsDeleted, i.LockedByUserId))
+            .Select(i => new IncidentState(i.Status, i.IsDeleted))
             .FirstOrDefaultAsync(cancellationToken);
 
-    private sealed record IncidentState(RecordStatus Status, bool IsDeleted, Guid? LockedByUserId);
+    private sealed record IncidentState(RecordStatus Status, bool IsDeleted);
 
     /// <summary>
     /// An arrest's or citation's narratives change only as its page changes them, in edit mode: by a user who may edit
