@@ -76,7 +76,14 @@ public sealed class ExportLocationListValidator : AbstractValidator<ExportLocati
 
 public sealed class ExportCaseListValidator : AbstractValidator<ExportCaseListCommand>
 {
-    public ExportCaseListValidator() => RuleFor(x => x.Query).NotNull();
+    public ExportCaseListValidator()
+    {
+        RuleFor(x => x.Query).NotNull();
+        // A queue the Cases page offers: not All (the page shows its tabs instead), nor a number that names none.
+        RuleFor(x => x.Query.Queue).IsInEnum().NotEqual(Cases.Queries.GetCases.CaseQueue.All)
+            .When(x => x.Query is not null).OverridePropertyName("Queue")
+            .WithMessage("Choose one of the Cases page's queues.");
+    }
 }
 
 /// <summary>The columns of each list, as the list page shows them, and how its filter reads in the log.</summary>

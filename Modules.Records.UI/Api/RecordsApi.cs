@@ -197,6 +197,7 @@ public static class RecordsApi
         api.MapUserApi();
         api.MapModuleApi();
         api.MapAgencyApi();
+        api.MapOutputApi();
 
         var document = endpoints.MapOpenApi(ApiRoutes.OpenApiDocumentPattern);
         if (!endpoints.ServiceProvider.GetRequiredService<IOptions<ApiOptions>>().Value.OpenApiAnonymous)
