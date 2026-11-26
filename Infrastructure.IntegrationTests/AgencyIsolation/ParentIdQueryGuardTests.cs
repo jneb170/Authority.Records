@@ -7,13 +7,18 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
 using Modules.Records.Application.Cases.Commands.LogCaseActivity;
 using Modules.Records.Application.Cases.Commands.OpenCase;
 using Modules.Records.Application.Charges.Commands.LinkChargeToArrest;
 using Modules.Records.Application.Charges.Commands.LinkChargeToCitation;
 using Modules.Records.Application.Charges.Commands.LinkChargeToIncident;
+using Modules.Records.Application.Citations.Commands.SoftDeleteCitation;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Locations.Commands.SoftDeleteLocation;
+using Modules.Records.Application.Names.Commands.SoftDeleteName;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Domain.Common;
@@ -21,6 +26,7 @@ using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Policies;
+using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
@@ -73,7 +79,8 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
     /// <summary>Text every seeded record of agency B carries, so a leak shows in a result's JSON.</summary>
     private const string Marker = "BRAVO";
 
-    private sealed record AgencyBRecords(Guid IncidentId, Guid ArrestId, Guid CitationId, Guid CaseId, string CfsNumber, Guid PersonId, Guid LocationId);
+    /// <summary>The parent records a pass sends the queries with.</summary>
+    private sealed record ParentRecords(Guid IncidentId, Guid ArrestId, Guid CitationId, Guid CaseId, string CfsNumber, Guid PersonId, Guid LocationId);
 
     [Fact]
     public async Task Every_parent_id_query_sent_with_another_agencys_ids_returns_nothing()
@@ -131,6 +138,87 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
     }
 
+    /// <summary>
+    /// Queries left out of the deleted-parent pass, each with its reason. A deleted shared index record is not
+    /// jurisdiction-wide for what it is (D29): it is absent for everyone who may not see deleted ones (D30), so the
+    /// queries that answer with the index record itself are tried here too.
+    /// </summary>
+    private static readonly HashSet<string> DeletedParentExclusions = new(StringComparer.Ordinal)
+    {
+        "FindNameMatchesQuery",     // search before create: its ExcludeNameId and LocationId are evidence, not a parent
+        "FindPropertyMatchesQuery", // the same for property items (ExcludePropertyItemId)
+    };
+
+    /// <summary>Text every seeded record of agency A carries in the deleted-parent pass.</summary>
+    private const string DeletedMarker = "ALPHA";
+
+    [Fact]
+    public async Task Every_parent_id_query_on_a_deleted_parent_of_the_callers_agency_returns_nothing_without_its_delete_permission()
+    {
+        // Roadmap 1.3, D30: a deleted record is absent, with everything that hangs off it, for a user without its type's
+        // delete permission, wherever it could surface. Agency A's deleted incident, arrest, citation, person and place
+        // each stay linked to live records of agency A (a live arrest on the deleted incident and naming the deleted
+        // person, the deleted arrest and citation on a live incident at the deleted place), so a query that forgot to
+        // check its parent would hand the live records over.
+        var a = await SeedAgencyAParentsToDeleteAsync();
+        var queries = ParentIdQueryTypes(DeletedParentExclusions);
+        var reader = new HashSet<string>(Permissions.Agency.Where(p => !p.EndsWith(".delete", StringComparison.Ordinal)), StringComparer.Ordinal);
+
+        // Control: before the deletes, the same reader gets data from these, so the seed is rich enough to show a leak.
+        ActAs(UserA, AgencyA);
+        ActWith(reader);
+        var seenBefore = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (type, request) in queries.SelectMany(t => Variants(t, a)))
+        {
+            var outcome = await TrySendAsync(request);
+            if (outcome.Result is { } r && !IsEmpty(r))
+                seenBefore.Add(type.Name);
+        }
+        Assert.Superset(new HashSet<string>(StringComparer.Ordinal)
+        {
+            "GetIncidentByIdQuery", "GetArrestByIdQuery", "GetCitationByIdQuery", "GetArrestsByIncidentQuery",
+            "GetCitationsByIncidentQuery", "GetIncidentsByArrestQuery", "GetIncidentsByCitationQuery",
+            "GetChargesByIncidentQuery", "GetChargesByArrestQuery", "GetChargesByCitationQuery",
+            "GetNarrativesByOwnerQuery", "GetInvolvementsByOwnerQuery", "GetReportPersonsQuery",
+            "GetMugshotsByOwnerQuery", "GetIncidentNibrsQuery", "GetCaseFilingsQuery", "GetInvolvementsByIndexEntryQuery",
+            "GetNameLinksQuery", "GetNameProfileQuery",
+        }, seenBefore);
+
+        ActWith(null);
+        await DeleteParentsAsync(a);
+
+        ActWith(reader);
+        var problems = new List<string>();
+        foreach (var type in queries)
+        {
+            var exercised = false;
+            foreach (var request in Variants(type, a).Select(v => v.Request))
+            {
+                var outcome = await TrySendAsync(request);
+                if (outcome.Invalid)
+                    continue;
+                exercised = true;
+
+                if (outcome.Error is { } error)
+                {
+                    if (!IsRefusal(error))
+                        problems.Add($"{Describe(request)} threw {error.GetType().Name}: {error.Message}");
+                    continue;
+                }
+
+                var json = JsonSerializer.Serialize(outcome.Result);
+                if (!IsEmpty(outcome.Result) || json.Contains(DeletedMarker, StringComparison.OrdinalIgnoreCase))
+                    problems.Add($"{Describe(request)} returned data of a deleted parent: {json}");
+            }
+
+            if (!exercised)
+                problems.Add($"{type.Name} was refused as invalid for every value tried, so it was not checked.");
+        }
+        ActWith(null);
+
+        Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
+    }
+
     [Fact]
     public void Every_shared_index_exclusion_names_a_query_by_an_index_id()
     {
@@ -153,12 +241,12 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
         }, names);
     }
 
-    /// <summary>Every query request type of the application with a parent id, minus the shared-index ones.</summary>
-    private static List<Type> ParentIdQueryTypes() =>
+    /// <summary>Every query request type of the application with a parent id, minus <paramref name="excluded"/>.</summary>
+    private static List<Type> ParentIdQueryTypes(IReadOnlySet<string>? excluded = null) =>
         typeof(DependencyInjection).Assembly.GetTypes()
             .Where(t => t is { IsClass: true, IsAbstract: false } && t.Name.EndsWith("Query", StringComparison.Ordinal))
             .Where(t => typeof(IBaseRequest).IsAssignableFrom(t))
-            .Where(t => !SharedIndexQueries.Contains(t.Name))
+            .Where(t => !(excluded ?? SharedIndexQueries).Contains(t.Name))
             .Where(t => t.GetProperties().Any(IsParentId))
             .OrderBy(t => t.Name, StringComparer.Ordinal)
             .ToList();
@@ -168,7 +256,7 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
         && ParentIdSuffixes.Concat(IndexIdSuffixes).Any(s => p.Name.EndsWith(s, StringComparison.Ordinal));
 
     /// <summary>The request built with agency B's ids, once for each owner type when it takes one.</summary>
-    private static IEnumerable<(Type Type, object Request)> Variants(Type type, AgencyBRecords b)
+    private static IEnumerable<(Type Type, object Request)> Variants(Type type, ParentRecords b)
     {
         var constructor = type.GetConstructors().OrderByDescending(c => c.GetParameters().Length).First();
         var parameters = constructor.GetParameters();
@@ -181,7 +269,7 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
         }
     }
 
-    private static object? ValueFor(ParameterInfo p, string? ownerType, AgencyBRecords b)
+    private static object? ValueFor(ParameterInfo p, string? ownerType, ParentRecords b)
     {
         var name = p.Name!;
         if (p.ParameterType == typeof(Guid) || p.ParameterType == typeof(Guid?))
@@ -273,7 +361,7 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
     /// a charge, then opened with a case and a log entry; an arrest and a citation linked to it, each with a charge and
     /// a narrative, and a photo on the arrest.
     /// </summary>
-    private async Task<AgencyBRecords> SeedAgencyBAsync()
+    private async Task<ParentRecords> SeedAgencyBAsync()
     {
         ActAs(UserB, AgencyB);
         const string cfs = "BRAVO-CFS-0001";
@@ -348,6 +436,119 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
         await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.CaseActivityType));
         await Send(new LogCaseActivityCommand(caseId, "WitnessInterview", DateTime.UtcNow.AddHours(-1), "BRAVO interview", null));
 
-        return new AgencyBRecords(incident.Id, arrestId, citationId, caseId, cfs, personId, locationId);
+        return new ParentRecords(incident.Id, arrestId, citationId, caseId, cfs, personId, locationId);
+    }
+
+    /// <summary>
+    /// Agency A's records for the deleted-parent pass: a report to delete with everything that hangs off it (NIBRS
+    /// segments, a narrative, a person, a charge, a case and its log) and a live arrest and citation on it; a draft arrest
+    /// and citation to delete, each with a charge and a narrative (and a photo on the arrest), on a live report at the
+    /// place to delete; and the person to delete, named by the live arrest and on the live report.
+    /// </summary>
+    private async Task<ParentRecords> SeedAgencyAParentsToDeleteAsync()
+    {
+        ActAs(UserA, AgencyA);
+        ActWith(null);
+        const string cfs = "ALPHA-CFS-0001";
+
+        var locationId = await CreateLocationAsync("Alpha St", "Alphaville");
+        var personId = await CreateNameAsync("ALPHAPERSON", "ALPHA", new DateTime(1982, 3, 4));
+        var witnessId = await CreateNameAsync("ALPHAWITNESS", "ALPHA", new DateTime(1983, 4, 5));
+        var suspect = await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect");
+
+        Incident NewIncident(string number, string? cfsNumber) => new IncidentFactory().Create(new CreateIncidentRequest
+        {
+            JurisdictionId = JurisdictionId,
+            AgencyId = AgencyA,
+            Details = new IncidentDetails { IncidentNum = number, Description = "ALPHA incident secret", LocalNum = "ALPHA-L", CFSNum = cfsNumber ?? string.Empty },
+        });
+        var doomed = NewIncident("26-ALPHA1", cfs);
+        var live = NewIncident("26-ALPHA2", null);
+        live.SetLocation(locationId, new UserModificationContext(UserA));
+        await using (var db = CreateDb())
+        {
+            db.Incidents.AddRange(doomed, live);
+            await db.SaveChangesAsync();
+        }
+
+        await Send(new SaveIncidentOffenseCommand(doomed.Id, null, "120", new IncidentOffenseDetails
+        {
+            AttemptedCompleted = "C", OffenderSuspectedOfUsing = ["N"], BiasMotivations = ["88"], LocationType = "13",
+            Weapons = [new NibrsWeapon("12")],
+        }));
+        await Send(new SaveIncidentOffenderCommand(doomed.Id, null, new IncidentOffenderDetails { Age = "30", Sex = "M", Race = "W" }));
+        await Send(new SaveIncidentVictimCommand(doomed.Id, null, new IncidentVictimDetails
+        {
+            VictimType = "I", OffenseCodes = ["120"], Age = "40", Sex = "F", Race = "W", Injuries = ["N"],
+            Relationships = [new NibrsRelationship(1, "ST")],
+        }));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, doomed.Id, "ALPHA report", "ALPHA narrative secret"));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, doomed.Id, witnessId, suspect));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, live.Id, personId, suspect));
+
+        Guid doomedArrestId, doomedCitationId, chargeId;
+        await using (var db = CreateDb())
+        {
+            var charge = new Charge(JurisdictionId, AgencyA, UsStates.Texas, "ALPHA ROBBERY", "Robbery", "A", "Property", "120",
+                OffenseLevel.ClassCMisdemeanor, isCitationEligible: true, "PC", "29.02");
+            DateTime ArrestedAt() => DateTime.SpecifyKind(DateTime.UtcNow.AddDays(-1), DateTimeKind.Unspecified);
+            var doomedArrest = new Arrest(JurisdictionId, AgencyA, witnessId, ArrestedAt(), "ALPHA-AR-1", live.Id);
+            var liveArrest = new Arrest(JurisdictionId, AgencyA, personId, ArrestedAt(), "ALPHA-AR-2", doomed.Id);
+            var doomedCitation = new Citation(JurisdictionId, AgencyA, "ALPHA citation", DateTime.UtcNow.AddDays(-1), "ALPHA-CT-1");
+            var liveCitation = new Citation(JurisdictionId, AgencyA, "ALPHA live citation", DateTime.UtcNow.AddDays(-1), "ALPHA-CT-2");
+            db.Charges.Add(charge);
+            db.Arrests.AddRange(doomedArrest, liveArrest);
+            db.Citations.AddRange(doomedCitation, liveCitation);
+            db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, live.Id, doomedArrest.Id, UserA));
+            db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, doomed.Id, liveArrest.Id, UserA));
+            db.IncidentCitationLinks.Add(new IncidentCitationLink(JurisdictionId, live.Id, doomedCitation.Id, UserA));
+            db.IncidentCitationLinks.Add(new IncidentCitationLink(JurisdictionId, doomed.Id, liveCitation.Id, UserA));
+
+            var photoId = Guid.NewGuid();
+            db.Mugshots.Add(new Mugshot(photoId, JurisdictionId, AgencyA, "alpha.jpg", "image/jpeg", 3,
+                $"{JurisdictionId:N}/{photoId:N}.jpg", $"/mugshots/{photoId:N}", DateTime.UtcNow));
+            db.MugshotLinks.Add(new MugshotLink(JurisdictionId, photoId, MugshotOwnerTypes.Arrest, doomedArrest.Id, UserA, true, 0));
+            await db.SaveChangesAsync();
+            (doomedArrestId, doomedCitationId, chargeId) = (doomedArrest.Id, doomedCitation.Id, charge.Id);
+        }
+
+        await Send(new LinkChargeToIncidentCommand(doomed.Id, chargeId));
+        await Send(new LinkChargeToArrestCommand(doomedArrestId, chargeId));
+        await Send(new LinkChargeToCitationCommand(doomedCitationId, chargeId));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, doomedArrestId, "ALPHA arrest", "ALPHA arrest narrative"));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Citation, doomedCitationId, "ALPHA citation", "ALPHA citation narrative"));
+
+        await using (var db = CreateDb())
+        {
+            var tracked = await db.Incidents.SingleAsync(i => i.Id == doomed.Id);
+            tracked.Open(new UserModificationContext(UserA), new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>()));
+            await db.SaveChangesAsync();
+        }
+
+        var caseId = await Send(new OpenCaseCommand(doomed.Id));
+        await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.CaseActivityType));
+        await Send(new LogCaseActivityCommand(caseId, "WitnessInterview", DateTime.UtcNow.AddHours(-1), "ALPHA interview", null));
+
+        return new ParentRecords(doomed.Id, doomedArrestId, doomedCitationId, caseId, cfs, personId, locationId);
+    }
+
+    /// <summary>Deletes the parents, as their agency's administrator, through the commands where they allow it.</summary>
+    private async Task DeleteParentsAsync(ParentRecords a)
+    {
+        ActAs(UserA, AgencyA);
+        await Send(new SoftDeleteArrestCommand(a.ArrestId));
+        await Send(new SoftDeleteCitationCommand(a.CitationId));
+        await Send(new SoftDeleteNameCommand(a.PersonId));
+        await Send(new SoftDeleteLocationCommand(a.LocationId));
+
+        // Only a draft incident can be deleted now (D31's rule for incidents); one opened with a case and deleted before
+        // that rule, or by maintenance, is deleted in place and projected by its event, as then.
+        await using (var db = CreateDb())
+        {
+            var incident = await db.Incidents.SingleAsync(i => i.Id == a.IncidentId);
+            incident.SoftDelete(UserA);
+            await db.SaveChangesAsync();
+        }
+        await Publish(new IncidentSoftDeletedDomainEvent(a.IncidentId, UserA));
     }
 }

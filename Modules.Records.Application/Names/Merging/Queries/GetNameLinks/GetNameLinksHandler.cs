@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Involvements;
@@ -22,6 +23,11 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
 
     public async Task<IReadOnlyList<NameLinkDto>> Handle(GetNameLinksQuery request, CancellationToken cancellationToken)
     {
+        // A deleted name (roadmap 1.3, D30) is not found for a reader who may not see deleted names, nor are the records
+        // that point at it, as for its list of reports (GetInvolvementsByIndexEntryQuery).
+        if (!await AgencyRecordAccess.CanAccessOwnerAsync(_db, MasterIndexTypes.Name, request.NameId, cancellationToken))
+            return [];
+
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var access = _db.Access;
         var links = new List<NameLinkDto>();
