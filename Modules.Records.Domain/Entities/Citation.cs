@@ -296,22 +296,22 @@ namespace Modules.Records.Domain.Entities
         /// names the zone each is read in, so the audit entry can show it: the new time in the citation's zone now
         /// (<see cref="CourtAppearanceTimeZoneId"/>, else <see cref="TimeZoneId"/>), so call this after
         /// <see cref="UpdateDetails"/>, which may move it; the old time in <paramref name="previousTimeZoneId"/>, the
-        /// zone read before that, or the same zone when it is not given.
+        /// zone read before that. A null previous zone (a citation the #134 backfill has not reached) is kept null, so
+        /// the old time is shown without a zone rather than in one it was never in.
         /// </summary>
         public void RecordCourtAppearanceChange(
             DateTime? previousAppearance,
             DateTime? appearance,
             bool previousDemandedEarlierHearing,
             bool demandedEarlierHearing,
-            string? previousTimeZoneId = null)
+            string? previousTimeZoneId)
         {
             if (previousAppearance == appearance && previousDemandedEarlierHearing == demandedEarlierHearing)
                 return;
 
-            var zone = CourtAppearanceTimeZoneId ?? TimeZoneId;
             AddDomainEvent(new CitationCourtAppearanceChangedDomainEvent(
                 Id, previousAppearance, appearance, previousDemandedEarlierHearing, demandedEarlierHearing,
-                zone, previousTimeZoneId ?? zone));
+                CourtAppearanceTimeZoneId ?? TimeZoneId, previousTimeZoneId));
         }
 
         /// <summary>Sets or clears the linked Master Location Index record for this citation.</summary>

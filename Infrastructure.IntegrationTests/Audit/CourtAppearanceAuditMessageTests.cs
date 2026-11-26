@@ -77,7 +77,20 @@ public sealed class CourtAppearanceAuditMessageTests
             AuditLogEntryFactory.DescribeCourtAppearanceChange(change));
     }
 
+    [Fact]
+    public void AnOldTimeWithNoKnownZone_IsShownAsStored()
+    {
+        // A citation the #134 backfill has not reached has no zone for the old time; it is not given the new one.
+        var change = new CitationCourtAppearanceChangedDomainEvent(
+            Guid.NewGuid(), new DateTime(2026, 12, 1, 9, 0, 0), new DateTime(2026, 12, 8, 9, 0, 0), false, false,
+            CourtAppearanceTimeZoneId: "America/Denver", PreviousCourtAppearanceTimeZoneId: null);
+
+        Assert.Equal(
+            "Court appearance changed from 2026-12-01 09:00 to 2026-12-08 09:00 MST.",
+            AuditLogEntryFactory.DescribeCourtAppearanceChange(change));
+    }
+
     private static string Describe(DateTime? previous, DateTime? appearance, string? zone) =>
         AuditLogEntryFactory.DescribeCourtAppearanceChange(
-            new CitationCourtAppearanceChangedDomainEvent(Guid.NewGuid(), previous, appearance, false, false, zone));
+            new CitationCourtAppearanceChangedDomainEvent(Guid.NewGuid(), previous, appearance, false, false, zone, zone));
 }

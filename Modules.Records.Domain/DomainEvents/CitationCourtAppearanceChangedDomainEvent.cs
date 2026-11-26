@@ -7,7 +7,8 @@ namespace Modules.Records.Domain.DomainEvents;
 /// <see cref="Entities.CitationOffenseDetails.CourtAppearanceDateTime"/>). <see cref="Appearance"/> is read in
 /// <see cref="CourtAppearanceTimeZoneId"/>, the citation's court appearance zone after the change (or its own zone when
 /// it has none); <see cref="PreviousAppearance"/> in <see cref="PreviousCourtAppearanceTimeZoneId"/>, the zone before it,
-/// which differs when the save moved the zone. Payloads written before a zone was carried read both as null.
+/// which differs when the save moved the zone and is null when the old zone is not known. Payloads written before a zone
+/// was carried read both as null.
 /// </summary>
 public sealed record CitationCourtAppearanceChangedDomainEvent(
     Guid CitationId,

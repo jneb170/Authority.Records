@@ -81,7 +81,7 @@ public sealed class CitationTests
         var was = new DateTime(2026, 12, 1, 9, 0, 0);
         var now = new DateTime(2026, 12, 8, 9, 0, 0);
 
-        citation.RecordCourtAppearanceChange(was, now, previousDemandedEarlierHearing: false, demandedEarlierHearing: true);
+        citation.RecordCourtAppearanceChange(was, now, previousDemandedEarlierHearing: false, demandedEarlierHearing: true, previousTimeZoneId: null);
 
         var evt = Assert.Single(citation.DomainEvents.OfType<CitationCourtAppearanceChangedDomainEvent>());
         Assert.Equal(citation.Id, evt.CitationId);
@@ -90,14 +90,13 @@ public sealed class CitationTests
         Assert.Equal(now, evt.Appearance);
         Assert.False(evt.PreviousDemandedEarlierHearing);
         Assert.True(evt.DemandedEarlierHearing);
-        // Without a previous zone, both times are read in the citation's zone.
-        Assert.Equal(evt.CourtAppearanceTimeZoneId, evt.PreviousCourtAppearanceTimeZoneId);
     }
 
     [Fact]
-    public void RecordCourtAppearanceChange_CarriesTheZoneTheOldTimeWasReadIn()
+    public void RecordCourtAppearanceChange_CarriesTheZoneOfEachTime()
     {
-        var citation = CreateCitation();
+        var citation = new Citation(TestJurisdictionId, TestAgencyId, "Speeding", DateTime.UtcNow.AddDays(-1), "CT-100",
+            TimeZoneInfo.FindSystemTimeZoneById("America/Denver"));
         citation.ClearDomainEvents();
 
         citation.RecordCourtAppearanceChange(
@@ -105,7 +104,22 @@ public sealed class CitationTests
 
         var evt = Assert.Single(citation.DomainEvents.OfType<CitationCourtAppearanceChangedDomainEvent>());
         Assert.Equal("America/Chicago", evt.PreviousCourtAppearanceTimeZoneId);
-        Assert.Equal(citation.CourtAppearanceTimeZoneId ?? citation.TimeZoneId, evt.CourtAppearanceTimeZoneId);
+        Assert.Equal("America/Denver", evt.CourtAppearanceTimeZoneId);
+    }
+
+    [Fact]
+    public void RecordCourtAppearanceChange_KeepsAnUnknownOldZoneUnknown()
+    {
+        var citation = new Citation(TestJurisdictionId, TestAgencyId, "Speeding", DateTime.UtcNow.AddDays(-1), "CT-100",
+            TimeZoneInfo.FindSystemTimeZoneById("America/Denver"));
+        citation.ClearDomainEvents();
+
+        citation.RecordCourtAppearanceChange(
+            new DateTime(2026, 12, 1, 9, 0, 0), new DateTime(2026, 12, 8, 9, 0, 0), false, false, previousTimeZoneId: null);
+
+        var evt = Assert.Single(citation.DomainEvents.OfType<CitationCourtAppearanceChangedDomainEvent>());
+        Assert.Null(evt.PreviousCourtAppearanceTimeZoneId);
+        Assert.Equal("America/Denver", evt.CourtAppearanceTimeZoneId);
     }
 
     [Theory]
@@ -117,8 +131,8 @@ public sealed class CitationTests
         citation.ClearDomainEvents();
         var appearance = new DateTime(2026, 12, 1, 9, 0, 0);
 
-        citation.RecordCourtAppearanceChange(appearance, appearance, demanded, demanded);
-        citation.RecordCourtAppearanceChange(null, null, demanded, demanded);
+        citation.RecordCourtAppearanceChange(appearance, appearance, demanded, demanded, null);
+        citation.RecordCourtAppearanceChange(null, null, demanded, demanded, null);
 
         Assert.Empty(citation.DomainEvents);
     }
@@ -130,7 +144,7 @@ public sealed class CitationTests
         citation.ClearDomainEvents();
         var appearance = new DateTime(2026, 12, 1, 9, 0, 0);
 
-        citation.RecordCourtAppearanceChange(appearance, appearance, previousDemandedEarlierHearing: true, demandedEarlierHearing: false);
+        citation.RecordCourtAppearanceChange(appearance, appearance, previousDemandedEarlierHearing: true, demandedEarlierHearing: false, previousTimeZoneId: null);
 
         var evt = Assert.Single(citation.DomainEvents.OfType<CitationCourtAppearanceChangedDomainEvent>());
         Assert.Equal(appearance, evt.Appearance);

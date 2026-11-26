@@ -443,8 +443,9 @@ internal static class AuditLogEntryFactory
     {
         var parts = new List<string>(2);
         var zone = AgencyTimeZone.TryFind(change.CourtAppearanceTimeZoneId, out var found) ? found : null;
-        // The old time in the zone it was read in, which a save that moved the zone leaves behind.
-        var previousZone = AgencyTimeZone.TryFind(change.PreviousCourtAppearanceTimeZoneId ?? change.CourtAppearanceTimeZoneId, out var foundPrevious)
+        // The old time in the zone it was read in, which a save that moved the zone leaves behind; with no zone known
+        // for it, the old time is shown as stored rather than in a zone it was never in.
+        var previousZone = AgencyTimeZone.TryFind(change.PreviousCourtAppearanceTimeZoneId, out var foundPrevious)
             ? foundPrevious
             : null;
 

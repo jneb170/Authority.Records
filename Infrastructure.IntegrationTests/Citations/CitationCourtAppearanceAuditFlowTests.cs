@@ -140,6 +140,34 @@ public sealed class CitationCourtAppearanceAuditFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task ClearingOnlyTheTime_IsAudited_AsTheAppearanceRemoved()
+    {
+        // The offense details stay; only the appearance time is cleared, through the update rather than the removal.
+        var citationId = await CreateCitationAsync();
+        await Send(Save(citationId, FirstAppearance));
+
+        var withoutTime = Save(citationId, FirstAppearance);
+        await Send(withoutTime with { OffenseDetails = withoutTime.OffenseDetails! with { CourtAppearanceDateTime = null } });
+
+        var rows = await AppearanceRowsAsync(citationId);
+        Assert.Equal(2, rows.Count);
+        Assert.Equal($"Court appearance removed (was {Central(FirstAppearance)}).", rows[1].Message);
+    }
+
+    [Fact]
+    public async Task AFirstSaveWithTimeAndDemand_NamesBoth()
+    {
+        var citationId = await CreateCitationAsync();
+
+        await Send(Save(citationId, FirstAppearance, demandedEarlierHearing: true));
+
+        var row = Assert.Single(await AppearanceRowsAsync(citationId));
+        Assert.Equal(
+            $"Court appearance set to {Central(FirstAppearance)}. Defendant demanded an earlier hearing (minimum days to appearance waived).",
+            row.Message);
+    }
+
+    [Fact]
     public async Task ClearingTheOffenseDetails_WithADemand_NamesBoth()
     {
         var citationId = await CreateCitationAsync();
@@ -195,7 +223,7 @@ public sealed class CitationCourtAppearanceAuditFlowTests : IDisposable
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var citation = await db.Citations.SingleAsync(c => c.Id == citationId);
-            citation.RecordCourtAppearanceChange(null, FirstAppearance, false, false);
+            citation.RecordCourtAppearanceChange(null, FirstAppearance, false, false, citation.TimeZoneId);
             await db.SaveChangesAsync();
         }
 
