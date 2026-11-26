@@ -41,6 +41,19 @@ internal sealed class NameMergeLinkView
         _ => true,
     };
 
+    /// <summary>
+    /// The user's agency's filings on a case they can see: a case follows its incident (D30), so a filing on a deleted
+    /// incident's case only for those who may see deleted incidents. Read for <see cref="Permissions.CaseRead"/>
+    /// holders only; the merge preview counts these too.
+    /// </summary>
+    public static IQueryable<CaseFiling> FilingsOnVisibleCases(IApplicationDbContext db, RecordAccess access)
+    {
+        var agencyId = access.AgencyId;
+        var incidents = db.IncidentReadModels.WhereVisibleTo(access);
+        return db.CaseFilings.AsNoTracking()
+            .Where(f => f.AgencyId == agencyId && incidents.Any(i => i.Id == f.IncidentId));
+    }
+
     /// <summary>Looks up, for the current user, the records behind <paramref name="links"/>.</summary>
     public static async Task<NameMergeLinkView> LoadAsync(
         IApplicationDbContext db,
@@ -82,13 +95,10 @@ internal sealed class NameMergeLinkView
 
         var filingIds = Ids(NameMergeEntryKinds.CaseFiling);
         if (filingIds.Count > 0 && access.CanReadCases)
-        {
-            var agencyId = access.AgencyId;
-            Add(NameMergeEntryKinds.CaseFiling, await db.CaseFilings.AsNoTracking()
-                .Where(f => filingIds.Contains(f.Id) && f.AgencyId == agencyId)
+            Add(NameMergeEntryKinds.CaseFiling, await FilingsOnVisibleCases(db, access)
+                .Where(f => filingIds.Contains(f.Id))
                 .Select(f => f.Id)
                 .ToListAsync(cancellationToken));
-        }
 
         // A person on a report goes with the report: the user's agency, a report type they can read, one they can see.
         var involvementIds = Ids(NameMergeEntryKinds.Involvement);

@@ -53,19 +53,38 @@ internal static class AgencyScopeExtensions
     /// Involvements of the agency's reports, only on report types the user can read, and only of names and locations
     /// when the user can read that index. Other indices (vehicles, property) gate their involvements with their own
     /// read permission when they are built.
+    /// <para>
+    /// A person on a report goes with the report (D30): the read model keeps the involvements of a deleted report, so
+    /// a restore brings them back, and they are kept here only for a user who may see that type's deleted records, as
+    /// <c>NameMergeLinkView</c> counts them. <paramref name="db"/> is the context <paramref name="query"/> comes from;
+    /// its reports decide.
+    /// </para>
     /// </summary>
-    public static IQueryable<InvolvementReadModel> WhereVisibleTo(this IQueryable<InvolvementReadModel> query, RecordAccess access)
+    public static IQueryable<InvolvementReadModel> WhereVisibleTo(
+        this IQueryable<InvolvementReadModel> query, RecordAccess access, IApplicationDbContext db)
     {
         var types = access.ReadableReportTypes;
         if (access.AgencyId == Guid.Empty || types.Count == 0)
             return query.Where(_ => false);
 
+        var agencyId = access.AgencyId;
         var names = access.CanReadNames;
         var locations = access.CanReadLocations;
-        return query.Where(x => x.AgencyId == access.AgencyId
-                                && types.Contains(x.OwnerType)
-                                && (names || x.IndexType != MasterIndexTypes.Name)
-                                && (locations || x.IndexType != MasterIndexTypes.Location));
+        query = query.Where(x => x.AgencyId == agencyId
+                                 && types.Contains(x.OwnerType)
+                                 && (names || x.IndexType != MasterIndexTypes.Name)
+                                 && (locations || x.IndexType != MasterIndexTypes.Location));
+
+        // Asked of the read models, which have no query filters to be switched off: the incident's keeps a deleted
+        // incident flagged, and a deleted arrest or citation leaves its own.
+        if (!access.CanSeeDeletedIncidents)
+            query = query.Where(x => x.OwnerType != InvolvementOwnerTypes.Incident
+                                     || db.IncidentReadModels.Any(i => i.Id == x.OwnerId && !i.IsDeleted));
+        if (!access.CanSeeDeletedArrests)
+            query = query.Where(x => x.OwnerType != InvolvementOwnerTypes.Arrest || db.ArrestReadModels.Any(a => a.Id == x.OwnerId));
+        if (!access.CanSeeDeletedCitations)
+            query = query.Where(x => x.OwnerType != InvolvementOwnerTypes.Citation || db.CitationReadModels.Any(c => c.Id == x.OwnerId));
+        return query;
     }
 
     /// <summary>The shared name index, for users who can read names.</summary>

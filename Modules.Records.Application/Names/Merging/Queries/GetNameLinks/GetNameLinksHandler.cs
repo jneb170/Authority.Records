@@ -94,7 +94,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
         var involvementRows = await _db.InvolvementReadModels
             .AsNoTracking()
             .Where(i => i.JurisdictionId == jurisdictionId && i.IndexType == MasterIndexTypes.Name && i.IndexEntryId == request.NameId)
-            .WhereVisibleTo(access)
+            .WhereVisibleTo(access, _db)
             .ToListAsync(cancellationToken);
         var involvements = await InvolvementDtoMapper.ToDtosAsync(_db, involvementRows, cancellationToken);
         links.AddRange(involvements

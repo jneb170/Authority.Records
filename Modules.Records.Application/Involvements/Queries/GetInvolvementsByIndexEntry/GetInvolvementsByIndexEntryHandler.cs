@@ -37,7 +37,7 @@ public sealed class GetInvolvementsByIndexEntryHandler
             .Where(x => x.JurisdictionId == jurisdictionId
                         && x.IndexType == request.IndexType
                         && x.IndexEntryId == request.IndexEntryId)
-            .WhereVisibleTo(_dbContext.Access)
+            .WhereVisibleTo(_dbContext.Access, _dbContext)
             .OrderByDescending(x => x.InvolvedOn ?? x.LinkedAtUtc)
             .ThenByDescending(x => x.LinkedAtUtc)
             .ToListAsync(cancellationToken);

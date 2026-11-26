@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
 using Modules.Records.Application.Names.Commands.RestoreName;
@@ -217,6 +218,39 @@ public sealed class NameMergeFlowTests : MasterIndexHarness
         var none = (await Send(new GetNameMergePreviewQuery(await NumberOf(a), await NumberOf(b))))!;
         Assert.Equal(((int?)null, (int?)null), (none.Second.Citations, none.Second.Involvements));
         ActWith(null);
+    }
+
+    [Fact]
+    public async Task Preview_counts_a_person_on_a_deleted_report_only_for_those_who_may_see_it_as_the_merge_does()
+    {
+        // Roadmap 1.3, D30 and D35: the involvement read model keeps the people on a deleted report, so a restore brings
+        // them back. The preview counts them only for a reviewer who may see deleted incidents, as the merge's own count
+        // of the links it moved does, so the two agree and neither tells the reviewer about a deleted report.
+        var a = await CreateNameAsync("Carter", "Marcus", Dob);
+        var b = await CreateNameAsync("Karter", "Marcus", Dob);
+        var witness = await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness");
+        var live = await CreateIncidentAsync();
+        var deleted = await CreateIncidentAsync(open: false);
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, live, b, witness));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, deleted, b, witness));
+        await Send(new SoftDeleteIncidentCommand(deleted));
+
+        // The administrator holds incident.delete.
+        Assert.Equal(2, (await Send(new GetNameMergePreviewQuery(await NumberOf(a), await NumberOf(b))))!.Second.Involvements);
+
+        // A reviewer without it sees one report, in the preview, in the name's links and in the merge's result.
+        ActWith(new HashSet<string>(RolePermissions.For(RoleNames.Admin).Where(p => !p.EndsWith(".delete", StringComparison.Ordinal))));
+        var preview = (await Send(new GetNameMergePreviewQuery(await NumberOf(a), await NumberOf(b))))!;
+        Assert.Equal(1, preview.Second.Involvements);
+        Assert.Single(await Send(new GetNameLinksQuery(b)), l => l.RecordType == NameLinkRecordTypes.Involvement);
+
+        var result = await MergeAsync(a, b);
+        Assert.Equal(preview.Second.Involvements, result.ReportLinksMoved);
+        ActWith(null);
+
+        // Both people moved, the deleted report's included.
+        await using var db = CreateDb();
+        Assert.Equal(2, await db.NameInvolvements.CountAsync(i => i.NameId == a));
     }
 
     [Fact]
