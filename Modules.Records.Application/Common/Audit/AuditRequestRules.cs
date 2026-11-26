@@ -25,12 +25,41 @@ public sealed class AuditRequestRule
         if (attribute?.SubjectKey is { } key)
             _subjectKey = requestType.GetProperty(key, BindingFlags.Public | BindingFlags.Instance);
 
-        IsQuery = NamespaceSegments(requestType).Contains("Queries");
+        IsQuery = ReadsOnly(requestType);
     }
 
     /// <summary>The parts of a request's namespace: an Admin request lives under a <c>Queries</c> or <c>Commands</c> one.</summary>
     public static IReadOnlyList<string> NamespaceSegments(Type requestType) =>
         (requestType.Namespace ?? string.Empty).Split('.');
+
+    /// <summary>
+    /// True for a request under a <c>Queries</c> namespace, or, under neither a <c>Queries</c> nor a <c>Commands</c>
+    /// one (a feature folder such as <c>Configurations.Transfer</c>), for one whose name ends in <c>Query</c>.
+    /// </summary>
+    public static bool ReadsOnly(Type requestType)
+    {
+        var segments = NamespaceSegments(requestType);
+        if (segments.Contains("Queries"))
+            return true;
+        if (segments.Contains("Commands"))
+            return false;
+        return requestType.Name.EndsWith("Query", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Whether the request's namespace says it is a query or a command (exactly one of <c>Queries</c> and
+    /// <c>Commands</c>), or, under neither, its name does (it ends in <c>Query</c> or in <c>Command</c>).
+    /// </summary>
+    public static bool HasDirection(Type requestType)
+    {
+        var segments = NamespaceSegments(requestType);
+        var queries = segments.Contains("Queries");
+        var commands = segments.Contains("Commands");
+        if (queries || commands)
+            return queries ^ commands;
+        return requestType.Name.EndsWith("Query", StringComparison.Ordinal)
+            ^ requestType.Name.EndsWith("Command", StringComparison.Ordinal);
+    }
 
     public static AuditRequestRule For(Type requestType) => Rules.GetOrAdd(requestType, static t => new AuditRequestRule(t));
 
@@ -43,7 +72,7 @@ public sealed class AuditRequestRule
 
     public string? Subject { get; }
 
-    /// <summary>True for a request under a <c>Queries</c> namespace: how an <see cref="AuditKind.Admin"/> read is told from a write.</summary>
+    /// <summary>True for a query (<see cref="ReadsOnly"/>): how an <see cref="AuditKind.Admin"/> read is told from a write.</summary>
     public bool IsQuery { get; }
 
     /// <summary>True when the request only reads, so a failed audit write refuses it (D9).</summary>

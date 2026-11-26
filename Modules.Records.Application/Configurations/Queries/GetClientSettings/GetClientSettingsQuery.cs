@@ -1,8 +1,7 @@
 using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
-using Modules.Records.Application.Common;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Incidents;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -62,42 +61,24 @@ public sealed class GetClientSettingsHandler(
     IAgencyNameLookup agencyNames)
     : IRequestHandler<GetClientSettingsQuery, ClientSettingsDto>
 {
-    private static readonly string[] Keys =
-    [
-        ConfigurationKeys.TimeZoneId,
-        ConfigurationKeys.AgencyState,
-        ConfigurationKeys.TimeDisplayFormat,
-        ConfigurationKeys.AmbiguousLocalTime,
-        ConfigurationKeys.NonexistentLocalTime,
-        ConfigurationKeys.LockTimeoutSeconds,
-        ConfigurationKeys.NarrativeLockTimeoutSeconds,
-        ConfigurationKeys.IncidentRequiredFields,
-    ];
-
     public async Task<ClientSettingsDto> Handle(GetClientSettingsQuery request, CancellationToken cancellationToken)
     {
         var agencyId = tenantProvider.GetAgencyId();
-        var values = await db.AgencyConfigurations.AsNoTracking()
-            .Where(c => c.AgencyId == agencyId && Keys.Contains(c.Key))
-            .Select(c => new { c.Key, c.Value })
-            .ToListAsync(cancellationToken);
-        string? Value(string key) => values.FirstOrDefault(v => v.Key == key)?.Value;
-
-        var narrativeSeconds = int.TryParse(Value(ConfigurationKeys.NarrativeLockTimeoutSeconds), out var n) && n > 0
-            ? n
-            : ConfigurationKeys.DefaultNarrativeLockTimeoutSeconds;
+        // Each value as the settings catalog resolves it: the agency's when set and valid, as its reader takes it,
+        // otherwise the recommended default (roadmap 1.26).
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
 
         return new ClientSettingsDto(
             AgencyId: agencyId,
             AgencyName: agencyId == Guid.Empty ? null : await agencyNames.GetNameAsync(agencyId, cancellationToken),
-            TimeZoneId: AgencyTimeZone.IanaId(AgencyTimeZone.FromConfigValue(Value(ConfigurationKeys.TimeZoneId))),
-            State: StateProfile.FromConfigValue(Value(ConfigurationKeys.AgencyState)).Code,
-            TimeDisplayFormat: TimeDisplayFormats.Normalize(Value(ConfigurationKeys.TimeDisplayFormat)),
-            AmbiguousLocalTime: AmbiguousLocalTimeModes.Normalize(Value(ConfigurationKeys.AmbiguousLocalTime)),
-            NonexistentLocalTime: NonexistentLocalTimeModes.Normalize(Value(ConfigurationKeys.NonexistentLocalTime)),
-            LockTimeoutSeconds: (int)LockTimeout.FromConfigValue(Value(ConfigurationKeys.LockTimeoutSeconds)).TotalSeconds,
-            NarrativeLockTimeoutSeconds: narrativeSeconds,
-            IncidentRequiredFields: IncidentReportRequirements.FromSetting(Value(ConfigurationKeys.IncidentRequiredFields)),
+            TimeZoneId: settings.Effective(ConfigurationKeys.TimeZoneId)!,
+            State: settings.State.Code,
+            TimeDisplayFormat: settings.Effective(ConfigurationKeys.TimeDisplayFormat)!,
+            AmbiguousLocalTime: settings.Effective(ConfigurationKeys.AmbiguousLocalTime)!,
+            NonexistentLocalTime: settings.Effective(ConfigurationKeys.NonexistentLocalTime)!,
+            LockTimeoutSeconds: settings.EffectiveInt(ConfigurationKeys.LockTimeoutSeconds),
+            NarrativeLockTimeoutSeconds: settings.EffectiveInt(ConfigurationKeys.NarrativeLockTimeoutSeconds),
+            IncidentRequiredFields: IncidentReportRequirements.FromSetting(settings.Effective(ConfigurationKeys.IncidentRequiredFields)),
             Hotkeys: await HotkeysAsync(cancellationToken));
     }
 

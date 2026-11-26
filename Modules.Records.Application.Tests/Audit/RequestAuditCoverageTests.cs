@@ -97,9 +97,9 @@ public sealed partial class RequestAuditCoverageTests
         if (audited?.Kind != AuditKind.Admin)
             return;
 
-        var segments = AuditRequestRule.NamespaceSegments(request);
-        Assert.True(segments.Contains("Queries") ^ segments.Contains("Commands"),
-            $"{request.Name} is Admin but not in exactly one of a Queries or a Commands namespace.");
+        Assert.True(AuditRequestRule.HasDirection(request),
+            $"{request.Name} is Admin, but neither its namespace (exactly one of Queries and Commands) nor, outside both, " +
+            "its name (ending in Query or Command) says whether it reads or writes.");
     }
 
     [Theory]
