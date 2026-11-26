@@ -59,7 +59,13 @@ public static class CitationApiEndpoints
         var citations = api.MapGroup("/citations").WithTags("Citations");
 
         citations.MapGet("/", ListAsync).Produces<PagedResult<CitationDto>>()
-            .WithSummary("One page of the agency's citations, filtered and sorted as on the Citations list");
+            .WithSummary("One page of the agency's citations, filtered and sorted as on the Citations list")
+            .WithDescription("Filters that carry no typed text only. To search the description, POST /citations/search: typed search "
+                + "text never travels in a URL, which proxies, browser history and the audit trail keep.");
+        citations.MapPost("/search", SearchAsync).Produces<PagedResult<CitationDto>>()
+            .WithSummary("One page of the agency's citations, searched by description and filtered and sorted as on the Citations list")
+            .WithDescription("The list's filters, with the typed description search, in the body (with the antiforgery token) rather "
+                + "than the URL.");
         citations.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<CitationDto>()
             .WithSummary("One citation");
         citations.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync).Produces<CitationDto>()
@@ -108,7 +114,9 @@ public static class CitationApiEndpoints
         citations.MapGet("/{id:guid}/charges", ListChargesAsync).Produces<IReadOnlyList<RecordChargeDto>>()
             .WithSummary("The charges on the citation");
         citations.MapGet("/{id:guid}/incidents", ListIncidentsAsync).Produces<IReadOnlyList<IncidentCitationLinkDto>>()
-            .WithSummary("The incidents the citation is linked to");
+            .WithSummary("The incidents the citation is linked to")
+            .WithDescription("Refused (403) when your roles cannot read incidents, or the agency switched incidents off: "
+                + "the list is withheld rather than returned empty.");
         citations.MapGet("/{id:guid}/narratives", ListNarrativesAsync).Produces<IReadOnlyList<NarrativeDto>>()
             .WithSummary("The citation's narratives, in display order");
         citations.MapPost("/{id:guid}/narratives", AddNarrativeAsync).Produces<NarrativeDto>(StatusCodes.Status201Created)
@@ -124,19 +132,30 @@ public static class CitationApiEndpoints
 
     private const string GetRouteName = "api.v1.citations.get";
 
-    private static async Task<PagedResult<CitationDto>> ListAsync([AsParameters] CitationListParameters parameters, ISender sender, CancellationToken ct)
+    private static Task<PagedResult<CitationDto>> ListAsync([AsParameters] CitationListParameters parameters, ISender sender, CancellationToken ct) =>
+        PageAsync(null, parameters.IssuedFrom, parameters.IssuedTo, parameters.IsIssued, parameters.NeedsCorrection,
+            parameters.Sort, parameters.Descending, parameters.Page, parameters.PageSize, sender, ct);
+
+    private static Task<PagedResult<CitationDto>> SearchAsync(CitationSearchRequest request, ISender sender, CancellationToken ct) =>
+        PageAsync(NullIfBlank(request.DescriptionContains), request.IssuedFrom, request.IssuedTo, request.IsIssued, request.NeedsCorrection,
+            request.Sort, request.Descending, request.Page, request.PageSize, sender, ct);
+
+    /// <summary>The Citations list's page query, with the defaults the page applies.</summary>
+    private static async Task<PagedResult<CitationDto>> PageAsync(
+        string? descriptionContains, DateOnly? issuedFrom, DateOnly? issuedTo, bool? isIssued, bool? needsCorrection,
+        string? sort, bool? descending, int? page, int? pageSize, ISender sender, CancellationToken ct)
     {
-        var page = await sender.Send(new GetCitationsPageQuery(
-            NullIfBlank(parameters.DescriptionContains),
-            parameters.IssuedFrom?.ToDateTime(TimeOnly.MinValue),
-            parameters.IssuedTo?.ToDateTime(TimeOnly.MinValue),
-            parameters.IsIssued,
-            parameters.Sort ?? CitationListSortFields.RecordNumber,
-            parameters.Descending ?? true,
-            parameters.Page ?? 1,
-            parameters.PageSize ?? ListPaging.DefaultPageSize,
-            parameters.NeedsCorrection ?? false), ct);
-        return page with { Items = page.Items.Select(ApiSnapshots.Mask).ToList() };
+        var result = await sender.Send(new GetCitationsPageQuery(
+            descriptionContains,
+            issuedFrom?.ToDateTime(TimeOnly.MinValue),
+            issuedTo?.ToDateTime(TimeOnly.MinValue),
+            isIssued,
+            sort ?? CitationListSortFields.RecordNumber,
+            descending ?? true,
+            page ?? 1,
+            pageSize ?? ListPaging.DefaultPageSize,
+            needsCorrection ?? false), ct);
+        return result with { Items = result.Items.Select(ApiSnapshots.Mask).ToList() };
     }
 
     private static async Task<IResult> GetAsync(Guid id, ISender sender, CancellationToken ct) =>
@@ -282,8 +301,10 @@ public static class CitationApiEndpoints
     private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }
 
-/// <summary>The Citations list's filters, sort and page as query string values. Every one is optional.</summary>
-/// <param name="DescriptionContains">Contained in the description, ignoring case.</param>
+/// <summary>
+/// The Citations list's filters that carry no typed text, its sort and its page, as query string values. Every one is
+/// optional. The description search is <see cref="CitationSearchRequest"/>'s, in a POST body.
+/// </summary>
 /// <param name="IssuedFrom">Dated on or after this date (<c>2026-11-01</c>).</param>
 /// <param name="IssuedTo">Dated on or before this date (the whole day).</param>
 /// <param name="IsIssued">Only issued (true) or only not yet issued (false) citations; left out, both.</param>
@@ -292,6 +313,28 @@ public static class CitationApiEndpoints
 /// <param name="Page">1-based. A page past the last returns the last page.</param>
 /// <param name="PageSize">Rows per page, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>
 public sealed record CitationListParameters(
+    DateOnly? IssuedFrom = null,
+    DateOnly? IssuedTo = null,
+    bool? IsIssued = null,
+    bool? NeedsCorrection = null,
+    string? Sort = null,
+    bool? Descending = null,
+    int? Page = null,
+    int? PageSize = null);
+
+/// <summary>
+/// The Citations list's search, filters, sort and page, as the body of <c>POST /citations/search</c>: typed search text
+/// never travels in a URL. Every field is optional; the filters mean what <see cref="CitationListParameters"/>' do.
+/// </summary>
+/// <param name="DescriptionContains">Contained in the description, ignoring case.</param>
+/// <param name="IssuedFrom">Dated on or after this date (<c>2026-11-01</c>).</param>
+/// <param name="IssuedTo">Dated on or before this date (the whole day).</param>
+/// <param name="IsIssued">Only issued (true) or only not yet issued (false) citations; left out, both.</param>
+/// <param name="NeedsCorrection">Only issued citations that lack an element the law requires (they print as not valid).</param>
+/// <param name="Sort">One of <see cref="CitationListSortFields"/>: num (the default), citationnum, description, issuedate, issued.</param>
+/// <param name="Page">1-based. A page past the last returns the last page.</param>
+/// <param name="PageSize">Rows per page, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>
+public sealed record CitationSearchRequest(
     string? DescriptionContains = null,
     DateOnly? IssuedFrom = null,
     DateOnly? IssuedTo = null,

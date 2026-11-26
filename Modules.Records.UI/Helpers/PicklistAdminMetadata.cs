@@ -25,7 +25,6 @@ public static class PicklistAdminMetadata
         PicklistTypes.ScarMarkTattooType => "Scar, Mark or Tattoo Type",
         PicklistTypes.ScarMarkTattooLocation => "Scar, Mark or Tattoo Location",
         PicklistTypes.VehiclePersonRole => "Vehicle Person Role",
-        PicklistTypes.InvestigativeUnit => "Investigative Unit",
         PicklistTypes.CaseActivityType => "Case Activity Type",
         PicklistTypes.ProsecutorOffice => "Prosecutor Office",
         PicklistTypes.FilingChecklistItem => "Filing Checklist Item",
@@ -85,7 +84,6 @@ public static class PicklistAdminMetadata
         PicklistTypes.GunMake => "NCIC gun make codes (MAK). Load them from the NCIC code table on the list's page.",
         PicklistTypes.ArticleType => "NCIC article type codes (TYP). Load them from the NCIC code table on the list's page.",
         PicklistTypes.OrganizationType => "Kinds of organization: gang, club, school, government body, other agency.",
-        PicklistTypes.InvestigativeUnit => "Investigative units a case can be routed to, such as property crimes or crimes against persons.",
         PicklistTypes.CaseActivityType => "Kinds of logged case work and tasks: victim contact, canvass, lab submission and so on.",
         PicklistTypes.ProsecutorOffice => "Prosecutor's offices the agency files cases with, such as the county or district attorney.",
         PicklistTypes.FilingChecklistItem => "What a prosecutor's filing packet must include beyond what the RMS generates: probable cause affidavit, lab results, media index and so on.",
@@ -117,7 +115,7 @@ public static class PicklistAdminMetadata
             or PicklistTypes.SpeedBand or PicklistTypes.MovementViolation or PicklistTypes.ParkingViolation
             or PicklistTypes.EnvironmentFactor or PicklistTypes.CollisionConfiguration or PicklistTypes.IncidentSeverity
             or PicklistTypes.AreaType or PicklistTypes.HighwayType
-            or PicklistTypes.InvestigativeUnit or PicklistTypes.CaseActivityType
+            or PicklistTypes.CaseActivityType
             or PicklistTypes.ProsecutorOffice or PicklistTypes.FilingChecklistItem
             => "records",
         _ => "other"

@@ -169,7 +169,7 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
     from a clean view, so a take-over never starts with stale values and nothing typed is dropped without the user
     choosing.
   - `classicHref` (the classic page, for take-over) is shown only for a record type the API cannot take over yet
-    (citations); a screen may keep passing it.
+    (every record type in the API can today, citations included); a screen may keep passing it.
 - The record decides who may edit: `canEdit` is the permission (`hasPermission`) and the lifecycle state, and the
   server still refuses what it must.
 

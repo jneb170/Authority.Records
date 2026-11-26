@@ -10,6 +10,8 @@ public sealed class IncidentReadModel
     public long    RecordNumber   { get; private set; }
     public Guid    JurisdictionId { get; private set; }
     public Guid    AgencyId       { get; private set; }
+    /// <summary>The unit the record belongs to (roadmap 1.3), copied from the record.</summary>
+    public Guid? OwningUnitId { get; private set; }
 
     // Flat EF columns — kept for SQL filtering/sorting. Update these when adding a new field.
     public string IncidentNum { get; private set; } = string.Empty;
@@ -77,13 +79,14 @@ public sealed class IncidentReadModel
     }
 
     /// <summary>
-    /// The incident as the reader may see it: the counts of linked arrests and citations are 0 for a reader who
-    /// cannot read that record type (roadmap 1.3), so the list does not tell them what they cannot open.
+    /// The incident as the reader may see it: the counts of linked arrests and citations are withheld (null) from a
+    /// reader who cannot read that record type (roadmap 1.3), so the list neither tells them what they cannot open
+    /// nor says "none" when there are some.
     /// </summary>
     public IncidentDto ToDto(Abstractions.RecordAccess access) => ToDto() with
     {
-        ArrestCount = access.CanReadArrests ? ArrestCount : 0,
-        CitationCount = access.CanReadCitations ? CitationCount : 0,
+        ArrestCount = access.CanReadArrests ? ArrestCount : null,
+        CitationCount = access.CanReadCitations ? CitationCount : null,
     };
 
     /// <summary>
@@ -156,4 +159,7 @@ public sealed class IncidentReadModel
     // Taking or releasing the lock is not an edit: UpdatedAtUtc and ModifiedBy keep describing the last change.
     public void ApplyLockAcquired(Guid userId)             { IsLocked = true;  LockedByUserId = userId; }
     public void ApplyLockReleased()                        { IsLocked = false; LockedByUserId = null; }
+
+    /// <summary>Copies the record's owning unit (roadmap 1.3).</summary>
+    public void ApplyOwningUnit(Guid? unitId) => OwningUnitId = unitId;
 }

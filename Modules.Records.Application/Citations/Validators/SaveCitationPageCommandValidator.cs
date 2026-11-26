@@ -20,7 +20,12 @@ public sealed class SaveCitationPageCommandValidator : AbstractValidator<SaveCit
 
         // The citation number's column, which the page's input bounds (1.25 slice C).
         RuleFor(x => x.CitationNum)
-            .MaximumLength(50).WithMessage("Citation number must not exceed 50 characters.");
+            .MaximumLength(50).WithMessage("Citation number must not exceed 50 characters.")
+            // An issued citation's number identifies the charging document the defendant holds: a save cannot blank it
+            // (1.25 slice C; a client that leaves the field out would otherwise clear it).
+            .MustAsync(async (cmd, number, cancellationToken) =>
+                !string.IsNullOrWhiteSpace(number) || dbFactory is null || !await IsIssuedAsync(dbFactory, cmd.CitationId, cancellationToken))
+            .WithMessage("An issued citation keeps its citation number.");
 
         // The citation page marks the court required when the agency's Court picklist setting says so (1.25 slice C:
         // the page's rule, held here so every client meets it, as for the arrest type).
@@ -142,6 +147,13 @@ public sealed class SaveCitationPageCommandValidator : AbstractValidator<SaveCit
         RuleFor(x => x.EntryTimeZoneId)
             .Must(EntryTimeZone.IsValid)
             .WithMessage(EntryTimeZone.InvalidMessage);
+    }
+
+    /// <summary>Whether the citation has been issued.</summary>
+    private static async Task<bool> IsIssuedAsync(IApplicationDbContextFactory dbFactory, Guid citationId, CancellationToken cancellationToken)
+    {
+        await using var lease = dbFactory.Create();
+        return await lease.Context.Citations.AnyAsync(c => c.Id == citationId && c.IsIssued, cancellationToken);
     }
 
     /// <summary>Whether the agency the citation belongs to requires a court (its <see cref="PicklistTypes.Court"/> setting).</summary>

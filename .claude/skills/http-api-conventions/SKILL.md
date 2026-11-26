@@ -244,8 +244,10 @@ between (1.25 PR 5).
   Where the record's state leaves no lock to take (a closed
   arrest cannot be locked) and the change cannot be undone, the command requires the
   caller's own live lock instead (`RecordLockRules.EnsureHeldByCaller`,
-  `record.lock.required`): an arrest's archive, a citation's issue,
-  and a save of an issued citation (the charging document the defendant holds).
+  `record.lock.required`): an arrest's archive. A citation's issue, and a save of an issued citation (the
+  charging document the defendant holds), need the caller's own lock in the aggregate (`Citation.Issue`,
+  `UpdateDetails`), as a save past Draft does: another user's lock is `record.lock.ownership`, which brings the
+  take-over notice.
 - **Soft delete is `DELETE /{id}`** (204), restore `POST /{id}/restore`, under the type's
   delete permission. A deleted incident still reads, with `isDeleted` set, because the
   incident page shows it read-only and its read model keeps it; a deleted arrest, citation, name,

@@ -146,6 +146,7 @@ public sealed class CitationIssueRequirementsTests
     {
         var citation = NewCitation();
         var context = new UserModificationContext(Guid.NewGuid());
+        citation.AcquireLock(context, TimeSpan.FromMinutes(15));
 
         var ex = Assert.Throws<CitationNotReadyToIssueException>(() =>
             citation.Issue(context, CitationIssueTestData.CompleteFacts(IssuedAt) with { HasOfficerName = false, HasViolationStatute = false }, CitationIssuePolicy.Default));
@@ -164,12 +165,40 @@ public sealed class CitationIssueRequirementsTests
     {
         var citation = NewCitation();
         var context = new UserModificationContext(Guid.NewGuid());
+        citation.AcquireLock(context, TimeSpan.FromMinutes(15));
         citation.UpdateDetails(citation.Description, IssuedAt, Guid.NewGuid(), citation.CitationNum, null, context);
 
         citation.Issue(context, CitationIssueTestData.CompleteFacts(IssuedAt), CitationIssuePolicy.Default);
 
         Assert.True(citation.IsIssued);
         Assert.Single(citation.DomainEvents.OfType<CitationIssuedDomainEvent>());
+    }
+
+    [Fact]
+    public void Issue_AndACorrectionOnceIssued_NeedTheCallersOwnLock()
+    {
+        // 1.25 slice C: issuing cannot be undone, and an issued citation is the charging document the defendant holds.
+        // The page does both only in Modify; a draft no one holds may still be changed without the lock.
+        var citation = NewCitation();
+        var holder = new UserModificationContext(Guid.NewGuid());
+        var other = new UserModificationContext(Guid.NewGuid());
+        citation.UpdateDetails(citation.Description, IssuedAt, Guid.NewGuid(), citation.CitationNum, null, holder);
+
+        Assert.Equal("record.lock.required", Assert.Throws<DomainException>(() =>
+            citation.Issue(holder, CitationIssueTestData.CompleteFacts(IssuedAt), CitationIssuePolicy.Default)).Code);
+
+        citation.AcquireLock(holder, TimeSpan.FromMinutes(15));
+        Assert.Equal("record.lock.ownership", Assert.Throws<DomainException>(() =>
+            citation.Issue(other, CitationIssueTestData.CompleteFacts(IssuedAt), CitationIssuePolicy.Default)).Code);
+        citation.Issue(holder, CitationIssueTestData.CompleteFacts(IssuedAt), CitationIssuePolicy.Default);
+        citation.ReleaseLock(holder);
+
+        Assert.Equal("record.lock.required", Assert.Throws<DomainException>(() =>
+            citation.UpdateDetails("Corrected", IssuedAt, citation.CourtId, citation.CitationNum, null, other)).Code);
+        Assert.Equal("record.lock.required", Assert.Throws<DomainException>(() => citation.SetLocation(Guid.NewGuid(), other)).Code);
+        citation.AcquireLock(other, TimeSpan.FromMinutes(15));
+        citation.UpdateDetails("Corrected", IssuedAt, citation.CourtId, citation.CitationNum, null, other);
+        Assert.Equal("Corrected", citation.Description);
     }
 
     [Fact]

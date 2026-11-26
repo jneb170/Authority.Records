@@ -634,15 +634,31 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         complete["atTimeOfName"] = new { nameType = "Person", lastOrBusinessName = "Okafor", firstName = "Ada" };
         await JsonAsync(await officer.PutAsync($"/api/v1/citations/{late}", complete));
 
-        async Task<List<Guid>> ListAsync(string query) => (await JsonAsync(await officer.GetAsync($"/api/v1/citations?descriptionContains={marker}&{query}")))
-            .GetProperty("items").EnumerateArray().Select(c => c.GetProperty("id").GetGuid()).ToList();
+        // Typed search text travels in the body of a POST, never in a URL.
+        async Task<List<Guid>> SearchAsync(object filters)
+        {
+            var body = JsonSerializer.SerializeToElement(filters, ApiClient.Json).EnumerateObject()
+                .ToDictionary(p => p.Name, p => (object?)p.Value);
+            body["descriptionContains"] = marker;
+            return (await JsonAsync(await officer.PostAsync("/api/v1/citations/search", body)))
+                .GetProperty("items").EnumerateArray().Select(c => c.GetProperty("id").GetGuid()).ToList();
+        }
 
-        Assert.Equal([early], await ListAsync("issuedTo=2026-10-31"));
-        Assert.Equal([late], await ListAsync("issuedFrom=2026-11-01"));
-        Assert.Equal([late], await ListAsync("needsCorrection=true"));
-        Assert.Equal([early, late], await ListAsync("sort=issuedate&descending=false"));
-        Assert.Equal([late, early], await ListAsync("sort=issuedate&descending=true"));
+        Assert.Equal([early], await SearchAsync(new { issuedTo = "2026-10-31" }));
+        Assert.Equal([late], await SearchAsync(new { issuedFrom = "2026-11-01" }));
+        Assert.Equal([late], await SearchAsync(new { needsCorrection = true }));
+        Assert.Equal([early, late], await SearchAsync(new { sort = "issuedate", descending = false }));
+        Assert.Equal([late, early], await SearchAsync(new { sort = "issuedate", descending = true }));
+        await Problem.ReadAsync(await officer.PostAsync("/api/v1/citations/search", new { sort = "shoe-size" }), HttpStatusCode.BadRequest);
+
+        // The GET list takes only the filters that carry no typed text; the description is not one of them.
+        var listed = (await JsonAsync(await officer.GetAsync("/api/v1/citations?issuedTo=2026-10-31&pageSize=200")))
+            .GetProperty("items").EnumerateArray().Select(c => c.GetProperty("id").GetGuid()).ToList();
+        Assert.Contains(early, listed);
+        Assert.DoesNotContain(late, listed);
         await Problem.ReadAsync(await officer.GetAsync("/api/v1/citations?sort=shoe-size"), HttpStatusCode.BadRequest);
+        Assert.Equal("antiforgery", Problem.Code(await Problem.ReadAsync(await officer.SendAsync(HttpMethod.Post, "/api/v1/citations/search",
+            new { descriptionContains = marker }, withToken: false), HttpStatusCode.BadRequest)));
     }
 
     [Fact]
@@ -736,6 +752,49 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
     }
 
     [Fact]
+    public async Task TheLinkedIncidents_AreWithheld_FromARoleThatCannotReadIncidents()
+    {
+        // Roadmap 1.3: an empty list would say the citation is linked to no incident. It is refused instead (#284).
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.IncidentRead).ToArray());
+        using var limited = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var id = await CreateCitationAsync(limited);
+
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(
+            await limited.GetAsync($"/api/v1/citations/{id}/incidents"), HttpStatusCode.Forbidden)));
+        Assert.Equal(HttpStatusCode.OK, (await limited.GetAsync($"/api/v1/citations/{id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task OnceIssued_TheFormerHolderIsToldWhoTookTheLock_AndTheNumberCannotBeBlanked()
+    {
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        var choices = await ChoicesAsync(officer, agency);
+        var id = await CreateCitationAsync(officer);
+        var citationNum = (await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}"))).GetProperty("citationNum").GetString()!;
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/citations/{id}/lock")).StatusCode);
+        await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Complete(choices, citationNum)));
+        await JsonAsync(await officer.PostAsync($"/api/v1/citations/{id}/issue"));
+
+        // Taken over with a reason: the former holder's next save of the issued citation says who took it and why (#127).
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PostAsync($"/api/v1/citations/{id}/lock/take-over",
+            new { reason = "Court date correction" })).StatusCode);
+        var lost = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}", Complete(choices, citationNum)), HttpStatusCode.Conflict);
+        Assert.StartsWith("record.lock", Problem.Code(lost));
+        Assert.Equal("Court date correction", lost.GetProperty("takenOver").GetProperty("reason").GetString());
+
+        // The number identifies the charging document the defendant holds: a save that leaves it out is refused.
+        var complete = Complete(choices, citationNum);
+        complete.Remove("citationNum");
+        var blank = await Problem.ReadAsync(await supervisor.PutAsync($"/api/v1/citations/{id}", complete), HttpStatusCode.BadRequest);
+        Assert.Equal("An issued citation keeps its citation number.", blank.GetProperty("errors").GetProperty("CitationNum")[0].GetString());
+        Assert.Equal(citationNum, (await JsonAsync(await supervisor.GetAsync($"/api/v1/citations/{id}"))).GetProperty("citationNum").GetString());
+    }
+
+    [Fact]
     public async Task OpenApiDocument_DescribesTheCitationRoutes_TheTimeOnTheClock_AndTheFlagsByName()
     {
         using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
@@ -744,7 +803,7 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
 
         foreach (var path in new[]
         {
-            "/api/v1/citations", "/api/v1/citations/{id}", "/api/v1/citations/by-number/{recordNumber}", "/api/v1/citations/{id}/restore",
+            "/api/v1/citations", "/api/v1/citations/search", "/api/v1/citations/{id}", "/api/v1/citations/by-number/{recordNumber}", "/api/v1/citations/{id}/restore",
             "/api/v1/citations/{id}/issue", "/api/v1/citations/{id}/issue-check", "/api/v1/citations/{id}/charge-statute",
             "/api/v1/citations/print-notices", "/api/v1/citations/{id}/lock", "/api/v1/citations/{id}/lock/renew",
             "/api/v1/citations/{id}/lock/take-over", "/api/v1/citations/{id}/charges", "/api/v1/citations/{id}/incidents",

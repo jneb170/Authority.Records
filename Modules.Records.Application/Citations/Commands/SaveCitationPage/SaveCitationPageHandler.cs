@@ -9,7 +9,6 @@ using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Charges;
 using Modules.Records.Application.Citations;
 using Modules.Records.Application.Common;
-using Modules.Records.Application.Common.Locks;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
 
@@ -58,14 +57,6 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
         // incident links is refused.
         if (!_dbContext.Access.CanReadIncidents && (incidentIdsToAdd.Count > 0 || incidentIdsToRemove.Count > 0))
             throw new InvalidOperationException("One or more linked incidents were not found.");
-
-        // An issued citation is the charging document the defendant holds: the page corrects it only in Modify, under
-        // the editor's own lock, so the command does too (1.25 slice C). A draft no one holds may still be saved.
-        if (citation.IsIssued)
-        {
-            var lockTimeout = await LockTimeoutResolver.ResolveAsync(_dbContext, citation.AgencyId, cancellationToken);
-            RecordLockRules.EnsureHeldByCaller(citation, userId, lockTimeout, "citation", "corrected once issued");
-        }
 
         // Linking a name needs its read permission, as linking an incident does (roadmap 1.3): the page's name picker
         // asks for it, and the save copies the name's details into the snapshot the citation then shows.
