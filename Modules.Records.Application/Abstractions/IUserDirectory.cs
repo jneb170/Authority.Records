@@ -1,0 +1,20 @@
+namespace Modules.Records.Application.Abstractions;
+
+/// <summary>
+/// The users of an agency, read from the identity store (roadmap 1.3). Implemented in infrastructure over Identity, so
+/// the application layer stays free of it. A user belongs to an agency through their primary agency or an agency
+/// membership.
+/// </summary>
+public interface IUserDirectory
+{
+    /// <summary>
+    /// The agency's users, active and inactive, ordered by name. Temporary public-demo visitor accounts are left out.
+    /// </summary>
+    Task<IReadOnlyList<AgencyUserDto>> GetAgencyUsersAsync(Guid agencyId, CancellationToken cancellationToken = default);
+
+    /// <summary>True when the user exists and belongs to the agency.</summary>
+    Task<bool> BelongsToAgencyAsync(Guid userId, Guid agencyId, CancellationToken cancellationToken = default);
+}
+
+/// <summary>One user of the agency. <see cref="Roles"/> are their Identity roles, in <see cref="RoleNames.All"/> order.</summary>
+public sealed record AgencyUserDto(Guid UserId, string DisplayName, string? Email, bool IsActive, IReadOnlyList<string> Roles);

@@ -26,6 +26,9 @@ internal static class TestAuthorization
     {
         public virtual IReadOnlySet<string> For(Guid agencyId, string role) => RolePermissions.For(role);
 
+        public bool IsGranted(Guid agencyId, Guid userId, string permission, Func<string, bool> isInRole) => IsGranted(agencyId, permission, isInRole);
+
+
         public bool IsGranted(Guid agencyId, string permission, Func<string, bool> isInRole)
             => RoleNames.All.Any(r => isInRole(r) && For(agencyId, r).Contains(permission));
 

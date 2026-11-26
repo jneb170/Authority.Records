@@ -1,0 +1,206 @@
+// The narratives card mounted with the API replaced: the paths where typed text could be lost or the report's keys
+// could act on the report from inside a narrative (Documents/specs/web-incidents.md, "Narratives").
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
+import { ApiProblem } from '../../api/problems';
+import type { AgencySettings } from '../../api/agency';
+import type { CurrentUser } from '../../auth/session';
+import type { Narrative } from './api';
+
+const mock = vi.hoisted(() => ({
+  list: vi.fn<() => Promise<unknown>>(),
+  save: vi.fn(async () => undefined),
+  add: vi.fn(async () => undefined),
+  acquire: vi.fn(async () => undefined),
+  renew: vi.fn(async () => undefined),
+  release: vi.fn(async () => undefined),
+}));
+
+vi.mock('@tanstack/react-router', () => ({ useBlocker: () => ({ status: 'idle' }) }));
+vi.mock('./api', async (original) => ({
+  ...(await original<typeof import('./api')>()),
+  narrativesQuery: (incidentId: string) => ({
+    queryKey: ['incidents', 'detail', incidentId, 'narratives'],
+    queryFn: () => mock.list(),
+  }),
+  saveNarrative: mock.save,
+  addNarrative: mock.add,
+  narrativeLockRoutes: (id: string) => ({
+    acquire: mock.acquire,
+    renew: mock.renew,
+    release: mock.release,
+    releaseUrl: `/api/v1/narratives/${id}/lock`,
+  }),
+}));
+
+const { NarrativesSection } = await import('./NarrativesSection');
+
+/** Opens the editor of the one narrative and waits until it holds the lock; its fields, scoped to it. */
+async function openEditor() {
+  await userEvent.click(await screen.findByRole('button', { name: /Edit/ }));
+  const editor = await screen.findByRole('form', { name: /Edit the narrative/ });
+  const text = within(editor).getByRole('textbox', { name: /^Narrative/ });
+  await waitFor(() => expect(text).not.toHaveAttribute('readonly'));
+  return { editor, text, title: within(editor).getByRole('textbox', { name: /^Title/ }) };
+}
+
+const narrative = (over: Partial<Narrative> = {}) =>
+  ({
+    id: 'n1',
+    version: 'v1',
+    title: 'Initial report',
+    content: 'Officer arrived.',
+    isSupplement: false,
+    isLocked: false,
+    lockedByUserId: null,
+    createdAtUtc: '2026-11-26T10:00:00Z',
+    updatedAtUtc: '2026-11-26T10:00:00Z',
+    ...over,
+  }) as Narrative;
+
+const user = {
+  userId: 'me',
+  permissions: ['records.read', 'records.write', 'records.delete', 'incident.write'],
+} as unknown as CurrentUser;
+
+const settings = (lockSeconds = 600) =>
+  ({
+    timeZoneId: 'America/Chicago',
+    timeDisplayFormat: '24h',
+    narrativeLockTimeoutSeconds: lockSeconds,
+    hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Ctrl+S', release: 'Escape' },
+  }) as unknown as AgencySettings;
+
+function show(lockSeconds?: number) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <h2 id="sec-narratives" tabIndex={-1}>
+        Narratives
+      </h2>
+      <NarrativesSection
+        incidentId="i1"
+        user={user}
+        settings={settings(lockSeconds)}
+        isEditing
+        onActivity={() => undefined}
+        addTitleId="new-narrative-title"
+        headingId="sec-narratives"
+      />
+    </QueryClientProvider>,
+  );
+  return client;
+}
+
+beforeEach(() => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(null, { status: 204 })),
+  );
+  for (const fn of Object.values(mock)) fn.mockReset();
+  mock.save.mockResolvedValue(undefined);
+  mock.acquire.mockResolvedValue(undefined);
+  mock.renew.mockResolvedValue(undefined);
+  mock.release.mockResolvedValue(undefined);
+  mock.list.mockResolvedValue([narrative()]);
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe('NarrativesSection keeps what was typed', () => {
+  it('keeps the add form and its text when a refresh of the list fails', async () => {
+    const client = show();
+    const add = await screen.findByRole('form', { name: 'Add a narrative' });
+    const title = screen.getByRole('textbox', { name: /^Title/ });
+    await userEvent.type(title, 'Typed before the refresh');
+
+    mock.list.mockRejectedValue(new ApiProblem(429, { title: 'Too many requests', status: 429 }));
+    await client.invalidateQueries();
+
+    expect(await screen.findByText(/showing the last list read/)).toBeInTheDocument();
+    expect(add).toBeInTheDocument();
+    expect(title).toHaveValue('Typed before the refresh');
+    expect(screen.getByRole('article', { name: 'Initial report' })).toBeInTheDocument();
+  });
+
+  it('keeps the editor and its text when a refresh no longer lists the narrative', async () => {
+    const client = show();
+    const { editor, text } = await openEditor();
+    await userEvent.type(text, ' More.');
+
+    mock.list.mockResolvedValue([]);
+    await client.invalidateQueries();
+
+    expect(await screen.findByText('This narrative is no longer on the report')).toBeInTheDocument();
+    expect(editor).toBeInTheDocument();
+    expect(text).toHaveValue('Officer arrived. More.');
+  });
+
+  it('points out a version saved by someone else while the lock had lapsed, before a save replaces it', async () => {
+    // The shortest lock (five seconds) renews on input after a third of it; the server then refuses: the lock lapsed.
+    show(5);
+    const { text } = await openEditor();
+    await userEvent.type(text, ' Mine.');
+
+    mock.renew.mockRejectedValue(new ApiProblem(409, { title: 'Not locked', status: 409 }));
+    await new Promise((r) => setTimeout(r, 1_800));
+    await userEvent.type(text, '!');
+    const retry = await screen.findByRole('button', { name: 'Try to edit again' });
+
+    mock.list.mockResolvedValue([narrative({ version: 'v2', content: 'Officer arrived. Their change.' })]);
+    await userEvent.click(retry);
+
+    expect(await screen.findByText('Someone saved a newer version')).toBeInTheDocument();
+    expect(text).toHaveValue('Officer arrived. Mine.!');
+    await userEvent.click(screen.getByRole('button', { name: 'Show the newest version' }));
+    expect(text).toHaveValue('Officer arrived. Their change.');
+  });
+});
+
+describe('NarrativesSection refusals', () => {
+  it('keeps the text in the editor when the server refuses the save, with the refusal beside it', async () => {
+    show();
+    const { text } = await openEditor();
+    await userEvent.type(text, ' Refused.');
+    mock.save.mockRejectedValue(new ApiProblem(403, { title: 'Forbidden', detail: 'Not allowed.', status: 403 }));
+    await userEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+    expect(await screen.findByText(/Not allowed/)).toBeInTheDocument();
+    expect(text).toHaveValue('Officer arrived. Refused.');
+    expect(screen.getByRole('form', { name: /Edit the narrative/ })).toBeInTheDocument();
+  });
+});
+
+describe('NarrativesSection and the keyboard', () => {
+  it('focuses the title on Edit, and gives the focus back to Edit on Cancel', async () => {
+    show();
+    const { title } = await openEditor();
+    expect(title).toHaveFocus();
+    await userEvent.click(screen.getByRole('button', { name: /Cancel/ }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Edit/ })).toHaveFocus());
+  });
+
+  it('saves the narrative on the Save hotkey, and keeps Save and Release from reaching the report', async () => {
+    const reachedWindow = vi.fn();
+    window.addEventListener('keydown', reachedWindow);
+    show();
+    const { text } = await openEditor();
+    await userEvent.type(text, ' Saved by key.');
+
+    reachedWindow.mockClear();
+    await userEvent.keyboard('{Control>}s{/Control}');
+    await waitFor(() =>
+      expect(mock.save).toHaveBeenCalledWith('n1', {
+        title: 'Initial report',
+        content: 'Officer arrived. Saved by key.',
+        // The version the edit began from (#278), so a stale save is refused.
+        expectedVersion: 'v1',
+      }),
+    );
+    await userEvent.keyboard('{Escape}');
+    expect(reachedWindow).not.toHaveBeenCalledWith(expect.objectContaining({ key: 's', ctrlKey: true }));
+    expect(reachedWindow).not.toHaveBeenCalledWith(expect.objectContaining({ key: 'Escape' }));
+    expect(screen.getByRole('form', { name: /Edit the narrative/ })).toBeInTheDocument();
+    window.removeEventListener('keydown', reachedWindow);
+  });
+});

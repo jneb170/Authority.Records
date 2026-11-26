@@ -8,6 +8,7 @@
 @inject IAgencyClock Clock
 @inject IPicklistService PicklistService
 @inject IAgencyStateService AgencyState
+@inject ICurrentUserContext CurrentUser
 
 @*
     The case's filings with the prosecutor: start a filing (a draft), answer the packet checklist,
@@ -343,6 +344,8 @@
     }
 
     private CaseFilingsDto? _data;
+
+    private bool CanReadArrests => CurrentUser.HasPermission(Permissions.ArrestRead);
     private string? _error;
     private string? _success;
 
@@ -418,6 +421,10 @@
                     }
                 </select>
             </FormField>
+            @* Only for a reader of arrests (roadmap 1.3): to anyone else the incident's arrests are withheld, and a
+               list holding only "None" would say it has none. *@
+            @if (CanReadArrests)
+            {
             <FormField Label="Arrest" For="filing-arrest">
                 <select id="filing-arrest" class="form-select form-select-sm" value="@_arrestRaw" @onchange="ArrestChanged">
                     <option value="">— None —</option>
@@ -427,6 +434,7 @@
                     }
                 </select>
             </FormField>
+            }
             <FormField Label="Custody now" For="filing-custody" Required="true">
                 <select id="filing-custody" class="form-select form-select-sm" @bind="_custody">
                     @foreach (var (value, label) in CaseFilings.CustodyStatuses)
@@ -492,7 +500,7 @@
     {
         if (rows.Count == 0)
         {
-            <div class="small text-muted">No charges yet. Choose an arrest to start from its charges, or add them from the catalog.</div>
+            <div class="small text-muted">@(CanReadArrests ? "No charges yet. Choose an arrest to start from its charges, or add them from the catalog." : "No charges yet. Add them from the catalog.")</div>
             return;
         }
         <ul class="list-unstyled mb-0">

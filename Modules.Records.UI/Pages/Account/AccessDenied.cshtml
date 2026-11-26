@@ -8,7 +8,7 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Access denied — Authority Records</title>
+    <title>@(Model.SwitchedOff?.Title ?? "Access denied") — Authority Records</title>
     <link rel="stylesheet" href="/lib/bootstrap/css/bootstrap.min.css" />
     <link rel="stylesheet" href="/lib/bootstrap-icons/font/bootstrap-icons.min.css" />
     <link rel="stylesheet" href="/css/app.css" />
@@ -16,14 +16,27 @@
 <body class="ar-auth-body">
     <div class="ar-auth-shell">
         <section class="ar-auth-card-panel">
-            <div class="ar-auth-card text-center">
-                <i class="bi bi-shield-lock fs-1 text-secondary"></i>
-                <h1 class="ar-auth-card-title">You don't have access to that page</h1>
-                <p class="ar-auth-card-text mb-4">
-                    Your role doesn't include this area. An administrator can change your permissions in User Management.
-                </p>
-                <a href="/" class="btn btn-primary btn-lg w-100">Back to the dashboard</a>
-            </div>
+            @if (Model.SwitchedOff is { } off)
+            {
+                @* A module the agency switched off (roadmap 1.3): the agency's choice, not the user's role. *@
+                <div class="ar-auth-card text-center" data-module-switched-off="@off.Module.Key">
+                    <i class="bi bi-toggle-off fs-1 text-secondary" aria-hidden="true"></i>
+                    <h1 class="ar-auth-card-title">@off.Title</h1>
+                    <p class="ar-auth-card-text mb-4">@off.Message</p>
+                    <a href="/" class="btn btn-primary btn-lg w-100">Back to the dashboard</a>
+                </div>
+            }
+            else
+            {
+                <div class="ar-auth-card text-center">
+                    <i class="bi bi-shield-lock fs-1 text-secondary"></i>
+                    <h1 class="ar-auth-card-title">You don't have access to that page</h1>
+                    <p class="ar-auth-card-text mb-4">
+                        Your role doesn't include this area. An administrator can change your permissions in User Management.
+                    </p>
+                    <a href="/" class="btn btn-primary btn-lg w-100">Back to the dashboard</a>
+                </div>
+            }
         </section>
     </div>
 </body>

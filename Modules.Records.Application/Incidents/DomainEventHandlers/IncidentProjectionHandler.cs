@@ -53,6 +53,7 @@ public sealed class IncidentProjectionHandler :
             createdAtUtc: notification.OccurredOnUtc,
             createdBy: incident.CreatedBy);
         readModel.ApplyRecordedTime(incident.OccurredOnOffsetMinutes, incident.TimeZoneId);
+        readModel.ApplyOwningUnit(incident.OwningUnitId);
         readModel.ApplyReviewStatus(incident.ReviewStatus);
 
         _dbContext.IncidentReadModels.Add(readModel);

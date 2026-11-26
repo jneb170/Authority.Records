@@ -162,15 +162,6 @@ public static partial class PicklistDefaults
                 ("four_lane_undivided", "4 lane undivided"),
                 ("four_lane_divided", "4 lane divided")
             ],
-            PicklistTypes.InvestigativeUnit =>
-            [
-                ("CrimesAgainstPersons", "Crimes Against Persons"),
-                ("PropertyCrimes",       "Property Crimes"),
-                ("Juvenile",             "Juvenile"),
-                ("Narcotics",            "Narcotics"),
-                ("TrafficInvestigations","Traffic Investigations"),
-                ("PatrolFollowUp",       "Patrol Follow-up"),
-            ],
             PicklistTypes.CaseActivityType =>
             [
                 ("VictimContact",        "Victim contact"),
