@@ -9,6 +9,8 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
+using Modules.Records.Application.Charges.Queries.GetChargesByIncident;
+using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber;
 using Modules.Records.Application.Incidents.Queries.SearchIncidents;
 using Modules.Records.Application.ReadModels;
@@ -152,6 +154,41 @@ public sealed class AccessAuditFlowTests : IDisposable
         Assert.DoesNotContain(nameof(AuditKind.View), changes.AvailableActionTypes);
         Assert.DoesNotContain(nameof(AuditKind.Change), changes.AvailableActionTypes);
         Assert.DoesNotContain(string.Empty, changes.AvailableRecordTypes);
+    }
+
+    [Fact]
+    public async Task The_viewer_links_an_access_row_only_to_a_record_its_actor_may_see()
+    {
+        // Agency A's incident. A user of agency B, in the same jurisdiction, asks for it by id and is told it is not
+        // there; and asks for its charges, which a query filtered by jurisdiction only answers (empty here), so that
+        // read succeeds. B's audit reader must not learn A's record number from either row's link.
+        var recordNumber = await CreateIncidentAsync();
+        Guid incidentId;
+        await using (var db = Db())
+            incidentId = await db.Incidents.Where(i => i.RecordNumber == recordNumber).Select(i => i.Id).SingleAsync();
+        var otherAgency = Guid.NewGuid();
+        await using var agencyB = Build(services =>
+        {
+            services.AddScoped<ITenantProvider>(_ => new FixedTenant(_jurisdictionId, otherAgency, _userId));
+            services.AddScoped<IUserLookupService, NoUserNames>();
+        });
+
+        Assert.Null(await SendWith(agencyB, new GetIncidentByIdQuery(incidentId)));
+        await SendWith(agencyB, new GetChargesByIncidentQuery(incidentId));
+        var page = await SendWith(agencyB, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(Category: AuditLogCategoryFilters.Access)));
+
+        var probes = page.Items.Where(i => i.AggregateId == incidentId).ToList();
+        Assert.Equal(2, probes.Count);
+        Assert.All(probes, p => Assert.Null(p.NavigationUrl));
+        Assert.All(probes, p => Assert.Null(p.RecordNumber));
+
+        // Agency A's own view of it is linked.
+        await using var agencyA = Build(services => services.AddScoped<IUserLookupService, NoUserNames>());
+        Assert.NotNull(await SendWith(agencyA, new GetIncidentByIdQuery(incidentId)));
+        var own = await SendWith(agencyA, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(Category: AuditLogCategoryFilters.Access)));
+        var view = Assert.Single(own.Items, i => i.AggregateId == incidentId);
+        Assert.Equal(recordNumber, view.RecordNumber);
+        Assert.Equal($"/incidents/{recordNumber}", view.NavigationUrl);
     }
 
     [Fact]

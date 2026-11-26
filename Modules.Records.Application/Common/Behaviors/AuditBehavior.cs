@@ -90,7 +90,7 @@ public sealed class AuditBehavior<TRequest, TResponse>(
             ? AuditOutcomes.NotFound
             : AuditOutcomes.Succeeded;
 
-        if (!ShouldWriteSuccess(rule, scope, succeeded))
+        if (!ShouldWriteSuccess(rule, scope, succeeded) && !ShowsRecords(rule, response))
             return response;
 
         var entry = Build(request, rule, scope, actor, occurredOnUtc, stopwatch.Elapsed, succeeded, response, exception: null);
@@ -136,6 +136,27 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         }
     }
 
+    private static bool IsCommand(AuditRequestRule rule) =>
+        rule.Kind == AuditKind.Change || (rule.Kind == AuditKind.Admin && !rule.IsQuery);
+
+    /// <summary>
+    /// A command whose response shows records besides the one it changed (a property save's cross-references): its
+    /// change rows say what changed, not what was shown, so its access row is written too (D5).
+    /// </summary>
+    private static bool ShowsRecords(AuditRequestRule rule, TResponse response)
+    {
+        if (!IsCommand(rule))
+            return false;
+        try
+        {
+            return AuditRequestRule.ResponseSubjects(response, 1, itemsToo: true).Subjects.Count > 0;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     private static bool ShouldWriteSuccess(AuditRequestRule rule, AuditScope scope, string outcome) => rule.Kind switch
     {
         AuditKind.Reference => false,
@@ -176,6 +197,15 @@ public sealed class AuditBehavior<TRequest, TResponse>(
             var before = subjects.Count;
             Name(disclosed.GetAuditSubjects(), before + ListPaging.MaxPageSize);
             shown = subjects.Count - before;
+        }
+
+        // A change that showed other records (a property save's cross-references) names them as a search would.
+        if (exception is null && IsCommand(rule))
+        {
+            var (showed, _) = AuditRequestRule.ResponseSubjects(response, ListPaging.MaxPageSize, itemsToo: true);
+            var before = subjects.Count;
+            Name(showed, before + ListPaging.MaxPageSize);
+            shown += subjects.Count - before;
         }
 
         int? resultCount = null;

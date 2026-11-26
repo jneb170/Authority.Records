@@ -13,7 +13,8 @@ namespace Modules.Records.Application.PropertyItems.Queries.GetPropertyCrossRefe
 /// when the item is not visible to the caller.
 /// </summary>
 [RequiresPermission(Permissions.PropertyRead)]
-[Audited(AuditKind.View, Subject = AuditSubjects.PropertyItem, SubjectKey = nameof(PropertyItemId))]
+// A search by the item's numbers under another name: it names every item it showed (roadmap 1.4).
+[Audited(AuditKind.Search, Subject = AuditSubjects.PropertyItem, SubjectKey = nameof(PropertyItemId))]
 public sealed record GetPropertyCrossReferencesQuery(Guid PropertyItemId) : IRequest<IReadOnlyList<PropertyMatchCandidateDto>?>;
 
 public sealed class GetPropertyCrossReferencesHandler

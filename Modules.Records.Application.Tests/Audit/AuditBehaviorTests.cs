@@ -127,6 +127,25 @@ public sealed class AuditBehaviorTests
     }
 
     [Fact]
+    public async Task A_command_that_showed_other_records_writes_its_row_beside_its_change_rows()
+    {
+        // A property save shows other agencies' items with the same serial number (its cross-references).
+        var shown = new[] { new Item(Guid.NewGuid(), 812).GetAuditSubject(), new Item(Guid.NewGuid(), 977).GetAuditSubject() };
+
+        await Behavior<SaveShowing, Showing>().Handle(new SaveShowing(Guid.NewGuid()), _ =>
+        {
+            AuditScope.Current!.MarkChangeRowsWritten();
+            return Task.FromResult(new Showing(shown));
+        }, default);
+
+        var entry = Assert.Single(_writer.Entries);
+        Assert.Equal(AuditCategories.Command, entry.Category);
+        Assert.Equal(AuditOutcomes.Succeeded, entry.Outcome);
+        Assert.Equal(shown, entry.Subjects.Skip(1));
+        Assert.EndsWith("Showed name 812 and 1 more.", entry.Message);
+    }
+
+    [Fact]
     public async Task A_command_that_recorded_nothing_writes_an_access_row()
     {
         var id = Guid.NewGuid();
@@ -492,6 +511,14 @@ public sealed class AuditBehaviorTests
 
 [Audited(AuditKind.View, Subject = AuditSubjects.Incident, SubjectKey = nameof(RecordNumber))]
 public sealed record ViewThing(long RecordNumber) : IRequest<string?>;
+
+[Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(Id))]
+public sealed record SaveShowing(Guid Id) : IRequest<Showing>;
+
+public sealed record Showing(IReadOnlyList<AuditSubject> Shown) : IAuditSubjects
+{
+    public IEnumerable<AuditSubject> GetAuditSubjects() => Shown;
+}
 
 [Audited(AuditKind.List)]
 public sealed record ListThing(

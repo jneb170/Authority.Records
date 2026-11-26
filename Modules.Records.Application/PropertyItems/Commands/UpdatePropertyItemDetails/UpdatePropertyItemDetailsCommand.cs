@@ -27,7 +27,11 @@ public sealed record UpdatePropertyItemDetailsCommand(Guid PropertyItemId, Prope
 /// <summary>The fields that changed and, when matching fields changed, the item's candidates.</summary>
 public sealed record UpdatePropertyItemDetailsResult(
     IReadOnlyList<string> ChangedFields,
-    IReadOnlyList<PropertyMatchCandidateDto> CrossReferences);
+    IReadOnlyList<PropertyMatchCandidateDto> CrossReferences) : IAuditSubjects
+{
+    /// <summary>The other agencies' items the save showed, for its audit row (roadmap 1.4).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => CrossReferences.Select(c => c.GetAuditSubject());
+}
 
 public sealed class UpdatePropertyItemDetailsCommandValidator : AbstractValidator<UpdatePropertyItemDetailsCommand>
 {
