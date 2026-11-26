@@ -56,6 +56,11 @@ public sealed class IncidentConfiguration : IEntityTypeConfiguration<Incident>
         // #134 step 2: the offset and zone of OccurredOn, dual-written beside it.
         builder.Property(x => x.TimeZoneId).HasMaxLength(RecordTimeZone.MaxIdLength).IsRequired(false);
 
+        // NIBRS Administrative Segment fields (roadmap 1.2): DE 2A and DE 4, DE 5.
+        builder.Property(x => x.ExceptionalClearance).HasMaxLength(1).IsRequired(false);
+        builder.Property(x => x.ExceptionalClearanceDate).IsRequired(false);
+        builder.Ignore(x => x.IsClearedExceptionally);
+
         ConfigureNibrsSegments(builder);
     }
 

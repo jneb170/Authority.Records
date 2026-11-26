@@ -1,0 +1,102 @@
+// The location form: what can be checked without the server, and how its values become the API's LocationRequest.
+// The server stays the authority; each rule names what it mirrors. The form is built from sections
+// (sections/*.ts), so the location index upgrade (roadmap 1.12) adds a section without touching the others.
+import { z } from 'zod';
+import type { Location, LocationRequest } from './api';
+import { placeSection } from './sections/place';
+import { citySection } from './sections/city';
+import { streetSection } from './sections/street';
+
+/** The sections in screen order. A new section is a new file and one line here. */
+export const locationSections = [streetSection, citySection, placeSection] as const;
+
+// A rule that spans sections (1.12: an intersection has two streets and no number) goes in a .superRefine here,
+// not in a section.
+export const locationFormSchema = z.object({
+  ...streetSection.shape,
+  ...citySection.shape,
+  ...placeSection.shape,
+});
+
+export type LocationFormValues = z.infer<typeof locationFormSchema>;
+
+/** Every field's label, for the error summary. */
+export const locationLabels = Object.assign({}, ...locationSections.map((s) => s.labels)) as Record<
+  keyof LocationFormValues,
+  string
+>;
+
+/** The validators' property names, lower-cased (`StreetAddress` → `streetaddress`) → the form's fields. */
+export const locationServerFields = Object.assign({}, ...locationSections.map((s) => s.serverFields)) as Record<
+  string,
+  keyof LocationFormValues
+>;
+
+/** The form's values for a stored location (or a blank form). Picklist ids are strings; '' is "not set". */
+export function locationValues(location?: Location): LocationFormValues {
+  return {
+    streetNumber: location?.streetNumber ?? '',
+    preDirectionId: location?.preDirectionId ?? '',
+    streetAddress: location?.streetAddress ?? '',
+    streetTypeId: location?.streetTypeId ?? '',
+    postDirectionId: location?.postDirectionId ?? '',
+    aptSuite: location?.aptSuite ?? '',
+    city: location?.city ?? '',
+    stateId: location?.stateId ?? '',
+    zip: location?.zip ?? '',
+    countryId: location?.countryId ?? '',
+    commonPlaceName: location?.commonPlaceName ?? '',
+    coordinates: location?.coordinates ?? '',
+    address: location?.address ?? '',
+    comments: location?.comments ?? '',
+  };
+}
+
+/**
+ * The POST or PUT body. A save replaces every field (LocationRequest: a field left out is cleared), so the body names
+ * every field the contract has: `satisfies Required<...>` makes a field the contract gains (roadmap 1.12) a type error
+ * here until it is handled.
+ *
+ * `changed` says which fields the user edited (React Hook Form's dirty fields). Every other field goes back exactly as
+ * `latest` (the newest read of the record) has it, so a field someone else changed while this user's lock had lapsed
+ * is kept, not reverted to what this screen loaded earlier. An edited field is sent as typed (never trimmed: the
+ * server stores what it gets), blank as null. A new location (no `latest`) is built from the values alone.
+ */
+export function toLocationRequest(
+  values: LocationFormValues,
+  latest?: Location,
+  changed: (field: keyof LocationFormValues) => boolean = () => true,
+): LocationRequest {
+  const field = <K extends keyof LocationFormValues>(key: K, stored: string | null | undefined) =>
+    latest && !changed(key) ? (stored ?? null) : values[key].trim() ? values[key] : null;
+  return {
+    streetNumber: field('streetNumber', latest?.streetNumber),
+    preDirectionId: field('preDirectionId', latest?.preDirectionId),
+    // Required (never null): the validators refuse a blank, so the value goes as it is.
+    streetAddress: latest && !changed('streetAddress') ? latest.streetAddress : values.streetAddress,
+    streetTypeId: field('streetTypeId', latest?.streetTypeId),
+    postDirectionId: field('postDirectionId', latest?.postDirectionId),
+    aptSuite: field('aptSuite', latest?.aptSuite),
+    city: latest && !changed('city') ? latest.city : values.city,
+    stateId: field('stateId', latest?.stateId),
+    zip: field('zip', latest?.zip),
+    countryId: field('countryId', latest?.countryId),
+    commonPlaceName: field('commonPlaceName', latest?.commonPlaceName),
+    coordinates: field('coordinates', latest?.coordinates),
+    address: field('address', latest?.address),
+    comments: field('comments', latest?.comments),
+  } satisfies Required<LocationRequest>;
+}
+
+/**
+ * "32.7767, -96.797" as a latitude and longitude, or null when the text is not that. The server accepts any text up
+ * to 100 characters (CreateLocationCommandValidator), so this only drives a hint and the map, never a refusal.
+ */
+export function parseCoordinates(value: string | null | undefined): { lat: number; lng: number } | null {
+  const match = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(value ?? '');
+  if (!match) return null;
+  const lat = Number(match[1]);
+  const lng = Number(match[2]);
+  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+  return { lat, lng };
+}
