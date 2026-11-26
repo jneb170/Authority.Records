@@ -429,6 +429,9 @@ export function toUpdateRequest(
       chargeIdsToAdd: [],
       chargeIdsToRemove: [],
       atTimeOfName: snapshotEdited ? toSnapshotRequest(values, latest.atTimeOfName ?? undefined, changed) : null,
+      // Record versions (API 1.25 PR 5): null is not checked, as before the field existed. The arrests screen sends
+      // the version its edit began with in its own change ("Record versions" in the http-api-conventions skill).
+      expectedVersion: null,
     } satisfies Required<UpdateArrestRequest>,
   };
 }
