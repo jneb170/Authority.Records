@@ -1,0 +1,73 @@
+using Modules.Records.Domain.Matching;
+
+namespace Modules.Records.Application.DTOs;
+
+/// <summary>
+/// One property item (roadmap 1.10). Codes come with labels resolved for the reader: NIBRS meanings
+/// from the national list, NCIC labels from the reader's agency picklist (falling back to the code).
+/// Who entered the item and when is shown only to the agency that entered it (D16); another agency
+/// sees null.
+/// </summary>
+public sealed record PropertyItemDto(
+    Guid Id,
+    long RecordNumber,
+    string PropertyDescriptionCode,
+    string PropertyDescriptionLabel,
+    bool IsIdentifiable,
+    string? ArticleTypeCode,
+    string? ArticleTypeLabel,
+    string? Make,
+    string? Model,
+    string SerialNumberState,
+    string? SerialNumber,
+    string? SerialNumberNormalized,
+    string? OwnerAppliedNumber,
+    string? Color,
+    string? Size,
+    string? Description,
+    string? GunTypeCode,
+    string? GunTypeLabel,
+    string? GunMakeCode,
+    string? GunMakeLabel,
+    string? Caliber,
+    decimal? BarrelLength,
+    string? Finish,
+    string? Importer,
+    bool IsLocked,
+    Guid? LockedByUserId,
+    bool EnteredByYourAgency,
+    Guid? CreatedBy,
+    DateTime? CreatedAtUtc,
+    Guid? ModifiedBy,
+    DateTime? ModifiedAtUtc);
+
+/// <summary>A row of the property list. The same visibility as <see cref="PropertyItemDto"/>.</summary>
+public sealed record PropertyItemListItemDto(
+    Guid Id,
+    long RecordNumber,
+    string PropertyDescriptionCode,
+    string PropertyDescriptionLabel,
+    bool IsIdentifiable,
+    string? ArticleTypeCode,
+    string? Make,
+    string? Model,
+    string SerialNumberState,
+    string? SerialNumber,
+    string? Color,
+    bool IsLocked);
+
+/// <summary>
+/// An existing item that may be the item being entered, with the evidence. Carries no serial or
+/// owner-applied number: the evidence says that they match, never what they are.
+/// </summary>
+public sealed record PropertyMatchCandidateDto(
+    Guid PropertyItemId,
+    long RecordNumber,
+    string PropertyDescriptionCode,
+    string PropertyDescriptionLabel,
+    string? Make,
+    string? Model,
+    int Score,
+    MatchStrength Strength,
+    bool HasConflicts,
+    IReadOnlyList<MatchEvidenceDto> Evidence);

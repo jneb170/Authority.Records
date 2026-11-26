@@ -410,6 +410,8 @@ internal sealed class ProjectionUpdateTestDbContext(DbContextOptions<ProjectionU
     public DbSet<CaseFilingExport> CaseFilingExports => throw new NotImplementedException();
     public DbSet<CaseReadModel> CaseReadModels => throw new NotImplementedException();
     public DbSet<LocationReadModel> LocationReadModels => throw new NotImplementedException();
+    public DbSet<PropertyItemReadModel> PropertyItemReadModels => throw new NotImplementedException();
+    public DbSet<PropertyItem> PropertyItems => throw new NotImplementedException();
     public DbSet<MugshotReadModel> MugshotReadModels => throw new NotImplementedException();
     public DbSet<MugshotLinkReadModel> MugshotLinkReadModels => throw new NotImplementedException();
     public DbSet<IncidentArrestLinkReadModel> IncidentArrestLinkReadModels => throw new NotImplementedException();

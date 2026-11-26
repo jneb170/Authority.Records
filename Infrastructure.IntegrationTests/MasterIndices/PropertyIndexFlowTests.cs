@@ -1,0 +1,336 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
+using Modules.Records.Application.PropertyItems.Commands.PropertyItemLocks;
+using Modules.Records.Application.PropertyItems.Commands.RestorePropertyItem;
+using Modules.Records.Application.PropertyItems.Commands.SoftDeletePropertyItem;
+using Modules.Records.Application.PropertyItems.Commands.UpdatePropertyItemDetails;
+using Modules.Records.Application.PropertyItems.Queries.FindPropertyMatches;
+using Modules.Records.Application.PropertyItems.Queries.GetPropertyCrossReferences;
+using Modules.Records.Application.PropertyItems.Queries.GetPropertyItemById;
+using Modules.Records.Application.PropertyItems.Queries.GetPropertyItemsPage;
+using Modules.Records.Application.PropertyItems.Queries.SearchPropertyBySerial;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Matching;
+
+namespace Infrastructure.IntegrationTests.MasterIndices;
+
+/// <summary>
+/// The property index (roadmap 1.10) through the real pipeline: matching and cross-reference across
+/// the agencies of one jurisdiction, the duplicate setting's modes, the agency rule for items that
+/// cannot be told apart, what another agency sees, locks, delete and restore, and the rebuild.
+/// </summary>
+public sealed class PropertyIndexFlowTests : MasterIndexHarness
+{
+    private static PropertyItemDetails Laptop(string serial = "C02XK1234", string make = "Apple") => new()
+    {
+        PropertyDescriptionCode = "07",
+        Make = make,
+        Model = "MacBook Pro",
+        SerialNumberState = PropertySerialStates.Known,
+        SerialNumber = serial,
+        Description = "Sticker of a cactus on the lid"
+    };
+
+    private static PropertyItemDetails Cash() => new()
+    {
+        PropertyDescriptionCode = "20",
+        IsIdentifiable = false,
+        SerialNumberState = PropertySerialStates.None,
+        Description = "Twenties in a bank envelope"
+    };
+
+    private async Task SetDuplicateModeAsync(Guid agencyId, string mode)
+    {
+        await using var db = CreateDb();
+        db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, agencyId, ConfigurationKeys.PropertyDuplicateMatch, mode));
+        await db.SaveChangesAsync();
+    }
+
+    private async Task AddPicklistCodeAsync(Guid agencyId, string type, string code, string label)
+    {
+        await using var db = CreateDb();
+        db.PicklistItems.Add(new PicklistItem(JurisdictionId, agencyId, type, code, label, 1));
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task SecondEntryOfTheSameSerial_ByAnotherAgency_IsStoppedUntilReviewed_ThenAudited()
+    {
+        ActAs(UserA, AgencyA);
+        var first = await Send(new CreatePropertyItemCommand(Laptop()));
+        Assert.Empty(first.CrossReferences);
+
+        ActAs(UserB, AgencyB);
+        var stopped = await Assert.ThrowsAsync<PossibleDuplicatePropertyException>(
+            () => Send(new CreatePropertyItemCommand(Laptop("c02-xk-1234"))));
+        var match = Assert.Single(stopped.Matches);
+        Assert.Equal(first.Id, match.PropertyItemId);
+        Assert.Equal(MatchStrength.VeryStrong, match.Strength);
+        Assert.DoesNotContain("C02XK1234", stopped.Message);
+
+        var created = await Send(new CreatePropertyItemCommand(Laptop("c02-xk-1234"), [first.Id]));
+        Assert.Equal(first.Id, Assert.Single(created.CrossReferences).PropertyItemId);
+
+        await using var db = CreateDb();
+        var audit = await db.AuditLogReadModels.SingleAsync(a => a.EventType == PropertyDuplicateOverrideAudit.EventType);
+        Assert.Equal(created.Id, audit.AggregateId);
+        Assert.Contains("SERIAL_AND_MAKE", audit.Payload);
+        Assert.DoesNotContain("C02XK1234", audit.Payload);
+    }
+
+    [Fact]
+    public async Task RequireReason_AsksForAReasonAfterTheReview()
+    {
+        ActAs(UserA, AgencyA);
+        await SetDuplicateModeAsync(AgencyA, PropertyDuplicateMatchModes.RequireReason);
+        var first = await Send(new CreatePropertyItemCommand(Laptop()));
+
+        var noReason = await Assert.ThrowsAsync<PossibleDuplicatePropertyException>(
+            () => Send(new CreatePropertyItemCommand(Laptop(), [first.Id])));
+        Assert.True(noReason.ReasonMissing);
+        Assert.True(noReason.ReasonRequired);
+
+        await Send(new CreatePropertyItemCommand(Laptop(), [first.Id], "Owner has two of the same laptop"));
+    }
+
+    [Fact]
+    public async Task Advise_CreatesAndReturnsTheCandidates()
+    {
+        ActAs(UserA, AgencyA);
+        await SetDuplicateModeAsync(AgencyA, PropertyDuplicateMatchModes.Advise);
+        var first = await Send(new CreatePropertyItemCommand(Laptop()));
+
+        var second = await Send(new CreatePropertyItemCommand(Laptop()));
+
+        Assert.Equal(first.Id, Assert.Single(second.CrossReferences).PropertyItemId);
+    }
+
+    [Fact]
+    public async Task ACandidateThatAppearedSinceTheReview_StopsTheCreateAgain()
+    {
+        ActAs(UserA, AgencyA);
+        await SetDuplicateModeAsync(AgencyA, PropertyDuplicateMatchModes.Advise);
+        var first = await Send(new CreatePropertyItemCommand(Laptop()));
+        var second = await Send(new CreatePropertyItemCommand(Laptop()));
+
+        ActAs(UserB, AgencyB);
+        var stopped = await Assert.ThrowsAsync<PossibleDuplicatePropertyException>(
+            () => Send(new CreatePropertyItemCommand(Laptop(), [first.Id])));
+        Assert.Contains(stopped.Matches, m => m.PropertyItemId == second.Id);
+    }
+
+    [Fact]
+    public async Task AnItemInAnotherJurisdiction_IsNeverACandidate()
+    {
+        await using (var db = CreateDb())
+        {
+            db.PropertyItems.Add(new PropertyItem(Guid.NewGuid(), Guid.NewGuid(), Laptop()));
+            await db.SaveChangesAsync();
+        }
+
+        ActAs(UserA, AgencyA);
+        var created = await Send(new CreatePropertyItemCommand(Laptop()));
+
+        Assert.Empty(created.CrossReferences);
+    }
+
+    [Fact]
+    public async Task AMisreadSerial_IsOfferedAsAModerateMatch()
+    {
+        ActAs(UserA, AgencyA);
+        var item = await Send(new CreatePropertyItemCommand(Laptop("ABC1034")));
+
+        var matches = await Send(new FindPropertyMatchesQuery(SerialNumber: "abc 1O34"));
+
+        var match = Assert.Single(matches);
+        Assert.Equal(item.Id, match.PropertyItemId);
+        Assert.Equal(MatchStrength.Moderate, match.Strength);
+    }
+
+    [Fact]
+    public async Task ItemsThatCannotBeToldApart_AreTheEnteringAgencysOnly()
+    {
+        ActAs(UserA, AgencyA);
+        var cash = await Send(new CreatePropertyItemCommand(Cash()));
+        Assert.NotNull(await Send(new GetPropertyItemByIdQuery(cash.Id)));
+        Assert.Equal(1, (await Send(new GetPropertyItemsPageQuery(IdentifiableOnly: false))).TotalCount);
+        Assert.Equal(0, (await Send(new GetPropertyItemsPageQuery())).TotalCount);
+
+        ActAs(UserB, AgencyB);
+        Assert.Null(await Send(new GetPropertyItemByIdQuery(cash.Id)));
+        Assert.Equal(0, (await Send(new GetPropertyItemsPageQuery(IdentifiableOnly: false))).TotalCount);
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => Send(new UpdatePropertyItemDetailsCommand(cash.Id, Cash() with { Description = "Changed" })));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new AcquirePropertyItemLockCommand(cash.Id)));
+    }
+
+    [Fact]
+    public async Task OnlyTheEnteringAgency_CanMakeASharedItemOneThatCannotBeToldApart()
+    {
+        var bag = Laptop() with { PropertyDescriptionCode = "25", SerialNumberState = PropertySerialStates.None, SerialNumber = null };
+        ActAs(UserA, AgencyA);
+        var item = await Send(new CreatePropertyItemCommand(bag));
+
+        ActAs(UserB, AgencyB);
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => Send(new UpdatePropertyItemDetailsCommand(item.Id, bag with { IsIdentifiable = false })));
+
+        ActAs(UserA, AgencyA);
+        await Send(new UpdatePropertyItemDetailsCommand(item.Id, bag with { IsIdentifiable = false }));
+        ActAs(UserB, AgencyB);
+        Assert.Null(await Send(new GetPropertyItemByIdQuery(item.Id)));
+    }
+
+    [Fact]
+    public async Task AnotherAgency_SeesTheItemButNotWhoEnteredIt()
+    {
+        ActAs(UserA, AgencyA);
+        var item = await Send(new CreatePropertyItemCommand(Laptop()));
+        var own = await Send(new GetPropertyItemByIdQuery(item.Id));
+        Assert.True(own!.EnteredByYourAgency);
+        Assert.Equal(UserA, own.CreatedBy);
+
+        ActAs(UserB, AgencyB);
+        var other = await Send(new GetPropertyItemByIdQuery(item.Id));
+        Assert.NotNull(other);
+        Assert.False(other.EnteredByYourAgency);
+        Assert.Null(other.CreatedBy);
+        Assert.Null(other.CreatedAtUtc);
+        Assert.Null(other.ModifiedBy);
+    }
+
+    [Fact]
+    public async Task SavingANewSerial_MatchesAgain_AndOtherChangesDoNot()
+    {
+        ActAs(UserA, AgencyA);
+        await SetDuplicateModeAsync(AgencyA, PropertyDuplicateMatchModes.Advise);
+        var bike = await Send(new CreatePropertyItemCommand(Laptop("WTU123456") with { PropertyDescriptionCode = "76", Make = "Trek" }));
+        var other = await Send(new CreatePropertyItemCommand(Laptop("WTU999999") with { PropertyDescriptionCode = "76", Make = "Trek" }));
+
+        var colourOnly = await Send(new UpdatePropertyItemDetailsCommand(other.Id,
+            Laptop("WTU999999") with { PropertyDescriptionCode = "76", Make = "Trek", Color = "Red" }));
+        Assert.Equal([nameof(PropertyItem.Color)], colourOnly.ChangedFields);
+        Assert.Empty(colourOnly.CrossReferences);
+
+        var newSerial = await Send(new UpdatePropertyItemDetailsCommand(other.Id,
+            Laptop("WTU123456") with { PropertyDescriptionCode = "76", Make = "Trek", Color = "Red" }));
+        Assert.Equal(bike.Id, Assert.Single(newSerial.CrossReferences).PropertyItemId);
+        Assert.Equal(bike.Id, Assert.Single((await Send(new GetPropertyCrossReferencesQuery(other.Id)))!).PropertyItemId);
+    }
+
+    [Fact]
+    public async Task GunCodes_MustBeLoadedInTheAgencysNcicTable()
+    {
+        ActAs(UserA, AgencyA);
+        var pistol = new PropertyItemDetails
+        {
+            PropertyDescriptionCode = "13",
+            SerialNumberState = PropertySerialStates.Known,
+            SerialNumber = "BXYZ123",
+            GunMakeCode = "GLC",
+            Caliber = "9"
+        };
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new CreatePropertyItemCommand(pistol)));
+
+        await AddPicklistCodeAsync(AgencyA, PicklistTypes.GunMake, "GLC", "Glock");
+        var created = await Send(new CreatePropertyItemCommand(pistol));
+
+        var dto = await Send(new GetPropertyItemByIdQuery(created.Id));
+        Assert.Equal("Glock", dto!.GunMakeLabel);
+        Assert.Equal("Firearms", dto.PropertyDescriptionLabel);
+
+        // Another agency that has not loaded the code sees the code itself.
+        ActAs(UserB, AgencyB);
+        Assert.Equal("GLC", (await Send(new GetPropertyItemByIdQuery(created.Id)))!.GunMakeLabel);
+    }
+
+    [Fact]
+    public async Task SerialFragmentSearch_FindsIdentifiableItemsAndNeedsFourCharacters()
+    {
+        ActAs(UserA, AgencyA);
+        await SetDuplicateModeAsync(AgencyA, PropertyDuplicateMatchModes.Advise);
+        var item = await Send(new CreatePropertyItemCommand(Laptop("SN-8812-7734")));
+
+        var page = await Send(new SearchPropertyBySerialQuery("8812"));
+        Assert.Equal(item.Id, Assert.Single(page.Items).Id);
+
+        await Assert.ThrowsAnyAsync<Exception>(() => Send(new SearchPropertyBySerialQuery("881")));
+    }
+
+    [Fact]
+    public async Task LockedByAnotherUser_RefusesTheSave()
+    {
+        ActAs(UserA, AgencyA);
+        var item = await Send(new CreatePropertyItemCommand(Laptop()));
+        await Send(new AcquirePropertyItemLockCommand(item.Id));
+        Assert.True((await Send(new GetPropertyItemByIdQuery(item.Id)))!.IsLocked);
+
+        ActAs(UserB, AgencyB);
+        await Assert.ThrowsAnyAsync<Exception>(
+            () => Send(new UpdatePropertyItemDetailsCommand(item.Id, Laptop() with { Color = "Gold" })));
+
+        ActAs(UserA, AgencyA);
+        await Send(new ReleasePropertyItemLockCommand(item.Id));
+        await using var db = CreateDb();
+        Assert.False((await db.PropertyItemReadModels.SingleAsync(r => r.Id == item.Id)).IsLocked);
+    }
+
+    [Fact]
+    public async Task DeleteAndRestore_HideAndShowTheItem()
+    {
+        ActAs(UserA, AgencyA);
+        var item = await Send(new CreatePropertyItemCommand(Laptop()));
+
+        await Send(new SoftDeletePropertyItemCommand(item.Id));
+        Assert.Null(await Send(new GetPropertyItemByIdQuery(item.Id)));
+        Assert.Equal(0, (await Send(new GetPropertyItemsPageQuery())).TotalCount);
+
+        await Send(new RestorePropertyItemCommand(item.Id));
+        Assert.NotNull(await Send(new GetPropertyItemByIdQuery(item.Id)));
+        Assert.Equal(1, (await Send(new GetPropertyItemsPageQuery())).TotalCount);
+    }
+
+    [Fact]
+    public async Task Rebuild_KeepsEveryAgencysItems()
+    {
+        ActAs(UserB, AgencyB);
+        var cash = await Send(new CreatePropertyItemCommand(Cash()));
+        ActAs(UserA, AgencyA);
+        var laptop = await Send(new CreatePropertyItemCommand(Laptop()));
+
+        var result = await Send(new RebuildReadModelsCommand());
+
+        Assert.Equal(2, result.PropertyItemsRebuilt);
+        await using var db = CreateDb();
+        var ids = await db.PropertyItemReadModels.IgnoreQueryFilters().Select(r => r.Id).ToListAsync();
+        Assert.Contains(cash.Id, ids);
+        Assert.Contains(laptop.Id, ids);
+        var row = await db.PropertyItemReadModels.SingleAsync(r => r.Id == laptop.Id);
+        Assert.Equal("C02XK1234", row.SerialNumber);
+        Assert.Equal("APPLE", row.MakeKey);
+    }
+
+    [Fact]
+    public async Task OutboxAndAudit_HoldNoSerialOrOwnerAppliedNumber()
+    {
+        ActAs(UserA, AgencyA);
+        var item = await Send(new CreatePropertyItemCommand(Laptop() with { OwnerAppliedNumber = "TXDL55501234" }));
+        await Send(new UpdatePropertyItemDetailsCommand(item.Id, Laptop("ZZQ987654") with { OwnerAppliedNumber = "TXDL55509999" }));
+
+        await using var db = CreateDb();
+        var payloads = await db.OutboxMessages.Where(o => o.AggregateId == item.Id).Select(o => o.Content).ToListAsync();
+        Assert.NotEmpty(payloads);
+        Assert.All(payloads, p =>
+        {
+            Assert.DoesNotContain("C02XK1234", p);
+            Assert.DoesNotContain("ZZQ987654", p);
+            Assert.DoesNotContain("TXDL5550", p);
+        });
+        var audit = await db.AuditLogReadModels.Where(a => a.AggregateId == item.Id).Select(a => a.Payload).ToListAsync();
+        Assert.All(audit, p => Assert.DoesNotContain("TXDL5550", p));
+    }
+}

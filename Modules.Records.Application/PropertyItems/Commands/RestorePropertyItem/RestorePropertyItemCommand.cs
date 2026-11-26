@@ -1,0 +1,36 @@
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Abstractions;
+
+namespace Modules.Records.Application.PropertyItems.Commands.RestorePropertyItem;
+
+/// <summary>Restores a deleted property item.</summary>
+[RequiresPermission(Permissions.PropertyDelete)]
+public sealed record RestorePropertyItemCommand(Guid PropertyItemId) : IRequest;
+
+public sealed class RestorePropertyItemHandler : IRequestHandler<RestorePropertyItemCommand>
+{
+    private readonly IApplicationDbContext _dbContext;
+    private readonly ITenantProvider _tenantProvider;
+
+    public RestorePropertyItemHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    {
+        _dbContext = dbContext;
+        _tenantProvider = tenantProvider;
+    }
+
+    public async Task Handle(RestorePropertyItemCommand request, CancellationToken cancellationToken)
+    {
+        var jurisdictionId = _tenantProvider.GetJurisdictionId();
+        // Only the soft-delete filter is lifted: another agency's item that cannot be told apart
+        // stays out of reach (D6).
+        var item = await _dbContext.PropertyItems
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .FirstOrDefaultAsync(p => p.Id == request.PropertyItemId && p.JurisdictionId == jurisdictionId, cancellationToken)
+            ?? throw new InvalidOperationException("Property item not found.");
+
+        item.Restore(_tenantProvider.GetUserId());
+        await _dbContext.SaveChangesAsync(cancellationToken);
+    }
+}

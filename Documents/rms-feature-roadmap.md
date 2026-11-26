@@ -210,7 +210,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.7 | Report prints and general data export | 1 | M | 4 | Citation and name prints only |
 | 1.8 | Attachments on any record | 1 | M | 4 | Mugshots only |
 | 1.9 | Vehicle index | 1 | L | 5 | Planned, master indices phase 4 |
-| 1.10 | Property index, with the NIBRS property segment | 1 | L | 5 | Planned, master indices phase 5 |
+| 1.10 | Property index, with the NIBRS property segment | 1 | L | 5 | In progress: item index built; property on reports and API next (`Documents/specs/1.10-property-index.md`) |
 | 1.11 | Property and evidence custody | 1 | L | 5 | Not built |
 | 1.12 | Location index upgrade: intersections, coordinates, beats, premises | 1 | M | 4 | Planned, master indices phase 3 |
 | 1.13 | Organization index | 1 | M | 3 | Planned, master indices phase 6 |
@@ -680,7 +680,7 @@ towed), and turning `CitationVehicle` into a snapshot of an index record.
 
 ### 1.10 Property index
 
-Effort L · Value 5 · Status: planned · See `Documents/master-indices-plan.md`, phase 5 · Depends on: builds on #180
+Effort L · Value 5 · Status: in progress (item index built; property on reports and the API next) · See `Documents/specs/1.10-property-index.md` and `Documents/master-indices-plan.md`, phase 5 · Depends on: builds on #180
 
 Includes NIBRS property description codes, NCIC article and gun codes, serial numbers, and
 automatic cross-reference on serial number when an item is entered.

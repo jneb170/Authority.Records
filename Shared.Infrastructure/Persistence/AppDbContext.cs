@@ -64,6 +64,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<CitationReadModel> CitationReadModels => Set<CitationReadModel>();
     public DbSet<NameReadModel> NameReadModels => Set<NameReadModel>();
     public DbSet<LocationReadModel> LocationReadModels => Set<LocationReadModel>();
+    public DbSet<PropertyItemReadModel> PropertyItemReadModels => Set<PropertyItemReadModel>();
     public DbSet<MugshotReadModel> MugshotReadModels => Set<MugshotReadModel>();
     public DbSet<MugshotLinkReadModel> MugshotLinkReadModels => Set<MugshotLinkReadModel>();
     public DbSet<NarrativeReadModel> NarrativeReadModels => Set<NarrativeReadModel>();
@@ -94,6 +95,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<Charge> Charges => Set<Charge>();
     public DbSet<Name> Names => Set<Name>();
     public DbSet<Location> Locations => Set<Location>();
+    public DbSet<PropertyItem> PropertyItems => Set<PropertyItem>();
     public DbSet<Mugshot> Mugshots => Set<Mugshot>();
     public DbSet<MugshotLink> MugshotLinks => Set<MugshotLink>();
     public DbSet<Narrative> Narratives => Set<Narrative>();
@@ -282,7 +284,9 @@ public class AppDbContext : DbContext, IApplicationDbContext
     private static Guid? ResolveAuditAgencyId(AggregateRoot? aggregate, Guid? actorAgencyId) => aggregate switch
     {
         IAgencyOwned owned => owned.AgencyId,
-        Name or Location => null,
+        // An item that cannot be told apart is its agency's only (roadmap 1.10, D6), and so is its history.
+        PropertyItem { IsIdentifiable: false } item => item.AgencyId,
+        Name or Location or PropertyItem => null,
         _ => actorAgencyId
     };
 
@@ -363,7 +367,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// <summary>
     /// SQLite has no IDENTITY columns, so RecordNumber (a SqlServer identity column)
     /// is assigned here for newly added aggregates. Mirrors the SqlServer seeds
-    /// (10000 for most aggregates, 20000 for Location) and increments by one, keeping
+    /// (10000 for most aggregates, 20000 for Location, 30000 for Narrative, 40000 for
+    /// PropertyItem) and increments by one, keeping
     /// the short, sequential, URL-friendly numbers users expect. No-op on SqlServer.
     /// </summary>
     private void AssignSqliteRecordNumbers()
@@ -377,6 +382,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
         AssignSqliteRecordNumbers<Name>(seed: 10000);
         AssignSqliteRecordNumbers<Location>(seed: 20000);
         AssignSqliteRecordNumbers<Narrative>(seed: 30000);
+        AssignSqliteRecordNumbers<PropertyItem>(seed: 40000);
     }
 
     private void AssignSqliteRecordNumbers<T>(long seed) where T : class
@@ -569,6 +575,21 @@ public class AppDbContext : DbContext, IApplicationDbContext
         // Not an AggregateRoot either.
         modelBuilder.Entity<NameDuplicateScanState>()
             .HasQueryFilter(c => c.JurisdictionId == CurrentTenantId);
+
+        // Property items are a shared index, but an item that cannot be told apart from others like
+        // it (cash, loose drugs) is the entering agency's only (roadmap 1.10, D6). Named Agency so
+        // that the maintenance paths that switch the agency filter off see every item.
+        modelBuilder.Entity<PropertyItem>()
+            .HasQueryFilter(QueryFilterNames.Agency,
+                p => !IsAgencyScoped || p.IsIdentifiable || p.AgencyId == CurrentAgencyId);
+
+        // The read model is not an AggregateRoot, so it gets the same filters by hand: the
+        // jurisdiction, and the agency rule for items that cannot be told apart.
+        modelBuilder.Entity<PropertyItemReadModel>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, p => p.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<PropertyItemReadModel>()
+            .HasQueryFilter(QueryFilterNames.Agency,
+                p => !IsAgencyScoped || p.IsIdentifiable || p.AgencyId == CurrentAgencyId);
     }
 
 

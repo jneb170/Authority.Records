@@ -57,9 +57,10 @@ public sealed class LockCleanupService
         var expiredCitations = (await CollectHeldCitationLocksAsync(db, ct)).Where(IsExpired).ToList();
         var expiredLocations = (await CollectHeldLocationLocksAsync(db, ct)).Where(IsExpired).ToList();
         var expiredNarratives = (await CollectHeldNarrativeLocksAsync(db, ct)).Where(IsNarrativeExpired).ToList();
+        var expiredPropertyItems = (await CollectHeldPropertyItemLocksAsync(db, ct)).Where(IsExpired).ToList();
 
         var total = expiredNames.Count + expiredIncidents.Count + expiredArrests.Count
-            + expiredCitations.Count + expiredLocations.Count + expiredNarratives.Count;
+            + expiredCitations.Count + expiredLocations.Count + expiredNarratives.Count + expiredPropertyItems.Count;
         if (total == 0)
             return;
 
@@ -70,6 +71,7 @@ public sealed class LockCleanupService
         await ReleaseEntityLocksAsync(db, expiredCitations.Select(x => x.Id).ToList(), "Citations", ct);
         await ReleaseEntityLocksAsync(db, expiredLocations.Select(x => x.Id).ToList(), "Locations", ct);
         await ReleaseEntityLocksAsync(db, expiredNarratives.Select(x => x.Id).ToList(), "Narratives", ct);
+        await ReleaseEntityLocksAsync(db, expiredPropertyItems.Select(x => x.Id).ToList(), "PropertyItems", ct);
         await ReleaseReadModelLocksAsync(
             db,
             expiredNames.Select(x => x.Id).ToList(),
@@ -87,20 +89,30 @@ public sealed class LockCleanupService
                     .SetProperty(r => r.IsLocked, false)
                     .SetProperty(r => r.LockedByUserId, (Guid?)null), ct);
 
+        var propertyItemIds = expiredPropertyItems.Select(x => x.Id).ToList();
+        if (propertyItemIds.Count > 0)
+            await db.PropertyItemReadModels
+                .IgnoreQueryFilters()
+                .Where(r => propertyItemIds.Contains(r.Id))
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(r => r.IsLocked, false)
+                    .SetProperty(r => r.LockedByUserId, (Guid?)null), ct);
+
         // Write one audit entry per released lock.
         var auditEntries = BuildAuditEntries(expiredNames, "Name", now)
             .Concat(BuildAuditEntries(expiredIncidents, "Incident", now))
             .Concat(BuildAuditEntries(expiredArrests, "Arrest", now))
             .Concat(BuildAuditEntries(expiredCitations, "Citation", now))
             .Concat(BuildAuditEntries(expiredLocations, "Location", now))
-            .Concat(BuildAuditEntries(expiredNarratives, "Narrative", now));
+            .Concat(BuildAuditEntries(expiredNarratives, "Narrative", now))
+            .Concat(BuildAuditEntries(expiredPropertyItems, "PropertyItem", now));
 
         db.AuditLogReadModels.AddRange(auditEntries);
         await db.SaveChangesAsync(ct);
 
         _logger.LogInformation(
-            "Released {Count} expired lock(s): {Names} name(s), {Incidents} incident(s), {Arrests} arrest(s), {Citations} citation(s), {Locations} location(s), {Narratives} narrative(s).",
-            total, expiredNames.Count, expiredIncidents.Count, expiredArrests.Count, expiredCitations.Count, expiredLocations.Count, expiredNarratives.Count);
+            "Released {Count} expired lock(s): {Names} name(s), {Incidents} incident(s), {Arrests} arrest(s), {Citations} citation(s), {Locations} location(s), {Narratives} narrative(s), {PropertyItems} property item(s).",
+            total, expiredNames.Count, expiredIncidents.Count, expiredArrests.Count, expiredCitations.Count, expiredLocations.Count, expiredNarratives.Count, expiredPropertyItems.Count);
     }
 
     // -----------------------------------------------------------------------
@@ -194,6 +206,15 @@ public sealed class LockCleanupService
             .Select(l => new ExpiredLockRecord(l.Id, l.LockedByAgencyId ?? Guid.Empty, l.JurisdictionId, l.LockedByUserId!.Value, l.LockedAtUtc!.Value, l.Version))
             .ToListAsync(ct);
 
+    // Property items are a shared index like Location: the lock's agency (LockedByAgencyId) sets the timeout.
+    private static async Task<List<ExpiredLockRecord>> CollectHeldPropertyItemLocksAsync(
+        AppDbContext db, CancellationToken ct) =>
+        await db.PropertyItems
+            .IgnoreQueryFilters()
+            .Where(p => p.LockedAtUtc != null)
+            .Select(p => new ExpiredLockRecord(p.Id, p.LockedByAgencyId ?? Guid.Empty, p.JurisdictionId, p.LockedByUserId!.Value, p.LockedAtUtc!.Value, p.Version))
+            .ToListAsync(ct);
+
     // Narratives carry no permanent AgencyId (like Location); the locking agency is captured on
     // the lock (LockedByAgencyId) so its NarrativeLockTimeoutSeconds governs expiry.
     private static async Task<List<ExpiredLockRecord>> CollectHeldNarrativeLocksAsync(
@@ -250,6 +271,14 @@ public sealed class LockCleanupService
                         .SetProperty(l => l.LockedByUserId, (Guid?)null)
                         .SetProperty(l => l.LockedAtUtc, (DateTime?)null)
                         .SetProperty(l => l.LockedByAgencyId, (Guid?)null), ct);
+                break;
+            case "PropertyItems":
+                await db.PropertyItems.IgnoreQueryFilters()
+                    .Where(p => ids.Contains(p.Id))
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(p => p.LockedByUserId, (Guid?)null)
+                        .SetProperty(p => p.LockedAtUtc, (DateTime?)null)
+                        .SetProperty(p => p.LockedByAgencyId, (Guid?)null), ct);
                 break;
             case "Narratives":
                 await db.Narratives.IgnoreQueryFilters()

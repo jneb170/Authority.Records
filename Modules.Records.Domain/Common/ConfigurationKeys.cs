@@ -207,6 +207,15 @@ public static class ConfigurationKeys
     public const string NameDuplicateStrongMatch = "NameDuplicateStrongMatch";
 
     /// <summary>
+    /// What creating a property item does when an existing item in the jurisdiction is a strong or
+    /// very strong match on serial number or owner-applied number (roadmap 1.10, D9). One of
+    /// <see cref="PropertyDuplicateMatchModes"/>: "Advise" creates and returns the candidates;
+    /// "Confirm" (default) creates only once the user has reviewed the candidates shown;
+    /// "RequireReason" also asks for a reason. Creating past a match is audited.
+    /// </summary>
+    public const string PropertyDuplicateMatch = "PropertyDuplicateMatch";
+
+    /// <summary>
     /// How close in time, in minutes, an existing incident at the same location has to have occurred
     /// for a new one to be flagged as a possible duplicate report of the same call (roadmap 2.7). The
     /// warning never stops the report. A whole number from 0 to 1440, where 0 checks only the CFS

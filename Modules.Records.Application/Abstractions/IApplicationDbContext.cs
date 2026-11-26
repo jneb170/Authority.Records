@@ -23,6 +23,7 @@ public interface IApplicationDbContext
     DbSet<Charge> Charges { get; }
     DbSet<Name> Names { get; }
     DbSet<Location> Locations { get; }
+    DbSet<PropertyItem> PropertyItems { get; }
     DbSet<Mugshot> Mugshots { get; }
     DbSet<MugshotLink> MugshotLinks { get; }
     DbSet<Narrative> Narratives { get; }
@@ -47,6 +48,7 @@ public interface IApplicationDbContext
     DbSet<CitationReadModel> CitationReadModels { get; }
     DbSet<NameReadModel> NameReadModels { get; }
     DbSet<LocationReadModel> LocationReadModels { get; }
+    DbSet<PropertyItemReadModel> PropertyItemReadModels { get; }
     DbSet<MugshotReadModel> MugshotReadModels { get; }
     DbSet<MugshotLinkReadModel> MugshotLinkReadModels { get; }
     DbSet<NarrativeReadModel> NarrativeReadModels { get; }

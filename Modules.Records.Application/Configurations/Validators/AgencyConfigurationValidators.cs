@@ -141,6 +141,11 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .WithMessage($"NameDuplicateStrongMatch must be one of: {string.Join(", ", NameDuplicateStrongMatchModes.All)}.");
 
         RuleFor(x => x.Value)
+            .Must(v => PropertyDuplicateMatchModes.All.Contains(v?.Trim()))
+            .When(x => x.Key == ConfigurationKeys.PropertyDuplicateMatch)
+            .WithMessage($"PropertyDuplicateMatch must be one of: {string.Join(", ", PropertyDuplicateMatchModes.All)}.");
+
+        RuleFor(x => x.Value)
             .Custom((v, context) =>
             {
                 if (string.IsNullOrWhiteSpace(v))
