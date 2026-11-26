@@ -29,11 +29,12 @@ public sealed class CreatePropertyItemHandler : IRequestHandler<CreatePropertyIt
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var agencyId = _tenantProvider.GetAgencyId();
 
-        await PropertyItemRules.EnsureNcicCodesAsync(_dbContext, _tenantProvider, request.Details, existing: null, cancellationToken);
+        var details = request.Details.ToDetails();
+        await PropertyItemRules.EnsureNcicCodesAsync(_dbContext, _tenantProvider, details, existing: null, cancellationToken);
 
         // The aggregate normalises and checks the entry; build it before matching so the probe is
         // exactly what would be stored. It is not added to the context until the check passes.
-        var item = new PropertyItem(jurisdictionId, agencyId, request.Details);
+        var item = new PropertyItem(jurisdictionId, agencyId, details);
 
         var scored = await new PropertyMatchFinder(_dbContext)
             .FindAsync(jurisdictionId, PropertyMatchFinder.ProfileOf(item), excludeItemId: null, cancellationToken);

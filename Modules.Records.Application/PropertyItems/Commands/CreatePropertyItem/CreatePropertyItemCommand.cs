@@ -18,7 +18,7 @@ namespace Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 [RequiresPermission(Permissions.PropertyWrite)]
 [Audited(AuditKind.Change)]
 public sealed record CreatePropertyItemCommand(
-    PropertyItemDetails Details,
+    PropertyItemDetailsInput Details,
     IReadOnlyList<Guid>? ReviewedMatchItemIds = null,
     string? NotDuplicateReason = null) : IRequest<CreatePropertyItemResult>, IRateLimitedCommand
 {

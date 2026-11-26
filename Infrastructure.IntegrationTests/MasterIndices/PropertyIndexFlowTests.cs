@@ -1,3 +1,4 @@
+using Modules.Records.Application.PropertyItems;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
@@ -24,7 +25,7 @@ namespace Infrastructure.IntegrationTests.MasterIndices;
 /// </summary>
 public sealed class PropertyIndexFlowTests : MasterIndexHarness
 {
-    private static PropertyItemDetails Laptop(string serial = "C02XK1234", string make = "Apple") => new()
+    private static PropertyItemDetailsInput Laptop(string serial = "C02XK1234", string make = "Apple") => new()
     {
         PropertyDescriptionCode = "07",
         Make = make,
@@ -34,7 +35,7 @@ public sealed class PropertyIndexFlowTests : MasterIndexHarness
         Description = "Sticker of a cactus on the lid"
     };
 
-    private static PropertyItemDetails Cash() => new()
+    private static PropertyItemDetailsInput Cash() => new()
     {
         PropertyDescriptionCode = "20",
         IsIdentifiable = false,
@@ -132,7 +133,7 @@ public sealed class PropertyIndexFlowTests : MasterIndexHarness
     {
         await using (var db = CreateDb())
         {
-            db.PropertyItems.Add(new PropertyItem(Guid.NewGuid(), Guid.NewGuid(), Laptop()));
+            db.PropertyItems.Add(new PropertyItem(Guid.NewGuid(), Guid.NewGuid(), Laptop().ToDetails()));
             await db.SaveChangesAsync();
         }
 
@@ -274,7 +275,7 @@ public sealed class PropertyIndexFlowTests : MasterIndexHarness
     public async Task GunCodes_MustBeLoadedInTheAgencysNcicTable()
     {
         ActAs(UserA, AgencyA);
-        var pistol = new PropertyItemDetails
+        var pistol = new PropertyItemDetailsInput
         {
             PropertyDescriptionCode = "13",
             SerialNumberState = PropertySerialStates.Known,
