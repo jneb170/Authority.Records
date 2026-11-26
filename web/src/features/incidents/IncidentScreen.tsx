@@ -575,6 +575,11 @@ function IncidentEditor({
             <dt>Updated</dt>
             <dd>{formatInstant(utcInstant(incident.updatedAtUtc), zone, clock)}</dd>
           </dl>
+          {/* The related records view moves here with 1.25 slice F; until then it is the classic page's. */}
+          <a className={styles.secondaryLink} href={`/incidents/${incident.recordNumber}/relationships`}>
+            <ExternalLink aria-hidden="true" />
+            Relationships (classic view)
+          </a>
         </aside>
       </div>
 

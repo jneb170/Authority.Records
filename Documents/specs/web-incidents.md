@@ -13,11 +13,10 @@ with the rule book's changes, and re-checks `web/openapi/v1.json` after every me
 
 - [x] **PR 1. This specification** (#254, merged 2026-11-26), by itself. Attacked by a fresh agent on 2026-11-26; its findings are
       folded in (see [Review of this specification](#review-of-this-specification)).
-- [ ] **PR 2. Start a report, location and charges** (in review). Also: the stale-save fix (untouched fields from
-      the newest read) and the server's new length limits from #241. `/app/incidents/new`; the location picker with search
-      before create; the charge picker; both on the editor too; New (button and hotkey) opens the React screen;
-      Escape inside a picker no longer triggers Release. Uses #241's response schemas (merged).
-- [ ] **PR 3. Lifecycle and readiness.** Open, close, archive, void, reopen, delete and restore; the readiness
+- [x] **PR 2. Start a report, location and charges** (#268, merged 2026-11-26). Also the stale-save fix (untouched
+      fields from the newest read) and the server's length limits from #241.
+- [ ] **PR 3. Lifecycle and readiness** (in review; follows report approval, #250: a report waiting for review
+      is read only, Open only where no approval is needed, Close once approved; the shared pickers move to `components/`). Open, close, archive, void, reopen, delete and restore; the readiness
       checklist; the status banners; the deleted list; the possible-duplicate warning on create and on a draft;
       `/app/incidents/by-number/{n}`; the Relationships view if slice F has landed, else a classic link. #241 merged.
 - [ ] **PR 4. Narratives.** List, add, edit under the narrative's own lock, delete; supplements shown, never
