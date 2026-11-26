@@ -8,10 +8,33 @@ using Modules.Records.Domain.DomainEvents;
 
 namespace Modules.Records.Domain.Entities
 {
-    public sealed class Citation : LockableAggregateRoot<Citation>, IMultiTenant, IAgencyOwned
+    public sealed class Citation : LockableAggregateRoot<Citation>, IMultiTenant, IUnitOwned
     {
         public Guid JurisdictionId { get; private set; }
         public Guid AgencyId { get; private set; }
+
+        /// <summary>The unit the record belongs to: its author's primary unit on the day it was created (roadmap 1.3).</summary>
+        public Guid? OwningUnitId { get; private set; }
+
+        void IUnitOwned.StampOwningUnit(Guid unitId) => OwningUnitId ??= unitId;
+
+        /// <summary>
+        /// Moves the record to another of the agency's units (roadmap 1.3). It changes nothing the record says, so it needs no
+        /// lock, but it is refused while another user has the record open, so their save cannot race it.
+        /// </summary>
+        public void ChangeOwningUnit(Guid unitId, string unitName, IModificationContext context, TimeSpan lockTimeout, string? previousUnitName = null)
+        {
+            if (OwningUnitId == unitId)
+                return;
+            // An archived record is the permanent record; it stays where it was when it was archived.
+            if (Status == RecordStatus.Archived)
+                throw new DomainException("record.archived", "An archived citation cannot be moved to another unit.");
+            EnsureNotLockedByAnother(context.UserId, lockTimeout, $"Citation {RecordNumber}");
+
+            var previous = OwningUnitId;
+            OwningUnitId = unitId;
+            AddDomainEvent(new RecordOwningUnitChangedDomainEvent(Id, JurisdictionId, AgencyId, InvolvementOwnerTypes.Citation, RecordNumber, previous, unitId, unitName, previousUnitName));
+        }
         public string Description { get; private set; }
         public bool IsFinalized { get; private set; }
 

@@ -218,14 +218,14 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.15 | Texas NIBRS submission file and submission tracking | 1 | L | 5 | Not built |
 | 1.16 | Warrants (local file) | 1 | L | 4 | Not built |
 | 1.17 | Field interviews and field contacts | 1 | M | 3 | Not built |
-| 1.18 | Protection orders | 1 | M | 3 | Not built |
+| 1.18 | Protection orders | 1 | M | 3 | Specified (`Documents/specs/1.18-protection-orders.md`); building |
 | 1.19 | Records release and redaction (Public Information Act) | 1 | L | 5 | Not built |
 | 1.20 | Sealing, nondisclosure and expunction | 1 | L | 5 | Soft delete only |
 | 1.21 | Standard reports and statistics | 1 | M | 4 | Dashboard counts only |
 | 1.22 | Booking record | 1 | L | 3 | Not built |
 | 1.23 | Field-usable layout on tablets and phones | 1 | M | 4 | Desktop-first |
 | 1.24 | Administrative modules: personnel, equipment, fleet, permits, civil process | 1 | L each | 2 | Not built |
-| 1.25 | Authenticated HTTP API over the MediatR requests | 1 | L | 4 | In progress: sign-in, incidents with their lifecycle and report review, narratives, arrests, names, locations, lock takeover, lookups, map settings, user names |
+| 1.25 | Authenticated HTTP API over the MediatR requests | 1 | L | 4 | In progress: sign-in, incidents with their lifecycle and report review, narratives, arrests, names, locations, lock takeover, record versions, lookups, map settings, user names |
 | 1.26 | Agency configuration and setup: settings catalog with defaults, new-agency setup, export and import | 1 | L | 5 | Key and value settings, editable picklists |
 | 1G.1 | NCIC, TCIC and TLETS queries | 1G | XL | 5 | Not built |
 | 1G.2 | CAD interface | 1G | L per vendor | 5 | `CFSNum` field only |
@@ -233,12 +233,12 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1G.4 | Criminal history reporting to DPS (TRN, fingerprints) | 1G | XL | 4 | Not built |
 | 1G.5 | Crash reports through TxDOT CRIS | 1G | XL | 3 | Not built |
 | 1G.6 | Electronic filing with the prosecutor | 1G | L per county | 4 | Packet export exists |
-| 2.1 | Driver's licence barcode scan to prefill | 2 | S | 4 | Not built |
+| 2.1 | Driver's licence barcode scan to prefill | 2 | S | 4 | Built on the classic new-name page: a scan prefills a new name (#202). Not on citations or in the React app |
 | 2.2 | "My work" queue | 2 | S | 4 | Dashboard exists |
-| 2.3 | Per-record access log ("who viewed this") | 2 | S | 4 | Needs 1.4 |
+| 2.3 | Per-record access log ("who viewed this") | 2 | S | 4 | Unblocked: the 1.4 audit records the records each request touched (`AuditEntrySubjects`); no per-record tab yet |
 | 2.4 | Narrative templates by offense | 2 | S | 3 | Not built |
-| 2.5 | Command palette and jump-to-record | 2 | S | 3 | Hotkeys exist |
-| 2.6 | Completeness checklist before submit | 2 | S | 4 | Needs 1.1 |
+| 2.5 | Command palette and jump-to-record | 2 | S | 3 | Hotkeys exist; the React app opens an incident by its number (`/app/incidents/by-number/{n}`); no palette |
+| 2.6 | Completeness checklist before submit | 2 | S | 4 | Incidents: a readiness list (`GET /readiness`) on the classic page and in the React editor, where each missing item links to its field; other record types not yet |
 | 2.7 | Possible-duplicate warning on incident create | 2 | S | 3 | Built on the pages: same CFS number on create; same CFS number, or same location within `IncidentDuplicateWindowMinutes` (default 60), while the draft is edited. In the HTTP API as `POST /api/v1/incidents/possible-duplicates` |
 | 2.8 | Hot-spot layer on the activity map | 2 | S | 3 | Map exists |
 | 2.9 | Maintenance banner and release notes | 2 | S | 3 | Not built |
@@ -263,10 +263,10 @@ Short version of the market research behind this roadmap (sources at the end):
 | 4.9 | Public transparency portal and open data | 4 | M | 3 | Not built |
 | 4.10 | Explicit cross-agency sharing | 4 | L | 3 | Shared names and locations only |
 | 4.11 | Agency-defined custom fields | 4 | L | 4 | Not built |
-| 5.1 | Recently viewed records | 5 | S | 2 | Not built |
-| 5.2 | Agency logo and header on prints | 5 | S | 2 | Not built |
+| 5.1 | Recently viewed records | 5 | S | 2 | Not built (the dashboard's recent activity lists records changed, not viewed) |
+| 5.2 | Agency logo and header on prints | 5 | S | 2 | Header text is an agency setting (`PrintHeaderText`, 1.7) and a stored logo prints on reports; no screen or route uploads a logo yet |
 | 5.3 | Per-user hotkey overrides | 5 | S | 1 | Jurisdiction hotkeys only |
-| 5.4 | Dark theme | 5 | S | 1 | Not built |
+| 5.4 | Dark theme | 5 | S | 1 | In the React app (system, light or dark); not on the classic pages |
 | 5.5 | Pinned or favourite records | 5 | S | 1 | Not built |
 | 5.6 | Weather lookup on incidents | 5 | S | 1 | Not built |
 | 5.7 | Spanish user interface | 5 | M | 2 | Not built |
@@ -396,7 +396,7 @@ it for resubmission.
 
 ### 1.3 Permissions model
 
-Effort L · Value 5 · Status: a fixed permission catalogue checked on every request and on the pages and links that narrow access, held through flat roles whose permissions each agency can change (migration steps 2 and 4), with the Command and Analyst defaults added; modules can be switched off per agency, and every list and related-record query shows only the record types the user can read; units, scope, modules limited to units and restrictions not built (being built in the 2026-11 sprint: `Documents/specs/1.3-permissions-remaining.md`) · Depends on: builds on decision D5; later stage with 1.12
+Effort L · Value 5 · Status: a fixed permission catalogue checked on every request and on the pages and links that narrow access, held through flat roles whose permissions each agency can change (migration steps 2 and 4), with the Command and Analyst defaults added; modules can be switched off per agency, and every list and related-record query shows only the record types the user can read; the agency structure (units and divisions, shifts, dated assignments), modules limited to units and each record's owning unit are built (API only); scope and restrictions not built (being built in the 2026-11 sprint: `Documents/specs/1.3-permissions-remaining.md`) · Depends on: builds on decision D5; later stage with 1.12
 
 **Why.** The CJIS Security Policy requires least privilege, and any agency larger than a
 handful of officers needs to keep juvenile, sealed, sensitive and internal affairs records
@@ -759,7 +759,7 @@ searchable from the name index. Keep the data separable for intelligence retenti
 
 ### 1.18 Protection orders
 
-Effort M · Value 3 · Status: not built · Depends on: none
+Effort M · Value 3 · Status: specified in `Documents/specs/1.18-protection-orders.md`, building in the 2026-11 sprint · Depends on: none
 
 Protective orders and Texas magistrate's orders for emergency protection: protected and
 restrained persons, conditions, issuing court, dates, service, and expiry. Shown on both
@@ -845,7 +845,7 @@ agency needs one. Personnel assignments needed by 1.3 are part of 1.3, not this 
 
 ### 1.25 Authenticated HTTP API
 
-Effort L · Value 4 · Status: in progress (sprint 2026-11, `Documents/specs/1.25-http-api-remaining.md`): `/api/v1` in the UI host with cookie sign-in (same accounts and second factor, rate-limited), antiforgery on unsafe methods, problem-details errors, an OpenAPI document for signed-in users, incidents (list, search, read, create, save under the lock, lifecycle transitions, delete and restore, the readiness and possible-duplicate checks, narratives), narratives on their own routes, arrests (list, read, create, save under the lock, the lifecycle, delete and restore, charges, incidents and narratives), names and locations (list, read, create, save under the lock, delete and restore, and name matching with the duplicate check's 409), lock takeover for every record in the API, the picklist and charge lookups, the location map's settings and the names of the users a record names, the client settings (`/agency/settings`) and sign-in options (`/auth/options`) the React front end reads, the agency's settings for administrators (`/configuration/settings`, roadmap 1.26), and TypeScript types generated from a committed OpenAPI snapshot (`web/openapi/v1.json`). Conventions in `.claude/skills/http-api-conventions/SKILL.md`. Not yet: citations, cases, name profile items, merging, mugshots, report persons and the home page (the specification's slices B to G), per-agency client credentials, and auditing beyond what the commands already record · Depends on: nothing to build; 1.3, 1.4 and 1.6 before outside systems use it with real records
+Effort L · Value 4 · Status: in progress (sprint 2026-11, `Documents/specs/1.25-http-api-remaining.md`): `/api/v1` in the UI host with cookie sign-in (same accounts and second factor, rate-limited), antiforgery on unsafe methods, problem-details errors, an OpenAPI document for signed-in users, incidents (list, search, read, create, save under the lock, lifecycle transitions, delete and restore, the readiness and possible-duplicate checks, narratives), narratives on their own routes, arrests (list, read, create, save under the lock, the lifecycle, delete and restore, charges, incidents and narratives), names and locations (list, read, create, save under the lock, delete and restore, and name matching with the duplicate check's 409), lock takeover for every record in the API, record versions (`version` on every record, an optional `expectedVersion` on every save, a 409 when it is stale), the picklist and charge lookups, the location map's settings and the names of the users a record names, the client settings (`/agency/settings`) and sign-in options (`/auth/options`) the React front end reads, the agency's settings for administrators (`/configuration/settings`, roadmap 1.26), and TypeScript types generated from a committed OpenAPI snapshot (`web/openapi/v1.json`). Conventions in `.claude/skills/http-api-conventions/SKILL.md`. Not yet: citations, cases, name profile items, merging, mugshots, report persons and the home page (the specification's slices B to G), per-agency client credentials, and auditing beyond what the commands already record · Depends on: nothing to build; 1.3, 1.4 and 1.6 before outside systems use it with real records
 
 **Why.** RFPs ask for a full API. An offline field client (3.10), a native app (6.1), an
 inbound CAD interface (1G.2) and any replacement front end (decision D0) all need one.

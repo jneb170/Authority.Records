@@ -4,8 +4,16 @@
     <Router AppAssembly="typeof(App).Assembly" NotFoundPage="typeof(Pages.NotFound)">
         <Found Context="routeData">
             <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Shared.MainLayout)">
-                <NotAuthorized>
-                    <RedirectToLogin />
+                <NotAuthorized Context="authState">
+                    @* A signed-in user is told why (roadmap 1.3): a switched-off module, a page not found, or the role. *@
+                    @if (authState.User.Identity?.IsAuthenticated == true)
+                    {
+                        <PageNotAuthorized PageType="routeData.PageType" />
+                    }
+                    else
+                    {
+                        <RedirectToLogin />
+                    }
                 </NotAuthorized>
             </AuthorizeRouteView>
             <FocusOnNavigate RouteData="routeData" Selector="h1" />

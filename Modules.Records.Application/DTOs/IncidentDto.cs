@@ -17,8 +17,10 @@ public sealed record IncidentDto(
     bool            IsDeleted,
     bool            IsLocked,
     Guid?           LockedByUserId,
-    int             ArrestCount,
-    int             CitationCount,
+    // How many arrests and citations are linked: null for a reader who cannot read that record type (its module
+    // switched off, or its read permission missing), never 0, so a withheld count is not taken for none (roadmap 1.3).
+    int?            ArrestCount,
+    int?            CitationCount,
     Guid            CreatedBy,
     Guid?           ModifiedBy,
     DateTime        CreatedAtUtc,
@@ -38,6 +40,13 @@ public sealed record IncidentDto(
     // Roadmap 1.1: where the report stands in supervisor review (ReviewStatuses).
     string          ReviewStatus = Modules.Records.Domain.Common.ReviewStatuses.NotRequired) : IAuditSubject
 {
+    /// <summary>
+    /// The record's content version (1.25 PR 5), to send back as <c>expectedVersion</c> with a save; a save over a
+    /// newer one is refused. Read from the record itself by <c>RecordVersionBehavior</c>, so every answer that carries
+    /// the record has it.
+    /// </summary>
+    public Guid Version { get; init; }
+
     /// <summary>The incident, for the audit row of a search or list that returned it (roadmap 1.4).</summary>
     public AuditSubject GetAuditSubject() => new(AuditSubjects.Incident, Id, RecordNumber);
 

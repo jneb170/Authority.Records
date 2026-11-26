@@ -54,6 +54,12 @@ public sealed class GetDashboardCountsHandler : IRequestHandler<GetDashboardCoun
             .WhereVisibleTo(access)
             .CountAsync(r => r.JurisdictionId == jurisdictionId && r.IsIssued && needingCorrection.Contains(r.Id), cancellationToken);
 
-        return new DashboardCountsDto(newIncidentCount, openIncidents, newArrests, newCitations, citationsNeedingCorrection);
+        // A type the reader cannot read is withheld, not counted as none (roadmap 1.3); its query above matched nothing.
+        return new DashboardCountsDto(
+            access.CanReadIncidents ? newIncidentCount : null,
+            access.CanReadIncidents ? openIncidents : null,
+            access.CanReadArrests ? newArrests : null,
+            access.CanReadCitations ? newCitations : null,
+            access.CanReadCitations ? citationsNeedingCorrection : null);
     }
 }

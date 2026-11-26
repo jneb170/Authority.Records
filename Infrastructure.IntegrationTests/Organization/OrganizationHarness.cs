@@ -1,0 +1,263 @@
+using Infrastructure.IntegrationTests.TestInfrastructure;
+using MediatR;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Incidents.Commands.CreateIncident;
+using Modules.Records.Application.Organization.Commands;
+using Modules.Records.Application.Organization.Queries;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Organization;
+using Modules.Records.Domain.Factories;
+using Modules.Records.Domain.ValueObjects;
+using Shared.Infrastructure.DomainEvents;
+using Shared.Infrastructure.Persistence;
+
+namespace Infrastructure.IntegrationTests.Organization;
+
+/// <summary>
+/// The agency structure (roadmap 1.3, PR 3) over the real MediatR pipeline and a real <see cref="AppDbContext"/> on
+/// in-memory SQLite. The database context is transient, as in the hosts, and the current user asks the agency's roles
+/// and modules with the user named (the overload the UI host and the API use), so modules limited to units apply. Each
+/// test gets a fresh database and fresh agencies.
+/// </summary>
+public abstract class OrganizationHarness : IDisposable
+{
+    protected static readonly Guid JurisdictionId = Guid.NewGuid();
+
+    protected readonly Guid AgencyA = Guid.NewGuid();
+    protected readonly Guid AgencyB = Guid.NewGuid();
+
+    /// <summary>Agency A's administrator (holds <c>admin.org</c>), never assigned to a unit unless a test does so.</summary>
+    protected readonly Guid AdminA = Guid.NewGuid();
+    protected readonly Guid AdminB = Guid.NewGuid();
+    protected readonly Guid OfficerA = Guid.NewGuid();
+    protected readonly Guid OfficerA2 = Guid.NewGuid();
+    protected readonly Guid OfficerA3 = Guid.NewGuid();
+    protected readonly Guid SupervisorA = Guid.NewGuid();
+    protected readonly Guid OfficerB = Guid.NewGuid();
+
+    private readonly SqliteConnection _connection;
+    private readonly ServiceProvider _provider;
+    private readonly Actor _actor = new();
+    protected readonly FakeUserDirectory Directory = new();
+
+    protected OrganizationHarness()
+    {
+        _connection = new SqliteConnection("DataSource=:memory:");
+        _connection.Open();
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(_actor);
+        services.AddSingleton<IUserDirectory>(Directory);
+        services.AddScoped<ITenantProvider>(sp => new ActorTenantProvider(sp.GetRequiredService<Actor>()));
+        services.AddScoped<IModificationContext>(sp => new UserModificationContext(sp.GetRequiredService<Actor>().UserId));
+        services.AddScoped<ICurrentUserContext, AgencyUser>();
+        services.AddScoped<IUserLookupService, NoUserNames>();
+        services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
+        services.AddScoped<IncidentFactory>();
+        services.AddScoped<ArrestFactory>();
+        services.AddDbContext<AppDbContext, SqliteTestAppDbContext>(o => o.UseSqlite(_connection), ServiceLifetime.Transient);
+        services.AddTransient<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
+        ConfigureServices(services);
+        services.AddApplication();
+
+        _provider = services.BuildServiceProvider();
+
+        using var scope = _provider.CreateScope();
+        scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreated();
+
+        Directory.Add(AdminA, AgencyA, "Alice Admin", RoleNames.Admin);
+        Directory.Add(OfficerA, AgencyA, "Oscar Officer", RoleNames.Officer);
+        Directory.Add(OfficerA2, AgencyA, "Olga Officer", RoleNames.Officer);
+        Directory.Add(OfficerA3, AgencyA, "Owen Officer", RoleNames.Officer);
+        Directory.Add(SupervisorA, AgencyA, "Sam Sergeant", RoleNames.Supervisor);
+        Directory.Add(AdminB, AgencyB, "Bea Admin", RoleNames.Admin);
+        Directory.Add(OfficerB, AgencyB, "Ben Officer", RoleNames.Officer);
+
+        ActAs(AdminA, AgencyA, RoleNames.Admin);
+    }
+
+    /// <summary>Extra services a test class needs (case tests add the case directory and lifecycle policies).</summary>
+    protected virtual void ConfigureServices(IServiceCollection services) { }
+
+    protected void ActAs(Guid userId, Guid agencyId, params string[] roles)
+    {
+        _actor.UserId = userId;
+        _actor.AgencyId = agencyId;
+        _actor.Roles = roles.ToHashSet(StringComparer.Ordinal);
+    }
+
+    protected void AsAdminA() => ActAs(AdminA, AgencyA, RoleNames.Admin);
+
+    protected AppDbContext CreateDb() => _provider.CreateScope().ServiceProvider.GetRequiredService<AppDbContext>();
+
+    protected async Task<T> Send<T>(IRequest<T> request)
+    {
+        using var scope = _provider.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<ISender>().Send(request);
+    }
+
+    protected async Task Send(IRequest request)
+    {
+        using var scope = _provider.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<ISender>().Send(request);
+    }
+
+    protected bool CurrentUserHas(string permission)
+    {
+        using var scope = _provider.CreateScope();
+        return scope.ServiceProvider.GetRequiredService<ICurrentUserContext>().HasPermission(permission);
+    }
+
+    /// <summary>Runs <paramref name="use"/> with the structure service of a fresh request scope.</summary>
+    protected T Organization<T>(Func<IUserOrganization, T> use)
+    {
+        using var scope = _provider.CreateScope();
+        return use(scope.ServiceProvider.GetRequiredService<IUserOrganization>());
+    }
+
+    /// <summary>Today in agency A's time zone, as the commands see it.</summary>
+    protected DateOnly Today => Organization(o => o.TodayIn(AgencyA));
+
+    // ---- arrangement through the real commands, as agency A's administrator unless another actor is named ----
+
+    protected async Task<Guid> CreateUnitAsync(string name, Guid? parentId = null, OrgUnitKind kind = OrgUnitKind.Unit, string? code = null,
+        Guid? agencyId = null)
+    {
+        var previous = Snapshot();
+        if (agencyId == AgencyB)
+            ActAs(AdminB, AgencyB, RoleNames.Admin);
+        else
+            AsAdminA();
+        try
+        {
+            return await Send(new CreateOrgUnitCommand(name, code, kind, null, parentId));
+        }
+        finally
+        {
+            Restore(previous);
+        }
+    }
+
+    protected async Task<Guid> AssignAsync(Guid userId, Guid unitId, DateOnly startsOn, DateOnly? endsOn = null,
+        AssignmentKind kind = AssignmentKind.Primary, AssignmentPosition position = AssignmentPosition.Member, Guid? shiftId = null)
+    {
+        var previous = Snapshot();
+        AsAdminA();
+        try
+        {
+            return await Send(new AssignUserCommand(userId, unitId, position, kind, shiftId, startsOn, endsOn));
+        }
+        finally
+        {
+            Restore(previous);
+        }
+    }
+
+    protected async Task<OrgUnitDto> UnitAsync(Guid unitId)
+    {
+        var previous = Snapshot();
+        AsAdminA();
+        try
+        {
+            return (await Send(new GetOrgUnitsQuery(IncludeInactive: true))).Single(u => u.Id == unitId);
+        }
+        finally
+        {
+            Restore(previous);
+        }
+    }
+
+    /// <summary>Creates an incident through its command as the current actor and returns it as stored.</summary>
+    protected async Task<Incident> CreateIncidentAsync(string description = "Burglary of a habitation")
+    {
+        var record = await Send(new CreateIncidentCommand(new IncidentDetails { Description = description, IncidentNum = "", LocalNum = "" }));
+        await using var db = CreateDb();
+        return await db.Incidents.AsNoTracking().IgnoreQueryFilters().SingleAsync(i => i.RecordNumber == record);
+    }
+
+    /// <summary>Changes what a role holds in an agency, as the agency's Roles page stores it.</summary>
+    protected async Task SetRolePermissionsAsync(Guid agencyId, string role, IReadOnlyCollection<string> permissions)
+    {
+        await using var db = CreateDb();
+        var row = AgencyRole.Create(JurisdictionId, agencyId, role);
+        row.SetPermissions(permissions, RolePermissions.For(role));
+        db.AgencyRoles.Add(row);
+        await db.SaveChangesAsync();
+
+        // The roles command drops the agency's cached roles; this arrangement goes around it, so it does the same.
+        using var scope = _provider.CreateScope();
+        scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>().Invalidate(agencyId);
+    }
+
+    private (Guid, Guid, HashSet<string>) Snapshot() => (_actor.UserId, _actor.AgencyId, _actor.Roles);
+
+    private void Restore((Guid UserId, Guid AgencyId, HashSet<string> Roles) snapshot)
+    {
+        _actor.UserId = snapshot.UserId;
+        _actor.AgencyId = snapshot.AgencyId;
+        _actor.Roles = snapshot.Roles;
+    }
+
+    public void Dispose()
+    {
+        _provider.Dispose();
+        _connection.Dispose();
+        GC.SuppressFinalize(this);
+    }
+
+    private sealed class Actor
+    {
+        public Guid UserId { get; set; }
+        public Guid AgencyId { get; set; }
+        public HashSet<string> Roles { get; set; } = [];
+    }
+
+    private sealed class ActorTenantProvider(Actor actor) : ITenantProvider
+    {
+        public Guid GetJurisdictionId() => JurisdictionId;
+        public Guid GetAgencyId() => actor.AgencyId;
+        public Guid GetUserId() => actor.UserId;
+        public void SetJurisdictionId(Guid jurisdictionId) { }
+    }
+
+    /// <summary>Asks the active agency's roles and modules for this user, like the UI host's and the API's current user.</summary>
+    private sealed class AgencyUser(Actor actor, IAgencyRolePermissions roles) : ICurrentUserContext
+    {
+        public bool IsInRole(string roleName) => actor.Roles.Contains(roleName);
+        public bool HasPermission(string permission) => roles.IsGranted(actor.AgencyId, actor.UserId, permission, IsInRole);
+        public bool IsDemoUser => false;
+    }
+
+    private sealed class NoUserNames : IUserLookupService
+    {
+        public Task<string?> GetDisplayNameAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<string?>(null);
+
+        public Task<Dictionary<Guid, string>> GetDisplayNamesAsync(IEnumerable<Guid> userIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new Dictionary<Guid, string>());
+    }
+
+    /// <summary>The agency's users, as the Identity-backed directory would list them.</summary>
+    protected sealed class FakeUserDirectory : IUserDirectory
+    {
+        private readonly List<(Guid UserId, Guid AgencyId, AgencyUserDto User)> _users = [];
+
+        public void Add(Guid userId, Guid agencyId, string name, string role)
+            => _users.Add((userId, agencyId, new AgencyUserDto(userId, name, $"{userId:N}@example.test", true, [role])));
+
+        public Task<IReadOnlyList<AgencyUserDto>> GetAgencyUsersAsync(Guid agencyId, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<AgencyUserDto>>(_users.Where(u => u.AgencyId == agencyId)
+                .Select(u => u.User).OrderBy(u => u.DisplayName, StringComparer.OrdinalIgnoreCase).ToList());
+
+        public Task<bool> BelongsToAgencyAsync(Guid userId, Guid agencyId, CancellationToken cancellationToken = default)
+            => Task.FromResult(_users.Any(u => u.UserId == userId && u.AgencyId == agencyId));
+    }
+}

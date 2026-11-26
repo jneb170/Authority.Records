@@ -1,7 +1,13 @@
+using Infrastructure.IntegrationTests.Common;
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Modules.Records.Application.Charges.Commands.CreateCharge;
+using Modules.Records.Application.Charges.Commands.SeedCharges;
+using Modules.Records.Application.Charges.Queries.SearchCharges;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
@@ -352,6 +358,41 @@ public sealed class PostgresBehaviorTests : IDisposable
         Assert.False(await read.Citations.AnyAsync(c => EF.Functions.Like(c.Description, "%" + term + "%")));
         Assert.False(await read.Citations.AnyAsync(c => c.Description.Contains(term)));
         Assert.True(await read.Citations.AnyAsync(c => c.Description.ToLower().Contains(term.ToLower())));
+    }
+
+    [PostgresFact]
+    public async Task TheChargeSearch_IgnoresCase_AndTakesWildcardsLiterally()
+    {
+        var tenant = new TestTenantProvider(Database.TenantId, Database.AgencyId);
+        await using (var write = Database.CreateAppContext())
+        {
+            await new SeedChargesHandler(write, tenant).Handle(
+                new SeedChargesCommand(File.ReadAllText(ChargeSeedFile.Path)), CancellationToken.None);
+        }
+
+        // The seed's sections are all lower case, so this row shows the column is lower-cased too.
+        await using (var write = Database.CreateAppContext())
+        {
+            await new CreateChargeHandler(write, tenant).Handle(
+                new CreateChargeCommand("Possession of a Controlled Substance", "", "Group A", "Society", "35A",
+                    OffenseLevel.StateJailFelony, false, StatuteCode: "HSC", StatuteCitation: "481.115(B)"),
+                CancellationToken.None);
+        }
+
+        async Task<int> CountAsync(string term)
+        {
+            await using var read = Database.CreateAppContext();
+            return (await new SearchChargesHandler(read, tenant).Handle(new SearchChargesQuery(term), CancellationToken.None)).Count;
+        }
+
+        // PostgreSQL's LIKE is case-sensitive; the search lower-cases both sides.
+        Assert.NotEqual(0, await CountAsync("disorderly CONDUCT"));
+        Assert.NotEqual(0, await CountAsync("pc 38.02(B-1)"));
+        Assert.Equal(1, await CountAsync("HSC 481.115(b)"));
+        // _ and % are literal, as on SQLite.
+        Assert.Equal(0, await CountAsync("PC 32._1"));
+        Assert.Equal(0, await CountAsync("Dis_rderly"));
+        Assert.Equal(0, await CountAsync("Disorderly%Conduct"));
     }
 
     [PostgresFact]
