@@ -251,3 +251,7 @@ what other decisions are needed: none block the sprint (theme pick, required che
   39.14's later subsections are SC. The conductor had relayed the Configuration session's
   claim without checking. Told that session to fix its spec's open item. Removed from the
   owner's list.
+- 18:05 Owner decided issue #210: add the Class C PC 38.02(a) row with no DPS code; no
+  migration for the retired Fraud row. Started `session_01NCKqUhiuHuGjMaDihznrhm`
+  (`claude/sprint-charge-3802a`, Opus 5.5 `xhigh`); it verifies the statute first and its
+  PR closes #210. Nothing is left on the owner's list except declined threads to read.
