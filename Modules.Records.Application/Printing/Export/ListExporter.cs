@@ -1,5 +1,6 @@
 using MediatR;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Domain.Abstractions;
@@ -20,9 +21,13 @@ public sealed record CsvExport(
     int RowCount,
     int WithheldCount,
     string OutputNumber,
-    IReadOnlyList<ExportedRecord> Records)
+    IReadOnlyList<ExportedRecord> Records) : IAuditSubjects
 {
     public const string ContentType = "text/csv; charset=utf-8";
+
+    /// <summary>Every record in the file, for the export's audit row (1.4, D12).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() =>
+        Records.Select(r => new AuditSubject(r.RecordType, r.Id, r.RecordNumber));
 }
 
 /// <summary>One list's columns, how to read a row, and which rows are a juvenile's.</summary>
