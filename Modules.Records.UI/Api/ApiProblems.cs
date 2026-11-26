@@ -4,6 +4,7 @@ using FluentValidation;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Common.Exceptions;
+using Modules.Records.Application.Configurations.Transfer;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Domain.Common.Exceptions;
 
@@ -30,7 +31,8 @@ namespace Modules.Records.UI.Api;
 /// <c>takenOver</c> when the caller's own lock was taken over), a lock takeover that lost a race
 /// (<c>record.lock.takeover.conflict</c>), or an optimistic concurrency conflict
 /// (<c>concurrency</c>), or a name create or edit stopped by the duplicate check (<c>name.possible-duplicate</c>,
-/// or <c>name.duplicate-blocked</c> when the existing record has to be used), with the <c>matches</c>.</description></item>
+/// or <c>name.duplicate-blocked</c> when the existing record has to be used), with the <c>matches</c>, or a configuration
+/// import whose agency changed after its preview (<c>configuration-changed</c>).</description></item>
 /// <item><term>422</term><description>Any other domain rule refusal (the domain's code, e.g.
 /// <c>incident.narrative.closed</c>), or a refusal the application layer raised with a message for the user.</description></item>
 /// <item><term>429</term><description>The per-visitor demo quota (<c>demo-limit</c>) or the sign-in rate limit
@@ -57,6 +59,7 @@ public static class ApiProblems
     public const string NamePossibleDuplicateCode = "name.possible-duplicate";
     public const string NameDuplicateBlockedCode = "name.duplicate-blocked";
     public const string LockTakeoverConflictCode = "record.lock.takeover.conflict";
+    public const string ConfigurationChangedCode = ImportAgencyConfigurationCommand.ConfigurationChangedCode;
 
     /// <summary>A problem response with a code and the trace id.</summary>
     public static IResult Problem(int status, string code, string title, string? detail = null,
@@ -134,6 +137,10 @@ public static class ApiProblems
         // (A takeover the agency's LockTakeoverRoles does not allow is an UnauthorizedAccessException: a 403.)
         DomainException { Code: LockTakeoverConflictCode } lost =>
             Problem(StatusCodes.Status409Conflict, lost.Code, "Record lock", lost.Message),
+
+        // The agency's configuration changed between an import's preview and the import: preview again.
+        DomainException { Code: ConfigurationChangedCode } changed =>
+            Problem(StatusCodes.Status409Conflict, changed.Code, "Configuration changed", changed.Message),
 
         AggregateDomainException many => Problem(StatusCodes.Status422UnprocessableEntity, many.Code, "Refused",
             string.Join(" ", many.Errors.Select(e => e.Message))),

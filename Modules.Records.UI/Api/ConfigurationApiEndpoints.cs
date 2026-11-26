@@ -1,14 +1,17 @@
 using MediatR;
 using Modules.Records.Application.Configurations.Commands.ResetAgencySetting;
 using Modules.Records.Application.Configurations.Queries.GetAgencySettings;
+using Modules.Records.Application.Configurations.Transfer;
+using Microsoft.AspNetCore.Mvc;
 
 namespace Modules.Records.UI.Api;
 
 /// <summary>
 /// The agency's settings as an administrator manages them (roadmap 1.26): every declared setting by area with its
-/// default and the agency's value, and changing or resetting one. The same requests as the Configurations page, so
-/// the catalog's rules, the legal floors, the permission and the audit apply unchanged. The agency is the caller's
-/// own; nothing in the request can choose another. <c>GET /agency/settings</c> is the read-only view a client needs
+/// default and the agency's value, changing or resetting one, and export and import of the whole configuration. The
+/// same requests as the Configurations page, so the catalog's rules, the legal floors, the permission and the audit
+/// apply unchanged. The agency is the caller's own; nothing in the request, the imported file's source included, can
+/// choose another. <c>GET /agency/settings</c> is the read-only view a client needs
 /// to behave as configured; this is the administrator's.
 /// </summary>
 public static class ConfigurationApiEndpoints
@@ -35,8 +38,45 @@ public static class ConfigurationApiEndpoints
             .WithDescription("Removes the agency's value, so the recommended default applies from then on. A required setting "
                 + "(AgencyState, TimeZoneId) cannot be reset: a 400. Resetting a setting already at its default does nothing. Audited.");
 
+        configuration.MapGet("/export", ExportAsync)
+            .WithSummary("The agency's configuration as a file, to import into another agency")
+            .WithDescription("Every setting the agency stored, and the required ones (AgencyState, TimeZoneId) always, at their effective "
+                + "value; a setting left at its default is absent, which an import takes as the default. A stored value the rules now refuse "
+                + "is left out. Holds no ids, users, records, System or jurisdiction settings, or secrets. Sent as an attachment.");
+
+        configuration.MapPost("/import/preview", PreviewAsync)
+            .WithMetadata(new RequestSizeLimitAttribute(MaxDocumentBytes))
+            .WithSummary("What importing a configuration file would change in the agency, without changing anything")
+            .WithDescription("Each row is Add, Change, Unchanged, ResetToDefault (stored but absent from the file), Skipped (with the reason) "
+                + "or Refused (with the reason; any refused row stops the import). The file's state and time zone are taken only with "
+                + "changeStateAndTimeZone; otherwise the agency keeps its own and the values are checked against its state. "
+                + "Pass baseFingerprint to the import. A file over 1 MB is refused.");
+
+        configuration.MapPost("/import", ImportAsync)
+            .WithMetadata(new RequestSizeLimitAttribute(MaxDocumentBytes))
+            .WithSummary("Apply a configuration file to the agency, as its preview showed")
+            .WithDescription("All or nothing. A 409 configuration-changed when the agency's configuration changed since the preview "
+                + "(preview again); a 400 with the refused rows under errors, keyed by setting. Every change is audited with the old and new value.");
+
         return configuration;
     }
+
+    /// <summary>The largest configuration file accepted: every declared setting at its longest fits many times over.</summary>
+    public const int MaxDocumentBytes = 1024 * 1024;
+
+    private static async Task<AgencyConfigurationDocument> ExportAsync(HttpContext http, ISender sender, CancellationToken ct)
+    {
+        var document = await sender.Send(new ExportAgencyConfigurationQuery(), ct);
+        http.Response.Headers.ContentDisposition =
+            $"attachment; filename=\"agency-configuration-{document.ExportedAtUtc:yyyy-MM-dd}.json\"";
+        return document;
+    }
+
+    private static Task<ConfigurationImportPreview> PreviewAsync(PreviewConfigurationImportRequest body, ISender sender, CancellationToken ct) =>
+        sender.Send(body.ToQuery(), ct);
+
+    private static Task<ConfigurationImportResult> ImportAsync(ImportConfigurationRequest body, ISender sender, CancellationToken ct) =>
+        sender.Send(body.ToCommand(), ct);
 
     private static async Task<IResult> SetAsync(string key, SetSettingRequest body, ISender sender, CancellationToken ct)
     {
