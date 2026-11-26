@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -12,6 +13,7 @@ namespace Modules.Records.Application.PropertyItems.Queries.GetPropertyCrossRefe
 /// when the item is not visible to the caller.
 /// </summary>
 [RequiresPermission(Permissions.PropertyRead)]
+[Audited(AuditKind.View, Subject = AuditSubjects.PropertyItem, SubjectKey = nameof(PropertyItemId))]
 public sealed record GetPropertyCrossReferencesQuery(Guid PropertyItemId) : IRequest<IReadOnlyList<PropertyMatchCandidateDto>?>;
 
 public sealed class GetPropertyCrossReferencesHandler

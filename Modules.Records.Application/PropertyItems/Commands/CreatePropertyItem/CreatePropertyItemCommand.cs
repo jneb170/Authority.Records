@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
@@ -15,6 +16,7 @@ namespace Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 /// <paramref name="NotDuplicateReason"/>). Creating past a match is audited.
 /// </summary>
 [RequiresPermission(Permissions.PropertyWrite)]
+[Audited(AuditKind.Change)]
 public sealed record CreatePropertyItemCommand(
     PropertyItemDetails Details,
     IReadOnlyList<Guid>? ReviewedMatchItemIds = null,

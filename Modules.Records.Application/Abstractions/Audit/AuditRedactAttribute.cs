@@ -23,6 +23,9 @@ public enum AuditIdentifier
     FbiNumber,
     StateIdNumber,
     PlateNumber,
+
+    /// <summary>A property item's serial number or owner-applied number, or a fragment of one.</summary>
+    SerialNumber,
 }
 
 /// <summary>

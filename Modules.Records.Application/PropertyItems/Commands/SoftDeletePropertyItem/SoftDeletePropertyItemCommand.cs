@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
@@ -11,6 +12,7 @@ namespace Modules.Records.Application.PropertyItems.Commands.SoftDeletePropertyI
 /// by the jurisdiction's agencies (roadmap 1.10, D15).
 /// </summary>
 [RequiresPermission(Permissions.PropertyDelete)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.PropertyItem, SubjectKey = nameof(PropertyItemId))]
 public sealed record SoftDeletePropertyItemCommand(Guid PropertyItemId) : IRequest;
 
 public sealed class SoftDeletePropertyItemHandler : IRequestHandler<SoftDeletePropertyItemCommand>

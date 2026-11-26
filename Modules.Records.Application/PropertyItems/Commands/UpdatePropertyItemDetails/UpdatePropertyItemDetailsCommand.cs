@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -15,6 +16,7 @@ namespace Modules.Records.Application.PropertyItems.Commands.UpdatePropertyItemD
 /// the item is matched again and the candidates are returned; a match never refuses the save.
 /// </summary>
 [RequiresPermission(Permissions.PropertyWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.PropertyItem, SubjectKey = nameof(PropertyItemId))]
 public sealed record UpdatePropertyItemDetailsCommand(Guid PropertyItemId, PropertyItemDetails Details)
     : IRequest<UpdatePropertyItemDetailsResult>
 {
