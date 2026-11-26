@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { signInAsVisitor, watchForErrors } from './helpers';
+import { displayNameOf, signInAsVisitor, watchForErrors } from './helpers';
 
 test('search by part of a name, refine, and open the profile; Back restores the search', async ({ page }) => {
   const noErrors = watchForErrors(page);
@@ -112,6 +112,50 @@ test('a name another user is editing is read only and says so', async ({ browser
 
   await a.getByRole('button', { name: /^Release/ }).click();
   await expect(a.getByRole('button', { name: /^Modify/ })).toBeVisible();
+});
+
+test('a supervisor takes over the lock on a name; the former holder is told and keeps what they typed', async ({
+  browser,
+}) => {
+  const holder = await (await browser.newContext()).newPage();
+  const taker = await (await browser.newContext()).newPage();
+  await signInAsVisitor(holder);
+  await openFreeName(holder, 6);
+  const url = holder.url();
+  const holderName = await displayNameOf(holder);
+  await holder.getByRole('button', { name: /^Modify/ }).click();
+  await expect(holder.getByText('You are editing')).toBeVisible();
+  const unsaved = `Holder ${Date.now().toString(36)}`;
+  await holder.getByRole('textbox', { name: 'Place of birth' }).fill(unsaved);
+
+  await signInAsVisitor(taker);
+  const takerName = await displayNameOf(taker);
+  await taker.goto(url);
+  await taker.getByRole('button', { name: /^Modify/ }).click();
+  await taker.getByRole('button', { name: /Take over the lock/ }).click();
+  const dialog = taker.getByRole('dialog', { name: `Take over ${holderName}’s lock?` });
+  await dialog.getByRole('textbox', { name: /Reason/ }).fill('Officer off shift');
+  await taker.keyboard.press('Enter');
+  await expect(taker.getByText('You are editing')).toBeVisible();
+  const newest = `Taker ${Date.now().toString(36)}`;
+  await taker.getByRole('textbox', { name: 'Place of birth' }).fill(newest);
+  await taker.getByRole('button', { name: /^Save/ }).click();
+  await expect(taker.getByText('Saved.')).toBeVisible();
+
+  // The former holder's save is not sent over the newer one; what they typed stays, read only, until they choose.
+  await holder.getByRole('button', { name: /^Save/ }).click();
+  const notice = holder.getByRole('alert').filter({ hasText: `${takerName} took over your lock` });
+  await expect(notice).toContainText('Officer off shift');
+  const place = holder.getByRole('textbox', { name: 'Place of birth' });
+  // Name case applies on leaving the field.
+  await expect(place).toHaveValue(new RegExp(`^${unsaved}$`, 'i'));
+  await expect(place).toHaveAttribute('readonly', '');
+  await notice.getByRole('button', { name: 'Show the newest version' }).click();
+  await holder
+    .getByRole('alertdialog', { name: 'Discard your changes?' })
+    .getByRole('button', { name: 'Discard and show the newest version' })
+    .click();
+  await expect(holder.getByText(new RegExp(`^${newest}$`, 'i'))).toBeVisible();
 });
 
 test('a save that makes the name match another shows the possible duplicates and saves nothing', async ({ page }) => {

@@ -8,7 +8,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useBlocker, useNavigate, useRouterState } from '@tanstack/react-router';
 import { ExternalLink, Trash2 } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
-import { isProblem, ProblemCodes } from '../../api/problems';
+import { ApiProblem, isProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
@@ -92,9 +92,10 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   const today = todayIn(settings.timeZoneId);
   // Set once the name is deleted: the lock ending then must not read the deleted record again (a 404).
   const deleted = useRef(false);
-  const lock = useRecordLock(`name:${name.id}`, settings.lockTimeoutSeconds, nameLockRoutes(name.id), () => {
-    if (!deleted.current) void queryClient.invalidateQueries({ queryKey: nameKeys.all });
-  });
+  // The read again is returned, so that after a lock take-over editing starts from the newest read.
+  const lock = useRecordLock(`name:${name.id}`, settings.lockTimeoutSeconds, nameLockRoutes(name.id), () =>
+    deleted.current ? undefined : queryClient.invalidateQueries({ queryKey: nameKeys.all }),
+  );
   const editing = lock.mode === 'editing';
 
   const defaults = useMemo(() => valuesOf(name), [name]);
@@ -187,8 +188,10 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
     : [];
   const { data: holderNames } = useQuery(displayNamesQuery(peopleIds));
   const holderName = name.lockedByUserId ? holderNames?.[name.lockedByUserId] : undefined;
+  // The banner names the holder from a refused Modify, and offers take-over, only while that refusal names the holder
+  // the record shows (`userId`).
   const holder = name.isLocked
-    ? { isYou: name.lockedByUserId === user.userId, name: lock.problem?.problem.lockedBy?.displayName ?? holderName }
+    ? { isYou: name.lockedByUserId === user.userId, name: holderName, userId: name.lockedByUserId }
     : undefined;
 
   const send = async (values: NameFormValues, review?: DuplicateReview) => {
@@ -219,7 +222,8 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
       if (handled) {
         setUnplaced(rest);
         setFailedSubmits((n) => n + 1);
-      } else {
+      } else if (!(e instanceof ApiProblem && e.isLockConflict)) {
+        // A lock refusal is the banner's to show: it says who took the lock, when and why, and keeps the edits.
         setSaveError(e);
       }
     }
@@ -236,7 +240,8 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   };
 
   const bindings = useShortcuts({
-    modify: canEdit && !editing && !heldByOther ? () => void lock.startEditing() : undefined,
+    // Also on a record someone else holds: the refusal names them and says whether this user may take over.
+    modify: canEdit && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
     save: editing && !formState.isSubmitting ? () => void submit() : undefined,
     release: editing ? () => void release() : undefined,
   });
@@ -381,7 +386,6 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
           holder={holder}
           canEdit={canEdit}
           isSaving={formState.isSubmitting}
-          classicHref={heldByOther ? classic : undefined}
           onRelease={() => void release()}
           shortcuts={{
             modify: showBinding(bindings?.modify),
@@ -505,7 +509,7 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
       <ConfirmDialog
         isOpen={confirmRelease}
         title="Discard your changes?"
-        confirmLabel="Discard and release"
+        confirmLabel={editing ? 'Discard and release' : 'Discard and show the newest version'}
         onCancel={() => setConfirmRelease(false)}
         onConfirm={() => {
           setConfirmRelease(false);
@@ -514,7 +518,9 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
           void lock.stopEditing().catch(() => undefined);
         }}
       >
-        Releasing the lock without saving loses the changes you made.
+        {editing
+          ? 'Releasing the lock without saving loses the changes you made.'
+          : 'These changes were not saved. Copy anything you need first: the form then shows the newest saved version.'}
       </ConfirmDialog>
       <ConfirmDialog
         isOpen={blocker.status === 'blocked'}
