@@ -23,6 +23,16 @@ public interface IAgencyRolePermissions
     /// </summary>
     bool IsGranted(Guid agencyId, string permission, Func<string, bool> isInRole);
 
+    /// <summary>
+    /// As the overload without a user, and a permission of a module limited to units is granted only when
+    /// <paramref name="userId"/> is assigned to one of those units today (roadmap 1.3). Every check made for a
+    /// signed-in user uses this one; without a user, a module limited to units is refused. The default answers as the
+    /// overload without a user, which refuses a module limited to units, so an implementation that does not place the
+    /// user fails closed; <c>AgencyRolePermissions</c> places them.
+    /// </summary>
+    bool IsGranted(Guid agencyId, Guid userId, string permission, Func<string, bool> isInRole)
+        => IsGranted(agencyId, permission, isInRole);
+
     /// <summary>Forgets the cached roles of <paramref name="agencyId"/>, after one of them changed.</summary>
     void Invalidate(Guid agencyId);
 }

@@ -93,7 +93,9 @@ public static class ArrestApiEndpoints
         arrests.MapGet("/{id:guid}/charges", ListChargesAsync).Produces<IReadOnlyList<RecordChargeDto>>()
             .WithSummary("The charges on the arrest");
         arrests.MapGet("/{id:guid}/incidents", ListIncidentsAsync).Produces<IReadOnlyList<IncidentArrestLinkDto>>()
-            .WithSummary("The incidents the arrest is linked to");
+            .WithSummary("The incidents the arrest is linked to")
+            .WithDescription("Refused (403) when your roles cannot read incidents, or the agency switched incidents off: "
+                + "the list is withheld rather than returned empty.");
         arrests.MapGet("/{id:guid}/narratives", ListNarrativesAsync).Produces<IReadOnlyList<NarrativeDto>>()
             .WithSummary("The arrest's narratives, in display order");
         arrests.MapPost("/{id:guid}/narratives", AddNarrativeAsync).Produces<NarrativeDto>(StatusCodes.Status201Created)
