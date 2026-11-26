@@ -218,3 +218,11 @@ When the owner answers: tell every track, update the merge step, and clear this 
 - 17:26 Locations (web) corrected its API asks: map key behind `location.read`
   (`GET /locations/map-settings`), not on `/agency/settings`; a POST duplicate check for
   an unsaved location; labels for sibling agencies' picklist items. Passed to API.
+
+### 17:40 Owner turned off "require conversation resolution"
+
+The original merge rule is back: a declined thread stays open and the PR merges. Told all
+13 sessions; Indices (#239) and Data (#243) told to merge now. Rule book's merge step
+restored in PR #253. The "waiting for the owner" table above is closed. The owner asked
+what other decisions are needed: none block the sprint (theme pick, required checks, the
+38.02(a) row, the retired Fraud row and three unverified citations are optional).
