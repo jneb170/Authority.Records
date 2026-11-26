@@ -2,7 +2,7 @@
 // (GET /api/v1/incidents, as the Blazor IncidentList does since #130), and each row opens the incident.
 import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { Plus, Search, X } from 'lucide-react';
 import { useAgencySettings } from '../../api/agency';
 import { hasPermission, useCurrentUser } from '../../auth/session';
@@ -32,8 +32,7 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
   const update = (change: Partial<IncidentListParams>) => void navigate({ search: (prev) => ({ ...prev, ...change }) });
 
   const bindings = useShortcuts({
-    // Creating moves to React with the incident editor's next slice; until then New opens the classic page.
-    new: canCreate ? () => window.location.assign('/incidents/create') : undefined,
+    new: canCreate ? () => void navigate({ to: '/incidents/new' }) : undefined,
   });
 
   // Times show in the agency's zone and clock; until its settings arrive a time shows as "…", never a guessed zone.
@@ -96,11 +95,11 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
         meta={page ? `${page.totalCount.toLocaleString()} incident reports` : 'Incident reports'}
         actions={
           canCreate && (
-            <a className={styles.primaryLink} href="/incidents/create">
+            <Link className={styles.primaryLink} to="/incidents/new">
               <Plus aria-hidden="true" />
               New incident
               {bindings && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}
-            </a>
+            </Link>
           )
         }
       />

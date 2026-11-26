@@ -8,6 +8,7 @@ const base: IncidentFormValues = {
   description: '',
   occurredOn: '',
   occurredOnChoice: undefined,
+  locationId: null,
 };
 const modes = (ambiguousLocalTime: string, nonexistentLocalTime: string) => ({
   ambiguousLocalTime,

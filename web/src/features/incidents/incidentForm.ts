@@ -13,16 +13,21 @@ export const occurredOnChoices = [
 type TimeModes = Pick<AgencySettings, 'ambiguousLocalTime' | 'nonexistentLocalTime'> | undefined;
 
 // Column sizes (IncidentConfiguration, IncidentReadModelConfiguration) and CreateIncidentCommandValidator's 500 for
-// the description; IncidentDetails.razor marks the incident number required.
-export const incidentFormSchema = (zone: string, modes: TimeModes) =>
+// the description; IncidentDetails.razor marks the incident number required. On create it may be blank:
+// CreateIncidentHandler then takes the agency's next number (`numberRequired: false`).
+export const incidentFormSchema = (zone: string, modes: TimeModes, { numberRequired = true } = {}) =>
   z
     .object({
-      incidentNum: z.string().trim().min(1, 'Enter the incident number.').max(30, 'Must be 30 characters or fewer.'),
+      incidentNum: numberRequired
+        ? z.string().trim().min(1, 'Enter the incident number.').max(30, 'Must be 30 characters or fewer.')
+        : z.string().trim().max(30, 'Must be 30 characters or fewer.'),
       cfsNum: z.string().max(30, 'Must be 30 characters or fewer.'),
       localNum: z.string().max(30, 'Must be 30 characters or fewer.'),
       description: z.string().max(500, 'Must be 500 characters or fewer.'),
       occurredOn: z.string(),
       occurredOnChoice: z.enum(['earlier', 'later']).optional(),
+      /** The chosen location record, or null for none. */
+      locationId: z.string().nullable(),
     })
     .superRefine((v, ctx) => {
       if (!v.occurredOn) return;
@@ -75,10 +80,17 @@ export function occurredOnValues(
   return { occurredOn, occurredOnChoice };
 }
 
+/** Charge links to add and remove with a save (staged on screen, as RecordChargesSection stages them). */
+export interface ChargeChanges {
+  add: string[];
+  remove: string[];
+}
+
+export const noChargeChanges: ChargeChanges = { add: [], remove: [] };
+
 /**
  * The PUT body. A save replaces every field (UpdateIncidentRequest), so what this screen does not edit is sent back
- * as the record has it: the location, no charge changes, and an occurred-on the user did not touch exactly as
- * stored (seconds included), in UTC.
+ * as the record has it, and an occurred-on the user did not touch exactly as stored (seconds included), in UTC.
  */
 export function toUpdateRequest(
   values: IncidentFormValues,
@@ -86,6 +98,7 @@ export function toUpdateRequest(
   zone: string,
   modes: TimeModes,
   loaded: Pick<IncidentFormValues, 'occurredOn' | 'occurredOnChoice'>,
+  charges: ChargeChanges = noChargeChanges,
 ): UpdateIncidentRequest {
   const unchanged = values.occurredOn === loaded.occurredOn && values.occurredOnChoice === loaded.occurredOnChoice;
   const occurredOn =
@@ -97,10 +110,10 @@ export function toUpdateRequest(
     cfsNum: values.cfsNum,
     localNum: values.localNum,
     description: values.description,
-    locationId: incident.locationId ?? null,
+    locationId: values.locationId,
     occurredOn,
     occurredOnTimeZoneId: zone,
-    chargeIdsToAdd: [],
-    chargeIdsToRemove: [],
+    chargeIdsToAdd: charges.add,
+    chargeIdsToRemove: charges.remove,
   } satisfies UpdateIncidentRequest;
 }

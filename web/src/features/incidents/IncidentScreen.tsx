@@ -1,17 +1,18 @@
 // One incident, read and edited under its lock: the reference screen for forms, locks and server errors
-// (Documents/specs/frontend-shell.md). Covers the report's own fields; offenses, people, narratives, NIBRS and the
-// lifecycle actions stay on the classic page until incidents move here as a module.
-import { useEffect, useMemo, useState } from 'react';
-import { useForm } from 'react-hook-form';
+// (Documents/specs/frontend-shell.md), growing to parity with the Blazor incident page in the slices of
+// Documents/specs/web-incidents.md. People, narratives, NIBRS and the lifecycle actions stay on the classic page until
+// their slices land.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useController, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useBlocker } from '@tanstack/react-router';
+import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
 import { ExternalLink, MapPin } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { ErrorSummary, Form, FormTextField, applyServerErrors, serverFieldKey } from '../../components/form';
+import { ErrorSummary, Form, FormTextField, applyServerErrors, fieldId, serverFieldKey } from '../../components/form';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusBadge } from '../../components/StatusBadge';
@@ -22,7 +23,28 @@ import { useRecordLock } from '../../locks/useRecordLock';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { formatInstant, resolveLocal, utcInstant } from '../../time/zonedTime';
 import { NotFoundScreen } from '../../layout/NotFoundScreen';
-import { incidentKeys, incidentLockRoutes, incidentQuery, locationQuery, saveIncident, type Incident } from './api';
+import {
+  incidentChargesQuery,
+  incidentKeys,
+  incidentLockRoutes,
+  incidentQuery,
+  locationQuery,
+  saveIncident,
+  type Incident,
+} from './api';
+import { takeHandover } from './handover';
+import { LocationPicker, locationLine, locationSub } from './LocationPicker';
+import { OffensesSection } from './OffensesSection';
+import {
+  hasStagedCharges,
+  noStagedCharges,
+  occurredOnDate,
+  stageAdd,
+  stageRemove,
+  toChargeChanges,
+  unstageRemove,
+  type StagedCharges,
+} from './offenses';
 import {
   incidentFormSchema,
   occurredOnValues,
@@ -42,6 +64,7 @@ const labels: Record<keyof IncidentFormValues, string> = {
   description: 'Description',
   occurredOn: 'Occurred on',
   occurredOnChoice: 'Which occurrence',
+  locationId: 'Location',
 };
 
 /** The validator's property names (`Details.IncidentNum`, `OccurredOnTimeZoneId`) → the form's fields. */
@@ -52,11 +75,12 @@ const serverFields: Record<string, keyof IncidentFormValues> = {
   description: 'description',
   occurredon: 'occurredOn',
   occurredontimezoneid: 'occurredOn',
+  locationid: 'locationId',
 };
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function IncidentScreen({ id }: { id: string }) {
+export function IncidentScreen({ id, startEditing = false }: { id: string; startEditing?: boolean }) {
   const { data: incident, error } = useQuery({
     ...incidentQuery(id),
     refetchOnWindowFocus: true,
@@ -69,12 +93,21 @@ export function IncidentScreen({ id }: { id: string }) {
   if (error) return <ProblemMessage error={error} action="Could not load the incident" />;
   if (settingsError) return <ProblemMessage error={settingsError} action="Could not load your agency's settings" />;
   if (!incident || !settings) return <p aria-busy="true">Loading the incident…</p>;
-  return <IncidentEditor incident={incident} settings={settings} />;
+  return <IncidentEditor incident={incident} settings={settings} startEditing={startEditing} />;
 }
 
-function IncidentEditor({ incident, settings }: { incident: Incident; settings: AgencySettings }) {
+function IncidentEditor({
+  incident,
+  settings,
+  startEditing,
+}: {
+  incident: Incident;
+  settings: AgencySettings;
+  startEditing: boolean;
+}) {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const zone = incident.occurredOnTimeZoneId ?? settings.timeZoneId;
   const clock = settings.timeDisplayFormat;
   const lock = useRecordLock(
@@ -89,6 +122,8 @@ function IncidentEditor({ incident, settings }: { incident: Incident; settings: 
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
   const [failedSubmits, setFailedSubmits] = useState(0);
+  const [staged, setStaged] = useState<StagedCharges>(noStagedCharges);
+  const charges = useQuery(incidentChargesQuery(incident.id));
 
   const defaults = useMemo(() => valuesOf(incident, zone), [incident, zone]);
   const form = useForm<IncidentFormValues>({
@@ -98,6 +133,8 @@ function IncidentEditor({ incident, settings }: { incident: Incident; settings: 
     defaultValues: defaults,
   });
   const { control, handleSubmit, reset, formState, watch } = form;
+  // The location is a form value without a text input: bind it, so choosing one re-renders and marks the form dirty.
+  const { field: location } = useController({ name: 'locationId', control });
 
   // A fresh read of the record (after a save, on focus) replaces the values unless the user has unsaved edits.
   useEffect(() => {
@@ -113,6 +150,38 @@ function IncidentEditor({ incident, settings }: { incident: Incident; settings: 
   const canEdit =
     hasPermission(user, Permissions.incidentWrite) && editable.has(incident.status) && !incident.isDeleted;
   const heldByOther = incident.isLocked && incident.lockedByUserId !== user.userId;
+
+  // Arriving from "Create report" (?edit=1): the values it could not save, as unsaved changes, and the lock taken
+  // on arrival so the officer lands editing. Both once; the parameter is then dropped so Back and reload do not
+  // repeat them.
+  const arrived = useRef(false);
+  useEffect(() => {
+    if (arrived.current) return;
+    arrived.current = true;
+    const handover = takeHandover(queryClient, incident.id);
+    if (handover) {
+      form.setValue('occurredOn', handover.values.occurredOn, { shouldDirty: true });
+      form.setValue('occurredOnChoice', handover.values.occurredOnChoice, { shouldDirty: true });
+      form.setValue('locationId', handover.values.locationId, { shouldDirty: true });
+      setStaged({ add: handover.charges, remove: [] });
+      setSaveError(handover.problem);
+    }
+    if (startEditing) {
+      if (canEdit && !heldByOther) void lock.startEditing();
+      void navigate({
+        to: '/incidents/$incidentId',
+        params: { incidentId: incident.id },
+        search: {},
+        replace: true,
+      });
+    }
+  }, [queryClient, incident.id, startEditing, form, canEdit, heldByOther, lock, navigate]);
+
+  const stage = (change: (s: StagedCharges) => StagedCharges) => {
+    lock.noteActivity();
+    setStaged(change);
+  };
+  const pending = formState.isDirty || hasStagedCharges(staged);
   // The record carries the holder's id only; a refused Modify (409) names them, so use that name when there is one.
   const holder = incident.isLocked
     ? {
@@ -127,10 +196,14 @@ function IncidentEditor({ incident, settings }: { incident: Incident; settings: 
       setUnplaced([]);
       setSaved(false);
       try {
-        const updated = await saveIncident(incident.id, toUpdateRequest(values, incident, zone, settings, defaults));
+        const updated = await saveIncident(
+          incident.id,
+          toUpdateRequest(values, incident, zone, settings, defaults, toChargeChanges(staged)),
+        );
         if (updated) queryClient.setQueryData(incidentKeys.detail(incident.id), updated);
         await queryClient.invalidateQueries({ queryKey: incidentKeys.all });
         reset(updated ? valuesOf(updated, zone) : values);
+        setStaged(noStagedCharges);
         setSaved(true);
         // The save is done; a failed release only leaves the lock to lapse, and is not a failed save.
         await lock.stopEditing().catch(() => undefined);
@@ -148,6 +221,8 @@ function IncidentEditor({ incident, settings }: { incident: Incident; settings: 
   );
 
   const bindings = useShortcuts({
+    // New starts a report on the React screen; leaving with unsaved changes asks first (the blocker below).
+    new: hasPermission(user, Permissions.incidentWrite) ? () => void navigate({ to: '/incidents/new' }) : undefined,
     modify: canEdit && !editing && !heldByOther ? () => void lock.startEditing() : undefined,
     save: editing && !formState.isSubmitting ? () => void submit() : undefined,
     release: editing ? () => void release() : undefined,
@@ -155,13 +230,13 @@ function IncidentEditor({ incident, settings }: { incident: Incident; settings: 
 
   const [confirmRelease, setConfirmRelease] = useState(false);
   const release = async () => {
-    if (formState.isDirty) setConfirmRelease(true);
+    if (pending) setConfirmRelease(true);
     else await lock.stopEditing();
   };
 
   // Leaving with unsaved edits asks first, for links inside the app and for closing the tab, also after the lock
   // lapsed or was lost (the values are still on screen, waiting for Modify again).
-  const unsaved = formState.isDirty && (editing || lock.mode === 'lapsed' || lock.mode === 'lost');
+  const unsaved = pending && (editing || lock.mode === 'lapsed' || lock.mode === 'lost');
   const blocker = useBlocker({
     shouldBlockFn: () => unsaved,
     enableBeforeUnload: () => unsaved,
@@ -315,8 +390,40 @@ function IncidentEditor({ incident, settings }: { incident: Incident; settings: 
                   />
                 )}
               </div>
-              <Location id={incident.locationId} />
+              {editing ? (
+                <LocationPicker
+                  id={fieldId(formId, 'locationId')}
+                  value={location.value}
+                  onChange={location.onChange}
+                  canCreate={hasPermission(user, Permissions.locationWrite)}
+                  agencyState={settings.state}
+                  error={formState.errors.locationId?.message}
+                />
+              ) : (
+                <Location id={location.value} />
+              )}
             </div>
+          </section>
+
+          <section className={styles.card} aria-labelledby="sec-offenses">
+            <h2 id="sec-offenses" className={styles.cardTitle}>
+              Offenses
+            </h2>
+            {charges.error ? (
+              <ProblemMessage error={charges.error} action="Could not load the offenses" />
+            ) : (
+              <OffensesSection
+                linked={charges.data}
+                staged={staged}
+                onAdd={(c) => stage((s) => stageAdd(s, c, charges.data ?? []))}
+                onRemove={(chargeId) => stage((s) => stageRemove(s, chargeId))}
+                onUndoRemove={(chargeId) => stage((s) => unstageRemove(s, chargeId))}
+                isEditing={editing}
+                canSearch={hasPermission(user, Permissions.chargeRead)}
+                occurredOnDate={occurredOnDate(watch('occurredOn'))}
+                pickerId={fieldId(formId, 'charge')}
+              />
+            )}
           </section>
 
           <section className={styles.card} aria-labelledby="sec-desc">
@@ -361,6 +468,7 @@ function IncidentEditor({ incident, settings }: { incident: Incident; settings: 
         onConfirm={() => {
           setConfirmRelease(false);
           reset(defaults);
+          setStaged(noStagedCharges);
           void lock.stopEditing();
         }}
       >
@@ -389,13 +497,11 @@ function Location({ id }: { id: string | null | undefined }) {
         <div>
           {id ? (
             <>
-              <p className={styles.locationLine}>
-                {data ? data.streetLine || data.streetAddress || data.address : 'Loading…'}
-              </p>
-              {data && <p className={styles.locationSub}>{[data.city, data.zip].filter(Boolean).join(' ')}</p>}
+              <p className={styles.locationLine}>{data ? locationLine(data) : 'Loading…'}</p>
+              {data && <p className={styles.locationSub}>{locationSub(data)}</p>}
             </>
           ) : (
-            <p className={styles.locationSub}>No location. Choose one in the classic view.</p>
+            <p className={styles.locationSub}>No location yet.</p>
           )}
         </div>
       </div>
@@ -410,6 +516,7 @@ function valuesOf(incident: Incident, zone: string): IncidentFormValues {
     cfsNum: incident.details.cfsNum ?? '',
     localNum: incident.details.localNum ?? '',
     description: incident.details.description ?? '',
+    locationId: incident.locationId ?? null,
   };
 }
 

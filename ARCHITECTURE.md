@@ -520,6 +520,8 @@ A versioned route group, `/api/v1`, in this host rather than the `Api` project: 
 
 A React and TypeScript single-page app (decision D0, `Documents/specs/frontend-shell.md`), built by Vite into `wwwroot/app/` and served at `/app/`: its hashed files as static web assets, every other path under `/app/` as `index.html` (`MapFallbackToFile`, `no-store`). The page is anonymous and holds no data; everything comes from `/api/v1` with the same Identity cookie, so sign-in, second factor, permissions, tenancy, validation and locks are the server's. The `Dockerfile` builds it in a Node stage; `scripts/run-local-demo.sh` builds it before publishing; the `Front end` CI job lints, typechecks, tests and builds it; the `Accessibility` workflow crawls `/app/` with axe and runs its Playwright tests. The Blazor navigation links to it ("New interface (preview)"). How a screen is built: `.claude/skills/frontend-conventions/SKILL.md`.
 
+Incidents (`web/src/features/incidents/`, `Documents/specs/web-incidents.md`) are moving to parity with the Blazor incident pages in slices. So far: the list; `/app/incidents/new`, which creates the draft (`POST`) and saves its time, place and charges with a `PUT` (a Draft needs no lock), then opens the editor, which takes the lock (`?edit=1`); and the editor with the location picker (search before create) and the offenses as staged charge links sent with the save. Lifecycle actions, narratives, people, arrests and citations, and NIBRS still link to the classic page.
+
 ### Authentication Pages
 
 Razor Pages (not Blazor components) because they require full HTTP request/response lifecycle:

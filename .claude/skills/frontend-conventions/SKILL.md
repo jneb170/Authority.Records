@@ -33,7 +33,7 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 |---|---|
 | `web/src/api/` | `client.ts` (the one HTTP client), `problems.ts` (ApiProblem), `agency.ts` (agency settings), `schema.gen.ts` (generated, gitignored) |
 | `web/src/auth/` | Session (`session.ts`), cross-tab session events (`sessionEvents.ts`), the return-path check (`returnPath.ts`), permission names (`permissions.ts`) |
-| `web/src/components/` | Shared components: `Button`, `fields.tsx`, `form.tsx`, `DataTable`, `Pager`, `PageHeader`, `StatusMessage`, `ProblemMessage`, `ConfirmDialog`, `StatusBadge`, `LockBadge` |
+| `web/src/components/` | Shared components: `Button`, `fields.tsx`, `form.tsx`, `DataTable`, `Pager`, `PageHeader`, `StatusMessage`, `ProblemMessage`, `ConfirmDialog`, `StatusBadge`, `LockBadge`, `SearchComboBox` (search-as-you-type picker over server results) |
 | `web/src/locks/` | `useRecordLock.ts` and `LockBanner.tsx` |
 | `web/src/layout/` | `AppFrame` (skip link, landmarks, drawer), `AppShell` (signed-in layout), `navigation.tsx`, `shortcuts.ts`, `focusHeading.ts` |
 | `web/src/routes/base.tsx`, `web/src/router.tsx` | Root, sign-in and signed-in routes; the route tree |
@@ -174,8 +174,14 @@ user typed (`incidentForm.ts`), and `toOffsetIso` for the API. The field's descr
 
 `useShortcuts({ new, modify, save, release })` (`web/src/layout/shortcuts.ts`) binds the jurisdiction's hotkeys from
 `/agency/settings` while the screen is mounted, and returns them to show in `<kbd>` (`showBinding`). A key pressed
-inside a dialog, menu or listbox is left to it, so Escape closes that first. Offer only the actions the screen
-currently allows (`IncidentScreen.tsx`).
+inside a dialog, menu or listbox is left to it, so Escape closes that first, and Escape typed in a combobox (a
+`SearchComboBox` picker) is left to it too: Release is Escape by default, and closing a list must not release the lock
+(`leftToControl`). Offer only the actions the screen currently allows (`IncidentScreen.tsx`).
+
+**Pickers** over server results are `SearchComboBox` (`web/src/components/SearchComboBox.tsx`): the screen owns the
+typed text and a query keyed on it (debounced, `features/incidents/LocationPicker.tsx`), the component owns the keyboard.
+Search before create is an extra option after the results ("New location…"). Its list stays closed below the search's
+minimum length, so a choice that clears the text does not leave the page hidden behind an open, empty list.
 
 ## Types from the OpenAPI document
 

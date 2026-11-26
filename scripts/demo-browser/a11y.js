@@ -71,6 +71,7 @@ const DEFAULT_PAGES = [
     { route: '/app/incidents', dark },
     { route: '/app/incidents', clicks: [APP_FREE_ROW], as: 'incident', dark },
     { route: '/app/incidents', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'incident editing', dark },
+    { route: '/app/incidents/new', dark },
   ]),
 ];
 
