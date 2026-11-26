@@ -288,6 +288,14 @@ if deploy missing; then fail "the deploy of a missing image reported success"; f
 check "$(env_image)" "$app_repo:s2" ".env names the running image again"
 check "$(revision)" s2 "s2 still answers"
 
+say "4a. A rollback leaves the SQLite files alone when the volume's snapshot names another deploy"
+deploy s1 || fail "deploy s1"
+volume_sh "echo 'other' > /data/db/predeploy/for-image; echo 'after the s1 deploy' >> /data/db/app.db"
+(cd "$host" && bash ./deploy.sh rollback </dev/null) >>"$log_file" 2>&1 || fail "rollback"
+check "$(revision)" s2 "back on s2"
+check_has "$(app_db)" "after the s1 deploy" "app.db is not replaced by a snapshot of another deploy"
+before="$(app_db)"
+
 say "5. A deploy stops, with the old app running, when PostgreSQL cannot be asked"
 if deploy p1 TEST_DB_IMAGE="$busybox_image" DB_TRIES=5; then fail "deployed without a database"; fi
 check "$(revision)" s2 "s2 still answers"
@@ -482,6 +490,13 @@ set_env "$app_repo:s1"
 workflow_reset || fail "reset"
 check "$(revision)" p2 "the reset restarted the running image, not the one in .env"
 check "$(env_image)" "$app_repo:p2" ".env names it again"
+
+say "14-1. An undo-reset refuses a reset taken for another image than the one running"
+workflow_reset || fail "reset"
+deploy p1 || fail "deploy p1 after the reset"
+if workflow_undo_reset; then fail "the undo acted on a reset taken before a later deploy"; fi
+check_has "$(cat "$host/deploy-undo-reset.log")" "not undoing it" "it says why"
+deploy p2 || fail "back to p2"
 
 say "14a. A compose file whose database does not start is put back, with the database and the app"
 cp "$src/deploy/aws/docker-compose.yml" "$work/compose.good"

@@ -195,28 +195,43 @@ random_hex() { od -An -tx1 -N16 /dev/urandom | tr -d ' \n'; }
 
 # Creates the two credential files when they are missing. Never overwrites one: the owner may
 # have replaced a password by hand.
+# Each file is written to a temporary name and moved into place only when the write and a check
+# of it succeeded: a file is "never overwritten", so a truncated one would block every command.
 ensure_postgres_env() {
   local pw
   if [ ! -e postgres-init.env ]; then
-    (umask 077
-     printf '%s\n' \
-       '# Superuser password for initialising an empty PostgreSQL data directory (deploy.sh).' \
-       '# deploy.sh removes it from the role afterwards, so it opens nothing; keep the file.' \
-       "POSTGRES_PASSWORD=$(random_hex)" > postgres-init.env.tmp
-     mv postgres-init.env.tmp postgres-init.env)
+    pw="$(random_hex)"
+    [[ "$pw" =~ ^[0-9a-f]{32}$ ]] || { log "Could not generate a password."; return 1; }
+    if ! (umask 077
+          printf '%s\n' \
+            '# Superuser password for initialising an empty PostgreSQL data directory (deploy.sh).' \
+            '# deploy.sh removes it from the role afterwards, so it opens nothing; keep the file.' \
+            "POSTGRES_PASSWORD=$pw" > postgres-init.env.tmp &&
+          grep -q "^POSTGRES_PASSWORD=$pw\$" postgres-init.env.tmp &&
+          mv postgres-init.env.tmp postgres-init.env); then
+      rm -f postgres-init.env.tmp
+      log "Could not write postgres-init.env."
+      return 1
+    fi
     log "Created postgres-init.env."
   fi
   if [ ! -e postgres.env ]; then
     pw="$(random_hex)"
-    (umask 077
+    [[ "$pw" =~ ^[0-9a-f]{32}$ ]] || { log "Could not generate a password."; return 1; }
+    if ! (umask 077
      printf '%s\n' \
        '# The app'"'"'s PostgreSQL connections, as the role authority (deploy.sh). deploy.sh sets' \
        '# the role'"'"'s password from the first line on every deploy; both lines must carry the' \
        '# same one, letters and digits only. Mode 600; not in the repository.' \
        "ConnectionStrings__PostgresAppConnection='Host=db;Port=5432;Database=$PG_APP_DB;Username=$PG_APP_ROLE;Password=$pw;Maximum Pool Size=15'" \
        "ConnectionStrings__PostgresAuthConnection='Host=db;Port=5432;Database=authority_auth;Username=$PG_APP_ROLE;Password=$pw;Maximum Pool Size=15'" \
-       > postgres.env.tmp
-     mv postgres.env.tmp postgres.env)
+       > postgres.env.tmp &&
+     [ "$(grep -c "Password=$pw;Maximum Pool Size=15'\$" postgres.env.tmp)" = 2 ] &&
+     mv postgres.env.tmp postgres.env); then
+      rm -f postgres.env.tmp
+      log "Could not write postgres.env."
+      return 1
+    fi
     log "Created postgres.env."
   fi
   chmod 600 postgres-init.env postgres.env
@@ -373,7 +388,7 @@ clear_superuser_password() {
 # no superuser password, and the app's role with the password postgres.env holds now (so an
 # edited password takes effect at the next deploy, reset or rollback, whichever comes first).
 prepare_db() {
-  ensure_postgres_env
+  ensure_postgres_env || return 1
   start_db && clear_superuser_password && ensure_app_role
 }
 
@@ -630,6 +645,7 @@ note_compose_file() {
 
 compose_file_came_up() {
   cp docker-compose.yml docker-compose.applied.yml
+  cp .env .env.applied
 }
 
 # Puts the compose file from before this deploy back. 0 when it did (so db must be recreated).
@@ -708,12 +724,13 @@ finish_rollback() {
   return 1
 }
 
-# A deploy that stops before it stops the app: .env, the compose file and the Caddyfile go back
-# to what the running app was started with (the workflow wrote the new ones in place), so a
+# A deploy that stops before it starts the new app: .env, the compose file and the Caddyfile go
+# back to what the running app was started with (the workflow wrote the new ones in place), so a
 # later reset or rollback never acts on files that were never started. The rollback copies of
-# the last deploy that came up are left as they are.
+# the last deploy that came up are left as they are; a failed snapshot leaves no snapshot.
 abandon_deploy() {
   local prev="$1"
+  if [ -f .env.applied ]; then cat .env.applied > .env; fi
   if [ -n "$prev" ]; then set_env_image "$prev"; fi
   if [ -f docker-compose.applied.yml ] && ! cmp -s docker-compose.applied.yml docker-compose.yml; then
     log "Putting back the compose file of the last deploy that came up."
@@ -759,11 +776,6 @@ do_deploy() {
     exit 1
   fi
 
-  # From here on the deploy goes through, or rolls back. Rollback copies of the compose file and
-  # the Caddyfile from an earlier deploy must not be restored by this one's rollback.
-  rm -f Caddyfile.rollback
-  note_compose_file
-
   if [ -n "$prev" ]; then
     docker compose stop app
     if ! snapshot_databases "$new_image"; then
@@ -775,11 +787,15 @@ do_deploy() {
     fi
   fi
 
-  # Written only now: a deploy that stopped earlier (above) leaves the rollback target of the
-  # last deploy that ran. Re-running a deploy of the same image keeps the real rollback target.
+  # From here on the deploy goes through, or rolls back. Written only now, so a deploy that
+  # stopped earlier (above) leaves the rollback target and the rollback copies of the last deploy
+  # that came up; copies from an earlier deploy must not be restored by this one's rollback.
+  # Re-running a deploy of the same image keeps the real rollback target.
   if [ -n "$prev" ] && [ "$prev" != "$new_image" ]; then
     printf '%s\n' "$prev" > previous-image
   fi
+  rm -f Caddyfile.rollback
+  note_compose_file
 
   # Guarded: under set -e a failed `up` would exit with the app stopped and no rollback. A
   # failure here fails the health wait below, which rolls back.
@@ -804,19 +820,24 @@ do_deploy() {
 
 # Sets the data of the running image aside: app.db or the database authority_app, and the
 # uploaded mugshots. The accounts (auth.db, authority_auth) are not touched.
+# The earlier set-aside is cleared first, then a marker is written on the volume, and only then is
+# anything moved: an undo of a set-aside that stopped part way moves back only what has the
+# marker beside it, never the previous night's copies.
 set_aside() {
-  local kind="$1" sqlite_part="" have
+  local kind="$1" sqlite_clear="" sqlite_move="" have
   if [ "$kind" = sqlite ]; then
-    sqlite_part="rm -rf /data/db/prereset
-    mkdir -p /data/db/prereset
-    for f in /data/db/app.db /data/db/app.db-wal /data/db/app.db-shm; do
+    sqlite_clear="rm -rf /data/db/prereset
+    mkdir -p /data/db/prereset"
+    sqlite_move="for f in /data/db/app.db /data/db/app.db-wal /data/db/app.db-shm; do
       if [ -e \"\$f\" ]; then mv \"\$f\" /data/db/prereset/; fi
     done"
   fi
   in_app_volumes "set -e
-    $sqlite_part
+    $sqlite_clear
     rm -rf /data/uploads/prereset
     mkdir -p /data/uploads/prereset
+    : > /data/uploads/prereset/.started
+    $sqlite_move
     if [ -d /data/uploads/mugshots ]; then mv /data/uploads/mugshots /data/uploads/prereset/mugshots; fi
     mkdir -p /data/uploads/mugshots" || return 1
   if [ "$kind" = postgres ]; then
@@ -845,11 +866,15 @@ undo_reset() {
     done"
   fi
   if ! in_app_volumes "set -e
+    if [ ! -e /data/uploads/prereset/.started ]; then
+      echo 'No set-aside of this reset on the volume; the files are left as they are.'; exit 0
+    fi
     $sqlite_part
     if [ -d /data/uploads/prereset/mugshots ]; then
       rm -rf /data/uploads/mugshots
       mv /data/uploads/prereset/mugshots /data/uploads/mugshots
-    fi"; then
+    fi
+    rm -f /data/uploads/prereset/.started"; then
     status=1
   fi
   if [ "$kind" = postgres ]; then
@@ -957,7 +982,11 @@ do_reset() {
     undo_reset "$kind" 0 || true
     exit 1
   fi
-  printf '%s\n%s\n' "$image" "$kind" > prereset-complete
+  if ! printf '%s\n%s\n' "$image" "$kind" > prereset-complete; then
+    log "Could not record the finished set-aside."
+    undo_reset "$kind" 1 || true
+    exit 1
+  fi
 
   # Guarded: under set -e a failed `up` would exit with the data set aside and the app down.
   if start_app && wait_until_up /health; then

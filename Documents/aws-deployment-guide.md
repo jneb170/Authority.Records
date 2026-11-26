@@ -246,11 +246,11 @@ reset keeps its data in the seeded state.
 
 **Automatic rollback.** `deploy/aws/deploy.sh deploy` pulls, starts the `db` container and
 waits for it (if it does not come up, the compose file of the last deploy that came up is
-put back and `db` restarted with it), records the running image in `previous-image`, stops
-the app, takes a
+put back and `db` restarted with it), stops the app, takes a
 snapshot of both kinds of storage (the SQLite files are copied to `/data/db/predeploy` on the
 `app-db` volume; each PostgreSQL database that exists is copied to `<name>_predeploy`, and
-one that does not is recorded as absent), and starts the new image. If `/health` does not
+one that does not is recorded as absent), records the running image in `previous-image`,
+and starts the new image. If `/health` does not
 report the new commit within about three minutes, it starts the previous image again and
 restores that image's storage from the snapshot: for a SQLite image the files, and the
 PostgreSQL databases as recorded (one that did not exist before is dropped); for a
