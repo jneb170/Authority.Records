@@ -448,3 +448,12 @@ what other decisions are needed: none block the sprint (theme pick, required che
   touch `web/src`: each React track hides its own sections; Incidents (web) also owns the
   `/app` landing page and 404 link when Incidents is off. Told React tracks, Data, Indices,
   API at 20:57 to 21:00.
+- 20:57 #272 merged (d46d007): names edited under the lock in `/app`.
+- 21:02 **#279 merged (6b5ec701)**: review endpoints and the Blazor one-step Open. The
+  seeder writes agency settings on every start, so the live demo gets
+  `ReportApprovalMode=SelfApproval` at the deploy; **no Demo reset needed**. `/app` opens a
+  report through `POST /incidents/{id}/review/submit` (`approveNow` where
+  `actions.canApproveNow`), relayed to Incidents (web). QA re-testing 6b5ec701 (asked
+  21:03, including the existing-database case); **deploy when QA passes and the master
+  push run is green**. Incidents next: PR 5 Blazor review screens, PR 5b React (in the
+  slot Incidents (web) PR 3 leaves; pass the file names on when PR 3 merges).
