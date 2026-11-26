@@ -525,3 +525,17 @@ what other decisions are needed: none block the sprint (theme pick, required che
   needs through `ReadToDecide(access)`, never `WhereVisibleTo` and never a bare
   `IgnoreQueryFilters`. Its values only decide and are never shown or exported, and the
   check fails closed when it cannot read (spec D36)." Dashboard counts are nullable too.
+- 21:36 #271 merged (1683f48): Agency Settings page by area and
+  `/api/v1/configuration/settings`. Config next: PR 4a, export and import of settings.
+- 21:51 **#265 merged (5a616c96)**: lock take-over in the React `LockBanner`. Session
+  `session_01NCKqUjPBvxpLATpYiqoWDc` finished. One declined thread for the owner (list: 25
+  across twelve PRs). Its six server lock gaps sent to API (21:54); screen follow-ups
+  (`holder.userId`, Modify shortcut on a held record) sent to the four React sessions.
+- 21:52 **#278 merging** (record versions). Rule in the rule book; React sessions told to
+  send the version the edit began with. **Make `expectedVersion` required before the
+  sprint ends** (API track, once every screen sends it).
+- API PR 6 (not yet up): narrative delete refused under another user's lock; archive needs
+  a final arrest (`arrest.archive.not-final`); `canTakeOver` full answer; string lengths.
+- Small fixes with QA: LIKE escape in charge search; `/admin/nicknames` button contrast
+  and making the a11y crawl see the page with rows.
+- Names (web) #287 draft: create with search-before-create.
