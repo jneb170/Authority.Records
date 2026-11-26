@@ -7367,7 +7367,7 @@
         ]
       },
       "put": {
-        "description": "Replaces every field and block it carries; one left out is cleared, except violationFlags, which left out are kept. A court is required when the agency's Court picklist setting says so. Texas details are ignored outside Texas.",
+        "description": "Replaces every field and block it carries; one left out is cleared, with two exceptions: violationFlags left out are kept, and atTimeOfName left out is copied from the defendant's name record when defendantNameId changes (or the citation has none yet) and otherwise kept; a snapshot is never removed. A court is required when the agency's Court picklist setting says so. Texas details are ignored outside Texas.",
         "parameters": [
           {
             "in": "path",
@@ -7515,7 +7515,7 @@
     },
     "/api/v1/citations/{id}/issue": {
       "post": {
-        "description": "Refused (422 citation.issue.incomplete, with problems) until it carries every element the law and the agency's settings require; GET issue-check lists them first. An issued citation cannot be set back.",
+        "description": "Needs your own lock on the citation (409 record.lock.required otherwise). Refused (422 citation.issue.incomplete, with problems) until it carries every element the law and the agency's settings require; GET issue-check lists them first. An issued citation cannot be set back, and is corrected only under your own lock.",
         "parameters": [
           {
             "in": "path",

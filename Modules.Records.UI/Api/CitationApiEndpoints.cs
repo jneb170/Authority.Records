@@ -40,8 +40,9 @@ namespace Modules.Records.UI.Api;
 /// the agency's <c>CitationIssueRequiredFields</c> setting require. An issued citation can still be corrected, as on the
 /// page; <c>issue-check</c> then lists what the law requires and it lacks, which prints it as not valid.</para>
 /// <para>Editing follows the page: acquire the lock, save (renewing it while the edit takes longer than the agency's lock
-/// timeout), release it. Issue and Delete are the page's while it edits the citation, so they are refused while
-/// another user holds a lock on it.</para>
+/// timeout), release it. A draft no one holds may be saved without the lock; an issued citation only under the
+/// caller's own lock. Issue and Delete are the page's while it edits the citation: Issue, which cannot be undone,
+/// needs the caller's own lock, and Delete is refused while another user holds one.</para>
 /// <para>Times are the time on the clock with the IANA zone it was entered in (#134 step 4), as the commands take them;
 /// see <see cref="WallClockDateTimeJsonConverter"/>. A citation's incidents are linked and unlinked through the save,
 /// as on the page, under the citation's lock: the stand-alone link commands, which check neither the lock nor the
@@ -69,8 +70,10 @@ public static class CitationApiEndpoints
                 + "201 with the record; or with only { recordNumber } when your roles may create but not read it.");
         citations.MapPut("/{id:guid}", SaveAsync).Produces<CitationDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Save the citation's fields, its defendant snapshot, officer, vehicle and offense, and its incident and charge links (requires the lock)")
-            .WithDescription("Replaces every field and block it carries; one left out is cleared, except violationFlags, which left out "
-                + "are kept. A court is required when the agency's Court picklist setting says so. Texas details are ignored outside Texas.");
+            .WithDescription("Replaces every field and block it carries; one left out is cleared, with two exceptions: violationFlags "
+                + "left out are kept, and atTimeOfName left out is copied from the defendant's name record when defendantNameId changes "
+                + "(or the citation has none yet) and otherwise kept; a snapshot is never removed. A court is required when the agency's "
+                + "Court picklist setting says so. Texas details are ignored outside Texas.");
         citations.MapDelete("/{id:guid}", DeleteAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Delete the citation (it can be restored)");
         citations.MapPost("/{id:guid}/restore", RestoreAsync).Produces<CitationDto>().Produces(StatusCodes.Status204NoContent)
@@ -78,8 +81,9 @@ public static class CitationApiEndpoints
 
         citations.MapPost("/{id:guid}/issue", IssueAsync).Produces<CitationDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Issue the citation: from now on it is the charging document the defendant holds")
-            .WithDescription("Refused (422 citation.issue.incomplete, with problems) until it carries every element the law and the "
-                + "agency's settings require; GET issue-check lists them first. An issued citation cannot be set back.");
+            .WithDescription("Needs your own lock on the citation (409 record.lock.required otherwise). Refused (422 "
+                + "citation.issue.incomplete, with problems) until it carries every element the law and the agency's settings require; "
+                + "GET issue-check lists them first. An issued citation cannot be set back, and is corrected only under your own lock.");
         citations.MapGet("/{id:guid}/issue-check", IssueCheckAsync).Produces<CitationIssueCheckResponse>()
             .WithSummary("What keeps the citation from being issued (problems), and what an issued one should be told (warnings)");
         citations.MapGet("/{id:guid}/charge-statute", ChargeStatuteAsync)

@@ -15,6 +15,8 @@ using Modules.Records.Application.Charges.Commands.ImportDpsOffenseCodes;
 using Modules.Records.Application.Charges.Commands.SeedCharges;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Citations.Commands.IssueCitation;
+using Modules.Records.Application.Citations.Commands.ReleaseCitationLock;
+using Modules.Records.Application.Citations.Commands.AcquireCitationLock;
 using Modules.Records.Application.Citations.Commands.SaveCitationPage;
 using Modules.Records.Application.Citations.Commands.SoftDeleteCitation;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
@@ -1065,7 +1067,16 @@ internal static partial class DemoDataset
                     Locations.TryGetValue(CourtPlaceKey, out var court) ? court : null),
                 ChargeIdsToAdd: ChargeIds(s.Charges)));
 
-            await _sender.Send(new IssueCitationCommand(citation.Id));
+            // Issuing needs the citation's lock, as on the page, where Issue is offered only in Modify.
+            await _sender.Send(new AcquireCitationLockCommand(citation.Id));
+            try
+            {
+                await _sender.Send(new IssueCitationCommand(citation.Id));
+            }
+            finally
+            {
+                await _sender.Send(new ReleaseCitationLockCommand(citation.Id));
+            }
         }
 
         // ---- Statuses ----

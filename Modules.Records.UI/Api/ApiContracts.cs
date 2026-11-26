@@ -605,7 +605,8 @@ public sealed record CreateCitationRequest(
 /// <summary>
 /// A save of the citation page, sent while holding the citation's lock (a draft no one holds may be saved without it).
 /// Like the page's Save it replaces every field it carries: a field or block left out is cleared, except
-/// <c>violationFlags</c>, which left out keeps the flags as they are (an empty list clears them). Incidents and charges
+/// <c>violationFlags</c>, which left out keeps the flags as they are (an empty list clears them), and
+/// <c>atTimeOfName</c> (see its parameter; a snapshot is never removed). Incidents and charges
 /// are linked and unlinked by the lists to add and remove. <c>issueDate</c> and the court appearance are the time on
 /// the clock in <c>entryTimeZoneId</c>; sent back as a read returned them, the citation keeps its times and zones.
 /// </summary>

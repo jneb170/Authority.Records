@@ -1,3 +1,5 @@
+using Modules.Records.Application.Abstractions.Audit;
+
 namespace Modules.Records.Application.DTOs;
 
 public sealed record CitationDto(
@@ -31,8 +33,11 @@ public sealed record CitationDto(
     // appearance's zone at its wall-clock time.
     string? IssuedAtZone = null,
     bool IssuedAtTimeUnknown = false,
-    string? CourtAppearanceZone = null)
+    string? CourtAppearanceZone = null) : IAuditSubject
 {
+    /// <summary>The citation, for the audit row of a search or list that returned it (roadmap 1.4).</summary>
+    public AuditSubject GetAuditSubject() => new(AuditSubjects.Citation, Id, RecordNumber);
+
     /// <summary>
     /// The record's content version (1.25 PR 5), to send back as <c>expectedVersion</c> with a save; a save over a
     /// newer one is refused. Read from the record itself by <c>RecordVersionBehavior</c>, so every answer that carries

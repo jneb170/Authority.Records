@@ -240,13 +240,15 @@ between (1.25 PR 5).
   page offers a transition or a delete only while the user edits the record, the command
   refuses it under another user's live lock (`RecordLockRules.EnsureNotBeingEditedByAnother`,
   `record.locked`): incidents' open and close, every arrest transition and delete, a
-  name's or location's delete. Where the record's state leaves no lock to take (a closed
+  name's, location's or citation's delete.
+  Where the record's state leaves no lock to take (a closed
   arrest cannot be locked) and the change cannot be undone, the command requires the
   caller's own live lock instead (`RecordLockRules.EnsureHeldByCaller`,
-  `record.lock.required`): an arrest's archive.
+  `record.lock.required`): an arrest's archive, a citation's issue,
+  and a save of an issued citation (the charging document the defendant holds).
 - **Soft delete is `DELETE /{id}`** (204), restore `POST /{id}/restore`, under the type's
   delete permission. A deleted incident still reads, with `isDeleted` set, because the
-  incident page shows it read-only and its read model keeps it; a deleted arrest, name,
+  incident page shows it read-only and its read model keeps it; a deleted arrest, citation, name,
   location or narrative is a 404 on every route but restore until restored. A deleted list is offered only through a paged
   query (`GET /incidents/deleted`).
 - **Read by record number** is `GET /{type}/by-number/{recordNumber:long}`, because the

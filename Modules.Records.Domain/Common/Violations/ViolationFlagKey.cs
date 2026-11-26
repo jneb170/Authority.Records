@@ -16,7 +16,7 @@ namespace Modules.Records.Domain.Common.Violations;
 /// <para>Over the HTTP API a key is its name (<c>"UnreasonableForConditions"</c>), never its number, which is not
 /// stable (1.25 slice C).</para>
 /// </remarks>
-[JsonConverter(typeof(JsonStringEnumConverter<ViolationFlagKey>))]
+[JsonConverter(typeof(ViolationFlagKeyJsonConverter))]
 public enum ViolationFlagKey
 {
     // --- Offense grid ---
@@ -67,3 +67,9 @@ public enum ViolationFlagKey
     CollisionSideswipe,
     CollisionRearEnd
 }
+
+/// <summary>
+/// Reads and writes a <see cref="ViolationFlagKey"/> by its name only: a number is refused, because the enum's order may
+/// change (the key is stored by name).
+/// </summary>
+public sealed class ViolationFlagKeyJsonConverter() : JsonStringEnumConverter<ViolationFlagKey>(namingPolicy: null, allowIntegerValues: false);

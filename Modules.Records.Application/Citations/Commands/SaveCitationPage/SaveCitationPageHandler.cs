@@ -9,6 +9,7 @@ using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Charges;
 using Modules.Records.Application.Citations;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Common.Locks;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
 
@@ -57,6 +58,19 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
         // incident links is refused.
         if (!_dbContext.Access.CanReadIncidents && (incidentIdsToAdd.Count > 0 || incidentIdsToRemove.Count > 0))
             throw new InvalidOperationException("One or more linked incidents were not found.");
+
+        // An issued citation is the charging document the defendant holds: the page corrects it only in Modify, under
+        // the editor's own lock, so the command does too (1.25 slice C). A draft no one holds may still be saved.
+        if (citation.IsIssued)
+        {
+            var lockTimeout = await LockTimeoutResolver.ResolveAsync(_dbContext, citation.AgencyId, cancellationToken);
+            RecordLockRules.EnsureHeldByCaller(citation, userId, lockTimeout, "citation", "corrected once issued");
+        }
+
+        // Linking a name needs its read permission, as linking an incident does (roadmap 1.3): the page's name picker
+        // asks for it, and the save copies the name's details into the snapshot the citation then shows.
+        if (request.DefendantNameId is { } newDefendant && newDefendant != citation.DefendantNameId && !_dbContext.Access.CanReadNames)
+            throw new InvalidOperationException("Linked name not found.");
 
         Name? name = null;
         if (request.DefendantNameId.HasValue)
@@ -117,7 +131,7 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
 
         if (request.AtTimeOfName is not null)
         {
-            await EnsureSnapshotChoicesAsync(request.AtTimeOfName, snapshot, jurisdictionId, cancellationToken);
+            await EnsureSnapshotChoicesAsync(request.AtTimeOfName, snapshot, name, jurisdictionId, cancellationToken);
 
             if (snapshot is null)
             {
@@ -266,6 +280,9 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
             // Re-sending a charge that is already linked is a no-op, even one since retired or no longer citation
             // eligible; only a new link must be to an active, citation-eligible charge that follows the agency's state.
             var newCharges = charges.Where(c => !existingChargeIds.Contains(c.Id)).ToList();
+            // A new link is to a charge of the agency's own catalogue, the one the page's charge search offers.
+            if (newCharges.Any(c => c.AgencyId != _tenantProvider.GetAgencyId()))
+                throw new InvalidOperationException("One or more charges were not found.");
             if (newCharges.Any(c => !c.IsActive))
                 throw new InvalidOperationException("Only active charges can be linked.");
 
@@ -328,14 +345,22 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
                 vehicle.PlateStateId, storedPlateStateId, "plate state", cancellationToken);
         }
 
-        if (request.OfficerProfile is { SourceNameId: { } officerNameId } officer)
+        if (request.OfficerProfile is { } officer)
         {
             var stored = await _dbContext.CitationOfficerProfiles.AsNoTracking()
                 .Where(p => p.CitationId == citation.Id).Select(p => new { p.SourceNameId, p.SourceNameRecordNumber }).FirstOrDefaultAsync(cancellationToken);
-            if (stored is null || stored.SourceNameId != officerNameId || stored.SourceNameRecordNumber != officer.SourceNameRecordNumber)
+            if (stored is null || stored.SourceNameId != officer.SourceNameId || stored.SourceNameRecordNumber != officer.SourceNameRecordNumber)
             {
                 var recordNumber = officer.SourceNameRecordNumber;
-                if (!await _dbContext.Names.AsNoTracking().AnyAsync(
+                if (officer.SourceNameId is not null && stored?.SourceNameId != officer.SourceNameId && !_dbContext.Access.CanReadNames)
+                    throw new InvalidOperationException("The officer's name record was not found.");
+                if (officer.SourceNameId is not { } officerNameId)
+                {
+                    // A record number that names no record would print as a reference to whichever name holds it.
+                    if (recordNumber is not null)
+                        throw new InvalidOperationException("The officer's name record number was sent without the name record.");
+                }
+                else if (!await _dbContext.Names.AsNoTracking().AnyAsync(
                         n => n.Id == officerNameId && n.JurisdictionId == jurisdictionId && (recordNumber == null || n.RecordNumber == recordNumber),
                         cancellationToken))
                     throw new InvalidOperationException("The officer's name record was not found.");
@@ -346,31 +371,52 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
     /// <summary>
     /// The defendant snapshot's picklist values are the agency's active choices, and its addresses are locations in
     /// the jurisdiction with their own record numbers, as the page's pickers fill them. A value the snapshot already
-    /// holds is kept as it is.
+    /// holds is kept as it is, and so is one the linked name holds: the page's "Copy current Name" fills the snapshot
+    /// from the name, which the jurisdiction's agencies share, so its values may be another agency's items or since
+    /// deactivated, and the save copies them unchecked when no snapshot is sent.
     /// </summary>
-    private async Task EnsureSnapshotChoicesAsync(NameSnapshotInput input, CitationNameSnapshot? stored, Guid jurisdictionId, CancellationToken cancellationToken)
+    private async Task EnsureSnapshotChoicesAsync(NameSnapshotInput input, CitationNameSnapshot? stored, Name? name, Guid jurisdictionId, CancellationToken cancellationToken)
     {
+        static Guid? Kept(Guid? sent, Guid? stored, Guid? fromName) => sent is not null && sent == fromName ? sent : stored;
+
         foreach (var (type, value, kept, field) in new (string, Guid?, Guid?, string)[]
         {
-            (PicklistTypes.Sex, input.SexId, stored?.SexId, "sex"),
-            (PicklistTypes.Race, input.RaceId, stored?.RaceId, "race"),
-            (PicklistTypes.HairColor, input.HairColorId, stored?.HairColorId, "hair color"),
-            (PicklistTypes.EyeColor, input.EyeColorId, stored?.EyeColorId, "eye color"),
-            (PicklistTypes.Suffix, input.SuffixId, stored?.SuffixId, "suffix"),
-            (PicklistTypes.State, input.DriversLicenseStateId, stored?.DriversLicenseStateId, "driver's license state"),
+            (PicklistTypes.Sex, input.SexId, Kept(input.SexId, stored?.SexId, name?.SexId), "sex"),
+            (PicklistTypes.Race, input.RaceId, Kept(input.RaceId, stored?.RaceId, name?.RaceId), "race"),
+            (PicklistTypes.HairColor, input.HairColorId, Kept(input.HairColorId, stored?.HairColorId, name?.HairColorId), "hair color"),
+            (PicklistTypes.EyeColor, input.EyeColorId, Kept(input.EyeColorId, stored?.EyeColorId, name?.EyeColorId), "eye color"),
+            (PicklistTypes.Suffix, input.SuffixId, Kept(input.SuffixId, stored?.SuffixId, name?.SuffixId), "suffix"),
+            (PicklistTypes.State, input.DriversLicenseStateId, Kept(input.DriversLicenseStateId, stored?.DriversLicenseStateId, name?.DriversLicenseStateId), "driver's license state"),
         })
             await NameProfileRules.EnsurePicklistItemAsync(_dbContext, _tenantProvider, type, value, kept, field, cancellationToken);
 
-        if (input.PrimaryAddress?.LocationId is { } primary && primary != stored?.PrimaryLocationId)
-            await EnsureLocationAsync(primary, input.PrimaryAddress.LocationRecordNumber, jurisdictionId, "The primary address's location was not found.", cancellationToken);
-        if (input.SecondaryAddress?.LocationId is { } secondary && secondary != stored?.SecondaryLocationId)
-            await EnsureLocationAsync(secondary, input.SecondaryAddress.LocationRecordNumber, jurisdictionId, "The secondary address's location was not found.", cancellationToken);
+        await EnsureAddressAsync(input.PrimaryAddress, stored?.PrimaryLocationId, stored?.PrimaryLocationRecordNumber, "primary", jurisdictionId, cancellationToken);
+        await EnsureAddressAsync(input.SecondaryAddress, stored?.SecondaryLocationId, stored?.SecondaryLocationRecordNumber, "secondary", jurisdictionId, cancellationToken);
     }
 
-    /// <summary>A location in the jurisdiction, with <paramref name="recordNumber"/> when one is given.</summary>
+    /// <summary>
+    /// An address's location and its record number, checked together whenever either differs from what the snapshot
+    /// holds: a location in the jurisdiction with that record number, and no record number without a location.
+    /// </summary>
+    private async Task EnsureAddressAsync(
+        NameSnapshotAddressDto? address, Guid? storedLocationId, long? storedRecordNumber, string which, Guid jurisdictionId, CancellationToken cancellationToken)
+    {
+        if (address is null || (address.LocationId == storedLocationId && address.LocationRecordNumber == storedRecordNumber))
+            return;
+
+        if (address.LocationId is { } locationId)
+            await EnsureLocationAsync(locationId, address.LocationRecordNumber, jurisdictionId, $"The {which} address's location was not found.", cancellationToken);
+        else if (address.LocationRecordNumber is not null)
+            throw new InvalidOperationException($"The {which} address's location record number was sent without the location.");
+    }
+
+    /// <summary>
+    /// A location in the jurisdiction, with <paramref name="recordNumber"/> when one is given, newly chosen by a user who
+    /// may read locations (the page's location picker asks for that permission).
+    /// </summary>
     private async Task EnsureLocationAsync(Guid locationId, long? recordNumber, Guid jurisdictionId, string message, CancellationToken cancellationToken)
     {
-        if (!await _dbContext.Locations.AsNoTracking().AnyAsync(
+        if (!_dbContext.Access.CanReadLocations || !await _dbContext.Locations.AsNoTracking().AnyAsync(
                 l => l.Id == locationId && l.JurisdictionId == jurisdictionId && (recordNumber == null || l.RecordNumber == recordNumber),
                 cancellationToken))
             throw new InvalidOperationException(message);
