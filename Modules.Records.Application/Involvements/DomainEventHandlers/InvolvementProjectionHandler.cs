@@ -49,6 +49,10 @@ public sealed class InvolvementProjectionHandler :
                 .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
                 .AsNoTracking()
                 .FirstOrDefaultAsync(x => x.Id == involvementId, cancellationToken),
+            MasterIndexTypes.Property => await _dbContext.PropertyInvolvements
+                .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .AsNoTracking()
+                .FirstOrDefaultAsync(x => x.Id == involvementId, cancellationToken),
             _ => null
         };
 
