@@ -35,6 +35,12 @@ public static class OutputApiEndpoints
     private const string Pdf = "application/pdf";
     private const string Csv = "text/csv; charset=utf-8";
 
+    private const string ExportNotes =
+        "Optional body: the list's filters and sort. Needs records.export and the list's read permission. Every matching row " +
+        "is exported, with only the columns the list shows; rows for a person under the agency's adult criminal age are " +
+        "withheld and counted in a note. A filter matching more rows than the agency's ExportMaxRows is a 422 `refused`, " +
+        "and the refusal is logged. The file ends with the agency's marking and the output number it is logged under.";
+
     public static RouteGroupBuilder MapOutputApi(this RouteGroupBuilder api)
     {
         const string tag = "Prints and exports";
@@ -60,23 +66,31 @@ public static class OutputApiEndpoints
 
         Export(api.MapPost("/incidents/export", (IncidentListParameters? body, ISender sender, CancellationToken ct) =>
                 CsvAsync(sender, new ExportIncidentListCommand(ToQuery(body ?? new IncidentListParameters())), ct)), tag)
-            .WithSummary("Export the incidents list, as filtered and sorted, to CSV");
+            .WithSummary("Export the incidents list, as filtered and sorted, to CSV")
+            .WithDescription(ExportNotes + " `page` and `pageSize` are ignored.");
         Export(api.MapPost("/arrests/export", (ArrestExportRequest? body, ISender sender, CancellationToken ct) =>
                 CsvAsync(sender, new ExportArrestListCommand((body ?? new ArrestExportRequest()).ToQuery()), ct)), tag)
-            .WithSummary("Export the arrests list, as filtered and sorted, to CSV");
+            .WithSummary("Export the arrests list, as filtered and sorted, to CSV")
+            .WithDescription(ExportNotes);
         Export(api.MapPost("/citations/export", (CitationExportRequest? body, ISender sender, CancellationToken ct) =>
                 CsvAsync(sender, new ExportCitationListCommand((body ?? new CitationExportRequest()).ToQuery()), ct)), tag)
-            .WithSummary("Export the citations list, as filtered and sorted, to CSV");
+            .WithSummary("Export the citations list, as filtered and sorted, to CSV")
+            .WithDescription(ExportNotes);
         Export(api.MapPost("/names/export", (NameListParameters? body, ISender sender, CancellationToken ct) =>
                 CsvAsync(sender, new ExportNameListCommand(ToQuery(body ?? new NameListParameters())), ct)), tag)
             .WithSummary("Export the names list, as filtered and sorted, to CSV")
-            .WithDescription("The names list's filters; like the list endpoint, no licence-number filter. No SSN or licence number is exported.");
+            .WithDescription("The names list's filters; like the list endpoint, no licence-number filter. No SSN or licence number is exported. " +
+                ExportNotes + " `page` and `pageSize` are ignored.");
         Export(api.MapPost("/locations/export", (LocationListParameters? body, ISender sender, CancellationToken ct) =>
                 CsvAsync(sender, new ExportLocationListCommand(ToQuery(body ?? new LocationListParameters())), ct)), tag)
-            .WithSummary("Export the locations list, as filtered and sorted, to CSV");
+            .WithSummary("Export the locations list, as filtered and sorted, to CSV")
+            .WithDescription(ExportNotes + " `page` and `pageSize` are ignored.");
         Export(api.MapPost("/cases/export", (CaseExportRequest? body, ISender sender, CancellationToken ct) =>
                 CsvAsync(sender, new ExportCaseListCommand((body ?? new CaseExportRequest()).ToQuery()), ct)), tag)
-            .WithSummary("Export a case queue to CSV");
+            .WithSummary("Export a case queue to CSV")
+            .WithDescription("`queue` is a number: 0 Mine, 1 Unassigned, 2 Open (the default), 3 Stalled, 4 Overdue, 5 Suspended, " +
+                "6 Closed, 8 Screening, 9 Approvals, 10 Filing (7, all, is not offered: the page lists the tabs). " +
+                "At most 500 cases, as the queue shows them. " + ExportNotes);
 
         return api;
     }
@@ -164,7 +178,7 @@ public sealed record CitationExportRequest(
 
 /// <summary>A case queue and its search, as the Cases page lists them.</summary>
 /// <param name="Queue">One of <see cref="CaseQueue"/> (Mine, Unassigned, Open, Stalled, ...); Open by default.</param>
-/// <param name="InvestigatorUserId">The investigator whose cases to list, where the queue takes one.</param>
+/// <param name="InvestigatorUserId">Only this investigator's cases, in whichever queue.</param>
 /// <param name="Search">The Cases page's search text.</param>
 public sealed record CaseExportRequest(CaseQueue? Queue = null, Guid? InvestigatorUserId = null, string? Search = null)
 {

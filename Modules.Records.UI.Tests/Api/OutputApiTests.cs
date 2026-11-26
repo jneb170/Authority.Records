@@ -71,7 +71,7 @@ public sealed class OutputApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     }
 
     [Fact]
-    public async Task Another_agencys_record_is_404_with_nothing_of_it_in_the_body()
+    public async Task Another_agencys_or_a_missing_record_is_404_with_nothing_of_it_in_the_body()
     {
         using var officerA = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, ApiTestHost.AgencyA));
         using var officerB = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, ApiTestHost.AgencyB));
@@ -86,6 +86,61 @@ public sealed class OutputApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
             await officerB.PostAsync($"/api/v1/arrests/{Guid.NewGuid()}/report"), HttpStatusCode.NotFound)));
         Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(
             await officerB.PostAsync($"/api/v1/cases/{Guid.NewGuid()}/report"), HttpStatusCode.NotFound)));
+    }
+
+    [Fact]
+    public async Task A_print_needs_the_records_own_read_permission_as_well()
+    {
+        // Roles edited before anyone in the agency signs in: the host caches an agency's roles for a few minutes, and
+        // the Roles page (not this test arrangement) is what clears that cache.
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Records,
+            RolePermissions.For(RoleNames.Records).Where(p => p != Permissions.IncidentRead).ToArray());
+        using var writer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var id = await CreateIncidentAsync(writer);
+        using var records = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(
+            await records.PostAsync($"/api/v1/incidents/{id}/report"), HttpStatusCode.Forbidden)));
+        Assert.Equal(0, await host.RecordOutputCountAsync(agency, RecordOutputs.IncidentReport));
+    }
+
+    [Fact]
+    public async Task A_null_body_prints_the_defaults_and_a_text_body_is_415()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var id = await CreateIncidentAsync(officer);
+
+        var nullBody = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/incidents/{id}/report")
+        {
+            Content = new StringContent("null", Encoding.UTF8, "application/json"),
+        };
+        nullBody.Headers.Add("RequestVerificationToken", officer.AntiforgeryToken);
+        await FileAsync(await officer.Http.SendAsync(nullBody), "application/pdf");
+
+        var text = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/incidents/{id}/report")
+        {
+            Content = new StringContent("sections=persons", Encoding.UTF8, "text/plain"),
+        };
+        text.Headers.Add("RequestVerificationToken", officer.AntiforgeryToken);
+        Assert.Equal("unsupported-media-type", Problem.Code(await Problem.ReadAsync(
+            await officer.Http.SendAsync(text), HttpStatusCode.UnsupportedMediaType)));
+    }
+
+    [Fact]
+    public async Task The_case_report_by_incident_number_is_404_without_a_case_and_for_another_agency()
+    {
+        using var officerA = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, ApiTestHost.AgencyA));
+        using var officerB = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, ApiTestHost.AgencyB));
+        var id = await CreateIncidentAsync(officerA);
+        var recordNumber = (await JsonAsync(await officerA.GetAsync($"/api/v1/incidents/{id}"))).GetProperty("recordNumber").GetInt64();
+
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(
+            await officerA.PostAsync($"/api/v1/incidents/by-number/{recordNumber}/case/report"), HttpStatusCode.NotFound)));
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(
+            await officerB.PostAsync($"/api/v1/incidents/by-number/{recordNumber}/report"), HttpStatusCode.NotFound)));
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(
+            await officerB.PostAsync($"/api/v1/arrests/by-number/{long.MaxValue}/report"), HttpStatusCode.NotFound)));
     }
 
     [Fact]
@@ -104,26 +159,65 @@ public sealed class OutputApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     }
 
     [Fact]
-    public async Task A_list_export_is_a_logged_csv_and_needs_records_export()
+    public async Task A_list_export_applies_the_body_filter_is_logged_and_needs_records_export()
     {
         var agency = Guid.NewGuid();
         using var records = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
-        await CreateIncidentAsync(officer, "Exported over the API");
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        var kept = await CreateIncidentAsync(officer, $"Kept {tag}");
+        await CreateIncidentAsync(officer, $"Filtered out {tag}");
+        var keptNumber = (await JsonAsync(await officer.GetAsync($"/api/v1/incidents/{kept}"))).GetProperty("details").GetProperty("incidentNum").GetString();
+        await CreatePersonAsync(officer, $"Exportkept{tag}");
+        await CreatePersonAsync(officer, $"Exportother{tag}");
 
-        var csv = Encoding.UTF8.GetString(await FileAsync(
-            await records.PostAsync("/api/v1/incidents/export", new { sort = "created", descending = true }), "text/csv"));
-        Assert.Contains("Exported over the API", csv);
+        var incidents = Encoding.UTF8.GetString(await FileAsync(
+            await records.PostAsync("/api/v1/incidents/export", new { incidentNum = keptNumber, page = 99, pageSize = 1 }), "text/csv"));
+        Assert.Contains($"Kept {tag}", incidents);
+        Assert.DoesNotContain($"Filtered out {tag}", incidents);
+
+        var names = Encoding.UTF8.GetString(await FileAsync(
+            await records.PostAsync("/api/v1/names/export", new { nameContains = $"exportkept{tag}" }), "text/csv"));
+        Assert.Contains($"Exportkept{tag}", names);
+        Assert.DoesNotContain($"Exportother{tag}", names);
+
         await FileAsync(await records.PostAsync("/api/v1/locations/export"), "text/csv");
-        await FileAsync(await records.PostAsync("/api/v1/names/export", new { nameContains = "nobody-by-this-name" }), "text/csv");
-        await FileAsync(await records.PostAsync("/api/v1/arrests/export", new { arrestedFrom = "2026-01-01" }), "text/csv");
-        await FileAsync(await records.PostAsync("/api/v1/citations/export", new { isIssued = true }), "text/csv");
-        await FileAsync(await records.PostAsync("/api/v1/cases/export"), "text/csv");
-        Assert.Equal(1, await host.RecordOutputCountAsync(agency, RecordOutputs.IncidentList));
+        await FileAsync(await records.PostAsync("/api/v1/arrests/export", new { arrestedFrom = "2026-01-01", arrestedTo = "2026-12-31" }), "text/csv");
+        await FileAsync(await records.PostAsync("/api/v1/citations/export", new { isIssued = true, needsCorrection = false }), "text/csv");
+        await FileAsync(await records.PostAsync("/api/v1/cases/export", new { queue = 5 }), "text/csv");
+        foreach (var type in new[] { RecordOutputs.IncidentList, RecordOutputs.NameList, RecordOutputs.LocationList,
+                     RecordOutputs.ArrestList, RecordOutputs.CitationList, RecordOutputs.CaseList })
+            Assert.True(await host.RecordOutputCountAsync(agency, type) == 1, type);
 
         // Officers do not hold records.export by default.
         Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(
             await officer.PostAsync("/api/v1/incidents/export"), HttpStatusCode.Forbidden)));
+    }
+
+    [Fact]
+    public async Task An_export_holds_only_the_callers_agency()
+    {
+        using var officerA = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, ApiTestHost.AgencyA));
+        using var recordsB = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, ApiTestHost.AgencyB));
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        await CreateIncidentAsync(officerA, $"Agency A only {tag}");
+
+        var csv = Encoding.UTF8.GetString(await FileAsync(await recordsB.PostAsync("/api/v1/incidents/export"), "text/csv"));
+
+        Assert.DoesNotContain(tag, csv);
+    }
+
+    [Fact]
+    public async Task A_case_queue_the_page_does_not_offer_is_400()
+    {
+        using var records = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records));
+
+        foreach (var queue in new[] { 7, 99 })
+        {
+            var problem = await Problem.ReadAsync(await records.PostAsync("/api/v1/cases/export", new { queue }), HttpStatusCode.BadRequest);
+            Assert.Equal("validation", Problem.Code(problem));
+            Assert.True(problem.GetProperty("errors").TryGetProperty("Queue", out _), problem.GetRawText());
+        }
     }
 
     [Fact]
