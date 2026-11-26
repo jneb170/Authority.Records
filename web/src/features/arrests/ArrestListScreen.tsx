@@ -1,0 +1,276 @@
+// The arrest list: filters, sort and page live in the URL (listSearch.ts), the server filters, sorts and pages
+// (GET /api/v1/arrests, as ArrestList.razor does), and each row opens the arrest
+// (Documents/specs/web-arrests.md, "List").
+import { useEffect, useState, type FormEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
+import { Plus, Search, X } from 'lucide-react';
+import { useAgencySettings } from '../../api/agency';
+import { Permissions } from '../../auth/permissions';
+import { hasPermission, useCurrentUser } from '../../auth/session';
+import { Button } from '../../components/Button';
+import { DataTable, type DataColumn } from '../../components/DataTable';
+import { LockBadge } from '../../components/LockBadge';
+import { PageHeader } from '../../components/PageHeader';
+import { Pager } from '../../components/Pager';
+import { ProblemMessage } from '../../components/ProblemMessage';
+import { StatusBadge } from '../../components/StatusBadge';
+import { SelectField, TextField } from '../../components/fields';
+import { showBinding, useShortcuts } from '../../layout/shortcuts';
+import { ArrestSort, arrestListQuery, displayNamesQuery, type Arrest, type ArrestListParams } from './api';
+import { statusOptions } from './listSearch';
+import { identifierNotSearched, looksLikeIdentifier, safeNameTerm } from './searchTerm';
+import { formatWallClock } from './wallClock';
+import styles from './arrests.module.css';
+
+/** How long typing pauses before the suspect filter applies (the classic list's Debouncer.TypingPause). */
+const typingPauseMs = 500;
+
+export function ArrestListScreen({ params }: { params: ArrestListParams }) {
+  const navigate = useNavigate({ from: '/arrests' });
+  const user = useCurrentUser();
+  const { data: settings, error: settingsError } = useAgencySettings();
+  const { data, error, isFetching } = useQuery(arrestListQuery(params));
+  const canCreate = hasPermission(user, Permissions.arrestWrite);
+  const page = data;
+  const items = page?.items ?? [];
+  const holders = [...new Set(items.map((a) => a.lockedByUserId).filter((x): x is string => Boolean(x)))].sort();
+  const { data: names } = useQuery(displayNamesQuery(holders));
+
+  useEffect(() => {
+    document.title = 'Arrests — Authority Records';
+  }, []);
+
+  const update = (change: Partial<ArrestListParams>) => void navigate({ search: (prev) => ({ ...prev, ...change }) });
+
+  const bindings = useShortcuts({
+    // Creating moves to React with a later slice; until then New opens the classic page.
+    new: canCreate ? () => window.location.assign('/arrests/create') : undefined,
+  });
+
+  const clock = settings?.timeDisplayFormat ?? '24h';
+  const columns: DataColumn<Arrest>[] = [
+    {
+      id: 'photo',
+      header: 'Photo',
+      phone: 'hidden',
+      cell: (a) =>
+        a.primaryMugshotUrl ? (
+          <img
+            className={styles.thumb}
+            src={a.primaryMugshotUrl}
+            alt={`Mugshot of ${a.suspectName ?? `arrest ${a.recordNumber}`}`}
+            loading="lazy"
+          />
+        ) : (
+          <span className={styles.muted}>None</span>
+        ),
+    },
+    {
+      id: 'suspect',
+      header: 'Suspect',
+      sortKey: ArrestSort.suspect,
+      isRowHeader: true,
+      phone: 'title',
+      cell: (a) => a.suspectName || <span className={styles.muted}>No name linked</span>,
+    },
+    {
+      id: 'recordNumber',
+      header: 'Record #',
+      sortKey: ArrestSort.recordNumber,
+      cell: (a) => <span className={styles.mono}>{a.recordNumber}</span>,
+    },
+    {
+      id: 'arrestNum',
+      header: 'Arrest #',
+      sortKey: ArrestSort.arrestNum,
+      cell: (a) => (a.arrestNum ? <span className={styles.mono}>{a.arrestNum}</span> : '—'),
+    },
+    {
+      id: 'arrestedAt',
+      header: 'Arrested at',
+      sortKey: ArrestSort.arrestedAt,
+      cell: (a) => formatWallClock(a.arrestedAt, a.arrestedAtZone, clock, a.arrestedAtTimeUnknown),
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      sortKey: ArrestSort.status,
+      phone: 'badge',
+      cell: (a) => (
+        <>
+          <StatusBadge status={a.status} />
+          {a.isFinalized && <span className={styles.final}> Final</span>}
+        </>
+      ),
+    },
+    {
+      id: 'lock',
+      header: 'Lock',
+      cell: (a) =>
+        a.isLocked ? (
+          <LockBadge
+            isYou={a.lockedByUserId === user.userId}
+            holder={a.lockedByUserId ? names?.[a.lockedByUserId] : undefined}
+          />
+        ) : (
+          <span className={styles.muted}>Not locked</span>
+        ),
+    },
+  ];
+
+  const total = page?.totalCount;
+  return (
+    <>
+      <PageHeader
+        eyebrow="Records"
+        title="Arrests"
+        meta={total !== undefined ? `${total.toLocaleString()} arrest records` : 'Arrest records'}
+        actions={
+          canCreate && (
+            <a className={styles.primaryLink} href="/arrests/create">
+              <Plus aria-hidden="true" />
+              New arrest
+              {bindings && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}
+            </a>
+          )
+        }
+      />
+      {settingsError !== undefined && settingsError !== null && (
+        <ProblemMessage error={settingsError} action="Could not load your agency's settings" />
+      )}
+      {/* Keyed on the URL's other filters, so Back and Forward show the filters of the list they restore; the suspect
+          text follows the URL inside, so typing is never interrupted. */}
+      <Filters
+        key={JSON.stringify([params.status, params.from, params.to])}
+        params={params}
+        onApply={(f) => update({ ...f, page: 1 })}
+      />
+      {error ? (
+        <ProblemMessage error={error} action="Could not load arrests" />
+      ) : (
+        <div className={styles.listCard}>
+          <DataTable
+            label="Arrests"
+            columns={columns}
+            rows={items}
+            rowKey={(a) => a.id}
+            rowHref={(a) => `/app/arrests/${a.id}`}
+            sort={{ key: params.sort, descending: params.desc }}
+            onSortChange={(s) => update({ sort: s.key, desc: s.descending, page: 1 })}
+            isLoading={isFetching}
+            empty={
+              hasFilters(params)
+                ? 'No arrests match your filters. Adjust or clear them to see more.'
+                : 'No arrests recorded.'
+            }
+          />
+          {page && (
+            <Pager
+              label="Arrest pages"
+              page={page.pageNumber}
+              pageSize={page.pageSize}
+              totalCount={page.totalCount}
+              onPageChange={(p) => update({ page: p })}
+              onPageSizeChange={(size) => update({ size, page: 1 })}
+            />
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+function hasFilters(p: ArrestListParams) {
+  return Boolean(p.q || p.status || p.from || p.to);
+}
+
+type FilterValues = Pick<ArrestListParams, 'q' | 'status' | 'from' | 'to'>;
+
+/**
+ * The suspect filter applies on a typing pause and on Enter; the others on Search (or Enter). A term shaped like an
+ * SSN or licence number is never sent or put in the address (searchTerm.ts).
+ */
+function Filters({ params, onApply }: { params: ArrestListParams; onApply: (f: FilterValues) => void }) {
+  const [values, setValues] = useState<FilterValues>({
+    q: params.q,
+    status: params.status,
+    from: params.from,
+    to: params.to,
+  });
+  const apply = (v: FilterValues) => onApply({ ...v, q: safeNameTerm(v.q) });
+  const blockedTerm = looksLikeIdentifier(values.q);
+
+  // Back and Forward change the URL's suspect text: show it (adjusting state while rendering, not in an effect).
+  const [seenQ, setSeenQ] = useState(params.q);
+  if (params.q !== seenQ) {
+    setSeenQ(params.q);
+    if (params.q !== safeNameTerm(values.q)) setValues((v) => ({ ...v, q: params.q }));
+  }
+
+  // A pause in typing applies the suspect text alone; the other filters wait for Search.
+  useEffect(() => {
+    const q = safeNameTerm(values.q);
+    if (q === params.q || blockedTerm) return;
+    const timer = window.setTimeout(
+      () => onApply({ q, status: params.status, from: params.from, to: params.to }),
+      typingPauseMs,
+    );
+    return () => window.clearTimeout(timer);
+    // Only the typed text restarts the pause: onApply is a new function on every render of the list.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [values.q, params.q, blockedTerm]);
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    apply(values);
+  };
+  const clear = () => {
+    const empty = { q: undefined, status: undefined, from: undefined, to: undefined };
+    setValues(empty);
+    onApply(empty);
+  };
+  return (
+    <form role="search" aria-label="Filter arrests" className={styles.filters} onSubmit={submit}>
+      <TextField
+        label="Suspect name contains"
+        type="search"
+        value={values.q ?? ''}
+        onChange={(q) => setValues((v) => ({ ...v, q: q || undefined }))}
+        maxLength={100}
+        autoComplete="off"
+        error={blockedTerm ? identifierNotSearched : undefined}
+      />
+      <TextField
+        label="Arrested from"
+        type="date"
+        value={values.from ?? ''}
+        onChange={(from) => setValues((v) => ({ ...v, from: from || undefined }))}
+      />
+      <TextField
+        label="Arrested to"
+        type="date"
+        value={values.to ?? ''}
+        onChange={(to) => setValues((v) => ({ ...v, to: to || undefined }))}
+      />
+      <SelectField
+        label="Status"
+        options={statusOptions(values.status)}
+        selectedKey={values.status ?? ''}
+        onSelectionChange={(status) => setValues((v) => ({ ...v, status: status || undefined }))}
+      />
+      <div className={styles.filterActions}>
+        <Button type="submit" variant="secondary">
+          <Search aria-hidden="true" />
+          Search
+        </Button>
+        {(hasFilters(params) || hasFilters({ ...params, ...values })) && (
+          <Button variant="quiet" onPress={clear}>
+            <X aria-hidden="true" />
+            Clear
+          </Button>
+        )}
+      </div>
+    </form>
+  );
+}

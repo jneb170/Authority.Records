@@ -1,0 +1,172 @@
+// Arrests over /api/v1/arrests (Modules.Records.UI/Api/ArrestApiEndpoints.cs). One query-key factory, so every
+// mutation invalidates exactly what it changed. The arrestee snapshot's SSN comes back masked (***-**-1234): nothing
+// here unmasks, logs or stores it, and no query key or URL ever carries one (Documents/specs/web-arrests.md).
+import { keepPreviousData, queryOptions } from '@tanstack/react-query';
+import { api, unwrap } from '../../api/client';
+import type { components } from '../../api/schema.gen';
+
+export type Arrest = components['schemas']['ArrestDto'];
+export type ArrestsPage = components['schemas']['PagedResultOfArrestDto'];
+export type UpdateArrestRequest = components['schemas']['UpdateArrestRequest'];
+export type NameSnapshot = components['schemas']['NameSnapshotDto'];
+export type NameSnapshotRequest = components['schemas']['NameSnapshotRequest'];
+export type RecordCharge = components['schemas']['RecordChargeDto'];
+export type ArrestIncidentLink = components['schemas']['IncidentArrestLinkDto'];
+export type Narrative = components['schemas']['NarrativeDto'];
+
+/** The list's filters, sort and page, as they appear in the URL (see listSearch.ts). */
+export interface ArrestListParams {
+  q?: string | undefined;
+  from?: string | undefined;
+  to?: string | undefined;
+  status?: string | undefined;
+  sort: string;
+  desc: boolean;
+  page: number;
+  size: number;
+}
+
+/** The server's sort keys (ArrestListSortFields). */
+export const ArrestSort = {
+  recordNumber: 'num',
+  arrestNum: 'arrestnum',
+  suspect: 'suspect',
+  arrestedAt: 'arrestedat',
+  status: 'status',
+} as const;
+
+/** The picklists an arrest uses (PicklistTypes in Modules.Records.Domain). */
+export const ArrestPicklists = {
+  arrestType: 'ArrestType',
+  sex: 'Sex',
+  race: 'Race',
+  hairColor: 'HairColor',
+  eyeColor: 'EyeColor',
+  suffix: 'Suffix',
+  state: 'State',
+} as const;
+
+export const arrestKeys = {
+  all: ['arrests'] as const,
+  list: (params: ArrestListParams) => ['arrests', 'list', params] as const,
+  detail: (id: string) => ['arrests', 'detail', id] as const,
+  byNumber: (n: number) => ['arrests', 'by-number', n] as const,
+  charges: (id: string) => ['arrests', 'detail', id, 'charges'] as const,
+  incidents: (id: string) => ['arrests', 'detail', id, 'incidents'] as const,
+  narratives: (id: string) => ['arrests', 'detail', id, 'narratives'] as const,
+};
+
+export const arrestListQuery = (params: ArrestListParams) =>
+  queryOptions({
+    queryKey: arrestKeys.list(params),
+    queryFn: ({ signal }) =>
+      unwrap(() =>
+        api.GET('/api/v1/arrests', {
+          signal,
+          params: {
+            query: {
+              SuspectContains: params.q || undefined,
+              ArrestedFrom: params.from || undefined,
+              ArrestedTo: params.to || undefined,
+              Status: params.status || undefined,
+              Sort: params.sort,
+              Descending: params.desc,
+              Page: params.page,
+              PageSize: params.size,
+            },
+          },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+  });
+
+export const arrestQuery = (id: string) =>
+  queryOptions({
+    queryKey: arrestKeys.detail(id),
+    queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/arrests/{id}', { signal, params: { path: { id } } })),
+  });
+
+export const arrestByNumberQuery = (recordNumber: number) =>
+  queryOptions({
+    queryKey: arrestKeys.byNumber(recordNumber),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/arrests/by-number/{recordNumber}', { signal, params: { path: { recordNumber } } })),
+  });
+
+export const arrestChargesQuery = (id: string, enabled = true) =>
+  queryOptions({
+    queryKey: arrestKeys.charges(id),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/arrests/{id}/charges', { signal, params: { path: { id } } })),
+    enabled,
+  });
+
+export const arrestIncidentsQuery = (id: string) =>
+  queryOptions({
+    queryKey: arrestKeys.incidents(id),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/arrests/{id}/incidents', { signal, params: { path: { id } } })),
+  });
+
+export const arrestNarrativesQuery = (id: string, enabled = true) =>
+  queryOptions({
+    queryKey: arrestKeys.narratives(id),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/arrests/{id}/narratives', { signal, params: { path: { id } } })),
+    enabled,
+  });
+
+/** The save under the lock. 200 with the arrest, or 204 for a role that may save but not read it. */
+export const saveArrest = (id: string, body: UpdateArrestRequest) =>
+  unwrap(() => api.PUT('/api/v1/arrests/{id}', { params: { path: { id } }, body })) as Promise<Arrest | undefined>;
+
+export const arrestLockRoutes = (id: string) => ({
+  acquire: () => unwrap(() => api.POST('/api/v1/arrests/{id}/lock', { params: { path: { id } } })),
+  renew: () => unwrap(() => api.POST('/api/v1/arrests/{id}/lock/renew', { params: { path: { id } } })),
+  release: () => unwrap(() => api.DELETE('/api/v1/arrests/{id}/lock', { params: { path: { id } } })),
+  releaseUrl: `/api/v1/arrests/${encodeURIComponent(id)}/lock`,
+});
+
+/** Whether the agency requires an item from a picklist (GET /api/v1/picklists/{type}/setting). */
+export const picklistSettingQuery = (type: string) =>
+  queryOptions({
+    queryKey: ['picklists', type, 'setting'],
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/picklists/{type}/setting', { signal, params: { path: { type } } })),
+    staleTime: 5 * 60_000,
+  });
+
+/** The agency's active items in one picklist, in display order. They change rarely, so they are kept a while. */
+export const picklistQuery = (type: string) =>
+  queryOptions({
+    queryKey: ['picklists', type],
+    queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/picklists/{type}', { signal, params: { path: { type } } })),
+    staleTime: 10 * 60_000,
+  });
+
+/**
+ * The labels of stored picklist values, by id, retired items and other agencies' items in the jurisdiction included
+ * (GET /api/v1/picklist-items). Ids that are not a picklist item are left out.
+ */
+export const picklistLabelsQuery = (ids: string[]) =>
+  queryOptions({
+    queryKey: ['picklists', 'labels', ids],
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/picklist-items', { signal, params: { query: { ids } } })) as Promise<
+        Record<string, string>
+      >,
+    staleTime: 10 * 60_000,
+    enabled: ids.length > 0,
+  });
+
+/** Users' display names by id (GET /api/v1/users/display-names): only users in the jurisdiction, by name only. */
+export const displayNamesQuery = (ids: string[]) =>
+  queryOptions({
+    queryKey: ['users', 'display-names', ids],
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/users/display-names', { signal, params: { query: { ids } } })) as Promise<
+        Record<string, string>
+      >,
+    staleTime: 5 * 60_000,
+    enabled: ids.length > 0,
+  });

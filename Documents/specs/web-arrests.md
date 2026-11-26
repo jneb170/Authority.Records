@@ -16,9 +16,9 @@ Keep this list current. A restarted session picks up from the first unchecked li
 with the rule book's changes. After every merge of `master`, re-check `web/openapi/v1.json`, the shared
 `LockBanner` (#265) and the incident session's pickers (`SearchComboBox`, `LocationPicker`, the charge picker).
 
-- [ ] **PR 1. This specification** (#273, no code), by itself. Attacked by a fresh agent on 2026-11-26; its findings
-      are folded in (see [Review of this specification](#review-of-this-specification)).
-- [ ] **PR 2. List and record, editing the arrest's own fields under the lock.**
+- [x] **PR 1. This specification** (#273, merged 2026-11-26, no code), by itself. Attacked by a fresh agent on
+      2026-11-26; its findings are folded in (see [Review of this specification](#review-of-this-specification)).
+- [ ] **PR 2. List and record, editing the arrest's own fields under the lock** (in review).
   - `/app/arrests`: filters, sort and page in the URL; mugshot thumbnail; lock holder.
   - `/app/arrests/$arrestId` and `/app/arrests/by-number/$recordNumber`.
   - The details fields (arrest number, arrested at, arrest type) and the arrestee snapshot, under the lock, with the
