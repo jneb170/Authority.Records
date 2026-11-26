@@ -250,3 +250,7 @@
   font-size: var(--font-size-200);
   color: var(--color-text-muted);
 }
+
+.asideAction {
+  margin-top: var(--space-4);
+}

@@ -2,9 +2,9 @@
 // filters, sorts and pages (GET /api/v1/locations, as the Blazor LocationList does since #130), and each row opens
 // the location. The index is the jurisdiction's, shared by its agencies (#118); the server decides what is listed.
 import { useEffect, useState, type FormEvent } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { Plus, Search, X } from 'lucide-react';
+import { Plus, Search, Undo2, X } from 'lucide-react';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
@@ -13,11 +13,16 @@ import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { StatusMessage } from '../../components/StatusMessage';
+import { takeDeletedNotice } from './notices';
 import { SelectField, TextField } from '../../components/fields';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import {
   LocationPicklists,
   LocationSort,
+  displayNamesQuery,
+  locationKeys,
+  restoreLocation,
   locationListQuery,
   picklistQuery,
   type Location,
@@ -32,6 +37,11 @@ export function LocationListScreen({ params }: { params: LocationListParams }) {
   const user = useCurrentUser();
   const { data: page, error, isFetching } = useQuery(locationListQuery(params));
   const canCreate = hasPermission(user, Permissions.locationWrite);
+  // Who holds each lock on this page, by name (records.read), as the classic list shows it.
+  const { data: holders } = useQuery({
+    ...displayNamesQuery((page?.items ?? []).filter((l) => l.isLocked).map((l) => l.lockedByUserId)),
+    enabled: hasPermission(user, Permissions.recordsRead),
+  });
 
   useEffect(() => {
     document.title = 'Locations — Authority Records';
@@ -72,7 +82,10 @@ export function LocationListScreen({ params }: { params: LocationListParams }) {
       header: 'Lock',
       cell: (l) =>
         l.isLocked ? (
-          <LockBadge isYou={l.lockedByUserId === user.userId} />
+          <LockBadge
+            isYou={l.lockedByUserId === user.userId}
+            holder={l.lockedByUserId ? holders?.[l.lockedByUserId] : undefined}
+          />
         ) : (
           <span className={styles.muted}>Not locked</span>
         ),
@@ -101,6 +114,7 @@ export function LocationListScreen({ params }: { params: LocationListParams }) {
           )
         }
       />
+      <DeletedMessage />
       {/* Keyed on the URL's filters, so Back and Forward show the filters of the list they restore. */}
       <Filters
         key={JSON.stringify([params.q, params.city, params.state, params.zip, params.place])}
@@ -229,5 +243,49 @@ function Filters({ params, onApply }: { params: LocationListParams; onApply: (f:
         )}
       </div>
     </form>
+  );
+}
+
+/**
+ * "Location #n deleted." after a delete on the record screen, with Undo, which restores it (RestoreLocationCommand,
+ * location.delete, the same permission the delete needed) and opens it again.
+ */
+function DeletedMessage() {
+  const [deleted] = useState(takeDeletedNotice);
+  const [state, setState] = useState<'shown' | 'restoring' | 'done'>('shown');
+  const [error, setError] = useState<unknown>();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  if (!deleted || state === 'done') return null;
+  const undo = async () => {
+    setState('restoring');
+    setError(undefined);
+    try {
+      await restoreLocation(deleted.id);
+      await queryClient.invalidateQueries({ queryKey: locationKeys.all });
+      setState('done');
+      await navigate({ to: '/locations/$locationId', params: { locationId: deleted.id } });
+    } catch (e) {
+      setError(e);
+      setState('shown');
+    }
+  };
+  return (
+    <>
+      <StatusMessage
+        kind="success"
+        dismissible
+        onDismiss={() => setState('done')}
+        actions={
+          <Button variant="secondary" isDisabled={state === 'restoring'} onPress={() => void undo()}>
+            <Undo2 aria-hidden="true" />
+            Undo
+          </Button>
+        }
+      >
+        Location #{deleted.recordNumber} deleted.
+      </StatusMessage>
+      {error !== undefined && <ProblemMessage error={error} action="Could not restore the location" />}
+    </>
   );
 }

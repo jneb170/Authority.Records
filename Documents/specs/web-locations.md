@@ -22,8 +22,12 @@ Keep this list current. A restarted session picks up from the first unchecked li
       API cannot do yet) and `/app/locations/new` (the possible-match check, "Save and
       new"); the navigation entry moves to `to`; the router line; Vitest, Playwright and the
       axe crawl entries. The planned PR 3 (new location) was folded into this PR.
-- [ ] **PR 4: the map**, once the API serves the map key and start point (see
-      [API gaps](#api-gaps)). Until then the screens show the marked gap below.
+- [ ] **PR 3: what #241 and #262 unblocked.** Users' names for the lock holder and for
+      created and updated by (`GET /users/display-names`, `records.read`); labels for picklist
+      items outside the agency's list (`GET /picklist-items`); Delete on the record for
+      `location.delete` (not while another user holds the lock) and Undo on the list, which
+      restores it.
+- [ ] **PR 4: the map** (`GET /locations/map-settings`, `location.read`).
 - [ ] **Item finished**: `ARCHITECTURE.md`, the conventions skill if a pattern changed,
       report to the conductor.
 
@@ -138,10 +142,11 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
   mode, so a save sends it back unchanged unless the user picks another. Without
   `picklist.read` (a 403) the fields read "Not available" and are not editable, and the
   save sends the loaded ids.
-- **Delete, restore and lock takeover** are not in the API yet. A user with
-  `location.delete` sees "To delete this location, use the classic view" with a link; the
-  lock banner's `classicHref` covers takeover, as for incidents. Nothing is offered to a
-  user the server would refuse.
+- **Delete** (PR 3): a "Delete location" button for `location.delete`, hidden while another
+  user holds the lock (the server refuses then); a confirmation names the record and says
+  unsaved changes are lost. The list it returns to says "Location #n deleted." with
+  **Undo**, which restores it and opens it again. **Lock takeover** is the shared lock
+  banner's, built by another session; until then the banner's `classicHref` covers it.
 
 ### Editing
 

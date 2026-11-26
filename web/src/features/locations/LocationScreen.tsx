@@ -1,16 +1,17 @@
 // One location of the Master Location Index, read and edited under its lock, as LocationDetails.razor does
 // (Documents/specs/web-locations.md). Delete, restore, lock takeover and the related-records view are not in the API
 // yet; for those the screen links to the classic page, and only for users who hold the permission the server checks.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
-import { ExternalLink, Network } from 'lucide-react';
+import { ExternalLink, Network, Trash2 } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
+import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorSummary, Form, applyServerErrors, serverFieldKey } from '../../components/form';
 import { LockBadge } from '../../components/LockBadge';
@@ -23,6 +24,8 @@ import { useRecordLock } from '../../locks/useRecordLock';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import {
   LocationPicklists,
+  deleteLocation,
+  displayNamesQuery,
   locationKeys,
   locationLockRoutes,
   locationQuery,
@@ -31,7 +34,7 @@ import {
   type Location,
 } from './api';
 import { cityLine, streetLine } from './address';
-import { takeCreatedNotice } from './createdNotice';
+import { setDeletedNotice, takeCreatedNotice } from './notices';
 import { LocationFields } from './LocationFields';
 import {
   locationFormSchema,
@@ -119,7 +122,16 @@ function LocationEditor({
   const canDelete = hasPermission(user, Permissions.locationDelete);
   const heldByOther = location.isLocked && location.lockedByUserId !== user.userId;
   // The record carries the holder's id only; a refused Modify (409) names them, so use that name when there is one.
-  const holderName = lock.problem?.problem.lockedBy?.displayName ?? undefined;
+  // Names by id (records.read); a refused Modify (409) also names the holder. Without either, "another user".
+  const canReadNames = hasPermission(user, Permissions.recordsRead);
+  const { data: names } = useQuery({
+    ...displayNamesQuery([location.lockedByUserId, location.createdBy, location.modifiedBy]),
+    enabled: canReadNames,
+  });
+  const holderName =
+    lock.problem?.problem.lockedBy?.displayName ??
+    (location.lockedByUserId ? names?.[location.lockedByUserId] : undefined) ??
+    undefined;
   const holder = location.isLocked ? { isYou: location.lockedByUserId === user.userId, name: holderName } : undefined;
 
   const submit = handleSubmit(
@@ -156,6 +168,22 @@ function LocationEditor({
   );
 
   const [confirmRelease, setConfirmRelease] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const leaving = useRef(false);
+  const remove = async () => {
+    setConfirmDelete(false);
+    setSaveError(undefined);
+    try {
+      await deleteLocation(location.id);
+      leaving.current = true;
+      setDeletedNotice({ id: location.id, recordNumber: location.recordNumber });
+      queryClient.removeQueries({ queryKey: locationKeys.detail(location.id) });
+      await queryClient.invalidateQueries({ queryKey: locationKeys.all });
+      await navigate({ to: '/locations', search: {} });
+    } catch (e) {
+      setSaveError(e);
+    }
+  };
   const release = async () => {
     if (formState.isDirty) setConfirmRelease(true);
     else await lock.stopEditing();
@@ -172,7 +200,7 @@ function LocationEditor({
   // lapsed or was lost (the values are still on screen, waiting for Modify again).
   const unsaved = formState.isDirty && (editing || lock.mode === 'lapsed' || lock.mode === 'lost');
   const blocker = useBlocker({
-    shouldBlockFn: () => unsaved,
+    shouldBlockFn: () => unsaved && !leaving.current,
     enableBeforeUnload: () => unsaved,
     withResolver: true,
   });
@@ -186,7 +214,8 @@ function LocationEditor({
   }, [title]);
 
   const classic = `/locations/${location.recordNumber}`;
-  const who = (id: string | null | undefined) => (id ? (id === user.userId ? 'you' : 'another user') : undefined);
+  const who = (id: string | null | undefined) =>
+    id ? (id === user.userId ? 'you' : (names?.[id] ?? 'another user')) : undefined;
   const modifiedBy = who(location.modifiedBy);
 
   return (
@@ -214,7 +243,7 @@ function LocationEditor({
         actions={
           <>
             {/* GetRecordRelationshipsQuery needs records.read, which a customised role may leave out. */}
-            {hasPermission(user, Permissions.recordsRead) && (
+            {canReadNames && (
               <a className={styles.secondaryLink} href={`${classic}/relationships`}>
                 <Network aria-hidden="true" />
                 Related records
@@ -308,15 +337,26 @@ function LocationEditor({
               </>
             )}
           </dl>
-          {/* The classic page offers Delete in modify mode only, which takes the lock (location.write). */}
-          {canDelete && canEdit && (
-            <p className={styles.asideNote}>
-              To delete this location, use <a href={classic}>the classic view</a>.
-            </p>
+          {/* SoftDeleteLocationCommand needs location.delete and refuses while another user holds the lock. */}
+          {canDelete && !heldByOther && (
+            <Button variant="danger" className={styles.asideAction} onPress={() => setConfirmDelete(true)}>
+              <Trash2 aria-hidden="true" />
+              Delete location
+            </Button>
           )}
         </aside>
       </div>
 
+      <ConfirmDialog
+        isOpen={confirmDelete}
+        title={`Delete location #${location.recordNumber}?`}
+        confirmLabel="Delete"
+        onCancel={() => setConfirmDelete(false)}
+        onConfirm={() => void remove()}
+      >
+        {title} leaves the Master Location Index{editing ? ', and the changes you have not saved are lost' : ''}. The
+        Locations list offers to undo it straight after.
+      </ConfirmDialog>
       <ConfirmDialog
         isOpen={confirmRelease}
         title="Discard your changes?"

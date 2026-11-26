@@ -18,7 +18,7 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { LocationPicklists, createLocation, locationKeys, picklistQuery } from './api';
-import { setCreatedNotice } from './createdNotice';
+import { setCreatedNotice } from './notices';
 import { LocationFields } from './LocationFields';
 import {
   locationFormSchema,
