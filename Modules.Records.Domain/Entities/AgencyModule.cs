@@ -23,6 +23,22 @@ public sealed class AgencyModule : AggregateRoot, IMultiTenant
     /// <summary>False when the agency switched the module off.</summary>
     public bool IsEnabled { get; private set; } = true;
 
+    /// <summary>The longest stored unit list: ample for any agency's structure.</summary>
+    public const int LimitedToUnitsMaxLength = 33 * 100;
+
+    /// <summary>
+    /// When set, only members of these units (and of units beneath them) hold the module's permissions: unit ids in
+    /// <c>N</c> format, sorted and space-separated. Null when the module is not limited; empty when it is limited to
+    /// nobody, which fails closed.
+    /// </summary>
+    public string? LimitedToUnits { get; private set; }
+
+    /// <summary>The units the module is limited to; null when it is not limited.</summary>
+    public IReadOnlySet<Guid>? LimitedToUnitIds
+        => LimitedToUnits is null
+            ? null
+            : LimitedToUnits.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(Guid.Parse).ToHashSet();
+
     private AgencyModule() { } // EF
 
     private AgencyModule(Guid jurisdictionId, Guid agencyId, string moduleKey)
@@ -44,6 +60,25 @@ public sealed class AgencyModule : AggregateRoot, IMultiTenant
             throw new ArgumentException("A module has a key.", nameof(moduleKey));
 
         return new AgencyModule(jurisdictionId, agencyId, moduleKey.Trim());
+    }
+
+    /// <summary>
+    /// Limits the module to members of <paramref name="unitIds"/> and the units beneath them, or (null) lifts the
+    /// limit. A limit to no unit hides the module from everyone. A choice that changes nothing records nothing.
+    /// </summary>
+    public void LimitToUnits(IReadOnlyCollection<Guid>? unitIds)
+    {
+        var stored = unitIds is null
+            ? null
+            : string.Join(' ', unitIds.Where(id => id != Guid.Empty).Distinct().Select(id => id.ToString("N")).Order(StringComparer.Ordinal));
+        if (stored is { Length: > LimitedToUnitsMaxLength })
+            throw new ArgumentException("Too many units for one module.", nameof(unitIds));
+        if (stored == LimitedToUnits)
+            return;
+
+        LimitedToUnits = stored;
+        AddDomainEvent(new AgencyModuleUnitsChangedDomainEvent(
+            Id, JurisdictionId, AgencyId, ModuleKey, LimitedToUnitIds?.ToArray()));
     }
 
     /// <summary>Switches the module on or off for the agency. A choice that changes nothing records nothing.</summary>

@@ -1,4 +1,6 @@
 @page "/citations"
+@* Roadmap 1.3: a user who cannot read citations is answered by PageNotAuthorized (module switched off, or not found), never this page. *@
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Modules.Records.Application.Abstractions.Permissions.CitationRead)]
 @implements IDisposable
 @inject ICurrentUserContext CurrentUser
 @inject ICitationService CitationService

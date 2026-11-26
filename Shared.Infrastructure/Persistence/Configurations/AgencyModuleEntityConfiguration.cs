@@ -14,6 +14,10 @@ internal sealed class AgencyModuleEntityConfiguration : IEntityTypeConfiguration
             .HasMaxLength(AgencyModule.ModuleKeyMaxLength)
             .IsRequired();
 
+        builder.Property(x => x.LimitedToUnits)
+            .HasMaxLength(AgencyModule.LimitedToUnitsMaxLength);
+        builder.Ignore(x => x.LimitedToUnitIds);
+
         builder.Property(x => x.RowVersion)
             .IsRowVersion();
 
