@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -16,6 +17,7 @@ namespace Modules.Records.Application.Cases.Commands.LogCaseActivity;
 /// <param name="PerformedOnUtc">When the work was done, which may be earlier than now.</param>
 /// <param name="NarrativeId">A supplement on the case's incident with the full account. Optional.</param>
 [RequiresPermission(Permissions.CaseWork)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId))]
 public sealed record LogCaseActivityCommand(
     Guid CaseId,
     string TypeCode,

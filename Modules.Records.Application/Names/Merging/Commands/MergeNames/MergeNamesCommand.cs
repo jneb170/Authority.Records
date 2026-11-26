@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -15,12 +16,18 @@ namespace Modules.Records.Application.Names.Merging.Commands.MergeNames;
 /// <see cref="NameMergeFields"/>) where the reviewer chose the retired record's value.
 /// </summary>
 [RequiresPermission(Permissions.NameMerge)]
+[Audited(AuditKind.Change)]
 public sealed record MergeNamesCommand(
     Guid SurvivorNameId,
     Guid RetiredNameId,
     IReadOnlyList<string> FieldsFromRetired,
     string Reason,
-    Guid? DuplicateCandidateId = null) : IRequest<MergeNamesResult>;
+    Guid? DuplicateCandidateId = null) : IRequest<MergeNamesResult>, IAuditSubjectSource
+{
+    /// <summary>Both names, so a refused merge names them (roadmap 1.4).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() =>
+        [AuditSubject.ById(AuditSubjects.Name, SurvivorNameId), AuditSubject.ById(AuditSubjects.Name, RetiredNameId)];
+}
 
 /// <summary>What a merge moved. Counts cover every agency, since the reviewer moved them all.</summary>
 /// <param name="InvolvementsLeft">

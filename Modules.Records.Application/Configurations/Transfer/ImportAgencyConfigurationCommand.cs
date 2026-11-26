@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using FluentValidation.Results;
 using MediatR;
@@ -23,8 +24,10 @@ namespace Modules.Records.Application.Configurations.Transfer;
 /// against the caller: without one, that section is skipped. A role is never given a permission the importer does not hold.
 /// </remarks>
 [RequiresPermission(Permissions.AdminConfig)]
+[Audited(AuditKind.Admin)]
 public sealed record ImportAgencyConfigurationCommand(
-    AgencyConfigurationDocument Document,
+    // A file's content is never written to the audit trail (roadmap 1.4); each setting it changes is its own change row.
+    [property: AuditRedact(AuditMask.Omit)] AgencyConfigurationDocument Document,
     IReadOnlyList<string> Sections,
     string BaseFingerprint,
     bool ChangeStateAndTimeZone = false) : IRequest<ConfigurationImportResult>

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -16,14 +17,19 @@ namespace Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvem
 /// the Recovered role, with the recovery date. Like the other report links it needs no lock.
 /// </summary>
 [RequiresPermission(Permissions.RecordsWrite)]
+[Audited(AuditKind.Change)]
 public sealed record LinkPropertyInvolvementCommand(
     string OwnerType,
     Guid OwnerId,
     Guid PropertyItemId,
     Guid RoleId,
     DateTime? InvolvedOn,
-    ReportPropertyFactsInput? Facts = null) : IRequest<Guid>
+    ReportPropertyFactsInput? Facts = null) : IRequest<Guid>, IAuditSubjectSource
 {
+    /// <summary>The record and the property item being linked, so a refused link names both (roadmap 1.4).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() =>
+        [AuditSubject.ById(AuditSubjects.FromOwnerType(OwnerType), OwnerId), AuditSubject.ById(AuditSubjects.PropertyItem, PropertyItemId)];
+
     // The remarks and value stay out of logs.
     public override string ToString() =>
         $"{nameof(LinkPropertyInvolvementCommand)} {{ OwnerType = {OwnerType}, OwnerId = {OwnerId}, PropertyItemId = {PropertyItemId}, RoleId = {RoleId} }}";

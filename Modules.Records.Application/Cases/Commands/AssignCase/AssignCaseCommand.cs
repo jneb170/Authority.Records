@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -13,6 +14,7 @@ namespace Modules.Records.Application.Cases.Commands.AssignCase;
 /// their due dates; tasks given to anyone else stay where they are.
 /// </summary>
 [RequiresPermission(Permissions.CaseSupervise)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId))]
 public sealed record AssignCaseCommand(Guid CaseId, Guid InvestigatorUserId, Guid? UnitId, string? Reason) : IRequest;
 
 public sealed class AssignCaseValidator : AbstractValidator<AssignCaseCommand>

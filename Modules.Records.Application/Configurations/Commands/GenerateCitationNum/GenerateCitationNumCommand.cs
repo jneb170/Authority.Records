@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -8,4 +9,5 @@ namespace Modules.Records.Application.Configurations.Commands.GenerateCitationNu
 /// The sequence slot is permanently consumed even if the citation is not saved (gaps are acceptable).
 /// </summary>
 [RequiresPermission(Permissions.CitationWrite)]
+[Audited(AuditKind.Reference)]
 public sealed record GenerateCitationNumCommand : IRequest<string>;

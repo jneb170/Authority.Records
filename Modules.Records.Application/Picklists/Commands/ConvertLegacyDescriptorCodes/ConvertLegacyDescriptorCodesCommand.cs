@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -15,4 +16,5 @@ namespace Modules.Records.Application.Picklists.Commands.ConvertLegacyDescriptor
 /// recorded. Idempotent. Returns the number of name records changed.
 /// </summary>
 [RequiresPermission(Permissions.AdminCodeTables)]
+[Audited(AuditKind.Admin)]
 public sealed record ConvertLegacyDescriptorCodesCommand : IRequest<int>;

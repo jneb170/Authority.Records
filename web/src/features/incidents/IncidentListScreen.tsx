@@ -1,6 +1,6 @@
 // The incident list: filters, sort and page live in the URL (routes.tsx), the server filters, sorts and pages
 // (GET /api/v1/incidents, as the Blazor IncidentList does since #130), and each row opens the incident.
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { Plus, Search, X } from 'lucide-react';
@@ -17,7 +17,14 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { SelectField, TextField } from '../../components/fields';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
-import { incidentListQuery, IncidentSort, type Incident, type IncidentListParams } from './api';
+import {
+  deletedIncidentListQuery,
+  incidentListQuery,
+  IncidentSort,
+  type Incident,
+  type IncidentListParams,
+} from './api';
+import type { IncidentListSearch } from './listSearch';
 import styles from './incidents.module.css';
 
 const statuses = ['Draft', 'Open', 'Closed', 'Archived', 'Voided'];
@@ -26,10 +33,27 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
   const navigate = useNavigate({ from: '/incidents' });
   const user = useCurrentUser();
   const { data: settings, error: settingsError } = useAgencySettings();
-  const { data, error, isFetching } = useQuery(incidentListQuery(params));
   const canCreate = hasPermission(user, Permissions.incidentWrite);
+  // The deleted list is for incident.delete, as on the classic list; the server refuses it to anyone else.
+  const canSeeDeleted = hasPermission(user, Permissions.incidentDelete);
+  const canReadArrests = hasPermission(user, Permissions.arrestRead);
+  const deleted = Boolean(params.deleted) && canSeeDeleted;
+  const current = useQuery({ ...incidentListQuery(params), enabled: !deleted });
+  const removed = useQuery({ ...deletedIncidentListQuery(params), enabled: deleted });
+  const { data, error, isFetching } = deleted ? removed : current;
 
-  const update = (change: Partial<IncidentListParams>) => void navigate({ search: (prev) => ({ ...prev, ...change }) });
+  // The filter form is remounted only when the URL's filters change from outside it (Back, Forward, a link), so it shows
+  // the filters of the list they restore; its own Search keeps it mounted, and the keyboard focus stays where it was.
+  const filtersJson = filterKey(params);
+  const applied = useRef<string | null>(null);
+  const [formKey, setFormKey] = useState(filtersJson);
+  useEffect(() => {
+    if (filtersJson !== applied.current) setFormKey(filtersJson);
+    applied.current = null;
+  }, [filtersJson]);
+
+  const update = (change: Partial<IncidentListParams>) =>
+    void navigate({ search: (prev: IncidentListSearch) => ({ ...prev, ...change }) });
 
   const bindings = useShortcuts({
     new: canCreate ? () => void navigate({ to: '/incidents/new' }) : undefined,
@@ -68,7 +92,18 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
       phone: 'badge',
       cell: (i) => <StatusBadge status={i.status} />,
     },
-    { id: 'arrests', header: 'Arrests', sortKey: IncidentSort.arrests, align: 'end', cell: (i) => i.arrestCount },
+    // A count of a record type the user cannot read is withheld, never shown as zero (rule of 2026-11-26).
+    ...(canReadArrests
+      ? [
+          {
+            id: 'arrests',
+            header: 'Arrests',
+            sortKey: IncidentSort.arrests,
+            align: 'end',
+            cell: (i) => i.arrestCount ?? '—',
+          } satisfies DataColumn<Incident>,
+        ]
+      : []),
     {
       id: 'lock',
       header: 'Lock',
@@ -95,7 +130,9 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
       <PageHeader
         eyebrow="Records"
         title="Incidents"
-        meta={page ? `${page.totalCount.toLocaleString()} incident reports` : 'Incident reports'}
+        meta={
+          page ? `${page.totalCount.toLocaleString()} ${deleted ? 'deleted ' : ''}incident reports` : 'Incident reports'
+        }
         actions={
           canCreate && (
             <Link className={styles.primaryLink} to="/incidents/new">
@@ -109,11 +146,29 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
       {settingsError !== undefined && settingsError !== null && (
         <ProblemMessage error={settingsError} action="Could not load your agency's settings" />
       )}
-      {/* Keyed on the URL's filters, so Back and Forward show the filters of the list they restore. */}
+      {canSeeDeleted && (
+        <p className={styles.listMode}>
+          {deleted ? (
+            <>
+              Showing deleted reports. Open one to restore it.{' '}
+              <Link to="/incidents" search={(prev: IncidentListSearch) => ({ ...prev, deleted: undefined, page: 1 })}>
+                Show current reports
+              </Link>
+            </>
+          ) : (
+            <Link to="/incidents" search={(prev: IncidentListSearch) => ({ ...prev, deleted: true, page: 1 })}>
+              Show deleted reports
+            </Link>
+          )}
+        </p>
+      )}
       <Filters
-        key={JSON.stringify([params.q, params.status, params.from, params.to])}
+        key={formKey}
         params={params}
-        onApply={(f) => update({ ...f, page: 1 })}
+        onApply={(f) => {
+          applied.current = filterKey(f);
+          update({ ...f, page: 1 });
+        }}
       />
       {error ? (
         <ProblemMessage error={error} action="Could not load incidents" />
@@ -128,7 +183,13 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
             sort={{ key: params.sort, descending: params.desc }}
             onSortChange={(s) => update({ sort: s.key, desc: s.descending, page: 1 })}
             isLoading={isFetching}
-            empty={hasFilters(params) ? 'No incidents match your filters.' : 'No incidents yet.'}
+            empty={
+              hasFilters(params)
+                ? 'No incidents match your filters.'
+                : deleted
+                  ? 'No deleted incidents.'
+                  : 'No incidents yet.'
+            }
           />
           {page && (
             <Pager
@@ -144,6 +205,11 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
       )}
     </>
   );
+}
+
+/** The filters as one value, blank and absent alike, to tell the form's own search from outside navigation. */
+function filterKey(p: Pick<IncidentListParams, 'q' | 'status' | 'from' | 'to'>) {
+  return JSON.stringify([p.q || null, p.status || null, p.from || null, p.to || null]);
 }
 
 function hasFilters(p: IncidentListParams) {
@@ -164,15 +230,19 @@ function Filters({ params, onApply }: { params: IncidentListParams; onApply: (f:
     event.preventDefault();
     onApply(values);
   };
+  const searchBox = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const clear = () => {
     const empty = { q: undefined, status: undefined, from: undefined, to: undefined };
     setValues(empty);
     onApply(empty);
+    // Clear disappears once nothing is filtered: put the focus back at the start of the form, not on the page.
+    searchBox.current?.focus();
   };
   return (
     <form role="search" aria-label="Filter incidents" className={styles.filters} onSubmit={submit}>
       <TextField
         label="Incident # contains"
+        inputRef={searchBox}
         type="search"
         value={values.q ?? ''}
         onChange={(q) => setValues((v) => ({ ...v, q }))}

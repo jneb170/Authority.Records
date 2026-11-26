@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -9,6 +10,7 @@ namespace Modules.Records.Application.Incidents.Queries.GetIncidentReadiness;
 /// Close button; the commands apply the same check.
 /// </summary>
 [RequiresPermission(Permissions.IncidentRead)]
+[Audited(AuditKind.View, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
 public sealed record GetIncidentReadinessQuery(Guid IncidentId) : IRequest<IncidentReadinessDto>;
 
 /// <param name="Missing">Requirement codes not yet met, in display order.</param>

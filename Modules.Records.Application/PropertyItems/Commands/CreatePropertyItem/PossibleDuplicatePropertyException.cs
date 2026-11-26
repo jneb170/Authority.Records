@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.DTOs;
 
 namespace Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
@@ -7,8 +8,11 @@ namespace Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 /// agency asks for is missing (roadmap 1.10, D9). The message names record numbers only, never a
 /// serial or owner-applied number.
 /// </summary>
-public sealed class PossibleDuplicatePropertyException : Exception
+public sealed class PossibleDuplicatePropertyException : Exception, IAuditSubjects
 {
+    /// <summary>The items the check showed the caller, for the refused command's audit row (roadmap 1.4).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => Matches.Select(m => m.GetAuditSubject());
+
     public PossibleDuplicatePropertyException(
         IReadOnlyList<PropertyMatchCandidateDto> matches, bool reasonRequired, bool reasonMissing)
         : base(BuildMessage(matches, reasonMissing))

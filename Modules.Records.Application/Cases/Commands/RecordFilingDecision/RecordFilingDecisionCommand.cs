@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -20,6 +21,7 @@ namespace Modules.Records.Application.Cases.Commands.RecordFilingDecision;
 /// <param name="AcceptedCharges">For an acceptance on different charges: the charges as accepted, from the catalog.</param>
 /// <param name="TaskTypeCode">For a return: when given with <paramref name="TaskDueOn"/>, the request becomes a task of this type for the investigator.</param>
 [RequiresPermission(Permissions.CaseWork)]
+[Audited(AuditKind.Change)]
 public sealed record RecordFilingDecisionCommand(
     Guid FilingId,
     string Decision,

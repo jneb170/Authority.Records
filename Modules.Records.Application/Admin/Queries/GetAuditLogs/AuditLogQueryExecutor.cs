@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.ReadModels;
 
 namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
@@ -11,10 +13,18 @@ internal static class AuditLogQueryExecutor
         IQueryable<AuditLogReadModel> query,
         AuditLogSearchRequest request,
         IUserLookupService userLookupService,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        RecordAccess? linkAccess = null)
     {
         var pageNumber = Math.Max(1, request.PageNumber);
         var pageSize = Math.Clamp(request.PageSize, 10, 200);
+
+        // Who read the audit log, and what for, is shown only to those who may oversee its readers (D20, CJIS AU-9(4)):
+        // holders of audit.manage, which PR 5 of the 1.4 spec adds. Until then no search shows those rows; they are kept.
+        query = query.Where(x => x.Category != AuditCategories.AuditRead);
+
+        // The category first, so the filter lists offer only what the chosen view can show (roadmap 1.4).
+        query = ApplyCategory(query, request.Category);
 
         var availableSeverities = await query
             .Select(x => x.Severity)
@@ -47,7 +57,20 @@ internal static class AuditLogQueryExecutor
         var actorNames = await userLookupService.GetDisplayNamesAsync(
             rows.Where(x => x.UserId.HasValue).Select(x => x.UserId!.Value),
             cancellationToken);
-        var recordLinks = await LoadRecordLinksAsync(db, rows, cancellationToken);
+        // A record is linked only from a change row or an access row that succeeded: a refused or "not found" read may
+        // name another agency's record, whose number the reader must not learn from the link (roadmap 1.4).
+        static bool Linkable(AuditLogReadModel row) =>
+            row.Category == AuditCategories.Change || row.Outcome == AuditOutcomes.Succeeded;
+        var recordLinks = await LoadRecordLinksAsync(db, rows.Where(Linkable).ToList(), linkAccess, cancellationToken);
+
+        // An access row is linked only to a record in the actor's own jurisdiction and, for an agency's record, agency:
+        // a read that succeeded is not proof the reader may see the record (a query with a looser filter), and the
+        // link would show its number. Change rows are linked as they always were.
+        bool LinkFor(AuditLogReadModel row, out (long RecordNumber, string NavigationUrl, Guid JurisdictionId, Guid? AgencyId) link) =>
+            recordLinks.TryGetValue(row.AggregateId, out link)
+            && Linkable(row)
+            && (row.Category == AuditCategories.Change
+                || (link.JurisdictionId == row.JurisdictionId && (link.AgencyId is null || link.AgencyId == row.AgencyId)));
 
         var items = rows
             .Select(x => new AuditLogEntryDto(
@@ -55,8 +78,10 @@ internal static class AuditLogQueryExecutor
                 x.OccurredOnUtc,
                 x.Severity,
                 x.RecordType,
-                recordLinks.TryGetValue(x.AggregateId, out var link) ? link.RecordNumber : null,
-                recordLinks.TryGetValue(x.AggregateId, out link) ? link.NavigationUrl : null,
+                // An access row may name its record by number only (roadmap 1.4, D17).
+                // Per row: a refused row is not linked even when another row on the page names the same record.
+                LinkFor(x, out var link) ? link.RecordNumber : x.RecordNumber,
+                LinkFor(x, out link) ? link.NavigationUrl : null,
                 x.ActionType,
                 AuditEventTypeFormatter.Format(x.EventType, x.RecordType),
                 x.JurisdictionId,
@@ -76,6 +101,21 @@ internal static class AuditLogQueryExecutor
             availableSeverities,
             availableRecordTypes,
             availableActionTypes);
+    }
+
+    /// <summary>
+    /// Roadmap 1.4: changes to records, the access rows beside them, or both. A refused or failed command's access row is
+    /// Category "Command", so it is listed with the refusals, not with the changes that happened.
+    /// </summary>
+    private static IQueryable<AuditLogReadModel> ApplyCategory(IQueryable<AuditLogReadModel> query, string? category)
+    {
+        if (category == AuditLogCategoryFilters.Changes)
+            return query.Where(x => x.Category == AuditLogCategoryFilters.Changes);
+        if (category == AuditLogCategoryFilters.Access)
+            return query.Where(x => x.Category != AuditLogCategoryFilters.Changes);
+        if (!string.IsNullOrWhiteSpace(category))
+            return query.Where(x => x.Category == category);
+        return query;
     }
 
     private static async Task<IQueryable<AuditLogReadModel>> ApplyFiltersAsync(
@@ -98,9 +138,11 @@ internal static class AuditLogQueryExecutor
         {
             var aggregateIds = await FindAggregateIdsByRecordNumberAsync(db, request.RecordNumber.Value, cancellationToken);
 
+            // A change row names its record by id; an access row may name it by number instead (roadmap 1.4, D17).
+            var recordNumber = request.RecordNumber.Value;
             query = aggregateIds.Count == 0
-                ? query.Where(_ => false)
-                : query.Where(x => aggregateIds.Contains(x.AggregateId));
+                ? query.Where(x => x.RecordNumber == recordNumber)
+                : query.Where(x => aggregateIds.Contains(x.AggregateId) || x.RecordNumber == recordNumber);
         }
 
         if (!string.IsNullOrWhiteSpace(request.ActionType))
@@ -226,54 +268,60 @@ internal static class AuditLogQueryExecutor
             : storedDisplayName;
     }
 
-    private static async Task<Dictionary<Guid, (long RecordNumber, string NavigationUrl)>> LoadRecordLinksAsync(
+    private static async Task<Dictionary<Guid, (long RecordNumber, string NavigationUrl, Guid JurisdictionId, Guid? AgencyId)>> LoadRecordLinksAsync(
         IApplicationDbContext db,
         IReadOnlyList<AuditLogReadModel> rows,
+        RecordAccess? access,
         CancellationToken cancellationToken)
     {
-        var links = new Dictionary<Guid, (long RecordNumber, string NavigationUrl)>();
+        var links = new Dictionary<Guid, (long RecordNumber, string NavigationUrl, Guid JurisdictionId, Guid? AgencyId)>();
+
+        // A reader is linked only to records they may read (roadmap 1.3: its module on, its read permission held);
+        // Super's search passes no access and links every record.
+        IQueryable<T> Visible<T>(IQueryable<T> query, Func<IQueryable<T>, RecordAccess, IQueryable<T>> filter) =>
+            access is null ? query : filter(query, access);
 
         await AddLinksAsync(
             rows, "Incident",
-            ids => db.IncidentReadModels
+            ids => Visible(db.IncidentReadModels, static (q, a) => q.WhereVisibleTo(a))
                 .Where(x => ids.Contains(x.Id))
-                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber)),
+                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId)),
             "/incidents/",
             links,
             cancellationToken);
 
         await AddLinksAsync(
             rows, "Arrest",
-            ids => db.ArrestReadModels
+            ids => Visible(db.ArrestReadModels, static (q, a) => q.WhereVisibleTo(a))
                 .Where(x => ids.Contains(x.Id))
-                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber)),
+                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId)),
             "/arrests/",
             links,
             cancellationToken);
 
         await AddLinksAsync(
             rows, "Citation",
-            ids => db.CitationReadModels
+            ids => Visible(db.CitationReadModels, static (q, a) => q.WhereVisibleTo(a))
                 .Where(x => ids.Contains(x.Id))
-                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber)),
+                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId)),
             "/citations/",
             links,
             cancellationToken);
 
         await AddLinksAsync(
             rows, "Name",
-            ids => db.NameReadModels
+            ids => Visible(db.NameReadModels, static (q, a) => q.WhereVisibleTo(a))
                 .Where(x => ids.Contains(x.Id))
-                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber)),
+                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, null)),
             "/names/",
             links,
             cancellationToken);
 
         await AddLinksAsync(
             rows, "Location",
-            ids => db.LocationReadModels
+            ids => Visible(db.LocationReadModels, static (q, a) => q.WhereVisibleTo(a))
                 .Where(x => ids.Contains(x.Id))
-                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber)),
+                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, null)),
             "/locations/",
             links,
             cancellationToken);
@@ -286,7 +334,7 @@ internal static class AuditLogQueryExecutor
         string recordType,
         Func<List<Guid>, IQueryable<RecordLinkProjection>> queryFactory,
         string routePrefix,
-        IDictionary<Guid, (long RecordNumber, string NavigationUrl)> links,
+        IDictionary<Guid, (long RecordNumber, string NavigationUrl, Guid JurisdictionId, Guid? AgencyId)> links,
         CancellationToken cancellationToken)
     {
         var ids = rows
@@ -301,9 +349,9 @@ internal static class AuditLogQueryExecutor
         var matches = await queryFactory(ids).ToListAsync(cancellationToken);
         foreach (var match in matches)
         {
-            links[match.Id] = (match.RecordNumber, $"{routePrefix}{match.RecordNumber}");
+            links[match.Id] = (match.RecordNumber, $"{routePrefix}{match.RecordNumber}", match.JurisdictionId, match.AgencyId);
         }
     }
 
-    private sealed record RecordLinkProjection(Guid Id, long RecordNumber);
+    private sealed record RecordLinkProjection(Guid Id, long RecordNumber, Guid JurisdictionId, Guid? AgencyId);
 }

@@ -14,7 +14,11 @@ namespace Modules.Records.Application
             services.AddMediatR(cfg =>
             {
                 cfg.RegisterServicesFromAssembly(typeof(DependencyInjection).Assembly);
-                // Role and demo-mode checks run first, so an unauthorized request does no
+                // Outermost: every request is audited, the ones the checks below refuse included (roadmap 1.4,
+                // CJIS AU-2 c: unsuccessful attempts), and nothing a handler does can skip it. A page or endpoint whose
+                // [Authorize] policy refuses before any request is sent is recorded from PR 4 of the 1.4 spec.
+                cfg.AddOpenBehavior(typeof(AuditBehavior<,>));
+                // Role and demo-mode checks run next, so an unauthorized request does no
                 // work at all (issue #125). Demo abuse limits run next, so an over-limit demo
                 // request is rejected before any validation or handler work.
                 cfg.AddOpenBehavior(typeof(AuthorizationBehavior<,>));
@@ -25,6 +29,15 @@ namespace Modules.Records.Application
             });
 
             services.AddTransient<Common.Locks.RecordLockStateResolver>();
+
+            // Roadmap 1.4 audit. Hosts replace the writer (Shared.Infrastructure), the origin (the UI host: address,
+            // session, Web or Api) and the tokenizer (the audit key ring); these defaults keep tests and background
+            // work audited as System, with identifiers recorded only as "provided".
+            services.TryAddScoped<Abstractions.Audit.IAuditWriter, Common.Audit.ScopedAuditWriter>();
+            services.TryAddScoped<Abstractions.Audit.IAuditOrigin>(_ => Abstractions.Audit.SystemAuditOrigin.Instance);
+            services.TryAddSingleton<Abstractions.Audit.IAuditIdentifierTokenizer, Abstractions.Audit.NoAuditIdentifierTokenizer>();
+            services.TryAddSingleton<Common.Audit.AuditReadCoalescer>(_ => new Common.Audit.AuditReadCoalescer());
+            services.TryAddSingleton<Common.Audit.AuditDisplayNameCache>(_ => new Common.Audit.AuditDisplayNameCache());
 
             services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
 
