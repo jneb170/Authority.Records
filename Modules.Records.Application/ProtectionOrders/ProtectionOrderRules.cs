@@ -110,8 +110,10 @@ internal static class ProtectionOrderRules
     public static async Task<bool> RestrainedPersonIsJuvenileAsync(
         IApplicationDbContext db, ProtectionOrderAgency agency, ProtectionOrder order, CancellationToken cancellationToken)
     {
+        // A protective check (#284, D36): it reads the true date of birth whatever the caller may see, and shows it nowhere.
         var nameId = order.GetRestrainedParty().NameId;
         var dateOfBirth = await db.Names.AsNoTracking()
+            .ReadToDecide(db.Access)
             .Where(n => n.Id == nameId)
             .Select(n => n.DateOfBirth)
             .FirstOrDefaultAsync(cancellationToken);

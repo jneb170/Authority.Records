@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
 using Modules.Records.Application.ProtectionOrders;
@@ -411,5 +412,23 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
 
         var stale = await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(new UpdateProtectionOrderCommand(created.Id, edit, read.Version)));
         Assert.Contains("protection order", stale.Message);
+    }
+
+    [Fact]
+    public async Task The_audit_log_finds_an_order_by_number_and_links_it_only_for_a_reader_of_orders()
+    {
+        var created = await CreateOrderAsync(await CreateNameAsync("Roe", "Logs"), await CreateNameAsync("Doe", "Logs"));
+        var command = RolePermissions.For(RoleNames.Command);
+
+        ActWith(command);
+        var rows = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(RecordNumber: created.RecordNumber)))).Items;
+        Assert.NotEmpty(rows);
+        Assert.All(rows, r => Assert.Equal("ProtectionOrder", r.RecordType));
+        Assert.Contains(rows, r => r.NavigationUrl == $"/app/protection-orders/{created.RecordNumber}");
+
+        ActWith(new HashSet<string>(command.Where(p => p != Permissions.ProtectionOrderRead)));
+        rows = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(RecordType: "ProtectionOrder")))).Items;
+        Assert.NotEmpty(rows);
+        Assert.All(rows, r => Assert.Null(r.NavigationUrl));
     }
 }
