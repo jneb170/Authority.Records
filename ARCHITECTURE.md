@@ -2,7 +2,7 @@
 
 ## Overview
 
-Authority.Records is a law-enforcement records management system built with **.NET 10**, **EF Core** (SQLite in production, SQL Server supported), and a server-hosted **Blazor UI implemented with Razor Components using Interactive Server render mode**. It follows a **Domain-Driven Design (DDD)** architecture with clean-layer separation, **CQRS** (Command/Query Responsibility Segregation) via MediatR, and an **Outbox pattern** for reliable domain event delivery.
+Authority.Records is a law-enforcement records management system built with **.NET 10**, **EF Core** (SQLite in production, SQL Server supported; PostgreSQL is being brought in to replace both, roadmap 1.6D), and a server-hosted **Blazor UI implemented with Razor Components using Interactive Server render mode**. It follows a **Domain-Driven Design (DDD)** architecture with clean-layer separation, **CQRS** (Command/Query Responsibility Segregation) via MediatR, and an **Outbox pattern** for reliable domain event delivery.
 
 The system manages **Incidents**, **Arrests**, **Citations** and the **Cases** investigated from incidents, on top of shared master-index records (**Names**, **Locations**, **Narratives**) and **Charge** reference data. They support a multi-jurisdiction tenancy model, soft deletes and optimistic concurrency. Incidents, Arrests and Citations also have a lifecycle state machine, and those three plus Names, Locations and Narratives use pessimistic record locking. `Case` has its own status lifecycle and no lock.
 
@@ -345,6 +345,9 @@ Central EF Core `DbContext` for all domain entities and read models. Key design 
   5. Calls `base.SaveChangesAsync` — commits entity changes, outbox messages and audit rows atomically
   6. Clears domain events from entities
   7. Calls `_domainEventDispatcher.DispatchAsync` — synchronous in-process dispatch for immediate projection consistency
+
+- **Every `DateTime` property has a kind, decided by its name** (`DateTimeKindConvention`, called from `OnModelCreating` on every provider). A name ending in `Utc`, or one of `CreatedAt`, `ModifiedAt`, `OccurredOn` and `IncidentOccurredOn`, is a UTC instant and is read back as `DateTimeKind.Utc`. A name in the convention's `LocalNames` (agency wall-clock times such as `ArrestedAt`, and calendar dates such as `DateOfBirth`) is read back as `Unspecified`. Any other name stops the model from building, so a new timestamp has to be put in one group. PostgreSQL stores the two in different column types and refuses the wrong kind.
+- **Provider differences live in two methods.** The entity configurations are written for SQL Server. `ApplySqliteOverrides` restates what SQLite needs (application-assigned record numbers, no filtered `IncidentNum` index, `RowVersion` as a plain concurrency token), and `ApplyPostgresOverrides` what PostgreSQL needs (identity start values copied from the SQL Server seeds, index filters in PostgreSQL syntax from `PostgresIndexFilters`, the same `RowVersion` treatment as SQLite). PostgreSQL (`DefaultDatabaseProvider=Postgres`) is tested in CI on a real server but is not what the image runs yet, and has no migration set until the cutover; see `Documents/specs/1.6D-postgresql.md`.
 
 - **Global query filters** applied automatically to all `AggregateRoot`-derived entities:
   - Soft delete: `WHERE IsDeleted = false`
