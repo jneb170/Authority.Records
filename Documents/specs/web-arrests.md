@@ -18,18 +18,20 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
 
 - [x] **PR 1. This specification** (#273, merged 2026-11-26, no code), by itself. Attacked by a fresh agent on
       2026-11-26; its findings are folded in (see [Review of this specification](#review-of-this-specification)).
-- [ ] **PR 2. List and record, editing the arrest's own fields under the lock** (in review).
+- [x] **PR 2. List and record, editing the arrest's own fields under the lock** (#280, merged 2026-11-26).
   - `/app/arrests`: filters, sort and page in the URL; mugshot thumbnail; lock holder.
   - `/app/arrests/$arrestId` and `/app/arrests/by-number/$recordNumber`.
   - The details fields (arrest number, arrested at, arrest type) and the arrestee snapshot, under the lock, with the
     SSN keep-or-replace.
   - The charges, incidents and narratives shown read-only.
   - Navigation entry, router line, permission names, Vitest, Playwright and axe crawl entries.
-- [ ] **PR 3. Links under the lock.**
-  - Change the arrestee (name search).
-  - Primary incident, linked incidents (incident search) and location (the incident session's `LocationPicker`).
-  - Charges staged as adds and removes, with undo (the incident session's charge picker).
-  - All sent in the one save.
+- [ ] **PR 3. The arrestee and the incidents, under the lock.**
+  - Change the arrestee (name search, `SearchComboBox`); the server copies the snapshot on save.
+  - Link and unlink incidents (incident search), make one primary; staged and sent in the one save, reconciled with
+    the newest read; a refusal for an incident under review shown on that incident.
+- [ ] **PR 3b. Location and charges, under the lock**, once the incident session's PR 3 has moved `LocationPicker`,
+  `ChargePicker` and `useDebounced` to `web/src/components/` (until then nothing is imported from `features/incidents`).
+  - Charges staged as adds and removes, with undo, filtered to the arrest date, marked when not in effect.
 - [ ] **PR 4. New arrest.**
   - `/app/arrests/new`, and `?incident=<id>` from an incident.
   - One screen: arrestee, time, number, type, primary and other incidents, location and charges, saved in one step.
