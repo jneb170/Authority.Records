@@ -325,8 +325,10 @@ beside `app.env`, mode 600, and never overwrites them:
 - `postgres.env`, read by the app: `ConnectionStrings__PostgresAppConnection` and
   `ConnectionStrings__PostgresAuthConnection`, both as the role `authority` (it may sign in
   and create databases; it is not a superuser), with one random 32-character password.
-  `deploy.sh` sets the role's password from this file on every deploy, so to change it,
-  edit both lines (letters and digits only, 16 to 128 characters) and deploy.
+  `deploy.sh` sets the role's password from this file on every deploy, reset and rollback,
+  so to change it, edit both lines (letters and digits only, 16 to 128 characters, inside the
+  single quotes) and run a deploy or a reset straight away. Each of those commands refuses to
+  start while a line of either file is not `KEY='value'`, and names only the line number.
 - `postgres-init.env`, read by the `db` container: the superuser password the PostgreSQL
   image needs to initialise an empty data directory. `deploy.sh` then removes the
   superuser's password, so it cannot sign in over the network at all; `deploy.sh` reaches
@@ -334,6 +336,13 @@ beside `app.env`, mode 600, and never overwrites them:
 
 Neither password is in the repository, a workflow log or a GitHub secret. The `db`
 container is on a network only the app shares (Caddy is not on it) and publishes no port.
+
+Who can act as the database superuser: anyone with a shell on the host as `ubuntu` (a member
+of the `docker` group, so `docker compose exec db psql -U postgres` works), which today means
+whoever holds the `LIGHTSAIL_SSH_KEY` secret, and so every run of the deploy, reset and check
+workflows in the `production` environment. That is the privileged-access list a CJIS audit
+asks for. The superuser's initialisation password also stays in the `db` container's
+environment (`docker inspect`), readable by the same people.
 
 ### Public demo
 
@@ -371,8 +380,9 @@ The dataset is seeded once and skipped once any Name exists in the demo jurisdic
   recovers from automatically.)
 - **PostgreSQL** (once the app uses it, from the 1.6D cutover): the daily instance
   snapshot includes the `pg-data` volume. A dump of one database, without stopping
-  anything: `docker compose exec -T db pg_dump -U postgres -Fc authority_app > app.dump`
-  (and the same for `authority_auth`). This section is rewritten for PostgreSQL by the
+  anything: `(umask 077; docker compose exec -T db pg_dump -U postgres -Fc authority_app > app.dump)`
+  (and the same for `authority_auth`, whose dump holds every password hash and authenticator
+  key: keep it mode 600 and off shared storage, and delete it when done). This section is rewritten for PostgreSQL by the
   item's last pull request.
 
 ### Scaling

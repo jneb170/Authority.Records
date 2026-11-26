@@ -238,6 +238,26 @@ app_role_password() {
   printf '%s' "$app"
 }
 
+# Compose reads both files whenever it creates a container, and quotes a line it cannot parse
+# in its error, password included, into the workflow log. So every command checks them first,
+# before it stops anything, and names only the line. A line is a comment, blank, or
+# KEY='value' or KEY=value, with no quote or $ inside the value.
+check_postgres_env() {
+  local f n line
+  for f in postgres.env postgres-init.env; do
+    [ -e "$f" ] || continue
+    n=0
+    while IFS= read -r line || [ -n "$line" ]; do
+      n=$((n + 1))
+      [[ -z "${line//[[:space:]]/}" || "$line" =~ ^[[:space:]]*# ]] && continue
+      if ! [[ "$line" =~ ^[A-Za-z_][A-Za-z0-9_]*=(\'[^\'\$]*\'|[^\'\"\$#]*)$ ]]; then
+        log "$f, line $n, is not KEY='value' with no quote or \$ inside the value; fix it on the host (the line is not shown, as it may hold a password)."
+        return 1
+      fi
+    done < "$f"
+  done
+}
+
 # psql as the container's superuser over the socket inside the container (trust, no password).
 # SQL on standard input, one statement at a time, so CREATE and DROP DATABASE run outside a
 # transaction and no value appears on a command line.
@@ -256,11 +276,22 @@ pg_exists() {
 }
 
 # Ends every session on the given databases (CREATE DATABASE ... TEMPLATE and RENAME refuse
-# while one is connected).
+# while one is connected). Prints a line only when it ended one: the app is stopped at every
+# point this runs, so a session here is unexpected and worth seeing in the log.
 pg_end_sessions_sql() {
   local list="" db
   for db in "$@"; do list="${list:+$list, }'$db'"; done
-  printf "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname IN (%s) AND pid <> pg_backend_pid();\n" "$list"
+  printf "SELECT 'Ended ' || count(*) || ' session(s) still connected to ' || string_agg(DISTINCT datname, ', ') FROM (SELECT datname, pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN (%s) AND pid <> pg_backend_pid()) AS ended;\n" "$list"
+}
+
+# Runs SQL from standard input as pg_exec does, and logs what it printed (only the sessions
+# line above prints anything).
+pg_exec_logged() {
+  local out line
+  out="$(pg_exec)" || return 1
+  while IFS= read -r line; do
+    [ -z "$line" ] || log "$line"
+  done <<<"$out"
 }
 
 # Runs renames (ALTER DATABASE statements on standard input) in one transaction, after ending
@@ -270,7 +301,7 @@ pg_renames() {
   local sql i
   sql="$(cat)"
   for i in 1 2 3 4 5; do
-    if { pg_end_sessions_sql "$@"; printf 'BEGIN;\n%s\nCOMMIT;\n' "$sql"; } | pg_exec >/dev/null; then
+    if { pg_end_sessions_sql "$@"; printf 'BEGIN;\n%s\nCOMMIT;\n' "$sql"; } | pg_exec_logged; then
       return 0
     fi
     sleep 1
@@ -284,7 +315,7 @@ pg_rename() {
 }
 
 pg_drop() {
-  { pg_end_sessions_sql "$1"; printf 'DROP DATABASE IF EXISTS %s WITH (FORCE);\n' "$1"; } | pg_exec >/dev/null
+  { pg_end_sessions_sql "$1"; printf 'DROP DATABASE IF EXISTS %s WITH (FORCE);\n' "$1"; } | pg_exec_logged
 }
 
 # Puts <source> in place of <name>: in one transaction <name> is renamed aside and <source>
@@ -322,14 +353,32 @@ start_db() {
     fi
     sleep 2
   done
-  log "The database did not become ready. Recent logs:"
-  docker compose logs --tail 50 db || true
+  log "The database did not become ready. Recent logs (without DETAIL, STATEMENT and CONTEXT lines, which can quote record values):"
+  docker compose logs --tail 50 db 2>&1 | grep -vE '(DETAIL|STATEMENT|CONTEXT|HINT): ' || true
   return 1
 }
 
-# The app's own role, not a superuser, with its password from postgres.env; and no network
-# password for the superuser. Idempotent, run on every deploy. The password goes to psql on
-# standard input (a shell builtin writes it), never on a command line.
+# The superuser signs in over the socket inside the container only: the image asks every other
+# address for a password, and it has none. Its own statement, so it does not depend on
+# postgres.env being usable.
+clear_superuser_password() {
+  if ! printf 'ALTER ROLE postgres WITH PASSWORD NULL;\n' | pg_exec >/dev/null; then
+    log "Could not remove the superuser's network password."
+    return 1
+  fi
+}
+
+# Everything a command needs before it touches PostgreSQL: the credential files, the server,
+# no superuser password, and the app's role with the password postgres.env holds now (so an
+# edited password takes effect at the next deploy, reset or rollback, whichever comes first).
+prepare_db() {
+  ensure_postgres_env
+  start_db && clear_superuser_password && ensure_app_role
+}
+
+# The app's own role, not a superuser, with its password from postgres.env. Idempotent, run by
+# prepare_db. The password goes to psql on standard input (a shell builtin writes it), never on
+# a command line.
 ensure_app_role() {
   local pw
   pw="$(app_role_password)" || return 1
@@ -340,7 +389,7 @@ ensure_app_role() {
       "SET log_statement = 'none';" \
       "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '$PG_APP_ROLE') THEN CREATE ROLE $PG_APP_ROLE; END IF; END \$\$;" \
       "ALTER ROLE $PG_APP_ROLE WITH LOGIN CREATEDB NOSUPERUSER NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '$pw';" \
-      "ALTER ROLE postgres WITH PASSWORD NULL;" | pg_exec >/dev/null 2>&1; then
+      | pg_exec >/dev/null 2>&1; then
     # psql's error would quote the statement, password included, so it is not shown.
     log "Could not set up the database role $PG_APP_ROLE (the error is not shown, because it would contain the password; run the statements by hand to see it)."
     return 1
@@ -352,7 +401,9 @@ ensure_app_role() {
 
 # The copy keeps the original's owner (the app's role). Made by the superuser, it would
 # otherwise belong to the superuser, and after a rollback the app could no longer create
-# tables: the public schema belongs to whoever owns the database.
+# tables: the public schema belongs to whoever owns the database. Database-level grants and
+# settings (GRANT CONNECT, ALTER DATABASE ... SET) are not copied by CREATE DATABASE ...
+# TEMPLATE; nothing sets any today. Whoever adds one must reapply it after a restore.
 snapshot_postgres() {
   local db have owner record=""
   for db in $PG_DATABASES; do
@@ -366,7 +417,7 @@ snapshot_postgres() {
       { pg_end_sessions_sql "$db" "${db}_predeploy"
         printf 'DROP DATABASE IF EXISTS %s_predeploy WITH (FORCE);\n' "$db"
         printf 'CREATE DATABASE %s_predeploy TEMPLATE %s OWNER %s;\n' "$db" "$db" "$owner"
-      } | pg_exec >/dev/null || { log "Could not copy $db."; return 1; }
+      } | pg_exec_logged || { log "Could not copy $db."; return 1; }
       log "Copied the database $db to ${db}_predeploy."
     else
       pg_drop "${db}_predeploy" || return 1
@@ -410,9 +461,13 @@ restore_postgres() {
     log "The snapshot has no record of the PostgreSQL databases."
     return 1
   fi
-  start_db || return 1
+  prepare_db || return 1
   while read -r db state; do
     [ -n "$db" ] || continue
+    case " $PG_DATABASES " in
+      *" $db "*) ;;
+      *) log "predeploy-postgres names a database this script does not manage; nothing restored."; return 1 ;;
+    esac
     case "$state" in
       present) pg_replace "$db" "${db}_predeploy" || return 1; log "Restored the database $db." ;;
       absent)  pg_drop "$db" || return 1; pg_drop "${db}_replaced" || return 1; log "Dropped the database $db, which did not exist before the deploy." ;;
@@ -566,7 +621,7 @@ do_rollback() {
   # step can be repeated.
   set_env_image "$target"
   # start_app never starts db, and the restore above starts it only when it had a snapshot.
-  if [ "$kind" != sqlite ] && ! start_db; then
+  if [ "$kind" != sqlite ] && ! prepare_db; then
     echo "::warning::The database container is not ready; starting $target anyway."
   fi
   start_app || true
@@ -593,6 +648,11 @@ do_deploy() {
 
   prev="$(running_image)"
 
+  if ! check_postgres_env; then
+    if [ -n "$prev" ]; then set_env_image "$prev"; fi
+    exit 1
+  fi
+
   log "Pulling $new_image."
   if ! docker compose pull; then
     # .env must keep naming the image that runs: a later reset or rollback acts on it.
@@ -604,8 +664,7 @@ do_deploy() {
 
   # The database comes up before the app is stopped: if it cannot, the running app is left
   # alone. Needed whatever the new image uses, because the snapshot asks it what exists.
-  ensure_postgres_env
-  if ! start_db || ! ensure_app_role; then
+  if ! prepare_db; then
     if [ -n "$prev" ]; then set_env_image "$prev"; fi
     log "The database is not ready, so the deploy stops here${prev:+; $prev keeps running}."
     report_memory
@@ -741,7 +800,7 @@ do_undo_reset() {
   fi
   case "$marker_kind" in sqlite | postgres) ;; *) log "Unreadable prereset-complete."; exit 1 ;; esac
   [ "$(env_image)" = "$image" ] || set_env_image "$image"
-  if [ "$marker_kind" = postgres ] && ! start_db; then
+  if [ "$marker_kind" = postgres ] && ! prepare_db; then
     log "The database is not ready; nothing was changed."
     exit 1
   fi
@@ -790,7 +849,7 @@ do_reset() {
     log "An earlier undo could not put the data back (reset-undo-failed); not resetting, which would delete the set-aside copy. Recover it by hand, then remove reset-undo-failed."
     exit 1
   fi
-  if [ "$kind" = postgres ] && ! start_db; then
+  if [ "$kind" = postgres ] && ! prepare_db; then
     log "The database is not ready; not resetting."
     exit 1
   fi
@@ -820,8 +879,8 @@ do_reset() {
 
 case "${1:-}" in
   deploy)   do_deploy ;;
-  rollback) do_rollback ;;
-  reset)    do_reset ;;
-  undo-reset) do_undo_reset ;;
+  rollback) check_postgres_env || exit 1; do_rollback ;;
+  reset)    check_postgres_env || exit 1; do_reset ;;
+  undo-reset) check_postgres_env || exit 1; do_undo_reset ;;
   *) echo "usage: $0 deploy|rollback|reset|undo-reset" >&2; exit 2 ;;
 esac

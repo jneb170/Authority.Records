@@ -378,15 +378,34 @@ workflow_reset || fail "reset"
 check "$(revision)" p2 "the reset restarted the running image, not the one in .env"
 check "$(env_image)" "$app_repo:p2" ".env names it again"
 
-# ── 7. Nothing secret in the output ─────────────────────────────────────────────────────────
+# ── 7. The credential files ─────────────────────────────────────────────────────────────────
 
-say "15. No password in any output"
-app_pw="$(sed -n "s/^ConnectionStrings__PostgresAppConnection=.*Password=\([^;']*\).*/\1/p" "$host/postgres.env")"
+say "15. A line in postgres.env Compose cannot read stops each command before it changes anything"
+cp "$host/postgres.env" "$work/postgres.env.good"
+printf "Broken='unterminated %s\n" "$app_pw" >> "$host/postgres.env"
+if deploy p1; then fail "the deploy ran with a broken postgres.env"; fi
+check "$(revision)" p2 "p2 still answers"
+check "$(env_image)" "$app_repo:p2" ".env names the running image again"
+if workflow_reset; then fail "the reset ran with a broken postgres.env"; fi
+check "$(revision)" p2 "p2 still answers after the refused reset"
+cp "$work/postgres.env.good" "$host/postgres.env"
+
+say "16. A password changed in postgres.env takes effect at the next reset"
+new_pw="$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')"
+sed -i "s/Password=$app_pw;/Password=$new_pw;/g" "$host/postgres.env"
+workflow_reset || fail "reset with a new password"
+check "$(revision)" p2 "p2 answers, connected with the new password"
+check "$(network_login authority postgres "$new_pw")" authority "the new password signs in"
+check "$(network_login authority postgres "$app_pw")" "" "the old one no longer does"
+
+# ── 8. Nothing secret in the output ─────────────────────────────────────────────────────────
+
+say "17. No password in any output"
 for f in "$log_file" "$host"/deploy-*.log; do
   [ -e "$f" ] || continue
-  if grep -qF -e "$app_pw" -e "$init_pw" "$f"; then fail "a password appears in $(basename "$f")"; fi
+  if grep -qF -e "$app_pw" -e "$new_pw" -e "$init_pw" "$f"; then fail "a password appears in $(basename "$f")"; fi
 done
-if dc logs db 2>&1 | grep -qF -e "$app_pw" -e "$init_pw"; then fail "a password appears in the database log"; fi
+if dc logs db 2>&1 | grep -qF -e "$app_pw" -e "$new_pw" -e "$init_pw"; then fail "a password appears in the database log"; fi
 pass "no password in the workflow output, the detached logs or the database log"
 
 printf '\nAll %d checks passed.\n' "$passed"

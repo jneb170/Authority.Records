@@ -403,7 +403,10 @@ For the design see the specification, section 8. Facts it relies on:
   `OWNER` says otherwise. Since PostgreSQL 15 the `public` schema belongs to the database's
   owner (`pg_database_owner`), so a copy made by the superuser and renamed into place would
   stop the app's role creating tables. `deploy.sh` copies with the original's owner
-  **[run]**.
+  **[run]**. Database-level grants (`datacl`, such as a `REVOKE CONNECT … FROM PUBLIC`) and
+  `ALTER DATABASE … SET` settings are not copied by the template, so a restore loses them
+  **[run]** (PR 5's access review). Nothing sets either today; whoever adds one (1.6I) must
+  reapply it after a restore.
 - The image's `pg_hba.conf` trusts the socket and `127.0.0.1` inside the container and asks
   every other address for a password (`scram-sha-256`) **[run]**. With the superuser's
   password set to `NULL`, it cannot sign in from another container at all **[run]**
