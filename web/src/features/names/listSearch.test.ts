@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nameListSearch, withDefaults } from './listSearch';
+import { nameListSearch, newNameSearch, withDefaults } from './listSearch';
 import { looksLikeIdentifier } from './nameDisplay';
 
 describe('the name search in the URL', () => {
@@ -21,6 +21,19 @@ describe('the name search in the URL', () => {
     const s = nameListSearch.parse({ ssn: '123-45-6789', license: 'D1234567' }) as Record<string, unknown>;
     expect(s.ssn).toBeUndefined();
     expect(s.license).toBeUndefined();
+  });
+});
+
+describe('the new-name seed in the URL', () => {
+  it('carries a name fragment and descriptors, and drops an identifier-shaped name', () => {
+    expect(newNameSearch.parse({ last: 'Carter', type: 'Person', dob: '1994-03-12' })).toEqual({
+      last: 'Carter',
+      type: 'Person',
+      dob: '1994-03-12',
+    });
+    expect(newNameSearch.parse({ last: '123-45-6789' }).last).toBeUndefined();
+    expect(newNameSearch.parse({ last: 'D1234567' }).last).toBeUndefined();
+    expect((newNameSearch.parse({ ssn: '123456789' }) as Record<string, unknown>).ssn).toBeUndefined();
   });
 });
 

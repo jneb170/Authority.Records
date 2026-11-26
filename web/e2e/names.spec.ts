@@ -153,6 +153,10 @@ test('a new name starts from the search, shows the possible matches while typing
   await page.getByRole('button', { name: /Create name/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: new RegExp(`^${unique}, Quinn`) })).toBeVisible();
   await expect(page.getByText('Created.')).toBeVisible();
+  // Said once: a reload does not say it again.
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: new RegExp(`^${unique}, Quinn`) })).toBeVisible();
+  await expect(page.getByText('Created.')).toHaveCount(0);
   noErrors();
 });
 

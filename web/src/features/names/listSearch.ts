@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { pageSizes } from '../../components/Pager';
 import { NameSort, type NameListParams } from './api';
+import { looksLikeIdentifier } from './nameDisplay';
 
 const isoDate = z
   .string()
@@ -56,7 +57,13 @@ export function withDefaults(s: z.infer<typeof nameListSearch>): NameListParams 
 
 /** What a search carries into a new name (NameCreateScreen's seed). A name fragment and descriptors, never an identifier. */
 export const newNameSearch = z.object({
-  last: z.string().max(250).optional().catch(undefined),
+  // A hand-typed address with an SSN-shaped "name" seeds nothing (the list refuses it too).
+  last: z
+    .string()
+    .max(250)
+    .refine((v) => !looksLikeIdentifier(v))
+    .optional()
+    .catch(undefined),
   type: z.enum(['Person', 'Business']).optional().catch(undefined),
   sex: guid,
   race: guid,

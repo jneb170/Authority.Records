@@ -96,7 +96,7 @@ export function NameListScreen({ params, search }: { params: NameListParams; sea
 
   // A new name starts from what was searched for, so it is not typed twice (never an identifier: there is none here).
   const seed = {
-    last: params.q || undefined,
+    last: params.q && !looksLikeIdentifier(params.q) ? params.q : undefined,
     type: params.type,
     sex: params.sex,
     race: params.race,

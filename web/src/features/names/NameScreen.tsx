@@ -124,8 +124,14 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   const [confirmBusiness, setConfirmBusiness] = useState(false);
   const [confirmRelease, setConfirmRelease] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  // From the new-name form: created, or an existing record used by automatic linking (notice.ts).
-  const notice = useRouterState({ select: (s) => s.location.state.nameNotice });
+  // From the new-name form: created, or an existing record used by automatic linking (notice.ts). Shown once: the
+  // history entry's state is cleared, so Back or a reload does not say it again.
+  const noticeInState = useRouterState({ select: (s) => s.location.state.nameNotice });
+  const [notice, setNotice] = useState(noticeInState);
+  useEffect(() => {
+    if (noticeInState !== undefined)
+      void navigate({ to: '/names/$nameId', params: { nameId: name.id }, state: {}, replace: true });
+  }, [noticeInState, navigate, name.id]);
   const [deleteError, setDeleteError] = useState<unknown>();
   const canDelete = hasPermission(user, Permissions.nameDelete);
 
@@ -314,12 +320,17 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
         </StatusMessage>
       )}
       {notice?.kind === 'created' && !saved && (
-        <StatusMessage kind="success" dismissible>
+        <StatusMessage kind="success" dismissible onDismiss={() => setNotice(undefined)}>
           Created.
         </StatusMessage>
       )}
       {notice?.kind === 'linked' && (
-        <StatusMessage kind="info" title="This one was already in the index" dismissible>
+        <StatusMessage
+          kind="info"
+          title="This one was already in the index"
+          dismissible
+          onDismiss={() => setNotice(undefined)}
+        >
           Your agency links a new entry to an existing record when they clearly match, so this record was used instead
           of a new one.
           {notice.detailsProposed.length > 0 &&
