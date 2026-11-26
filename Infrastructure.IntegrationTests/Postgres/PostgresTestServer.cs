@@ -8,7 +8,8 @@ namespace Infrastructure.IntegrationTests.Postgres;
 /// <summary>
 /// The PostgreSQL server the tests in this folder use (roadmap 1.6D). It is named by the environment
 /// variable <c>AUTHORITY_TEST_POSTGRES</c>: a connection string with no database, for a role that may
-/// create databases, for example <c>Host=localhost;Username=postgres</c>.
+/// create databases, for example <c>Host=localhost;Username=postgres</c>. A superuser, or a role in
+/// <c>pg_signal_backend</c>, cleans up at once; any other role with CREATEDB works too, a little slower.
 /// </summary>
 /// <remarks>
 /// When the variable is not set, tests marked <see cref="PostgresFactAttribute"/> are skipped, so
@@ -100,7 +101,38 @@ public sealed class PostgresTestDatabase : IDisposable
         return rows;
     }
 
-    public void Dispose() => ExecuteOnServer($"DROP DATABASE IF EXISTS \"{Name}\" WITH (FORCE)");
+    /// <summary>
+    /// Drops the database. Never throws: a clean-up that fails must not fail the test that passed.
+    /// </summary>
+    /// <remarks>
+    /// The test's own connections are unpooled and already closed, but an autovacuum worker may be
+    /// visiting a database this new. FORCE ends that session only for a superuser or a member of
+    /// pg_signal_backend; for any other role the drop is refused (42501) until the worker leaves, so it
+    /// is tried again for a few seconds, without FORCE once FORCE has been refused. A database that
+    /// still cannot be dropped is left behind; its name starts with "authority_test_".
+    /// </remarks>
+    public void Dispose()
+    {
+        var force = true;
+        for (var attempt = 0; attempt < 25; attempt++)
+        {
+            try
+            {
+                ExecuteOnServer($"DROP DATABASE IF EXISTS \"{Name}\"" + (force ? " WITH (FORCE)" : string.Empty));
+                return;
+            }
+            catch (PostgresException error) when (error.SqlState is "42501" or "55006")
+            {
+                // 42501: not allowed to end the other session. 55006: the database is still in use.
+                force = force && error.SqlState != "42501";
+                Thread.Sleep(200);
+            }
+            catch (NpgsqlException)
+            {
+                return;
+            }
+        }
+    }
 
     private void ExecuteOnServer(string sql)
     {

@@ -59,7 +59,7 @@ public sealed class PostgresModelTests
 
         foreach (var entityType in Design(app).GetEntityTypes())
         {
-            foreach (var property in entityType.GetDeclaredProperties().Where(DateTimeKindConvention.IsDateTime))
+            foreach (var property in DateTimeKindConvention.DateTimeProperties(entityType))
             {
                 var expected = DateTimeKindConvention.IsInstant(property.Name) == true
                     ? "timestamp with time zone"
@@ -82,10 +82,9 @@ public sealed class PostgresModelTests
             new TestDomainEventDispatcher());
 
         var withoutConverter = Design(sqlite).GetEntityTypes()
-            .SelectMany(e => e.GetDeclaredProperties()
-                .Where(DateTimeKindConvention.IsDateTime)
+            .SelectMany(e => DateTimeKindConvention.DateTimeProperties(e)
                 .Where(p => p.GetValueConverter() is null)
-                .Select(p => $"{e.DisplayName()}.{p.Name}"))
+                .Select(p => $"{p.DeclaringType.DisplayName()}.{p.Name}"))
             .ToList();
 
         Assert.Empty(withoutConverter);

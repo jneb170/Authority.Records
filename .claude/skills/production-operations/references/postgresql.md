@@ -76,7 +76,9 @@ names one of these:
 
 To run those tests locally, start a PostgreSQL (`service postgresql start` in a cloud
 session), create a role that may create databases, and set `AUTHORITY_TEST_POSTGRES` to a
-connection string with no database. The tests that build only the model need no server.
+connection string with no database. A superuser, or a role in `pg_signal_backend`, drops
+each test database at once; another role may have to wait a moment for an autovacuum
+worker to leave it, which the fixture does. The tests that build only the model need no server.
 
 ## Where SQLite, SQL Server and PostgreSQL differ
 
@@ -338,9 +340,11 @@ The existing suites build a SQLite schema with `EnsureCreated()` and cannot see:
    tick. A value that is hashed, compared or used as a key both before it is saved and
    after it is read back (`DateTime.UtcNow` has sub-microsecond digits) matches on
    SQLite and not on PostgreSQL. `CaseDisclosableItems.ActivityFingerprint` hashes
-   `PerformedOnUtc` and `StruckOnUtc` **[code]**; whether a fingerprint is ever taken
-   from an entity that has not been reloaded is for the specification's PR 3 to check
-   **[unverified]**. For the same reason, anything that moves existing records from
+   `PerformedOnUtc` and `StruckOnUtc`. Its only caller, `CaseDisclosableItems.ReadAsync`,
+   takes it from rows read back from the database without tracking, so within one
+   database the stored and the recomputed fingerprint see the same digits **[code]**.
+   A new caller that fingerprints an entity before it is saved would break that on
+   PostgreSQL only. For the same reason, anything that moves existing records from
    SQLite into PostgreSQL (the plan moves none; a legacy import, 3.2, might) must
    recompute the fingerprints stored on filings, or every disclosed activity will show
    as changed since it was sent.
