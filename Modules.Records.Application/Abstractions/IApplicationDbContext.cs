@@ -40,6 +40,10 @@ public interface IApplicationDbContext
     DbSet<CaseFiling> CaseFilings { get; }
     DbSet<CaseFilingPacket> CaseFilingPackets { get; }
     DbSet<CaseFilingExport> CaseFilingExports { get; }
+    /// <summary>The output log: every print and export (1.7).</summary>
+    DbSet<RecordOutput> RecordOutputs { get; }
+    /// <summary>The image each agency prints at the top of its reports (1.7).</summary>
+    DbSet<AgencyPrintLogo> AgencyPrintLogos { get; }
     DbSet<NameInvolvement> NameInvolvements { get; }
     DbSet<LocationInvolvement> LocationInvolvements { get; }
 

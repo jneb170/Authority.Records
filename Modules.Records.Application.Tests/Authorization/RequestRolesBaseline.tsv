@@ -260,3 +260,6 @@ Modules.Records.Application.PropertyItems.Queries.GetPropertyItemsPage.GetProper
 Modules.Records.Application.PropertyItems.Queries.FindPropertyMatches.FindPropertyMatchesQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
 Modules.Records.Application.PropertyItems.Queries.GetPropertyCrossReferences.GetPropertyCrossReferencesQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
 Modules.Records.Application.PropertyItems.Queries.SearchPropertyBySerial.SearchPropertyBySerialQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
+Modules.Records.Application.Printing.Commands.SetAgencyPrintLogoCommand	Admin
+Modules.Records.Application.Printing.Commands.RemoveAgencyPrintLogoCommand	Admin
+Modules.Records.Application.Printing.Commands.GetAgencyPrintLogoQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor

@@ -60,6 +60,13 @@ public static class Permissions
     public const string RecordsWrite = "records.write";
     /// <summary>Delete and restore narratives.</summary>
     public const string RecordsDelete = "records.delete";
+    /// <summary>
+    /// Print a record (incident, arrest or case report) or open the name print: a dissemination of criminal justice
+    /// information, recorded in the output log (1.7). The record's own read permission is needed as well.
+    /// </summary>
+    public const string RecordsPrint = "records.print";
+    /// <summary>Export a records list to a file (1.7), recorded in the output log. The list's read permission is needed as well.</summary>
+    public const string RecordsExport = "records.export";
 
     // Cases (follow-up investigations)
     public const string CaseRead = "case.read";
@@ -112,7 +119,7 @@ public static class Permissions
         NameRead, NameWrite, NameDelete, NameMerge,
         LocationRead, LocationWrite, LocationDelete,
         PropertyRead, PropertyWrite, PropertyDelete,
-        RecordsRead, RecordsWrite, RecordsDelete,
+        RecordsRead, RecordsWrite, RecordsDelete, RecordsPrint, RecordsExport,
         CaseRead, CaseWork, CaseSupervise,
         ChargeRead, ChargeSeed, PicklistRead, ConfigRead,
         AdminCharges, AdminPicklists, AdminCodeTables, AdminConfig, AdminNameIndex, AdminMaintenance, AdminUsers, AdminAgencies, AdminRoles,
