@@ -442,3 +442,9 @@ what other decisions are needed: none block the sprint (theme pick, required che
   lengths, `canTakeOver`); PR 7 arrests parity; PR 8 citations; PR 9 allowed actions;
   mugshots with names (E). Relayed to Arrests (web) 20:51.
 - QA docs PR #283 (CLAUDE.md and ARCHITECTURE.md catch-up) ready.
+- 20:53 Permissions adopted the withheld-not-zero rule (in the rule book). All fixes in
+  #284 (PR 3, ready in about two hours): prints, Blazor sections and columns, the
+  "switched off" page, `IncidentDto.arrestCount`/`citationCount` nullable. It does not
+  touch `web/src`: each React track hides its own sections; Incidents (web) also owns the
+  `/app` landing page and 404 link when Incidents is off. Told React tracks, Data, Indices,
+  API at 20:57 to 21:00.
