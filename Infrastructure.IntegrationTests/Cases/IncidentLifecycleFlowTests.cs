@@ -212,10 +212,12 @@ public sealed partial class CaseManagementFlowTests
         Assert.Equal("incident.supplement.case",
             (await Assert.ThrowsAsync<DomainException>(() => Send(new AcquireNarrativeLockCommand(supplement.Id)))).Code);
 
-        // The case page never deletes one; neither does the command, even for its author.
+        // The case page never deletes or restores one; neither does the command, even for its author.
         ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
         Assert.Equal("incident.supplement.remove",
             (await Assert.ThrowsAsync<DomainException>(() => Send(new SoftDeleteNarrativeCommand(supplement.Id)))).Code);
+        Assert.Equal("incident.supplement.remove",
+            (await Assert.ThrowsAsync<DomainException>(() => Send(new RestoreNarrativeCommand(supplement.Id)))).Code);
 
         await Send(new UpdateNarrativeContentCommand(supplement.Id, "Follow-up", "Canvass done; no witnesses"));
         Assert.Equal("Canvass done; no witnesses",
@@ -279,6 +281,30 @@ public sealed partial class CaseManagementFlowTests
         ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
         Assert.Equal("arrest.narrative.deleted", (await Assert.ThrowsAsync<DomainException>(() => Send(
             new UpdateNarrativeContentCommand(narrative.Id, "Arrest narrative", "Rewritten after the delete")))).Code);
+    }
+
+    [Fact]
+    public async Task A_primary_investigator_without_incident_write_edits_their_own_narrative_on_an_open_report()
+    {
+        var incident = await CreateDraftIncidentAsync();
+        await CompleteAsync(incident.Id);
+        await Send(new OpenIncidentCommand(incident.Id));
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        var caseId = await Send(new OpenCaseCommand(incident.Id));
+        await Send(new AssignCaseCommand(caseId, DetectiveA, null, "Property crimes rotation"));
+
+        // The case page's way, not the incident page's: an investigator the agency gave no incident.write.
+        var noIncidentWrite = RolePermissions.For(RoleNames.Investigator).Where(p => p != Permissions.IncidentWrite).ToList();
+        ActAsWithPermissions(DetectiveA, AgencyA, noIncidentWrite, RoleNames.Investigator);
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Follow-up", "Canvass done", AsSupplement: true));
+        var narratives = await Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id));
+        var mine = narratives.Single(n => n.IsSupplement);
+        var report = narratives.Single(n => !n.IsSupplement);
+
+        await Send(new UpdateNarrativeContentCommand(mine.Id, "Follow-up", "Canvass done; two witnesses"));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SoftDeleteNarrativeCommand(mine.Id)));
+        Assert.Equal("incident.supplement.author", (await Assert.ThrowsAsync<DomainException>(() => Send(
+            new UpdateNarrativeContentCommand(report.Id, "Initial report", "Rewritten")))).Code);
     }
 
     [Fact]

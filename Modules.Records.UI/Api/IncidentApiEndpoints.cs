@@ -42,7 +42,8 @@ namespace Modules.Records.UI.Api;
 /// is a 409 that names the holder (and says whether the agency lets the caller take the lock over); a save refused
 /// because the caller's own lock was taken over says who took it and why.
 /// <para>A deleted incident still opens, read-only, with <c>isDeleted</c> set, as on the incident page: the read
-/// model keeps it. Every change to it but restore is refused.</para>
+/// model keeps it. Every change to the incident but restore is refused, and its narratives are not edited (they may
+/// still be deleted or restored, by those who may edit incidents).</para>
 /// </remarks>
 public static class IncidentApiEndpoints
 {

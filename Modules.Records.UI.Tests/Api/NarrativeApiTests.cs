@@ -166,6 +166,28 @@ public sealed class NarrativeApiTests(ApiTestHost host) : IClassFixture<ApiTestH
     }
 
     [Fact]
+    public async Task ADeletedIncidentsNarratives_AreNotEdited_ButMayBeDeletedWithIt()
+    {
+        // A deleted incident is read-only on its page.
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor));
+        var incidentId = await CreateIncidentAsync(officer);
+        var id = await AddNarrativeAsync(officer, incidentId);
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/incidents/{incidentId}")).StatusCode);
+
+        foreach (var response in new[]
+        {
+            await officer.PostAsync($"/api/v1/narratives/{id}/lock"),
+            await officer.PutAsync($"/api/v1/narratives/{id}", new { title = "Statement", content = "Rewritten after the delete" }),
+        })
+        {
+            Assert.Equal("incident.narrative.deleted", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.UnprocessableEntity)));
+        }
+
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/narratives/{id}")).StatusCode);
+    }
+
+    [Fact]
     public async Task OpenApiDocument_DescribesTheNarrativeRoutes()
     {
         using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));

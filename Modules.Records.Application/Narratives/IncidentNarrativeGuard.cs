@@ -89,6 +89,11 @@ public static class IncidentNarrativeGuard
 
             IncidentNarrativeRules.EnsureCanChange(incident.Status, link.IsSupplement);
 
+            // A deleted incident is read-only on its page: its narratives may be deleted or restored with it (as
+            // IncidentNarrativeRules intends), but not edited.
+            if (incident.IsDeleted && change == NarrativeChange.Edit)
+                throw new DomainException("incident.narrative.deleted", "This incident has been deleted, so its narratives can't be edited.");
+
             // Past the rule above, a narrative on a closed report is a supplement, and only the case page writes there.
             if (incident.Status != RecordStatus.Closed && MayEditReport(currentUser))
                 continue;
@@ -98,7 +103,7 @@ public static class IncidentNarrativeGuard
                     ? new DomainException(
                         "incident.supplement.remove",
                         "Supplements on a closed report can't be deleted or restored. Ask a supervisor to reopen the report.")
-                    : NotEditingTheReport();
+                    : NotEditingTheReport(removing: true);
 
             if (!await WorksTheCaseAsync(db, currentUser, userId, link.OwnerId, cancellationToken))
                 throw incident.Status == RecordStatus.Closed ? NotOnTheCase(incident.Status) : NotEditingTheReport();
@@ -115,8 +120,9 @@ public static class IncidentNarrativeGuard
         currentUser.HasPermission(Permissions.IncidentWrite);
 
     /// <summary>A permission refusal (a 403), as the incident page's own lock refuses a role without <see cref="Permissions.IncidentWrite"/>.</summary>
-    private static UnauthorizedAccessException NotEditingTheReport() => new(
-        "Changing this report's narratives needs permission to edit incidents, or, for a narrative you wrote, to work its case.");
+    private static UnauthorizedAccessException NotEditingTheReport(bool removing = false) => new(removing
+        ? "Deleting or restoring this report's narratives needs permission to edit incidents."
+        : "Changing this report's narratives needs permission to edit incidents, or, for a narrative you wrote, to work its case.");
 
     private static DomainException NotOnTheCase(RecordStatus status) => new(
         "incident.supplement.case",
