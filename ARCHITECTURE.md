@@ -561,6 +561,8 @@ A versioned route group, `/api/v1`, in this host rather than the `Api` project: 
 
 A React and TypeScript single-page app (decision D0, `Documents/specs/frontend-shell.md`), built by Vite into `wwwroot/app/` and served at `/app/`: its hashed files as static web assets, every other path under `/app/` as `index.html` (`MapFallbackToFile`, `no-store`). The page is anonymous and holds no data; everything comes from `/api/v1` with the same Identity cookie, so sign-in, second factor, permissions, tenancy, validation and locks are the server's. The `Dockerfile` builds it in a Node stage; `scripts/run-local-demo.sh` builds it before publishing; the `Front end` CI job lints, typechecks, tests and builds it; the `Accessibility` workflow crawls `/app/` with axe and runs its Playwright tests. The Blazor navigation links to it ("New interface (preview)"). How a screen is built: `.claude/skills/frontend-conventions/SKILL.md`.
 
+Screens so far: incidents (`/app/incidents`, the reference list and editor) and the Master Location Index (`/app/locations`: list, record, edit under the lock, and new with a search for the address first, `Documents/specs/web-locations.md`). The Blazor pages for both remain until removal is planned.
+
 ### Authentication Pages
 
 Razor Pages (not Blazor components) because they require full HTTP request/response lifecycle:
