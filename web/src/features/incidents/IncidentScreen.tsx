@@ -1,7 +1,7 @@
 // One incident, read and edited under its lock: the reference screen for forms, locks and server errors
 // (Documents/specs/frontend-shell.md), growing to parity with the Blazor incident page in the slices of
-// Documents/specs/web-incidents.md. People, narratives, NIBRS and the lifecycle actions stay on the classic page until
-// their slices land.
+// Documents/specs/web-incidents.md. Details, offenses, the lifecycle actions and narratives are here; people, arrests
+// and citations, and NIBRS stay on the classic page until their slices land.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useController, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
