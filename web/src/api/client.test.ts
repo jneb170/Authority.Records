@@ -52,3 +52,52 @@ describe('unwrap', () => {
     expect(onSignedOut).toHaveBeenCalled();
   });
 });
+
+describe('lock refusals', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('are reported with the path they were refused on, and nothing else is', async () => {
+    const { lockEvents } = await import('../locks/lockEvents');
+    const heard: string[] = [];
+    const stop = lockEvents.subscribe((path, problem) => heard.push(`${path} ${problem.code}`));
+    // A browser's response carries the URL it answered; a constructed one does not.
+    const at = (response: Response) =>
+      Object.defineProperty(response, 'url', { value: 'http://localhost/api/v1/incidents/a' });
+    const answers = [
+      at(json(409, { code: 'record.lock.ownership', status: 409 })),
+      at(json(422, { code: 'incident.closed', status: 422 })),
+    ];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        new URL(input instanceof Request ? input.url : String(input), 'http://localhost').pathname ===
+        '/api/v1/auth/antiforgery'
+          ? json(200, { headerName: 'X', requestToken: 't' })
+          : answers.shift(),
+      ),
+    );
+    for (let i = 0; i < 2; i++)
+      await expect(
+        unwrap(() => api.PUT('/api/v1/incidents/{id}', { params: { path: { id: 'a' } }, body: {} as never })),
+      ).rejects.toBeInstanceOf(ApiProblem);
+    stop();
+    expect(heard).toEqual(['/api/v1/incidents/a record.lock.ownership']);
+  });
+});
+
+describe('writes under a record lock', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('are not sent when the lock they are made under is refused', async () => {
+    const { lockEvents } = await import('../locks/lockEvents');
+    const refusal = new ApiProblem(409, { code: 'record.lock.required' });
+    const stop = lockEvents.holdWhileEditing('/api/v1/incidents/a', async () => refusal);
+    const fetchStub = vi.fn(async () => json(200, { headerName: 'X', requestToken: 't' }));
+    vi.stubGlobal('fetch', fetchStub);
+    await expect(
+      unwrap(() => api.PUT('/api/v1/incidents/{id}', { params: { path: { id: 'a' } }, body: {} as never })),
+    ).rejects.toBe(refusal);
+    stop();
+    expect(fetchStub).not.toHaveBeenCalled();
+  });
+});

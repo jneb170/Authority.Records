@@ -1,4 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
+import { ApiProblem } from '../api/problems';
+import { lockEvents } from './lockEvents';
 import { useRecordLock, type LockRoutes } from './useRecordLock';
 
 function routes(): LockRoutes & { calls: string[] } {
@@ -143,5 +145,163 @@ describe('useRecordLock', () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     theirs.unmount(); // the last editor leaves: it releases
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  describe('take-over', () => {
+    const takenOver = new ApiProblem(409, {
+      code: 'record.lock.ownership',
+      takenOver: { userId: 'u3', displayName: 'S. Patel', takenAt: '2026-11-26T18:05:00+00:00', reason: 'Off shift' },
+    });
+
+    it('is offered for the record types whose API can take a lock over, from the lock route alone', () => {
+      const incidents = renderHook(() =>
+        useRecordLock('incident:1', 600, { ...routes(), releaseUrl: '/api/v1/incidents/1/lock' }),
+      );
+      expect(incidents.result.current.takeOver).toBeTypeOf('function');
+      const arrests = renderHook(() =>
+        useRecordLock('arrest:1', 600, { ...routes(), releaseUrl: '/api/v1/arrests/1/lock' }),
+      );
+      expect(arrests.result.current.takeOver).toBeUndefined();
+    });
+
+    it('edits only after the record is read again, and releases on leaving like a lock it acquired', async () => {
+      let reread: () => void = () => {};
+      const changed = vi.fn(() => new Promise<void>((resolve) => (reread = resolve)));
+      const r = { ...routes(), takeOver: vi.fn(async () => undefined) };
+      const { result, unmount } = renderHook(() => useRecordLock('thing:1', 600, r, changed));
+      let done = false;
+      await act(async () => {
+        void result.current.takeOver?.('Off shift').then(() => (done = true));
+      });
+      expect(r.takeOver).toHaveBeenCalledWith('Off shift');
+      expect(result.current.mode).toBe('view');
+      expect(done).toBe(false);
+      await act(async () => reread());
+      expect(done).toBe(true);
+      expect(result.current.mode).toBe('editing');
+      unmount();
+      expect(fetch).toHaveBeenCalledWith('/api/v1/things/1/lock', expect.objectContaining({ method: 'DELETE' }));
+    });
+
+    it('keeps a refused take-over as the problem and reads the record again, but leaves a refused reason to the form', async () => {
+      const changed = vi.fn();
+      const r = { ...routes(), takeOver: vi.fn<(reason: string) => Promise<unknown>>() };
+      const { result } = renderHook(() => useRecordLock('thing:1', 600, r, changed));
+
+      r.takeOver.mockRejectedValueOnce(new ApiProblem(400, { code: 'validation' }));
+      await act(async () => expect(result.current.takeOver?.('x')).rejects.toBeInstanceOf(ApiProblem));
+      expect(result.current.problem).toBeUndefined();
+      expect(changed).not.toHaveBeenCalled();
+
+      r.takeOver.mockRejectedValueOnce(new ApiProblem(403, { code: 'forbidden' }));
+      await act(async () => expect(result.current.takeOver?.('x')).rejects.toBeInstanceOf(ApiProblem));
+      expect(result.current.problem?.code).toBe('forbidden');
+      expect(changed).toHaveBeenCalledTimes(1);
+      expect(result.current.mode).toBe('view');
+    });
+
+    it('ends editing when the server refuses another request about this record for the lock', async () => {
+      const r = { ...routes(), releaseUrl: '/api/v1/incidents/abc/lock' };
+      const { result } = renderHook(() => useRecordLock('incident:abc', 600, r));
+
+      act(() => lockEvents.reportProblem(takenOver, 'http://localhost/api/v1/incidents/abc'));
+      expect(result.current.mode).toBe('view'); // not editing: nothing to lose
+
+      await act(() => result.current.startEditing());
+      act(() => lockEvents.reportProblem(takenOver, 'http://localhost/api/v1/incidents/other'));
+      act(() => lockEvents.reportProblem(takenOver, 'http://localhost/api/v1/incidents/abc/lock/renew'));
+      act(() =>
+        lockEvents.reportProblem(
+          new ApiProblem(422, { code: 'incident.closed' }),
+          'http://localhost/api/v1/incidents/abc',
+        ),
+      );
+      expect(result.current.mode).toBe('editing');
+
+      act(() => lockEvents.reportProblem(takenOver, 'http://localhost/api/v1/incidents/abc'));
+      expect(result.current.mode).toBe('lost');
+      expect(result.current.takenOver?.displayName).toBe('S. Patel');
+    });
+
+    it('says so when a release is refused because the lock was taken over, and releases nothing once lost', async () => {
+      const r = routes();
+      const { result } = renderHook(() => useRecordLock('thing:1', 600, r));
+      await act(() => result.current.startEditing());
+      r.release = vi.fn(async () => Promise.reject(takenOver));
+      await act(() => result.current.stopEditing());
+      expect(result.current.mode).toBe('lost');
+      expect(result.current.takenOver?.reason).toBe('Off shift');
+
+      await act(() => result.current.stopEditing());
+      expect(r.release).toHaveBeenCalledTimes(1);
+      expect(result.current.mode).toBe('view');
+      expect(result.current.takenOver).toBeUndefined();
+    });
+
+    it('confirms the lock before another write about the record, and stops the write once it was taken over', async () => {
+      const r = { ...routes(), releaseUrl: '/api/v1/names/n1/lock' };
+      const { result } = renderHook(() => useRecordLock('name:n1', 600, r));
+      // Not editing: writes go out unchecked.
+      await lockEvents.confirmBeforeWrite('http://localhost/api/v1/names/n1');
+      expect(r.renew).not.toHaveBeenCalled();
+
+      await act(() => result.current.startEditing());
+      await act(() => lockEvents.confirmBeforeWrite('http://localhost/api/v1/names/n1'));
+      await act(() => lockEvents.confirmBeforeWrite('http://localhost/api/v1/names/n1/lock'));
+      await act(() => lockEvents.confirmBeforeWrite('http://localhost/api/v1/names/other'));
+      expect(r.renew).toHaveBeenCalledTimes(1); // only the write about this record, not the lock's own steps
+
+      // Taken over and released since: the server would take the save, so the lock is confirmed first.
+      r.renew = vi.fn(async () => Promise.reject(takenOver));
+      await act(() =>
+        expect(lockEvents.confirmBeforeWrite('http://localhost/api/v1/names/n1')).rejects.toBe(takenOver),
+      );
+      expect(result.current.mode).toBe('lost');
+      expect(result.current.takenOver?.displayName).toBe('S. Patel');
+      await lockEvents.confirmBeforeWrite('http://localhost/api/v1/names/n1'); // lost: nothing held any more
+      expect(r.renew).toHaveBeenCalledTimes(1);
+    });
+
+    it('edits again after a take-over only from the newest version', async () => {
+      const r = routes();
+      const { result } = renderHook(() => useRecordLock('thing:1', 600, r));
+      await act(() => result.current.startEditing());
+      r.renew = vi.fn(async () => Promise.reject(takenOver));
+      await act(() => result.current.keepEditing());
+      expect(result.current.mode).toBe('lost');
+
+      await act(async () => expect(await result.current.startEditing()).toBe(false));
+      expect(r.acquire).toHaveBeenCalledTimes(1); // the first Modify only
+      expect(result.current.takenOver).toBeDefined();
+
+      await act(() => result.current.stopEditing());
+      await act(async () => expect(await result.current.startEditing()).toBe(true));
+    });
+
+    it('stays in the lapsed state when Modify again is refused, so the edit on screen stays protected', async () => {
+      const r = routes();
+      const { result } = renderHook(() => useRecordLock('thing:1', 60, r));
+      await act(() => result.current.startEditing());
+      await act(async () => vi.advanceTimersByTime(61_000));
+      expect(result.current.mode).toBe('lapsed');
+      r.acquire = vi.fn(async () => Promise.reject(new ApiProblem(409, { code: 'record.locked' })));
+      await act(async () => void (await result.current.startEditing()));
+      expect(result.current.mode).toBe('lapsed');
+      expect(result.current.problem?.code).toBe('record.locked');
+    });
+
+    it('lets go of a lock it took over after the screen was left', async () => {
+      let answer: () => void = () => {};
+      const r = { ...routes(), takeOver: vi.fn(() => new Promise<void>((resolve) => (answer = resolve))) };
+      const { result, unmount } = renderHook(() => useRecordLock('thing:1', 600, r));
+      let sent: Promise<void> | undefined;
+      act(() => {
+        sent = result.current.takeOver?.('Off shift');
+      });
+      unmount();
+      answer();
+      await act(async () => sent);
+      expect(r.release).toHaveBeenCalledTimes(1);
+    });
   });
 });

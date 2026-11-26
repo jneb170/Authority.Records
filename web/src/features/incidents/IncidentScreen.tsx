@@ -8,6 +8,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useBlocker } from '@tanstack/react-router';
 import { ExternalLink, MapPin } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
+import { ApiProblem } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -81,7 +82,8 @@ function IncidentEditor({ incident, settings }: { incident: Incident; settings: 
     `incident:${incident.id}`,
     settings.lockTimeoutSeconds,
     incidentLockRoutes(incident.id),
-    () => void queryClient.invalidateQueries({ queryKey: incidentKeys.all }),
+    // Returned, so that after a lock take-over editing starts from the newest read.
+    () => queryClient.invalidateQueries({ queryKey: incidentKeys.all }),
   );
 
   const editing = lock.mode === 'editing';
@@ -112,7 +114,6 @@ function IncidentEditor({ incident, settings }: { incident: Incident; settings: 
 
   const canEdit =
     hasPermission(user, Permissions.incidentWrite) && editable.has(incident.status) && !incident.isDeleted;
-  const heldByOther = incident.isLocked && incident.lockedByUserId !== user.userId;
   // The record carries the holder's id only; a refused Modify (409) names them, so use that name when there is one.
   const holder = incident.isLocked
     ? {
@@ -139,7 +140,8 @@ function IncidentEditor({ incident, settings }: { incident: Incident; settings: 
         if (handled) {
           setUnplaced(rest);
           setFailedSubmits((n) => n + 1);
-        } else {
+        } else if (!(e instanceof ApiProblem && e.isLockConflict)) {
+          // A lock refusal is the banner's to show: it says who took the lock, when and why, and keeps the edits.
           setSaveError(e);
         }
       }
@@ -148,7 +150,8 @@ function IncidentEditor({ incident, settings }: { incident: Incident; settings: 
   );
 
   const bindings = useShortcuts({
-    modify: canEdit && !editing && !heldByOther ? () => void lock.startEditing() : undefined,
+    // Also on a record someone else holds: the refusal names them and says whether this user may take over.
+    modify: canEdit && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
     save: editing && !formState.isSubmitting ? () => void submit() : undefined,
     release: editing ? () => void release() : undefined,
   });
@@ -230,7 +233,6 @@ function IncidentEditor({ incident, settings }: { incident: Incident; settings: 
         holder={holder}
         canEdit={canEdit}
         isSaving={formState.isSubmitting}
-        classicHref={heldByOther ? `/incidents/${incident.recordNumber}` : undefined}
         onRelease={() => void release()}
         shortcuts={{
           modify: showBinding(bindings?.modify),
@@ -356,7 +358,7 @@ function IncidentEditor({ incident, settings }: { incident: Incident; settings: 
       <ConfirmDialog
         isOpen={confirmRelease}
         title="Discard your changes?"
-        confirmLabel="Discard and release"
+        confirmLabel={editing ? 'Discard and release' : 'Discard and show the newest version'}
         onCancel={() => setConfirmRelease(false)}
         onConfirm={() => {
           setConfirmRelease(false);
@@ -364,7 +366,9 @@ function IncidentEditor({ incident, settings }: { incident: Incident; settings: 
           void lock.stopEditing();
         }}
       >
-        Releasing the lock without saving loses the changes you made.
+        {editing
+          ? 'Releasing the lock without saving loses the changes you made.'
+          : 'These changes were not saved. Copy anything you need first: the form then shows the newest saved version.'}
       </ConfirmDialog>
       <ConfirmDialog
         isOpen={blocker.status === 'blocked'}

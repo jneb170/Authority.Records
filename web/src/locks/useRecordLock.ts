@@ -8,9 +8,15 @@
 //    leaves edit mode but keeps the unsaved values (WCAG 2.2.1).
 //  - Locks belong to the user, not the tab. Leaving or closing a tab releases the lock only if this tab acquired it
 //    and no other tab of this browser is editing the same record; the timeout is what guarantees release.
+//  - Take-over (issue #127, POST /{id}/lock/take-over with a reason) moves another user's live lock to this user, then
+//    editing starts from the newest read. The former holder finds out on their next save, renew or release: a write
+//    about the record first renews the lock (lockEvents.ts), and any request about it that the server refuses for the
+//    lock ends editing here, with the refusal, which says who took the lock, when and why (`takenOver`).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { cachedAntiforgeryToken } from '../api/client';
-import { ApiProblem } from '../api/problems';
+import { ApiProblem, ProblemCodes, type LockTakenOver } from '../api/problems';
+import { isAboutRecord, lockEvents } from './lockEvents';
+import { recordPathOf, takeOverRouteFor, type TakeOverRoute } from './takeOverRoutes';
 
 export interface LockRoutes {
   acquire: () => Promise<unknown>;
@@ -18,6 +24,11 @@ export interface LockRoutes {
   release: () => Promise<unknown>;
   /** The release route's URL, for the keepalive request sent while the page unloads. */
   releaseUrl: string;
+  /**
+   * Takes another user's lock over with a reason. Optional: by default it is the API's take-over route next to
+   * `releaseUrl` (takeOverRoutes.ts), where the API has one for the record type.
+   */
+  takeOver?: TakeOverRoute;
 }
 
 export type LockMode = 'view' | 'acquiring' | 'editing' | 'lapsed' | 'lost';
@@ -28,10 +39,20 @@ export interface RecordLockState {
   secondsLeft: number;
   /** True in the last minute before the lock lapses. */
   expiring: boolean;
-  /** The refusal that ended editing or prevented it (a 409 names the holder). */
+  /** The refusal that ended editing or prevented it (a 409 names the holder, and says whether to offer take-over). */
   problem: ApiProblem | undefined;
+  /** While the lock is lost: who took it over, when and why, when that is what ended editing. */
+  takenOver: LockTakenOver | undefined;
+  /**
+   * Modify: takes the lock. Refused from `lost` after a take-over (stopEditing first); a refusal after an edit that
+   * ended unsaved (`lapsed`, `lost`) stays in that mode, with the refusal as `problem`.
+   */
   startEditing: () => Promise<boolean>;
-  /** Releases the lock and leaves edit mode. */
+  /**
+   * Releases the lock and leaves edit mode. Never throws: a release the server refuses because the lock was taken
+   * over leaves the lock lost (with `takenOver`); any other failure leaves the lock to lapse. Outside edit mode
+   * (lost, lapsed) nothing is held, so it only leaves that state.
+   */
   stopEditing: () => Promise<void>;
   /** Call on every user input while editing. Renews when a third of the timeout has passed. */
   noteActivity: () => void;
@@ -39,6 +60,13 @@ export interface RecordLockState {
   keepEditing: () => Promise<void>;
   /** After a save that released the lock on the server, or after the record left edit mode some other way. */
   markReleased: () => void;
+  /**
+   * Takes over the lock another user holds, with the reason the user gave, then edits from the newest read (it waits
+   * for `onLockChanged` when that returns a promise). Throws the refusal: a 400 `validation` belongs to the reason
+   * field; any other refusal is also kept as `problem` and the record is read again. Undefined where the API has no
+   * take-over route for this record type.
+   */
+  takeOver: ((reason: string) => Promise<void>) | undefined;
 }
 
 const channelName = 'authority-records-locks';
@@ -48,22 +76,35 @@ type LockMessage = { type: 'editing' | 'stopped' | 'who-edits'; recordKey: strin
 
 /**
  * @param onLockChanged Called after the lock is taken, released or lost, so the screen can read the record again
- * (its isLocked and lockedByUserId change).
+ * (its isLocked and lockedByUserId change). Return the re-read's promise (`queryClient.invalidateQueries(...)`) so
+ * that, after a take-over, editing starts only once the newest version of the record is on screen.
  */
 export function useRecordLock(
   recordKey: string,
   timeoutSeconds: number,
   routes: LockRoutes,
-  onLockChanged?: () => void,
+  onLockChanged?: () => unknown,
 ): RecordLockState {
-  const [mode, setMode] = useState<LockMode>('view');
-  const [problem, setProblem] = useState<ApiProblem>();
+  const [mode, setModeState] = useState<LockMode>('view');
+  // The mode as of the last change, for listeners and callbacks that outlive a render.
+  const modeRef = useRef<LockMode>('view');
+  const setMode = (next: LockMode) => {
+    modeRef.current = next;
+    setModeState(next);
+  };
+  const [problem, setProblemState] = useState<ApiProblem>();
+  const problemRef = useRef<ApiProblem>(undefined);
+  const setProblem = (next: ApiProblem | undefined) => {
+    problemRef.current = next;
+    setProblemState(next);
+  };
   const [now, setNow] = useState(() => Date.now());
   const [expiresAt, setExpiresAt] = useState(0);
   const expiresAtRef = useRef(0);
   const lastRenewAt = useRef(0);
-  const renewing = useRef(false);
+  const renewing = useRef<Promise<ApiProblem | undefined>>(undefined);
   const acquiredHere = useRef(false);
+  const liveRecord = useRef<object>(undefined);
   // One id per editor (per screen in a tab), so two editors of the same record, in one tab or two, protect each other.
   const [tabId] = useState(() => Math.random().toString(36).slice(2));
   const otherTabs = useRef(new Set<string>());
@@ -73,7 +114,13 @@ export function useRecordLock(
     routesRef.current = routes;
     changedRef.current = onLockChanged;
   });
-  const changed = () => changedRef.current?.();
+  const changed = () => {
+    try {
+      return Promise.resolve(changedRef.current?.()).catch(() => undefined);
+    } catch {
+      return Promise.resolve(); // the record is read again on focus anyway
+    }
+  };
   const timeoutMs = Math.max(5, timeoutSeconds) * 1000;
 
   // Tab coordination: which other tabs of this browser are editing the same record.
@@ -121,6 +168,10 @@ export function useRecordLock(
   }, []);
 
   const startEditing = useCallback(async () => {
+    const from = modeRef.current;
+    // After a take-over of this user's lock, edit again only from the newest version (stopEditing first): a save
+    // replaces every field, so the values left on screen would put stale data over the new holder's work.
+    if (from === 'lost' && problemRef.current?.problem.takenOver) return false;
     setProblem(undefined);
     setMode('acquiring');
     try {
@@ -133,28 +184,40 @@ export function useRecordLock(
       return true;
     } catch (error) {
       setProblem(error instanceof ApiProblem ? error : undefined);
-      setMode('view');
+      // Modify again after an edit that ended unsaved: stay there, so its values stay protected until the user
+      // chooses to show the newest version. Take-over is offered only from a clean view.
+      setMode(from === 'lapsed' || from === 'lost' ? from : 'view');
       changed(); // the record may now show who holds the lock
       return false;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [extend]);
 
-  const renew = useCallback(async () => {
-    if (renewing.current) return;
-    renewing.current = true;
-    try {
-      await routesRef.current.renew();
-      extend();
-    } catch (error) {
-      // The server refused (a 4xx: the lock lapsed or was taken over): editing is over. A network failure or a 5xx from
-      // the proxy is not a refusal: the lock may still be ours, so keep editing; the next input tries again and the
-      // countdown tells the truth.
-      if (error instanceof ApiProblem && error.status >= 400 && error.status < 500) lose(error);
-    } finally {
-      renewing.current = false;
-    }
+  // Resolves with the refusal when the server ended editing; one renewal at a time, shared by whoever asks.
+  const renew = useCallback((): Promise<ApiProblem | undefined> => {
+    renewing.current ??= (async () => {
+      try {
+        await routesRef.current.renew();
+        extend();
+        return undefined;
+      } catch (error) {
+        // The server refused (a 4xx: the lock lapsed or was taken over): editing is over. A network failure or a 5xx
+        // from the proxy is not a refusal: the lock may still be ours, so keep editing; the next input tries again and
+        // the countdown tells the truth.
+        if (error instanceof ApiProblem && error.status >= 400 && error.status < 500) {
+          lose(error);
+          return error;
+        }
+        return undefined;
+      }
+    })().finally(() => {
+      renewing.current = undefined;
+    });
+    return renewing.current;
   }, [extend, lose]);
+  const keepEditing = useCallback(async () => {
+    await renew();
+  }, [renew]);
 
   const noteActivity = useCallback(() => {
     if (mode !== 'editing') return;
@@ -164,18 +227,82 @@ export function useRecordLock(
   const markReleased = useCallback(() => {
     acquiredHere.current = false;
     announce('stopped');
+    setProblem(undefined); // a refusal that ended editing is over once the user has left it
     setMode('view');
     changed();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const stopEditing = useCallback(async () => {
+    if (modeRef.current !== 'editing') {
+      markReleased(); // lost or lapsed: nothing of this user's to release
+      return;
+    }
     try {
       await routesRef.current.release();
-    } finally {
-      markReleased();
+    } catch (error) {
+      // Refused for the lock (taken over, or lapsed and taken): say so rather than leave quietly.
+      if (error instanceof ApiProblem && error.isLockConflict) {
+        lose(error);
+        return;
+      }
+      // Anything else (offline, a proxy error): leave edit mode; the timeout releases the lock.
     }
-  }, [markReleased]);
+    markReleased();
+  }, [lose, markReleased]);
+
+  const takeOver = useCallback(
+    async (reason: string) => {
+      const route = routesRef.current.takeOver ?? takeOverRouteFor(routesRef.current.releaseUrl);
+      if (!route) throw new Error('This record type has no take-over route.');
+      const forRecord = liveRecord.current;
+      const release = routesRef.current.release;
+      try {
+        await route(reason);
+      } catch (error) {
+        if (error instanceof ApiProblem && error.code !== ProblemCodes.validation) {
+          // Refused (not allowed, the lock was freed or taken by someone else meanwhile): the banner says so, and the
+          // record is read again so it shows who holds the lock now.
+          setProblem(error);
+          void changed();
+        }
+        throw error;
+      }
+      if (liveRecord.current !== forRecord) {
+        // The screen was left (or moved to another record) while the take-over was sent: the release on leaving has
+        // already run, so let go of the lock taken here rather than hold it until it lapses.
+        void release().catch(() => undefined);
+        return;
+      }
+      acquiredHere.current = true;
+      announce('editing');
+      setProblem(undefined);
+      extend();
+      // Edit from the newest read: the previous holder may have saved just before, and a save replaces every field.
+      await changed();
+      setMode('editing');
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [extend],
+  );
+
+  // A request about this record that the server refused for the lock while editing (the screen's save, a lifecycle
+  // action): editing is over. The lock steps' own refusals are handled where they are sent.
+  const recordPath = recordPathOf(routes.releaseUrl);
+  useEffect(() => {
+    if (!recordPath) return;
+    return lockEvents.subscribe((path, problem) => {
+      if (modeRef.current !== 'editing') return;
+      if (!isAboutRecord(path, recordPath) || isAboutRecord(path, `${recordPath}/lock`)) return;
+      lose(problem);
+    });
+  }, [recordPath, lose]);
+
+  // While editing, another write about this record goes out only once the lock is confirmed (lockEvents.ts).
+  useEffect(() => {
+    if (mode !== 'editing' || !recordPath) return;
+    return lockEvents.holdWhileEditing(recordPath, renew);
+  }, [mode, recordPath, renew]);
 
   // The countdown, while editing. At zero the server has let the lock go: leave edit mode, keep the values.
   useEffect(() => {
@@ -192,6 +319,15 @@ export function useRecordLock(
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
+
+  // Which record this editor is on (undefined once it is left), for a take-over that comes back after that.
+  useEffect(() => {
+    const current = {};
+    liveRecord.current = current;
+    return () => {
+      if (liveRecord.current === current) liveRecord.current = undefined;
+    };
+  }, [recordKey]);
 
   // Leaving the screen or closing the tab releases a lock this tab took, unless another tab is editing the record.
   useEffect(() => {
@@ -216,15 +352,18 @@ export function useRecordLock(
   }, [recordKey]);
 
   const secondsLeft = mode === 'editing' ? Math.max(0, Math.ceil((expiresAt - now) / 1000)) : 0;
+  const canTakeOverHere = Boolean(routes.takeOver ?? takeOverRouteFor(routes.releaseUrl));
   return {
     mode,
     secondsLeft,
     expiring: mode === 'editing' && secondsLeft <= warningSeconds,
     problem,
+    takenOver: mode === 'lost' ? (problem?.problem.takenOver ?? undefined) : undefined,
     startEditing,
     stopEditing,
     noteActivity,
-    keepEditing: renew,
+    keepEditing,
     markReleased,
+    takeOver: canTakeOverHere ? takeOver : undefined,
   };
 }
