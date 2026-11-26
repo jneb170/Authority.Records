@@ -14,18 +14,12 @@ test('the readiness list names what is missing and takes the focus to the field'
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
   await newDraft(page, `Readiness check ${Date.now()}`);
-  const readiness = page.getByRole('region', { name: /Before you open this report/ });
+  // The demo agency routes reports for approval, so the list is what submitting for review needs; Open is the
+  // reviewer's (approval), not offered here.
+  const readiness = page.getByRole('region', { name: /Before you (open this report|submit this report for review)/ });
   await expect(readiness).toBeVisible();
   await readiness.getByRole('link', { name: 'the occurred date and time' }).click();
   await expect(page.getByLabel('Occurred on')).toBeFocused();
-
-  // Open with something missing points at the list instead of failing.
-  await page.getByRole('button', { name: 'Open report' }).click();
-  await page
-    .getByRole('alertdialog')
-    .getByRole('button', { name: /^Save and open|^Open report/ })
-    .click();
-  await expect(readiness).toBeFocused();
   noErrors();
 });
 

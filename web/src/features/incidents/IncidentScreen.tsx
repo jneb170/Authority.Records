@@ -394,7 +394,14 @@ function IncidentEditor({
         <ReadinessPanel
           ref={readinessRef}
           incidentId={incident.id}
-          next={incident.status === 'Draft' ? 'open' : 'close'}
+          // Where the agency needs approval, the required fields are checked when the report is submitted for review.
+          next={
+            incident.reviewStatus === 'NotRequired'
+              ? incident.status === 'Draft'
+                ? 'open this report'
+                : 'close this report'
+              : 'submit this report for review'
+          }
           narrativeHref={`/incidents/${incident.recordNumber}`}
           targets={{
             OccurredOn: [fieldId(formId, 'occurredOn')],

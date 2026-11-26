@@ -26,7 +26,7 @@ const labels: Record<string, string> = {
 
 export const ReadinessPanel = forwardRef<
   HTMLDivElement,
-  { incidentId: string; next: 'open' | 'close'; targets: ReadinessTargets; narrativeHref: string }
+  { incidentId: string; next: string; targets: ReadinessTargets; narrativeHref: string }
 >(function ReadinessPanel({ incidentId, next, targets, narrativeHref }, ref) {
   const { data, error } = useQuery(incidentReadinessQuery(incidentId));
   if (error || !data) return null;
@@ -42,7 +42,7 @@ export const ReadinessPanel = forwardRef<
       <ListTodo aria-hidden="true" />
       <div>
         <h2 id="readiness-title" className={styles.readinessTitle}>
-          Before you {next} this report, add:
+          Before you {next}, add:
         </h2>
         <ul>
           {data.missing.map((code) => (
