@@ -1,0 +1,94 @@
+namespace Modules.Records.Domain.Common;
+
+/// <summary>
+/// The optional sections of each printed report (1.7). The front page always prints and is not listed. An agency
+/// chooses which sections are ticked by default (<see cref="ConfigurationKeys.IncidentPrintSections"/> and the
+/// arrest and case equivalents); the user can change the ticks for one print. A section the viewer may not see is
+/// left out whatever is ticked.
+/// </summary>
+public static class PrintSections
+{
+    /// <summary>The front page: always printed, never a choice.</summary>
+    public const string Front = "front";
+
+    // Incident report
+    public const string Persons = "persons";
+    public const string Offenses = "offenses";
+    public const string Narratives = "narratives";
+    public const string Links = "links";
+    public const string Case = "case";
+
+    // Arrest report (also Narratives)
+    public const string Photo = "photo";
+    public const string Charges = "charges";
+    public const string Incidents = "incidents";
+
+    // Case report
+    public const string Screening = "screening";
+    public const string Activities = "activities";
+    public const string Tasks = "tasks";
+    public const string Filings = "filings";
+
+    /// <summary>The value that ticks no optional section.</summary>
+    public const string None = "none";
+
+    public static readonly IReadOnlyList<string> Incident = [Persons, Offenses, Narratives, Links, Case];
+    public static readonly IReadOnlyList<string> Arrest = [Photo, Charges, Incidents, Narratives];
+    public static readonly IReadOnlyList<string> CaseReport = [Screening, Activities, Tasks, Filings];
+
+    public static string Label(string code) => code switch
+    {
+        Front => "Front page",
+        Persons => "Persons",
+        Offenses => "Offenses and charges",
+        Narratives => "Narratives",
+        Links => "Arrests and citations",
+        Case => "Case",
+        Photo => "Photo",
+        Charges => "Charges",
+        Incidents => "Incidents",
+        Screening => "Screening and solvability",
+        Activities => "Activity log",
+        Tasks => "Tasks",
+        Filings => "Prosecutor filings",
+        _ => code,
+    };
+
+    /// <summary>
+    /// Parses a comma-separated list of <paramref name="allowed"/> codes, or <see cref="None"/>. Codes match without
+    /// regard to case and come back in <paramref name="allowed"/> order, without repeats.
+    /// </summary>
+    public static bool TryParse(string? value, IReadOnlyList<string> allowed, out IReadOnlyList<string> codes, out string? error)
+    {
+        codes = [];
+        error = null;
+        var trimmed = value?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            error = $"Give a comma-separated list of {string.Join(", ", allowed)}, or {None}.";
+            return false;
+        }
+
+        if (string.Equals(trimmed, None, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        var chosen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var part in trimmed.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            var match = allowed.FirstOrDefault(a => string.Equals(a, part, StringComparison.OrdinalIgnoreCase));
+            if (match is null)
+            {
+                error = $"'{part}' is not a section of this report. Use {string.Join(", ", allowed)}, or {None}.";
+                return false;
+            }
+            chosen.Add(match);
+        }
+
+        codes = allowed.Where(chosen.Contains).ToArray();
+        return true;
+    }
+
+    /// <summary>The agency's default sections: every section when unset or invalid.</summary>
+    public static IReadOnlyList<string> FromSetting(string? value, IReadOnlyList<string> allowed) =>
+        value is not null && TryParse(value, allowed, out var codes, out _) ? codes : allowed;
+}

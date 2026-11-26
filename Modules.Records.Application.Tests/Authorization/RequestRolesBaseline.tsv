@@ -246,3 +246,6 @@ Modules.Records.Application.Picklists.Queries.GetPicklistTypes.GetPicklistTypesQ
 Modules.Records.Application.Relationships.Queries.GetRecordRelationships.GetRecordRelationshipsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
 Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions.SetAgencyRolePermissionsCommand	Admin
 Modules.Records.Application.Roles.Queries.GetAgencyRoles.GetAgencyRolesQuery	Admin
+Modules.Records.Application.Printing.Commands.SetAgencyPrintLogoCommand	Admin
+Modules.Records.Application.Printing.Commands.RemoveAgencyPrintLogoCommand	Admin
+Modules.Records.Application.Printing.Commands.GetAgencyPrintLogoQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
