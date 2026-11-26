@@ -6,15 +6,17 @@ using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Locations.Commands.AcquireLocationLock;
 using Modules.Records.Application.Locations.Commands.ReleaseLocationLock;
 using Modules.Records.Application.Locations.Commands.RenewLocationLock;
+using Modules.Records.Application.Locations.Commands.RestoreLocation;
+using Modules.Records.Application.Locations.Commands.SoftDeleteLocation;
+using Modules.Records.Application.Locations.Commands.TakeOverLocationLock;
 using Modules.Records.Application.Locations.Queries.GetLocationById;
 using Modules.Records.Application.Locations.Queries.GetLocationByRecordNumber;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
-using Modules.Records.Domain.Common.Exceptions;
 
 namespace Modules.Records.UI.Api;
 
 /// <summary>
-/// The Master Location Index over HTTP: list and filter, read, create, and edit under the record lock. Each endpoint
+/// The Master Location Index over HTTP: list and filter, read, create, edit under the record lock, delete and restore. Each endpoint
 /// sends the MediatR request the Locations pages send (see <c>LocationService</c>), so permissions, validation, the
 /// demo quota and lock ownership are the server's. Locations are shared by every agency in the jurisdiction (issue
 /// #118); a location in another jurisdiction is a 404.
@@ -31,11 +33,17 @@ public static class LocationApiEndpoints
                 + $"city and commonPlaceName are contains, zip is starts-with. pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400.");
         locations.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName)
             .WithSummary("One location");
+        locations.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync)
+            .WithSummary("One location, by its record number (the number in the Locations pages' addresses)");
         locations.MapPost("/", CreateAsync)
             .WithSummary("Create a location");
         locations.MapPut("/{id:guid}", SaveAsync)
             .WithSummary("Save the location's details (requires the lock while someone else may hold it)")
             .WithDescription("Replaces every field in the body; a field left out is cleared.");
+        locations.MapDelete("/{id:guid}", DeleteAsync)
+            .WithSummary("Delete the location (it can be restored)");
+        locations.MapPost("/{id:guid}/restore", RestoreAsync)
+            .WithSummary("Restore a deleted location");
 
         locations.MapPost("/{id:guid}/lock", AcquireLockAsync)
             .WithSummary("Acquire the location's edit lock");
@@ -43,6 +51,9 @@ public static class LocationApiEndpoints
             .WithSummary("Renew the edit lock you hold");
         locations.MapDelete("/{id:guid}/lock", ReleaseLockAsync)
             .WithSummary("Release the edit lock you hold");
+        locations.MapPost("/{id:guid}/lock/take-over", TakeOverLockAsync)
+            .WithSummary("Take over another user's live lock on the location, with the reason")
+            .WithDescription("Allowed where the agency's lock takeover setting includes one of your roles and you may edit locations.");
 
         return locations;
     }
@@ -66,6 +77,11 @@ public static class LocationApiEndpoints
             ? TypedResults.Ok(location)
             : ApiProblems.NotFound("location", "jurisdiction");
 
+    private static async Task<IResult> GetByRecordNumberAsync(long recordNumber, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetLocationByRecordNumberQuery(recordNumber), ct) is { } location
+            ? TypedResults.Ok(location)
+            : ApiProblems.NotFound("location", "jurisdiction");
+
     private static async Task<IResult> CreateAsync(LocationRequest request, ISender sender, LinkGenerator links, HttpContext http, CancellationToken ct)
     {
         var recordNumber = await sender.Send(request.ToCommand(), ct);
@@ -77,33 +93,32 @@ public static class LocationApiEndpoints
             : TypedResults.Created(links.GetPathByName(http, GetRouteName, new { id = location.Id }), location);
     }
 
-    private static async Task<IResult> SaveAsync(Guid id, LocationRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct)
-    {
-        try
-        {
-            await sender.Send(request.ToUpdateCommand(id), ct);
-        }
-        catch (DomainException ex) when (ApiProblems.IsLockConflict(ex))
-        {
-            return await ApiRecordWrites.LockConflictAsync(ex, Locked(id, sender), users, user, ct);
-        }
+    private static Task<IResult> SaveAsync(Guid id, LocationRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ChangeAsync(request.ToUpdateCommand(id), id, sender, users, user, ct);
 
-        // Saved. A role that may write but not read gets 204 rather than a 403 for a change that was made.
-        return await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetLocationByIdQuery(id), ct)) is { } saved
-            ? TypedResults.Ok(saved)
-            : TypedResults.NoContent();
-    }
+    private static Task<IResult> RestoreAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ChangeAsync(new RestoreLocationCommand(id), id, sender, users, user, ct);
+
+    private static Task<IResult> DeleteAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.SendAsync(new SoftDeleteLocationCommand(id), Locked(id, sender), sender, users, user, ct);
+
+    /// <summary>A change, then the location read back (204 for a role that may change locations but not read them).</summary>
+    private static Task<IResult> ChangeAsync(IRequest command, Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.ChangeAsync(command, Locked(id, sender), c => sender.Send(new GetLocationByIdQuery(id), c), sender, users, user, ct);
 
     private static Task<IResult> AcquireLockAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        ApiRecordWrites.LockStepAsync(new AcquireLocationLockCommand(id), Locked(id, sender), sender, users, user, ct);
+        ApiRecordWrites.SendAsync(new AcquireLocationLockCommand(id), Locked(id, sender), sender, users, user, ct);
 
     private static Task<IResult> RenewLockAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        ApiRecordWrites.LockStepAsync(new RenewLocationLockCommand(id), Locked(id, sender), sender, users, user, ct);
+        ApiRecordWrites.SendAsync(new RenewLocationLockCommand(id), Locked(id, sender), sender, users, user, ct);
 
     private static Task<IResult> ReleaseLockAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        ApiRecordWrites.LockStepAsync(new ReleaseLocationLockCommand(id), Locked(id, sender), sender, users, user, ct);
+        ApiRecordWrites.SendAsync(new ReleaseLocationLockCommand(id), Locked(id, sender), sender, users, user, ct);
 
-    private static LockedRecord Locked(Guid id, ISender sender) => new("location", async ct =>
+    private static Task<IResult> TakeOverLockAsync(Guid id, ReasonRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.SendAsync(new TakeOverLocationLockCommand(id, request.Reason ?? string.Empty), Locked(id, sender), sender, users, user, ct);
+
+    private static LockedRecord Locked(Guid id, ISender sender) => new("location", id, async ct =>
         await sender.Send(new GetLocationByIdQuery(id), ct) is { } location
             ? new LockState(location.IsLocked, location.LockedByUserId)
             : null, "jurisdiction");

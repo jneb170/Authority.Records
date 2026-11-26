@@ -225,7 +225,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.22 | Booking record | 1 | L | 3 | Not built |
 | 1.23 | Field-usable layout on tablets and phones | 1 | M | 4 | Desktop-first |
 | 1.24 | Administrative modules: personnel, equipment, fleet, permits, civil process | 1 | L each | 2 | Not built |
-| 1.25 | Authenticated HTTP API over the MediatR requests | 1 | L | 4 | Sign-in, incidents, narratives, names, locations, lookups |
+| 1.25 | Authenticated HTTP API over the MediatR requests | 1 | L | 4 | In progress: sign-in, incidents with their lifecycle, narratives, names, locations, lock takeover, lookups |
 | 1.26 | Agency configuration and setup: settings catalog with defaults, new-agency setup, export and import | 1 | L | 5 | Key and value settings, editable picklists |
 | 1G.1 | NCIC, TCIC and TLETS queries | 1G | XL | 5 | Not built |
 | 1G.2 | CAD interface | 1G | L per vendor | 5 | `CFSNum` field only |
@@ -239,7 +239,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 2.4 | Narrative templates by offense | 2 | S | 3 | Not built |
 | 2.5 | Command palette and jump-to-record | 2 | S | 3 | Hotkeys exist |
 | 2.6 | Completeness checklist before submit | 2 | S | 4 | Needs 1.1 |
-| 2.7 | Possible-duplicate warning on incident create | 2 | S | 3 | Built on the pages: same CFS number on create; same CFS number, or same location within `IncidentDuplicateWindowMinutes` (default 60), while the draft is edited. Not in the HTTP API |
+| 2.7 | Possible-duplicate warning on incident create | 2 | S | 3 | Built on the pages: same CFS number on create; same CFS number, or same location within `IncidentDuplicateWindowMinutes` (default 60), while the draft is edited. In the HTTP API as `POST /api/v1/incidents/possible-duplicates` |
 | 2.8 | Hot-spot layer on the activity map | 2 | S | 3 | Map exists |
 | 2.9 | Maintenance banner and release notes | 2 | S | 3 | Not built |
 | 3.1 | Data portability guarantee | 3 | M | 5 | Not built |
@@ -855,7 +855,7 @@ agency needs one. Personnel assignments needed by 1.3 are part of 1.3, not this 
 
 ### 1.25 Authenticated HTTP API
 
-Effort L · Value 4 · Status: first slices built: `/api/v1` in the UI host with cookie sign-in (same accounts and second factor, rate-limited), antiforgery on unsafe methods, problem-details errors, an OpenAPI document for signed-in users, incidents (list, search, read, create, save under the lock, narratives), names and locations (list, read, create, save under the lock, and name matching with the duplicate check's 409) and the picklist and charge lookups. Conventions in `.claude/skills/http-api-conventions/SKILL.md`. Not yet: name profile items (aliases, identifiers, addresses), merging, mugshots, the other record types, per-agency client credentials, TypeScript types, and auditing beyond what the commands already record · Depends on: nothing to build; 1.3, 1.4 and 1.6 before outside systems use it with real records
+Effort L · Value 4 · Status: in progress (sprint 2026-11, `Documents/specs/1.25-http-api-remaining.md`): `/api/v1` in the UI host with cookie sign-in (same accounts and second factor, rate-limited), antiforgery on unsafe methods, problem-details errors, an OpenAPI document for signed-in users, incidents (list, search, read, create, save under the lock, lifecycle transitions, delete and restore, the readiness and possible-duplicate checks, narratives), narratives on their own routes, names and locations (list, read, create, save under the lock, delete and restore, and name matching with the duplicate check's 409), lock takeover for every record in the API, and the picklist and charge lookups. Conventions in `.claude/skills/http-api-conventions/SKILL.md`. Not yet: arrests, citations, cases, name profile items, merging, mugshots, report persons and the home page (the specification's slices B to G), per-agency client credentials, TypeScript types, and auditing beyond what the commands already record · Depends on: nothing to build; 1.3, 1.4 and 1.6 before outside systems use it with real records
 
 **Why.** RFPs ask for a full API. An offline field client (3.10), a native app (6.1), an
 inbound CAD interface (1G.2) and any replacement front end (decision D0) all need one.

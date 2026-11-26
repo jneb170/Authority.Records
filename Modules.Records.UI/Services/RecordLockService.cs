@@ -49,8 +49,11 @@ public interface IRecordLockService
 
 public sealed class RecordLockService(ISender sender, IAgencyClock clock, ICurrentUserContext currentUser) : IRecordLockService
 {
-    /// <summary>Codes the lock-ownership checks raise when the caller no longer holds the lock.</summary>
-    private static readonly HashSet<string> LockLossCodes = new(StringComparer.Ordinal)
+    /// <summary>
+    /// Codes the lock-ownership checks raise when the caller no longer holds the lock. The HTTP API's lock refusal
+    /// (<c>ApiRecordWrites</c>) uses the same list, so a page and a client hear about a takeover on the same refusals.
+    /// </summary>
+    internal static readonly IReadOnlySet<string> LockLossCodes = new HashSet<string>(StringComparer.Ordinal)
     {
         "record.lock.ownership",
         "record.lock.required",
