@@ -334,6 +334,18 @@ public sealed record UpdateLocationRequest(
 /// </summary>
 public sealed record ReasonRequest(string? Reason);
 
+/// <summary>Submitting a report for review (roadmap 1.1). approveNow: approve it in the same action, where the agency allows self-approval.</summary>
+public sealed record SubmitForReviewRequest(bool? ApproveNow);
+
+/// <summary>
+/// A decision on, or the withdrawal of, the pending submission <c>reviewId</c> (roadmap 1.1): the id the client read,
+/// so a resubmission it never saw is refused (<c>incident.review.stale</c>). The note goes with an approval only.
+/// </summary>
+public sealed record ReviewDecisionRequest(Guid? ReviewId, string? Note);
+
+/// <summary>Returning the pending submission <c>reviewId</c> with the comments its authors must address (roadmap 1.1).</summary>
+public sealed record ReturnReviewRequest(Guid? ReviewId, string? Comments);
+
 /// <summary>
 /// Sent with a 409 when the caller's own lock was taken over (issue #127): who took it, when, and the reason they
 /// gave. Changes the caller made since their last save were not saved.
