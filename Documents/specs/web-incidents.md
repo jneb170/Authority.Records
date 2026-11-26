@@ -15,10 +15,10 @@ with the rule book's changes, and re-checks `web/openapi/v1.json` after every me
       folded in (see [Review of this specification](#review-of-this-specification)).
 - [x] **PR 2. Start a report, location and charges** (#268, merged 2026-11-26). Also the stale-save fix (untouched
       fields from the newest read) and the server's length limits from #241.
-- [ ] **PR 3. Lifecycle and readiness** (in review; follows report approval, #250: a report waiting for review
-      is read only, Open only where no approval is needed, Close once approved; the shared pickers move to `components/`). Open, close, archive, void, reopen, delete and restore; the readiness
-      checklist; the status banners; the deleted list; the possible-duplicate warning on create and on a draft;
-      `/app/incidents/by-number/{n}`; the Relationships view if slice F has landed, else a classic link. #241 merged.
+- [x] **PR 3. Lifecycle and readiness** (#282, merged 2026-11-26). Open, close, archive, void, reopen, delete and
+      restore, gated by report approval through `GET /incidents/{id}/review`; the readiness checklist; the status and
+      review banners; the deleted list; the possible-duplicate warning; `/app/incidents/by-number/{n}`; the shared
+      pickers in `components/`.
 - [ ] **PR 4. Narratives** (in review). List, add, edit under the narrative's own lock, delete; supplements shown, never
       edited here (they belong to the case page). #241's narrative routes merged.
 - [ ] **PR 5. People, arrests and citations on the report.** Report persons (find or create a name, role, the
