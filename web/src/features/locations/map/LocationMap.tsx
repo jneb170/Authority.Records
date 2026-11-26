@@ -13,7 +13,7 @@ import { TextField } from '../../../components/fields';
 import { StatusMessage } from '../../../components/StatusMessage';
 import { mapSettingsQuery } from '../api';
 import { parseCoordinates } from '../locationForm';
-import { loadGoogleMaps } from './loadGoogleMaps';
+import { loadGoogleMaps, MapsKeyChangedError, onMapsAuthFailure } from './loadGoogleMaps';
 import type { PickedPlace, PlaceComponent } from './placeFields';
 import styles from '../locations.module.css';
 
@@ -72,11 +72,19 @@ function LocationMap({
   start,
 }: LocationMapProps & { apiKey: string; start: { lat: number; lng: number } }) {
   const [open, setOpen] = useState(false);
-  const [failed, setFailed] = useState(false);
+  // Why the map is not shown, when it failed; a new attempt (Try again) loads it afresh.
+  const [failure, setFailure] = useState<string>();
+  const [attempt, setAttempt] = useState(0);
   const [announcement, setAnnouncement] = useState('');
   const [query, setQuery] = useState('');
   const canvas = useRef<HTMLDivElement>(null);
   const searchArea = useRef<HTMLDivElement>(null);
+  const block = useRef<HTMLDivElement>(null);
+  // The latest onPlace, so listeners registered when the map opened fill the form with the current picklists.
+  const onPlaceRef = useRef(onPlace);
+  useEffect(() => {
+    onPlaceRef.current = onPlace;
+  });
   const map = useRef<google.maps.Map | undefined>(undefined);
   const marker = useRef<google.maps.Marker | undefined>(undefined);
   const maps = useRef<typeof google.maps | undefined>(undefined);
@@ -86,6 +94,7 @@ function LocationMap({
 
   const reverseGeocode = async (latLng: google.maps.LatLng) => {
     const g = maps.current;
+    const onPlace = onPlaceRef.current;
     if (!g || !onPlace) return;
     try {
       const { results } = await new g.Geocoder().geocode({ location: latLng });
@@ -113,6 +122,11 @@ function LocationMap({
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
+    const stopAuth = onMapsAuthFailure(
+      () =>
+        !cancelled &&
+        setFailure("Google refused this jurisdiction's Maps key. The address fields work without the map."),
+    );
     void loadGoogleMaps(apiKey)
       .then((g) => {
         if (cancelled || !canvas.current) return;
@@ -143,22 +157,32 @@ function LocationMap({
           });
         }
       })
-      .catch(() => !cancelled && setFailed(true));
+      .catch((e: unknown) => {
+        if (cancelled) return;
+        setFailure(
+          e instanceof MapsKeyChangedError
+            ? 'Reload the page to see the map: it was loaded for another sign-in.'
+            : 'The map could not be loaded. The address fields work without it.',
+        );
+      });
     return () => {
       cancelled = true;
+      stopAuth();
       marker.current?.setMap(null);
       marker.current = undefined;
       map.current = undefined;
     };
     // The map is drawn once per opening; later coordinates move the marker (below), not a new map.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, apiKey, isReadOnly]);
+  }, [open, apiKey, isReadOnly, attempt]);
 
   // Coordinates typed into the form move the marker.
   useEffect(() => {
     if (!point || !map.current || !marker.current) return;
     const at = marker.current.getPosition();
-    if (at && Math.abs(at.lat() - point.lat) < 1e-7 && Math.abs(at.lng() - point.lng) < 1e-7) return;
+    // The form keeps six decimals (placeFields.formatCoordinates), so a point picked on the map comes back rounded by
+    // up to 5e-7: that is the same point, and the map must not pan under the user's click.
+    if (at && Math.abs(at.lat() - point.lat) < 1e-6 && Math.abs(at.lng() - point.lng) < 1e-6) return;
     marker.current.setPosition(point);
     map.current.panTo(point);
   }, [point?.lat, point?.lng]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -166,7 +190,11 @@ function LocationMap({
   const search = async () => {
     const g = maps.current;
     const text = query.trim();
-    if (!g || !text) return;
+    if (!text) return;
+    if (!g) {
+      setAnnouncement('The map is still loading. Try again in a moment.');
+      return;
+    }
     try {
       const { results } = await new g.Geocoder().geocode({
         address: text,
@@ -180,7 +208,7 @@ function LocationMap({
       marker.current?.setPosition(best.geometry.location);
       map.current?.panTo(best.geometry.location);
       map.current?.setZoom(17);
-      onPlace?.(fromGeocoder(best));
+      onPlaceRef.current?.(fromGeocoder(best));
       setAnnouncement(`Address filled from the map: ${best.formatted_address}`);
     } catch {
       setAnnouncement(`No address found for ${text}.`);
@@ -191,57 +219,61 @@ function LocationMap({
     searchRef.current = search;
   });
 
-  // In the search box, Enter searches (and does not submit the location form) and Escape stays there (it does not
-  // reach the Release shortcut, which listens on window).
+  // In the search box, Enter searches (and does not submit the location form). Escape anywhere in the map stays
+  // there: it does not reach the Release shortcut, which listens on window.
   useEffect(() => {
     const area = searchArea.current;
-    if (!area) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') e.stopPropagation();
+    const whole = block.current;
+    const onEnter = (e: KeyboardEvent) => {
       if (e.key === 'Enter') {
         e.preventDefault();
         e.stopPropagation();
         void searchRef.current();
       }
     };
-    area.addEventListener('keydown', onKey);
-    return () => area.removeEventListener('keydown', onKey);
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') e.stopPropagation();
+    };
+    area?.addEventListener('keydown', onEnter);
+    whole?.addEventListener('keydown', onEscape);
+    return () => {
+      area?.removeEventListener('keydown', onEnter);
+      whole?.removeEventListener('keydown', onEscape);
+    };
   }, [open]);
 
-  if (failed) {
-    return (
-      <StatusMessage
-        kind="error"
-        actions={
-          <Button
-            variant="secondary"
-            onPress={() => {
-              // The loader forgets a failed load, so opening the map again tries afresh.
-              setFailed(false);
-              setOpen(false);
-            }}
-          >
-            Try again
-          </Button>
-        }
-      >
-        The map could not be loaded. The address fields work without it.
-      </StatusMessage>
-    );
-  }
-
   return (
-    <div className={styles.mapBlock}>
+    <div ref={block} className={styles.mapBlock}>
       <p className={styles.mapNote}>
         {isReadOnly
           ? 'Opening the map sends these coordinates to Google.'
-          : 'Search, click the map or drag the pin to fill the address. What you search for and the point you pick are sent to Google.'}
+          : 'Search, click the map or drag the pin to fill the address. Opening the map sends these coordinates to Google, as do what you search for and the point you pick.'}
       </p>
       <Button variant="secondary" aria-expanded={open} onPress={() => setOpen((o) => !o)}>
         {open ? <X aria-hidden="true" /> : <MapPin aria-hidden="true" />}
         {open ? 'Close map' : isReadOnly ? 'Show map' : 'Pick from map'}
       </Button>
-      {open && (
+      {/* The error sits under the toggle, which keeps focus; Try again loads the map afresh. */}
+      {failure && (
+        <StatusMessage
+          kind="error"
+          actions={
+            <Button
+              variant="secondary"
+              onPress={() => {
+                setFailure(undefined);
+                setOpen(true);
+                setAttempt((n) => n + 1);
+              }}
+            >
+              Try again
+            </Button>
+          }
+        >
+          {failure}
+        </StatusMessage>
+      )}
+      {open && !failure && (
         <>
           {!isReadOnly && (
             // Not a <form>: it sits inside the location form. Its button and Enter in its field search.

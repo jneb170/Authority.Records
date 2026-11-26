@@ -1,7 +1,7 @@
 // One location of the Master Location Index, read and edited under its lock, as LocationDetails.razor does
-// (Documents/specs/web-locations.md). Delete is here, with Undo on the list it returns to. Lock takeover and the
-// related-records view are not in the API yet; for those the screen links to the classic page, and only for users who
-// hold the permission the server checks.
+// (Documents/specs/web-locations.md). Delete is here, with Undo on the list it returns to. Lock takeover belongs to the
+// shared lock banner (another session's work); until it has it, the banner links to the classic page. The
+// related-records view is not in React yet and links there too, only for users who hold the permission it needs.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -33,6 +33,7 @@ import {
   picklistQuery,
   saveLocation,
   type Location,
+  type LocationsPage,
 } from './api';
 import { cityLine, streetLine } from './address';
 import { setDeletedNotice, takeCreatedNotice } from './notices';
@@ -170,10 +171,12 @@ function LocationEditor({
 
   const [confirmRelease, setConfirmRelease] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteError, setDeleteError] = useState<unknown>();
   const leaving = useRef(false);
   const remove = async () => {
     setConfirmDelete(false);
     setSaveError(undefined);
+    setDeleteError(undefined);
     try {
       // SoftDeleteLocationCommand leaves a lock in place, and a deleted record cannot be released (it reads as 404),
       // so let this user's own lock go first; otherwise an Undo brings the record back locked until the timeout.
@@ -181,12 +184,21 @@ function LocationEditor({
       await deleteLocation(location.id);
       leaving.current = true;
       setDeletedNotice({ id: location.id, recordNumber: location.recordNumber });
+      // The cached list pages must not show the deleted row while they refetch.
+      queryClient.setQueriesData<LocationsPage>({ queryKey: ['locations', 'list'] }, (page) =>
+        page ? { ...page, items: page.items.filter((l) => l.id !== location.id) } : page,
+      );
       // Leave first: dropping the detail query while this screen still observes it would refetch the deleted record.
       await navigate({ to: '/locations', search: {} });
       queryClient.removeQueries({ queryKey: locationKeys.detail(location.id) });
       await queryClient.invalidateQueries({ queryKey: locationKeys.all });
     } catch (e) {
-      setSaveError(e);
+      // Refused (another user took the lock in the meantime, a changed role, already deleted, no connection): say so
+      // as a failed delete, put the record back as the server has it (the user chose to discard the edits) and
+      // re-read it, so its lock and Delete are shown as they now are.
+      setDeleteError(e);
+      reset(defaults);
+      await queryClient.invalidateQueries({ queryKey: locationKeys.detail(location.id) });
     }
   };
   const release = async () => {
@@ -282,6 +294,13 @@ function LocationEditor({
           Saved.
         </StatusMessage>
       )}
+      {deleteError !== undefined && (
+        <ProblemMessage
+          error={deleteError}
+          action="Could not delete the location"
+          onDismiss={() => setDeleteError(undefined)}
+        />
+      )}
       {saveError !== undefined && (
         <ProblemMessage
           error={saveError}
@@ -297,7 +316,8 @@ function LocationEditor({
         holder={holder}
         canEdit={canEdit}
         isSaving={formState.isSubmitting}
-        // Takeover (in the classic view until the API has it) needs location.write, and the agency's takeover roles.
+        // Takeover (in the classic view until the shared lock banner offers it) needs location.write and the agency's
+        // takeover roles.
         classicHref={heldByOther && canEdit ? classic : undefined}
         onRelease={() => void release()}
         shortcuts={{

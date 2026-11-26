@@ -1,20 +1,33 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import { LocationMapSection, type LocationMapProps } from './LocationMap';
-import type { PickedPlace } from './placeFields';
+import { formatCoordinates, type PickedPlace } from './placeFields';
 
 // A stub of the parts of google.maps the map uses; the demo and CI have no Maps key, so no real map loads in tests.
-const calls: { maps: unknown[]; geocodes: unknown[]; positions: unknown[] } = { maps: [], geocodes: [], positions: [] };
+const calls: { maps: unknown[]; geocodes: unknown[]; positions: unknown[]; pans: unknown[] } = {
+  maps: [],
+  geocodes: [],
+  positions: [],
+  pans: [],
+};
+// Listeners the map registers, so a test can click the map as a user would.
+const listeners: Record<string, (e: unknown) => void> = {};
+let markerAt: { lat: () => number; lng: () => number } | undefined;
 const latLng = (lat: number, lng: number) => ({ lat: () => lat, lng: () => lng });
 const stub = {
   Map: class {
     constructor(_el: unknown, options: unknown) {
       calls.maps.push(options);
     }
-    addListener() {}
-    panTo() {}
+    addListener(name: string, fn: (e: unknown) => void) {
+      listeners[`map:${name}`] = fn;
+    }
+    panTo(p: unknown) {
+      calls.pans.push(p);
+    }
     setZoom() {}
     getBounds() {
       return undefined;
@@ -24,12 +37,17 @@ const stub = {
     constructor(options: { position?: unknown }) {
       calls.positions.push(options.position);
     }
-    addListener() {}
-    setPosition(p: unknown) {
+    addListener(name: string, fn: (e: unknown) => void) {
+      listeners[`marker:${name}`] = fn;
+    }
+    setPosition(p: { lat: number | (() => number); lng: number | (() => number) }) {
       calls.positions.push(p);
+      const lat = typeof p.lat === 'function' ? p.lat() : p.lat;
+      const lng = typeof p.lng === 'function' ? p.lng() : p.lng;
+      markerAt = latLng(lat, lng);
     }
     getPosition() {
-      return undefined;
+      return markerAt;
     }
     setMap() {}
   },
@@ -51,11 +69,20 @@ const stub = {
     }
   },
 };
-vi.mock('./loadGoogleMaps', () => ({ loadGoogleMaps: () => Promise.resolve(stub) }));
+let loadResult: () => Promise<unknown> = () => Promise.resolve(stub);
+let authFailure: (() => void) | undefined;
+vi.mock('./loadGoogleMaps', () => ({
+  loadGoogleMaps: () => loadResult(),
+  onMapsAuthFailure: (fn: () => void) => {
+    authFailure = fn;
+    return () => undefined;
+  },
+  MapsKeyChangedError: class extends Error {},
+}));
 
 function renderMap(props: Partial<LocationMapProps>, key: string | null = 'browser-key') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(['locations', 'map-settings'], {
+  client.setQueryData(['map-settings'], {
     mapsApiKey: key,
     startLatitude: 32.7767,
     startLongitude: -96.797,
@@ -71,6 +98,10 @@ beforeEach(() => {
   calls.maps = [];
   calls.geocodes = [];
   calls.positions = [];
+  calls.pans = [];
+  markerAt = undefined;
+  loadResult = () => Promise.resolve(stub);
+  authFailure = undefined;
 });
 
 describe('the location map', () => {
@@ -121,5 +152,62 @@ describe('the location map', () => {
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search for an address' }), 'x{Escape}');
     expect(onWindowKey.mock.calls.some(([e]) => (e as KeyboardEvent).key === 'Escape')).toBe(false);
     window.removeEventListener('keydown', onWindowKey);
+  });
+
+  it('a click on the map moves the pin and fills the form, without panning the map under the click', async () => {
+    const picked: PickedPlace[] = [];
+    function Host() {
+      // The form writes the picked point back rounded to six decimals, as LocationFields does.
+      const [coordinates, setCoordinates] = useState('');
+      return (
+        <LocationMapSection
+          formId="loc"
+          isReadOnly={false}
+          coordinates={coordinates}
+          title="the new location"
+          onPlace={(p) => {
+            picked.push(p);
+            if (p.lat !== undefined && p.lng !== undefined) setCoordinates(formatCoordinates(p.lat, p.lng));
+          }}
+        />
+      );
+    }
+    const client = new QueryClient();
+    client.setQueryData(['map-settings'], { mapsApiKey: 'k', startLatitude: 32.7, startLongitude: -96.7 });
+    render(
+      <QueryClientProvider client={client}>
+        <Host />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Pick from map' }));
+    await waitFor(() => expect(listeners['map:click']).toBeDefined());
+    act(() => listeners['map:click']?.({ latLng: latLng(33.01914567, -96.69831234) }));
+    await waitFor(() => expect(picked).toHaveLength(1));
+    expect(picked[0]).toMatchObject({ lat: 33.01914567, lng: -96.69831234 });
+    // The rounded coordinates coming back must not pan the map away from where the user clicked.
+    await waitFor(() => expect(screen.getByText(/Address filled from the map/)).toBeInTheDocument());
+    expect(calls.pans).toEqual([]);
+  });
+
+  it('says why the map failed under its button, which keeps focus, and Try again loads it afresh', async () => {
+    loadResult = () => Promise.reject(new Error('blocked'));
+    renderMap({ coordinates: '33.0191, -96.6983' });
+    const toggle = screen.getByRole('button', { name: 'Show map' });
+    await userEvent.click(toggle);
+    expect(await screen.findByRole('alert')).toHaveTextContent('The map could not be loaded');
+    expect(toggle).toHaveFocus();
+
+    loadResult = () => Promise.resolve(stub);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('region', { name: 'Map of 909 E 14th St' })).toBeInTheDocument();
+    await waitFor(() => expect(calls.maps).toHaveLength(1));
+  });
+
+  it("says so when Google refuses the jurisdiction's key after loading", async () => {
+    renderMap({ coordinates: '33.0191, -96.6983' });
+    await userEvent.click(screen.getByRole('button', { name: 'Show map' }));
+    await waitFor(() => expect(authFailure).toBeDefined());
+    act(() => authFailure?.());
+    expect(await screen.findByRole('alert')).toHaveTextContent("Google refused this jurisdiction's Maps key");
   });
 });

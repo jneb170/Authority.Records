@@ -252,14 +252,14 @@ address: keyboard and screen-reader users type the fields.
 - **Keyboard**: Escape inside the map's search box and its suggestions is left to them (the
   Release and Cancel shortcuts ignore it there); the map container has a label; Google's
   own axe findings, if any, go into the crawl's baseline with a reason.
-- **Built in PR 4** with `GET /locations/map-settings` (`location.read`): the key (the
+- **Built in PR 3** with `GET /locations/map-settings` (`location.read`): the key (the
   section is not shown without one, as on the Blazor page) and the agency's start point.
   Two choices changed from the plan above, both recorded under Decisions:
   - **The search is our own labelled field and a Find button**, geocoded by Google's
     `Geocoder`, rather than Google's `PlaceAutocompleteElement`. That element draws its own
     input inside Google's markup, where our label, error wiring and keyboard handling cannot
-    reach; ours is keyboard-first and passes the axe checks. Enter in it searches, Escape
-    stays in it. There are no suggestions while typing; Find picks Google's best match.
+    reach; ours is keyboard-first and passes the axe checks. Enter in it searches, and
+    Escape anywhere in the map stays there. There are no suggestions while typing; Find picks Google's best match.
   - **The pin is `google.maps.Marker`**, not `AdvancedMarkerElement`, which needs a map id
     no setting provides yet. `Marker` is deprecated (a console warning, not an error) but
     supported; moving to `AdvancedMarkerElement` is a follow-up once a map id setting exists.
@@ -274,15 +274,15 @@ change `/api/v1`; each goes to the conductor for the API track.
 
 | Gap | Blazor source | Needed for | Planned in |
 |---|---|---|---|
-| The map key and start point. Blazor gives the key only to the location pages and the location search modal, while `GET /agency/settings` needs only `config.read`, which every role holds. So: served to `location.read` holders only (its own route, such as `GET /locations/map-settings`, or a field filled only for them), `null` when the jurisdiction has none; the start point from `MapStartCoordinates`, code default 39.8283, -98.5795, whose validation 1.26 owns; and the map id `AdvancedMarkerElement` needs | `IGoogleMapsConfigService`, `ConfigurationKeys.MapStartCoordinates` | the map (PR 4) | On `master` (#262): `GET /locations/map-settings`; used by the map (PR 4) |
+| The map key and start point. Blazor gives the key only to the location pages and the location search modal, while `GET /agency/settings` needs only `config.read`, which every role holds. So: served to `location.read` holders only (its own route, such as `GET /locations/map-settings`, or a field filled only for them), `null` when the jurisdiction has none; the start point from `MapStartCoordinates`, code default 39.8283, -98.5795, whose validation 1.26 owns; and the map id `AdvancedMarkerElement` needs | `IGoogleMapsConfigService`, `ConfigurationKeys.MapStartCoordinates` | the map (PR 3) | On `master` (#262): `GET /locations/map-settings`; used by the map (PR 3) |
 | Response schemas on `POST /locations` (201 `LocationDto` or `CreatedRecordResponse`) and `PUT /locations/{id}` (200 `LocationDto`, 204), as `IncidentApiEndpoints.cs` has them | – | typed create and save answers; until then `api.ts` checks the answer at run time | On `master` (#241); the 201 that carries only `{ recordNumber }` is still undocumented, so `api.ts` keeps its run-time check |
-| Soft delete `DELETE /locations/{id}` and `POST /{id}/restore` | `SoftDeleteLocationCommand`, `RestoreLocationCommand` | Delete on the record | On `master` (#241); the screens use it in the next PR |
-| Lock takeover `POST /locations/{id}/lock/take-over` | `TakeOverLocationLockCommand` | takeover in the lock banner | On `master` (#241); the screens use it in the next PR |
-| Read by record number `GET /locations/by-number/{n}` | `GetLocationByRecordNumberQuery` | a typed record # or a classic URL | On `master` (#241); the screens use it in the next PR |
+| Soft delete `DELETE /locations/{id}` and `POST /{id}/restore` | `SoftDeleteLocationCommand`, `RestoreLocationCommand` | Delete on the record | On `master` (#241); used in PR 3 |
+| Lock takeover `POST /locations/{id}/lock/take-over` | `TakeOverLocationLockCommand` | takeover in the lock banner | On `master` (#241); used in PR 3 |
+| Read by record number `GET /locations/by-number/{n}` | `GetLocationByRecordNumberQuery` | a typed record # or a classic URL | On `master` (#241); used in PR 3 |
 | Relationships `GET /locations/by-number/{n}/relationships` | `GetRecordRelationshipsQuery` | the Relationships tab | 1.25 slice F |
 | A possible-duplicate check for an unsaved location (a POST, as the 1.25 spec chose for checks on unsaved forms, so typed addresses stay out of URLs and logs), matching on normalised parts | – (Blazor has none) | the search before create | Declined by the API track: what counts as the same address is a new matching rule, so it belongs to roadmap 1.12 (Indices track). The `GET /locations` contains-match stays until then |
 | Users' display names: the lock holder on list rows, created by and modified by | `IUserLookupService` | names instead of "another user" | On `master` (#262): `GET /users/display-names`; used in PR 3 |
-| Picklist labels by id across the jurisdiction (inactive and sibling agencies' items) | `GetPicklistItemsByIdsQuery` | labels instead of "Not in your agency's list" | On `master` (#241): `GET /picklist-items?ids=`, labels jurisdiction-wide, retired items included. The screens use it in the next PR |
+| Picklist labels by id across the jurisdiction (inactive and sibling agencies' items) | `GetPicklistItemsByIdsQuery` | labels instead of "Not in your agency's list" | On `master` (#241): `GET /picklist-items?ids=`, labels jurisdiction-wide, retired items included. Used in PR 3 |
 | Filter the list by state code rather than by one agency's item id | – (Blazor has the same limit) | the state filter across the jurisdiction | not planned; noted |
 
 Each gap is shown honestly on screen: a link to the classic page where it does the job, a

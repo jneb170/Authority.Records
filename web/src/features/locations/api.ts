@@ -162,7 +162,8 @@ export const picklistLabelsQuery = (ids: readonly (string | null | undefined)[])
  * (GET /api/v1/locations/map-settings, location.read). Served only to location readers, unlike /agency/settings.
  */
 export const mapSettingsQuery = queryOptions({
-  queryKey: ['locations', 'map-settings'] as const,
+  // Not under locationKeys.all: saving or locking a location must not refetch the map settings.
+  queryKey: ['map-settings'] as const,
   queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/locations/map-settings', { signal })),
   staleTime: 10 * 60_000,
 });

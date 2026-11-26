@@ -44,13 +44,31 @@ describe('a place picked on the map', () => {
     });
   });
 
-  it('clears a direction or street type the picked street does not have', () => {
+  it("replaces the whole street: the old street's number, unit, direction and type do not stick to a new one", () => {
+    // The form held "4521 N Main St, Apt 3"; a click on Elm Avenue returns the route only.
     expect(placeFields({ components: [c(['route'], 'Elm Avenue')] }, lists)).toEqual({
+      streetNumber: '',
+      aptSuite: '',
       streetAddress: 'Elm',
       preDirectionId: '',
       streetTypeId: 'type-Ave',
       postDirectionId: '',
     });
+  });
+
+  it('never touches a picklist field whose list is unavailable (loading, or no picklist.read)', () => {
+    const none = { directions: [], streetTypes: [], states: [], countries: [] };
+    const fields = placeFields(
+      {
+        components: [
+          c(['route'], 'East Plano Parkway'),
+          c(['administrative_area_level_1'], 'Texas', 'TX'),
+          c(['country'], 'United States', 'US'),
+        ],
+      },
+      none,
+    );
+    expect(fields).toEqual({ streetNumber: '', aptSuite: '', streetAddress: 'East Plano Parkway' });
   });
 
   it('leaves out what Google does not return, so those fields keep their values', () => {
@@ -60,7 +78,7 @@ describe('a place picked on the map', () => {
     });
   });
 
-  it('leaves a state the agency has no item for unset rather than guessing', () => {
+  it('leaves the state as it was when the agency has no item for the picked one, rather than guessing', () => {
     expect(placeFields({ components: [c(['administrative_area_level_1'], 'Kansas', 'KS')] }, lists)).toEqual({});
   });
 });
