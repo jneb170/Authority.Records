@@ -28,8 +28,13 @@ internal sealed class AgencyRolePermissions(
     }
 
     public bool IsGranted(Guid agencyId, string permission, Func<string, bool> isInRole)
-        => modules.Allows(agencyId, permission)
-           && RoleNames.All.Any(role => isInRole(role) && For(agencyId, role).Contains(permission));
+        => modules.Allows(agencyId, permission) && RolesGrant(agencyId, permission, isInRole);
+
+    public bool IsGranted(Guid agencyId, Guid userId, string permission, Func<string, bool> isInRole)
+        => RolesGrant(agencyId, permission, isInRole) && modules.Allows(agencyId, userId, permission);
+
+    private bool RolesGrant(Guid agencyId, string permission, Func<string, bool> isInRole)
+        => RoleNames.All.Any(role => isInRole(role) && For(agencyId, role).Contains(permission));
 
     public void Invalidate(Guid agencyId) => cache.Invalidate(agencyId);
 

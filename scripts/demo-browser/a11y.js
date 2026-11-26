@@ -38,8 +38,9 @@ const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 const FAILING = new Set(['serious', 'critical']);
 const VIEWPORTS = [{ name: 'desktop', width: 1280, height: 800 }, { name: 'phone', width: 390, height: 844 }];
 
-// { route, modify?: true, admin?: true, who?: 'anon', clicks?: [selector...], as?: 'label' }. clicks open
-// a dialog or inline form before the check; who: 'anon' checks the page signed out. Record numbers are the fresh-database seed (see run-demo skill).
+// { route, modify?: true, admin?: true, who?: 'anon', clicks?: [selector...], waitFor?: selector, as?: 'label' }.
+// clicks open a dialog or inline form before the check, and waitFor holds the check until that selector shows;
+// who: 'anon' checks the page signed out. Record numbers are the fresh-database seed (see run-demo skill).
 // A row of a React list (incidents, locations) whose record nobody holds, so Modify can take the lock.
 const APP_FREE_ROW = '[role="row"][data-href]:has-text("Not locked")';
 const DEFAULT_PAGES = [
@@ -61,7 +62,10 @@ const DEFAULT_PAGES = [
   { route: '/admin/configurations', admin: true }, { route: '/admin/users', admin: true },
   { route: '/admin/agencies', admin: true }, { route: '/admin/hotkeys', admin: true },
   { route: '/admin/location-settings', admin: true }, { route: '/admin/name-index-settings', admin: true },
-  { route: '/admin/nicknames', admin: true }, { route: '/admin/logs', admin: true },
+  { route: '/admin/nicknames', admin: true },
+  // A fresh database has no nickname pairs until a person search runs, so load them to check the rows too.
+  { route: '/admin/nicknames', admin: true, clicks: ['button:has-text("Add missing standard pairs")'], waitFor: 'button:has-text("Switch off")', as: 'with pairs' },
+  { route: '/admin/logs', admin: true },
   { route: '/admin/read-model-rebuild', admin: true },
   { route: '/Account/Login', as: 'signed out', who: 'anon' },
   // The React front end at /app (Documents/specs/frontend-shell.md), in the system theme the browser asks for:
@@ -242,6 +246,7 @@ async function runAxe(page) {
             await t.page.locator(sel).first().click({ timeout: 10000 });
             await t.page.waitForTimeout(1000);
           }
+          if (p.waitFor) await t.page.locator(p.waitFor).first().waitFor({ timeout: 15000 });
           const violations = await runAxe(t.page);
           results.push({ viewport: vp.name, route: p.route, modify: !!p.modify, as: p.as, key: key(p), path: new URL(t.page.url()).pathname, violations });
           const n = violations.reduce((s, v) => s + v.nodes.length, 0);
