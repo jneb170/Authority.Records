@@ -1,0 +1,161 @@
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Options;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.UI.Services;
+
+namespace Modules.Records.UI.Api;
+
+/// <summary>
+/// Wires the authenticated HTTP API (roadmap 1.25) into the UI host: <see cref="AddRecordsApi"/> for services,
+/// <see cref="UseRecordsApiErrors"/> early in the pipeline, <see cref="MapRecordsApi"/> for the routes.
+/// </summary>
+public static class RecordsApi
+{
+    public static IServiceCollection AddRecordsApi(this IServiceCollection services)
+    {
+        services.AddOptions<ApiOptions>().BindConfiguration(ApiOptions.SectionName);
+
+        AddPrincipalOnlyTenancy(services);
+        ConfigureCookieForApi(services);
+
+        services.Configure<AntiforgeryOptions>(o => o.HeaderName = AntiforgeryHeader.Name);
+
+        services.AddRateLimiter(options =>
+        {
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.OnRejected = async (context, cancellationToken) =>
+            {
+                if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+                    context.HttpContext.Response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                await ApiProblems.Problem(StatusCodes.Status429TooManyRequests, ApiProblems.RateLimitedCode, "Too many sign-in attempts",
+                    "Wait a minute before trying to sign in again.").ExecuteAsync(context.HttpContext);
+            };
+            // One partition per client address. Behind Caddy that is the visitor's address: the container trusts
+            // the proxy's X-Forwarded-For (ASPNETCORE_FORWARDEDHEADERS_ENABLED in deploy/aws/docker-compose.yml).
+            options.AddPolicy(AuthApiEndpoints.SignInRateLimitPolicy, http =>
+            {
+                var limits = http.RequestServices.GetRequiredService<IOptions<ApiOptions>>().Value.SignIn;
+                return RateLimitPartition.GetFixedWindowLimiter(
+                    ClientAddressKey(http.Connection.RemoteIpAddress),
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = Math.Max(1, limits.PermitLimit),
+                        Window = TimeSpan.FromSeconds(Math.Max(1, limits.WindowSeconds)),
+                        QueueLimit = 0,
+                    });
+            });
+        });
+
+        services.AddOpenApi(ApiRoutes.DocumentName, options =>
+        {
+            options.ShouldInclude = description =>
+                description.RelativePath?.StartsWith(ApiRoutes.V1.TrimStart('/') + "/", StringComparison.OrdinalIgnoreCase) == true;
+            options.AddDocumentTransformer((document, _, _) =>
+            {
+                document.Info.Title = "Authority.Records API";
+                document.Info.Version = "v1";
+                document.Info.Description =
+                    "Sign in with POST /api/v1/auth/sign-in (and /sign-in/mfa), using the web app's accounts and second factor. " +
+                    "The session is the web app's cookie. Send the token from GET /api/v1/auth/antiforgery in the " +
+                    $"{AntiforgeryHeader.Name} header on every POST, PUT and DELETE. Errors are problem details with a 'code'.";
+                return Task.CompletedTask;
+            });
+        });
+
+        return services;
+    }
+
+    /// <summary>One key per client: an IPv4 address and its IPv4-mapped IPv6 form are the same client.</summary>
+    internal static string ClientAddressKey(System.Net.IPAddress? address) =>
+        address is null ? "unknown"
+        : address.IsIPv4MappedToIPv6 ? address.MapToIPv4().ToString()
+        : address.ToString();
+
+    /// <summary>
+    /// For API requests the tenant and the user come from the authenticated principal alone (its agency and
+    /// jurisdiction claims): <see cref="HttpTenantProvider"/> and <see cref="HttpCurrentUserContext"/>. Nothing in a
+    /// header, the query string or the body can choose them. Everything else (pages, the Blazor circuit) keeps the
+    /// Blazor-aware providers, which follow the agency the user picked in the header.
+    /// </summary>
+    /// <remarks>
+    /// The choice is made when a request's scope first asks for the service. A circuit's scope is created by the
+    /// <c>/_blazor</c> connection, never by an API request, so a circuit never gets the API providers. A user who
+    /// belongs to several agencies acts in their primary agency through the API; choosing another is later work and
+    /// must come from the credential, not the request.
+    /// </remarks>
+    private static void AddPrincipalOnlyTenancy(IServiceCollection services)
+    {
+        services.AddScoped<BlazorTenantProvider>();
+        services.AddScoped<HttpTenantProvider>();
+        services.AddScoped<ITenantProvider>(sp => IsApi(sp)
+            ? sp.GetRequiredService<HttpTenantProvider>()
+            : sp.GetRequiredService<BlazorTenantProvider>());
+
+        services.AddScoped<BlazorCurrentUserContext>();
+        services.AddScoped<HttpCurrentUserContext>();
+        services.AddScoped<ICurrentUserContext>(sp => IsApi(sp)
+            ? sp.GetRequiredService<HttpCurrentUserContext>()
+            : sp.GetRequiredService<BlazorCurrentUserContext>());
+
+        static bool IsApi(IServiceProvider sp) =>
+            ApiRoutes.IsApiRequest(sp.GetRequiredService<IHttpContextAccessor>().HttpContext);
+    }
+
+    /// <summary>
+    /// The Identity application cookie answers an API request with 401 or 403 rather than a redirect to the
+    /// sign-in or access-denied page. The cookie's flags are set explicitly: HttpOnly, SameSite=Lax (a link from
+    /// another site still opens the app signed in; a cross-site POST does not carry it), and Secure whenever the
+    /// request is HTTPS, which in production it always is (Caddy terminates TLS and forwards the scheme).
+    /// </summary>
+    private static void ConfigureCookieForApi(IServiceCollection services)
+    {
+        services.PostConfigure<CookieAuthenticationOptions>(IdentityConstants.ApplicationScheme, options =>
+        {
+            options.Cookie.HttpOnly = true;
+            options.Cookie.SameSite = SameSiteMode.Lax;
+            options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+
+            var toLogin = options.Events.OnRedirectToLogin;
+            var toAccessDenied = options.Events.OnRedirectToAccessDenied;
+            options.Events.OnRedirectToLogin = context =>
+            {
+                if (!ApiRoutes.IsApiRequest(context.HttpContext))
+                    return toLogin(context);
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return Task.CompletedTask;
+            };
+            options.Events.OnRedirectToAccessDenied = context =>
+            {
+                if (!ApiRoutes.IsApiRequest(context.HttpContext))
+                    return toAccessDenied(context);
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return Task.CompletedTask;
+            };
+        });
+    }
+
+    /// <summary>Problem details for every API error. Call after the status code pages middleware and before authentication.</summary>
+    public static IApplicationBuilder UseRecordsApiErrors(this IApplicationBuilder app) =>
+        app.UseWhen(ApiRoutes.IsApiRequest, api => api.UseMiddleware<ApiErrorMiddleware>());
+
+    public static IEndpointRouteBuilder MapRecordsApi(this IEndpointRouteBuilder endpoints)
+    {
+        var api = endpoints.MapGroup(ApiRoutes.V1)
+            .RequireAuthorization()
+            .AddEndpointFilter<ApiAntiforgeryFilter>();
+
+        api.MapAuthApi();
+        api.MapIncidentApi();
+        api.MapLookupApi();
+
+        var document = endpoints.MapOpenApi(ApiRoutes.OpenApiDocumentPattern);
+        if (!endpoints.ServiceProvider.GetRequiredService<IOptions<ApiOptions>>().Value.OpenApiAnonymous)
+            document.RequireAuthorization();
+
+        return endpoints;
+    }
+}

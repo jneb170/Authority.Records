@@ -16,7 +16,7 @@ Authority.Records.sln
 ├── Modules.Records.Application      # Use cases (commands, queries, handlers, DTOs)
 ├── Shared.Infrastructure            # Cross-cutting concerns (EF Core, outbox, identity)
 ├── Modules.Records.UI               # Razor Components UI host (Interactive Server)
-├── Api                              # (Minimal API host — currently unused by UI)
+├── Api                              # Worker host (not deployed); the HTTP API lives in Modules.Records.UI
 ├── Modules.Records.Domain.Tests     # Domain unit tests
 ├── Modules.Records.Application.Tests# Application layer unit tests
 └── Infrastructure.IntegrationTests  # Outbox + EF Core integration tests
@@ -80,7 +80,8 @@ Authority.Records.sln
 
 Key runtime characteristics:
 
-- The UI does **not** call a backend REST API for core workflows. Razor components call scoped UI services, which send MediatR commands and queries in-process.
+- The Blazor UI does **not** call the HTTP API. Razor components call scoped UI services, which send MediatR commands and queries in-process.
+- The authenticated HTTP API (`/api/v1`, roadmap 1.25) is in the same host and sends the same MediatR requests, for a future front end (decision D0), a field client, CAD and outside systems. See "HTTP API" under `Modules.Records.UI`.
 - `AppDbContext.SaveChangesAsync` writes aggregate changes and outbox messages atomically, then dispatches domain events in-process so projections update immediately.
 - Hosted infrastructure services provide retry/replay and maintenance paths independent of the interactive request/circuit path.
 
@@ -415,7 +416,7 @@ Implements `ITenantProvider` by reading `jurisdiction`, `agency`, and `NameIdent
 | `AppDbContext` | Transient | Includes `AuditInterceptor` |
 | `AuthDbContext` | Scoped | ASP.NET Identity |
 | `IApplicationDbContext` | Transient | Delegate to `AppDbContext` |
-| `ITenantProvider` | Scoped | `HttpTenantProvider` (overridden to `BlazorTenantProvider` in UI) |
+| `ITenantProvider` | Scoped | `HttpTenantProvider` (in the UI host: `BlazorTenantProvider` for pages and circuits, `HttpTenantProvider` for `/api` requests) |
 | `IDomainEventDispatcher` | Scoped | `MediatRDomainEventDispatcher` |
 | `OutboxProcessor` | Hosted Service | Background loop |
 | `ILifecyclePolicy<T>` | Scoped | One per aggregate type, wraps `IClosePolicy<T>` |
@@ -441,7 +442,7 @@ Thin wrappers around MediatR `ISender`. Blazor components never reference Mediat
 
 ### Tenant Provider (`BlazorTenantProvider`)
 
-Overrides `HttpTenantProvider` for interactive server circuits. During SignalR-driven component interactions, `IHttpContextAccessor.HttpContext` can be `null`. `BlazorTenantProvider` falls back to `AuthenticationStateProvider` to read claims when the HTTP context is unavailable.
+Overrides `HttpTenantProvider` for pages and interactive server circuits (requests under `/api` keep `HttpTenantProvider`; see "HTTP API" below). During SignalR-driven component interactions, `IHttpContextAccessor.HttpContext` can be `null`. `BlazorTenantProvider` falls back to `AuthenticationStateProvider` to read claims when the HTTP context is unavailable.
 
 ### Pages
 
@@ -477,6 +478,18 @@ Forms for creating independent aggregates and associating them to incidents from
 | `NavMenu` | Application navigation bar with links to Incidents, and a Sign Out button |
 | `RedirectToLogin` | Renders nothing; navigates to `/account/login` when the user is not authenticated |
 
+### HTTP API (`Api/`, roadmap 1.25)
+
+A versioned route group, `/api/v1`, in this host rather than the `Api` project: the front-end decision (`Documents/frontend-stack-decision.md`) wants the app and its API on one origin with same-site cookies, and this host becomes the API and static-file host if Blazor is replaced. `RecordsApi` wires it: `AddRecordsApi` (services), `UseRecordsApiErrors` (pipeline), `MapRecordsApi` (routes).
+
+- **Thin endpoints over MediatR.** `IncidentApiEndpoints`, `LookupApiEndpoints` and `AuthApiEndpoints` send the requests the pages send (`IncidentService`, `NarrativeService`), so `AuthorizationBehavior`, the validators, `LockExpiryBehavior`, `DemoRateLimitBehavior` and the aggregates decide. Endpoints never touch a database context. Responses are the application DTOs; request bodies get small records (`ApiContracts.cs`) only where a MediatR type does not bind cleanly (`IncidentDetails` has `required` members) or would let a client widen a query (charge search never includes other states or inactive rows).
+- **Tenant from the principal.** For a request under `/api`, `ITenantProvider` and `ICurrentUserContext` resolve to the claims-only `HttpTenantProvider` and `HttpCurrentUserContext` (the agency and jurisdiction claims). Pages and circuits keep `BlazorTenantProvider` and `BlazorCurrentUserContext`. A multi-agency user acts in their primary agency through the API.
+- **Sign-in.** `POST /api/v1/auth/sign-in`, then `/sign-in/mfa` for an account with an authenticator: the same accounts, lockout and second factor as the sign-in page, rate-limited per client address (`ApiOptions.SignIn`). An account that must enrol a second factor is refused without a session. The session is the web app's Identity cookie (HttpOnly, SameSite=Lax, Secure over HTTPS); an API request is answered 401 or 403, never redirected. `MfaEnforcementMiddleware` answers any other API request from a session without a second factor with 403.
+- **CSRF.** `ApiAntiforgeryFilter` requires the antiforgery request token (`GET /api/v1/auth/antiforgery`) in the `RequestVerificationToken` header on every unsafe method, sign-in included.
+- **Errors.** `ApiErrorMiddleware` and `ApiProblems` turn every error into problem details with a `code`: validation 400 (errors keyed as FluentValidation names them), unauthenticated 401, `UnauthorizedAccessException` 403, missing or another agency's record 404, lock refusals 409 (naming the holder) and concurrency 409, other domain refusals 422, the demo quota and the sign-in limit 429, anything else 500 with no exception detail. The app's HTML status pages are switched off for `/api`.
+- **OpenAPI.** `GET /api/v1/openapi.json` (Microsoft.AspNetCore.OpenApi). Signed-in users only, unless `Api:OpenApiAnonymous` is set (the committed Development defaults set it).
+- **Tests.** `Modules.Records.UI.Tests/Api` starts the real `Program` with `WebApplicationFactory` over in-memory SQLite.
+
 ### Authentication Pages
 
 Razor Pages (not Blazor components) because they require full HTTP request/response lifecycle:
@@ -497,7 +510,7 @@ Permissions (roadmap 1.3) decide access. `Modules.Records.Application/Abstractio
 
 ### Multi-Tenancy
 
-Every `AggregateRoot` that implements `IMultiTenant` has a `JurisdictionId` property. EF Core global query filters automatically scope all queries to `WHERE JurisdictionId = @CurrentTenantId`. The current tenant is resolved from the `jurisdiction` JWT/cookie claim by `BlazorTenantProvider`.
+Every `AggregateRoot` that implements `IMultiTenant` has a `JurisdictionId` property. EF Core global query filters automatically scope all queries to `WHERE JurisdictionId = @CurrentTenantId`. The current tenant is resolved from the `jurisdiction` cookie claim: by `BlazorTenantProvider` for pages and circuits, by `HttpTenantProvider` for `/api` requests.
 
 ### Pessimistic Record Locking
 
@@ -558,5 +571,5 @@ User clicks "Add Arrest"
 |---|---|
 | `AuditTrailDomainEventHandler` never fires | Registered as `INotificationHandler<IDomainEvent>` but MediatR dispatches using the concrete runtime type, so this handler receives no events. The `AuditTrailEntries` table remains empty. |
 | `Citation` locking | `Citation` implements its own lock fields rather than inheriting from `LockableAggregateRoot<T>`, resulting in inconsistent lock behavior compared to `Incident` and `Arrest`. |
-| No REST API | The `Api` project is not the primary application boundary today. Core operations go through the interactive server UI host directly via MediatR in-process. |
+| HTTP API is a first slice | `/api/v1` covers sign-in, incidents (list, search, read, create, save under the lock, narratives) and the picklist and charge lookups. Persons, locations, the other record types, per-agency client credentials for outside systems, TypeScript types and full audit (1.4) are later work. The `Api` project is a worker host that is not deployed. |
 | Dev seed users only | Hard-coded seed users are intended for local development only; production should provision real users explicitly. |

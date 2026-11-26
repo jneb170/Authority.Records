@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Common;
 using Modules.Records.UI.Middleware;
@@ -57,6 +58,33 @@ public sealed class MfaEnforcementMiddlewareTests
             }), "css/app.css");
 
         var (_, reachedNext) = await RunAsync(PasswordOnly("officer@example.test"), "GET", "/css/app.css", endpoint: asset);
+
+        Assert.True(reachedNext);
+    }
+
+    [Theory]
+    [InlineData("GET", "/api/v1/incidents")]
+    [InlineData("GET", "/api/v1/auth/me")]
+    [InlineData("POST", "/api/v1/incidents")]
+    public async Task PasswordOnlySession_ApiRequest_IsForbiddenWithProblem_NeverRedirected(string method, string path)
+    {
+        var (context, reachedNext) = await RunAsync(PasswordOnly("officer@example.test"), method, path);
+
+        Assert.False(reachedNext);
+        Assert.Equal(StatusCodes.Status403Forbidden, context.Response.StatusCode);
+        Assert.Equal("application/problem+json", context.Response.ContentType);
+        context.Response.Body.Position = 0;
+        Assert.Contains("\"code\":\"mfa-required\"", await new StreamReader(context.Response.Body).ReadToEndAsync());
+    }
+
+    [Theory]
+    [InlineData("POST", "/api/v1/auth/sign-in")]
+    [InlineData("POST", "/api/v1/auth/sign-in/mfa")]
+    [InlineData("POST", "/api/v1/auth/sign-out")]
+    [InlineData("GET", "/api/v1/auth/antiforgery")]
+    public async Task PasswordOnlySession_CanReachApiSignInAndSignOut(string method, string path)
+    {
+        var (_, reachedNext) = await RunAsync(PasswordOnly("officer@example.test"), method, path);
 
         Assert.True(reachedNext);
     }
@@ -135,7 +163,12 @@ public sealed class MfaEnforcementMiddlewareTests
             Options.Create(new SignInSecurityOptions { RequireMfa = requireMfa }),
             configuration);
 
-        var context = new DefaultHttpContext { User = user };
+        var context = new DefaultHttpContext
+        {
+            User = user,
+            RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider(),
+        };
+        context.Response.Body = new MemoryStream();
         context.Request.Method = method;
         context.Request.Path = path;
         context.Request.QueryString = new QueryString(string.IsNullOrEmpty(query) ? null : query);
