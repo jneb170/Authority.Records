@@ -38,7 +38,7 @@ public static class IdentifierLeakAssert
 
     private static readonly Regex WholeTimestamp = new($"^{TimestampPattern}$", RegexOptions.CultureInvariant);
     private static readonly Regex EmbeddedIdOrTimestamp = new(
-        $@"(?<![0-9A-Za-z])(?:{GuidPattern})(?![0-9A-Za-z])|(?<!\d){TimestampPattern}(?!\d)", RegexOptions.CultureInvariant);
+        $@"(?<![0-9A-Za-z])(?:{GuidPattern}|{TimestampPattern})(?![0-9A-Za-z])", RegexOptions.CultureInvariant);
 
     /// <summary>
     /// The forms a Social Security number can leak in: as written, its nine digits, its last four

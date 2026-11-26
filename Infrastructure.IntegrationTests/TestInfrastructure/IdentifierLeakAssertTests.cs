@@ -51,6 +51,7 @@ public sealed class IdentifierLeakAssertTests
     [InlineData("""{ "OccurredOnUtc": "212-55-1234" }""")]
     [InlineData("""{ "Note": "00001234-0000-4000-8000-000000000000 1234" }""")] // beside a GUID
     [InlineData("""{ "Note": "2026-11-26T12:00:00Z 212" }""")] // beside a timestamp
+    [InlineData("""{ "Note": "x2026-11-26T12:00:00.1234567Zy" }""")] // not a timestamp: letters touch it
     [InlineData("""{ "Note": "000000001234-0000-4000-8000-000000000000" }""")] // not a GUID: a group too long
     [InlineData("""{ "Url": "/mugshots/000012340000400080002125512340001" }""")] // not a compact GUID: 33 hex digits
     [InlineData("""{ "Url": "/mugshots/00001234000040008000212551234000 1234" }""")] // beside a compact GUID
