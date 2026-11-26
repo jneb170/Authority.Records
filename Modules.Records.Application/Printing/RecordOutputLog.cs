@@ -19,8 +19,11 @@ namespace Modules.Records.Application.Printing;
 /// <c>RecordOutputRecordedDomainEvent</c> becomes the audit entry inside <c>AppDbContext.SaveChangesAsync</c>, as
 /// every domain event does; there is no handler.
 /// </remarks>
-public sealed class RecordOutputLog(IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider timeZones)
+public sealed class RecordOutputLog(
+    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider timeZones, TimeProvider? clock = null)
 {
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+
     private const int MaxRetries = 5;
 
     /// <summary>The output being recorded: its number and the moment, in UTC and in the agency's zone.</summary>
@@ -32,7 +35,8 @@ public sealed class RecordOutputLog(IApplicationDbContext db, ITenantProvider te
     /// <summary>
     /// Reserves the next number in its own save, as record numbers are (a number skipped by a later failure is
     /// harmless; a number used twice is not). The year is the agency's, not UTC's, so a print on 31 December at
-    /// 7 p.m. in Texas is numbered in that year.
+    /// 7 p.m. in Texas is numbered in that year. Call it before making any other change on the context: its save
+    /// commits whatever the context already tracks.
     /// </summary>
     public async Task<Reservation> ReserveAsync(CancellationToken cancellationToken)
     {
@@ -41,7 +45,7 @@ public sealed class RecordOutputLog(IApplicationDbContext db, ITenantProvider te
         if (agencyId == Guid.Empty)
             throw new UnauthorizedAccessException("Printing and exporting records needs an agency.");
 
-        var now = DateTime.UtcNow;
+        var now = _clock.GetUtcNow().UtcDateTime;
         var year = TimeZoneInfo.ConvertTimeFromUtc(now, timeZones.GetTimeZone(agencyId)).Year;
 
         AgencySequenceCounter? counter = null;

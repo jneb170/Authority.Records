@@ -2,6 +2,7 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
 
@@ -10,10 +11,11 @@ namespace Modules.Records.Application.Printing.Commands;
 /// <summary>
 /// Sets the image printed at the top of the caller's agency's reports (1.7). The file goes to the mugshot storage
 /// under a key the server chooses; nothing a client sends names where it is stored. PNG or JPEG only, recognised
-/// by the file's first bytes, at most <see cref="AgencyPrintLogo.MaxBytes"/>.
+/// by the file's first bytes, at most <see cref="AgencyPrintLogo.MaxBytes"/>. Exempt from the demo account's
+/// text-calibrated write-size cap, as a mugshot upload is: the validator enforces the image's own limit.
 /// </summary>
 [RequiresPermission(Permissions.AdminConfig)]
-public sealed record SetAgencyPrintLogoCommand(byte[] Content) : IRequest;
+public sealed record SetAgencyPrintLogoCommand(byte[] Content) : IRequest, IExemptFromDemoWriteSizeLimit;
 
 /// <summary>Removes the caller's agency's print logo, if it has one.</summary>
 [RequiresPermission(Permissions.AdminConfig)]
@@ -84,12 +86,14 @@ public sealed class SetAgencyPrintLogoHandler(
         }
         catch
         {
-            await storage.DeleteAsync(saved.StoragePath, cancellationToken);
+            // Not the request's token: a cancelled request must still remove the file it stored.
+            await storage.DeleteAsync(saved.StoragePath, CancellationToken.None);
             throw;
         }
 
+        // The change is committed: the old file goes whether or not the caller has since given up.
         if (previous is not null)
-            await storage.DeleteAsync(previous, cancellationToken);
+            await storage.DeleteAsync(previous, CancellationToken.None);
     }
 
     internal static Guid AgencyOf(ITenantProvider tenant)
@@ -114,7 +118,7 @@ public sealed class RemoveAgencyPrintLogoHandler(
             return;
 
         await db.SaveChangesAsync(cancellationToken);
-        await storage.DeleteAsync(previous, cancellationToken);
+        await storage.DeleteAsync(previous, CancellationToken.None);
     }
 }
 

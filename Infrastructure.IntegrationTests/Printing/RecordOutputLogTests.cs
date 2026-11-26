@@ -88,14 +88,17 @@ public sealed class RecordOutputLogTests : IDisposable
         Assert.Equal([1, 2, 1], new[] { a1, a2, b1 });
     }
 
-    [Fact]
-    public async Task The_year_is_the_agencys_not_UTCs()
+    [Theory]
+    [InlineData("2026-12-31T23:30:00Z", "Pacific/Kiritimati", 2027)] // already 1 January there
+    [InlineData("2027-01-01T03:00:00Z", "America/Chicago", 2026)]    // still 31 December, 9 p.m.
+    public async Task The_year_is_the_agencys_not_UTCs(string utc, string zone, int expectedYear)
     {
-        // Whatever the moment, the reservation's year is the year in the agency's zone at that moment.
         await using var db = CreateContext();
-        var zone = TimeZoneInfo.FindSystemTimeZoneById("Pacific/Kiritimati");
-        var reservation = await new RecordOutputLog(db, _tenant, new FixedZone(zone)).ReserveAsync(CancellationToken.None);
-        Assert.Equal(TimeZoneInfo.ConvertTimeFromUtc(reservation.AtUtc, zone).Year, reservation.Year);
+        var clock = new FixedClock(DateTimeOffset.Parse(utc, System.Globalization.CultureInfo.InvariantCulture));
+        var reservation = await new RecordOutputLog(db, _tenant, new FixedZone(TimeZoneInfo.FindSystemTimeZoneById(zone)), clock)
+            .ReserveAsync(CancellationToken.None);
+        Assert.Equal(expectedYear, reservation.Year);
+        Assert.Equal(expectedYear, (await db.AgencySequenceCounters.SingleAsync()).Year);
     }
 
     [Fact]
@@ -233,6 +236,11 @@ public sealed class RecordOutputLogTests : IDisposable
         public Guid GetAgencyId() => AgencyId;
         public Guid GetUserId() => UserId;
         public void SetJurisdictionId(Guid jurisdictionId) { }
+    }
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
     }
 
     private sealed class FixedZone(TimeZoneInfo zone) : IAgencyTimeZoneProvider
