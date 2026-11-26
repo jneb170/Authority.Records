@@ -1,6 +1,7 @@
 using System.Reflection;
 using MediatR;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Commands.TakeOverArrestLock;
 using Modules.Records.Application.Citations.Commands.TakeOverCitationLock;
 using Modules.Records.Application.Incidents.Commands.TakeOverIncidentLock;
@@ -21,6 +22,7 @@ namespace Modules.Records.Application.Common.Locks.CanTakeOverRecordLock;
 /// find. <see cref="CanTakeOverLocks.CanTakeOverLocksQuery"/> answers the roles alone.
 /// </summary>
 [RequiresPermission(Permissions.RecordsRead)]
+[Audited(AuditKind.Reference)]
 public sealed record CanTakeOverRecordLockQuery(LockableRecord Record, Guid RecordId) : IRequest<bool>;
 
 public sealed class CanTakeOverRecordLockHandler(
