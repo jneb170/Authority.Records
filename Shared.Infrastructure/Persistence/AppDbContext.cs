@@ -122,6 +122,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<AgencyRole> AgencyRoles => Set<AgencyRole>();
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => Set<AgencySequenceCounter>();
 
+    public DbSet<IncidentContributor> IncidentContributors => Set<IncidentContributor>();
+
     public DbSet<PicklistItem> PicklistItems => Set<PicklistItem>();
     public DbSet<PicklistSetting> PicklistSettings => Set<PicklistSetting>();
 
@@ -162,6 +164,16 @@ public class AppDbContext : DbContext, IApplicationDbContext
         return SaveChangesAsync().GetAwaiter().GetResult();
     }
 
+    private string? _reviewFreezeExemption;
+
+    /// <inheritdoc />
+    public void ExemptNextSaveFromReviewFreeze(string exemption)
+    {
+        if (!ReviewFreezeExemptions.All.Contains(exemption))
+            throw new ArgumentException($"Unknown review freeze exemption: {exemption}.", nameof(exemption));
+        _reviewFreezeExemption = exemption;
+    }
+
     /// <summary>
     /// Asynchronously saves all changes made in this context to the underlying database, while collecting
     /// domain events from aggregate roots and storing them in the outbox for reliable processing.
@@ -183,6 +195,13 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// written to the database.</returns>
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
+        // Roadmap 1.1: refuse changes to a report waiting for review and record who changed each report, before
+        // anything else so a refused save writes nothing. It does not move the incident's concurrency token (see
+        // the spec's "Built differently": a child write committing in the same instant as a submit is a known gap).
+        var exemption = _reviewFreezeExemption;
+        _reviewFreezeExemption = null;
+        await IncidentReviewFreeze.ApplyAsync(this, TryGetCurrentUserId(), exemption, cancellationToken);
+
         UpdateRowVersions();
         AssignSqliteRecordNumbers();
         Guid? tenantId = null;
@@ -668,6 +687,13 @@ public class AppDbContext : DbContext, IApplicationDbContext
         // Not an AggregateRoot either.
         modelBuilder.Entity<NameDuplicateScanState>()
             .HasQueryFilter(c => c.JurisdictionId == CurrentTenantId);
+
+        // Who changed each incident report (roadmap 1.1): not an AggregateRoot, so it gets the jurisdiction and
+        // agency filters of the incident it belongs to by hand, named as theirs are.
+        modelBuilder.Entity<IncidentContributor>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<IncidentContributor>()
+            .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
 
         // Property items are a shared index, but an item that cannot be told apart from others like
         // it (cash, loose drugs) is the entering agency's only (roadmap 1.10, D6). Named Agency so

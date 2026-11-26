@@ -377,7 +377,7 @@ internal sealed class ProjectionUpdateTestDbContext(DbContextOptions<ProjectionU
     public DbSet<NameReadModel> NameReadModels { get; set; } = null!;
     public DbSet<Arrest> Arrests { get; set; } = null!;
 
-    public DbSet<Incident> Incidents => throw new NotImplementedException();
+    public DbSet<Incident> Incidents => Set<Incident>();
     public IQueryable<Incident> AllIncidentsWithDeleted => throw new NotImplementedException();
     public DbSet<ArrestNameSnapshot> ArrestNameSnapshots => throw new NotImplementedException();
     public DbSet<Citation> Citations => throw new NotImplementedException();
@@ -422,6 +422,7 @@ internal sealed class ProjectionUpdateTestDbContext(DbContextOptions<ProjectionU
     public DbSet<AgencyConfiguration> AgencyConfigurations => throw new NotImplementedException();
     public DbSet<AgencyRole> AgencyRoles => throw new NotImplementedException();
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => throw new NotImplementedException();
+    public DbSet<IncidentContributor> IncidentContributors => throw new NotImplementedException();
     public DbSet<PicklistItem> PicklistItems => throw new NotImplementedException();
     public DbSet<PicklistSetting> PicklistSettings => throw new NotImplementedException();
     public DbSet<NameInvolvement> NameInvolvements => throw new NotImplementedException();
@@ -454,6 +455,19 @@ internal sealed class ProjectionUpdateTestDbContext(DbContextOptions<ProjectionU
         {
             b.HasKey(x => x.Id);
             b.Ignore(x => x.DomainEvents);
+        });
+        // The projection copies the incident's review state (roadmap 1.1); only its own columns are needed.
+        modelBuilder.Entity<Incident>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Ignore(x => x.DomainEvents);
+            b.Ignore(x => x.Details);
+            b.Ignore(x => x.Offenses);
+            b.Ignore(x => x.Victims);
+            b.Ignore(x => x.Offenders);
+            b.Ignore(x => x.Reviews);
+            b.Ignore(x => x.PendingReview);
+            b.Ignore(x => x.LatestReview);
         });
     }
 }
