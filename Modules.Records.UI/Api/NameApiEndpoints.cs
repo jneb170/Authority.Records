@@ -6,11 +6,13 @@ using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Names.Commands.AcquireNameLock;
 using Modules.Records.Application.Names.Commands.ReleaseNameLock;
 using Modules.Records.Application.Names.Commands.RenewNameLock;
+using Modules.Records.Application.Names.Commands.RestoreName;
+using Modules.Records.Application.Names.Commands.SoftDeleteName;
+using Modules.Records.Application.Names.Commands.TakeOverNameLock;
 using Modules.Records.Application.Names.Queries.GetNameById;
 using Modules.Records.Application.Names.Queries.GetNameByRecordNumber;
 using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Names.Queries.SearchNames;
-using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.UI.Helpers;
 
 namespace Modules.Records.UI.Api;
@@ -24,7 +26,7 @@ namespace Modules.Records.UI.Api;
 /// <remarks>
 /// Creating or editing a name that matches an existing one is a 409 with the candidates (see
 /// <see cref="ApiProblems"/>). Aliases, identifiers, addresses, scars and the other profile items, merging and
-/// mugshots are not in this slice.
+/// mugshots are not in this slice. A name can be deleted and restored, and its lock taken over.
 /// <para>A stored SSN is never sent in full (issue #121): every name in a response carries it masked
 /// (<c>***-**-1234</c>), as the Names pages show it. A save that sends that masked value back keeps the stored
 /// number, as the page's SSN field does until the user replaces it.</para>
@@ -39,28 +41,38 @@ public static class NameApiEndpoints
             .WithSummary("One page of the jurisdiction's names, filtered and sorted as on the Names list")
             .WithDescription($"Every filter is optional; nameContains matches the last or business, first and middle names. "
                 + $"pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400. Names merged into another record are left out.");
-        names.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName)
+        names.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<NameDto>()
             .WithSummary("One name. A name merged into another still opens and says which (mergedIntoNameId)");
+        names.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync).Produces<NameDto>()
+            .WithSummary("One name, by its record number (the number in the Names pages' addresses)");
         names.MapPost("/matches", FindMatchesAsync)
             .WithSummary("Search before create: existing names that may be this person or business, best first, with the evidence")
             .WithDescription("A POST so that an SSN or licence number never travels in a URL. Nothing is created or changed.");
-        names.MapPost("/", CreateAsync)
+        names.MapPost("/", CreateAsync).Produces<CreateNameResponse>(StatusCodes.Status201Created).Produces<CreateNameResponse>()
             .WithSummary("Create a name (201), or answer with the existing record automatic linking used (200)")
             .WithDescription("A strong match with an existing name is a 409 (name.possible-duplicate) listing the candidates; "
                 + "send again with reviewedMatchNameIds, and notDuplicateReason when reasonRequired. "
                 + "name.duplicate-blocked means the existing record has to be used.");
-        names.MapPut("/{id:guid}", SaveAsync)
+        names.MapPut("/{id:guid}", SaveAsync).Produces<NameDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Save the name's details (requires the lock while someone else may hold it)")
             .WithDescription("Replaces every field in the body; a field left out is cleared. Send back the masked SSN a read returned "
                 + "(***-**-1234) to keep the stored number; leaving socialSecurityNumber out clears it. A business holds no person-only details. "
                 + "An edit that makes the name match another is a 409, as on create.");
 
-        names.MapPost("/{id:guid}/lock", AcquireLockAsync)
+        names.MapDelete("/{id:guid}", DeleteAsync).Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Delete the name (it can be restored)");
+        names.MapPost("/{id:guid}/restore", RestoreAsync).Produces<NameDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Restore a deleted name");
+
+        names.MapPost("/{id:guid}/lock", AcquireLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Acquire the name's edit lock");
-        names.MapPost("/{id:guid}/lock/renew", RenewLockAsync)
+        names.MapPost("/{id:guid}/lock/renew", RenewLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Renew the edit lock you hold");
-        names.MapDelete("/{id:guid}/lock", ReleaseLockAsync)
+        names.MapDelete("/{id:guid}/lock", ReleaseLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Release the edit lock you hold");
+        names.MapPost("/{id:guid}/lock/take-over", TakeOverLockAsync).Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Take over another user's live lock on the name, with the reason")
+            .WithDescription("Allowed where the agency's lock takeover setting includes one of your roles and you may edit names.");
 
         return names;
     }
@@ -80,6 +92,11 @@ public static class NameApiEndpoints
 
     private static async Task<IResult> GetAsync(Guid id, ISender sender, CancellationToken ct) =>
         await sender.Send(new GetNameByIdQuery(id), ct) is { } name
+            ? TypedResults.Ok(MaskSsn(name))
+            : ApiProblems.NotFound("name", "jurisdiction");
+
+    private static async Task<IResult> GetByRecordNumberAsync(long recordNumber, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetNameByRecordNumberQuery(recordNumber), ct) is { } name
             ? TypedResults.Ok(MaskSsn(name))
             : ApiProblems.NotFound("name", "jurisdiction");
 
@@ -123,20 +140,18 @@ public static class NameApiEndpoints
                 command = command with { SocialSecurityNumber = stored.SocialSecurityNumber };
         }
 
-        try
-        {
-            await sender.Send(command, ct);
-        }
-        catch (DomainException ex) when (ApiProblems.IsLockConflict(ex))
-        {
-            return await ApiRecordWrites.LockConflictAsync(ex, Locked(id, sender), users, user, ct);
-        }
-
-        // Saved. A role that may write but not read gets 204 rather than a 403 for a change that was made.
-        return await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetNameByIdQuery(id), ct)) is { } saved
-            ? TypedResults.Ok(MaskSsn(saved))
-            : TypedResults.NoContent();
+        return await ChangeAsync(command, id, sender, users, user, ct);
     }
+
+    private static Task<IResult> RestoreAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ChangeAsync(new RestoreNameCommand(id), id, sender, users, user, ct);
+
+    private static Task<IResult> DeleteAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.SendAsync(new SoftDeleteNameCommand(id), Locked(id, sender), sender, users, user, ct);
+
+    /// <summary>A change, then the name read back with its SSN masked (204 for a role that may change names but not read them).</summary>
+    private static Task<IResult> ChangeAsync(IRequest command, Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.ChangeAsync(command, Locked(id, sender), c => sender.Send(new GetNameByIdQuery(id), c), sender, users, user, ct, MaskSsn);
 
     private const string MaskedSsnPrefix = "***-**-";
 
@@ -146,15 +161,18 @@ public static class NameApiEndpoints
         : name with { SocialSecurityNumber = SsnMask.Mask(name.SocialSecurityNumber) };
 
     private static Task<IResult> AcquireLockAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        ApiRecordWrites.LockStepAsync(new AcquireNameLockCommand(id), Locked(id, sender), sender, users, user, ct);
+        ApiRecordWrites.SendAsync(new AcquireNameLockCommand(id), Locked(id, sender), sender, users, user, ct);
 
     private static Task<IResult> RenewLockAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        ApiRecordWrites.LockStepAsync(new RenewNameLockCommand(id), Locked(id, sender), sender, users, user, ct);
+        ApiRecordWrites.SendAsync(new RenewNameLockCommand(id), Locked(id, sender), sender, users, user, ct);
 
     private static Task<IResult> ReleaseLockAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        ApiRecordWrites.LockStepAsync(new ReleaseNameLockCommand(id), Locked(id, sender), sender, users, user, ct);
+        ApiRecordWrites.SendAsync(new ReleaseNameLockCommand(id), Locked(id, sender), sender, users, user, ct);
 
-    private static LockedRecord Locked(Guid id, ISender sender) => new("name", async ct =>
+    private static Task<IResult> TakeOverLockAsync(Guid id, ReasonRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.SendAsync(new TakeOverNameLockCommand(id, request.Reason ?? string.Empty), Locked(id, sender), sender, users, user, ct);
+
+    private static LockedRecord Locked(Guid id, ISender sender) => new("name", id, async ct =>
         await sender.Send(new GetNameByIdQuery(id), ct) is { } name
             ? new LockState(name.IsLocked, name.LockedByUserId)
             : null, "jurisdiction");

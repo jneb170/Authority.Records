@@ -12,6 +12,9 @@ using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Narratives.Commands.ReleaseNarrativeLock;
 using Modules.Records.Application.Narratives.Commands.RestoreNarrative;
 using Modules.Records.Application.Narratives.Commands.SoftDeleteNarrative;
+using Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent;
+using Modules.Records.Application.Cases.Commands.OpenCase;
+using Modules.Records.Application.Cases.Commands.AssignCase;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
 using Modules.Records.Domain.Common;
@@ -136,6 +139,14 @@ public sealed partial class CaseManagementFlowTests
             new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Late addition", "Text")));
         Assert.Equal("incident.narrative.closed", refused.Code);
 
+        // Supplements on a closed report are the case's: written from the case page by its primary investigator or
+        // a supervisor. The reporting officer works neither, so the command refuses them as the page does.
+        var notOnTheCase = await Assert.ThrowsAsync<DomainException>(() => Send(
+            new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Follow-up", "Canvass done", AsSupplement: true)));
+        Assert.Equal("incident.supplement.case", notOnTheCase.Code);
+
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        await Send(new OpenCaseCommand(incident.Id)); // opened with the report already, unless the agency opens cases by hand
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Follow-up", "Canvass done", AsSupplement: true));
 
         var narratives = await Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id));
@@ -143,12 +154,180 @@ public sealed partial class CaseManagementFlowTests
             [("Initial report", false), ("Follow-up", true)],
             narratives.Select(n => (n.Title, n.IsSupplement)).ToList());
 
-        // The original report narrative is frozen; the supplement can still be edited.
+        // The original report narrative is frozen; the supplement can still be edited by the one who wrote it.
         var original = narratives.Single(n => !n.IsSupplement);
         var supplement = narratives.Single(n => n.IsSupplement);
         var editOriginal = await Assert.ThrowsAsync<DomainException>(() => Send(new AcquireNarrativeLockCommand(original.Id)));
         Assert.Equal("incident.narrative.closed", editOriginal.Code);
         await Send(new AcquireNarrativeLockCommand(supplement.Id));
+    }
+
+    [Fact]
+    public async Task The_cases_primary_investigator_writes_supplements_and_another_investigator_does_not()
+    {
+        var incident = await CreateDraftIncidentAsync();
+        await CompleteAsync(incident.Id);
+        await Send(new OpenIncidentCommand(incident.Id));
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        var caseId = await Send(new OpenCaseCommand(incident.Id));
+        await Send(new AssignCaseCommand(caseId, DetectiveA, null, "Property crimes rotation"));
+
+        // Neither investigator holds case.supervise: only the case's primary investigator may write a supplement.
+        ActAs(DetectiveB, AgencyA, RoleNames.Investigator);
+        Assert.Equal("incident.supplement.case", (await Assert.ThrowsAsync<DomainException>(() => Send(
+            new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Follow-up", "Not my case", AsSupplement: true)))).Code);
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Follow-up", "Canvass done", AsSupplement: true));
+        var supplement = (await Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id))).Single(n => n.IsSupplement);
+
+        // Once the report is closed, the primary investigator keeps editing their own supplement; the other does not.
+        ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
+        await Send(new CloseIncidentCommand(incident.Id));
+        ActAs(DetectiveB, AgencyA, RoleNames.Investigator);
+        Assert.Equal("incident.supplement.case", (await Assert.ThrowsAsync<DomainException>(() => Send(
+            new UpdateNarrativeContentCommand(supplement.Id, "Follow-up", "Rewritten")))).Code);
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        await Send(new UpdateNarrativeContentCommand(supplement.Id, "Follow-up", "Canvass done; no witnesses"));
+    }
+
+    [Fact]
+    public async Task A_supplement_on_a_closed_report_is_changed_only_by_its_author_and_never_deleted()
+    {
+        var incident = await CreateClosedIncidentAsync();
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        await Send(new OpenCaseCommand(incident.Id));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Follow-up", "Canvass done", AsSupplement: true));
+        var supplement = (await Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id))).Single(n => n.IsSupplement);
+
+        // Another supervisor works the case too, but did not write this supplement.
+        ActAs(Guid.NewGuid(), AgencyA, RoleNames.Supervisor);
+        var notTheAuthor = await Assert.ThrowsAsync<DomainException>(() => Send(
+            new UpdateNarrativeContentCommand(supplement.Id, "Follow-up", "Rewritten by someone else")));
+        Assert.Equal("incident.supplement.author", notTheAuthor.Code);
+        Assert.Equal("incident.supplement.author",
+            (await Assert.ThrowsAsync<DomainException>(() => Send(new AcquireNarrativeLockCommand(supplement.Id)))).Code);
+
+        // Someone not on the case is refused before that.
+        ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
+        Assert.Equal("incident.supplement.case",
+            (await Assert.ThrowsAsync<DomainException>(() => Send(new AcquireNarrativeLockCommand(supplement.Id)))).Code);
+
+        // The case page never deletes or restores one; neither does the command, even for its author.
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        Assert.Equal("incident.supplement.remove",
+            (await Assert.ThrowsAsync<DomainException>(() => Send(new SoftDeleteNarrativeCommand(supplement.Id)))).Code);
+        Assert.Equal("incident.supplement.remove",
+            (await Assert.ThrowsAsync<DomainException>(() => Send(new RestoreNarrativeCommand(supplement.Id)))).Code);
+
+        await Send(new UpdateNarrativeContentCommand(supplement.Id, "Follow-up", "Canvass done; no witnesses"));
+        Assert.Equal("Canvass done; no witnesses",
+            (await Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id))).Single(n => n.IsSupplement).Content);
+    }
+
+    [Fact]
+    public async Task An_arrests_narratives_freeze_once_the_arrest_is_closed()
+    {
+        // The arrest page edits its narratives only in edit mode, which a closed arrest refuses; the commands agree.
+        ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
+        var arrest = new ArrestFactory().Create(JurisdictionId, AgencyA, nameId: null, DateTime.UtcNow.AddHours(-2), "AR-" + Random.Shared.Next(100000, 999999));
+        await using (var db = CreateDb())
+        {
+            db.Arrests.Add(arrest);
+            await db.SaveChangesAsync();
+        }
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Arrest narrative", "Transported without incident."));
+        var narrative = Assert.Single(await Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Arrest, arrest.Id)));
+
+        await using (var db = CreateDb())
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                "UPDATE Arrests SET Status = {0} WHERE upper(Id) = upper({1})", (int)RecordStatus.Closed, arrest.Id.ToString());
+        }
+
+        Assert.Equal("arrest.narrative.closed", (await Assert.ThrowsAsync<DomainException>(() => Send(
+            new UpdateNarrativeContentCommand(narrative.Id, "Arrest narrative", "Rewritten after the close")))).Code);
+        Assert.Equal("arrest.narrative.closed", (await Assert.ThrowsAsync<DomainException>(() => Send(
+            new AcquireNarrativeLockCommand(narrative.Id)))).Code);
+        Assert.Equal("arrest.narrative.closed", (await Assert.ThrowsAsync<DomainException>(() => Send(
+            new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Late addition", "Text")))).Code);
+    }
+
+    [Fact]
+    public async Task An_arrests_narratives_are_changed_only_by_a_user_who_may_edit_arrests_and_not_once_it_is_deleted()
+    {
+        ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
+        var arrest = new ArrestFactory().Create(JurisdictionId, AgencyA, nameId: null, DateTime.UtcNow.AddHours(-2), "AR-" + Random.Shared.Next(100000, 999999));
+        await using (var db = CreateDb())
+        {
+            db.Arrests.Add(arrest);
+            await db.SaveChangesAsync();
+        }
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Arrest narrative", "Transported without incident."));
+        var narrative = Assert.Single(await Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Arrest, arrest.Id)));
+
+        // An agency's role that writes records but not arrests: the arrest page's edit mode needs arrest.write.
+        ActAsWithPermissions(DetectiveB, AgencyA,
+            RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.ArrestWrite), RoleNames.Officer);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(
+            new UpdateNarrativeContentCommand(narrative.Id, "Arrest narrative", "Rewritten")));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(
+            new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Late addition", "Text")));
+
+        await using (var db = CreateDb())
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                "UPDATE Arrests SET IsDeleted = 1 WHERE upper(Id) = upper({0})", arrest.Id.ToString());
+        }
+        ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
+        Assert.Equal("arrest.narrative.deleted", (await Assert.ThrowsAsync<DomainException>(() => Send(
+            new UpdateNarrativeContentCommand(narrative.Id, "Arrest narrative", "Rewritten after the delete")))).Code);
+    }
+
+    [Fact]
+    public async Task A_primary_investigator_without_incident_write_edits_their_own_narrative_on_an_open_report()
+    {
+        var incident = await CreateDraftIncidentAsync();
+        await CompleteAsync(incident.Id);
+        await Send(new OpenIncidentCommand(incident.Id));
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        var caseId = await Send(new OpenCaseCommand(incident.Id));
+        await Send(new AssignCaseCommand(caseId, DetectiveA, null, "Property crimes rotation"));
+
+        // The case page's way, not the incident page's: an investigator the agency gave no incident.write.
+        var noIncidentWrite = RolePermissions.For(RoleNames.Investigator).Where(p => p != Permissions.IncidentWrite).ToList();
+        ActAsWithPermissions(DetectiveA, AgencyA, noIncidentWrite, RoleNames.Investigator);
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Follow-up", "Canvass done", AsSupplement: true));
+        var narratives = await Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id));
+        var mine = narratives.Single(n => n.IsSupplement);
+        var report = narratives.Single(n => !n.IsSupplement);
+
+        await Send(new UpdateNarrativeContentCommand(mine.Id, "Follow-up", "Canvass done; two witnesses"));
+
+        // The case path never deletes: even holding records.delete, a user without incident.write is refused by the guard.
+        ActAsWithPermissions(DetectiveA, AgencyA, noIncidentWrite.Append(Permissions.RecordsDelete), RoleNames.Investigator);
+        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SoftDeleteNarrativeCommand(mine.Id)));
+        Assert.StartsWith("Deleting or restoring this report's narratives", refused.Message);
+        ActAsWithPermissions(DetectiveA, AgencyA, noIncidentWrite, RoleNames.Investigator);
+        Assert.Equal("incident.supplement.author", (await Assert.ThrowsAsync<DomainException>(() => Send(
+            new UpdateNarrativeContentCommand(report.Id, "Initial report", "Rewritten")))).Code);
+    }
+
+    [Fact]
+    public async Task A_primary_investigator_whose_role_no_longer_works_cases_writes_no_supplement()
+    {
+        var incident = await CreateDraftIncidentAsync();
+        await CompleteAsync(incident.Id);
+        await Send(new OpenIncidentCommand(incident.Id));
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        var caseId = await Send(new OpenCaseCommand(incident.Id));
+        await Send(new AssignCaseCommand(caseId, DetectiveA, null, "Property crimes rotation"));
+
+        // Still the case's primary investigator, but the agency took case work from the role: the case page would not
+        // let them write there, and neither does the command.
+        ActAsWithPermissions(DetectiveA, AgencyA,
+            RolePermissions.For(RoleNames.Investigator).Where(p => p != Permissions.CaseWork), RoleNames.Investigator);
+        Assert.Equal("incident.supplement.case", (await Assert.ThrowsAsync<DomainException>(() => Send(
+            new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Follow-up", "Canvass done", AsSupplement: true)))).Code);
     }
 
     [Fact]
@@ -205,9 +384,13 @@ public sealed partial class CaseManagementFlowTests
         Assert.Equal("incident.close.narrative-being-edited", ex.Code);
         Assert.Equal(RecordStatus.Open, await StatusAsync(incident.Id));
 
-        // Once they're done, it closes; a supplement being written doesn't hold it up.
+        // Once they're done, it closes; a supplement being written doesn't hold it up. Supplements are the case's:
+        // the officer, not on the case, may not write one; a supervisor, who works the queue's case, may.
         ActAs(DetectiveA, AgencyA, RoleNames.Officer);
         await Send(new ReleaseNarrativeLockCommand(narrative.Id));
+        Assert.Equal("incident.supplement.case", (await Assert.ThrowsAsync<DomainException>(() => Send(
+            new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Follow-up", "Text", AsSupplement: true)))).Code);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Follow-up", "Text", AsSupplement: true));
         var supplement = (await Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id))).Single(n => n.IsSupplement);
         await Send(new AcquireNarrativeLockCommand(supplement.Id));
