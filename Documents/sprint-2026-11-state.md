@@ -644,3 +644,22 @@ what other decisions are needed: none block the sprint (theme pick, required che
 - 1.9: spec #291 merging; D24 one property involvement names the vehicle
   (`PropertyItem.VehicleId`); PR 2a next (aggregate, plates, VIN rules, permissions, module
   `vehicles`). Vehicles will want a print and an export from Data later (its PR 5).
+- 22:43 **#278 merged (9a161411)**: record versions. React sessions told to send the
+  version the edit began with; the location save has its own body `UpdateLocationRequest`.
+  API to make `expectedVersion` required before the sprint ends (after read models carry
+  their version), on my word that every React screen sends it.
+- 22:50 Audit: #295 open (1.4 PR 4a, sign-in audit: every log-on outcome, a `sid` per
+  session). Rulings placed: phone and e-mail Token, street address and free text Omit,
+  person names stay in clear (recorded in the spec), tokenizer real in PR 5, settings
+  export to Export in 4d, pending-model-changes tests for SQL Server and AuthDbContext.
+- 22:55 **Audit leak, corrected impact:** `AuditBehavior` keeps criteria only for Search,
+  List, AuditRead and Admin queries, so Change commands (the property serial example)
+  never reach a row; no serial is stored on `master`. The phone in the name search is.
+  Fix goes into #295 as its own commit (Audit can push only one branch): nested values of
+  non-Application types written as "not recorded", identifier-named properties masked even
+  without the attribute, wider name list, the phone fix, a marker test over every request
+  type. Indices adds `PropertyItemDetailsInput` separately (welcome, not blocking).
+  **Still: #295's redaction commit on `master` before the 03:30 deploy; Audit says by
+  02:00 if not.**
+- #284 not merged at 22:50 (new head 808dd4cd at 22:35, in CI). Go-ahead to Indices at
+  23:00 and NIBRS at 23:10 regardless.
