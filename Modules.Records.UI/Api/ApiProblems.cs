@@ -131,7 +131,7 @@ public static class ApiProblems
 
         DomainException domain => Problem(StatusCodes.Status422UnprocessableEntity, domain.Code, "Refused", domain.Message),
 
-        InvalidOperationException invalid when IsOurs(invalid) && IsNotFound(invalid) => NotFound(),
+        InvalidOperationException invalid when IsOurs(invalid) && IsNotFound(invalid) => NotFoundFrom(invalid.Message),
 
         InvalidOperationException invalid when IsOurs(invalid) =>
             Problem(StatusCodes.Status422UnprocessableEntity, "refused", "Refused", invalid.Message),
@@ -181,9 +181,19 @@ public static class ApiProblems
     private static bool IsOurs(Exception exception) =>
         exception.TargetSite?.DeclaringType?.Assembly.GetName().Name?.StartsWith("Modules.Records.", StringComparison.Ordinal) == true;
 
+    /// <summary>
+    /// The 404 for a handler's "Name record not found.": the record named, looked up in the caller's agency, or in
+    /// the jurisdiction for the names and locations its agencies share.
+    /// </summary>
+    private static IResult NotFoundFrom(string message)
+    {
+        var what = NotFoundMessage.Match(message).Groups["what"].Value.ToLowerInvariant();
+        return NotFound(what, what is "name" or "location" ? "jurisdiction" : "agency");
+    }
+
     /// <summary>"Incident not found.", "Incident record not found.": the record is gone or in another agency.</summary>
     /// <remarks>Not "One or more charges were not found.", which is about the request, not the record addressed.</remarks>
     private static bool IsNotFound(Exception exception) => NotFoundMessage.IsMatch(exception.Message);
 
-    private static readonly Regex NotFoundMessage = new(@"^\w+( record)? not found\.$", RegexOptions.CultureInvariant);
+    private static readonly Regex NotFoundMessage = new(@"^(?<what>\w+)( record)? not found\.$", RegexOptions.CultureInvariant);
 }

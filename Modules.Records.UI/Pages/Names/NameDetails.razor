@@ -344,7 +344,7 @@ else if (_name is not null)
                         <FormField Label="Place of Birth" For="name-pob">
                             <InputText id="name-pob" readonly="@(!_modifyMode)"
                                        class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0 fw-semibold mb-0")"
-                                       @bind-Value="_editVm.PlaceOfBirth"
+                                       maxlength="100" @bind-Value="_editVm.PlaceOfBirth"
                                        @bind-Value:after="() => _editVm.PlaceOfBirth = NameCaseConverter.ToNameCase(_editVm.PlaceOfBirth)"
                                        placeholder="—" />
                             <ValidationMessage For="() => _editVm.PlaceOfBirth" />
@@ -596,7 +596,7 @@ else if (_name is not null)
                         <FormField Label="FBI #" For="name-fbi">
                             <InputText id="name-fbi" readonly="@(!_modifyMode)"
                                        class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0 fw-semibold mb-0")"
-                                       @bind-Value="_editVm.FbiNumber" placeholder="—" />
+                                       maxlength="20" @bind-Value="_editVm.FbiNumber" placeholder="—" />
                             <ValidationMessage For="() => _editVm.FbiNumber" />
                         </FormField>
                     </div>
@@ -604,7 +604,7 @@ else if (_name is not null)
                         <FormField Label="Local #" For="name-local">
                             <InputText id="name-local" readonly="@(!_modifyMode)"
                                        class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0 fw-semibold mb-0")"
-                                       @bind-Value="_editVm.LocalNumber" placeholder="—" />
+                                       maxlength="20" @bind-Value="_editVm.LocalNumber" placeholder="—" />
                             <ValidationMessage For="() => _editVm.LocalNumber" />
                         </FormField>
                     </div>
@@ -1498,6 +1498,13 @@ else if (_name is not null)
         {
             // Nothing was saved and the edits are still in the form: the review panel lists the matches.
             _duplicate = ex;
+            return false;
+        }
+        catch (FluentValidation.ValidationException ex) when (ex.Errors.Any())
+        {
+            // A rule the form does not check itself (a date of death before the date of birth). Nothing was saved
+            // and the edits are still in the form.
+            _actionError = string.Join(" ", ex.Errors.Select(e => e.ErrorMessage).Distinct());
             return false;
         }
         catch (Exception ex)

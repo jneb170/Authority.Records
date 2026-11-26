@@ -456,10 +456,13 @@ public sealed class NameApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
                      await outside.GetAsync($"/api/v1/names/{id}"),
                      await outside.PostAsync($"/api/v1/names/{id}/lock"),
                      await outside.PutAsync($"/api/v1/names/{id}", new { nameType = "Person", lastOrBusinessName = "Stolen" }),
+                     // With a masked SSN too: still the 404, not the SSN rule's 400.
+                     await outside.PutAsync($"/api/v1/names/{id}", new { nameType = "Person", lastOrBusinessName = "Stolen", socialSecurityNumber = "***-**-7391" }),
                  })
         {
             var problem = await Problem.ReadAsync(response, HttpStatusCode.NotFound);
             Assert.Equal("not-found", Problem.Code(problem));
+            Assert.Equal("No name with that id exists in your jurisdiction.", problem.GetProperty("detail").GetString());
             Assert.DoesNotContain(last, problem.GetRawText());
         }
 

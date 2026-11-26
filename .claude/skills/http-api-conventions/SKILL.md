@@ -116,7 +116,7 @@ in the remarks on `ApiProblems`:
 | 400 | `bad-request`, `antiforgery` | A body that is not valid JSON or does not bind; a missing or bad token |
 | 401 | `unauthenticated` | Not signed in |
 | 403 | `forbidden`, `mfa-required` | `AuthorizationBehavior`; a session without a second factor |
-| 404 | `not-found` | `ApiProblems.NotFound("incident")`, or a handler's "X not found." |
+| 404 | `not-found` | `ApiProblems.NotFound("incident")` (scope "agency"), `NotFound("name", "jurisdiction")` for the shared indices, or a handler's "Name record not found.", whose first word gives the record and the scope |
 | 409 | the domain's `record.lock*` code | A lock refusal, with `lockedBy` when another user holds it |
 | 409 | `concurrency` | `DbUpdateConcurrencyException` |
 | 409 | `name.possible-duplicate`, `name.duplicate-blocked` | The name duplicate check (issue #128), with `matches`, `blocked`, `reasonRequired`, `reasonMissing` |
@@ -167,8 +167,9 @@ tighten or loosen that.
 - **Request bodies** get a record in `ApiContracts.cs` where the MediatR type does not
   bind cleanly (`IncidentDetails` has `required` members), where the record's id comes
   from the route (every save: the body never chooses which record is changed), or where
-  binding the request type would let a client widen a query. Each has a `ToCommand` or
-  `ToQuery` that builds the MediatR request field for field, with no logic.
+  binding the request type would let a client widen a query. Each has a method that builds
+  the MediatR request (or its details) field for field, with no logic: `ToCommand`,
+  `ToUpdateCommand`, `ToQuery` or, for incidents, `ToDetails`.
 - **The server checks what the page's controls limit.** An API client is not behind a
   picker or a `maxlength`, so a rule the page enforces with its inputs belongs in the
   request's validator or handler: the name type is Person or Business, a business holds

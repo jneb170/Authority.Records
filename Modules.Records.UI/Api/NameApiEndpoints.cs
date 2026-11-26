@@ -51,7 +51,9 @@ public static class NameApiEndpoints
                 + "name.duplicate-blocked means the existing record has to be used.");
         names.MapPut("/{id:guid}", SaveAsync)
             .WithSummary("Save the name's details (requires the lock while someone else may hold it)")
-            .WithDescription("Replaces every field in the body; a field left out is cleared. An edit that makes the name match another is a 409, as on create.");
+            .WithDescription("Replaces every field in the body; a field left out is cleared. Send back the masked SSN a read returned "
+                + "(***-**-1234) to keep the stored number; leaving socialSecurityNumber out clears it. A business holds no person-only details. "
+                + "An edit that makes the name match another is a 409, as on create.");
 
         names.MapPost("/{id:guid}/lock", AcquireLockAsync)
             .WithSummary("Acquire the name's edit lock");
@@ -103,10 +105,22 @@ public static class NameApiEndpoints
         if (command.SocialSecurityNumber is { } sent && sent.StartsWith(MaskedSsnPrefix, StringComparison.Ordinal))
         {
             // The masked value a read returned, sent back unchanged: keep the stored number. A masked value that is
-            // not this name's goes on as it is, and the validator refuses it as not an SSN.
-            var stored = (await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetNameByIdQuery(id), ct)))?.SocialSecurityNumber;
-            if (!string.IsNullOrWhiteSpace(stored) && SsnMask.Mask(stored) == sent)
-                command = command with { SocialSecurityNumber = stored };
+            // not this name's goes on as it is, and the validator refuses it as not an SSN. A role that may save but
+            // not read cannot use the mask: nothing is kept for it.
+            NameDto? stored;
+            try
+            {
+                stored = await sender.Send(new GetNameByIdQuery(id), ct);
+                if (stored is null)
+                    return ApiProblems.NotFound("name", "jurisdiction"); // as the save itself would answer
+            }
+            catch (UnauthorizedAccessException)
+            {
+                stored = null;
+            }
+
+            if (!string.IsNullOrWhiteSpace(stored?.SocialSecurityNumber) && SsnMask.Mask(stored.SocialSecurityNumber) == sent)
+                command = command with { SocialSecurityNumber = stored.SocialSecurityNumber };
         }
 
         try

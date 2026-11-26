@@ -81,7 +81,7 @@
                     </div>
                     <div class="col-sm-6 col-md-3">
                         <label for="name-create-place-of-birth" class="form-label">Place of Birth</label>
-                        <InputText id="name-create-place-of-birth" class="form-control" @bind-Value="_vm.PlaceOfBirth"
+                        <InputText id="name-create-place-of-birth" class="form-control" maxlength="100" @bind-Value="_vm.PlaceOfBirth"
                                    @bind-Value:after="() => _vm.PlaceOfBirth = NameCaseConverter.ToNameCase(_vm.PlaceOfBirth)"
                                    placeholder="City, State" />
                     </div>
@@ -236,11 +236,11 @@
                     </div>
                     <div class="col-sm-6 col-md-4">
                         <label for="name-create-fbi" class="form-label">FBI #</label>
-                        <InputText id="name-create-fbi" class="form-control" @bind-Value="_vm.FbiNumber" placeholder="FBI identifier" />
+                        <InputText id="name-create-fbi" class="form-control" maxlength="20" @bind-Value="_vm.FbiNumber" placeholder="FBI identifier" />
                     </div>
                     <div class="col-sm-6 col-md-4">
                         <label for="name-create-local" class="form-label">Local #</label>
-                        <InputText id="name-create-local" class="form-control" @bind-Value="_vm.LocalNumber" placeholder="Local ID" />
+                        <InputText id="name-create-local" class="form-control" maxlength="20" @bind-Value="_vm.LocalNumber" placeholder="Local ID" />
                     </div>
                 </div>
             </div>
@@ -437,6 +437,11 @@
         {
             // Nothing was saved: the review panel above the buttons lists the matches.
             _duplicate = ex;
+        }
+        catch (FluentValidation.ValidationException ex) when (ex.Errors.Any())
+        {
+            // A rule the form does not check itself (a date of death before the date of birth): the rule's own words.
+            _vm.ErrorMessage = string.Join(" ", ex.Errors.Select(e => e.ErrorMessage).Distinct());
         }
         catch (Exception ex)
         {

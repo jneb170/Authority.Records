@@ -25,8 +25,12 @@ public sealed class EditNameViewModel
     [MaxLength(50, ErrorMessage = "Driver's license number must not exceed 50 characters.")]
     public string? DlNumber { get; set; }
 
+    [System.ComponentModel.DataAnnotations.StringLength(100, ErrorMessage = "Place of birth must not exceed 100 characters.")]
+
     public string? PlaceOfBirth { get; set; }
     public string? Ssn { get; set; }
+    [System.ComponentModel.DataAnnotations.StringLength(20, ErrorMessage = "FBI number must not exceed 20 characters.")]
     public string? FbiNumber { get; set; }
+    [System.ComponentModel.DataAnnotations.StringLength(20, ErrorMessage = "Local number must not exceed 20 characters.")]
     public string? LocalNumber { get; set; }
 }

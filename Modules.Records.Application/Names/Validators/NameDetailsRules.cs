@@ -6,9 +6,10 @@ namespace Modules.Records.Application.Names.Validators;
 
 /// <summary>
 /// Rules a name create and a name save share, beyond the field lengths each validator states: the name type, the
-/// columns the pages bound with their inputs, and the details only a person can have. The pages never send a
-/// person's details for a business (they clear them when the type is Business), so these refuse only what a
-/// client other than the pages could send, such as the HTTP API.
+/// lengths of the place of birth, FBI and local numbers (their columns; the pages bound the same inputs), the date
+/// of death against the date of birth, and the details only a person can have. The pages never send a person's
+/// details for a business (they clear them when the type is Business), so that rule refuses only what another
+/// client, such as the HTTP API, could send.
 /// </summary>
 internal static class NameDetailsRules
 {
