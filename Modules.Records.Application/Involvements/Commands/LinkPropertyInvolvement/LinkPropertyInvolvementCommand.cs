@@ -1,0 +1,155 @@
+using Modules.Records.Application.Abstractions.Audit;
+using FluentValidation;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Involvements.ReportProperty;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
+
+/// <summary>
+/// Puts a property item on a report in a role (stolen, recovered, seized, found ...) with what the
+/// report says about it (roadmap 1.10). Returns the involvement id; the same item in the same role
+/// again returns the existing one, unchanged. A stolen item later recovered is a second link, in
+/// the Recovered role, with the recovery date. Like the other report links it needs no lock.
+/// </summary>
+[RequiresPermission(Permissions.RecordsWrite)]
+[Audited(AuditKind.Change)]
+public sealed record LinkPropertyInvolvementCommand(
+    string OwnerType,
+    Guid OwnerId,
+    Guid PropertyItemId,
+    Guid RoleId,
+    DateTime? InvolvedOn,
+    ReportPropertyFactsInput? Facts = null) : IRequest<Guid>, IAuditSubjectSource
+{
+    /// <summary>The record and the property item being linked, so a refused link names both (roadmap 1.4).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() =>
+        [AuditSubject.ById(AuditSubjects.FromOwnerType(OwnerType), OwnerId), AuditSubject.ById(AuditSubjects.PropertyItem, PropertyItemId)];
+
+    // The remarks and value stay out of logs.
+    public override string ToString() =>
+        $"{nameof(LinkPropertyInvolvementCommand)} {{ OwnerType = {OwnerType}, OwnerId = {OwnerId}, PropertyItemId = {PropertyItemId}, RoleId = {RoleId} }}";
+}
+
+public sealed class LinkPropertyInvolvementCommandValidator : AbstractValidator<LinkPropertyInvolvementCommand>
+{
+    public LinkPropertyInvolvementCommandValidator()
+    {
+        RuleFor(x => x.OwnerType)
+            .Must(InvolvementOwnerTypes.IsSupported)
+            .WithMessage("Owner type must be Incident, Arrest or Citation.");
+        RuleFor(x => x.OwnerId).NotEmpty();
+        RuleFor(x => x.PropertyItemId).NotEmpty();
+        RuleFor(x => x.RoleId).NotEmpty().WithMessage("Role is required.");
+        RuleFor(x => x.Facts!).SetValidator(new ReportPropertyFactsInputValidator()).When(x => x.Facts is not null);
+    }
+}
+
+public sealed class LinkPropertyInvolvementHandler : IRequestHandler<LinkPropertyInvolvementCommand, Guid>
+{
+    private readonly IApplicationDbContext _dbContext;
+    private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
+
+    public LinkPropertyInvolvementHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
+    {
+        _dbContext = dbContext;
+        _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
+    }
+
+    public async Task<Guid> Handle(LinkPropertyInvolvementCommand request, CancellationToken cancellationToken)
+    {
+        PropertyReportRules.EnsureCanReadProperty(_currentUser);
+        var agencyId = await InvolvementRules.ResolveWritableOwnerAgencyAsync(
+            _dbContext, request.OwnerType, request.OwnerId, cancellationToken);
+
+        // Through the filters: another agency's item that cannot be told apart is not found (D6).
+        var item = await _dbContext.PropertyItems.AsNoTracking()
+            .FirstOrDefaultAsync(p => p.Id == request.PropertyItemId, cancellationToken)
+            ?? throw new InvalidOperationException("Property item not found.");
+
+        await InvolvementRules.EnsureRoleAsync(_dbContext, MasterIndexTypes.Property, agencyId, request.RoleId, cancellationToken);
+        var roleValue = await PropertyReportRules.RoleValueAsync(_dbContext, agencyId, request.RoleId, cancellationToken);
+        PropertyReportRules.EnsureItemRole(roleValue);
+        await PropertyReportRules.EnsureReportMayChangeAsync(
+            _dbContext, request.OwnerType, request.OwnerId, roleValue, refreshingCopy: false, cancellationToken);
+        await PropertyReportRules.EnsureDateAsync(
+            _dbContext, agencyId, request.OwnerType, request.OwnerId, roleValue, request.InvolvedOn, cancellationToken);
+
+        if (!item.IsIdentifiable)
+        {
+            var elsewhere = await _dbContext.PropertyInvolvements.AsNoTracking()
+                .AnyAsync(x => x.PropertyItemId == item.Id && !(x.OwnerType == request.OwnerType && x.OwnerId == request.OwnerId),
+                    cancellationToken);
+            if (elsewhere)
+                throw new InvalidOperationException(
+                    "This item cannot be told apart from others like it, so it belongs to one report. Enter it again on this report.");
+        }
+
+        var existing = await InvolvementRules.FindLinkedIdAsync(
+            _dbContext, MasterIndexTypes.Property, request.OwnerType, request.OwnerId, item.Id, request.RoleId, cancellationToken);
+        if (existing is { } existingId)
+            return existingId;
+
+        var facts = await PropertyReportRules.ResolveFactsAsync(_dbContext, agencyId, request.Facts ?? new(), cancellationToken);
+        PropertyInvolvement.Validate(facts, item.PropertyDescriptionCode);
+
+        var sequenceNumber = await InvolvementRules.NextSequenceNumberAsync(
+            _dbContext, MasterIndexTypes.Property, request.OwnerType, request.OwnerId, request.RoleId, cancellationToken);
+        var itemNumber = await ItemNumberAsync(request.OwnerType, request.OwnerId, item.Id, cancellationToken);
+
+        var userId = _tenantProvider.GetUserId();
+        var involvement = new PropertyInvolvement(
+            _tenantProvider.GetJurisdictionId(), agencyId, request.OwnerType, request.OwnerId, item,
+            request.RoleId, request.InvolvedOn, sequenceNumber, itemNumber, userId);
+        involvement.UpdatePropertyDetails(facts, item.PropertyDescriptionCode, userId);
+
+        return await InvolvementRules.SaveNewLinkAsync(_dbContext, involvement, cancellationToken);
+    }
+
+    /// <summary>
+    /// D13: the item's number on the report, kept from the register for an item the report has
+    /// listed before (unlinked too, so a number printed on paper stays the item's), else the next
+    /// one, registered with the link so the register's unique indexes settle a race between two
+    /// people adding different items at once.
+    /// </summary>
+    private async Task<int> ItemNumberAsync(string ownerType, Guid ownerId, Guid itemId, CancellationToken cancellationToken)
+    {
+        var onReport = _dbContext.PropertyReportItemNumbers.Where(x => x.OwnerType == ownerType && x.OwnerId == ownerId);
+
+        var own = await onReport.Where(x => x.PropertyItemId == itemId)
+            .Select(x => (int?)x.ItemNumber).FirstOrDefaultAsync(cancellationToken);
+        if (own is { } number)
+            return number;
+
+        var next = (await onReport.MaxAsync(x => (int?)x.ItemNumber, cancellationToken) ?? 0) + 1;
+        _dbContext.PropertyReportItemNumbers.Add(new PropertyReportItemNumber(ownerType, ownerId, itemId, next));
+        return next;
+    }
+}
+
+/// <summary>The field rules of what a report says about property; the aggregate checks the rest.</summary>
+public sealed class ReportPropertyFactsInputValidator : AbstractValidator<ReportPropertyFactsInput>
+{
+    public ReportPropertyFactsInputValidator()
+    {
+        RuleFor(x => x.Quantity).InclusiveBetween(1, PropertyInvolvement.QuantityMax).When(x => x.Quantity is not null);
+        RuleFor(x => x.Value).InclusiveBetween(0, PropertyInvolvement.ValueMax).When(x => x.Value is not null);
+        RuleFor(x => x.Value).Null().When(x => x.IsValueUnknown).WithMessage("Give a value or say it is unknown, not both.");
+        RuleFor(x => x.Remarks).MaximumLength(PropertyInvolvement.RemarksMaxLength);
+        RuleFor(x => x.DrugLines!.Count).LessThanOrEqualTo(PropertyInvolvement.MaxDrugLines)
+            .When(x => x.DrugLines is not null).WithName(nameof(ReportPropertyFactsInput.DrugLines));
+        RuleForEach(x => x.DrugLines).ChildRules(line =>
+        {
+            line.RuleFor(l => l.DrugTypeId).NotEmpty();
+            line.RuleFor(l => l.MeasurementId).NotEmpty();
+            line.RuleFor(l => l.Quantity).GreaterThan(0).LessThanOrEqualTo(PropertyInvolvement.DrugQuantityMax)
+                .When(l => l.Quantity is not null);
+        });
+    }
+}

@@ -36,6 +36,7 @@ public sealed class SoftDeletePropertyItemHandler : IRequestHandler<SoftDeletePr
         if (item.IsLockedByAnother(_tenantProvider.GetUserId(), timeout))
             throw new DomainException("record.locked", "Someone is editing this property item. Try again when they have finished.");
 
+        await PropertyItemRules.EnsureNotOnReportsAsync(_dbContext, item.Id, cancellationToken);
         item.SoftDelete(_tenantProvider.GetUserId());
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
