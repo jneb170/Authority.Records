@@ -299,7 +299,7 @@ public sealed class ConfigurationImportPlanTests
         Assert.Equal(ImportRowKind.Add, Row(preview, "ArrestType: SUMMONS").Kind);
         Assert.Equal(ImportRowKind.Deactivate, Row(preview, "ArrestType: OLD").Kind);
         Assert.DoesNotContain(preview.Rows, r => r.Key == "ArrestType: GONE");
-        Assert.Equal(ImportRowKind.Change, Row(preview, "ArrestType: required").Kind);
+        Assert.Equal(ImportRowKind.Change, Row(preview, "ArrestType").Kind);
         // A NIBRS type of loss stays on, an official code table is never imported, an unknown picklist is refused.
         Assert.Equal(ImportRowKind.Skipped, Row(preview, "PropertyInvolvementRole: Stolen").Kind);
         Assert.Equal(ImportRowKind.Skipped, Row(preview, PicklistTypes.Sex).Kind);
@@ -323,6 +323,44 @@ public sealed class ConfigurationImportPlanTests
         var document = WithSections(roles: [new ExportedRole("Supervisor", [.. Perms(RoleNames.Supervisor, "-records.write")])]);
         var preview = Plan(document, Target(Stored((ConfigurationKeys.LockTakeoverRoles, "Supervisor,Admin"))));
         Assert.Equal(ImportRowKind.Refused, Row(preview, ConfigurationKeys.LockTakeoverRoles).Kind);
+    }
+
+    [Fact]
+    public void Takeover_roles_left_at_their_default_are_checked_too_when_the_settings_are_imported()
+    {
+        // The file names no takeover roles (so the default, Supervisor and Admin, applies) and takes records.write from the Supervisor.
+        var document = WithSections(roles: [new ExportedRole("Supervisor", [.. Perms(RoleNames.Supervisor, "-records.write")])]) with
+        {
+            Sections = [ConfigurationSections.Settings, ConfigurationSections.Roles],
+            Settings = [],
+        };
+        var preview = Plan(document, Target(Stored((ConfigurationKeys.LockTakeoverRoles, "Supervisor,Admin"))));
+        Assert.Equal(ImportRowKind.Refused, Row(preview, ConfigurationKeys.LockTakeoverRoles).Kind);
+    }
+
+    [Fact]
+    public void A_NIBRS_type_of_loss_cannot_arrive_switched_off()
+    {
+        var code = PropertyInvolvementRoles.OfficialLossTypes.First();
+        var preview = Plan(WithSections(picklists:
+            [new ExportedPicklist(PicklistTypes.PropertyInvolvementRole, null, false, [new ExportedPicklistItem(code, "Lost", 1, false)])]),
+            Target(Stored()));
+        Assert.Equal(ImportRowKind.Refused, Row(preview, $"{PicklistTypes.PropertyInvolvementRole}: {code}").Kind);
+    }
+
+    [Fact]
+    public void A_picklist_twice_under_spaces_refuses_the_file_and_an_item_called_required_is_an_item()
+    {
+        var validator = new AgencyConfigurationDocumentValidator();
+        Assert.False(validator.Validate(WithSections(picklists:
+            [new ExportedPicklist("ArrestType", null, false, []), new ExportedPicklist(" ArrestType", null, false, [])])).IsValid);
+        Assert.False(validator.Validate(WithSections(roles: [new ExportedRole(null!, [])])).IsValid); // a 400, not a crash
+
+        var preview = Plan(WithSections(picklists:
+            [new ExportedPicklist(PicklistTypes.ArrestType, true, false, [new ExportedPicklistItem("required", "Required arrest", 1, true)])]),
+            Target(Stored(), required: new Dictionary<string, bool> { [PicklistTypes.ArrestType] = true }));
+        Assert.Equal(ImportRowKind.Add, Row(preview, "ArrestType: required").Kind);
+        Assert.Equal(ImportRowKind.Unchanged, Row(preview, PicklistTypes.ArrestType).Kind);
     }
 
     private sealed class Holding(params string[] permissions) : ICurrentUserContext

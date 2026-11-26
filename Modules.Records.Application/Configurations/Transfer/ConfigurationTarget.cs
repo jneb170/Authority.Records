@@ -34,6 +34,8 @@ internal sealed record ConfigurationTarget(
         var roles = await db.AgencyRoles.AsNoTracking()
             .Where(r => r.AgencyId == agencyId && r.Permissions != null)
             .ToListAsync(cancellationToken);
+        // Only the roles an agency can configure; a stored row for any other name means nothing to the application.
+        roles = roles.Where(r => RoleNames.Agency.Contains(r.RoleName)).ToList();
 
         return new ConfigurationTarget(
             settings,
@@ -41,7 +43,10 @@ internal sealed record ConfigurationTarget(
                 .OrderBy(i => i.Type, StringComparer.Ordinal).ThenBy(i => i.SortOrder).ThenBy(i => i.Value, StringComparer.Ordinal)
                 .ToList(),
             required.GroupBy(s => s.PicklistType, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().IsRequired, StringComparer.Ordinal),
-            roles.ToDictionary(r => r.RoleName, r => r.EffectivePermissions(RolePermissions.For(r.RoleName)), StringComparer.Ordinal));
+            // As the role cache reads them: agency permissions only, and the ones the role can never lose.
+            roles.ToDictionary(r => r.RoleName, r => (IReadOnlySet<string>)r.EffectivePermissions(RolePermissions.For(r.RoleName))
+                    .Where(p => Permissions.Agency.Contains(p)).Concat(RolePermissions.LockedFor(r.RoleName)).ToHashSet(StringComparer.Ordinal),
+                StringComparer.Ordinal));
     }
 
     /// <summary>The role's permissions now: the agency's own list, or the default.</summary>
@@ -52,7 +57,8 @@ internal sealed record ConfigurationTarget(
     /// A hash of the agency's configuration (System settings aside, which the application changes on its own) and of what
     /// the import was asked to do with it: the file, the sections chosen and the choice of state and time zone.
     /// </summary>
-    public string Fingerprint(AgencyConfigurationDocument? document, IReadOnlyCollection<string> sections, bool changeStateAndTimeZone)
+    /// <param name="importer">What the plan took from the importer: the agency permissions they hold, which decide the sections they may change and the roles they may grant.</param>
+    public string Fingerprint(AgencyConfigurationDocument? document, IReadOnlyCollection<string> sections, bool changeStateAndTimeZone, string? importer = null)
     {
         var text = new StringBuilder();
         void Part(params object?[] values)
@@ -90,6 +96,7 @@ internal sealed record ConfigurationTarget(
         foreach (var role in (document?.Roles ?? []).OrderBy(r => r.Role, StringComparer.Ordinal))
             Part("role", role.Role, string.Join(' ', (role.Permissions ?? []).Order(StringComparer.Ordinal)));
         Part(changeStateAndTimeZone ? "state:take" : "state:keep");
+        Part("importer", importer);
 
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
     }
@@ -104,7 +111,9 @@ public static class OfficialPicklists
 {
     public static readonly IReadOnlySet<string> Types = NcicCodeTables.All.Select(t => t.PicklistType)
         .Concat([PicklistTypes.PropertyLossType, PicklistTypes.PropertyDescription, PicklistTypes.DrugType,
-                 PicklistTypes.DrugMeasurement, PicklistTypes.PremiseType])
+                 PicklistTypes.DrugMeasurement, PicklistTypes.PremiseType,
+                 // NCIC codes loaded from the NCIC Code Manual rather than a bundled table.
+                 PicklistTypes.ScarMarkTattooType, PicklistTypes.ScarMarkTattooLocation, PicklistTypes.NameIdentifierType])
         .ToHashSet(StringComparer.Ordinal);
 
     public static bool Contains(string type) => Types.Contains(type);

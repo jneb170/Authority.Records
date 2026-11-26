@@ -235,6 +235,7 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
             db.PicklistItems.Add(new PicklistItem(JurisdictionId, AgencyA, PicklistTypes.ArrestType, "ONVIEW", "On view", 1));
             db.PicklistItems.Add(new PicklistItem(JurisdictionId, AgencyA, PicklistTypes.ArrestType, "WARRANT", "Warrant", 2));
             db.PicklistSettings.Add(new PicklistSetting(JurisdictionId, AgencyA, PicklistTypes.ArrestType, true));
+            db.PicklistItems.Add(new PicklistItem(JurisdictionId, AgencyA, PicklistTypes.Sex, "M", "Male", 1));
             var officer = AgencyRole.Create(JurisdictionId, AgencyA, RoleNames.Officer);
             officer.SetPermissions(RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.IncidentDelete && p != Permissions.CitationWrite).ToList(),
                 RolePermissions.For(RoleNames.Officer));
@@ -244,6 +245,10 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
         var document = await ExportAsync(new AdminUser());
         Assert.Contains(ConfigurationSections.Picklists, document.Sections);
         Assert.Contains(ConfigurationSections.Roles, document.Sections);
+        // An official code table is named, not copied.
+        var sex = Assert.Single(document.Picklists!, p => p.Type == PicklistTypes.Sex);
+        Assert.True(sex.Official);
+        Assert.Empty(sex.Items!);
 
         _tenant.AgencyId = AgencyB;
         await using (var db = CreateContext())
@@ -272,10 +277,17 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
         Assert.Contains(await read.AuditLogReadModels.IgnoreQueryFilters()
             .Where(a => a.AgencyId == AgencyB && a.RecordType == "Role").Select(a => a.Message).ToListAsync(),
             m => m.Contains(RoleNames.Officer));
+        // Picklist changes say which item and what changed.
+        var picklistAudit = await read.AuditLogReadModels.IgnoreQueryFilters()
+            .Where(a => a.AgencyId == AgencyB && a.RecordType == "Picklist").Select(a => a.Message).ToListAsync();
+        Assert.Contains(picklistAudit, m => m == "Picklist ArrestType: item \"OLD\" (\"Old type\") switched off.");
+        Assert.Contains(picklistAudit, m => m == "Picklist ArrestType: item \"onview\" relabelled from \"On-view\" to \"On view\".");
+        Assert.Contains(picklistAudit, m => m.StartsWith("Picklist ArrestType: a value is now required"));
 
         // Importing the same file again changes nothing.
         var again = await PreviewAsync(document, false);
-        Assert.All(again.Rows.Where(r => r.Section != ConfigurationSections.Settings), r => Assert.Equal(ImportRowKind.Unchanged, r.Kind));
+        Assert.All(again.Rows.Where(r => r.Section != ConfigurationSections.Settings && r.Key != PicklistTypes.Sex),
+            r => Assert.Equal(ImportRowKind.Unchanged, r.Kind));
     }
 
     private async Task SetAsync(string key, string value)

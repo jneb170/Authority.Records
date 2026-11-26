@@ -94,9 +94,9 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
             throw new ValidationException(refused);
 
         // Roles first, then settings, then picklists, in one save: every change, or none.
-        await ApplyRolesAsync(plan.Roles, jurisdictionId, agencyId, cancellationToken);
+        await ApplyRolesAsync(plan.Roles, target, jurisdictionId, agencyId, cancellationToken);
         await ApplySettingsAsync(rows, jurisdictionId, agencyId, userId, cancellationToken);
-        await ApplyPicklistsAsync(plan, jurisdictionId, agencyId, cancellationToken);
+        await ApplyPicklistsAsync(plan, target, jurisdictionId, agencyId, cancellationToken);
         try
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
@@ -121,7 +121,8 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
             rows.Count(r => r.Kind == ImportRowKind.Deactivate));
     }
 
-    private async Task ApplyRolesAsync(IReadOnlyList<RoleChange> changes, Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)
+    private async Task ApplyRolesAsync(
+        IReadOnlyList<RoleChange> changes, ConfigurationTarget target, Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)
     {
         if (changes.Count == 0)
             return;
@@ -133,6 +134,11 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
         {
             var defaults = RolePermissions.For(change.Role);
             var role = existing.FirstOrDefault(r => r.RoleName == change.Role);
+            // Read again for the save: a role changed since the plan was read means the plan is stale.
+            if (role?.IsCustomized == true != target.CustomizedRoles.ContainsKey(change.Role)
+                || (role?.IsCustomized == true && !target.PermissionsOf(change.Role).SetEquals(
+                    role.EffectivePermissions(defaults).Where(p => Permissions.Agency.Contains(p)).Concat(RolePermissions.LockedFor(change.Role)))))
+                throw Changed();
             if (role is null)
             {
                 role = AgencyRole.Create(jurisdictionId, agencyId, change.Role);
@@ -147,7 +153,8 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
         }
     }
 
-    private async Task ApplyPicklistsAsync(ConfigurationPlan plan, Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)
+    private async Task ApplyPicklistsAsync(
+        ConfigurationPlan plan, ConfigurationTarget target, Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)
     {
         if (plan.Picklists.Count == 0 && plan.PicklistRequired.Count == 0)
             return;
@@ -161,19 +168,23 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
 
         foreach (var change in plan.Picklists)
         {
-            // Matched without regard to case, in memory, so every database matches the same way.
-            var item = items.FirstOrDefault(i => i.PicklistType == change.Type && string.Equals(i.Value, change.Value, StringComparison.OrdinalIgnoreCase));
+            // The plan matched the file's value to a stored one without regard to case, and carries the stored value, so
+            // the item is found by that value exactly: two stored values differing only in case stay apart.
             if (change.Kind == ImportRowKind.Add)
             {
-                if (item is not null)
+                if (items.Any(i => i.PicklistType == change.Type && string.Equals(i.Value, change.Value, StringComparison.OrdinalIgnoreCase)))
                     throw Changed();
-                item = new PicklistItem(jurisdictionId, agencyId, change.Type, change.Value, change.Label, change.SortOrder);
+                var added = new PicklistItem(jurisdictionId, agencyId, change.Type, change.Value, change.Label, change.SortOrder);
                 if (!change.IsActive)
-                    item.Deactivate();
-                _dbContext.PicklistItems.Add(item);
+                    added.Deactivate();
+                _dbContext.PicklistItems.Add(added);
                 continue;
             }
-            if (item is null)
+            var item = items.FirstOrDefault(i => i.PicklistType == change.Type && i.Value == change.Value);
+            var planned = target.PicklistItems.FirstOrDefault(i => i.Type == change.Type && i.Value == change.Value);
+            // Read again for the save: an item changed since the plan was read means the plan is stale.
+            if (item is null || planned is null
+                || (item.Label, item.SortOrder, item.IsActive) != (planned.Label, planned.SortOrder, planned.IsActive))
                 throw Changed();
             if (change.Kind == ImportRowKind.Deactivate)
             {
@@ -196,6 +207,8 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
         foreach (var change in plan.PicklistRequired)
         {
             var setting = settings.FirstOrDefault(s => s.PicklistType == change.Type);
+            if ((setting?.IsRequired ?? false) != (target.PicklistRequired.TryGetValue(change.Type, out var was) && was))
+                throw Changed();
             if (setting is null)
                 _dbContext.PicklistSettings.Add(new PicklistSetting(jurisdictionId, agencyId, change.Type, change.IsRequired));
             else

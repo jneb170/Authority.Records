@@ -115,14 +115,16 @@ public sealed class PicklistItem : AggregateRoot, IMultiTenant
 
     public void UpdateLabel(string label)
     {
+        var previous = Label;
         Label = label;
-        AddDomainEvent(new PicklistItemUpdatedDomainEvent(Id, Label, SortOrder));
+        AddDomainEvent(new PicklistItemUpdatedDomainEvent(Id, Label, SortOrder, PicklistType, Value, PreviousLabel: previous));
     }
 
     public void UpdateSortOrder(int sortOrder)
     {
+        var previous = SortOrder;
         SortOrder = sortOrder;
-        AddDomainEvent(new PicklistItemUpdatedDomainEvent(Id, Label, SortOrder));
+        AddDomainEvent(new PicklistItemUpdatedDomainEvent(Id, Label, SortOrder, PicklistType, Value, PreviousSortOrder: previous));
     }
 
     /// <summary>
@@ -130,8 +132,11 @@ public sealed class PicklistItem : AggregateRoot, IMultiTenant
     /// NIBRS types of loss (roadmap 1.10, D2). Switching one off would stop that loss being reported,
     /// which configuration may never do.
     /// </summary>
-    public bool CannotBeSwitchedOff =>
-        PicklistType == PicklistTypes.PropertyInvolvementRole && PropertyInvolvementRoles.OfficialLossTypes.Contains(Value);
+    public bool CannotBeSwitchedOff => IsAlwaysOn(PicklistType, Value);
+
+    /// <summary>Whether an item of the type with the value, existing or not, can never be switched off (see <see cref="CannotBeSwitchedOff"/>).</summary>
+    public static bool IsAlwaysOn(string picklistType, string value) =>
+        picklistType == PicklistTypes.PropertyInvolvementRole && PropertyInvolvementRoles.OfficialLossTypes.Contains(value);
 
     public void Deactivate()
     {
@@ -139,12 +144,12 @@ public sealed class PicklistItem : AggregateRoot, IMultiTenant
             throw new DomainException("picklist.locked",
                 "This role is a NIBRS type of loss, so it cannot be switched off. You can change its label.");
         IsActive = false;
-        AddDomainEvent(new PicklistItemDeactivatedDomainEvent(Id));
+        AddDomainEvent(new PicklistItemDeactivatedDomainEvent(Id, PicklistType, Value, Label));
     }
 
     public void Activate()
     {
         IsActive = true;
-        AddDomainEvent(new PicklistItemActivatedDomainEvent(Id));
+        AddDomainEvent(new PicklistItemActivatedDomainEvent(Id, PicklistType, Value, Label));
     }
 }

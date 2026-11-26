@@ -78,8 +78,12 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
                     type,
                     configuration.PicklistRequired.TryGetValue(type, out var required) ? required : null,
                     OfficialPicklists.Contains(type),
-                    configuration.PicklistItems.Where(i => i.Type == type)
-                        .Select(i => new ExportedPicklistItem(i.Value, i.Label, i.SortOrder, i.IsActive)).ToList()))
+                    // An official code table is named, not copied: it is never imported, and a loaded NCIC table runs to
+                    // thousands of codes.
+                    OfficialPicklists.Contains(type)
+                        ? []
+                        : configuration.PicklistItems.Where(i => i.Type == type)
+                            .Select(i => new ExportedPicklistItem(i.Value, i.Label, i.SortOrder, i.IsActive)).ToList()))
                 .ToList();
         }
         List<ExportedRole>? roles = null;

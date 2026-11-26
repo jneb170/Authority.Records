@@ -124,7 +124,7 @@ public sealed class AgencyConfigurationDocumentValidator : AbstractValidator<Age
             .Must(p => p!.All(ValidPicklist))
             .WithMessage($"Each picklist needs a type of at most 100 characters and at most {AgencyConfigurationDocument.MaxPicklistItems} items, "
                 + "each with a value of at most 100 characters, a label of at most 200 and an order of 0 or more, and no value twice.")
-            .Must(p => p!.Select(x => x.Type).Distinct(StringComparer.Ordinal).Count() == p!.Count)
+            .Must(p => p!.Select(x => x.Type?.Trim()).Distinct(StringComparer.Ordinal).Count() == p!.Count)
             .WithMessage("A picklist appears more than once in the file.")
             .When(d => d.Picklists is not null && d.Picklists.All(p => p is not null));
         RuleFor(d => d.Picklists)
@@ -143,7 +143,8 @@ public sealed class AgencyConfigurationDocumentValidator : AbstractValidator<Age
                 && x.Permissions is not null && x.Permissions.Count <= 500
                 && x.Permissions.All(p => !string.IsNullOrWhiteSpace(p) && p.Length <= 100)))
             .WithMessage("Each role needs a name of at most 100 characters and a list of at most 500 permissions.")
-            .Must(r => r!.Where(x => x is not null).Select(x => x.Role.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() == r!.Count)
+            .Must(r => r!.Where(x => x?.Role is not null).Select(x => x.Role.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count()
+                == r!.Count(x => x?.Role is not null))
             .WithMessage("A role appears more than once in the file.")
             .When(d => d.Roles is not null);
     }

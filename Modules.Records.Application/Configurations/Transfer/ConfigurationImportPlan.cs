@@ -132,13 +132,21 @@ internal static partial class ConfigurationImportPlan
                     rows.Add(row);
             }
         }
-        else if (plannedRoles.Count > 0
-                 && SettingsCatalog.Get(ConfigurationKeys.LockTakeoverRoles) is var takeover
-                 && takeover.CheckForAgency?.Invoke(target.Effective(ConfigurationKeys.LockTakeoverRoles) ?? string.Empty, context) is { } kept)
+
+        // The takeover roles after the import must still edit records once the roles change: the file's value was checked
+        // against the new roles above, but a value the file leaves out (the default, after a reset) or the agency keeps
+        // (settings not imported) is checked here.
+        var takeover = SettingsCatalog.Get(ConfigurationKeys.LockTakeoverRoles);
+        var settingsChosen = document.Settings is not null && chosen.Contains(ConfigurationSections.Settings);
+        if (plannedRoles.Count > 0 && !(settingsChosen && incoming.ContainsKey(takeover.Key)))
         {
-            // The settings are kept, so the takeover roles the agency keeps must still edit records once the roles change.
-            rows.Add(new ImportRow(ConfigurationSections.Settings, takeover.Key, takeover.Title, ImportRowKind.Refused,
-                target.StoredValue(takeover.Key), null, $"{kept} Change the setting, or import the settings too."));
+            var after = settingsChosen ? takeover.Default(state) : target.Effective(takeover.Key);
+            if (takeover.CheckForAgency?.Invoke(after ?? string.Empty, context) is { } kept)
+            {
+                rows.RemoveAll(r => r.Section == ConfigurationSections.Settings && r.Key == takeover.Key);
+                rows.Add(new ImportRow(ConfigurationSections.Settings, takeover.Key, takeover.Title, ImportRowKind.Refused,
+                    target.StoredValue(takeover.Key), after, $"{kept} Name the takeover roles in the file's settings, or keep records.write on those roles."));
+            }
         }
 
         var picklistChanges = (Items: new List<PicklistChange>(), Required: new List<PicklistRequiredChange>());
@@ -162,7 +170,8 @@ internal static partial class ConfigurationImportPlan
         var zoneDiffers = incomingTimeZone is not null && !SameValue(ConfigurationKeys.TimeZoneId, incomingTimeZone, currentTimeZone);
 
         var preview = new ConfigurationImportPreview(
-            configuration.Fingerprint(document, chosen, changeStateAndTimeZone),
+            configuration.Fingerprint(document, chosen, changeStateAndTimeZone,
+                currentUser is null ? null : string.Join(' ', Permissions.Agency.Where(currentUser.HasPermission))),
             document.Source,
             chosen,
             target.State.Code,

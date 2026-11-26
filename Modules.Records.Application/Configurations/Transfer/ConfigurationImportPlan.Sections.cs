@@ -89,7 +89,8 @@ internal static partial class ConfigurationImportPlan
         var change = Describe(added, removed);
         if (notHeld.Count > 0)
             return row(ImportRowKind.Refused, change,
-                $"It would grant {string.Join(", ", notHeld)}, which you do not hold yourself. An import never hands out a permission its importer lacks.", now);
+                $"It would grant {string.Join(", ", notHeld)}, which you do not hold yourself (or whose module is switched off in this agency). "
+                + "An import never hands out a permission its importer lacks.", now);
 
         planned[name] = chosen;
         return row(ImportRowKind.Change, change, null, now);
@@ -131,7 +132,8 @@ internal static partial class ConfigurationImportPlan
             if (picklist.Required is { } required)
             {
                 var now = target.PicklistRequired.TryGetValue(type, out var r) && r;
-                rows.Add(new ImportRow(ConfigurationSections.Picklists, $"{type}: required", type,
+                // Keyed by the type alone, which no item row uses ("type: value"), so a value never collides with it.
+                rows.Add(new ImportRow(ConfigurationSections.Picklists, type, $"{type}: a value is required",
                     now == required ? ImportRowKind.Unchanged : ImportRowKind.Change,
                     now ? "Required" : "Optional", required ? "Required" : "Optional", null));
             }
@@ -149,14 +151,14 @@ internal static partial class ConfigurationImportPlan
                         existing is null ? null : Summary(existing.Label, existing.SortOrder, existing.IsActive),
                         Summary(label, item.SortOrder, item.IsActive), reason);
 
+                if (Domain.Entities.PicklistItem.IsAlwaysOn(type, existing?.Value ?? value) && !item.IsActive)
+                {
+                    rows.Add(Row(ImportRowKind.Refused, "A NIBRS type of loss: it cannot be switched off. Its label can change."));
+                    continue;
+                }
                 if (existing is null)
                 {
                     rows.Add(Row(ImportRowKind.Add));
-                    continue;
-                }
-                if (existing.CannotBeSwitchedOff && !item.IsActive)
-                {
-                    rows.Add(Row(ImportRowKind.Refused, "A NIBRS type of loss: it cannot be switched off. Its label can change."));
                     continue;
                 }
                 rows.Add(Row(existing.Label == label && existing.SortOrder == item.SortOrder && existing.IsActive == item.IsActive
@@ -188,7 +190,7 @@ internal static partial class ConfigurationImportPlan
         foreach (var picklist in picklists)
         {
             var type = picklist.Type.Trim();
-            if (picklist.Required is { } isRequired && byKey.GetValueOrDefault($"{type}: required") == ImportRowKind.Change)
+            if (picklist.Required is { } isRequired && byKey.GetValueOrDefault(type) == ImportRowKind.Change)
                 required.Add(new PicklistRequiredChange(type, isRequired));
 
             var stored = target.PicklistItems.Where(i => i.Type == type).ToList();
