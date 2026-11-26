@@ -15,6 +15,16 @@ public static class AuditLogSortFields
     public const string EventType = "EventType";
 }
 
+/// <summary>
+/// Which rows the audit search shows by category (roadmap 1.4): the changes to records, the access rows (views,
+/// searches, prints, refusals, ...), or all. Null is all.
+/// </summary>
+public static class AuditLogCategoryFilters
+{
+    public const string Changes = "Change";
+    public const string Access = "Access";
+}
+
 public static class AuditLogScopes
 {
     public const string All = "All";

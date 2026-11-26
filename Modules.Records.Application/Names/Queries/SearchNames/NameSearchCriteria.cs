@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.ReadModels;
 
 namespace Modules.Records.Application.Names.Queries.SearchNames;
@@ -20,7 +21,7 @@ public sealed record NameSearchCriteria(
     int?    WeightLbsMax         = null,
     Guid?   HairColorId          = null,
     Guid?   EyeColorId           = null,
-    string? DriversLicenseNumber = null,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.DriversLicenseNumber)] string? DriversLicenseNumber = null,
     Guid?   DriversLicenseStateId = null);
 
 internal static class NameSearchFilter

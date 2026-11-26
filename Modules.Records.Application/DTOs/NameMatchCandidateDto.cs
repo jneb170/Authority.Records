@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Matching;
 
@@ -19,8 +20,11 @@ public sealed record NameMatchCandidateDto(
     int Score,
     MatchStrength Strength,
     bool HasConflicts,
-    IReadOnlyList<MatchEvidenceDto> Evidence)
+    IReadOnlyList<MatchEvidenceDto> Evidence) : IAuditSubject
 {
+    /// <summary>The candidate name, for the audit row of the match search that returned it (roadmap 1.4).</summary>
+    public AuditSubject GetAuditSubject() => new(AuditSubjects.Name, NameId, RecordNumber);
+
     internal static NameMatchCandidateDto From(NameReadModel candidate, NameMatchResult result) => new(
         candidate.Id,
         candidate.RecordNumber,

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -19,8 +20,9 @@ namespace Modules.Records.Application.PropertyItems.Queries.SearchPropertyBySeri
 /// URLs.
 /// </summary>
 [RequiresPermission(Permissions.PropertyRead)]
+[Audited(AuditKind.Search)]
 public sealed record SearchPropertyBySerialQuery(
-    string Fragment,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.SerialNumber)] string Fragment,
     int PageNumber = 1,
     int PageSize = ListPaging.DefaultPageSize) : IRequest<PagedResult<PropertyItemListItemDto>>
 {

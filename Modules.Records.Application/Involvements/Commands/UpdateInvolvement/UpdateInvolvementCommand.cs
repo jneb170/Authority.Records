@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -10,6 +11,7 @@ namespace Modules.Records.Application.Involvements.Commands.UpdateInvolvement;
 /// the same id when only the date changed, a new one when the role changed.
 /// </summary>
 [RequiresPermission(Permissions.RecordsWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Involvement, SubjectKey = nameof(InvolvementId))]
 public sealed record UpdateInvolvementCommand(
     string IndexType,
     Guid InvolvementId,

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -13,6 +14,7 @@ namespace Modules.Records.Application.Cases.Queries.GetMyCaseTasks;
 /// canvass an investigator handed them.
 /// </summary>
 [RequiresPermission(Permissions.CaseRead)]
+[Audited(AuditKind.List)]
 public sealed record GetMyCaseTasksQuery : IRequest<IReadOnlyList<CaseTaskListItemDto>>;
 
 public sealed class GetMyCaseTasksHandler(

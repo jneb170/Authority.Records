@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -8,6 +9,7 @@ namespace Modules.Records.Application.Names.Nicknames.Queries.GetNicknames;
 /// order. <see cref="Search"/> matches either name, ignoring case and punctuation.
 /// </summary>
 [RequiresPermission(Permissions.AdminNameIndex)]
+[Audited(AuditKind.Admin)]
 public sealed record GetNicknamesQuery(
     string? Search = null,
     bool IncludeInactive = true,

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -12,6 +13,7 @@ namespace Modules.Records.Application.Incidents.Review.Commands;
 /// address (roadmap 1.1). The comments stay on the report's review history.
 /// </summary>
 [RequiresPermission(Permissions.IncidentApprove)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
 public sealed record ReturnIncidentReportCommand(Guid IncidentId, Guid ReviewId, string Comments) : IRequest;
 
 public sealed class ReturnIncidentReportValidator : AbstractValidator<ReturnIncidentReportCommand>

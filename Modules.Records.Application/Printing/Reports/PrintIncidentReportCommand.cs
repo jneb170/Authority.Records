@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -29,9 +30,17 @@ namespace Modules.Records.Application.Printing.Reports;
 /// <param name="Sections">Section codes to print (<see cref="PrintSections.Incident"/>); null for the agency's defaults.</param>
 /// <param name="Recipient">Who the copy is for, printed on the front page and logged, e.g. "Harris County DA".</param>
 [RequiresPermission(Permissions.RecordsPrint)]
+[Audited(AuditKind.Print)]
 public sealed record PrintIncidentReportCommand(
     Guid? Id = null, long? RecordNumber = null, IReadOnlyList<string>? Sections = null, string? Recipient = null)
-    : IRequest<RecordReport>;
+    : IRequest<RecordReport>, IAuditSubjectSource
+{
+    /// <summary>The incident printed, by whichever key the caller gave (roadmap 1.4).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() =>
+        Id is { } id ? [AuditSubject.ById(AuditSubjects.Incident, id)]
+        : RecordNumber is { } number ? [AuditSubject.ByNumber(AuditSubjects.Incident, number)]
+        : [];
+}
 
 public sealed class PrintIncidentReportValidator : AbstractValidator<PrintIncidentReportCommand>
 {
