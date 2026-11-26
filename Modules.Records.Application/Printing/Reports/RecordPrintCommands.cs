@@ -2,6 +2,7 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -74,7 +75,9 @@ public sealed class RecordCitationFormPrintHandler(IApplicationDbContext db, ITe
         if (!state.State.HasTexasCitationForm)
             throw new InvalidOperationException("Citation record not found.");
 
+        // Only a citation the user can see (roadmap 1.3): the agency's, with the citations module on.
         var citationId = await db.Citations.AsNoTracking()
+            .WhereVisibleTo(db.Access)
             .Where(c => c.RecordNumber == request.RecordNumber)
             .Select(c => (Guid?)c.Id)
             .FirstOrDefaultAsync(cancellationToken)

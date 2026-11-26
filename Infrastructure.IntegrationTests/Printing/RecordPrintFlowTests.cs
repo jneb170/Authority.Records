@@ -325,11 +325,13 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
         await Send(new Modules.Records.Application.Cases.Commands.OpenCase.OpenCaseCommand(incidentId));
         var arrest = new Arrest(JurisdictionId, AgencyA, null, new DateTime(2025, 7, 1, 10, 0, 0), "AR-PRINTAGY", null);
         Guid caseId;
+        long incidentNumber;
         await using (var db = CreateDb())
         {
             db.Arrests.Add(arrest);
             await db.SaveChangesAsync();
             caseId = await db.Cases.Where(c => c.IncidentId == incidentId).Select(c => c.Id).SingleAsync();
+            incidentNumber = await db.Incidents.Where(i => i.Id == incidentId).Select(i => i.RecordNumber).SingleAsync();
         }
 
         ActWith(Holding(Permissions.RecordsPrint, Permissions.ArrestRead));
@@ -340,6 +342,10 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
         ActWith(Holding(Permissions.ArrestRead, Permissions.CaseRead));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new PrintArrestReportCommand(arrest.Id)));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new PrintCaseReportCommand(CaseId: caseId)));
+        // A case is part of its incident (roadmap 1.3): without incident.read neither path finds it.
+        ActWith(Holding(Permissions.RecordsPrint, Permissions.CaseRead));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new PrintCaseReportCommand(CaseId: caseId)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new PrintCaseReportCommand(IncidentRecordNumber: incidentNumber)));
         ActWith(null);
 
         ActAs(UserB, AgencyB);
