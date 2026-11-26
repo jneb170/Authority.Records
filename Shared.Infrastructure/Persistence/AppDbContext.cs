@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -229,6 +230,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
         _reviewFreezeExemption = null;
         await IncidentReviewFreeze.ApplyAsync(this, TryGetCurrentUserId(), exemption, cancellationToken);
 
+        UpdateContentVersions();
         UpdateRowVersions();
         AssignSqliteRecordNumbers();
         Guid? tenantId = null;
@@ -282,8 +284,16 @@ public class AppDbContext : DbContext, IApplicationDbContext
             }
         }
 
+        // Roadmap 1.4: every change row added in this save, whether built above or added by a handler itself, carries
+        // the request it was written in, so its access row and its change rows can be read together.
+        var changeRowsAdded = StampChangeRows();
+
         // EF Core handles the transaction automatically for SaveChangesAsync
         var result = await base.SaveChangesAsync(cancellationToken);
+
+        // A successful command that recorded its change needs no second, access row (D5).
+        if (changeRowsAdded)
+            AuditScope.Current?.MarkChangeRowsWritten();
 
         // Clear events only after successful save
         foreach (var entity in domainEntities)
@@ -321,6 +331,29 @@ public class AppDbContext : DbContext, IApplicationDbContext
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Stamps each change row added in this save with the current request's correlation id and origin (roadmap 1.4), and
+    /// says whether there were any. Access rows (<see cref="AuditLogReadModel.Category"/> other than <c>Change</c>) are
+    /// already stamped by their writer. Outside a request (background work) the rows stay <c>System</c>.
+    /// </summary>
+    private bool StampChangeRows()
+    {
+        var scope = AuditScope.Current;
+        var any = false;
+        foreach (var entry in ChangeTracker.Entries<AuditLogReadModel>())
+        {
+            // An access row names its request; a Change-kind access row (a refused or failed command) shares the
+            // Category but is not a change row, and must not mark the scope as having recorded a change.
+            if (entry.State != EntityState.Added || entry.Entity.Category != AuditCategories.Change)
+                continue;
+
+            any = true;
+            if (scope is not null)
+                entry.Entity.StampOrigin(scope.CorrelationId, scope.Source, scope.ClientAddress, scope.SessionId);
+        }
+        return any;
     }
 
     /// <summary>
@@ -454,6 +487,41 @@ public class AppDbContext : DbContext, IApplicationDbContext
 
         foreach (var entry in added)
             entry.Property("RecordNumber").CurrentValue = ++max;
+    }
+
+    /// <summary>
+    /// Columns of a lockable record that are not its content: the lock, the audit stamps, the concurrency tokens and the
+    /// event counter. A change to any other column of the record's own row gives it a new content version.
+    /// </summary>
+    internal static readonly IReadOnlySet<string> NonContentColumns = new HashSet<string>(
+        global::Shared.Infrastructure.Audit.AuditInterceptor.LockColumns
+            .Concat(global::Shared.Infrastructure.Audit.AuditInterceptor.ConcurrencyColumns)
+            .Concat(["CreatedAt", "CreatedBy", "ModifiedAt", "ModifiedBy"]),
+        StringComparer.Ordinal);
+
+    /// <summary>
+    /// 1.25 PR 5: a lockable record gets a new content version when it is added or one of its own content columns
+    /// changes. Lock steps change only the lock columns, and a read-model rebuild or replay writes read models, not
+    /// records, so neither moves it. What a save keeps in other tables (owned NIBRS segments, links, snapshots,
+    /// profile items) does not move it here; a save handler that changes such a thing with the record calls
+    /// <c>MarkContentChanged</c> itself.
+    /// </summary>
+    private void UpdateContentVersions()
+    {
+        foreach (var entry in ChangeTracker.Entries())
+        {
+            if (entry.Entity is not IContentVersioned record || entry.Metadata.IsOwned())
+                continue;
+
+            var changed = entry.State == EntityState.Added
+                ? record.ContentVersion == Guid.Empty
+                : entry.State == EntityState.Modified
+                  && entry.Properties.Any(p => p.IsModified
+                      && !NonContentColumns.Contains(p.Metadata.Name)
+                      && !record.IsSavedSeparately(p.Metadata.Name));
+            if (changed)
+                record.MarkContentChanged();
+        }
     }
 
     private void UpdateRowVersions()

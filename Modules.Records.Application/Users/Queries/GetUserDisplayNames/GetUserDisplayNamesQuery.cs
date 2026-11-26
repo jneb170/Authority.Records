@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -12,6 +13,7 @@ namespace Modules.Records.Application.Users.Queries.GetUserDisplayNames;
 /// reads who wrote it.
 /// </summary>
 [RequiresPermission(Permissions.RecordsRead)]
+[Audited(AuditKind.Reference)]
 public sealed record GetUserDisplayNamesQuery(IReadOnlyList<Guid> UserIds) : IRequest<Dictionary<Guid, string>>
 {
     /// <summary>

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -14,6 +15,7 @@ namespace Modules.Records.Application.Cases.Commands.AssessCaseSolvability;
 /// </summary>
 /// <param name="PresentFactors">Codes from <see cref="SolvabilityFactors.All"/>; empty for "none of them".</param>
 [RequiresPermission(Permissions.CaseWork)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId))]
 public sealed record AssessCaseSolvabilityCommand(Guid CaseId, IReadOnlyList<string> PresentFactors)
     : IRequest<Guid>, IRateLimitedCommand;
 

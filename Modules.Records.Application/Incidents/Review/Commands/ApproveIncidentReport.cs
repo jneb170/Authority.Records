@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -16,6 +17,7 @@ namespace Modules.Records.Application.Incidents.Review.Commands;
 /// self-approval, for a submission other than the pending one, and (where the agency says so) with NIBRS errors.
 /// </summary>
 [RequiresPermission(Permissions.IncidentApprove)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
 public sealed record ApproveIncidentReportCommand(Guid IncidentId, Guid ReviewId, string? Note = null) : IRequest;
 
 public sealed class ApproveIncidentReportValidator : AbstractValidator<ApproveIncidentReportCommand>

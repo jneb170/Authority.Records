@@ -98,8 +98,8 @@ public static class LocationApiEndpoints
             : TypedResults.Created(links.GetPathByName(http, GetRouteName, new { id = location.Id }), location);
     }
 
-    private static Task<IResult> SaveAsync(Guid id, LocationRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        ChangeAsync(request.ToUpdateCommand(id), id, sender, users, user, ct);
+    private static Task<IResult> SaveAsync(Guid id, UpdateLocationRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ChangeAsync(request.ToCommand(id), id, sender, users, user, ct);
 
     private static Task<IResult> RestoreAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ChangeAsync(new RestoreLocationCommand(id), id, sender, users, user, ct);

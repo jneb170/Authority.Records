@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Abstractions;
@@ -8,6 +9,7 @@ namespace Modules.Records.Application.Mugshots.Commands.UploadMugshot;
 // size cap: it carries image bytes (its validator enforces a 5 MB / image-type
 // limit), which the text-calibrated 64 KB cap would otherwise reject.
 [RequiresPermission(Permissions.RecordsWrite)]
+[Audited(AuditKind.Change)]
 public sealed record UploadMugshotCommand(
     string OwnerType,
     Guid OwnerId,
@@ -15,4 +17,8 @@ public sealed record UploadMugshotCommand(
     string ContentType,
     byte[] Content,
     bool MakePrimary = false,
-    DateTime? CapturedAtUtc = null) : IRequest<Guid>, IRateLimitedCommand, IExemptFromDemoWriteSizeLimit;
+    DateTime? CapturedAtUtc = null) : IRequest<Guid>, IRateLimitedCommand, IExemptFromDemoWriteSizeLimit, IAuditSubjectSource
+{
+    /// <summary>The record the photo is for, so a refused upload names it (roadmap 1.4).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.FromOwnerType(OwnerType), OwnerId)];
+}

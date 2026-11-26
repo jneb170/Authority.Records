@@ -1,9 +1,11 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Locations.Commands.UpdateLocationDetails;
 
 [RequiresPermission(Permissions.LocationWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Location, SubjectKey = nameof(LocationId))]
 public sealed record UpdateLocationDetailsCommand(
     Guid LocationId,
     string StreetAddress,
@@ -19,4 +21,6 @@ public sealed record UpdateLocationDetailsCommand(
     string? Coordinates = null,
     string? CommonPlaceName = null,
     string? Comments = null,
-    string? Address = null) : IRequest;
+    string? Address = null,
+    // 1.25 PR 5: the version of the location the screen read; a save over a newer one is refused. Null: not checked.
+    Guid? ExpectedVersion = null) : IRequest;

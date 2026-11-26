@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -16,6 +17,7 @@ namespace Modules.Records.Application.Incidents.Nibrs.Commands;
 /// <see cref="IncidentNibrsSupport.EnsureLinkUnchangedAsync"/>).
 /// </summary>
 [RequiresPermission(Permissions.IncidentWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
 public sealed record SaveIncidentVictimCommand(
     Guid IncidentId,
     Guid? VictimId,
@@ -66,6 +68,7 @@ public sealed class SaveIncidentVictimHandler(
 }
 
 [RequiresPermission(Permissions.IncidentWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
 public sealed record RemoveIncidentVictimCommand(Guid IncidentId, Guid VictimId) : IRequest;
 
 public sealed class RemoveIncidentVictimValidator : AbstractValidator<RemoveIncidentVictimCommand>
@@ -96,6 +99,7 @@ public sealed class RemoveIncidentVictimHandler(
 /// <paramref name="OpenedNameId"/> works as for <see cref="SaveIncidentVictimCommand"/>.
 /// </summary>
 [RequiresPermission(Permissions.IncidentWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
 public sealed record SaveIncidentOffenderCommand(
     Guid IncidentId,
     Guid? OffenderId,
@@ -144,6 +148,7 @@ public sealed class SaveIncidentOffenderHandler(
 
 /// <summary>Records that nothing is known about the offenders: the single offender 00.</summary>
 [RequiresPermission(Permissions.IncidentWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
 public sealed record AddUnknownOffenderCommand(Guid IncidentId) : IRequest<Guid>;
 
 public sealed class AddUnknownOffenderValidator : AbstractValidator<AddUnknownOffenderCommand>
@@ -167,6 +172,7 @@ public sealed class AddUnknownOffenderHandler(
 
 /// <summary>Removes an offender and every victim's relationship to them.</summary>
 [RequiresPermission(Permissions.IncidentWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
 public sealed record RemoveIncidentOffenderCommand(Guid IncidentId, Guid OffenderId) : IRequest;
 
 public sealed class RemoveIncidentOffenderValidator : AbstractValidator<RemoveIncidentOffenderCommand>

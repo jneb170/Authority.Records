@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Domain.Abstractions;
 using FluentValidation;
@@ -28,17 +29,23 @@ public sealed record ReviewQueueItemDto(
     Guid? ReturnedByUserId,
     string? ReturnedByName,
     DateTime? ReturnedAtUtc,
-    string? ReturnComments);
+    string? ReturnComments) : IAuditSubject
+{
+    /// <summary>The report, for the audit row of the queue that listed it (roadmap 1.4).</summary>
+    public AuditSubject GetAuditSubject() => new(AuditSubjects.Incident, IncidentId, RecordNumber);
+}
 
 /// <summary>
 /// Incident reports waiting for review that the current user may decide, in their agency, oldest first: not
 /// one they wrote or changed (unless the agency allows self-approval), and not deleted or voided.
 /// </summary>
 [RequiresPermission(Permissions.IncidentApprove)]
+[Audited(AuditKind.List)]
 public sealed record GetReportsAwaitingReviewQuery(int PageNumber = 1, int PageSize = 25) : IRequest<PagedResult<ReviewQueueItemDto>>;
 
 /// <summary>Incident reports returned to the current user (as creator or last submitter), in their agency, newest return first.</summary>
 [RequiresPermission(Permissions.IncidentWrite)]
+[Audited(AuditKind.List)]
 public sealed record GetReportsReturnedToMeQuery(int PageNumber = 1, int PageSize = 25) : IRequest<PagedResult<ReviewQueueItemDto>>;
 
 public sealed class GetReportsAwaitingReviewValidator : AbstractValidator<GetReportsAwaitingReviewQuery>

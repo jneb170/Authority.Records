@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using System.Globalization;
 using FluentValidation;
 using MediatR;
@@ -22,9 +23,17 @@ namespace Modules.Records.Application.Printing.Reports;
 /// not see is left out and named. The print is logged before it is returned. No SSN or licence number is printed.
 /// </summary>
 [RequiresPermission(Permissions.RecordsPrint)]
+[Audited(AuditKind.Print)]
 public sealed record PrintArrestReportCommand(
     Guid? Id = null, long? RecordNumber = null, IReadOnlyList<string>? Sections = null, string? Recipient = null)
-    : IRequest<RecordReport>;
+    : IRequest<RecordReport>, IAuditSubjectSource
+{
+    /// <summary>The arrest printed, by whichever key the caller gave (roadmap 1.4).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() =>
+        Id is { } id ? [AuditSubject.ById(AuditSubjects.Arrest, id)]
+        : RecordNumber is { } number ? [AuditSubject.ByNumber(AuditSubjects.Arrest, number)]
+        : [];
+}
 
 public sealed class PrintArrestReportValidator : AbstractValidator<PrintArrestReportCommand>
 {
