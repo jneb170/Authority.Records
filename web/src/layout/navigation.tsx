@@ -58,14 +58,14 @@ export const navigation: NavSection[] = [
       { label: 'Cases', icon: icon(Briefcase), anyOf: [Permissions.caseRead], href: '/cases' },
       { label: 'Arrests', icon: icon(Gavel), anyOf: [Permissions.arrestRead], href: '/arrests' },
       { label: 'Citations', icon: icon(Ticket), anyOf: [Permissions.citationRead], href: '/citations' },
-      { label: 'Names', icon: icon(Users), anyOf: [Permissions.nameRead], href: '/names' },
+      { label: 'Names', icon: icon(Users), anyOf: [Permissions.nameRead], to: '/names' },
       {
         label: 'Possible duplicate names',
         icon: icon(UsersRound),
         anyOf: [Permissions.nameMerge],
         href: '/names/duplicates',
       },
-      { label: 'Locations', icon: icon(MapPin), anyOf: [Permissions.locationRead], href: '/locations' },
+      { label: 'Locations', icon: icon(MapPin), anyOf: [Permissions.locationRead], to: '/locations' },
     ],
   },
   {

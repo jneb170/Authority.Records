@@ -20,4 +20,7 @@ public interface IIncidentNibrsService
     Task<Guid> SaveOffenderAsync(Guid incidentId, Guid? offenderId, IncidentOffenderDetails details, Guid? openedNameId = null);
     Task<Guid> AddUnknownOffenderAsync(Guid incidentId);
     Task RemoveOffenderAsync(Guid incidentId, Guid offenderId);
+
+    /// <summary>DE 2A Cargo Theft: true, false, or null to clear the answer.</summary>
+    Task SetCargoTheftAsync(Guid incidentId, bool? cargoTheft);
 }

@@ -196,10 +196,10 @@ Short version of the market research behind this roadmap (sources at the end):
 
 | ID | Feature | Tier | Effort | Value | Status |
 |---|---|---|---|---|---|
-| 0.x | Open defects: #134, #210, #211 | 0 | S each | 4 | Three open: one step left on #134, one owner decision on #210, #211 parked |
+| 0.x | Open defects: #134, #211 | 0 | S each | 4 | Two open: one step left on #134, #211 parked |
 | 0.1 | Always-on public demo: automatic rollback, uptime alerts, nightly reset, feature switches, landing page | 0 | M | 4 | In progress: health endpoint, automatic rollback, hourly check and nightly reset done |
-| 1.1 | Supervisor report review and approval | 1 | M | 5 | Specified, `Documents/specs/1.1-report-approval.md` |
-| 1.2 | NIBRS completion: clearance, arrestee, Group B, Texas segments, resubmission | 1 | L | 5 | Partly in #181 |
+| 1.1 | Supervisor report review and approval | 1 | M | 5 | In progress: incident review in the domain and application; API and screens next (`Documents/specs/1.1-report-approval.md`) |
+| 1.2 | NIBRS completion: clearance, arrestee, Group B, Texas segments, resubmission | 1 | L | 5 | Partly in #181 and 1.2's first slices |
 | 1.3 | Permissions model: units, assignments, module access, scoped permissions, record restrictions, default roles | 1 | L | 5 | Permission catalogue; default roles editable per agency |
 | 1.3R | Role editor and unit setup: agencies change the default roles or create their own | 1 | M | 4 | Default roles editable; creating roles and units not built |
 | 1.4 | Complete audit: views, searches, prints, exports, sign-ins | 1 | M | 5 | Changes and filing-packet exports only |
@@ -207,7 +207,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.6D | PostgreSQL for production and the demo, replacing SQLite and SQL Server | 1 | M | 5 | SQLite in the demo; SQL Server supported |
 | 1.6I | AWS platform as code, with development and production settings, deployed to development | 1 | L | 5 | Single Lightsail instance |
 | 1.6 | Production readiness for real criminal justice information, and the CJIS evidence package | 1 | L | 5 | Demo hosting |
-| 1.7 | Report prints and general data export | 1 | M | 4 | In progress: output log, permissions, settings, CSV exports (spec `Documents/specs/1.7-prints-and-export.md`) |
+| 1.7 | Report prints and general data export | 1 | M | 4 | In progress: output log, permissions, settings, CSV exports, record prints, HTTP API (spec `Documents/specs/1.7-prints-and-export.md`) |
 | 1.8 | Attachments on any record | 1 | M | 4 | Mugshots only |
 | 1.9 | Vehicle index | 1 | L | 5 | Planned, master indices phase 4 |
 | 1.10 | Property index, with the NIBRS property segment | 1 | L | 5 | In progress: item index built; property on reports and API next (`Documents/specs/1.10-property-index.md`) |
@@ -225,7 +225,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.22 | Booking record | 1 | L | 3 | Not built |
 | 1.23 | Field-usable layout on tablets and phones | 1 | M | 4 | Desktop-first |
 | 1.24 | Administrative modules: personnel, equipment, fleet, permits, civil process | 1 | L each | 2 | Not built |
-| 1.25 | Authenticated HTTP API over the MediatR requests | 1 | L | 4 | In progress: sign-in, incidents with their lifecycle, narratives, names, locations, lock takeover, lookups, map settings, user names |
+| 1.25 | Authenticated HTTP API over the MediatR requests | 1 | L | 4 | In progress: sign-in, incidents with their lifecycle, narratives, arrests, names, locations, lock takeover, lookups, map settings, user names |
 | 1.26 | Agency configuration and setup: settings catalog with defaults, new-agency setup, export and import | 1 | L | 5 | Key and value settings, editable picklists |
 | 1G.1 | NCIC, TCIC and TLETS queries | 1G | XL | 5 | Not built |
 | 1G.2 | CAD interface | 1G | L per vendor | 5 | `CFSNum` field only |
@@ -284,15 +284,17 @@ Fix these before demonstrating to an agency. An evaluator who finds an empty inc
 can be closed or a citation issued without a court date will stop looking at features.
 Eleven of the twelve defects first listed here are fixed and closed (#123, #124, #126,
 #127, #128, #129, #130, #131, #132, #133 and #135). #134 has one step left, which waits on
-a deploy. #210 and #211 are follow-ups the owner agreed in #196: #210 waits on an owner
-decision, and #211 is parked work, kept here so it is not lost. Neither blocks a
-demonstration. Each row says what is left; the issue's latest status comment has the
-detail.
+a deploy. #210 and #211 are follow-ups the owner agreed in #196. #210 is done and closed:
+the generic Fraud row is retired in favour of rows for PC 32.31 and 32.51(c)(1), and a
+Class C row for refusing to identify after arrest (PC 38.02(a)) sits beside the Class B
+Failure to Identify row, without a DPS code because the DPS list has none for it (the owner
+chose that over the generic `48999999 OBSTRUCT POLICE CLASS C`). #211 is parked work, kept
+here so it is not lost, and does not block a demonstration. Each row says what is left; the
+issue's latest status comment has the detail.
 
 | Issue | Problem | What is left | Why it matters |
 |---|---|---|---|
 | [#134](https://github.com/jneb170/Authority.Records/issues/134) | Time handling inconsistencies and daylight-saving ambiguity | Step 5 of `Documents/time-handling-decision.md`: dropping the old wall-clock columns once a deploy snapshot holds the finished backfill. Steps 1 to 4 (zone labels, the UTC, offset and zone columns, the backfill, and the daylight-saving prompts) are done | NIBRS dates, deadlines and statistics depend on it |
-| [#210](https://github.com/jneb170/Authority.Records/issues/210) | Charge catalog follow-ups from #196 | An owner decision on a Class C row for refusing to identify after arrest (PC 38.02(a)): the DPS list has no code for it, so it would be an agency-defined row (the generic `48999999 OBSTRUCT POLICE CLASS C` is a local agency choice). The fraud statutes are done: the generic Fraud row is retired, and rows for PC 32.31 and 32.51(c)(1) replace it | Every NIBRS item depends on correct codes |
 | [#211](https://github.com/jneb170/Authority.Records/issues/211) | Deferred from #196: rename `Charge.UcrCode`, a search-first Names list, keyset paging | Nothing to do yet: each waits for other work (1.26, a real agency's data, 3.2) | Bundled so none is lost |
 
 ### 0.1 Always-on public demo
@@ -343,7 +345,7 @@ Item 1.6 was split into 1.6D (PostgreSQL), 1.6I (the AWS platform as code) and 1
 
 ### 1.1 Supervisor report review and approval
 
-Effort M · Value 5 · Status: specified in `Documents/specs/1.1-report-approval.md`, not built · Depends on: builds on #123; later stage with 1.3
+Effort M · Value 5 · Status: in progress, see the Progress list in `Documents/specs/1.1-report-approval.md` (incident review built in the domain and application layers) · Depends on: builds on #123; later stage with 1.3
 
 **Why.** Every RMS routes reports to a supervisor before they become official. Today an
 incident moves Draft → Open → Closed → Archived with no review step. Since #123 it can't leave
@@ -368,7 +370,7 @@ audit trail with who and when.
 
 ### 1.2 NIBRS completion
 
-Effort L · Value 5 · Status: offenses, victims and offenders in #181 · Depends on: builds on #181, #126; before go-live, #134; later stage with #183
+Effort L · Value 5 · Status: offenses, victims and offenders in #181; in progress under `Documents/specs/1.2-nibrs-completion.md`: the Administrative Segment's back end built (ORI setting, incident number and date rules, cargo theft answered on the incident page, exceptional clearance with the case closure "Cleared by exceptional means"; the clearance screens come in the item's PR 7); arrestees, Group B, the Texas segments and resubmission not yet · Depends on: builds on #181, #126; before go-live, #134; later stage with #183
 
 **Why.** Texas agencies must report NIBRS, and RFPs ask for a certified state submission.
 
@@ -515,7 +517,7 @@ recorded as the agency's responsibility.
 
 ### 1.6D PostgreSQL for production and the demo
 
-Effort M · Value 5 · Status: planned, see the Progress checklist in `Documents/specs/1.6D-postgresql.md`. SQLite in the demo; SQL Server supported; two SQLite-only branches in `AppDbContext` and `SqliteRecordNumberRepair` · Depends on: builds on decision D2
+Effort M · Value 5 · Status: in progress, see the Progress checklist in `Documents/specs/1.6D-postgresql.md`. Done: the Npgsql provider can be selected (`DefaultDatabaseProvider=Postgres`), the model builds for PostgreSQL, and `Build & Test` runs it on a real server. Still to do: the host does not start on PostgreSQL yet; SQLite in the demo; SQL Server supported; two SQLite-only branches in `AppDbContext` and `SqliteRecordNumberRepair` · Depends on: builds on decision D2
 
 **Plan.** `Documents/specs/1.6D-postgresql.md` has the pull requests in order with a
 Progress checklist, and the decisions taken.
@@ -635,7 +637,7 @@ CJIS Systems Agency auditor.
 
 ### 1.7 Report prints and general data export
 
-Effort M · Value 4 · Status: in progress (`Documents/specs/1.7-prints-and-export.md`): the output log (`RecordOutput`), `records.print` and `records.export`, the print and export settings, the logo store and the CSV exports (application layer) are built; prints, API and screens follow · Depends on: before go-live, 1.3, 1.4
+Effort M · Value 4 · Status: in progress (`Documents/specs/1.7-prints-and-export.md`): the output log (`RecordOutput`), `records.print` and `records.export`, the print and export settings, the logo store, the CSV exports and the incident, arrest and case report prints (application layer and PDF), with the name print and the citation form logged, are built, and every print and export is under `/api/v1` (`OutputApiEndpoints`); the screens follow · Depends on: before go-live, 1.3, 1.4
 
 **Scope.** A printable, paginated PDF for incidents (front page, persons, offenses,
 narratives), arrests and cases; CSV export of any list view; every print and export audited
@@ -841,7 +843,7 @@ agency needs one. Personnel assignments needed by 1.3 are part of 1.3, not this 
 
 ### 1.25 Authenticated HTTP API
 
-Effort L · Value 4 · Status: in progress (sprint 2026-11, `Documents/specs/1.25-http-api-remaining.md`): `/api/v1` in the UI host with cookie sign-in (same accounts and second factor, rate-limited), antiforgery on unsafe methods, problem-details errors, an OpenAPI document for signed-in users, incidents (list, search, read, create, save under the lock, lifecycle transitions, delete and restore, the readiness and possible-duplicate checks, narratives), narratives on their own routes, names and locations (list, read, create, save under the lock, delete and restore, and name matching with the duplicate check's 409), lock takeover for every record in the API, the picklist and charge lookups, the location map's settings and the names of the users a record names, the client settings (`/agency/settings`) and sign-in options (`/auth/options`) the React front end reads, and TypeScript types generated from a committed OpenAPI snapshot (`web/openapi/v1.json`). Conventions in `.claude/skills/http-api-conventions/SKILL.md`. Not yet: arrests, citations, cases, name profile items, merging, mugshots, report persons and the home page (the specification's slices B to G), per-agency client credentials, and auditing beyond what the commands already record · Depends on: nothing to build; 1.3, 1.4 and 1.6 before outside systems use it with real records
+Effort L · Value 4 · Status: in progress (sprint 2026-11, `Documents/specs/1.25-http-api-remaining.md`): `/api/v1` in the UI host with cookie sign-in (same accounts and second factor, rate-limited), antiforgery on unsafe methods, problem-details errors, an OpenAPI document for signed-in users, incidents (list, search, read, create, save under the lock, lifecycle transitions, delete and restore, the readiness and possible-duplicate checks, narratives), narratives on their own routes, arrests (list, read, create, save under the lock, the lifecycle, delete and restore, charges, incidents and narratives), names and locations (list, read, create, save under the lock, delete and restore, and name matching with the duplicate check's 409), lock takeover for every record in the API, the picklist and charge lookups, the location map's settings and the names of the users a record names, the client settings (`/agency/settings`) and sign-in options (`/auth/options`) the React front end reads, and TypeScript types generated from a committed OpenAPI snapshot (`web/openapi/v1.json`). Conventions in `.claude/skills/http-api-conventions/SKILL.md`. Not yet: citations, cases, name profile items, merging, mugshots, report persons and the home page (the specification's slices B to G), per-agency client credentials, and auditing beyond what the commands already record · Depends on: nothing to build; 1.3, 1.4 and 1.6 before outside systems use it with real records
 
 **Why.** RFPs ask for a full API. An offline field client (3.10), a native app (6.1), an
 inbound CAD interface (1G.2) and any replacement front end (decision D0) all need one.
@@ -865,7 +867,7 @@ as the Blazor UI.
 
 ### 1.26 Agency configuration and setup
 
-Effort L · Value 5 · Status: key and value settings with code defaults, editable picklists · Depends on: nothing to build; later stage with 1.3R (the setup gains the roles and units steps)
+Effort L · Value 5 · Status: in progress (`Documents/specs/1.26-agency-configuration.md`). The settings catalog is built: every setting is declared once with its type, default, range and legal floor, unknown keys are refused, and a setting can be reset to its default. The settings page, export and import, and new-agency setup are next. Editable picklists. · Depends on: nothing to build; later stage with 1.3R (the setup gains the roles and units steps)
 
 **Why.** Configurability is only useful if an agency can find the settings, see the
 recommended value, and get started without configuring everything first. This item turns

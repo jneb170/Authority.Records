@@ -1,0 +1,363 @@
+// One location of the Master Location Index, read and edited under its lock, as LocationDetails.razor does
+// (Documents/specs/web-locations.md). Delete, restore, lock takeover and the related-records view are not in the API
+// yet; for those the screen links to the classic page, and only for users who hold the permission the server checks.
+import { useEffect, useMemo, useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
+import { ExternalLink, Network } from 'lucide-react';
+import { useAgencySettings, type AgencySettings } from '../../api/agency';
+import { ApiProblem, ProblemCodes } from '../../api/problems';
+import { Permissions } from '../../auth/permissions';
+import { hasPermission, useCurrentUser } from '../../auth/session';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { ErrorSummary, Form, applyServerErrors, serverFieldKey } from '../../components/form';
+import { LockBadge } from '../../components/LockBadge';
+import { PageHeader } from '../../components/PageHeader';
+import { ProblemMessage } from '../../components/ProblemMessage';
+import { StatusMessage } from '../../components/StatusMessage';
+import { showBinding, useShortcuts } from '../../layout/shortcuts';
+import { LockBanner } from '../../locks/LockBanner';
+import { useRecordLock } from '../../locks/useRecordLock';
+import { formatInstant, utcInstant } from '../../time/zonedTime';
+import {
+  LocationPicklists,
+  locationKeys,
+  locationLockRoutes,
+  locationQuery,
+  picklistQuery,
+  saveLocation,
+  type Location,
+} from './api';
+import { cityLine, streetLine } from './address';
+import { takeCreatedNotice } from './createdNotice';
+import { LocationFields } from './LocationFields';
+import {
+  locationFormSchema,
+  locationLabels,
+  locationServerFields,
+  locationValues,
+  toLocationRequest,
+  type LocationFormValues,
+} from './locationForm';
+import styles from './locations.module.css';
+
+const formId = 'location';
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function LocationScreen({ id }: { id: string }) {
+  const { data: location, error } = useQuery({
+    ...locationQuery(id),
+    refetchOnWindowFocus: true,
+    enabled: uuid.test(id),
+  });
+  // The lock timeout, zone and clock are the agency's: the screen waits for them rather than guess.
+  const { data: settings, error: settingsError } = useAgencySettings();
+  const notFound = error instanceof ApiProblem && error.code === ProblemCodes.notFound;
+  // Once the location is on screen, a failed re-read (on focus, after a lock step) must not unmount the editor and
+  // lose unsaved edits on a weak connection: it is shown above the form instead (LocationEditor).
+  if (location && settings) return <LocationEditor location={location} settings={settings} refreshError={error} />;
+  // A location in another jurisdiction, deleted, or never there is a 404 (GetLocationByIdQuery answers null).
+  if (!uuid.test(id) || notFound) return <LocationNotFound />;
+  if (error) return <ProblemMessage error={error} action="Could not load the location" />;
+  if (settingsError) return <ProblemMessage error={settingsError} action="Could not load your agency's settings" />;
+  return <p aria-busy="true">Loading the location…</p>;
+}
+
+function LocationEditor({
+  location,
+  settings,
+  refreshError,
+}: {
+  location: Location;
+  settings: AgencySettings;
+  refreshError: unknown;
+}) {
+  const user = useCurrentUser();
+  const queryClient = useQueryClient();
+  const zone = settings.timeZoneId;
+  const clock = settings.timeDisplayFormat;
+  const lock = useRecordLock(
+    `location:${location.id}`,
+    settings.lockTimeoutSeconds,
+    locationLockRoutes(location.id),
+    () => void queryClient.invalidateQueries({ queryKey: locationKeys.all }),
+  );
+
+  const editing = lock.mode === 'editing';
+  const [saveError, setSaveError] = useState<unknown>();
+  const [unplaced, setUnplaced] = useState<string[]>([]);
+  const [saved, setSaved] = useState(false);
+  const navigate = useNavigate();
+  // "Location #n created." when the new-location form has just opened this record (read once).
+  const [createdNumber] = useState(() => takeCreatedNotice(location.id));
+  const [failedSubmits, setFailedSubmits] = useState(0);
+
+  const defaults = useMemo(() => locationValues(location), [location]);
+  const form = useForm<LocationFormValues>({
+    resolver: zodResolver(locationFormSchema),
+    // Focus goes to the error summary, which links to each field (ErrorSummary), not straight to the first field.
+    shouldFocusError: false,
+    defaultValues: defaults,
+  });
+  const { control, handleSubmit, reset, formState, watch } = form;
+
+  // A fresh read of the record (after a save, on focus) replaces the values unless the user has unsaved edits.
+  useEffect(() => {
+    if (!formState.isDirty) reset(defaults);
+  }, [defaults, formState.isDirty, reset]);
+
+  // Renew the lock on input, as the Blazor page does on activity.
+  useEffect(() => {
+    const subscription = watch(() => lock.noteActivity());
+    return () => subscription.unsubscribe();
+  }, [watch, lock]);
+
+  // Mirrors [RequiresPermission(location.write)] on the lock and save commands; the server still decides.
+  const canEdit = hasPermission(user, Permissions.locationWrite);
+  const canDelete = hasPermission(user, Permissions.locationDelete);
+  const heldByOther = location.isLocked && location.lockedByUserId !== user.userId;
+  // The record carries the holder's id only; a refused Modify (409) names them, so use that name when there is one.
+  const holderName = lock.problem?.problem.lockedBy?.displayName ?? undefined;
+  const holder = location.isLocked ? { isYou: location.lockedByUserId === user.userId, name: holderName } : undefined;
+
+  const submit = handleSubmit(
+    async (values) => {
+      setSaveError(undefined);
+      setUnplaced([]);
+      setSaved(false);
+      try {
+        const updated = await saveLocation(
+          location.id,
+          toLocationRequest(values, location, (f) => Boolean(formState.dirtyFields[f])),
+        );
+        if (updated) queryClient.setQueryData(locationKeys.detail(location.id), updated);
+        await queryClient.invalidateQueries({ queryKey: locationKeys.all });
+        reset(updated ? locationValues(updated) : values);
+        setSaved(true);
+        // The save is done; a failed release only leaves the lock to lapse, and is not a failed save.
+        await lock.stopEditing().catch(() => undefined);
+      } catch (e) {
+        const { handled, unplaced: rest } = applyServerErrors(
+          e,
+          form,
+          (name) => locationServerFields[serverFieldKey(name)],
+        );
+        if (handled) {
+          setUnplaced(rest);
+          setFailedSubmits((n) => n + 1);
+        } else {
+          setSaveError(e);
+        }
+      }
+    },
+    () => setFailedSubmits((n) => n + 1),
+  );
+
+  const [confirmRelease, setConfirmRelease] = useState(false);
+  const release = async () => {
+    if (formState.isDirty) setConfirmRelease(true);
+    else await lock.stopEditing();
+  };
+
+  const bindings = useShortcuts({
+    new: canEdit && !editing ? () => void navigate({ to: '/locations/new' }) : undefined,
+    modify: canEdit && !editing && !heldByOther ? () => void lock.startEditing() : undefined,
+    save: editing && !formState.isSubmitting ? () => void submit() : undefined,
+    release: editing ? () => void release() : undefined,
+  });
+
+  // Leaving with unsaved edits asks first, for links inside the app and for closing the tab, also after the lock
+  // lapsed or was lost (the values are still on screen, waiting for Modify again).
+  const unsaved = formState.isDirty && (editing || lock.mode === 'lapsed' || lock.mode === 'lost');
+  const blocker = useBlocker({
+    shouldBlockFn: () => unsaved,
+    enableBeforeUnload: () => unsaved,
+    withResolver: true,
+  });
+
+  const { data: states } = useQuery(picklistQuery(LocationPicklists.state));
+  const title = streetLine(location) || `Location ${location.recordNumber}`;
+  // The state's code ("TX"), when it is in the user's agency's list; the full label is in the field below.
+  const stateCode = states?.find((s) => s.id === location.stateId)?.value;
+  useEffect(() => {
+    document.title = `${title} — Authority Records`;
+  }, [title]);
+
+  const classic = `/locations/${location.recordNumber}`;
+  const who = (id: string | null | undefined) => (id ? (id === user.userId ? 'you' : 'another user') : undefined);
+  const modifiedBy = who(location.modifiedBy);
+
+  return (
+    <>
+      <nav aria-label="Breadcrumb" className={styles.breadcrumb}>
+        <ol>
+          <li>
+            <Link to="/locations" search={{}}>
+              Locations
+            </Link>
+          </li>
+          <li aria-current="page">{title}</li>
+        </ol>
+      </nav>
+      <PageHeader
+        eyebrow={`Location · #${location.recordNumber}`}
+        title={title}
+        meta={
+          <>
+            <span>{[location.aptSuite, cityLine(location, stateCode)].filter(Boolean).join(' · ')}</span>
+            {location.commonPlaceName && <span>{location.commonPlaceName}</span>}
+            {location.isLocked && <LockBadge isYou={location.lockedByUserId === user.userId} holder={holderName} />}
+          </>
+        }
+        actions={
+          <>
+            {/* GetRecordRelationshipsQuery needs records.read, which a customised role may leave out. */}
+            {hasPermission(user, Permissions.recordsRead) && (
+              <a className={styles.secondaryLink} href={`${classic}/relationships`}>
+                <Network aria-hidden="true" />
+                Related records
+              </a>
+            )}
+            <a className={styles.secondaryLink} href={classic}>
+              <ExternalLink aria-hidden="true" />
+              Open in the classic view
+            </a>
+          </>
+        }
+      />
+
+      {refreshError !== null && refreshError !== undefined && (
+        <ProblemMessage
+          error={refreshError}
+          action={
+            refreshError instanceof ApiProblem && refreshError.code === ProblemCodes.notFound
+              ? 'This location is no longer in your index (deleted, or out of your jurisdiction). What is on screen is the last copy read'
+              : 'Could not refresh the location. What is on screen is the last copy read'
+          }
+        />
+      )}
+      {createdNumber !== undefined && !saved && (
+        <StatusMessage kind="success" dismissible>
+          Location #{createdNumber} created.
+        </StatusMessage>
+      )}
+      {saved && !editing && (
+        <StatusMessage kind="success" dismissible>
+          Saved.
+        </StatusMessage>
+      )}
+      {saveError !== undefined && (
+        <ProblemMessage
+          error={saveError}
+          action="Could not save the location"
+          onDismiss={() => setSaveError(undefined)}
+        />
+      )}
+      {!canEdit && <StatusMessage kind="info">You can read this location but not edit it.</StatusMessage>}
+
+      <LockBanner
+        form={formId}
+        lock={lock}
+        holder={holder}
+        canEdit={canEdit}
+        isSaving={formState.isSubmitting}
+        // Takeover (in the classic view until the API has it) needs location.write, and the agency's takeover roles.
+        classicHref={heldByOther && canEdit ? classic : undefined}
+        onRelease={() => void release()}
+        shortcuts={{
+          modify: showBinding(bindings?.modify),
+          save: showBinding(bindings?.save),
+          release: showBinding(bindings?.release),
+        }}
+      />
+
+      <ErrorSummary
+        formId={formId}
+        errors={formState.errors}
+        labels={locationLabels}
+        other={unplaced}
+        submitCount={failedSubmits}
+      />
+
+      <div className={styles.layout}>
+        <Form id={formId} label="Location details" onSubmit={(e) => void submit(e)} className={styles.column}>
+          <LocationFields formId={formId} control={control} isReadOnly={!editing} loaded={defaults} />
+        </Form>
+
+        <aside className={styles.card} aria-labelledby="facts-title">
+          <h2 id="facts-title" className={styles.cardTitle}>
+            Record
+          </h2>
+          <dl className={styles.facts}>
+            <dt>Record #</dt>
+            <dd className={styles.mono}>{location.recordNumber}</dd>
+            <dt>Created</dt>
+            <dd>
+              {formatInstant(utcInstant(location.createdAtUtc), zone, clock)}
+              {who(location.createdBy) && <span className={styles.by}> by {who(location.createdBy)}</span>}
+            </dd>
+            {modifiedBy && (
+              <>
+                <dt>Updated</dt>
+                <dd>
+                  {formatInstant(utcInstant(location.updatedAtUtc), zone, clock)}
+                  <span className={styles.by}> by {modifiedBy}</span>
+                </dd>
+              </>
+            )}
+          </dl>
+          {/* The classic page offers Delete in modify mode only, which takes the lock (location.write). */}
+          {canDelete && canEdit && (
+            <p className={styles.asideNote}>
+              To delete this location, use <a href={classic}>the classic view</a>.
+            </p>
+          )}
+        </aside>
+      </div>
+
+      <ConfirmDialog
+        isOpen={confirmRelease}
+        title="Discard your changes?"
+        confirmLabel="Discard and release"
+        onCancel={() => setConfirmRelease(false)}
+        onConfirm={() => {
+          setConfirmRelease(false);
+          reset(defaults);
+          void lock.stopEditing();
+        }}
+      >
+        Releasing the lock without saving loses the changes you made.
+      </ConfirmDialog>
+      <ConfirmDialog
+        isOpen={blocker.status === 'blocked'}
+        title="Leave without saving?"
+        confirmLabel="Leave"
+        onCancel={() => blocker.reset?.()}
+        onConfirm={() => blocker.proceed?.()}
+      >
+        You have unsaved changes to this location. Leaving discards them and releases the lock.
+      </ConfirmDialog>
+    </>
+  );
+}
+
+/** As the Blazor RecordNotFound: say so, and lead back to the list. */
+function LocationNotFound() {
+  useEffect(() => {
+    document.title = 'Location not found — Authority Records';
+  }, []);
+  return (
+    <>
+      <PageHeader
+        eyebrow="Master Location Index"
+        title="Location not found"
+        meta="There is no location at this address, or it is not in your jurisdiction's index."
+      />
+      <Link to="/locations" search={{}}>
+        Back to locations
+      </Link>
+    </>
+  );
+}

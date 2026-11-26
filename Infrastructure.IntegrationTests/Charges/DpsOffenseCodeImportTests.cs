@@ -125,8 +125,8 @@ public sealed class DpsOffenseCodeImportTests : IDisposable
         await using var check = NewDb();
         var robbery = await check.Charges.SingleAsync(c => c.DpsOffenseCode == "12990003");
         Assert.Equal(("ROBBERY", "", OffenseLevel.SecondDegreeFelony), (robbery.OffenseName, robbery.UcrCode, robbery.OffenseLevel));
-        // Every seed row, the retired generic Fraud row included (#210).
-        Assert.Equal(31, await check.Charges.CountAsync(c => c.DpsListVersion == null));
+        // Every seed row, the retired generic Fraud row and the refusal row without a DPS code included (#210).
+        Assert.Equal(32, await check.Charges.CountAsync(c => c.DpsListVersion == null));
         Assert.True(await check.Charges.AllAsync(c => c.DpsListVersion != null || c.OffenseLevel != null));
     }
 

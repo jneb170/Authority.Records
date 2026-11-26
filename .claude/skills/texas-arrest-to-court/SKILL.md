@@ -17,10 +17,11 @@ recorded, and those values are relied on by everyone downstream.
 Each fact in the reference files carries one of three tags:
 
 - **V, verified**: read in the current text on the official statute site
-  (statutes.capitol.texas.gov) or on the Texas DPS site on 2026-11-22. Chapters read:
-  Code of Criminal Procedure 2A, 5, 14, 15, 16, 17, 27, 39, 45A and 66; Penal Code 8 and
-  12; Transportation Code 543; Family Code 51, 52 and 58. Only the sections cited in a V
-  row were read, not every section of those chapters.
+  (statutes.capitol.texas.gov) or on the Texas DPS site on 2026-11-22, unless the row gives
+  a later date. Chapters read: Code of Criminal Procedure 2A, 5, 14, 15, 16, 17, 27, 39, 45A
+  and 66; Penal Code 8, 12 and (on 2026-11-26, sections 38.01 and 38.02) 38; Transportation
+  Code 543; Family Code 51, 52 and 58. Only the sections cited in a V row were read, not
+  every section of those chapters.
 - **SC, search-confirmed**: the statement appeared in web search results quoting or
   summarising a named source in late 2026. The exact wording was not read.
 - **R, recalled**: from general knowledge, not confirmed. Treat as a lead.

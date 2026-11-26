@@ -122,6 +122,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<AgencyRole> AgencyRoles => Set<AgencyRole>();
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => Set<AgencySequenceCounter>();
 
+    public DbSet<IncidentContributor> IncidentContributors => Set<IncidentContributor>();
+
     public DbSet<PicklistItem> PicklistItems => Set<PicklistItem>();
     public DbSet<PicklistSetting> PicklistSettings => Set<PicklistSetting>();
 
@@ -162,6 +164,16 @@ public class AppDbContext : DbContext, IApplicationDbContext
         return SaveChangesAsync().GetAwaiter().GetResult();
     }
 
+    private string? _reviewFreezeExemption;
+
+    /// <inheritdoc />
+    public void ExemptNextSaveFromReviewFreeze(string exemption)
+    {
+        if (!ReviewFreezeExemptions.All.Contains(exemption))
+            throw new ArgumentException($"Unknown review freeze exemption: {exemption}.", nameof(exemption));
+        _reviewFreezeExemption = exemption;
+    }
+
     /// <summary>
     /// Asynchronously saves all changes made in this context to the underlying database, while collecting
     /// domain events from aggregate roots and storing them in the outbox for reliable processing.
@@ -183,6 +195,13 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// written to the database.</returns>
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
+        // Roadmap 1.1: refuse changes to a report waiting for review and record who changed each report, before
+        // anything else so a refused save writes nothing. It does not move the incident's concurrency token (see
+        // the spec's "Built differently": a child write committing in the same instant as a submit is a known gap).
+        var exemption = _reviewFreezeExemption;
+        _reviewFreezeExemption = null;
+        await IncidentReviewFreeze.ApplyAsync(this, TryGetCurrentUserId(), exemption, cancellationToken);
+
         UpdateRowVersions();
         AssignSqliteRecordNumbers();
         Guid? tenantId = null;
@@ -445,10 +464,88 @@ public class AppDbContext : DbContext, IApplicationDbContext
         // Store these configurations in Persistence/Configurations folder for better organization.
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
 
+        // Every provider: whether each DateTime is a UTC instant or a local value. PostgreSQL enforces
+        // it; applying it everywhere keeps the SQLite tests and production reading the same kinds.
+        DateTimeKindConvention.Apply(modelBuilder, postgres: Database.IsNpgsql());
+
         if (Database.IsSqlite())
         {
             ApplySqliteOverrides(modelBuilder);
         }
+        else if (Database.IsNpgsql())
+        {
+            ApplyPostgresOverrides(modelBuilder);
+        }
+    }
+
+    /// <summary>
+    /// The SQL Server index filters in the entity configurations, written again for PostgreSQL. Looked
+    /// up, not rewritten: PostgreSQL quotes identifiers with double quotes and has a real boolean type,
+    /// and a filter this table does not know stops the model from building rather than being guessed at.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, string> PostgresIndexFilters =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["[IncidentNum] <> ''"] = "\"IncidentNum\" <> ''",
+            ["[DpsListVersion] IS NULL"] = "\"DpsListVersion\" IS NULL",
+            ["[DpsListVersion] IS NOT NULL"] = "\"DpsListVersion\" IS NOT NULL",
+            ["[IsDeleted] = 0"] = "\"IsDeleted\" = false",
+        };
+
+    // The annotation UseIdentityColumn(seed, increment) leaves on a property. Read by name because the
+    // SQL Server provider's own reader falls back to a model-wide default of 1 when a property has none.
+    private const string SqlServerIdentitySeedAnnotation = "SqlServer:IdentitySeed";
+
+    /// <summary>
+    /// PostgreSQL (roadmap 1.6D). The entity configurations are written for SQL Server; this restates
+    /// what PostgreSQL needs said differently. It goes by what the configurations declare, never by a
+    /// list of entities, so a new aggregate that follows the existing ones needs no change here.
+    /// See <c>.claude/skills/production-operations/references/postgresql.md</c>.
+    /// </summary>
+    private static void ApplyPostgresOverrides(ModelBuilder modelBuilder)
+    {
+        var unknownFilters = new List<string>();
+
+        foreach (var entityType in modelBuilder.Model.GetEntityTypes())
+        {
+            foreach (var property in entityType.GetDeclaredProperties())
+            {
+                // RecordNumber and anything else declared with UseIdentityColumn(seed, 1): Npgsql makes
+                // the column an identity but does not read SQL Server's seed, so numbering would start
+                // at 1 instead of 10000. The numbers are in URLs.
+                if (property.FindAnnotation(SqlServerIdentitySeedAnnotation)?.Value is { } seed)
+                    property.SetIdentityStartValue(Convert.ToInt64(seed));
+
+                // datetime2 does not exist in PostgreSQL. Without it the DateTime convention decides.
+                if (string.Equals(property.GetColumnType(), "datetime2", StringComparison.OrdinalIgnoreCase))
+                    property.SetColumnType(null);
+            }
+
+            foreach (var index in entityType.GetDeclaredIndexes())
+            {
+                var filter = index.GetFilter();
+                if (filter is null)
+                    continue;
+
+                if (PostgresIndexFilters.TryGetValue(filter, out var postgresFilter))
+                    index.SetFilter(postgresFilter);
+                else if (!PostgresIndexFilters.Values.Contains(filter))
+                    unknownFilters.Add($"{entityType.DisplayName()} ({string.Join(", ", index.Properties.Select(p => p.Name))}): {filter}");
+            }
+        }
+
+        if (unknownFilters.Count > 0)
+        {
+            throw new InvalidOperationException(
+                "These index filters have no PostgreSQL form: " + string.Join("; ", unknownFilters) + ". " +
+                "Add each to AppDbContext.PostgresIndexFilters with its PostgreSQL spelling " +
+                "(identifiers in double quotes, true and false for booleans). " +
+                "See .claude/skills/production-operations/references/postgresql.md.");
+        }
+
+        // No rowversion type either. As on SQLite, every RowVersion is a plain concurrency token (bytea)
+        // that UpdateRowVersions() fills, so the tests and production check the same thing.
+        UseApplicationRowVersions(modelBuilder, columnType: null);
     }
 
     private static void ApplySqliteOverrides(ModelBuilder modelBuilder)
@@ -482,23 +579,35 @@ public class AppDbContext : DbContext, IApplicationDbContext
         // IsRowVersion() emits a SQL Server 'rowversion' column. SQLite has no equivalent.
         // Demote to plain concurrency-token BLOB; UpdateRowVersions() seeds the value
         // with Guid.NewGuid().ToByteArray() on Added/Modified.
+        UseApplicationRowVersions(modelBuilder, columnType: "BLOB");
+    }
+
+    /// <summary>
+    /// Makes every <c>RowVersion</c> a concurrency token the application fills
+    /// (<see cref="UpdateRowVersions"/>), for providers with no server-generated row version.
+    /// </summary>
+    /// <param name="modelBuilder">The model being built.</param>
+    /// <param name="columnType">The column type to set, or null to leave the provider's default for a byte array.</param>
+    private static void UseApplicationRowVersions(ModelBuilder modelBuilder, string? columnType)
+    {
         foreach (var entityType in modelBuilder.Model.GetEntityTypes())
         {
             var rowVersionProp = entityType.FindProperty("RowVersion");
             if (rowVersionProp is null)
                 continue;
 
-            var columnType = rowVersionProp.GetColumnType();
+            var declaredType = rowVersionProp.GetColumnType();
             var isSqlServerRowVersion =
                 rowVersionProp.ValueGenerated == ValueGenerated.OnAddOrUpdate
-                && (string.Equals(columnType, "rowversion", System.StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(columnType, "timestamp", System.StringComparison.OrdinalIgnoreCase));
+                && (string.Equals(declaredType, "rowversion", System.StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(declaredType, "timestamp", System.StringComparison.OrdinalIgnoreCase));
 
             if (isSqlServerRowVersion || rowVersionProp.ClrType == typeof(byte[]))
             {
                 rowVersionProp.ValueGenerated = ValueGenerated.Never;
                 rowVersionProp.IsConcurrencyToken = true;
-                rowVersionProp.SetColumnType("BLOB");
+                if (columnType is not null)
+                    rowVersionProp.SetColumnType(columnType);
             }
         }
     }
@@ -578,6 +687,13 @@ public class AppDbContext : DbContext, IApplicationDbContext
         // Not an AggregateRoot either.
         modelBuilder.Entity<NameDuplicateScanState>()
             .HasQueryFilter(c => c.JurisdictionId == CurrentTenantId);
+
+        // Who changed each incident report (roadmap 1.1): not an AggregateRoot, so it gets the jurisdiction and
+        // agency filters of the incident it belongs to by hand, named as theirs are.
+        modelBuilder.Entity<IncidentContributor>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<IncidentContributor>()
+            .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
 
         // Property items are a shared index, but an item that cannot be told apart from others like
         // it (cash, loose drugs) is the entering agency's only (roadmap 1.10, D6). Named Agency so

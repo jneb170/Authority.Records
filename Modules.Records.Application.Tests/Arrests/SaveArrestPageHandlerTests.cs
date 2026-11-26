@@ -19,7 +19,10 @@ public sealed class SaveArrestPageHandlerTests
         var jurisdictionId = Guid.NewGuid();
         var agencyId = Guid.NewGuid();
         var userId = Guid.NewGuid();
-        var locationId = Guid.NewGuid();
+        // An arrest type and a location the page's pickers would offer: the agency's, and the jurisdiction's.
+        var location = new Location(jurisdictionId, "Main St", "Springfield", "100");
+        var arrestType = new PicklistItem(jurisdictionId, agencyId, PicklistTypes.ArrestType, "OV", "On view", sortOrder: 1);
+        var locationId = location.Id;
 
         var tenantProvider = new TestTenantProvider(jurisdictionId, agencyId, userId);
         var modificationContext = new UserModificationContext(userId);
@@ -54,6 +57,8 @@ public sealed class SaveArrestPageHandlerTests
 
         db.Names.Add(name);
         db.Arrests.Add(arrest);
+        db.Locations.Add(location);
+        db.PicklistItems.Add(arrestType);
         db.Incidents.AddRange(incidentToRemove, incidentToAdd);
         db.Charges.AddRange(chargeToRemove, chargeToAdd);
         db.IncidentArrestLinks.Add(new IncidentArrestLink(jurisdictionId, incidentToRemove.Id, arrest.Id, userId));
@@ -65,7 +70,7 @@ public sealed class SaveArrestPageHandlerTests
             arrest.Id,
             name.Id,
             DateTime.UtcNow.AddHours(-1),
-            Guid.NewGuid(),
+            arrestType.Id,
             "AR-200",
             locationId,
             incidentToAdd.Id,
@@ -271,6 +276,41 @@ public sealed class SaveArrestPageHandlerTests
         // Exactly one link should exist — no duplicates
         Assert.Single(linkedIncidentIds);
         Assert.Contains(primaryIncident.Id, linkedIncidentIds);
+    }
+
+    [Fact]
+    public async Task Handle_RefusesAnArrestTypeOrLocationThePagesPickersWouldNotOffer_ButKeepsAStoredType()
+    {
+        await using var db = RecordPageSaveTestDbContextFactory.Create();
+
+        var jurisdictionId = Guid.NewGuid();
+        var agencyId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var handler = new SaveArrestPageHandler(db, new TestTenantProvider(jurisdictionId, agencyId, userId), new UserModificationContext(userId));
+
+        var name = new Name(jurisdictionId, agencyId, NameTypes.Person, "Doe", "Jane", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null);
+        var arrest = new Arrest(jurisdictionId, agencyId, name.Id, DateTime.UtcNow.AddDays(-2), "AR-1", null);
+        var onView = new PicklistItem(jurisdictionId, agencyId, PicklistTypes.ArrestType, "OV", "On view", sortOrder: 1);
+        var anotherAgencys = new PicklistItem(jurisdictionId, Guid.NewGuid(), PicklistTypes.ArrestType, "WA", "Warrant", sortOrder: 1);
+        var notAnArrestType = new PicklistItem(jurisdictionId, agencyId, PicklistTypes.Sex, "F", "Female", sortOrder: 1);
+        var anotherJurisdictionsLocation = new Location(Guid.NewGuid(), "Elm St", "Shelbyville", "5");
+        db.AddRange(name, arrest, onView, anotherAgencys, notAnArrestType, anotherJurisdictionsLocation);
+        await db.SaveChangesAsync(CancellationToken.None);
+
+        SaveArrestPageCommand Save(Guid? arrestTypeId, Guid? locationId = null) =>
+            new(arrest.Id, name.Id, arrest.ArrestedAt, arrestTypeId, "AR-1", locationId);
+
+        foreach (var refused in new[] { Save(Guid.NewGuid()), Save(anotherAgencys.Id), Save(notAnArrestType.Id), Save(onView.Id, anotherJurisdictionsLocation.Id), Save(onView.Id, Guid.NewGuid()) })
+            await Assert.ThrowsAsync<InvalidOperationException>(() => handler.Handle(refused, CancellationToken.None));
+
+        await handler.Handle(Save(onView.Id), CancellationToken.None);
+        Assert.Equal(onView.Id, (await db.Arrests.SingleAsync(a => a.Id == arrest.Id)).ArrestTypeId);
+
+        // Deactivated since it was chosen: a save that leaves it as it was keeps it.
+        onView.Deactivate();
+        await db.SaveChangesAsync(CancellationToken.None);
+        await handler.Handle(Save(onView.Id), CancellationToken.None);
+        Assert.Equal(onView.Id, (await db.Arrests.SingleAsync(a => a.Id == arrest.Id)).ArrestTypeId);
     }
 
     [Fact]
