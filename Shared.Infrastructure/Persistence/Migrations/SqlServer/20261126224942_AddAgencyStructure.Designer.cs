@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261126222921_AddAgencyStructure")]
+    [Migration("20261126224942_AddAgencyStructure")]
     partial class AddAgencyStructure
     {
         /// <inheritdoc />
@@ -1747,6 +1747,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<DateTime?>("ArrestedAtUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<Guid>("ContentVersion")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
@@ -2741,6 +2744,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<Guid>("ContentVersion")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("CourtAppearanceTimeZoneId")
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
@@ -3339,6 +3345,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<bool?>("CargoTheft")
                         .HasColumnType("bit");
 
+                    b.Property<Guid>("ContentVersion")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
@@ -3681,6 +3690,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .HasMaxLength(250)
                         .HasColumnType("nvarchar(250)");
 
+                    b.Property<Guid>("ContentVersion")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("Coordinates")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
@@ -4000,6 +4012,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<Guid>("AgencyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ContentVersion")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTime>("CreatedAt")
@@ -5056,6 +5071,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<Guid>("ContentVersion")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
@@ -5644,6 +5662,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<string>("Color")
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
+
+                    b.Property<Guid>("ContentVersion")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
