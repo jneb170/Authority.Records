@@ -124,6 +124,10 @@ internal static class DemoNibrs
         foreach (var (code, details) in script.Offenses)
             incident.AddOffense(code, details, context);
 
+        // DE 2A: the demo agency reports cargo theft (the default), and none of these incidents was one.
+        if (NibrsOffenseFields.UsesCargoTheft(script.Offenses.Select(o => o.Code)))
+            incident.SetCargoTheft(false, context);
+
         foreach (var person in script.Offenders)
         {
             var nameId = await FindNameAsync(db, person);

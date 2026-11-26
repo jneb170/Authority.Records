@@ -268,6 +268,32 @@ internal static class AuditLogEntryFactory
                     : $"Configuration {deleted.Key} reset to the default (was \"{deleted.PreviousValue}\").");
         }
 
+        // NIBRS exceptional clearance (DE 4, DE 5): the code, date and reason, and the case behind it.
+        if (domainEvent is IncidentExceptionalClearanceChangedDomainEvent clearance)
+        {
+            // Before the free-text reason, so truncation never cuts it off.
+            var selfApproved = clearance.SelfApproved
+                ? " Self-approved: made by the case's own investigator, which the agency's self-approval setting allows."
+                : string.Empty;
+            if (clearance.Code is null)
+            {
+                return new AuditLogMetadata("Warning", "Incident", "ExceptionalClearanceRemoved", Truncate(
+                    $"Exceptional clearance removed (was {clearance.PreviousCode} on {clearance.PreviousDate:yyyy-MM-dd}).{selfApproved} Reason: {clearance.Reason}",
+                    AuditMessageMaxLength));
+            }
+
+            var label = Modules.Records.Domain.Common.Nibrs.NibrsCodes.ClearedExceptionally.Describe(clearance.Code);
+            var through = clearance.CaseId is null ? string.Empty : " by closing its case";
+            var replaced = clearance.PreviousCode is null ? string.Empty : $" (was {clearance.PreviousCode} on {clearance.PreviousDate:yyyy-MM-dd})";
+            var reason = clearance.Reason is null ? string.Empty : $" Reason: {clearance.Reason}";
+            var confirmed = clearance.ConditionsConfirmedByUserId is { } by && by != clearance.UserId
+                ? "The four conditions were confirmed by whoever asked for the case's closure."
+                : "The four conditions were confirmed.";
+            return new AuditLogMetadata("Information", "Incident", "ExceptionalClearanceSet", Truncate(
+                $"Incident cleared exceptionally{through}: {label}, {clearance.Date:yyyy-MM-dd}{replaced}. {confirmed}{selfApproved}{reason}",
+                AuditMessageMaxLength));
+        }
+
         // NIBRS segments: the label names the offense code or the victim or offender number, never a descriptor.
         if (domainEvent is IncidentNibrsSegmentChangedDomainEvent nibrs)
         {

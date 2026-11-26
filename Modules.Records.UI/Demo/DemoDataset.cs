@@ -270,6 +270,8 @@ internal static partial class DemoDataset
         (ConfigurationKeys.TimeZoneId, ConfigurationKeys.DefaultTimeZoneId),
         // A Texas agency: the UTC citation print, DPS offense code list and Texas filing statement apply.
         (ConfigurationKeys.AgencyState, UsStates.Texas),
+        // NIBRS DE 1: a placeholder Texas ORI, so the demo's NIBRS check does not report error 101 on every incident.
+        (ConfigurationKeys.AgencyOri, "TX0000000"),
         (ConfigurationKeys.LockTimeoutSeconds, "600"),
         (ConfigurationKeys.NarrativeLockTimeoutSeconds, "3600"),
         // The recommended default, written out so it shows on the settings page (#127).

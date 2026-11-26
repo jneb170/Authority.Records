@@ -122,7 +122,15 @@ public sealed record CaseClosureRequestDto(
     Guid? DecidedByUserId,
     string? DecidedByName,
     DateTime? DecidedAtUtc,
-    string? DecisionNote);
+    string? DecisionNote,
+    string? ExceptionalClearanceCode = null,
+    DateOnly? ExceptionalClearanceDate = null)
+{
+    /// <summary>The NIBRS DE 4 reason asked for with "Cleared by exceptional means", as "B = Prosecution Declined ...".</summary>
+    public string? ExceptionalClearanceLabel => ExceptionalClearanceCode is null
+        ? null
+        : Modules.Records.Domain.Common.Nibrs.NibrsCodes.ClearedExceptionally.Describe(ExceptionalClearanceCode);
+}
 
 /// <summary>The screening decision recorded on a case.</summary>
 /// <param name="Decision">Accepted or Declined.</param>

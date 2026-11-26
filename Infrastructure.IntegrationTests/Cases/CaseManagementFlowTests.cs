@@ -375,7 +375,7 @@ public sealed partial class CaseManagementFlowTests : IDisposable
         public Guid AgencyId { get; set; }
         public HashSet<string> Roles { get; set; } = [];
 
-        /// <summary>Permissions the agency has taken from the actor's roles (roadmap 1.3), so the roles lack them.</summary>
+        /// <summary>Permissions taken away from the actor's roles, as an agency can on its Roles page.</summary>
         public HashSet<string> Withheld { get; set; } = [];
 
         /// <summary>The permissions an edited role holds; null for the roles' defaults.</summary>

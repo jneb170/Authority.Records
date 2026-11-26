@@ -58,6 +58,13 @@ internal static class ArrestDtoMapper
                 .ToDictionaryAsync(snapshot => snapshot.ArrestId, cancellationToken)
             : new Dictionary<Guid, ArrestNameSnapshot>();
 
+        var finalized = (await dbContext.Arrests
+                .AsNoTracking()
+                .Where(a => arrestIds.Contains(a.Id) && a.IsFinalized)
+                .Select(a => a.Id)
+                .ToListAsync(cancellationToken))
+            .ToHashSet();
+
         return arrests
             .Select(a =>
             {
@@ -70,7 +77,8 @@ internal static class ArrestDtoMapper
                     nameRecordNumber: name?.RecordNumber,
                     primaryIncidentRecordNumber: incident?.RecordNumber,
                     primaryIncidentNum: incident?.IncidentNum,
-                    atTimeOfName: snapshot is null ? null : ArrestNameSnapshotBuilder.ToDto(snapshot));
+                    atTimeOfName: snapshot is null ? null : ArrestNameSnapshotBuilder.ToDto(snapshot))
+                    with { IsFinalized = finalized.Contains(a.Id) };
                 // Nor that there is one: the saves keep the arrest's primary incident for such a reader.
                 return canReadIncidents ? dto : dto with { PrimaryIncidentId = null };
             })

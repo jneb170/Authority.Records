@@ -3206,6 +3206,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .HasColumnType("nvarchar(30)")
                         .HasDefaultValue("");
 
+                    b.Property<bool?>("CargoTheft")
+                        .HasColumnType("bit");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
@@ -3215,6 +3218,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ExceptionalClearance")
+                        .HasMaxLength(1)
+                        .HasColumnType("nvarchar(1)");
+
+                    b.Property<DateOnly?>("ExceptionalClearanceDate")
+                        .HasColumnType("date");
 
                     b.Property<string>("IncidentNum")
                         .IsRequired()
@@ -5556,6 +5566,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                                 .IsRequired()
                                 .HasMaxLength(50)
                                 .HasColumnType("nvarchar(50)");
+
+                            b1.Property<string>("ExceptionalClearanceCode")
+                                .HasMaxLength(1)
+                                .HasColumnType("nvarchar(1)");
+
+                            b1.Property<DateOnly?>("ExceptionalClearanceDate")
+                                .HasColumnType("date");
 
                             b1.Property<string>("Kind")
                                 .IsRequired()

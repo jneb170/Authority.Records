@@ -33,4 +33,7 @@ public sealed class IncidentNibrsService(ISender sender) : IIncidentNibrsService
 
     public Task RemoveOffenderAsync(Guid incidentId, Guid offenderId) =>
         sender.Send(new RemoveIncidentOffenderCommand(incidentId, offenderId));
+
+    public Task SetCargoTheftAsync(Guid incidentId, bool? cargoTheft) =>
+        sender.Send(new SetIncidentCargoTheftCommand(incidentId, cargoTheft));
 }
