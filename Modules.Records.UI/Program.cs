@@ -99,6 +99,10 @@ builder.Services.Configure<Modules.Records.Application.Abstractions.DemoModeOpti
 // AddRecordsApi registers both pairs and chooses per request scope.
 builder.Services.AddRecordsApi();
 
+// Roadmap 1.4: every audit row names where its request came from (Web or Api, address, session).
+builder.Services.AddScoped<CircuitClientAddress>();
+builder.Services.AddScoped<Modules.Records.Application.Abstractions.Audit.IAuditOrigin, UiAuditOrigin>();
+
 // Re-checks open circuits so a deactivated user's live session ends without a page reload.
 builder.Services.AddScoped<
     Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider,
@@ -107,6 +111,7 @@ builder.Services.AddScoped<
 builder.Services.AddScoped<IIncidentService, IncidentService>();
 builder.Services.AddScoped<NameAutoLinkNotice>();
 builder.Services.AddScoped<ICaseService, CaseService>();
+builder.Services.AddScoped<IOrganizationService, OrganizationService>();
 builder.Services.AddScoped<IArrestService, ArrestService>();
 builder.Services.AddScoped<ICitationService, CitationService>();
 builder.Services.AddScoped<IActiveAgencyContext, ActiveAgencyContext>();

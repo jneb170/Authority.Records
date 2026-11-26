@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.DTOs;
 
 namespace Modules.Records.Application.Names.Commands.CreateName;
@@ -14,8 +15,14 @@ public sealed record NameCreateMatch(NameMatchCandidateDto Candidate, NameCreate
 /// An edit of an existing name that makes it match another is stopped the same way
 /// (<see cref="IsEdit"/>), and nothing of the edit is saved.
 /// </summary>
-public sealed class PossibleDuplicateNameException : Exception
+public sealed class PossibleDuplicateNameException : Exception, IAuditSubjects
 {
+    /// <summary>
+    /// The people the check showed the caller, for the refused command's audit row (roadmap 1.4): the check discloses
+    /// them as a search would, so "who looked at this person" (2.3) must find it.
+    /// </summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => Matches.Select(m => m.Candidate.GetAuditSubject());
+
     public PossibleDuplicateNameException(IReadOnlyList<NameCreateMatch> matches, bool reasonMissing, bool onEdit = false)
         : base(BuildMessage(matches, reasonMissing, onEdit))
     {

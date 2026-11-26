@@ -1,0 +1,88 @@
+// The incident list mounted with its URL parameters as props: the router, the session, the settings and the API are
+// replaced, so this checks what the screen does with what it is given (as NameListScreen.test.tsx does).
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
+import type { IncidentListParams } from './api';
+
+const navigate = vi.fn();
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children }: { children: ReactNode }) => <a href="/app/incidents">{children}</a>,
+  useNavigate: () => navigate,
+  useRouterState: () => undefined,
+}));
+vi.mock('../../api/agency', () => ({
+  useAgencySettings: () => ({
+    data: { timeZoneId: 'America/Chicago', timeDisplayFormat: '24h', lockTimeoutSeconds: 600, hotkeys: {} },
+    error: null,
+  }),
+}));
+const mockUser = vi.hoisted(() => ({ userId: 'me', permissions: ['incident.read'] }));
+vi.mock('../../auth/session', () => ({
+  useCurrentUser: () => mockUser,
+  hasPermission: (u: { permissions: string[] }, p: string) => u.permissions.includes(p),
+}));
+vi.mock('./api', async (original) => ({
+  ...(await original<typeof import('./api')>()),
+  incidentListQuery: (params: IncidentListParams) => ({
+    queryKey: ['incidents', 'list', params],
+    queryFn: () =>
+      Promise.resolve({ hiddenArchivedCount: 0, page: { items: [], pageNumber: 1, pageSize: 50, totalCount: 0 } }),
+  }),
+}));
+
+const { IncidentListScreen } = await import('./IncidentListScreen');
+
+const base: IncidentListParams = { sort: 'created', desc: true, page: 1, size: 50 };
+
+function show(params: IncidentListParams) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const ui = (p: IncidentListParams) => (
+    <QueryClientProvider client={client}>
+      <IncidentListScreen params={p} />
+    </QueryClientProvider>
+  );
+  const result = render(ui(params));
+  return { show: (p: IncidentListParams) => result.rerender(ui(p)) };
+}
+
+beforeEach(() => {
+  navigate.mockReset();
+  mockUser.permissions = ['incident.read'];
+});
+
+describe('IncidentListScreen filters', () => {
+  it('keeps the focus in the filter form when its own search changes the address', async () => {
+    const view = show(base);
+    const box = screen.getByRole('searchbox', { name: /Incident # contains/ });
+    await userEvent.type(box, '26-00{Enter}');
+    expect(navigate).toHaveBeenCalled();
+    // The router answers with the new address: the form is not remounted, so the focus and the text stay.
+    view.show({ ...base, q: '26-00' });
+    expect(screen.getByRole('searchbox', { name: /Incident # contains/ })).toBe(box);
+    expect(box).toHaveFocus();
+  });
+
+  it('shows the filters of an address reached from outside the form (Back, a link)', () => {
+    const view = show({ ...base, q: '26-00' });
+    view.show({ ...base, q: '25-99' });
+    expect(screen.getByRole('searchbox', { name: /Incident # contains/ })).toHaveValue('25-99');
+  });
+});
+
+describe('IncidentListScreen columns', () => {
+  it('withholds the Arrests column from a user who cannot read arrests, never showing zero', async () => {
+    show(base);
+    expect(await screen.findByRole('columnheader', { name: /Incident #/ })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: /Arrests/ })).not.toBeInTheDocument();
+  });
+
+  it('shows the Arrests column to a user who can read arrests', async () => {
+    mockUser.permissions = ['incident.read', 'arrest.read'];
+    show(base);
+    expect(await screen.findByRole('columnheader', { name: /Arrests/ })).toBeInTheDocument();
+  });
+});

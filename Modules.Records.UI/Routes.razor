@@ -4,11 +4,31 @@
     <Router AppAssembly="typeof(App).Assembly" NotFoundPage="typeof(Pages.NotFound)">
         <Found Context="routeData">
             <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Shared.MainLayout)">
-                <NotAuthorized>
-                    <RedirectToLogin />
+                <NotAuthorized Context="authState">
+                    @* A signed-in user is told why (roadmap 1.3): a switched-off module, a page not found, or the role. *@
+                    @if (authState.User.Identity?.IsAuthenticated == true)
+                    {
+                        <PageNotAuthorized PageType="routeData.PageType" />
+                    }
+                    else
+                    {
+                        <RedirectToLogin />
+                    }
                 </NotAuthorized>
             </AuthorizeRouteView>
             <FocusOnNavigate RouteData="routeData" Selector="h1" />
         </Found>
     </Router>
 </CascadingAuthenticationState>
+
+@inject Modules.Records.UI.Services.CircuitClientAddress CircuitClientAddress
+
+@code {
+    /// <summary>
+    /// The client address of the page request that started this circuit (roadmap 1.4, CJIS AU-3(1)), for the audit rows
+    /// written from the circuit, where <c>HttpContext</c> is not available.
+    /// </summary>
+    [Parameter] public string? ClientAddress { get; set; }
+
+    protected override void OnInitialized() => CircuitClientAddress.Set(ClientAddress);
+}

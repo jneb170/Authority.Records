@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -15,6 +16,7 @@ namespace Modules.Records.Application.Citations.Queries.GetCitationPrintNotices;
 /// outside Texas, so another state's citation never carries a Texas notice.
 /// </summary>
 [RequiresPermission(Permissions.CitationRead)]
+[Audited(AuditKind.Reference)]
 public sealed record GetCitationPrintNoticesQuery : IRequest<CitationPrintNoticesDto>;
 
 /// <summary>Notices printed on a citation; a null notice is not printed.</summary>

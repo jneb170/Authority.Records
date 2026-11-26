@@ -234,11 +234,13 @@ internal static class AuditLogEntryFactory
         // Settings changes name the key and both values, e.g. TimeZoneId (#125).
         if (domainEvent is AgencyConfigurationSetDomainEvent set)
         {
+            // Roadmap 1.26: a change made by importing a configuration file says so.
+            var by = set.Imported ? " By import of a configuration file." : string.Empty;
             if (set.Restored)
-                return new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} set to \"{set.Value}\" (was the default).");
+                return new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} set to \"{set.Value}\" (was the default).{by}");
             return set.PreviousValue is null
-                ? new AuditLogMetadata("Information", "Configuration", "Created", $"Configuration {set.Key} set to \"{set.Value}\".")
-                : new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} changed from \"{set.PreviousValue}\" to \"{set.Value}\".");
+                ? new AuditLogMetadata("Information", "Configuration", "Created", $"Configuration {set.Key} set to \"{set.Value}\".{by}")
+                : new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} changed from \"{set.PreviousValue}\" to \"{set.Value}\".{by}");
         }
 
         // A print or export of records (1.7): what, how, and the output number printed on the paper.
@@ -273,6 +275,47 @@ internal static class AuditLogEntryFactory
                 $"Module {name} switched {(module.IsEnabled ? "on" : "off")}.");
         }
 
+        // The agency's structure (1.3): units, shifts and assignments name what changed.
+        if (domainEvent is OrgUnitChangedDomainEvent unit)
+        {
+            var severity = unit.Change is OrgUnitChanges.Deactivated or OrgUnitChanges.Moved ? "Warning" : "Information";
+            return new AuditLogMetadata(severity, "Unit", unit.Change,
+                Truncate($"Unit {unit.Change.ToLowerInvariant()}: {unit.Description}.", AuditMessageMaxLength));
+        }
+
+        if (domainEvent is ShiftChangedDomainEvent shift)
+        {
+            return new AuditLogMetadata("Information", "Shift", shift.Change,
+                Truncate($"Shift {shift.Change.ToLowerInvariant()}: {shift.Description}.", AuditMessageMaxLength));
+        }
+
+        if (domainEvent is PersonnelAssignmentChangedDomainEvent assignment)
+        {
+            return new AuditLogMetadata("Warning", "Assignment", assignment.Change,
+                Truncate($"{assignment.Description}.", AuditMessageMaxLength));
+        }
+
+        // Logged against the record itself, so its history shows which unit it was moved to and when.
+        if (domainEvent is RecordOwningUnitChangedDomainEvent owning)
+        {
+            var from = owning.PreviousUnitId is null ? "from no unit "
+                : owning.PreviousUnitName is { } previousName ? $"from unit {previousName} " : "";
+            return new AuditLogMetadata("Warning", owning.RecordType, "OwningUnitChanged",
+                Truncate($"{owning.RecordType} {owning.RecordNumber} moved {from}to unit {owning.UnitName}.", AuditMessageMaxLength));
+        }
+
+        if (domainEvent is AgencyModuleUnitsChangedDomainEvent limited)
+        {
+            var name = ModuleCatalog.Find(limited.ModuleKey)?.Name ?? limited.ModuleKey;
+            var what = limited.UnitIds switch
+            {
+                null => "no longer limited to units",
+                { Length: 0 } => "limited to no unit, so hidden from everyone",
+                var ids => $"limited to {ids.Length} unit(s)",
+            };
+            return new AuditLogMetadata("Warning", "Module", "UnitsChanged", $"Module {name} {what}.");
+        }
+
         if (domainEvent is PicklistCodeTableImportedDomainEvent imported)
         {
             return new AuditLogMetadata("Information", "Picklist", "Imported",
@@ -285,7 +328,7 @@ internal static class AuditLogEntryFactory
             return new AuditLogMetadata("Warning", "Configuration", "Deleted",
                 Modules.Records.Application.Configurations.Settings.SettingsCatalog.Find(deleted.Key) is null
                     ? $"Configuration {deleted.Key} deleted (was \"{deleted.PreviousValue}\"); it is not a setting."
-                    : $"Configuration {deleted.Key} reset to the default (was \"{deleted.PreviousValue}\").");
+                    : $"Configuration {deleted.Key} reset to the default (was \"{deleted.PreviousValue}\").{(deleted.Imported ? " By import of a configuration file." : string.Empty)}");
         }
 
         // NIBRS exceptional clearance (DE 4, DE 5): the code, date and reason, and the case behind it.

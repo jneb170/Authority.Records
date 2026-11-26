@@ -1,6 +1,7 @@
 using System.Text;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
@@ -147,6 +148,26 @@ public sealed class ListExportFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task An_incident_export_leaves_out_the_arrests_column_for_a_reader_who_cannot_read_arrests()
+    {
+        // Roadmap 1.3 (QA): the count is withheld from such a reader, so the file leaves the column out rather than
+        // print 0, which would say the incident has no arrests.
+        await CreateIncidentAsync(number: "26-EXPNOARR");
+        var query = new GetIncidentsPageQuery();
+
+        Assert.Contains("Arrests", Lines(await Send(new ExportIncidentListCommand(query)))[0].Split(','));
+
+        ActWith(Modules.Records.Application.Abstractions.RolePermissions.For(Modules.Records.Application.Abstractions.RoleNames.Supervisor)
+            .Where(p => p != Modules.Records.Application.Abstractions.Permissions.ArrestRead).ToHashSet());
+        var lines = Lines(await Send(new ExportIncidentListCommand(query)));
+        ActWith(null);
+
+        Assert.Equal(["Record", "Incident number", "Description", "Status", "Created"], lines[0].Split(','));
+        var row = lines.Single(l => l.Contains("26-EXPNOARR")).Split(',');
+        Assert.Equal(5, row.Length);
+    }
+
+    [Fact]
     public async Task An_arrest_export_withholds_a_juvenile_suspect_by_the_age_at_arrest()
     {
         var adultName = await CreateNameAsync("Arrestadult", "Fay", new DateTime(1990, 1, 1));
@@ -287,5 +308,40 @@ public sealed class ListExportFlowTests : MasterIndexHarness
 
         await using var db = CreateDb();
         Assert.Empty(await db.RecordOutputs.IgnoreQueryFilters().ToListAsync());
+    }
+
+    [Fact]
+    public async Task An_export_is_audited_with_every_record_it_holds()
+    {
+        for (var i = 0; i < 3; i++)
+            await CreateLocationAsync($"Audit Way {i}");
+
+        var export = await Send(new ExportLocationListCommand(new GetLocationsPageQuery()));
+
+        // 1.4: the export's own access row, beside 1.7's "Exported" change row, lists every exported record.
+        await using var db = CreateDb();
+        var row = await db.AuditLogReadModels.IgnoreQueryFilters().Include(a => a.Subjects)
+            .SingleAsync(a => a.Category == AuditCategories.Of(AuditKind.Export));
+        Assert.Equal(nameof(ExportLocationListCommand), row.RequestName);
+        Assert.Equal(AuditOutcomes.Succeeded, row.Outcome);
+        Assert.Equal(3, row.SubjectCount);
+        Assert.Equal(export.Records.Select(r => r.Id).Order(), row.Subjects.Select(s => s.RecordId!.Value).Order());
+    }
+
+    [Fact]
+    public async Task An_export_refused_by_the_lists_own_query_is_audited_as_that_export()
+    {
+        await CreateLocationAsync("Denied St");
+        ActWith(new HashSet<string> { Modules.Records.Application.Abstractions.Permissions.RecordsExport });
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new ExportLocationListCommand(new GetLocationsPageQuery())));
+        ActWith(null);
+
+        // The page query the export sends refused it; the row is the export's, not the inner query's (1.4, D4).
+        await using var db = CreateDb();
+        var row = await db.AuditLogReadModels.IgnoreQueryFilters().SingleAsync(a => a.Category != AuditCategories.Change);
+        Assert.Equal(nameof(ExportLocationListCommand), row.RequestName);
+        Assert.Equal(AuditCategories.Of(AuditKind.Export), row.Category);
+        Assert.Equal(AuditOutcomes.Denied, row.Outcome);
     }
 }

@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.Configurations.Transfer;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Queries.FindPossibleDuplicateIncidents;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
@@ -91,7 +93,8 @@ public sealed record UpdateIncidentRequest(
     DateTimeOffset? OccurredOn = null,
     string? OccurredOnTimeZoneId = null,
     IReadOnlyList<Guid>? ChargeIdsToAdd = null,
-    IReadOnlyList<Guid>? ChargeIdsToRemove = null)
+    IReadOnlyList<Guid>? ChargeIdsToRemove = null,
+    Guid? ExpectedVersion = null)
 {
     public IncidentDetails ToDetails() => new CreateIncidentRequest(IncidentNum, LocalNum, Description, CfsNum).ToDetails();
 }
@@ -207,7 +210,8 @@ public sealed record UpdateNameRequest(
     string? FingerprintClassification = null,
     string? ModusOperandi = null,
     IReadOnlyList<Guid>? ReviewedMatchNameIds = null,
-    string? NotDuplicateReason = null)
+    string? NotDuplicateReason = null,
+    Guid? ExpectedVersion = null)
 {
     public UpdateNameDetailsCommand ToCommand(Guid id) => new(
         id, NameType ?? string.Empty, LastOrBusinessName ?? string.Empty, FirstName, MiddleName,
@@ -219,7 +223,7 @@ public sealed record UpdateNameRequest(
         PrimaryLocationId, SecondaryLocationId,
         PrimaryPhone, PrimaryPhoneExtension, WorkPhone, WorkPhoneExtension, OtherPhone, OtherPhoneExtension,
         EthnicityId, SkinToneId, IsUnidentified, FingerprintClassification, ModusOperandi,
-        ReviewedMatchNameIds, NotDuplicateReason);
+        ReviewedMatchNameIds, NotDuplicateReason, ExpectedVersion);
 
     /// <summary>Never prints the SSN, licence or FBI number, so the request is safe in a log or exception message.</summary>
     public override string ToString() => $"{nameof(UpdateNameRequest)} {{ NameType = {NameType} }}";
@@ -266,8 +270,8 @@ public sealed record FindNameMatchesRequest(
 }
 
 /// <summary>
-/// An address for the Master Location Index, as on the Locations pages: the body of a create, and of a save, which
-/// like the incident save replaces every field (a field left out is cleared). <see cref="StreetAddress"/> (the street
+/// An address for the Master Location Index, as on the Locations pages: the body of a create (a save's is
+/// <see cref="UpdateLocationRequest"/>, the same fields and the version read). <see cref="StreetAddress"/> (the street
 /// name) and <see cref="City"/> are required; the directions, street type, state and country are picklist item ids
 /// (<c>GET /api/v1/picklists/{type}</c>).
 /// </summary>
@@ -294,12 +298,36 @@ public sealed record LocationRequest(
         PreDirectionId, StreetTypeId, PostDirectionId,
         StateId, CountryId, Zip, AptSuite,
         Coordinates, CommonPlaceName, Comments, Address);
+}
 
-    public UpdateLocationDetailsCommand ToUpdateCommand(Guid id) => new(
+/// <summary>
+/// A save of a location, sent while holding its lock: the fields of <see cref="LocationRequest"/>, every one replaced
+/// (a field left out is cleared), and the version the location was read with.
+/// </summary>
+/// <param name="ExpectedVersion">The <c>version</c> the location was read with. A save over a newer version is a 409
+/// <c>concurrency</c>; left out, the save is not checked.</param>
+public sealed record UpdateLocationRequest(
+    string? StreetAddress,
+    string? City,
+    string? StreetNumber = null,
+    Guid? PreDirectionId = null,
+    Guid? StreetTypeId = null,
+    Guid? PostDirectionId = null,
+    Guid? StateId = null,
+    Guid? CountryId = null,
+    string? Zip = null,
+    string? AptSuite = null,
+    string? Coordinates = null,
+    string? CommonPlaceName = null,
+    string? Comments = null,
+    string? Address = null,
+    Guid? ExpectedVersion = null)
+{
+    public UpdateLocationDetailsCommand ToCommand(Guid id) => new(
         id, StreetAddress ?? string.Empty, City ?? string.Empty, StreetNumber,
         PreDirectionId, StreetTypeId, PostDirectionId,
         StateId, CountryId, Zip, AptSuite,
-        Coordinates, CommonPlaceName, Comments, Address);
+        Coordinates, CommonPlaceName, Comments, Address, ExpectedVersion);
 }
 
 /// <summary>
@@ -346,7 +374,9 @@ public sealed record PossibleDuplicateIncidentsRequest(
 /// A save of a narrative's title and text, sent while holding its lock. Like the page's Save it replaces both: the
 /// title is required, and text left out is cleared.
 /// </summary>
-public sealed record UpdateNarrativeRequest(string? Title, string? Content);
+/// <param name="ExpectedVersion">The <c>version</c> the narrative was read with. A save over a newer version is a 409
+/// <c>concurrency</c>; left out, the save is not checked.</param>
+public sealed record UpdateNarrativeRequest(string? Title, string? Content, Guid? ExpectedVersion = null);
 
 /// <summary>Whether a picklist must be filled in on the record pages that use it. A picklist with no setting is not required.</summary>
 public sealed record PicklistSettingResponse(string PicklistType, bool IsRequired);
@@ -385,11 +415,59 @@ public sealed class CalendarDateJsonConverter : JsonConverter<DateTime?>
     }
 }
 
+/// <summary>The new value of the setting named in the route.</summary>
+public sealed record SetSettingRequest(string? Value)
+{
+    public SetAgencyConfigurationCommand ToCommand(string key) => new(key, Value!);
+}
+
 /// <summary>Body of <c>PUT /api/v1/modules/{key}</c>. <paramref name="ExpectedVersion"/> is the version the list returned.</summary>
 public sealed record SetAgencyModuleRequest(bool Enabled, long ExpectedVersion);
 
 /// <summary>The module's version after the change, for the next change.</summary>
 public sealed record SetAgencyModuleResponse(string Key, long Version);
+
+/// <summary>Body of <c>POST /api/v1/units</c>.</summary>
+public sealed record CreateOrgUnitRequest(
+    string? Name, string? Code, Modules.Records.Domain.Entities.Organization.OrgUnitKind? Kind, string? TypeLabel, Guid? ParentId);
+
+/// <summary>Body of <c>PUT /api/v1/units/{id}</c>: every field, and the version the list returned.</summary>
+public sealed record UpdateOrgUnitRequest(
+    string? Name, string? Code, Modules.Records.Domain.Entities.Organization.OrgUnitKind? Kind, string? TypeLabel, Guid? ParentId, long ExpectedVersion);
+
+/// <summary>Body of <c>POST /api/v1/shifts</c>: agency-local times (<c>HH:mm:ss</c>).</summary>
+public sealed record ShiftRequest(string? Name, TimeOnly? StartsAt, TimeOnly? EndsAt);
+
+/// <summary>Body of <c>PUT /api/v1/shifts/{id}</c>.</summary>
+public sealed record UpdateShiftRequest(string? Name, TimeOnly? StartsAt, TimeOnly? EndsAt, long ExpectedVersion);
+
+/// <summary>Body of <c>POST /api/v1/personnel/{userId}/assignments</c>: agency-local dates; <c>endsOn</c> is the last day.</summary>
+public sealed record AssignUserRequest(
+    Guid UnitId,
+    Modules.Records.Domain.Entities.Organization.AssignmentPosition? Position,
+    Modules.Records.Domain.Entities.Organization.AssignmentKind? Kind,
+    Guid? ShiftId,
+    DateOnly? StartsOn,
+    DateOnly? EndsOn);
+
+/// <summary>Body of <c>POST /api/v1/assignments/{id}/end</c>.</summary>
+public sealed record EndAssignmentRequest(DateOnly? EndsOn);
+
+/// <summary>Body of <c>PUT /api/v1/modules/{key}/units</c>.</summary>
+public sealed record SetModuleUnitsRequest(bool? Limited, IReadOnlyList<Guid>? UnitIds, long ExpectedVersion);
+
+/// <summary>The unit to move a record to (roadmap 1.3).</summary>
+public sealed record SetOwningUnitRequest(Guid UnitId);
+
+/// <summary>The id of a record just created.</summary>
+public sealed record CreatedIdResponse(Guid Id);
+
+/// <summary>A record's version after a change, for the next change.</summary>
+public sealed record VersionResponse(long Version);
+
+/// <summary>How many records a seeding step created.</summary>
+public sealed record SeededResponse(int Created);
+
 
 /// <summary>
 /// Reads a time as the arrest and citation screens enter it: the time on the clock (<c>2026-11-26T14:30:00</c>, with or
@@ -467,12 +545,13 @@ public sealed record UpdateArrestRequest(
     IReadOnlyList<Guid>? ChargeIdsToRemove = null,
     NameSnapshotRequest? AtTimeOfName = null,
     string? EntryTimeZoneId = null,
-    Modules.Records.Domain.Common.AmbiguousTimeChoice? ArrestedAtChoice = null)
+    Modules.Records.Domain.Common.AmbiguousTimeChoice? ArrestedAtChoice = null,
+    Guid? ExpectedVersion = null)
 {
     public Modules.Records.Application.Arrests.Commands.SaveArrestPage.SaveArrestPageCommand ToCommand(Guid arrestId, string? socialSecurityNumber) => new(
         arrestId, NameId, ArrestedAt, ArrestTypeId, ArrestNum ?? string.Empty, LocationId, PrimaryIncidentId,
         IncidentIdsToAdd, IncidentIdsToRemove, ChargeIdsToAdd, ChargeIdsToRemove,
-        AtTimeOfName?.ToInput(socialSecurityNumber), EntryTimeZoneId, ArrestedAtChoice);
+        AtTimeOfName?.ToInput(socialSecurityNumber), EntryTimeZoneId, ArrestedAtChoice, ExpectedVersion);
 }
 
 /// <summary>
@@ -521,3 +600,24 @@ public sealed record NameSnapshotRequest(
 
 /// <summary>A narrative to add to an arrest or a citation (they have no supplements).</summary>
 public sealed record CreateRecordNarrativeRequest(string? Title, string? Content);
+
+/// <summary>A configuration file to compare with the caller's agency.</summary>
+/// <param name="Document">The file, as <c>GET /configuration/export</c> returns it.</param>
+/// <param name="ChangeStateAndTimeZone">Take the file's state and time zone; without it the agency keeps its own.</param>
+public sealed record PreviewConfigurationImportRequest(AgencyConfigurationDocument? Document, bool ChangeStateAndTimeZone = false)
+{
+    public PreviewAgencyConfigurationImportQuery ToQuery() => new(Document!, ChangeStateAndTimeZone);
+}
+
+/// <summary>A configuration file to apply to the caller's agency, after its preview.</summary>
+/// <param name="Sections">The sections to import, each one the file lists.</param>
+/// <param name="BaseFingerprint">The preview's <c>baseFingerprint</c>.</param>
+public sealed record ImportConfigurationRequest(
+    AgencyConfigurationDocument? Document,
+    IReadOnlyList<string>? Sections,
+    string? BaseFingerprint,
+    bool ChangeStateAndTimeZone = false)
+{
+    public ImportAgencyConfigurationCommand ToCommand() =>
+        new(Document!, Sections ?? [], BaseFingerprint ?? string.Empty, ChangeStateAndTimeZone);
+}

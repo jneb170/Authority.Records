@@ -3,6 +3,7 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Cases.Queries.GetCases;
@@ -27,26 +28,32 @@ namespace Modules.Records.Application.Printing.Export;
 
 /// <summary>Exports the incidents list (1.7).</summary>
 [RequiresPermission(Permissions.RecordsExport)]
+[Audited(AuditKind.Export)]
 public sealed record ExportIncidentListCommand(GetIncidentsPageQuery Query) : IRequest<CsvExport>;
 
 /// <summary>Exports the arrests list (1.7). Rows for a suspect under the adult age at arrest are withheld.</summary>
 [RequiresPermission(Permissions.RecordsExport)]
+[Audited(AuditKind.Export)]
 public sealed record ExportArrestListCommand(GetArrestsPageQuery Query) : IRequest<CsvExport>;
 
 /// <summary>Exports the citations list (1.7). Rows for a defendant under the adult age at issue are withheld.</summary>
 [RequiresPermission(Permissions.RecordsExport)]
+[Audited(AuditKind.Export)]
 public sealed record ExportCitationListCommand(GetCitationsPageQuery Query) : IRequest<CsvExport>;
 
 /// <summary>Exports the master name index list (1.7). Rows for a person under the adult age today are withheld.</summary>
 [RequiresPermission(Permissions.RecordsExport)]
+[Audited(AuditKind.Export)]
 public sealed record ExportNameListCommand(GetNamesPageQuery Query) : IRequest<CsvExport>;
 
 /// <summary>Exports the master location index list (1.7).</summary>
 [RequiresPermission(Permissions.RecordsExport)]
+[Audited(AuditKind.Export)]
 public sealed record ExportLocationListCommand(GetLocationsPageQuery Query) : IRequest<CsvExport>;
 
 /// <summary>Exports one cases queue (1.7), as <see cref="GetCasesQuery"/> returns it (at most its 500 rows).</summary>
 [RequiresPermission(Permissions.RecordsExport)]
+[Audited(AuditKind.Export)]
 public sealed record ExportCaseListCommand(GetCasesQuery Query) : IRequest<CsvExport>;
 
 public sealed class ExportIncidentListValidator : AbstractValidator<ExportIncidentListCommand>
@@ -92,11 +99,20 @@ internal static class ExportShapes
     private static string Num(long n) => n.ToString(CultureInfo.InvariantCulture);
     private static string OrHash(string? number, long recordNumber) => string.IsNullOrWhiteSpace(number) ? "#" + Num(recordNumber) : number;
 
-    public static ExportShape<IncidentDto> Incidents(ExportContextHolder c) => new(
+    /// <summary>
+    /// The incidents list. Its Arrests column only for a reader who can read arrests (roadmap 1.3): the count is
+    /// withheld from anyone else, so the file leaves the column out rather than print 0 for every row.
+    /// </summary>
+    public static ExportShape<IncidentDto> Incidents(ExportContextHolder c, bool withArrests) => new(
         RecordOutputs.IncidentList, "Incident", "incidents",
-        ["Record", "Incident number", "Description", "Status", "Arrests", "Created"],
-        i => [Num(i.RecordNumber), OrHash(i.Details.IncidentNum, i.RecordNumber), i.Details.Description, i.Status,
-              i.ArrestCount.ToString(CultureInfo.InvariantCulture), c.Value.Date(i.CreatedAtUtc)],
+        withArrests
+            ? ["Record", "Incident number", "Description", "Status", "Arrests", "Created"]
+            : ["Record", "Incident number", "Description", "Status", "Created"],
+        i => withArrests
+            ? [Num(i.RecordNumber), OrHash(i.Details.IncidentNum, i.RecordNumber), i.Details.Description, i.Status,
+               i.ArrestCount?.ToString(CultureInfo.InvariantCulture), c.Value.Date(i.CreatedAtUtc)]
+            : [Num(i.RecordNumber), OrHash(i.Details.IncidentNum, i.RecordNumber), i.Details.Description, i.Status,
+               c.Value.Date(i.CreatedAtUtc)],
         i => new ExportedRecord("Incident", i.Id, i.RecordNumber));
 
     public static ExportShape<ArrestDto> Arrests(ExportContextHolder c, LinkedRecordFacts facts) => new(
@@ -239,7 +255,7 @@ public sealed class ExportIncidentListHandler(ISender sender, IApplicationDbCont
             ("incident number contains", f?.IncidentNumContains), ("status", f?.StatusContains),
             ("created from", f?.CreatedFrom), ("created to", f?.CreatedTo)) + "; " + ExportShapes.Sort(q.SortField, q.SortDescending);
 
-        return await Exporter.ExportAsync(ExportShapes.Incidents(Context),
+        return await Exporter.ExportAsync(ExportShapes.Incidents(Context, withArrests: Db.Access.CanReadArrests),
             async (s, page, ct) => (await s.Send(q with { PageNumber = page, PageSize = ListPaging.MaxPageSize }, ct)).Page,
             description, cancellationToken);
     }

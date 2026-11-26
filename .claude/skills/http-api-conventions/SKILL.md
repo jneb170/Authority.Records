@@ -20,8 +20,9 @@ Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, 
 
 1. Find the MediatR request the page sends (through the UI service in
    `Modules.Records.UI/Services/`). If the page has none, the request is missing from the
-   application layer: add it there, with its `[RequiresPermission]` and validator, and
-   have the page use it too. Never write a handler, a query or a rule in the endpoint.
+   application layer: add it there, with its `[RequiresPermission]`, `[Audited]` and
+   validator, and have the page use it too. Never write a handler, a query or a rule in
+   the endpoint.
 2. Map the route in the area's `*ApiEndpoints.cs` group, with `.WithSummary(...)` and,
    where a client needs more, `.WithDescription(...)`. Add the group to `MapRecordsApi`.
 3. Bind query strings to a `sealed record` of nullable parameters with
@@ -82,6 +83,10 @@ Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, 
 - Validation is the validators' (`ValidationBehavior.cs`); the demo create quota is
   `DemoRateLimitBehavior.cs` (requests marked `IRateLimitedCommand`); locks and
   lifecycle are the aggregates'. The API inherits all of them by sending the request.
+- Audit is the pipeline's too (roadmap 1.4): `AuditBehavior` records every request the
+  endpoint sends, with `Source` `Api`, the client's address and the session, refusals
+  included, from the request's `[Audited]`. The endpoint writes no audit of its own. A
+  read whose row cannot be written is refused with 503 `audit-unavailable`.
 
 ## Tenant and agency outside a circuit
 
@@ -120,10 +125,13 @@ in the remarks on `ApiProblems`:
 | 409 | the domain's `record.lock*` code | A lock refusal, with `lockedBy` and `canTakeOver` when another user holds it, and `takenOver` when the caller's own lock was taken over |
 | 409 | `record.lock.takeover.conflict` | A lock takeover that lost a race with another takeover or a save |
 | 409 | `concurrency` | `DbUpdateConcurrencyException` |
+| 409 | `configuration-changed` | A configuration import whose agency changed after its preview (`ImportAgencyConfigurationCommand.ConfigurationChangedCode`) |
 | 409 | `name.possible-duplicate`, `name.duplicate-blocked` | The name duplicate check (issue #128), with `matches`, `blocked`, `reasonRequired`, `reasonMissing` |
+| 413 | `too-large` | A body over the route's `RequestSizeLimit`, which Kestrel applies (the configuration import's 1 MB); the test server does not, so test the endpoint's metadata |
 | 422 | the domain's code, or `refused` | Any other `DomainException`; an `InvalidOperationException` a handler wrote for the user |
 | 429 | `demo-limit`, `rate-limited` | The demo quota; the sign-in limit |
 | 500 | `server-error` | Anything else, logged with the trace id |
+| 503 | `audit-unavailable` | A read (view, search, list, print, export, audit read) refused because its access audit row could not be written (roadmap 1.4); the client may retry |
 
 Rules for new errors:
 
@@ -179,6 +187,48 @@ tighten or loosen that.
   `record.lock.required`, `record.lock.release.denied`) on their next save, renew or
   release; the 409 then carries `takenOver` (who, `takenAt` in UTC, the reason they gave)
   from `GetLockTakeoverNoticeQuery`, which answers only the user the lock was taken from.
+
+## Record versions (optimistic concurrency)
+
+The lock keeps two users apart while both hold it; a version catches what it cannot: a
+save from a client whose lock lapsed and was taken again, after someone else saved in
+between (1.25 PR 5).
+
+- **Every record answer carries `version`** (incidents, arrests, names, locations,
+  narratives; citations from slice C): a list item, a read, a create, a save, a
+  transition. It is opaque (a GUID today). `RecordVersionBehavior` reads it from the record
+  itself (`LockableAggregateRoot.ContentVersion`), not from its read model, so a projection
+  or a rebuild can never hand a client a version that refuses its own save. Add a new
+  record DTO's shapes (alone, a list, a page) to that behavior.
+- **Every record save takes `expectedVersion`** in its body (not `If-Match`: a list item
+  carries its version too, and no header could): the `version` the client read. The
+  command checks it once the lock is checked (`EnsureVersion`), and a save over a newer
+  one is the 409 `concurrency` (`RecordVersionConflictException`), the answer a conflict
+  the database reports gets. Left out it is not checked: optional until every client
+  sends it, then required (a final step of 1.25).
+- **What moves it.** `AppDbContext` gives a record a new version when it is added or a
+  column of its own row changes, except the lock columns, the audit stamps and the
+  concurrency tokens (`AuditInterceptor.LockColumns`, `.ConcurrencyColumns`), and the
+  columns the record says are saved separately (`IContentVersioned.IsSavedSeparately`: an
+  incident's NIBRS administrative segment, cargo theft and exceptional clearance, which the
+  NIBRS section saves by its own commands and the incident save never writes). A save
+  handler that changes what the record keeps in other tables calls `MarkContentChanged`
+  only when it changed something there (an incident's charges; an arrest's incident links,
+  charges and snapshot). A bulk `ExecuteUpdate` of a record's content columns sets
+  `ContentVersion` itself (`ConvertLegacyDescriptorCodesHandler`); one that writes only
+  derived or lock columns does not. Lock steps (acquire, renew, release, take over),
+  read-model rebuilds and event replays never move it; `RecordVersionApiTests` proves each.
+- **What does not.** Rows a screen saves by their own commands, not with the record (a
+  name's profile items, an incident's NIBRS offense, victim and offender segments), do not
+  move the record's version, so a screen that saves one mid-edit does not collide with
+  itself; they have no version of their own yet. A command that writes the record's own
+  columns does move it: a description recorded in a name's profile panel changes the
+  name's current descriptors, which the name's save also writes.
+- **Blazor pages** keep the version the edit began with (`_editVersion`, set when Modify
+  fills the form and after each of the page's own saves and transitions), not the one the
+  last reload brought, so a second Save after a 409 is refused again instead of
+  overwriting. A page that changes the record itself mid-edit (the name's profile
+  descriptors) moves its edit version on only when nothing else had moved it first.
 
 ## Record lifecycle, deletes and lookups by number
 
@@ -261,7 +311,10 @@ tighten or loosen that.
 - **Enums** serialize as numbers today (System.Text.Json's default, for example
   `ChargeDto.NibrsMappingKind` and the duplicate `matches[].action`). Switching to strings
   changes existing responses, so it is a decision to make before the first outside
-  client, not in passing.
+  client, not in passing. An enum that first reaches the API in a new route may be a
+  string from the start, with `[JsonConverter(typeof(JsonStringEnumConverter<T>))]` on
+  the enum: the settings view's `SettingKind` and `SettingStatus`
+  (`/api/v1/configuration/settings`) are.
 - **Paging.** Lists answer `PagedResult<T>` (or `IncidentsPage`) from the list page's own
   query, with `page` (1-based; past the last returns the last), `pageSize` (default
   `ListPaging.DefaultPageSize`, over `ListPaging.MaxPageSize` is a 400 from the query's

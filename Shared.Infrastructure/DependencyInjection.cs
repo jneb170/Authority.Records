@@ -79,6 +79,9 @@ public static class DependencyInjection
         // -------------------------------------------------------
 
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
+
+        // Roadmap 1.4: access rows go through a context of their own, never the request's.
+        services.Replace(ServiceDescriptor.Scoped<Modules.Records.Application.Abstractions.Audit.IAuditWriter, Audit.AppDbContextAuditWriter>());
         // Note: AuditTrail entries are written directly in AppDbContext.SaveChangesAsync
         // alongside OutboxMessages, so they are in the same transaction. A MediatR
         // INotificationHandler<IDomainEvent> cannot work because MediatR dispatches by
@@ -232,6 +235,7 @@ public static class DependencyInjection
         services.AddScoped<IUserLookupService, UserLookupService>();
         services.AddScoped<IAgencyNameLookup, AgencyNameLookup>();
         services.AddScoped<ICaseAssigneeDirectory, CaseAssigneeDirectory>();
+        services.AddScoped<IUserDirectory, UserDirectory>();
         services.AddScoped<IDemoAccountDirectory, DemoAccountDirectory>();
         services.Configure<MugshotStorageOptions>(configuration.GetSection(MugshotStorageOptions.SectionName));
         services.AddScoped<IMugshotStorageService, LocalMugshotStorageService>();

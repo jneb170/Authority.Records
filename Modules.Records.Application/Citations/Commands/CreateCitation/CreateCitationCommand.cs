@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Domain.Common;
 using MediatR;
 using Modules.Records.Application.Common;
@@ -6,6 +7,7 @@ using Modules.Records.Application.Abstractions;
 namespace Modules.Records.Application.Citations.Commands.CreateCitation;
 
 [RequiresPermission(Permissions.CitationWrite)]
+[Audited(AuditKind.Change)]
 public sealed record CreateCitationCommand(
     string Description,
     DateTime IssueDate,

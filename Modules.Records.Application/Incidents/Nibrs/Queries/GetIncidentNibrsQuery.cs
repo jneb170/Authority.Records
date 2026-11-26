@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -18,6 +19,7 @@ namespace Modules.Records.Application.Incidents.Nibrs.Queries;
 /// details are shown only to a reader who may open the arrests and citations behind them.
 /// </summary>
 [RequiresPermission(Permissions.IncidentRead)]
+[Audited(AuditKind.View, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
 public sealed record GetIncidentNibrsQuery(Guid IncidentId) : IRequest<IncidentNibrsDto>;
 
 public sealed record IncidentNibrsDto(

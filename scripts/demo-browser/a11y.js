@@ -38,8 +38,9 @@ const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 const FAILING = new Set(['serious', 'critical']);
 const VIEWPORTS = [{ name: 'desktop', width: 1280, height: 800 }, { name: 'phone', width: 390, height: 844 }];
 
-// { route, modify?: true, admin?: true, who?: 'anon', clicks?: [selector...], as?: 'label' }. clicks open
-// a dialog or inline form before the check; who: 'anon' checks the page signed out. Record numbers are the fresh-database seed (see run-demo skill).
+// { route, modify?: true, admin?: true, who?: 'anon', clicks?: [selector...], waitFor?: selector, as?: 'label' }.
+// clicks open a dialog or inline form before the check, and waitFor holds the check until that selector shows;
+// who: 'anon' checks the page signed out. Record numbers are the fresh-database seed (see run-demo skill).
 // A row of a React list (incidents, locations) whose record nobody holds, so Modify can take the lock.
 const APP_FREE_ROW = '[role="row"][data-href]:has-text("Not locked")';
 const DEFAULT_PAGES = [
@@ -61,7 +62,10 @@ const DEFAULT_PAGES = [
   { route: '/admin/configurations', admin: true }, { route: '/admin/users', admin: true },
   { route: '/admin/agencies', admin: true }, { route: '/admin/hotkeys', admin: true },
   { route: '/admin/location-settings', admin: true }, { route: '/admin/name-index-settings', admin: true },
-  { route: '/admin/nicknames', admin: true }, { route: '/admin/logs', admin: true },
+  { route: '/admin/nicknames', admin: true },
+  // A fresh database has no nickname pairs until a person search runs, so load them to check the rows too.
+  { route: '/admin/nicknames', admin: true, clicks: ['button:has-text("Add missing standard pairs")'], waitFor: 'button:has-text("Switch off")', as: 'with pairs' },
+  { route: '/admin/logs', admin: true },
   { route: '/admin/read-model-rebuild', admin: true },
   { route: '/Account/Login', as: 'signed out', who: 'anon' },
   // The React front end at /app (Documents/specs/frontend-shell.md), in the system theme the browser asks for:
@@ -72,6 +76,9 @@ const DEFAULT_PAGES = [
     { route: '/app/incidents', clicks: [APP_FREE_ROW], as: 'incident', dark },
     { route: '/app/incidents', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'incident editing', dark },
     { route: '/app/incidents/new', dark },
+    { route: '/app/incidents?deleted=true', as: 'deleted', dark },
+    // Lock take-over between two visitors (crawlTakeOver): the dialog, editing after it, the former holder's notice.
+    { route: '/app/incidents', takeOver: true, as: 'lock take-over', dark },
     { route: '/app/locations', dark },
     { route: '/app/locations', clicks: [APP_FREE_ROW], as: 'location', dark },
     { route: '/app/locations', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'location editing', dark },
@@ -158,6 +165,37 @@ async function leaveModify(t) {
   }
 }
 
+// Lock take-over in the React LockBanner, between two visitors (each "Explore the live demo" is its own Supervisor,
+// whom the default LockTakeoverRoles lets take over): a second visitor holds the first free incident, this visitor's
+// Modify is refused and offers the take-over. Checked: the dialog, editing after the take-over, and the former
+// holder's notice once their Save is refused. Nothing is saved; the lock is released at the end.
+async function crawlTakeOver(t, vp, dark, check) {
+  const h = await start({ width: vp.width, height: vp.height, login: 'demo' });
+  try {
+    await h.page.emulateMedia({ colorScheme: dark ? 'dark' : 'light' });
+    await h.go('/app/incidents', 2500);
+    await h.page.locator(APP_FREE_ROW).first().click({ timeout: 10000 });
+    await h.page.locator('button:has-text("Modify")').first().click({ timeout: 10000 });
+    await h.page.getByText('You are editing').waitFor({ timeout: 10000 });
+    await t.go(new URL(h.page.url()).pathname, 2500);
+    await t.page.locator('button:has-text("Modify")').first().click({ timeout: 10000 });
+    await t.page.locator('button:has-text("Take over the lock")').click({ timeout: 10000 });
+    await t.page.getByRole('dialog').waitFor({ timeout: 10000 });
+    await t.page.waitForTimeout(500);
+    await check(t.page, 'dialog');
+    await t.page.keyboard.type('Accessibility crawl');
+    await t.page.keyboard.press('Enter');
+    await t.page.getByText('You are editing').waitFor({ timeout: 10000 });
+    await check(t.page, 'editing');
+    await h.page.locator('button:has-text("Save")').first().click({ timeout: 10000 });
+    await h.page.getByText('took over your lock').first().waitFor({ timeout: 10000 });
+    await check(h.page, 'former holder');
+  } finally {
+    await t.page.locator('button:has-text("Release")').first().click({ timeout: 5000 }).catch(() => {});
+    await h.browser.close();
+  }
+}
+
 async function runAxe(page) {
   // Evaluate rather than addScriptTag: the app's Content-Security-Policy blocks inline scripts.
   if (!(await page.evaluate(() => typeof window.axe !== 'undefined'))) await page.evaluate(axeSource);
@@ -192,12 +230,23 @@ async function runAxe(page) {
       for (const p of set) {
         try {
           await t.page.emulateMedia({ colorScheme: p.dark ? 'dark' : 'light' });
+          if (p.takeOver) {
+            await crawlTakeOver(t, vp, p.dark, async (page, step) => {
+              const q = { ...p, as: `${p.as} ${step}` };
+              const violations = await runAxe(page);
+              results.push({ viewport: vp.name, route: p.route, modify: false, as: q.as, key: key(q), path: new URL(page.url()).pathname, violations });
+              const n = violations.reduce((sum, v) => sum + v.nodes.length, 0);
+              console.log(`${n ? '..' : 'ok'} ${vp.name.padEnd(7)} ${label(q).padEnd(36)} ${n} node(s) in ${violations.length} rule(s)`);
+            });
+            continue;
+          }
           await t.go(p.route, 2500);
           if (p.modify) await enterModify(t);
           for (const sel of p.clicks || []) {
             await t.page.locator(sel).first().click({ timeout: 10000 });
             await t.page.waitForTimeout(1000);
           }
+          if (p.waitFor) await t.page.locator(p.waitFor).first().waitFor({ timeout: 15000 });
           const violations = await runAxe(t.page);
           results.push({ viewport: vp.name, route: p.route, modify: !!p.modify, as: p.as, key: key(p), path: new URL(t.page.url()).pathname, violations });
           const n = violations.reduce((s, v) => s + v.nodes.length, 0);

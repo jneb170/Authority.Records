@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -10,11 +11,16 @@ namespace Modules.Records.Application.Common.Queries.GetDashboardCounts;
 /// count rows by type within the 20-item activity feed, so they always added up to 20 or less.
 /// </summary>
 [RequiresPermission(Permissions.RecordsRead)]
+[Audited(AuditKind.Reference)]
 public sealed record GetDashboardCountsQuery(DateTime SinceUtc) : IRequest<DashboardCountsDto>;
 
+/// <summary>
+/// The dashboard's counts. A count of a record type the reader cannot read (its module switched off, or its read
+/// permission missing) is null, never 0: it is withheld, not "none" (roadmap 1.3).
+/// </summary>
 public sealed record DashboardCountsDto(
-    int NewIncidents,
-    int OpenIncidents,
-    int NewArrests,
-    int NewCitations,
-    int CitationsNeedingCorrection = 0);
+    int? NewIncidents,
+    int? OpenIncidents,
+    int? NewArrests,
+    int? NewCitations,
+    int? CitationsNeedingCorrection = 0);

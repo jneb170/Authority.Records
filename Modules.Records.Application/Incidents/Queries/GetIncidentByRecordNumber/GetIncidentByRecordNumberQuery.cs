@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Abstractions;
@@ -5,4 +6,5 @@ using Modules.Records.Application.Abstractions;
 namespace Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber;
 
 [RequiresPermission(Permissions.IncidentRead)]
+[Audited(AuditKind.View, Subject = AuditSubjects.Incident, SubjectKey = nameof(RecordNumber))]
 public sealed record GetIncidentByRecordNumberQuery(long RecordNumber) : IRequest<IncidentDto?>;
