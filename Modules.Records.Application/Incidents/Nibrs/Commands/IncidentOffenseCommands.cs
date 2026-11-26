@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -15,6 +16,7 @@ namespace Modules.Records.Application.Incidents.Nibrs.Commands;
 /// NIBRS check lists them. Returns the offense id.
 /// </summary>
 [RequiresPermission(Permissions.IncidentWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
 public sealed record SaveIncidentOffenseCommand(
     Guid IncidentId,
     Guid? OffenseId,
@@ -59,6 +61,7 @@ public sealed class SaveIncidentOffenseHandler(
 
 /// <summary>Removes a NIBRS offense from an incident and disconnects its victims.</summary>
 [RequiresPermission(Permissions.IncidentWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
 public sealed record RemoveIncidentOffenseCommand(Guid IncidentId, Guid OffenseId) : IRequest;
 
 public sealed class RemoveIncidentOffenseValidator : AbstractValidator<RemoveIncidentOffenseCommand>
@@ -90,6 +93,7 @@ public sealed class RemoveIncidentOffenseHandler(
 /// left for the officer to classify. Returns the codes added.
 /// </summary>
 [RequiresPermission(Permissions.IncidentWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
 public sealed record AddOffensesFromChargesCommand(Guid IncidentId) : IRequest<IReadOnlyList<string>>;
 
 public sealed class AddOffensesFromChargesValidator : AbstractValidator<AddOffensesFromChargesCommand>

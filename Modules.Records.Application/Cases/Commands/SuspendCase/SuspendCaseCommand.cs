@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -14,6 +15,7 @@ namespace Modules.Records.Application.Cases.Commands.SuspendCase;
 /// uses <c>RequestCaseSuspensionCommand</c>.
 /// </summary>
 [RequiresPermission(Permissions.CaseWork)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId))]
 public sealed record SuspendCaseCommand(Guid CaseId, string SuspensionReason, string Reason) : IRequest;
 
 public sealed class SuspendCaseValidator : AbstractValidator<SuspendCaseCommand>

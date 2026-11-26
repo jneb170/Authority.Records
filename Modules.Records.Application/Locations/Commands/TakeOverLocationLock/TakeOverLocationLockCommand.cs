@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -9,4 +10,5 @@ namespace Modules.Records.Application.Locations.Commands.TakeOverLocationLock;
 /// <c>LockTakeoverRoles</c> setting, which the handler enforces.
 /// </summary>
 [RequiresPermission(Permissions.LocationWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Location, SubjectKey = nameof(LocationId))]
 public sealed record TakeOverLocationLockCommand(Guid LocationId, string Reason) : IRequest;

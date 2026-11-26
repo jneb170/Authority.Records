@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -10,6 +11,7 @@ namespace Modules.Records.Application.Names.Duplicates.Commands.ScanNameDuplicat
 /// reviewer can send this to scan now.
 /// </summary>
 [RequiresPermission(Permissions.NameMerge)]
+[Audited(AuditKind.Change)]
 public sealed record ScanNameDuplicatesCommand(bool FullScan = false) : IRequest<NameDuplicateScanResult>;
 
 /// <param name="NamesScanned">Names compared with the rest of the index.</param>

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -15,14 +16,17 @@ namespace Modules.Records.Application.Printing.Commands;
 /// text-calibrated write-size cap, as a mugshot upload is: the validator enforces the image's own limit.
 /// </summary>
 [RequiresPermission(Permissions.AdminConfig)]
+[Audited(AuditKind.Admin)]
 public sealed record SetAgencyPrintLogoCommand(byte[] Content) : IRequest, IExemptFromDemoWriteSizeLimit;
 
 /// <summary>Removes the caller's agency's print logo, if it has one.</summary>
 [RequiresPermission(Permissions.AdminConfig)]
+[Audited(AuditKind.Admin)]
 public sealed record RemoveAgencyPrintLogoCommand : IRequest;
 
 /// <summary>The caller's agency's print logo, or null when it has none (or its file is missing).</summary>
 [RequiresPermission(Permissions.ConfigRead)]
+[Audited(AuditKind.Reference)]
 public sealed record GetAgencyPrintLogoQuery : IRequest<AgencyPrintLogoImage?>;
 
 public sealed record AgencyPrintLogoImage(byte[] Content, string ContentType);

@@ -360,7 +360,7 @@ New code reads settings through `AgencySettings` (`ReadAsync`, then `Effective(k
 
 ### Pipeline Behaviors (`Common/Behaviors/`)
 
-`AddApplication()` registers four open behaviors, outermost first: `AuthorizationBehavior` (the permission check, see Authorization), `DemoRateLimitBehavior` (demo abuse limits), `ValidationBehavior` and `LockExpiryBehavior`.
+`AddApplication()` registers five open behaviors, outermost first: `AuditBehavior` (every request audited, refusals included; see Audit Trail), `AuthorizationBehavior` (the permission check, see Authorization), `DemoRateLimitBehavior` (demo abuse limits), `ValidationBehavior` and `LockExpiryBehavior`.
 
 `ValidationBehavior<TRequest, TResponse>` — MediatR open pipeline behavior. Collects all registered `IValidator<TRequest>` implementations and throws `ValidationException` if any fail. Registered globally via `cfg.AddOpenBehavior(typeof(ValidationBehavior<,>))`.
 
@@ -370,7 +370,7 @@ New code reads settings through `AgencySettings` (`ReadAsync`, then `Effective(k
 
 `AddApplication()` extension method registers:
 - MediatR with handler scanning from this assembly
-- the four open pipeline behaviors above
+- the five open pipeline behaviors above
 - FluentValidation validators from this assembly
 
 ---
@@ -445,6 +445,23 @@ Rows are written in two places, both through `AuditLogEntryFactory`:
 
 - **`AppDbContext.SaveChangesAsync`** builds one row per domain event, in the same save and transaction as the `OutboxMessage` for that event. The row names the user executing the save (or the event's own actor), never the aggregate's `CreatedBy`/`ModifiedBy`, which are stamped later in the same save. A MediatR `INotificationHandler<IDomainEvent>` could not do this job, because MediatR dispatches by the event's concrete type (see the comment beside the audit registrations in `DependencyInjection.cs`).
 - **`LockCleanupService`** writes a system row for each lock it releases on expiry (`CreateSystemLockExpired`), since that sweep raises no domain events.
+
+Every change row added in a save, whoever built it, is stamped there with the current request's `CorrelationId`, `Source`, `ClientAddress` and `SessionId` (`AuditScope.Current`); background saves stay `Source = System`.
+
+#### Access audit (roadmap 1.4)
+Every MediatR request, from a page or from `/api/v1`, is also audited by **`AuditBehavior`**, the outermost pipeline behavior, so a request cannot opt out and a refused one is still recorded (CJIS AU-2 c). Each request declares what it is with **`[Audited(AuditKind.X)]`** (`Modules.Records.Application/Abstractions/Audit`): `View`, `Search`, `List`, `Print`, `Export`, `Change`, `Admin`, `AuditRead` or `Reference`. A view or print names its record (`Subject` and `SubjectKey`, or `IAuditSubjectSource` when the record type is in the request); a search's, list's or export's response names the records it returned (`IAuditSubjects`, or items implementing `IAuditSubject`): every record for a search or an export, up to the largest export an agency may allow, and the page for a list. A refusal that shows records (a duplicate check's matches) and a change whose response shows other records (a property save's cross-references) name them too. `RequestAuditCoverageTests` fails for a request without the attribute, a view without a record, a search that cannot say what it returned, or a property that looks like an identifier or a secret without `[AuditRedact]`.
+
+The behavior writes one **access row** to the same `AuditTrailEntries` table (`Category` is the kind; change rows are `Change`) with the outcome (`Succeeded`, `Denied`, `Rejected`, `NotFound`, `Conflict`, `Cancelled`, `Failed`, from `RequestExceptionClassifier`, which `ApiProblems` shares), the source, client address and session (`IAuditOrigin`, which the UI host implements as `UiAuditOrigin`), the duration, the records (the first on the row, all of them in **`AuditEntrySubjects`** when there are several) and, for searches, lists and audit reads, the request's criteria as JSON with redacted properties replaced (`AuditCriteria`). Rules:
+
+- a successful command whose save wrote change rows writes no access row, unless its response showed other records; a failed, refused or eventless one does. Prints and exports always write theirs;
+- `Reference` requests (picklists, settings, lock state and renewals, counts) are recorded only when they fail or are refused;
+- a request sent from inside a handler is covered by the outer request's row;
+- an identical successful view or list within 10 seconds is coalesced (`AuditReadCoalescer`), because a Blazor page load runs its queries in prerender and again in the circuit: same session or user, source and address, request, records and criteria, each redacted value compared by an in-memory keyed digest. Searches, exports, administrative reads and audit reads are never coalesced;
+- the listed records are inserted set-based (`AppDbContextAuditWriter`), and on SQLite every wait of a write is bounded per attempt, because the provider ignores a token once a command has started;
+- the row is written through `IAuditWriter` with a context of its own (`AppDbContextAuditWriter` over `OwnedAppDbContextFactory`; `ScopedAuditWriter` in hosts without `Shared.Infrastructure`), never the request's; when it cannot be written a read is refused with `AuditUnavailableException` (`/api/v1`: 503, `audit-unavailable`) and a write still returns;
+- an agency user's row carries their active agency; a caller with no agency (Super, background work) gets neither agency nor jurisdiction, so the row is never shown to agency administrators as jurisdiction-wide.
+
+The Logs page shows changes by default and access rows on request (`AuditLogSearchRequest.Category`). Until `audit.manage` exists (1.4 PR 5) it shows no `AuditRead` rows to anyone, and it links an access row's record only within the actor's jurisdiction and agency. Design and the slices still to come (sign-ins, integrity, retention, alerting, the search API) are in `Documents/specs/1.4-complete-audit.md`.
 
 #### Output log (prints and exports, roadmap 1.7)
 Every print and export of records is one `RecordOutput` row (`RecordOutputs` table; the CSV exports write to it from 1.7 PR 3; the record prints, the name print and the citation form from PR 4), added through `Modules.Records.Application/Printing/RecordOutputLog.cs` in the same save as the command that hands the output out. The row is numbered per agency and year in the agency's time zone (`P-2026-000045`, from `AgencySequenceCounter` key `RecordOutput`), and that number is printed on the paper. Its `RecordOutputRecordedDomainEvent` becomes the audit row like any other event (actions `Printed`, `Exported`, `ExportRefused`); there is no handler. It generalises the filing packet's `CaseFilingExport`, which keeps its own table. CSV exports (`Printing/Export/`) send the list's own page query page by page through MediatR, so the list's permission and visibility rules apply unchanged; they write only the columns the list shows, withhold juvenile rows and refuse, logged, a filter over the agency's `ExportMaxRows`. Record prints (`Printing/Reports/`: the incident, arrest and case reports) read the record and each section through the queries the record's page uses, leave out and name any section the viewer lacks the permission for, log the print, then return one model, `RecordReport`, with every word formatted; `Modules.Records.UI/Printing/RecordReportPdfDocument.cs` draws it. The name print page (browser print) and the Texas citation form log their print through `RecordNamePrintCommand` and `RecordCitationFormPrintCommand` before showing anything. `AgencyPrintLogo` holds the image an agency prints at the top of its reports, stored in the mugshot storage under a key only the server chooses. See `Documents/specs/1.7-prints-and-export.md`.
