@@ -98,4 +98,18 @@ describe('DuplicateReviewPanel', () => {
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(screen.getByRole('button', { name: 'Open this record' })).toBeInTheDocument();
   });
+
+  it('starts unconfirmed when a new review lists other records, and keeps the entry for the same ones', async () => {
+    const props = { mode: 'save' as const, isSending: false, onOpen: vi.fn(), onConfirm: vi.fn() };
+    const { rerender } = render(<DuplicateReviewPanel {...props} problem={problem()} />);
+    await userEvent.click(screen.getByRole('checkbox'));
+    await userEvent.type(screen.getByRole('textbox', { name: /Why it is a different one/ }), 'Twin');
+    rerender(<DuplicateReviewPanel {...props} problem={problem({ reasonRequired: true, reasonMissing: true })} />);
+    expect(screen.getByRole('checkbox')).toBeChecked();
+    expect(screen.getByRole('textbox', { name: /Why it is a different one/ })).toHaveValue('Twin');
+    const other = { ...candidate, nameId: '33333333-3333-4333-8333-333333333333', recordNumber: 10002 };
+    rerender(<DuplicateReviewPanel {...props} problem={problem({ matches: [{ candidate: other, action: 1 }] })} />);
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+    expect(screen.getByRole('textbox', { name: /Why it is a different one/ })).toHaveValue('');
+  });
 });

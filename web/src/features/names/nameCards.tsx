@@ -72,7 +72,8 @@ export function NameFields({
             label={isPerson ? 'Last name' : 'Business name'}
             isRequired
             maxLength={250}
-            nameCase={isPerson}
+            // As the Blazor pages: a business name is put in name case too.
+            nameCase
           />
           {isPerson && (
             <>

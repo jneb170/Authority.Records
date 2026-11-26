@@ -275,18 +275,15 @@ classic page for each until the endpoint is on `master`.
    `GET /users/display-names` (needs `records.read`). The list and the profile name the
    holder and the profile the author and last editor; without `records.read` they say
    "Locked" and show the times only.
-10. **The name routes have no response schemas** in the OpenAPI document: `GET
-    /names/{id}`, `GET /names/by-number/{n}` (#241), `PUT /names/{id}` and `POST /names`
-    answer "OK" with no body type, so the generated types cannot type them (compare
-    `IncidentApiEndpoints.cs`, `.Produces<IncidentDto>()`). Needs `.Produces<NameDto>()`,
-    `.Produces(204)` on the PUT and `.Produces<CreateNameResponse>(201)` and `(200)` on the
-    POST: documentation only, with a snapshot regeneration. Asked of the conductor on
-    2026-11-26 (add it to #241, or this item's PR 2 adds it after #241 merges, under the
-    snapshot rule; one of the two, never both). The 409 duplicate body
+10. **Response schemas for the name routes**: done by #241, which added them to the
+    OpenAPI document, so the generated types now cover `GET /names/{id}`, `PUT /names/{id}`
+    and `POST /names`. The 409 duplicate body
     (`matches`, `blocked`, `reasonRequired`, `reasonMissing`) is typed in
-    `web/src/api/problems.ts` from `ApiProblems.PossibleDuplicate`, as the lock fields are.
-11. **Lock takeover, by record number, delete, restore, inactive picklist labels**: slice
-    A (#241), in review.
+    `web/src/features/names/DuplicateReview.tsx` from `ApiProblems.PossibleDuplicate`, as the
+    lock fields are in `web/src/api/problems.ts`.
+11. **Lock takeover, by record number, delete, restore, inactive picklist labels**: in the
+    API since slice A (#241). Delete and inactive labels are used here; takeover waits on
+    the shared `LockBanner` (another session), and restore has no button (see Decisions).
 12. **Choosing a primary or secondary address**: a location picker over `GET /locations`
     is possible today but belongs with the Locations track's React screens; until then the
     two ids are kept as loaded and changed in the classic view.

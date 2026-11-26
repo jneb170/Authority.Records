@@ -127,6 +127,16 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   const [deleteError, setDeleteError] = useState<unknown>();
   const canDelete = hasPermission(user, Permissions.nameDelete);
 
+  // A new editing session starts clean: no "Saved." from the last one, no review of a save it did not send.
+  const [wasEditing, setWasEditing] = useState(editing);
+  if (editing !== wasEditing) {
+    setWasEditing(editing);
+    if (editing) {
+      setSaved(false);
+      setDuplicate(undefined);
+    }
+  }
+
   // Delete, as on the Blazor page: offered while editing, confirmed first. The server refuses it under another user's
   // live lock (409), which shows as the error.
   const remove = async () => {
@@ -204,9 +214,10 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
     () => setFailedSubmits((n) => n + 1),
   );
 
+  // A failed release call only leaves the lock to lapse on the server; the screen has stopped editing either way.
   const release = async () => {
     if (formState.isDirty) setConfirmRelease(true);
-    else await lock.stopEditing();
+    else await lock.stopEditing().catch(() => undefined);
   };
 
   const bindings = useShortcuts({
@@ -215,11 +226,16 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
     release: editing ? () => void release() : undefined,
   });
 
-  // Leaving with unsaved edits asks first, also after the lock lapsed or was lost (the values stay on screen).
-  const unsaved = formState.isDirty && (editing || lock.mode === 'lapsed' || lock.mode === 'lost');
-  const blocker = useBlocker({ shouldBlockFn: () => unsaved, enableBeforeUnload: () => unsaved, withResolver: true });
+  // Unsaved edits stay on screen and leaving asks first, whatever happened to the lock: lapsed, lost, or not got back
+  // (Modify again failed). Not once the name is deleted.
+  const unsaved = formState.isDirty;
+  const blocker = useBlocker({
+    shouldBlockFn: () => unsaved && !deleted.current,
+    enableBeforeUnload: () => unsaved && !deleted.current,
+    withResolver: true,
+  });
 
-  // The form shows while editing, and after the lock lapsed or was lost with changes still to save.
+  // The form shows while editing, and read only while there are changes still to save.
   const showForm = editing || unsaved;
   const formType = watch('nameType');
   const isPerson = (showForm ? formType : name.nameType) !== 'Business';
@@ -312,6 +328,17 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
         <StatusMessage kind="info">You can read this name but not change it.</StatusMessage>
       )}
 
+      {/* Modify again failed (someone else took the lock): the lock banner says why; the changes stay until discarded. */}
+      {unsaved && !editing && lock.mode !== 'lapsed' && lock.mode !== 'lost' && (
+        <StatusMessage
+          kind="warning"
+          title="Your changes are not saved"
+          actions={<Button onPress={() => reset(defaults)}>Discard changes</Button>}
+        >
+          They stay on screen, read only, until you take the lock again and save them, or discard them.
+        </StatusMessage>
+      )}
+
       {!merged && (
         <LockBanner
           form={formId}
@@ -350,7 +377,16 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
 
       <div className={styles.layout}>
         {showForm ? (
-          <Form id={formId} label="Name details" onSubmit={(e) => void submit(e)} className={styles.column}>
+          <Form
+            id={formId}
+            label="Name details"
+            // Read only (the lock lapsed, was lost or not got back), Enter in a field must not send without the lock.
+            onSubmit={(e) => {
+              if (editing) void submit(e);
+              else e.preventDefault();
+            }}
+            className={styles.column}
+          >
             <NameFields
               control={control}
               isReadOnly={!editing}
@@ -440,7 +476,7 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
           setConfirmRelease(false);
           reset(defaults);
           setDuplicate(undefined);
-          void lock.stopEditing();
+          void lock.stopEditing().catch(() => undefined);
         }}
       >
         Releasing the lock without saving loses the changes you made.

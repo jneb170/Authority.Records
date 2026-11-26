@@ -1,4 +1,5 @@
 // Name form fields bound to React Hook Form, over the shared wrappers in components/fields.tsx.
+import { useEffect, useRef } from 'react';
 import { useController, type Control } from 'react-hook-form';
 import { Button } from '../../components/Button';
 import { CheckboxField, SelectField, TextField, type TextFieldProps } from '../../components/fields';
@@ -106,6 +107,8 @@ export function FormText({
   );
 }
 
+const ssnReplaceId = `${formId}-ssn-replace`;
+
 /**
  * The SSN. A stored number shows masked, as the API returns it, with Replace; replacing opens an empty field and
  * "Keep current" goes back to the stored one (SsnField.razor). The full number is never shown once saved, and the
@@ -122,13 +125,30 @@ export function SsnField({
 }) {
   const replace = useController({ name: 'ssnReplace', control });
   const ssn = useController({ name: 'ssn', control });
-  if (isReadOnly || (masked && !replace.field.value))
+  // Replace and Keep current swap the field for another, so focus follows to the field that takes their place.
+  const focusNext = useRef<'input' | 'replace'>(undefined);
+  const replacing = Boolean(replace.field.value);
+  useEffect(() => {
+    const target = focusNext.current;
+    focusNext.current = undefined;
+    if (target) document.getElementById(target === 'input' ? fieldId(formId, 'ssn') : ssnReplaceId)?.focus();
+  }, [replacing]);
+  if (isReadOnly || (masked && !replacing))
     return (
       <div className={styles.ssn}>
-        <TextField label="SSN" id={fieldId(formId, 'ssn')} isReadOnly mono value={masked ?? ''} />
+        {/* Read only after a lapse or a lost lock, a replacement typed before still shows: it is what would be saved. */}
+        <TextField
+          label="SSN"
+          id={fieldId(formId, 'ssn')}
+          isReadOnly
+          mono
+          value={replacing ? (ssn.field.value as string) : (masked ?? '')}
+        />
         {!isReadOnly && masked && (
           <Button
+            id={ssnReplaceId}
             onPress={() => {
+              focusNext.current = 'input';
               replace.field.onChange(true);
               ssn.field.onChange('');
             }}
@@ -157,6 +177,7 @@ export function SsnField({
       {masked && (
         <Button
           onPress={() => {
+            focusNext.current = 'replace';
             replace.field.onChange(false);
             ssn.field.onChange('');
           }}

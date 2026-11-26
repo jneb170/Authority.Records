@@ -109,6 +109,19 @@ export function DuplicateReviewPanel({ problem, mode, isSending, onOpen, onConfi
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string>();
   useEffect(() => heading.current?.focus(), [problem]);
+  // A new review listing other records starts unconfirmed: the tick and the reason were for the records listed before.
+  // The same records again (a reason was missing) keep what was entered.
+  const listed = problem.matches
+    .map((m) => m.candidate.nameId)
+    .sort()
+    .join(',');
+  const [reviewed, setReviewed] = useState(listed);
+  if (listed !== reviewed) {
+    setReviewed(listed);
+    setChecked(false);
+    setReason('');
+    setError(undefined);
+  }
 
   const confirm = () => {
     if (!checked) return setError('Tick the box to confirm you have checked these records.');

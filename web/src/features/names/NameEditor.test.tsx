@@ -1,0 +1,245 @@
+// The name editor on the profile, with the record lock replaced by one the test drives: Modify, Save, a lapse, a
+// Modify again that fails, Enter while read only, and the possible-duplicate round trip. The router, the session and
+// the API are replaced as in NameScreen.test.tsx.
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
+import { ApiProblem } from '../../api/problems';
+import type { LockMode } from '../../locks/useRecordLock';
+import type { Name } from './api';
+
+const settings = {
+  agencyId: 'a',
+  agencyName: 'Demo',
+  timeZoneId: 'America/Chicago',
+  timeDisplayFormat: '24h',
+  lockTimeoutSeconds: 600,
+  narrativeLockTimeoutSeconds: 600,
+  hotkeys: { new: 'Alt+N', modify: 'Alt+M', save: 'Alt+S', release: 'Alt+R' },
+};
+const user = { userId: 'me', permissions: ['name.read', 'name.write', 'name.delete', 'records.read'] };
+let record: Name;
+
+const saveName = vi.fn();
+const deleteName = vi.fn();
+const navigate = vi.fn();
+const lock = {
+  setMode: (() => {}) as (mode: LockMode) => void,
+  // What Modify does: take the lock, or find someone else took it.
+  startResult: 'editing' as LockMode,
+  stopEditing: vi.fn(),
+};
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children }: { children: ReactNode }) => <a href="/app/names">{children}</a>,
+  useBlocker: () => ({ status: 'idle' }),
+  useNavigate: () => navigate,
+  useRouterState: () => undefined,
+}));
+vi.mock('../../api/agency', () => ({ useAgencySettings: () => ({ data: settings, error: null }) }));
+vi.mock('../../auth/session', () => ({
+  useCurrentUser: () => user,
+  hasPermission: (u: typeof user, p: string) => u.permissions.includes(p),
+}));
+vi.mock('../../locks/useRecordLock', async () => {
+  const { useState } = await import('react');
+  return {
+    useRecordLock: () => {
+      const [mode, setMode] = useState<LockMode>('view');
+      lock.setMode = setMode;
+      return {
+        mode,
+        secondsLeft: 600,
+        expiring: false,
+        problem: undefined,
+        startEditing: () => {
+          setMode(lock.startResult);
+          return Promise.resolve(lock.startResult === 'editing');
+        },
+        stopEditing: () => {
+          lock.stopEditing();
+          setMode('view');
+          return Promise.resolve();
+        },
+        noteActivity: () => {},
+        keepEditing: () => Promise.resolve(),
+        markReleased: () => setMode('view'),
+      };
+    },
+  };
+});
+vi.mock('./api', async (original) => ({
+  ...(await original<typeof import('./api')>()),
+  nameQuery: (id: string) => ({ queryKey: ['names', 'detail', id], queryFn: () => Promise.resolve(record) }),
+  picklistQuery: (type: string) => ({ queryKey: ['picklists', type], queryFn: () => Promise.resolve([]) }),
+  displayNamesQuery: (ids: string[]) => ({
+    queryKey: ['users', 'display-names', ids],
+    queryFn: () => Promise.resolve({}),
+    enabled: ids.length > 0,
+  }),
+  picklistLabelsQuery: (ids: string[]) => ({ queryKey: ['labels', ids], queryFn: () => Promise.resolve({}) }),
+  saveName: (...args: unknown[]) => saveName(...args) as unknown,
+  deleteName: (...args: unknown[]) => deleteName(...args) as unknown,
+}));
+
+const { NameScreen } = await import('./NameScreen');
+
+const base = {
+  id: '11111111-1111-4111-8111-111111111111',
+  recordNumber: 10000,
+  jurisdictionId: 'j',
+  agencyId: 'a',
+  nameType: 'Person',
+  lastOrBusinessName: 'Carter',
+  firstName: 'Marcus',
+  dateOfBirth: '1994-03-12T00:00:00',
+  socialSecurityNumber: '***-**-6789',
+  isLocked: false,
+  lockedByUserId: null,
+  isRetired: false,
+  createdBy: 'u',
+  modifiedBy: null,
+  createdAtUtc: '2026-01-01T12:00:00',
+  updatedAtUtc: '2026-01-02T12:00:00',
+} as unknown as Name;
+
+const candidate = {
+  nameId: '22222222-2222-4222-8222-222222222222',
+  recordNumber: 10001,
+  nameType: 'Person',
+  lastOrBusinessName: 'Cartwright',
+  firstName: 'Marcus',
+  dateOfBirth: '1994-03-12T00:00:00',
+  score: 60,
+  strength: 3,
+  hasConflicts: false,
+  evidence: [],
+};
+
+async function open() {
+  record = base;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <NameScreen id={base.id} />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole('heading', { level: 1, name: 'Carter, Marcus' });
+  const u = userEvent.setup();
+  await u.click(screen.getByRole('button', { name: /^Modify/ }));
+  return u;
+}
+
+const lastName = () => screen.getByRole('textbox', { name: /Last name/ });
+
+beforeEach(() => {
+  saveName.mockReset();
+  deleteName.mockReset();
+  navigate.mockReset();
+  lock.stopEditing.mockReset();
+  lock.startResult = 'editing';
+});
+
+describe('the name editor', () => {
+  it('saves the change with the untouched fields as read, says so, and releases the lock', async () => {
+    saveName.mockResolvedValue({ ...base, lastOrBusinessName: 'Cartwright' });
+    const u = await open();
+    await u.clear(lastName());
+    await u.type(lastName(), 'cartwright');
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(1));
+    const [id, body] = saveName.mock.calls[0] as [string, Record<string, unknown>];
+    expect(id).toBe(base.id);
+    // Name case on leaving the field, as the Blazor page; the stored SSN's mask goes back as read.
+    expect(body).toMatchObject({
+      lastOrBusinessName: 'Cartwright',
+      firstName: 'Marcus',
+      socialSecurityNumber: '***-**-6789',
+    });
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    expect(lock.stopEditing).toHaveBeenCalled();
+
+    // Modify again and Release with no change: the last session's "Saved." does not come back.
+    await u.click(screen.getByRole('button', { name: /^Modify/ }));
+    await u.click(screen.getByRole('button', { name: /^Release/ }));
+    expect(screen.getByRole('button', { name: /^Modify/ })).toBeInTheDocument();
+    expect(screen.queryByText('Saved.')).toBeNull();
+  });
+
+  it('keeps unsaved changes on screen, read only, through a lapse and a failed Modify again, and Enter sends nothing', async () => {
+    const u = await open();
+    await u.clear(lastName());
+    await u.type(lastName(), 'Cartwright');
+    act(() => lock.setMode('lapsed'));
+    expect(lastName()).toHaveValue('Cartwright');
+    expect(lastName()).toHaveAttribute('readonly');
+    await u.type(lastName(), '{Enter}');
+    expect(saveName).not.toHaveBeenCalled();
+
+    // Someone else took the lock: Modify again fails, and the changes still stay.
+    lock.startResult = 'view';
+    await u.click(screen.getByRole('button', { name: /Modify again/ }));
+    expect(lastName()).toHaveValue('Cartwright');
+    expect(screen.getByText('Your changes are not saved')).toBeInTheDocument();
+    await u.type(lastName(), '{Enter}');
+    expect(saveName).not.toHaveBeenCalled();
+
+    // Until discarded.
+    await u.click(screen.getByRole('button', { name: 'Discard changes' }));
+    expect(screen.queryByRole('textbox', { name: /Last name/ })).toBeNull();
+    expect(screen.queryByText('Your changes are not saved')).toBeNull();
+  });
+
+  it('shows the possible duplicates, and sends the review with Save anyway', async () => {
+    saveName
+      .mockRejectedValueOnce(
+        new ApiProblem(409, { code: 'name.possible-duplicate', matches: [{ candidate, action: 1 }] } as never),
+      )
+      .mockResolvedValueOnce({ ...base, lastOrBusinessName: 'Cartwright' });
+    const u = await open();
+    await u.clear(lastName());
+    await u.type(lastName(), 'Cartwright');
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    expect(await screen.findByRole('heading', { name: 'Possible duplicate: check before saving' })).toHaveFocus();
+
+    await u.click(screen.getByText(/I have checked these records/));
+    await u.click(screen.getByRole('button', { name: 'Save anyway' }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(2));
+    const body = saveName.mock.calls[1]?.[1] as Record<string, unknown>;
+    expect(body).toMatchObject({ lastOrBusinessName: 'Cartwright', reviewedMatchNameIds: [candidate.nameId] });
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Possible duplicate/ })).toBeNull();
+  });
+
+  it('drops an unsent review when the lock is released, and does not bring it back on Modify', async () => {
+    saveName.mockRejectedValueOnce(
+      new ApiProblem(409, { code: 'name.possible-duplicate', matches: [{ candidate, action: 1 }] } as never),
+    );
+    const u = await open();
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    await screen.findByRole('heading', { name: /Possible duplicate/ });
+    await u.click(screen.getByRole('button', { name: /^Release/ }));
+    await u.click(screen.getByRole('button', { name: /^Modify/ }));
+    expect(screen.queryByRole('heading', { name: /Possible duplicate/ })).toBeNull();
+  });
+
+  it('deletes after confirming, and leaves for the list with the record number', async () => {
+    deleteName.mockResolvedValue(undefined);
+    const u = await open();
+    await u.click(screen.getByRole('button', { name: 'Delete name' }));
+    await u.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(deleteName).toHaveBeenCalledWith(base.id);
+    expect(navigate.mock.calls[0]?.[0]).toMatchObject({ to: '/names', state: { nameDeleted: 10000 } });
+  });
+
+  it('moves focus to the SSN field on Replace, and back to Replace on Keep current', async () => {
+    const u = await open();
+    await u.click(screen.getByRole('button', { name: 'Replace' }));
+    expect(screen.getByRole('textbox', { name: 'SSN' })).toHaveFocus();
+    await u.click(screen.getByRole('button', { name: 'Keep current' }));
+    expect(screen.getByRole('button', { name: 'Replace' })).toHaveFocus();
+  });
+});
