@@ -239,7 +239,7 @@ public sealed class FilingPacketPdfDocument : IDocument
         {
             t.ColumnsDefinition(cd =>
             {
-                cd.ConstantColumn(80);
+                cd.ConstantColumn(100); // "07/15/2026 12:00 CDT", or the 12-hour form, on one line (#134)
                 cd.RelativeColumn(1.4f);
                 cd.RelativeColumn(1.4f);
                 cd.RelativeColumn(4);

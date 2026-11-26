@@ -65,8 +65,9 @@ public static class DateTimeLocalInputHelper
     /// <summary>
     /// Reads a time typed into a datetime-local input, in the agency's zone, into the UTC instant a command takes
     /// (#134), under the agency's AmbiguousLocalTime and NonexistentLocalTime settings (<see cref="IAgencyClock.ReadEntry"/>).
-    /// For a screen whose command takes a UTC instant rather than the typed time (incidents, case activity and task
-    /// completion), so the screen, not the server, must resolve a repeated or skipped hour before converting. Returns
+    /// For a screen whose command takes a UTC instant rather than the typed time (case activity and task completion;
+    /// the incident screen does the same through <see cref="IAgencyClock.ReadEntry"/> directly), so the screen, not the
+    /// server, must resolve a repeated or skipped hour before converting. Returns
     /// false with the message to show while the time needs an answer (<c>EnteredTimePrompt</c>).
     /// </summary>
     public static bool TryReadEntry(DateTime agencyLocal, AmbiguousTimeChoice? choice, IAgencyClock clock, out DateTime utc, out string? problem)

@@ -259,7 +259,7 @@ else
                             </FormField>
                             <FormField Label="@($"Done on ({PerformedZoneLabel})")" For="case-activity-when" Required="true">
                                 <input id="case-activity-when" type="datetime-local" class="form-control"
-                                       @bind="_performedLocal" @bind:format="yyyy-MM-ddTHH:mm" @bind:after="OnPerformedChanged" max="@Clock.Now.ToString("yyyy-MM-ddTHH:mm")" />
+                                       value="@DateTimeLocalInputHelper.Format(_performedLocal)" @onchange="OnPerformedChanged" max="@Clock.Now.ToString("yyyy-MM-ddTHH:mm")" />
                                 <EnteredTimePrompt IdPrefix="case-activity-when" Local="_performedLocal" Choice="_performedChoice"
                                                    ChoiceChanged="OnPerformedChoiceChanged" UseSuggested="OnPerformedSuggestionUsed" />
                             </FormField>
@@ -623,7 +623,7 @@ else
                                             <div class="record-grid-3">
                                                 <FormField Label="@($"Done on ({PerformedZoneLabel})")" For="case-task-done-when" Required="true">
                                                     <input id="case-task-done-when" type="datetime-local" class="form-control form-control-sm"
-                                                           @bind="_performedLocal" @bind:format="yyyy-MM-ddTHH:mm" @bind:after="OnPerformedChanged" max="@Clock.Now.ToString("yyyy-MM-ddTHH:mm")" />
+                                                           value="@DateTimeLocalInputHelper.Format(_performedLocal)" @onchange="OnPerformedChanged" max="@Clock.Now.ToString("yyyy-MM-ddTHH:mm")" />
                                                     <EnteredTimePrompt IdPrefix="case-task-done-when" Local="_performedLocal" Choice="_performedChoice"
                                                                        ChoiceChanged="OnPerformedChoiceChanged" UseSuggested="OnPerformedSuggestionUsed" />
                                                 </FormField>
@@ -1299,7 +1299,14 @@ else
     /// <summary>The zone "Done on" is labelled with (#134), following the user's answer for a repeated hour.</summary>
     private string PerformedZoneLabel => DateTimeLocalInputHelper.EntryZoneLabel(_performedLocal, _performedChoice, Clock);
 
-    private void OnPerformedChanged() => _performedChoice = null;
+    // Read by hand, as the arrest, citation and incident inputs are: the browser sends a datetime-local value with
+    // seconds ("2026-11-01T01:30:00"), which a @bind:format of "yyyy-MM-ddTHH:mm" refuses, so the edit was dropped.
+    private void OnPerformedChanged(ChangeEventArgs e)
+    {
+        if (DateTimeLocalInputHelper.TryParse(e.Value?.ToString(), out var value))
+            _performedLocal = value;
+        _performedChoice = null;
+    }
 
     private void OnPerformedChoiceChanged(AmbiguousTimeChoice? choice) => _performedChoice = choice;
 

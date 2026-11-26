@@ -17,6 +17,17 @@ namespace Modules.Records.Application.Cases.Filing;
 public static class FilingPacketBuilder
 {
     /// <summary>
+    /// The packet's "Times shown in" line: the zone by a name that holds all year ("Central Time (America/Chicago)"),
+    /// since each time carries its own CST or CDT (#134). The standard-time name alone was wrong for summer times.
+    /// </summary>
+    private static string ZoneName(TimeZoneInfo zone)
+    {
+        var name = zone.StandardName.Replace(" Standard Time", " Time", StringComparison.Ordinal);
+        var iana = AgencyTimeZone.IanaId(zone);
+        return string.Equals(name, iana, StringComparison.Ordinal) ? name : $"{name} ({iana})";
+    }
+
+    /// <summary>
     /// A record's time as printed on the packet: its own wall-clock time and zone label (#134), on the agency's
     /// 24- or 12-hour clock (<paramref name="dateTimePattern"/>).
     /// </summary>
@@ -257,7 +268,7 @@ public static class FilingPacketBuilder
             IsPreview: disclosure is null,
             IsSupplemental: disclosure?.IsSupplemental == true,
             Local(nowUtc),
-            zone.StandardName,
+            ZoneName(zone),
             office,
             filing.ProsecutorCaseNumber,
             filing.FiledAtUtc is { } filedAt ? Local(filedAt) : null,
