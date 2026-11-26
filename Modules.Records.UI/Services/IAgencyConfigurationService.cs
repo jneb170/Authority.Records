@@ -1,3 +1,4 @@
+using Modules.Records.Application.Configurations.Queries.GetAgencySettings;
 using Modules.Records.Application.DTOs;
 
 namespace Modules.Records.UI.Services;
@@ -8,6 +9,12 @@ public interface IAgencyConfigurationService
     Task<AgencyConfigurationDto?> GetAsync(string key);
     Task SetAsync(string key, string value);
     Task DeleteAsync(string key);
+
+    /// <summary>Every setting by area with its default and the agency's value (roadmap 1.26).</summary>
+    Task<AgencySettingsView> GetSettingsAsync();
+
+    /// <summary>Returns a setting to its recommended default; a required setting cannot be reset.</summary>
+    Task ResetAsync(string key);
 
     /// <summary>
     /// Atomically reserves and returns the next formatted IncidentNum for the current agency.
