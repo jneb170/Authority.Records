@@ -7,6 +7,7 @@ using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
 using Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
+using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Application.PropertyItems.Queries.GetPropertyCrossReferences;
 using Modules.Records.Application.PropertyItems.Queries.GetPropertyItemById;
@@ -197,7 +198,7 @@ public sealed class PropertyOwnerFlowTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task AnArchivedReportsOwner_IsNotRelinked_AndSearchByOwnerFindsCash()
+    public async Task AnArchivedReportsOwner_CanBeRelinkedAsAPersonCan_AndSearchByOwnerFindsCash()
     {
         ActAs(UserA, AgencyA);
         var owner = await CreateNameAsync("Reyes", "Ana");
@@ -214,9 +215,72 @@ public sealed class PropertyOwnerFlowTests : MasterIndexHarness
         await using (var db = CreateDb())
             await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incident)
                 .ExecuteUpdateAsync(u => u.SetProperty(i => i.Status, RecordStatus.Archived));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RelinkNameRecordCommand(
-            NameLinkRecordTypes.PropertyOwner, stolen, owner, other, "Wrong owner")));
-        Assert.Equal(owner, await OwnerOfAsync(stolen));
+        await Send(new RelinkNameRecordCommand(NameLinkRecordTypes.PropertyOwner, stolen, owner, other, "Wrong owner"));
+        Assert.Equal(other, await OwnerOfAsync(stolen));
+
+        // A voided incident refuses it, as any change to its involvements.
+        await using (var db = CreateDb())
+            await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incident)
+                .ExecuteUpdateAsync(u => u.SetProperty(i => i.Status, RecordStatus.Voided));
+        await Assert.ThrowsAnyAsync<Exception>(() => Send(new RelinkNameRecordCommand(
+            NameLinkRecordTypes.PropertyOwner, stolen, other, owner, "Back again")));
+        Assert.Equal(other, await OwnerOfAsync(stolen));
+    }
+
+    [Fact]
+    public async Task AReviewerInAnotherAgency_LearnsNothingOfTheOwnerLinksFromTheMerge()
+    {
+        ActAs(UserA, AgencyA);
+        var survivor = await CreateNameAsync("Reyes", "Ana");
+        var retired = await CreateNameAsync("Reyes", "Anna");
+        var stolen = await StolenAsync(await CreateIncidentAsync(), await ItemAsync(Laptop()), retired);
+
+        ActAs(UserB, AgencyB);
+        await using (var db = CreateDb())
+        {
+            var numbers = await db.Names.Where(n => n.Id == survivor || n.Id == retired)
+                .ToDictionaryAsync(n => n.Id, n => n.RecordNumber);
+            var preview = (await Send(new GetNameMergePreviewQuery(numbers[survivor], numbers[retired])))!;
+            Assert.Equal(0, preview.First.Involvements + preview.Second.Involvements);
+        }
+        Assert.DoesNotContain(await Send(new GetNameLinksQuery(retired)), l => l.RecordType == NameLinkRecordTypes.PropertyOwner);
+
+        var merge = await Send(new MergeNamesCommand(survivor, retired, [], "Same person: licence matches"));
+        Assert.Equal(0, merge.ReportLinksMoved);
+        Assert.Equal(survivor, await OwnerOfAsync(stolen));
+    }
+
+    [Fact]
+    public async Task AnUnmerge_LeavesAnOwnerRelinkedSinceTheMerge()
+    {
+        ActAs(UserA, AgencyA);
+        var survivor = await CreateNameAsync("Reyes", "Ana");
+        var retired = await CreateNameAsync("Reyes", "Anna");
+        var other = await CreateNameAsync("Okafor", "Chidi");
+        var stolen = await StolenAsync(await CreateIncidentAsync(), await ItemAsync(Laptop()), retired);
+        var merge = await Send(new MergeNamesCommand(survivor, retired, [], "Same person: licence matches"));
+        Assert.Contains(await Send(new GetNameLinksQuery(survivor)), l => l.RecordType == NameLinkRecordTypes.PropertyOwner);
+
+        await Send(new RelinkNameRecordCommand(NameLinkRecordTypes.PropertyOwner, stolen, survivor, other, "The owner was the neighbour"));
+        await Send(new UnmergeNameCommand(merge.MergeId, "Two people after all"));
+
+        Assert.Equal(other, await OwnerOfAsync(stolen));
+    }
+
+    [Fact]
+    public async Task TheStolenNotice_IgnoresADeletedReport()
+    {
+        await SetNoticeAsync(AgencyA, PropertyStolenNoticeModes.AgencyName);
+        ActAs(UserA, AgencyA);
+        var laptop = await ItemAsync(Laptop());
+        var incident = await CreateIncidentAsync();
+        await StolenAsync(incident, laptop);
+        await using (var db = CreateDb())
+            await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incident)
+                .ExecuteUpdateAsync(u => u.SetProperty(i => i.IsDeleted, true));
+
+        ActAs(UserB, AgencyB);
+        Assert.Empty((await Send(new GetPropertyItemByIdQuery(laptop)))!.ReportedStolenBy!);
     }
 
     private async Task<Guid?> OwnerOfAsync(Guid involvementId)

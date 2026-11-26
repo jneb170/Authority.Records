@@ -149,9 +149,13 @@ internal static class DemoProperty
                     PropertyDescriptionCode = "25",
                     SerialNumberState = PropertySerialStates.None,
                     Color = "BLK",
-                    Description = "Black duffel bag matching the one in the store footage."
+                    Description = "Black duffel bag."
                 });
-                await LinkAsync(incident, bag, evidence, null, new() { Remarks = "Seized when the burglary warrant was served." });
+                // What the bag has to do with the burglary is this report's fact, not the item's (D16).
+                await LinkAsync(incident, bag, evidence, null, new()
+                {
+                    Remarks = "Matches the bag in the store footage. Seized when the burglary warrant was served."
+                });
             });
         }
 
@@ -190,6 +194,7 @@ internal static class DemoProperty
                 .Where(n => n.MergedIntoNameId == null)
                 .Where(n => n.LastOrBusinessName == last.ToUpper() || n.LastOrBusinessName == last)
                 .Where(n => n.FirstName == first.ToUpper() || n.FirstName == first)
+                .OrderBy(n => n.RecordNumber) // the seeded person, not a visitor's later namesake
                 .Select(n => (Guid?)n.Id)
                 .FirstOrDefaultAsync();
     }

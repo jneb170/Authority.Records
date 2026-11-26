@@ -1,4 +1,3 @@
-using Modules.Records.Application.Involvements.ReportProperty;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -94,11 +93,10 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
             case NameLinkRecordTypes.PropertyOwner:
                 var property = await _db.PropertyInvolvements.FirstOrDefaultAsync(i => i.Id == request.RecordId, cancellationToken)
                     ?? throw NotFound();
-                // The property report rules: a voided incident refuses it, and an archived one keeps
-                // what it records except its recoveries, as for any change to its property.
-                var roleValue = await PropertyReportRules.RoleValueAsync(_db, property.AgencyId, property.RoleId, cancellationToken);
-                await PropertyReportRules.EnsureReportMayChangeAsync(
-                    _db, property.OwnerType, property.OwnerId, roleValue, refreshingCopy: false, cancellationToken);
+                // A relink corrects which name record the owner is, as for a person on the report, so
+                // it follows the person relink: refused on a voided incident, allowed on an archived
+                // one (a merge moves the owner there too).
+                await InvolvementRules.ResolveWritableOwnerAgencyAsync(_db, property.OwnerType, property.OwnerId, cancellationToken);
                 property.MoveOwnerLink(request.FromNameId, target.Id, null, reason, userId);
                 await InvolvementRules.SaveAsync(_db, cancellationToken);
                 break;

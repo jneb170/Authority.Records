@@ -10,10 +10,10 @@ namespace Modules.Records.Application.PropertyItems;
 /// D10: the agencies that tell their neighbours they reported an item stolen. Another agency in the
 /// jurisdiction whose <see cref="ConfigurationKeys.PropertyStolenNotice"/> is
 /// <see cref="PropertyStolenNoticeModes.AgencyName"/> is named while it holds a current Stolen
-/// involvement on the item that no recovery of its own has answered: a theft counts only when it
-/// has a date and that date is after the date of every Recovered involvement the agency holds on the
-/// item, so a recovery clears a theft entered before it or after it, and a later theft of the same
-/// item shows again. Involvements on a voided or deleted report do not count. Only the agency's name
+/// involvement on the item that no recovery of its own has answered. With no recovery, every theft
+/// counts, dated or not. With recoveries, a theft counts only when it has a date after the date of
+/// every one of them: a recovery answers a theft entered before it or after it and an undated one,
+/// and a later theft of the same item shows again. Involvements on a voided or deleted report do not count. Only the agency's name
 /// is given: never the report, its number, date, owner, value or remarks. The viewer's own agency is
 /// never named (its reports are its own to read), and an agency with the setting off never is.
 /// </summary>
