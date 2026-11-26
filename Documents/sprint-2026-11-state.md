@@ -171,3 +171,62 @@ Hourly check: scheduled task `trig_01D5NeotP29EVdjGzxYNErBC`.
   54cf35d) to verify the image build with the new Node stage. Check its result at the
   17:26 check; if the image build fails, the Front end shell session fixes it first.
   Rule-book PR is #249 (draft): add the rules that arrive, then merge.
+
+### 17:26 hourly check
+
+- All sessions working; none stalled. `master` green through #247; #249's run in progress.
+- **Early checkpoint deploy succeeded** (run 429, commit 54cf35d, 17:21): image built with
+  the Node stage, health and visitor checks passed. `/app/` is live on the demo.
+- Front end shell session finished (#247). Started Incidents in React
+  (`session_01NCKqUgKpT6NyyvhwXznFTw`, `claude/sprint-web-incidents`, Opus 5.5 `high`).
+- Started a fix for a second flaky test, `NameMatchingFlowTests.SsnMatch_IsStrong_...`
+  (`session_01NCKqUhaABb6FXPb5KkStwc`, `claude/sprint-flaky-ssn-test`, Opus 5.5 `xhigh`).
+- Code PRs in review: #239 Indices, #241 API, #242 NIBRS, #243 Data, #244 Persistence,
+  #245 Config, #246 Audit, #248 Permissions, #250 Incidents. Spec PRs: #251 Names (web),
+  #252 Locations (web).
+- **Blocking the React screens:** response types on every `/api/v1` route (API session,
+  top priority; tell Names and Incidents web sessions which PR carries it). Then its
+  small PR: map key and start point in agency settings, users' display names, picklist
+  labels for retired values (tell Locations web session when merged).
+- Lock takeover in `LockBanner`: give to an Opus 5.5 `xhigh` session once the API
+  endpoint (#241) is on `master`.
+- Persistence will ask for a short hold on model-changing merges before #244 merges.
+- The board's data now lives in `board_data.py` beside `sprint-board.html` in the
+  scratchpad: edit it, run it, publish. If the scratchpad is gone, read the artifact back
+  and rebuild the script from its `const SPRINT` block.
+- Lesson: do not fetch job logs with a long tail; ask for 60 lines and search for
+  "Failed" first.
+
+### 17:30 Declined threads block merges (waiting for the owner)
+
+The ruleset requires conversation resolution (GitHub 405 on #239). The conductor did not
+resolve the threads and told every track not to: the owner authorised merging with
+declined threads left open, not an agent resolving them. Asked the owner to choose:
+resolve them per PR, turn the rule off for the sprint, or authorise sessions to resolve a
+declined thread once a second agent agrees. Interim rule sent to all 13 sessions and
+written into the rule book's merge step (in PR #253).
+
+PRs waiting for the owner because of declined threads:
+
+| PR | Track | Declined threads |
+|---|---|---|
+| #239 | Indices 1.10 | (1) a shared item's audit history stays jurisdiction-wide, like names and locations; (2) the lock holder is visible across agencies, like `LocationDto` and `NameDto`; (3) earlier audit rows keep their scope when an item is made non-identifiable |
+| #243 | Data 1.7 | Four declined threads, linked at the top of the PR body; a fresh agent agreed with each |
+
+When the owner answers: tell every track, update the merge step, and clear this table.
+
+- 17:26 Locations (web) corrected its API asks: map key behind `location.read`
+  (`GET /locations/map-settings`), not on `/agency/settings`; a POST duplicate check for
+  an unsaved location; labels for sibling agencies' picklist items. Passed to API.
+
+### 17:40 Owner turned off "require conversation resolution"
+
+The original merge rule is back: a declined thread stays open and the PR merges. Told all
+13 sessions; Indices (#239) and Data (#243) told to merge now. Rule book's merge step
+restored in PR #253. The "waiting for the owner" table above is closed. The owner asked
+what other decisions are needed: none block the sprint (theme pick, required checks, the
+38.02(a) row, the retired Fraud row and three unverified citations are optional).
+- 17:50 Owner chose the Night shift theme (already the default; nothing to change).
+- 17:39 #243 merged (Data 1.7 PR 2), the first feature code PR; merges work with the
+  conversation rule off. Routed Incidents-in-React's questions: allowed lifecycle actions
+  with refusal reasons (API), charge in effect on the occurred-on date (NIBRS).
