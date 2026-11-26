@@ -54,7 +54,7 @@ public static class AuthApiEndpoints
         auth.MapPost("/sign-in/mfa", SecondFactorAsync).AllowAnonymous().RequireRateLimiting(SignInRateLimitPolicy).Produces<SignInResponse>()
             .WithSummary("Complete sign-in with an authenticator or recovery code");
 
-        auth.MapPost("/sign-out", SignOutAsync).AllowAnonymous()
+        auth.MapPost("/sign-out", SignOutAsync).AllowAnonymous().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Sign out");
 
         auth.MapGet("/me", GetCurrentUser).Produces<CurrentUserResponse>()
