@@ -339,6 +339,7 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         await using var count = counter.CreateCommand();
         count.CommandText = "SELECT COUNT(*) FROM OutboxMessages WHERE ProcessedOnUtc IS NOT NULL";
         return (long)(await count.ExecuteScalarAsync())!;
+    }
 
     /// <summary>The output log rows (1.7) an agency holds, of one output type.</summary>
     public async Task<long> RecordOutputCountAsync(Guid agencyId, string outputType, string outcome = "Completed")
