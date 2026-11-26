@@ -379,10 +379,10 @@ Background service that periodically deletes processed outbox messages older tha
 Registered as `INotificationHandler<IDomainEvent>`. Intended to record all domain events into `AuditTrailEntries`. ⚠️ **Known limitation:** MediatR dispatches notifications using the runtime concrete type; this handler is registered for the `IDomainEvent` interface and is not currently invoked for concrete event types (e.g., `ArrestCreatedDomainEvent`).
 
 #### `AuditInterceptor`
-EF Core `SaveChangesInterceptor`. Captures `Added/Modified/Deleted` entity changes and writes `AuditTrailEntry` records directly to the database — separate from the domain-event-based audit trail.
+EF Core `SaveChangesInterceptor`. Stamps created and modified audit fields (user and time) on aggregates being saved, ignoring saves that only move a record's lock. It does not write audit-log rows; those come from `AuditLogEntryFactory`.
 
-#### `AuditTrailEntry`
-Stores: `EventId`, `EventType`, `OccurredOnUtc`, `JurisdictionId`, `AggregateId`, `AggregateVersion`, `Payload` (JSON).
+#### `AuditLogReadModel` (table `AuditTrailEntries`)
+The audit-log row, defined in `Modules.Records.Application/ReadModels` and mapped to the `AuditTrailEntries` table by `AuditLogReadModelConfiguration`. Stores: `EventId`, `EventType`, `Severity`, `OccurredOnUtc`, `JurisdictionId`, `AgencyId`, `AggregateId`, `AggregateVersion`, `RecordType`, `ActionType`, `UserId`, `UserDisplayName`, `Message`, `Payload` (JSON). An earlier `AuditTrailEntry` class in `Audit/` mapped nothing and was removed; the table name is historical.
 
 ### Identity (`Identity/`)
 
