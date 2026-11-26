@@ -429,3 +429,16 @@ what other decisions are needed: none block the sprint (theme pick, required che
   writes `ReportApprovalMode=SelfApproval` on an existing database; if not, hand-start
   "Demo reset" after the deploy. Board text still says "demo agency set to open reports
   without review"; correct it at the deploy.
+- 20:45 to 20:54 QA rounds 3 and 4 on #248: no leaks. Defects sent to Permissions (20:47,
+  20:54): A1 a switched-off module answers with the role message (Blazor shell, the
+  access-denied redirect, `/app/incidents`; `/app` lands on Incidents and its 404 links
+  there); A2 "No citations recorded" on an incident that has one, module off; B1 false
+  zeros without `arrest.read` ("No arrests recorded", Arrests column 0, API `arrestCount`
+  0). Asked Permissions for the rule wording (recommended: withheld, null in the API,
+  section not rendered; switched-off module is not found), a small fix PR, and the list of
+  API fields that change. **When it answers:** broadcast the rule, tell API (snapshot) and
+  give the React side (landing page, 404 link, column and section) to Incidents (web).
+- 20:49 API plan: #278 ready; PR 6 defects (arrest archive after lock lapse, string
+  lengths, `canTakeOver`); PR 7 arrests parity; PR 8 citations; PR 9 allowed actions;
+  mugshots with names (E). Relayed to Arrests (web) 20:51.
+- QA docs PR #283 (CLAUDE.md and ARCHITECTURE.md catch-up) ready.
