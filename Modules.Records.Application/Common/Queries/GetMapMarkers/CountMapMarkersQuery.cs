@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -13,6 +14,7 @@ namespace Modules.Records.Application.Common.Queries.GetMapMarkers;
 /// <c>OccurredOn</c> (or <c>CreatedAtUtc</c>), arrest <c>ArrestedAtUtc</c> and citation <c>IssuedAtUtc</c> (#134).
 /// </para>
 [RequiresPermission(Permissions.RecordsRead)]
+[Audited(AuditKind.Reference)]
 public sealed record CountMapMarkersQuery(
     Guid      JurisdictionId,
     DateTime? Since) : IRequest<int>;

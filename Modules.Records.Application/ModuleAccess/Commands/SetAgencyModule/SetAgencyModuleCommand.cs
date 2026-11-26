@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -13,6 +14,7 @@ namespace Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule;
 /// deleted. <paramref name="ExpectedVersion"/> is the <c>Version</c> the editor loaded; returns the new one.
 /// </summary>
 [RequiresPermission(Permissions.AdminRoles)]
+[Audited(AuditKind.Admin)]
 public sealed record SetAgencyModuleCommand(string ModuleKey, bool Enabled, long ExpectedVersion) : IRequest<long>;
 
 public sealed class SetAgencyModuleValidator : AbstractValidator<SetAgencyModuleCommand>

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Domain.ValueObjects;
 
 namespace Modules.Records.Application.DTOs;
@@ -35,7 +36,7 @@ public sealed record IncidentDto(
     short?          OccurredOnOffsetMinutes = null,
     string?         OccurredOnTimeZoneId = null,
     // Roadmap 1.1: where the report stands in supervisor review (ReviewStatuses).
-    string          ReviewStatus = Modules.Records.Domain.Common.ReviewStatuses.NotRequired)
+    string          ReviewStatus = Modules.Records.Domain.Common.ReviewStatuses.NotRequired) : IAuditSubject
 {
     /// <summary>
     /// The record's content version (1.25 PR 5), to send back as <c>expectedVersion</c> with a save; a save over a
@@ -43,6 +44,9 @@ public sealed record IncidentDto(
     /// the record has it.
     /// </summary>
     public Guid Version { get; init; }
+
+    /// <summary>The incident, for the audit row of a search or list that returned it (roadmap 1.4).</summary>
+    public AuditSubject GetAuditSubject() => new(AuditSubjects.Incident, Id, RecordNumber);
 
     /// <summary>True when the incident was voided (issue #122).</summary>
     public bool IsVoided => Status == nameof(Modules.Records.Domain.Common.RecordStatus.Voided);

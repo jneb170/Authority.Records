@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -11,4 +12,5 @@ namespace Modules.Records.Application.Locations.Commands.TakeOverLocationLock;
 [RequiresPermission(Permissions.LocationWrite)]
 /// <param name="ExpectedHolderUserId">The holder the caller was shown, if any: the takeover is refused as a
 /// conflict when someone else holds the lock by then (1.25 PR 7).</param>
+[Audited(AuditKind.Change, Subject = AuditSubjects.Location, SubjectKey = nameof(LocationId))]
 public sealed record TakeOverLocationLockCommand(Guid LocationId, string Reason, Guid? ExpectedHolderUserId = null) : IRequest;

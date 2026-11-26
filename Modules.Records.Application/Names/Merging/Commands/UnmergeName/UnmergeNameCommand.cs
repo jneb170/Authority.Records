@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -12,6 +13,7 @@ namespace Modules.Records.Application.Names.Merging.Commands.UnmergeName;
 /// and the result says how much.
 /// </summary>
 [RequiresPermission(Permissions.NameMerge)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.NameMerge, SubjectKey = nameof(MergeId))]
 public sealed record UnmergeNameCommand(Guid MergeId, string Reason) : IRequest<UnmergeNameResult>;
 
 /// <param name="FieldsKept">Fields left as they are because they were changed after the merge.</param>

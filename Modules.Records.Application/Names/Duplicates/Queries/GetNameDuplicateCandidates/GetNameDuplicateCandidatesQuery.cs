@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.DTOs;
@@ -12,6 +13,7 @@ namespace Modules.Records.Application.Names.Duplicates.Queries.GetNameDuplicateC
 /// or other identifier numbers).
 /// </summary>
 [RequiresPermission(Permissions.NameMerge)]
+[Audited(AuditKind.List)]
 public sealed record GetNameDuplicateCandidatesQuery(
     string Status = NameDuplicateStatuses.Open,
     int Skip = 0,

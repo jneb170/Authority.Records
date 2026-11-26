@@ -1,9 +1,11 @@
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Audit;
 using System.Diagnostics;
-using System.Text.RegularExpressions;
 using FluentValidation;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Common.Exceptions;
+using Modules.Records.Application.Configurations.Transfer;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Domain.Common.Exceptions;
 
@@ -30,12 +32,17 @@ namespace Modules.Records.UI.Api;
 /// <c>takenOver</c> when the caller's own lock was taken over), a lock takeover that lost a race
 /// (<c>record.lock.takeover.conflict</c>), or an optimistic concurrency conflict
 /// (<c>concurrency</c>), or a name create or edit stopped by the duplicate check (<c>name.possible-duplicate</c>,
-/// or <c>name.duplicate-blocked</c> when the existing record has to be used), with the <c>matches</c>.</description></item>
+/// or <c>name.duplicate-blocked</c> when the existing record has to be used), with the <c>matches</c>, or a configuration
+/// import whose agency changed after its preview (<c>configuration-changed</c>).</description></item>
+/// <item><term>413</term><description>A body over the route's size limit (<c>too-large</c>), such as a configuration
+/// file over 1 MB.</description></item>
 /// <item><term>422</term><description>Any other domain rule refusal (the domain's code, e.g.
 /// <c>incident.narrative.closed</c>), or a refusal the application layer raised with a message for the user.</description></item>
 /// <item><term>429</term><description>The per-visitor demo quota (<c>demo-limit</c>) or the sign-in rate limit
 /// (<c>rate-limited</c>).</description></item>
 /// <item><term>500</term><description>Anything else (<c>server-error</c>), logged with the trace id.</description></item>
+/// <item><term>503</term><description>A read (view, search, list, print, export, audit read) whose access audit row
+/// could not be written, so it was refused (<c>audit-unavailable</c>, roadmap 1.4). The client may retry.</description></item>
 /// </list>
 /// </remarks>
 public static class ApiProblems
@@ -52,11 +59,16 @@ public static class ApiProblems
     public const string BadRequestCode = "bad-request";
     public const string MethodNotAllowedCode = "method-not-allowed";
     public const string UnsupportedMediaTypeCode = "unsupported-media-type";
+    public const string TooLargeCode = "too-large";
     public const string SignInFailedCode = "sign-in-failed";
     public const string ServerErrorCode = "server-error";
+
+    /// <summary>The audit row for a read could not be written, so the read was refused (roadmap 1.4, D9). Retry later.</summary>
+    public const string AuditUnavailableCode = "audit-unavailable";
     public const string NamePossibleDuplicateCode = "name.possible-duplicate";
     public const string NameDuplicateBlockedCode = "name.duplicate-blocked";
     public const string LockTakeoverConflictCode = "record.lock.takeover.conflict";
+    public const string ConfigurationChangedCode = ImportAgencyConfigurationCommand.ConfigurationChangedCode;
 
     /// <summary>A problem response with a code and the trace id.</summary>
     public static IResult Problem(int status, string code, string title, string? detail = null,
@@ -95,6 +107,8 @@ public static class ApiProblems
             "This route does not accept that HTTP method."),
         StatusCodes.Status415UnsupportedMediaType => Problem(status, UnsupportedMediaTypeCode, "Unsupported media type",
             "Send the body as application/json."),
+        StatusCodes.Status413PayloadTooLarge => Problem(status, TooLargeCode, "Too large",
+            "The request body is larger than this route accepts."),
         _ => Problem(status, status >= 500 ? ServerErrorCode : $"http-{status}",
             ReasonPhrases.GetReasonPhrase(status) is { Length: > 0 } phrase ? phrase : "Error"),
     };
@@ -120,6 +134,10 @@ public static class ApiProblems
         UnauthorizedAccessException denied => Problem(StatusCodes.Status403Forbidden, ForbiddenCode, "Forbidden",
             IsOurs(denied) ? denied.Message : "You don't have permission to do this."),
 
+        // Not the client's fault and not a server bug: the audit trail could not record the read (CJIS AU-2, AU-12).
+        AuditUnavailableException unavailable => Problem(StatusCodes.Status503ServiceUnavailable, AuditUnavailableCode,
+            "Audit log unavailable", unavailable.Message),
+
         DemoLimitExceededException limit => Problem(StatusCodes.Status429TooManyRequests, DemoLimitCode, "Demo limit reached", limit.Message),
 
         DbUpdateConcurrencyException => Problem(StatusCodes.Status409Conflict, ConcurrencyCode, "Changed by someone else",
@@ -137,6 +155,10 @@ public static class ApiProblems
         // (A takeover the agency's LockTakeoverRoles does not allow is an UnauthorizedAccessException: a 403.)
         DomainException { Code: LockTakeoverConflictCode } lost =>
             Problem(StatusCodes.Status409Conflict, lost.Code, "Record lock", lost.Message),
+
+        // The agency's configuration changed between an import's preview and the import: preview again.
+        DomainException { Code: ConfigurationChangedCode } changed =>
+            Problem(StatusCodes.Status409Conflict, changed.Code, "Configuration changed", changed.Message),
 
         AggregateDomainException many => Problem(StatusCodes.Status422UnprocessableEntity, many.Code, "Refused",
             string.Join(" ", many.Errors.Select(e => e.Message))),
@@ -191,8 +213,7 @@ public static class ApiProblems
     /// Handlers throw <see cref="InvalidOperationException"/> with a message written for the user (the UI shows it).
     /// Only those are passed on: one thrown by the framework (EF Core, the container) may name internals.
     /// </summary>
-    private static bool IsOurs(Exception exception) =>
-        exception.TargetSite?.DeclaringType?.Assembly.GetName().Name?.StartsWith("Modules.Records.", StringComparison.Ordinal) == true;
+    private static bool IsOurs(Exception exception) => RequestExceptionClassifier.IsOurs(exception);
 
     /// <summary>
     /// The 404 for a handler's "Name record not found.": the record named, looked up in the caller's agency, or in
@@ -200,13 +221,11 @@ public static class ApiProblems
     /// </summary>
     private static IResult NotFoundFrom(string message)
     {
-        var what = NotFoundMessage.Match(message).Groups["what"].Value.ToLowerInvariant();
+        var what = RequestExceptionClassifier.NotFoundRecordType(message);
         return NotFound(what, what is "name" or "location" ? "jurisdiction" : "agency");
     }
 
     /// <summary>"Incident not found.", "Incident record not found.": the record is gone or in another agency.</summary>
     /// <remarks>Not "One or more charges were not found.", which is about the request, not the record addressed.</remarks>
-    private static bool IsNotFound(Exception exception) => NotFoundMessage.IsMatch(exception.Message);
-
-    private static readonly Regex NotFoundMessage = new(@"^(?<what>\w+)( record)? not found\.$", RegexOptions.CultureInvariant);
+    private static bool IsNotFound(Exception exception) => RequestExceptionClassifier.IsNotFound(exception.Message);
 }

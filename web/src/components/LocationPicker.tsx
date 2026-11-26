@@ -4,12 +4,12 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { MapPin, X } from 'lucide-react';
-import { Button } from '../../components/Button';
-import { SearchComboBox } from '../../components/SearchComboBox';
-import { locationQuery, locationSearchQuery, type Location } from './api';
+import { Button } from './Button';
+import { SearchComboBox } from './SearchComboBox';
+import { locationQuery, locationSearchQuery, type Location } from '../api/lookups';
 import { NewLocationDialog } from './NewLocationDialog';
 import { useDebounced } from './useDebounced';
-import styles from './incidents.module.css';
+import styles from './pickers.module.css';
 
 /** The address as the lists show it: the street line, then city and ZIP. */
 export const locationLine = (l: Pick<Location, 'streetLine' | 'streetAddress' | 'address'>) =>

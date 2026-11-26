@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -11,4 +12,5 @@ namespace Modules.Records.Application.Names.Commands.TakeOverNameLock;
 [RequiresPermission(Permissions.NameWrite)]
 /// <param name="ExpectedHolderUserId">The holder the caller was shown, if any: the takeover is refused as a
 /// conflict when someone else holds the lock by then (1.25 PR 7).</param>
+[Audited(AuditKind.Change, Subject = AuditSubjects.Name, SubjectKey = nameof(NameId))]
 public sealed record TakeOverNameLockCommand(Guid NameId, string Reason, Guid? ExpectedHolderUserId = null) : IRequest;
