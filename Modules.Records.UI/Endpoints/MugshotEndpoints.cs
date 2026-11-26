@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Mugshots;
 using Modules.Records.Application.Mugshots.Queries.GetMugshotContent;
 
@@ -41,7 +42,18 @@ public static class MugshotEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var mugshot = await sender.Send(new GetMugshotContentQuery(id), cancellationToken);
+        MugshotContent? mugshot;
+        try
+        {
+            mugshot = await sender.Send(new GetMugshotContentQuery(id), cancellationToken);
+        }
+        catch (AuditUnavailableException)
+        {
+            // The view could not be audited, so the image is refused (roadmap 1.4): a 503 the browser may retry, as the
+            // API answers audit-unavailable, not a 500.
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        }
+
         if (mugshot is null)
             return Results.NotFound();
 

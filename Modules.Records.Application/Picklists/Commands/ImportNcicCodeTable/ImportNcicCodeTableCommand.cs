@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Picklists.Ncic;
@@ -13,6 +14,7 @@ namespace Modules.Records.Application.Picklists.Commands.ImportNcicCodeTable;
 /// administrator to review.
 /// </summary>
 [RequiresPermission(Permissions.AdminCodeTables)]
+[Audited(AuditKind.Admin)]
 public sealed record ImportNcicCodeTableCommand(string PicklistType) : IRequest<NcicCodeTableImportResult>;
 
 /// <param name="Added">NCIC codes added to the picklist.</param>

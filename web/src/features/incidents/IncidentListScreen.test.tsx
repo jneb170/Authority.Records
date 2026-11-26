@@ -20,8 +20,9 @@ vi.mock('../../api/agency', () => ({
     error: null,
   }),
 }));
+const mockUser = vi.hoisted(() => ({ userId: 'me', permissions: ['incident.read'] }));
 vi.mock('../../auth/session', () => ({
-  useCurrentUser: () => ({ userId: 'me', permissions: ['incident.read'] }),
+  useCurrentUser: () => mockUser,
   hasPermission: (u: { permissions: string[] }, p: string) => u.permissions.includes(p),
 }));
 vi.mock('./api', async (original) => ({
@@ -48,7 +49,10 @@ function show(params: IncidentListParams) {
   return { show: (p: IncidentListParams) => result.rerender(ui(p)) };
 }
 
-beforeEach(() => navigate.mockReset());
+beforeEach(() => {
+  navigate.mockReset();
+  mockUser.permissions = ['incident.read'];
+});
 
 describe('IncidentListScreen filters', () => {
   it('keeps the focus in the filter form when its own search changes the address', async () => {
@@ -66,5 +70,19 @@ describe('IncidentListScreen filters', () => {
     const view = show({ ...base, q: '26-00' });
     view.show({ ...base, q: '25-99' });
     expect(screen.getByRole('searchbox', { name: /Incident # contains/ })).toHaveValue('25-99');
+  });
+});
+
+describe('IncidentListScreen columns', () => {
+  it('withholds the Arrests column from a user who cannot read arrests, never showing zero', async () => {
+    show(base);
+    expect(await screen.findByRole('columnheader', { name: /Incident #/ })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: /Arrests/ })).not.toBeInTheDocument();
+  });
+
+  it('shows the Arrests column to a user who can read arrests', async () => {
+    mockUser.permissions = ['incident.read', 'arrest.read'];
+    show(base);
+    expect(await screen.findByRole('columnheader', { name: /Arrests/ })).toBeInTheDocument();
   });
 });

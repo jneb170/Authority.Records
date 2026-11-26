@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -15,6 +16,7 @@ namespace Modules.Records.Application.Cases.Commands.ScreenOutCase;
 /// <param name="DeclineReason">One of <see cref="CaseScreening.DeclineReasons"/>.</param>
 /// <param name="VictimNotifiedBy">One of <see cref="CaseScreening.VictimNotificationMethods"/>, or null when the victim has not been told.</param>
 [RequiresPermission(Permissions.CaseSupervise)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId))]
 public sealed record ScreenOutCaseCommand(
     Guid CaseId,
     string DeclineReason,

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Abstractions;
@@ -5,6 +6,7 @@ using Modules.Records.Application.Abstractions;
 namespace Modules.Records.Application.Locations.Commands.CreateLocation;
 
 [RequiresPermission(Permissions.LocationWrite)]
+[Audited(AuditKind.Change)]
 public sealed record CreateLocationCommand(
     string StreetAddress,
     string City,

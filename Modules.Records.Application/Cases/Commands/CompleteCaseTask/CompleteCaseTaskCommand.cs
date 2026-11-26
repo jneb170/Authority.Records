@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -14,6 +15,7 @@ namespace Modules.Records.Application.Cases.Commands.CompleteCaseTask;
 /// case's primary investigator, or a supervisor or admin. Returns the new entry's id.
 /// </summary>
 [RequiresPermission(Permissions.CaseWork)]
+[Audited(AuditKind.Change)]
 public sealed record CompleteCaseTaskCommand(
     Guid TaskId,
     DateTime PerformedOnUtc,

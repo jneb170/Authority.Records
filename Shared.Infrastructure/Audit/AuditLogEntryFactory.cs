@@ -234,11 +234,13 @@ internal static class AuditLogEntryFactory
         // Settings changes name the key and both values, e.g. TimeZoneId (#125).
         if (domainEvent is AgencyConfigurationSetDomainEvent set)
         {
+            // Roadmap 1.26: a change made by importing a configuration file says so.
+            var by = set.Imported ? " By import of a configuration file." : string.Empty;
             if (set.Restored)
-                return new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} set to \"{set.Value}\" (was the default).");
+                return new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} set to \"{set.Value}\" (was the default).{by}");
             return set.PreviousValue is null
-                ? new AuditLogMetadata("Information", "Configuration", "Created", $"Configuration {set.Key} set to \"{set.Value}\".")
-                : new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} changed from \"{set.PreviousValue}\" to \"{set.Value}\".");
+                ? new AuditLogMetadata("Information", "Configuration", "Created", $"Configuration {set.Key} set to \"{set.Value}\".{by}")
+                : new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} changed from \"{set.PreviousValue}\" to \"{set.Value}\".{by}");
         }
 
         // A print or export of records (1.7): what, how, and the output number printed on the paper.
@@ -285,7 +287,7 @@ internal static class AuditLogEntryFactory
             return new AuditLogMetadata("Warning", "Configuration", "Deleted",
                 Modules.Records.Application.Configurations.Settings.SettingsCatalog.Find(deleted.Key) is null
                     ? $"Configuration {deleted.Key} deleted (was \"{deleted.PreviousValue}\"); it is not a setting."
-                    : $"Configuration {deleted.Key} reset to the default (was \"{deleted.PreviousValue}\").");
+                    : $"Configuration {deleted.Key} reset to the default (was \"{deleted.PreviousValue}\").{(deleted.Imported ? " By import of a configuration file." : string.Empty)}");
         }
 
         // NIBRS exceptional clearance (DE 4, DE 5): the code, date and reason, and the case behind it.
@@ -383,6 +385,13 @@ internal static class AuditLogEntryFactory
             case ReportPersonSnapshotRefreshedDomainEvent:
                 return new AuditLogMetadata("Information", "Involvement", "PersonSnapshotRefreshed",
                     "A report's copy of a person was refreshed from the name record.");
+            // What a report says about property: changed field names only, never remarks or numbers.
+            case PropertyInvolvementDetailsUpdatedDomainEvent:
+                return new AuditLogMetadata("Information", "Involvement", "PropertyDetailsUpdated",
+                    "Details of property on a report updated.");
+            case ReportPropertySnapshotRefreshedDomainEvent:
+                return new AuditLogMetadata("Information", "Involvement", "PropertySnapshotRefreshed",
+                    "A report's copy of a property item was refreshed from the index.");
             case NameLinkMovedDomainEvent moved:
                 return new AuditLogMetadata("Information", moved.RecordType switch
                     {

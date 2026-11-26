@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -16,6 +17,7 @@ namespace Modules.Records.Application.Cases.Commands.AssignCaseTask;
 /// <param name="TypeCode">Value of an active <c>CaseActivityType</c> picklist item; completing the task logs an entry of this type.</param>
 /// <param name="DueOn">Last day to do it, in the agency's calendar. Today or later.</param>
 [RequiresPermission(Permissions.CaseWork)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId))]
 public sealed record AssignCaseTaskCommand(
     Guid CaseId,
     string TypeCode,
