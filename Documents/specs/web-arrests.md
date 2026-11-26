@@ -521,6 +521,10 @@ classic page.
 10. **A deleted-arrests list**, so a restore can be found later, as `GET /incidents/deleted` does for incidents.
 11. **The related-records view** (1.25 slice F).
 12. **An expected version on saves** (announced by the conductor).
+13. **An incident search that keeps the term out of the URL** (a POST, as `/names/matches`). `GET /incidents/search?Q=`
+    must take bare digits (the ID, local and CFS numbers), so the start of an SSN typed without separators is sent as
+    `Q` at a typing pause; only a full SSN and the start of one typed with separators are held back (PR 3 review,
+    round 3).
 
 Not gaps, but other tracks' work: the NIBRS arrestee segment (NIBRS track), arrest report printing (Data track, 1.7),
 booking (not in the sprint). The record screen leaves a place for each: a "NIBRS" section and a "Print" action appear
