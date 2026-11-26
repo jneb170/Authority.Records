@@ -15,12 +15,21 @@ namespace Modules.Records.Application.Narratives;
 /// otherwise the finished report's text could change through a side door. Today every narrative
 /// has one owner (only <c>CreateNarrativeCommand</c> links them), so this matters once narratives
 /// are shared.
+/// <para>
+/// On a closed report the guard also applies the case page's rule, which used to live only in the
+/// page's controls (the case page is the only page that writes on a closed report): a supplement is
+/// added or changed only by the case's primary investigator or a holder of
+/// <see cref="Permissions.CaseSupervise"/>, while the case is open; it is changed only by the user who
+/// wrote it; and it is never deleted or restored. A client of the HTTP API is not behind those
+/// controls, so the commands decide.
+/// </para>
 /// </summary>
 public static class IncidentNarrativeGuard
 {
     /// <summary>Before a narrative is added to an owner. Only incidents have rules.</summary>
     public static async Task EnsureCanAddAsync(
-        IApplicationDbContext db, string ownerType, Guid ownerId, bool asSupplement, CancellationToken cancellationToken)
+        IApplicationDbContext db, ICurrentUserContext currentUser, Guid userId,
+        string ownerType, Guid ownerId, bool asSupplement, CancellationToken cancellationToken)
     {
         if (ownerType != NarrativeOwnerTypes.Incident)
         {
@@ -33,11 +42,16 @@ public static class IncidentNarrativeGuard
             ?? throw new InvalidOperationException("Incident record not found.");
 
         IncidentNarrativeRules.EnsureCanAdd(incident.Status, incident.IsDeleted, asSupplement);
+
+        if (incident.Status == RecordStatus.Closed)
+            await EnsureWorksTheCaseAsync(db, currentUser, userId, ownerId, cancellationToken);
     }
 
     /// <summary>Before an existing narrative is locked, edited, deleted or restored.</summary>
+    /// <param name="createdBy">The user who wrote the narrative.</param>
     public static async Task EnsureCanChangeAsync(
-        IApplicationDbContext db, Guid narrativeId, CancellationToken cancellationToken)
+        IApplicationDbContext db, ICurrentUserContext currentUser, Guid userId,
+        Guid narrativeId, Guid createdBy, NarrativeChange change, CancellationToken cancellationToken)
     {
         var links = await db.NarrativeLinks
             .AsNoTracking()
@@ -48,9 +62,49 @@ public static class IncidentNarrativeGuard
         foreach (var link in links)
         {
             var incident = await LoadIncidentStateAsync(db, link.OwnerId, cancellationToken);
-            if (incident is not null)
-                IncidentNarrativeRules.EnsureCanChange(incident.Status, link.IsSupplement);
+            if (incident is null)
+                continue;
+
+            IncidentNarrativeRules.EnsureCanChange(incident.Status, link.IsSupplement);
+
+            // Past the rule above, a narrative on a closed report is a supplement: the case page's rule applies.
+            if (incident.Status != RecordStatus.Closed)
+                continue;
+
+            if (change == NarrativeChange.Remove)
+                throw new DomainException(
+                    "incident.supplement.remove",
+                    "Supplements on a closed report can't be deleted or restored. Ask a supervisor to reopen the report.");
+
+            await EnsureWorksTheCaseAsync(db, currentUser, userId, link.OwnerId, cancellationToken);
+
+            if (createdBy != userId)
+                throw new DomainException(
+                    "incident.supplement.author",
+                    "Only the user who wrote this supplement can change it.");
         }
+    }
+
+    /// <summary>
+    /// The caller works the incident's case, as the case page requires before it lets anyone write on a closed report:
+    /// the case is not closed, and the caller is its primary investigator or holds <see cref="Permissions.CaseSupervise"/>.
+    /// </summary>
+    private static async Task EnsureWorksTheCaseAsync(
+        IApplicationDbContext db, ICurrentUserContext currentUser, Guid userId, Guid incidentId, CancellationToken cancellationToken)
+    {
+        var supervises = currentUser.HasPermission(Permissions.CaseSupervise);
+        var works = await db.Cases
+            .AsNoTracking()
+            .AnyAsync(c =>
+                c.IncidentId == incidentId &&
+                c.Status != CaseStatus.Closed &&
+                (supervises || c.PrimaryInvestigatorUserId == userId),
+                cancellationToken);
+
+        if (!works)
+            throw new DomainException(
+                "incident.supplement.case",
+                "This report is closed. Supplements are written from the case page by the case's primary investigator or a supervisor, while the case is open.");
     }
 
     /// <summary>
@@ -99,4 +153,14 @@ public static class IncidentNarrativeGuard
             .FirstOrDefaultAsync(cancellationToken);
 
     private sealed record IncidentState(RecordStatus Status, bool IsDeleted);
+}
+
+/// <summary>What a command does to an existing narrative, for <see cref="IncidentNarrativeGuard.EnsureCanChangeAsync"/>.</summary>
+public enum NarrativeChange
+{
+    /// <summary>Lock it, take its lock over, or edit it.</summary>
+    Edit,
+
+    /// <summary>Delete or restore it.</summary>
+    Remove,
 }

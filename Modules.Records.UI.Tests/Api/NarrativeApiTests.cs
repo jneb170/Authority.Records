@@ -107,6 +107,42 @@ public sealed class NarrativeApiTests(ApiTestHost host) : IClassFixture<ApiTestH
     }
 
     [Fact]
+    public async Task OnAClosedReport_ASupplementIsTheCasesAndItsAuthors()
+    {
+        // The case page is the only page that writes on a closed report: the case's investigator or a supervisor,
+        // their own supplements, never a delete. The commands now hold that rule, so the API does too.
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor));
+        using var otherSupervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor));
+        var incidentId = await CreateCompleteIncidentAsync(officer);
+        await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{incidentId}/open")); // the agency's case queue opens a case
+        await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{incidentId}/close"));
+
+        var notOnTheCase = await Problem.ReadAsync(await officer.PostAsync($"/api/v1/incidents/{incidentId}/narratives",
+            new { title = "Follow-up", content = "Canvass done", asSupplement = true }), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("incident.supplement.case", Problem.Code(notOnTheCase));
+
+        var supplement = await JsonAsync(await supervisor.PostAsync($"/api/v1/incidents/{incidentId}/narratives",
+            new { title = "Follow-up", content = "Canvass done", asSupplement = true }), HttpStatusCode.Created);
+        var id = supplement.GetProperty("id").GetGuid();
+
+        foreach (var (client, response, code) in new[]
+        {
+            (officer, await officer.PutAsync($"/api/v1/narratives/{id}", new { title = "Follow-up", content = "Rewritten" }), "incident.supplement.case"),
+            (officer, await officer.PostAsync($"/api/v1/narratives/{id}/lock"), "incident.supplement.case"),
+            (otherSupervisor, await otherSupervisor.PutAsync($"/api/v1/narratives/{id}", new { title = "Follow-up", content = "Rewritten" }), "incident.supplement.author"),
+            (supervisor, await supervisor.DeleteAsync($"/api/v1/narratives/{id}"), "incident.supplement.remove"),
+        })
+        {
+            Assert.Equal(code, Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.UnprocessableEntity)));
+        }
+
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PostAsync($"/api/v1/narratives/{id}/lock")).StatusCode);
+        var saved = await JsonAsync(await supervisor.PutAsync($"/api/v1/narratives/{id}", new { title = "Follow-up", content = "Canvass done; no witnesses" }));
+        Assert.Equal("Canvass done; no witnesses", saved.GetProperty("content").GetString());
+    }
+
+    [Fact]
     public async Task OpenApiDocument_DescribesTheNarrativeRoutes()
     {
         using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
