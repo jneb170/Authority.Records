@@ -248,6 +248,7 @@ public sealed class RebuildReadModelsHandler
             rm.ApplyLocationChanged(i.LocationId);
             rm.ApplyOccurredOnChanged(i.OccurredOn);
             rm.ApplyRecordedTime(i.OccurredOnOffsetMinutes, i.TimeZoneId);
+            rm.ApplyReviewStatus(i.ReviewStatus);
             if (i.IsDeleted) rm.ApplyDeleted();
             if (i.Status == RecordStatus.Voided)
                 rm.ApplyVoided(i.VoidReason ?? string.Empty, i.VoidedAtUtc ?? i.ModifiedAt ?? i.CreatedAt, i.VoidedByUserId ?? Guid.Empty);

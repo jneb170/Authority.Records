@@ -87,6 +87,9 @@ public sealed class LockTakeoverApiTests(ApiTestHost host) : IClassFixture<ApiTe
     {
         var agency = Guid.NewGuid();
         await host.SetAgencySettingAsync(agency, "LockTakeoverRoles", "None");
+        // About lock takeover, not report review (roadmap 1.1): the agency opens reports directly.
+        await host.SetAgencySettingAsync(agency, Modules.Records.Domain.Common.ConfigurationKeys.ReportApprovalRequired,
+            Modules.Records.Domain.Common.ReportApprovalTypes.None);
         using var holder = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
         var id = await CreateCompleteIncidentAsync(holder);

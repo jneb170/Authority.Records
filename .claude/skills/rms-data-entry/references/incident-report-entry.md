@@ -228,10 +228,12 @@ Design points:
 - An approver should not approve their own report.
 - Reassignment when an officer or supervisor is away.
 - This project's `Incident` lifecycle is Draft, Open, Closed, Archived, with supervisor
-  reopen from Closed. Draft to Open and Open to Closed already check the agency's
-  `IncidentRequiredFields` (issue #123). Draft to Open is the natural home of submit-and-approve; decide explicitly whether review is a new
-  status, a sub-state or a separate review record before adding it, and use the lifecycle
-  and close policies already in the domain layer.
+  reopen from Closed. Draft to Open and Open to Closed check the agency's
+  `IncidentRequiredFields` (issue #123). Review is built (roadmap 1.1): a review state beside
+  the status and a history of submissions on the incident. Where the agency's
+  `ReportApprovalRequired` names incidents, a draft is opened only by a reviewer's approval;
+  a returned report keeps the reviewer's comments; a pending report is frozen. See
+  `Documents/specs/1.1-report-approval.md` and the Incident section of `ARCHITECTURE.md`.
 
 ## Report status, case status and clearance
 
