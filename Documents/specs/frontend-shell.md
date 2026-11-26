@@ -1,0 +1,381 @@
+# Front-end shell and theme prototypes
+
+Steps 2 and 3 of the migration sequence in `Documents/frontend-stack-decision.md` (decision
+D0): three theme prototypes, then the React front-end shell that every later React screen
+is built in. Sprint track: API and front end (`Documents/sprint-2026-11.md`).
+
+## Progress
+
+Keep this list current. A restarted session picks up from the first unchecked line.
+
+- [ ] **PR 1: this specification**, by itself. Attacked by a fresh agent on 2026-11-26;
+      its 15 findings are folded in.
+- [ ] **PR 2: `web/` scaffold and the three theme prototypes.** Vite, TypeScript, lint,
+      Vitest, design tokens, the prototype pages over fixture data, 24 screenshots in
+      `Documents/frontend-prototypes/`, a `Front end` CI job. Not served by the .NET host yet.
+      Report the three directions and the recommendation to the conductor, then continue.
+- [ ] **PR 3: the shell.** Served by `Modules.Records.UI` at `/app/`; `Dockerfile`, CI and
+      `scripts/run-local-demo.sh`; the committed OpenAPI snapshot and generated types;
+      sign-in (password, second factor, demo visitor) and sign-out; layout and navigation;
+      `GET /api/v1/agency/settings` and `GET /api/v1/auth/options` (see [API gaps](#api-gaps));
+      the shared form, table, pager, record-lock, status and error components; the incident
+      list and incident editor as the reference screens; Playwright tests and the axe crawl
+      over `/app`; `.claude/skills/frontend-conventions/SKILL.md`; the `run-demo` skill;
+      `ARCHITECTURE.md`. Gets `security-review` and the access-focused reviewer.
+- [ ] **Report** the moment `frontend-conventions/SKILL.md` is on `master`.
+
+## Summary
+
+A React and TypeScript single-page app in `web/`, built by Vite into
+`Modules.Records.UI/wwwroot/app/` and served by the same host at `/app/`, beside the Blazor
+pages that remain. It signs in with the existing Identity cookie through `/api/v1/auth`,
+talks only to `/api/v1`, and decides nothing the server decides. The shell ships the
+patterns every later screen copies, written down in the `frontend-conventions` skill, so
+the other tracks can build their new-module screens without inventing their own.
+
+## Who it is for
+
+- **Patrol officer** (`Documents/personas.md`): keyboard-first entry that does not stall
+  on a weak in-car connection, dark mode at night, a visible lock and draft state.
+- **Records clerk and sergeant**: dense, sortable, paged lists; clear lock holders.
+- **The other sprint tracks**: a shell and a conventions skill to build their screens in.
+- **The demo audience**: a modern, coherent look that shows the rewrite is real.
+
+## Decisions taken
+
+The open questions in `Documents/frontend-stack-decision.md`, settled. Each is easy to
+change later; none is a domain rule.
+
+| Question | Decision | Why |
+|---|---|---|
+| Where the app lives | `web/` at the repository root, its own `package.json` and lockfile | The simplest choice the decision named; one repository, one PR per change across API and screen |
+| Where it is served | `/app/` on the UI host, same origin as `/api/v1` and the Blazor pages | Same-origin cookie, no CORS, no second deployable. Blazor keeps `/`, `/incidents` and the rest until each page moves; Caddy needs no change |
+| Component approach | **React Aria Components** (headless, accessible primitives) styled by our own CSS | Its combobox, table, date field, dialog and focus management meet WCAG 2.1 AA and keyboard use out of the box; headless keeps the theme ours |
+| Styling | **CSS Modules** per component over **design tokens as CSS custom properties** (`web/src/theme/tokens.css`), light and dark, two densities | A change of direction is a token change; no runtime CSS-in-JS (CSP-friendly), no utility-class churn |
+| Fonts and icons | Self-hosted from npm (`@fontsource/*`, `lucide-react`), bundled by Vite | No CDN, so the CSP stays `'self'` for the app's own assets |
+| Router | **TanStack Router**, file-based routes under `web/src/routes/` (Vite plugin), `basepath: '/app'` | Typed path and search parameters (list filters, sort and page live in the URL), loaders that prefetch with TanStack Query |
+| Server data | **TanStack Query** over a typed **`openapi-fetch`** client | Caching, retries, background refresh; one client that adds the antiforgery header and maps problem details |
+| Forms | **React Hook Form** with **Zod** schemas | As decided in D0. The server stays the authority (see [Validation](#forms-and-validation)) |
+| Types from `/api/v1/openapi.json` | A committed snapshot, `web/openapi/v1.json`, checked by a .NET test; `openapi-typescript` turns it into `web/src/api/schema.gen.ts` on every build | A renamed C# record fails `dotnet test` (snapshot stale), and once regenerated fails `tsc` where a screen used the old name. No running server needed to build the front end |
+| Unit and component tests | **Vitest** with **Testing Library** and **vitest-axe** in jsdom | Fast, Vite-native |
+| End-to-end tests | **Playwright** against the real published host (`scripts/run-local-demo.sh`), plus the existing **axe** crawl extended to `/app` | The same production-equivalent instance the demo checks use; Playwright is already the repo's browser tool |
+| Lint and format | ESLint (typescript-eslint, react-hooks, jsx-a11y) and Prettier | jsx-a11y catches missing labels before review |
+| Node | Node 22 LTS, pinned in `web/.nvmrc` and `engines` | The version in the cloud sessions and on GitHub's runners |
+| Package manager | npm with `package-lock.json`, `npm ci` everywhere, `npm audit --audit-level=high` in CI | Mirrors the NuGet audit gate (high and critical fail) |
+| Demo visitor sign-in | The shell's "Explore the live demo" posts the existing Razor Pages demo handler (`/Account/Login?handler=Demo&returnUrl=/app/`) with the antiforgery token | Reuses the reviewed per-visitor account flow; no new authentication endpoint |
+| Second-factor enrolment | Stays on the Razor page `/account/mfa`; the shell links there on `mfa-required` | Enrolment is a security flow with QR codes and recovery codes; it moves later, not in the shell |
+| Reference screens | The incident list and the incident editor (fields, location, occurred-on, lock) in React at `/app/incidents` | They exercise every shared component; the Blazor incident pages stay the primary ones until incidents move (sprint rule: changes to existing pages stay in Blazor) |
+| How Blazor users reach `/app` | One "New interface (preview)" link in the Blazor navigation; new-module links point into `/app/...` as those screens land | The only Blazor change the shell makes |
+| Theme direction | Three prototypes; the shell continues with the recommended one; the owner may switch at a checkpoint, which is a token-file change | See [Theme prototypes](#theme-prototypes) |
+
+## Layout of `web/`
+
+```
+web/
+  package.json, package-lock.json, .nvmrc, tsconfig.json, vite.config.ts, eslint.config.js
+  openapi/v1.json              committed OpenAPI snapshot (generated by the .NET test, never hand-edited)
+  index.html                   the app entry
+  prototypes.html              the theme prototypes entry (dev and preview only, not in the production build)
+  src/
+    main.tsx                   router, query client, theme
+    api/                       schema.gen.ts (generated, gitignored), client.ts, problems.ts, queries per area
+    auth/                      session query, sign-in, second factor, demo visitor, route guard
+    theme/                     tokens.css (one block per direction, light and dark), density, global.css
+    components/                shared components (form fields, data table, pager, lock banner, status message, dialog)
+    layout/                    app frame, navigation, header, skip link, page header
+    routes/                    TanStack Router file routes (__root.tsx, sign-in, incidents/...)
+    features/incidents/        the reference screens' forms, columns and hooks
+    prototypes/                the three theme prototypes and their fixture data
+  e2e/                         Playwright tests against the published host
+```
+
+## Serving from `Modules.Records.UI`
+
+- `vite build` writes to `Modules.Records.UI/wwwroot/app/` (`base: '/app/'`), a gitignored
+  folder. `dotnet publish` then includes it as ordinary static web assets, so
+  `MapStaticAssets` serves the hashed files with compression and long-lived caching.
+- `Program.cs` maps `MapFallbackToFile("/app/{**path:nonfile}", "app/index.html")`, so a
+  deep link such as `/app/incidents/42` loads the app. Client routes therefore never
+  contain a dot (`:nonfile` would send them to the Blazor 404 page).
+- `index.html` is served `Cache-Control: no-store` (through
+  `StaticFileOptions.OnPrepareResponse` on the fallback), so a deploy is picked up on the
+  next load and the page is not kept in the back/forward cache with records on it. Vite's
+  `-[hash]` names are not fingerprints the .NET SDK recognises, so `MapStaticAssets` serves
+  them with an ETag and revalidation, not as immutable; that is accepted (one 304 per file
+  per load). A host test asserts the headers.
+- After a deploy an old tab may ask for a chunk that no longer exists: that is a 404
+  through the Blazor error page. The app listens for `vite:preloadError` and reloads once.
+- If `wwwroot/app/index.html` is missing (a back-end-only build), `/app/` is a 404 and
+  nothing else changes.
+- The fallback is anonymous: the page itself holds no data (there is no fallback
+  authorization policy). The app calls `GET /api/v1/auth/me`; a 401 shows the sign-in
+  screen. `index.html` is a static asset, which `MfaEnforcementMiddleware` lets through, so
+  a session that has not passed a second factor does reach the app; its first API call then
+  answers 403 `mfa-required` and the app navigates to enrolment (see
+  [Sign-in](#sign-in-and-the-session)).
+- `SecurityHeadersMiddleware` already covers the app: scripts, styles and fonts are
+  `'self'`, `connect-src 'self'` covers the API, and `style-src 'unsafe-inline'` covers
+  React Aria's style attributes. Vite emits no inline script. `font-src` has no `data:`,
+  so `build.assetsInlineLimit` keeps font files out of inlining. A Playwright test checks
+  that no `/app` page reports a CSP violation.
+
+## Build, CI, `Dockerfile` and the local demo
+
+- **`Dockerfile`**: a `node:22.x` stage (pinned minor version) runs `npm ci` and
+  `npm run build` in `web/`; the .NET build stage copies its output into
+  `Modules.Records.UI/wwwroot/app/` before `dotnet publish`, and a
+  `test -f /app/publish/wwwroot/app/index.html` fails the image build if the app is
+  missing, like the existing Blazor script check. `.dockerignore` gains
+  `Modules.Records.UI/wwwroot/app/` and `web/node_modules/`, so a stale local build is never
+  copied in.
+- **`deploy.yml` `Build & Test`**: unchanged for .NET. A new job, `Front end`, runs in
+  `web/`: `npm ci`, `npm audit --audit-level=high`, `npm run lint`, `npm run typecheck`
+  (which regenerates the types from the snapshot first), `npm test`, `npm run build`. The
+  image publish needs both jobs. The conductor is asked to make `Front end` a required
+  check.
+- **OpenAPI snapshot**: a test in `Modules.Records.UI.Tests/Api/` fetches
+  `/api/v1/openapi.json` from `ApiTestHost` (with `Api:OpenApiAnonymous` set for that
+  host) and compares it with `web/openapi/v1.json`. The file is written normalised (keys
+  sorted, two-space indent, LF line endings, `web/openapi/*.json text eol=lf` in
+  `.gitattributes`), so a diff shows only what changed. When it differs the test fails and
+  says how to update: run the same test with `UPDATE_OPENAPI_SNAPSHOT=1`, which writes the
+  file. Every PR that changes the API therefore commits the new snapshot, and the
+  `Front end` job typechecks the screens against it. **The snapshot is never hand-merged:**
+  after merging `master`, regenerate it (the same rule as migration snapshots). Other
+  tracks must be told (see [Effect on other tracks](#effect-on-other-tracks)).
+- **`a11y.yml`**: installs Node, builds `web/` (through `run-local-demo.sh`), crawls the
+  `/app` pages with the existing axe crawl at desktop and phone width in light and dark,
+  and runs the Playwright end-to-end tests (`npm run e2e` in `web/`) against the same
+  instance. `@playwright/test` in `web/` stays at the version the workflow installs.
+- **`scripts/run-local-demo.sh`** builds `web/` when its sources are newer than
+  `wwwroot/app/index.html`, then publishes as today. Without `npm` it warns and skips, but
+  under `CI=true` it fails, so a CI crawl never runs against a missing app. `--no-web`
+  skips it. The `run-demo` skill gains the `/app` URLs and the shell's test commands.
+- **Development**: `npm run dev` in `web/` serves the app on port 5173 and proxies
+  every path outside `/app/` (the API, the Razor account pages and their `/css` and `/lib`,
+  mugshots) to the running host (`DEMO_BASE`, default `http://127.0.0.1:8080`), so the
+  cookie stays same-origin.
+
+## Sign-in and the session
+
+All of it goes through the existing API and pages; the shell adds no authentication rule.
+
+- **Password**: `GET /api/v1/auth/antiforgery`, then `POST /api/v1/auth/sign-in` with the
+  token. `second-factor-required` moves to the code step; `signed-in` stores the returned
+  user in the session query and goes to the return path.
+- **Second factor**: `POST /api/v1/auth/sign-in/mfa` with an authenticator code or, behind
+  "Use a recovery code", a recovery code. Wording as on the Razor page.
+- **Must enrol** (`403 mfa-required` at sign-in, which leaves no session): the screen
+  explains and links to `/account/login?returnUrl=%2Fapp%2F`. The user signs in there
+  again, `MfaEnforcementMiddleware` sends `/app/` to enrolment with that return URL, and
+  enrolment returns into the app. The shell builds no enrolment.
+- **A session without a second factor** (403 `mfa-required` from any other call, `/me`
+  included): a full navigation to `/account/mfa?returnUrl=<current /app path>`.
+- **Demo visitor**: an HTML form posts to `/Account/Login?handler=Demo&returnUrl=/app/`
+  with the antiforgery token as `__RequestVerificationToken` (the same `IAntiforgery`
+  service and default form field, so the anonymous token validates). The Razor handler
+  creates the visitor account and redirects back into the app. Shown only when the server
+  says the demo is enabled (see [API gaps](#api-gaps)); the shell PR also makes
+  `OnPostDemoAsync` refuse when `Demo:Enabled` is off, which it does not check today. A
+  failure renders the Razor sign-in page with its message.
+- **Token handling**: the antiforgery token is held in memory only, fetched again after
+  sign-in, sign-out and any `antiforgery` 400. Before replaying a request after such a
+  400, the client re-reads `/me`: it retries once only if the `userId` is unchanged;
+  otherwise (another tab signed in as someone else) it clears the cache and shows sign-in,
+  so an action is never replayed as a different user. Nothing about the session is written
+  to `localStorage`, `sessionStorage` or IndexedDB; the cookie is HttpOnly.
+- **Return path**: parsed with `new URL(value, location.origin)`; accepted only when the
+  origin is the app's and the decoded pathname starts with `/app/` and has no `..`
+  segment; anything else becomes `/app/`. Tests cover `//evil`, `/\evil`,
+  `https://evil/app/` and `/app/..%2f`.
+- **Expiry**: a 401 with code `unauthenticated` from any route outside `/auth/sign-in*`
+  means the session has ended. (A wrong password or code is also a 401, with code
+  `sign-in-failed`, and is shown on the form.) The app then clears the query cache
+  (records must not linger on a shared car computer) and shows the sign-in screen with the
+  current path as the return path.
+- **Shared computers**: the cache is also cleared on every sign-in and whenever `/me`
+  answers a different `userId`; sign-out in one tab is broadcast to the others
+  (`BroadcastChannel`), which clear and show sign-in; on `pageshow` with `persisted` (a page
+  restored from the back/forward cache) the app clears the cache and re-checks `/me`.
+- **No background keep-alive**: nothing polls on a timer while the user is idle, so an
+  unattended screen lets the 8-hour sliding cookie run out and does not count as activity
+  (`ActivityCircuitHandler`, `ApplicationMaintenanceMiddleware`). TanStack Query refetches
+  on window focus, on reconnect and after the user's own actions only. Idle-session lock
+  (CJIS AC-11) is item 1.5's.
+- **Sign-out**: `POST /api/v1/auth/sign-out`, clear the cache, broadcast, go to the
+  sign-in screen.
+- **Multi-agency users**: the API always acts in the user's primary agency, while Blazor
+  has an agency selector. The header shows the agency the app is acting in, with a note
+  for users who have more than one that the agency is chosen in the classic interface's
+  account settings and that this preview uses the primary one.
+- **Permissions in the UI**: navigation entries and actions are shown from the
+  `permissions` list in `/auth/me`. That only hides what the server would refuse; the
+  server's 403 is still handled everywhere (a role edit can land mid-session).
+
+## Layout and navigation
+
+- Skip link first, to `<main id="main-content">`; focus moves to the page's `h1` after each
+  route change (as `FocusOnNavigate` does in Blazor); `document.title` is
+  "{Page} — Authority Records".
+- Header: agency, user and role, theme (light, dark, system) and density (comfortable,
+  compact) controls, sign-out. Theme and density are per-browser preferences in
+  `localStorage` (they hold no record data).
+- Primary navigation (`<nav aria-label="Primary">`), the same entries and permissions as
+  `NavMenu.razor`. Entries without a React screen are plain links to the Blazor page
+  (full page load, same cookie); they move into the app as screens land. Collapses to a
+  drawer on phone width.
+- A demo banner (`role="status"`) for demo users, as in Blazor.
+
+## Shared components
+
+Each is a thin layer over React Aria and the tokens, with a Vitest test including an axe
+check.
+
+| Component | What it does |
+|---|---|
+| `TextField`, `TextAreaField`, `SelectField`, `PicklistField`, `DateTimeField`, `CheckboxField` | Label bound to the control, required marker hidden from screen readers and spelled out, description and error tied by `aria-describedby`, `aria-invalid`. Registered with React Hook Form through one `FormField` wrapper |
+| `Form` | Error summary (`role="alert"`) listing every error as a link to its field; on a failed submit focus moves to the summary (an improvement on Blazor, which does not move focus) |
+| `DataTable` | React Aria table: caption, `aria-sort` headers with real buttons, keyboard row navigation, a row link, a stacked card layout on phone width that keeps every label |
+| `Pager` | `nav` with "Previous page", "Next page", rows-per-page, a polite live range; page, page size and sort in the URL |
+| `StatusMessage` | `role="alert"`/`assertive` for errors, `role="status"`/`polite` otherwise, dismissible, never auto-hides |
+| `ProblemMessage` | Renders a problem-details error by its `code` (not its status), with the trace id for `server-error` |
+| `LockBadge`, `LockBanner`, `useRecordLock` | Who holds the lock, edit mode with the lock, renewal, release, the lock-lost state |
+| `ConfirmDialog`, `UnsavedChangesGuard` | Modal dialog with focus trap; blocks route changes and tab close with unsaved edits |
+| `EmptyState`, `PageHeader`, `Spinner` | As in Blazor |
+
+## Server data and record locks
+
+- One query key factory per area (`['incidents', 'list', params]`,
+  `['incidents', id]`). Mutations invalidate the keys they change. No optimistic update
+  of a locked record: the server answer is shown.
+- `useRecordLock(area, id)` runs the page's flow: **Modify** acquires the lock
+  (`POST /{id}/lock`), the form becomes editable, **Save** sends the `PUT`, **Release**
+  sends `DELETE /{id}/lock`.
+- **Renewal** (`POST /{id}/lock/renew`) happens on user input, at most once every third of
+  the agency's lock timeout, as `IncidentDetails.razor` does, never on a timer alone, so an
+  abandoned screen lets its lock lapse.
+- **Expiry warning** (WCAG 2.2.1): a visible countdown in the lock banner, and an
+  announced warning (`role="alert"`) a minute before the lock lapses, with **Keep editing**,
+  which renews it. At expiry the screen leaves edit mode and keeps the unsaved values on
+  screen with a "your lock lapsed" message and **Modify again**.
+- **Refusals**: a 409 shows `lockedBy`; a renew or save refused because the lock was lost
+  or taken over keeps the user's edits on screen and says what happened.
+- **Locks belong to the user, not the tab.** On load, if the record says the signed-in user
+  already holds the lock (another tab, or a reload), the screen offers **Resume editing**
+  instead of acquiring again, as Blazor does. Leaving the route or closing the tab releases
+  the lock (`fetch` with `keepalive`) only if this tab acquired it and no other tab of the
+  same user is editing the record: tabs announce "editing" and "stopped" on a
+  `BroadcastChannel` with a per-tab id. Releasing on unload is a convenience; the lock's
+  timeout is what guarantees it lapses.
+- **Seeing other people's locks**: the record is refetched on window focus, after the
+  user's own actions, and every 30 seconds only while the user has given input in the last
+  two minutes (see [No background keep-alive](#sign-in-and-the-session)). A SignalR hub is
+  not needed for the shell.
+- **Lock takeover** (#127, a supervisor with `LockTakeoverRoles`) has no API endpoint. The
+  shell's lock banner links to the Blazor record page for it until one exists (see
+  [API gaps](#api-gaps)).
+- **Escape** releases the lock only when no popover, menu or dialog consumed the key.
+
+## Forms and validation
+
+- Each form has a Zod schema for what can be checked without the server (lengths from the
+  validators, required fields, formats). Its output type is checked against the
+  generated request type with `satisfies`, so a renamed contract field breaks `tsc`.
+- The server is the authority. A `400 validation` maps its `errors` keys
+  (`Details.Description`, `IncidentNum`) onto form fields through one map per form; keys
+  with no field go to the error summary. Domain refusals (422) and lock conflicts (409)
+  show as a `ProblemMessage`, never as a field error.
+- Lengths and other rules are not invented on the client: each one names the C# validator
+  it mirrors in a comment, and a rule that is a per-agency setting (required fields, the
+  numbering format) is read from the server, never hard-coded.
+- Date and time: instants are sent with their offset and the record's IANA zone, as the
+  API expects (`UpdateIncidentRequest`); the entry field shows the zone it is in.
+
+## Accessibility (carried over from the Blazor pages, WCAG 2.1 AA)
+
+Skip link and focused `main`; focus to `h1` on navigation; labelled `Primary` navigation
+and a `main` landmark; every control has a bound label; required markers spelled out;
+status and errors in live regions; sortable headers with `aria-sort` and real buttons;
+tables with captions; the visible label kept in the accessible name on phone layouts
+(WCAG 2.5.3); icon-only buttons labelled, icons hidden; dialogs modal, labelled and
+focus-trapped; toggles with `aria-expanded`/`aria-pressed`; colour never the only signal
+(locks and statuses carry text); visible `:focus-visible` outlines; text contrast 4.5:1 and
+UI contrast 3:1 in both themes and every direction; 44 px touch targets in comfortable
+density. Checked by `eslint-plugin-jsx-a11y`, `vitest-axe` per component and the axe
+crawl per page.
+
+## Keyboard shortcuts
+
+The four hotkeys (New `Alt+N`, Modify `F2`, Save `Alt+S`, Release `Escape` by default)
+work in the shell the same way, read from the jurisdiction's bindings in
+`/agency/settings` (they are per jurisdiction, `HotkeyConfigService`), and are listed in a
+shortcut panel.
+
+## Theme prototypes
+
+Three directions for the incident list and an incident entry form, over fixture data, at
+`/app/prototypes.html` in the dev and preview servers. Every colour, type and spacing
+choice is a token; the components are shared, only the token block differs.
+
+1. **Night shift**: dark-first, cool slate with a signal-amber accent, condensed sans and a
+   monospace for record numbers. Dense; reads like a dispatch console.
+2. **Case file**: light-first, warm paper neutrals and deep ink blue, a serif for headings
+   over a plain sans. Reads like a well-kept file.
+3. **Field unit**: high-contrast, large type and touch targets, a hyperlegible face, strong
+   status colour blocks. Built for a tablet in a car.
+
+Each gets desktop (1440×900) and phone (390×844) screenshots in light and dark, for both
+screens: 24 PNG files in `Documents/frontend-prototypes/<direction>-<screen>-<viewport>-<theme>.png`.
+The recommendation goes to the conductor with the paths; the shell continues with it.
+
+## API gaps
+
+The shell needs these and the API has none of them today. They are small, read-only
+additions; the shell adds them in PR 3 unless the conductor assigns them to the API
+session:
+
+- **`GET /api/v1/agency/settings`**: the signed-in user's agency's name, IANA time zone,
+  state, time display format, how ambiguous and non-existent local times are handled
+  (`AmbiguousLocalTime`, `NonexistentLocalTime`), the record and narrative lock timeouts,
+  the incident required fields, and the jurisdiction's hotkey bindings, each with its code
+  default when unset. One read the other tracks extend with their modules' settings,
+  instead of growing `/auth/me`. Signed in, no permission beyond that (the pages read the
+  same values for any signed-in user); tenant from the principal.
+- **`GET /api/v1/auth/options`**, anonymous: whether the demo sign-in is offered
+  (`Demo:Enabled`). Nothing else.
+- **Lock takeover** over HTTP: not built by the shell; the shell links to the Blazor page.
+  Listed for the API session.
+
+## Effect on other tracks
+
+- **Every PR that changes `/api/v1`** must commit the regenerated `web/openapi/v1.json`
+  (`UPDATE_OPENAPI_SNAPSHOT=1` on the snapshot test), and regenerate it again after
+  merging `master` rather than hand-merging it. The test failure says so. The conductor is
+  told when this lands, so it can add the rule to the sprint's merge step.
+- **No React screen before the conventions skill is on `master`** (sprint rule).
+- New-module screens go in `web/src/routes/<area>/` and `web/src/features/<area>/`, one
+  area per track, so tracks do not edit the same files; the navigation entry is the only
+  shared line.
+
+## Testing
+
+- Vitest: every shared component (behaviour and axe), the problem mapping, the validation
+  error mapping, the return-path check, the antiforgery retry's user check, the lock hook's
+  renew throttling, expiry warning and tab coordination.
+- Playwright (`web/e2e/`, against the published host): password sign-in as the local
+  admin with a second factor, a wrong password staying on the form, demo visitor sign-in,
+  sign-out (and the other tab following), an expired session returning to sign-in,
+  the incident list's sort and paging in the URL, editing an incident under the lock, the
+  409 when a second browser holds it, a server validation error shown on its field, no
+  console or CSP errors, keyboard-only use of the editor.
+- .NET: the OpenAPI snapshot test; a host test, with its own temporary web root holding an
+  `index.html` (so it does not depend on a local `npm run build`), that `/app/anything`
+  returns the app with `no-store` and `/app/assets/missing.js` is a 404; tests for
+  `/agency/settings` and `/auth/options` in `Modules.Records.UI.Tests/Api/`, including
+  another agency's settings never being readable and `/auth/options` saying nothing else.
+
+## Not in the shell
+
+Moving name search (the next item), offline entry (3.10), a command palette, saved views,
+autosaved drafts, enrolment and password change in React, a SignalR hub, per-agency client
+credentials, and removing any Blazor page.
