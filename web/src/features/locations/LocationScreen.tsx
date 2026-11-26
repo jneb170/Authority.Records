@@ -42,7 +42,7 @@ import {
   locationLabels,
   locationServerFields,
   locationValues,
-  toLocationRequest,
+  toUpdateLocationRequest,
   type LocationFormValues,
 } from './locationForm';
 import styles from './locations.module.css';
@@ -108,10 +108,18 @@ function LocationEditor({
   });
   const { control, handleSubmit, reset, formState, watch } = form;
 
-  // A fresh read of the record (after a save, on focus) replaces the values unless the user has unsaved edits.
+  // A fresh read of the record (after a save, on focus) replaces the values unless the user has unsaved edits. The
+  // version of the read the values come from is what a save expects to replace (expectedVersion): once the user has
+  // typed, a newer read no longer moves it, so a change someone else saved meanwhile is refused, not overwritten.
+  const baseVersion = useRef<string | null>(location.version ?? null);
   useEffect(() => {
-    if (!formState.isDirty) reset(defaults);
-  }, [defaults, formState.isDirty, reset]);
+    if (formState.isDirty) return;
+    reset(defaults);
+    baseVersion.current = location.version ?? null;
+  }, [defaults, formState.isDirty, reset, location.version]);
+  // Someone else saved the record after this edit began (409 concurrency): what was typed stays on screen, read only,
+  // until the user asks for the newest version. Until then Modify is not offered: it would start from stale values.
+  const [outdated, setOutdated] = useState(false);
 
   // Renew the lock on input, as the Blazor page does on activity.
   useEffect(() => {
@@ -148,7 +156,7 @@ function LocationEditor({
       try {
         const updated = await saveLocation(
           location.id,
-          toLocationRequest(values, location, (f) => Boolean(formState.dirtyFields[f])),
+          toUpdateLocationRequest(values, location, (f) => Boolean(formState.dirtyFields[f]), baseVersion.current),
         );
         if (updated) queryClient.setQueryData(locationKeys.detail(location.id), updated);
         await queryClient.invalidateQueries({ queryKey: locationKeys.all });
@@ -165,6 +173,10 @@ function LocationEditor({
         if (handled) {
           setUnplaced(rest);
           setFailedSubmits((n) => n + 1);
+        } else if (e instanceof ApiProblem && e.code === ProblemCodes.concurrency) {
+          // As a lost lock: the edit ends (the lock is let go for whoever saved), and the values stay to copy.
+          setOutdated(true);
+          await lock.stopEditing().catch(() => undefined);
         } else if (!(e instanceof ApiProblem && e.isLockConflict)) {
           // A lock refusal is the banner's to show: it says who took the lock, when and why, and keeps the edits.
           setSaveError(e);
@@ -173,6 +185,14 @@ function LocationEditor({
     },
     () => setFailedSubmits((n) => n + 1),
   );
+
+  const showNewest = async () => {
+    await queryClient.invalidateQueries({ queryKey: locationKeys.detail(location.id) });
+    const newest = queryClient.getQueryData<Location>(locationKeys.detail(location.id));
+    reset(newest ? locationValues(newest) : defaults);
+    setOutdated(false);
+  };
+  const canModify = canEdit && !outdated;
 
   const [confirmRelease, setConfirmRelease] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -244,14 +264,14 @@ function LocationEditor({
   const bindings = useShortcuts({
     new: canEdit && !editing ? () => void navigate({ to: '/locations/new' }) : undefined,
     // Also on a record someone else holds: the refusal names them and says whether this user may take over.
-    modify: canEdit && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
+    modify: canModify && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
     save: editing && !formState.isSubmitting ? () => void submit() : undefined,
     release: editing ? () => void release() : undefined,
   });
 
   // Leaving with unsaved edits asks first, for links inside the app and for closing the tab, also after the lock
   // lapsed or was lost (the values are still on screen, waiting for Modify again).
-  const unsaved = formState.isDirty && (editing || lock.mode === 'lapsed' || lock.mode === 'lost');
+  const unsaved = formState.isDirty && (editing || outdated || lock.mode === 'lapsed' || lock.mode === 'lost');
   const blocker = useBlocker({
     shouldBlockFn: () => unsaved && !leaving.current,
     enableBeforeUnload: () => unsaved,
@@ -345,12 +365,25 @@ function LocationEditor({
         />
       )}
       {!canEdit && <StatusMessage kind="info">You can read this location but not edit it.</StatusMessage>}
+      {outdated && (
+        <StatusMessage
+          kind="error"
+          actions={
+            <Button variant="secondary" onPress={() => void showNewest()}>
+              Show the newest version
+            </Button>
+          }
+        >
+          Someone else saved this location after you started editing, so your changes were not saved. They stay below,
+          read only, for you to copy; the newest version replaces them.
+        </StatusMessage>
+      )}
 
       <LockBanner
         form={formId}
         lock={lock}
         holder={holder}
-        canEdit={canEdit}
+        canEdit={canModify}
         isSaving={formState.isSubmitting}
         // Take-over is the banner's own (POST /locations/{id}/lock/take-over): it offers it after a refused Modify,
         // when the server says this user's roles may.

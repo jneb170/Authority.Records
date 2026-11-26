@@ -165,6 +165,13 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
   error until the screen handles it. A field the user did not change goes back exactly as
   loaded; a changed field that is blank is sent as `null`. Text is never trimmed (the server
   stores what it gets; the required rule refuses blanks and spaces, as `NotEmpty` does).
+- **Record versions** (#278): the save body is `UpdateLocationRequest`
+  (`toUpdateLocationRequest`), whose `expectedVersion` is the version of the read the
+  form's values were loaded from: the screen moves it only while the form is clean, so a
+  fresh read taken after the user typed never makes a stale edit look current. A 409
+  `concurrency` (someone else saved after this edit began, e.g. while the lock had
+  lapsed) is shown as a lost lock: the lock is let go, what was typed stays read only to
+  copy, Modify is not offered, and **Show the newest version** re-reads and replaces it.
 - After a save: the record is re-read, "Saved.", and the lock is released (Blazor keeps it;
   see [Decisions](#decisions-taken)). A failed release only leaves the lock to lapse.
 - Release with unsaved edits asks: Discard and release, or Cancel (focus on Cancel).

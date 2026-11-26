@@ -7,6 +7,7 @@ import type { components } from '../../api/schema.gen';
 export type Location = components['schemas']['LocationDto'];
 export type LocationsPage = components['schemas']['PagedResultOfLocationDto'];
 export type LocationRequest = components['schemas']['LocationRequest'];
+export type UpdateLocationRequest = components['schemas']['UpdateLocationRequest'];
 export type PicklistItem = components['schemas']['PicklistItemDto'];
 
 /** The list's filters, sort and page, as they appear in the URL (see routes.tsx). */
@@ -104,7 +105,7 @@ export const createLocation = async (body: LocationRequest) => {
   return { location: isLocation(created) ? created : undefined, recordNumber };
 };
 
-export const saveLocation = async (id: string, body: LocationRequest) => {
+export const saveLocation = async (id: string, body: UpdateLocationRequest) => {
   const saved: unknown = await unwrap(() => api.PUT('/api/v1/locations/{id}', { params: { path: { id } }, body }));
   return isLocation(saved) ? saved : undefined;
 };
