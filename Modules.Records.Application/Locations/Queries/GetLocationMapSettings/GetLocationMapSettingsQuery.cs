@@ -9,9 +9,13 @@ namespace Modules.Records.Application.Locations.Queries.GetLocationMapSettings;
 
 /// <summary>
 /// What a location map needs: the jurisdiction's Google Maps browser key and where the map starts for the caller's
-/// agency. The location pages hand the key to anyone who may read locations, so the query asks
-/// <see cref="Permissions.LocationRead"/>, not the settings permission every role holds.
+/// agency, as the location pages and the location search read them. Those are open to users who may read locations,
+/// so the query asks <see cref="Permissions.LocationRead"/>, not the settings permission every role holds.
 /// </summary>
+/// <remarks>
+/// The home page's activity map is another screen: Blazor shows it to every signed-in user, starting at its own
+/// default (39.5, -98.35). Its React screen gets its own answer when it is built; this one is the location pages'.
+/// </remarks>
 [RequiresPermission(Permissions.LocationRead)]
 public sealed record GetLocationMapSettingsQuery : IRequest<LocationMapSettingsDto>;
 
@@ -50,7 +54,11 @@ public sealed class GetLocationMapSettingsHandler(
         return new LocationMapSettingsDto(string.IsNullOrWhiteSpace(key) ? null : key, latitude, longitude);
     }
 
-    /// <summary>"latitude,longitude" in decimal degrees, as the location pages read it; anything else is the default.</summary>
+    /// <summary>
+    /// "latitude,longitude" in decimal degrees, as the location pages read it; anything else is the default. A value
+    /// off the globe (latitude beyond ±90, longitude beyond ±180, as when the two are swapped) is the default too,
+    /// where the pages pass it to the map as it is.
+    /// </summary>
     internal static (double Latitude, double Longitude) ParseStart(string? value)
     {
         var parts = value?.Split(',');

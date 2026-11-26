@@ -35,20 +35,68 @@ public sealed class ScreenSupportApiTests(ApiTestHost host) : IClassFixture<ApiT
     }
 
     [Fact]
+    public async Task MapSettings_GiveEachJurisdictionItsOwnKey()
+    {
+        var withKey = Guid.NewGuid();
+        await host.SetGoogleMapsApiKeyAsync(withKey, "browser-key-for-this-jurisdiction");
+        using var inside = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid(), jurisdictionId: withKey));
+        using var outside = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid(), jurisdictionId: Guid.NewGuid()));
+
+        Assert.Equal("browser-key-for-this-jurisdiction",
+            (await JsonAsync(await inside.GetAsync("/api/v1/locations/map-settings"))).GetProperty("mapsApiKey").GetString());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null,
+            (await JsonAsync(await outside.GetAsync("/api/v1/locations/map-settings"))).GetProperty("mapsApiKey").ValueKind);
+    }
+
+    [Fact]
     public async Task DisplayNames_NameOnlyTheJurisdictionsUsers()
     {
         var colleague = await host.CreateUserAsync(RoleNames.Supervisor, ApiTestHost.AgencyB);
         var outsider = await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid(), jurisdictionId: Guid.NewGuid());
+        // An account with no name: the Blazor lookup shows its e-mail address; this answer leaves it out.
+        var nameless = await host.CreateUserAsync(RoleNames.Officer);
+        await host.ClearUserNamesAsync(nameless.UserId);
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
         var unknown = Guid.NewGuid();
 
         var names = await JsonAsync(await officer.GetAsync(
-            $"/api/v1/users/display-names?ids={colleague.UserId}&ids={outsider.UserId}&ids={unknown}"));
+            $"/api/v1/users/display-names?ids={colleague.UserId}&ids={outsider.UserId}&ids={nameless.UserId}&ids={unknown}"));
 
         Assert.Equal(colleague.DisplayName, names.GetProperty(colleague.UserId.ToString()).GetString());
         Assert.False(names.TryGetProperty(outsider.UserId.ToString(), out _));
+        Assert.False(names.TryGetProperty(nameless.UserId.ToString(), out _));
         Assert.False(names.TryGetProperty(unknown.ToString(), out _));
-        Assert.DoesNotContain("@", names.GetRawText()); // a name, never an e-mail address
+        Assert.DoesNotContain("@", names.GetRawText());
+    }
+
+    [Fact]
+    public async Task DisplayNames_NeedRecordsRead()
+    {
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Analyst,
+            RolePermissions.For(RoleNames.Analyst).Where(p => p != Permissions.RecordsRead).ToArray());
+        using var analyst = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Analyst, agency));
+
+        var problem = await Problem.ReadAsync(
+            await analyst.GetAsync($"/api/v1/users/display-names?ids={Guid.NewGuid()}"), HttpStatusCode.Forbidden);
+
+        Assert.Equal("forbidden", Problem.Code(problem));
+    }
+
+    [Fact]
+    public async Task ALockHeldByANamelessUser_NamesNoOne_AndNeverTheirEmail()
+    {
+        var holderAccount = await host.CreateUserAsync(RoleNames.Officer);
+        await host.ClearUserNamesAsync(holderAccount.UserId);
+        using var holder = await host.SignedInAsync(holderAccount);
+        using var other = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, ApiTestHost.AgencyB));
+        var id = await CreateLocationAsync(holder);
+        Assert.Equal(HttpStatusCode.NoContent, (await holder.PostAsync($"/api/v1/locations/{id}/lock")).StatusCode);
+
+        var problem = await Problem.ReadAsync(await other.PostAsync($"/api/v1/locations/{id}/lock"), HttpStatusCode.Conflict);
+
+        Assert.Equal(holderAccount.UserId, problem.GetProperty("lockedBy").GetProperty("userId").GetGuid());
+        Assert.DoesNotContain("@", problem.GetRawText());
     }
 
     [Fact]

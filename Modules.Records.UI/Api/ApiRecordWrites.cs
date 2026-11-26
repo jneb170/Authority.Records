@@ -103,7 +103,10 @@ internal static class ApiRecordWrites
         var me = Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) ? userId : Guid.Empty;
         if (state is { IsLocked: true, LockedByUserId: { } holder } && holder != me)
         {
-            var name = await users.GetDisplayNameAsync(holder, ct);
+            // As GET /users/display-names answers: a name only, never the e-mail address, and only for a holder in the
+            // caller's jurisdiction (the shared indices are edited across its agencies).
+            var jurisdiction = Guid.TryParse(user.FindFirstValue("jurisdiction"), out var jurisdictionId) ? jurisdictionId : Guid.Empty;
+            var name = (await users.GetNamesInJurisdictionAsync([holder], jurisdiction, ct)).GetValueOrDefault(holder);
             extensions["lockedBy"] = new LockHolderResponse(holder, name);
             extensions["canTakeOver"] = await CanTakeOverAsync(sender, ct);
             detail = $"{name ?? "Another user"} is editing this {record.What}. Try again when they release it.";

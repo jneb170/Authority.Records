@@ -161,7 +161,9 @@ it, as on the page (`DefaultAuthorizationPolicy.EnsureCanModify`); the API does 
 tighten or loosen that.
 
 - **The lock-refusal 409** names the holder (`lockedBy`) when someone else holds a live
-  lock, with `canTakeOver`: the answer of `CanTakeOverLocksQuery` (the agency's
+  lock: their id, and their name as `GET /api/v1/users/display-names` gives it (a name
+  only, never the e-mail address, and null for a holder outside the caller's jurisdiction
+  or without a name). With it comes `canTakeOver`: the answer of `CanTakeOverLocksQuery` (the agency's
   `LockTakeoverRoles` includes one of the caller's roles). It is advice for a button, not
   a permission: the takeover command still checks the record's write permission, which a
   client reads from `GET /api/v1/auth/me`. Do not combine the two in an endpoint (the
@@ -272,7 +274,9 @@ treat as an unknown 4xx is not breaking.
   names the users a record shows (created by, changed by, lock holder): users in the caller's jurisdiction only,
   by name only, never the e-mail the Blazor lookup falls back to. Lists and DTOs carry user ids, not names.
 - **Settings that are not for every role** get a route behind the permission the pages ask: the Google Maps key is
-  `GET /api/v1/locations/map-settings` (`location.read`), not on `/agency/settings`, which every role reads.
+  `GET /api/v1/locations/map-settings` (`location.read`, as the location pages and search are), not on
+  `/agency/settings`, which every role reads. The home page's activity map, which Blazor shows to every signed-in
+  user, is a different screen and gets its own answer when it is built.
 - **Client settings.** A setting a screen needs (a timeout, a format, a required-field list) is added to
   `GetClientSettingsQuery`, read by `GET /api/v1/agency/settings`, with its code default, not given its own route.
 

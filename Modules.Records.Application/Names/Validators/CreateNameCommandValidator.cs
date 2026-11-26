@@ -8,7 +8,7 @@ namespace Modules.Records.Application.Names.Validators;
 
 public sealed class CreateNameCommandValidator : AbstractValidator<CreateNameCommand>
 {
-    public CreateNameCommandValidator(IAgencyWallClock? agencyClock = null)
+    public CreateNameCommandValidator(IAgencyWallClock agencyClock)
     {
         this.AddNameTypeRule(x => x.NameType);
         this.AddIdentityLengthRules(x => x.PlaceOfBirth, x => x.FbiNumber, x => x.LocalNumber);

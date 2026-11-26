@@ -14,8 +14,8 @@ namespace Modules.Records.Application.Tests.Names;
 /// </summary>
 public sealed class NameDetailsRulesTests
 {
-    private static readonly IValidator<CreateNameCommand> Create = new CreateNameCommandValidator();
-    private static readonly IValidator<UpdateNameDetailsCommand> Update = new UpdateNameDetailsCommandValidator();
+    private static readonly IValidator<CreateNameCommand> Create = new CreateNameCommandValidator(TestAgencyClocks.Central(DateTime.UtcNow));
+    private static readonly IValidator<UpdateNameDetailsCommand> Update = new UpdateNameDetailsCommandValidator(TestAgencyClocks.Central(DateTime.UtcNow));
 
     [Fact]
     public void ThePagesPayloads_Pass()

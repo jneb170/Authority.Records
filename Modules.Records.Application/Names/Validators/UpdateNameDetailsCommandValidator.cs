@@ -9,7 +9,7 @@ namespace Modules.Records.Application.Names.Validators;
 
 public sealed class UpdateNameDetailsCommandValidator : AbstractValidator<UpdateNameDetailsCommand>
 {
-    public UpdateNameDetailsCommandValidator(IAgencyWallClock? agencyClock = null)
+    public UpdateNameDetailsCommandValidator(IAgencyWallClock agencyClock)
     {
         this.AddNameTypeRule(x => x.NameType);
         this.AddIdentityLengthRules(x => x.PlaceOfBirth, x => x.FbiNumber, x => x.LocalNumber);
