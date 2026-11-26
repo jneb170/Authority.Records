@@ -82,3 +82,22 @@ test('a narrative being added stays on screen when the report leaves edit mode, 
   await expect(section.getByRole('form', { name: 'Add a narrative' })).toHaveCount(0);
   noErrors();
 });
+
+test('leaving with unsaved narrative text asks first, and staying keeps the text', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/incidents/new');
+  await page.getByRole('textbox', { name: 'Description' }).fill(`Narrative leave ${Date.now()}`);
+  await page.getByRole('button', { name: /Create report/ }).click();
+  await expect(page.getByText('You are editing')).toBeVisible();
+
+  const add = page.getByRole('region', { name: 'Narratives' }).getByRole('form', { name: 'Add a narrative' });
+  await add.getByRole('textbox', { name: /^Narrative/ }).fill('Not saved yet.');
+  await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Incidents' }).click();
+  const ask = page.getByRole('alertdialog', { name: /Leave without saving/ });
+  await expect(ask).toBeVisible();
+  await ask.getByRole('button', { name: 'Cancel' }).click();
+  await expect(add.getByRole('textbox', { name: /^Narrative/ })).toHaveValue('Not saved yet.');
+  await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
+  noErrors();
+});

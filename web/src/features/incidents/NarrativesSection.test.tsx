@@ -157,6 +157,19 @@ describe('NarrativesSection keeps what was typed', () => {
   });
 });
 
+describe('NarrativesSection refusals', () => {
+  it('keeps the text in the editor when the server refuses the save, with the refusal beside it', async () => {
+    show();
+    const { text } = await openEditor();
+    await userEvent.type(text, ' Refused.');
+    mock.save.mockRejectedValue(new ApiProblem(403, { title: 'Forbidden', detail: 'Not allowed.', status: 403 }));
+    await userEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+    expect(await screen.findByText(/Not allowed/)).toBeInTheDocument();
+    expect(text).toHaveValue('Officer arrived. Refused.');
+    expect(screen.getByRole('form', { name: /Edit the narrative/ })).toBeInTheDocument();
+  });
+});
+
 describe('NarrativesSection and the keyboard', () => {
   it('focuses the title on Edit, and gives the focus back to Edit on Cancel', async () => {
     show();
