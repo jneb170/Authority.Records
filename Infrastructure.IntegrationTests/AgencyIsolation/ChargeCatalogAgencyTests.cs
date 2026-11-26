@@ -2,6 +2,9 @@ using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
+using Modules.Records.Application.Charges.Commands.ActivateCharge;
+using Modules.Records.Application.Charges.Commands.DeactivateCharge;
+using Modules.Records.Application.Charges.Commands.DeleteCharge;
 using Modules.Records.Application.Charges.Commands.LinkChargeToArrest;
 using Modules.Records.Application.Charges.Commands.LinkChargeToCitation;
 using Modules.Records.Application.Charges.Commands.LinkChargeToIncident;
@@ -71,6 +74,43 @@ public sealed class ChargeCatalogAgencyTests : MasterIndexHarness
         await Send(new SaveIncidentPageCommand(incidentId, details, ChargeIdsToAdd: [own]));
         await using var check = CreateDb();
         Assert.Equal([own], await check.IncidentChargeLinks.Select(l => l.ChargeId).ToListAsync());
+    }
+
+    [Fact]
+    public async Task The_catalog_commands_refuse_another_agencys_charge_as_not_found()
+    {
+        // D32: agency A's administrator activates, deactivates and deletes their own agency's charges only. Agency B's
+        // row of the same offense is "Charge not found." and stays as it was.
+        var (own, other) = await ChargesAsync();
+        ActAs(UserA, AgencyA);
+
+        foreach (var refused in new Func<Task>[]
+                 {
+                     () => Send(new DeactivateChargeCommand(other)),
+                     () => Send(new ActivateChargeCommand(other)),
+                     () => Send(new DeleteChargeCommand(other)),
+                 })
+            Assert.Equal("Charge not found.", (await Assert.ThrowsAsync<InvalidOperationException>(refused)).Message);
+
+        await using (var db = CreateDb())
+        {
+            var theirs = await db.Charges.IgnoreQueryFilters().SingleAsync(c => c.Id == other);
+            Assert.Equal((true, false), (theirs.IsActive, theirs.IsDeleted));
+        }
+
+        await Send(new DeactivateChargeCommand(own));
+        await using (var db = CreateDb())
+            Assert.False((await db.Charges.SingleAsync(c => c.Id == own)).IsActive);
+        await Send(new ActivateChargeCommand(own));
+        await Send(new DeleteChargeCommand(own));
+        await using (var db = CreateDb())
+            Assert.False(await db.Charges.AnyAsync(c => c.Id == own));
+
+        // Agency B's own administrator still manages it.
+        ActAs(UserB, AgencyB);
+        await Send(new DeactivateChargeCommand(other));
+        await using var check = CreateDb();
+        Assert.False((await check.Charges.SingleAsync(c => c.Id == other)).IsActive);
     }
 
     /// <summary>The same Texas offense in each agency's catalog: agency A's row, then agency B's.</summary>
