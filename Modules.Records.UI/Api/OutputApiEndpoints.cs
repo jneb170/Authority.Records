@@ -1,0 +1,172 @@
+using MediatR;
+using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
+using Modules.Records.Application.Cases.Queries.GetCases;
+using Modules.Records.Application.Citations.Queries.GetCitationsPage;
+using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
+using Modules.Records.Application.Locations.Queries.GetLocationsPage;
+using Modules.Records.Application.Names.Queries.GetNamesPage;
+using Modules.Records.Application.Printing.Export;
+using Modules.Records.Application.Printing.Reports;
+using Modules.Records.UI.Printing;
+using Microsoft.Net.Http.Headers;
+using QuestPDF.Fluent;
+
+namespace Modules.Records.UI.Api;
+
+/// <summary>
+/// Prints and exports over HTTP (roadmap 1.7): a record's report as a PDF, and a list as CSV. Each endpoint sends the
+/// print or export command the pages send, so <c>records.print</c> or <c>records.export</c>, the record's or list's
+/// own read permission, each section's permission, the juvenile rules and the agency's row cap are the server's, and
+/// every file handed out is first recorded in the output log under its output number.
+/// </summary>
+/// <remarks>
+/// Every route is a <c>POST</c> with the antiforgery token: each one writes a log row, so a link from another site
+/// must not be able to make one, and a list filter (a name, an address) stays out of the URL. A file comes back as an
+/// attachment with <c>Cache-Control: no-store</c> (as every API response). A record outside the caller's agency, or
+/// a deleted one, is a 404; an export over the agency's <c>ExportMaxRows</c> is a 422 <c>refused</c>, and that
+/// refusal is logged too. Routes sit under each resource's own path (<c>Documents/specs/1.25-http-api-remaining.md</c>),
+/// in this file so the record areas' files stay with the API track.
+/// </remarks>
+public static class OutputApiEndpoints
+{
+    // A file's response is declared with IFormFile's schema, which the OpenAPI document gives as a binary string (a
+    // byte array would be described as base64 text). Nothing is uploaded.
+    private const string Pdf = "application/pdf";
+    private const string Csv = "text/csv; charset=utf-8";
+
+    public static RouteGroupBuilder MapOutputApi(this RouteGroupBuilder api)
+    {
+        const string tag = "Prints and exports";
+
+        Report(api.MapPost("/incidents/{id:guid}/report", (Guid id, PrintReportRequest? body, ISender sender, CancellationToken ct) =>
+                PdfAsync(sender, new PrintIncidentReportCommand(id, null, body?.Sections, body?.Recipient), ct)), tag)
+            .WithSummary("Print the incident's report (PDF)");
+        Report(api.MapPost("/incidents/by-number/{recordNumber:long}/report", (long recordNumber, PrintReportRequest? body, ISender sender, CancellationToken ct) =>
+                PdfAsync(sender, new PrintIncidentReportCommand(null, recordNumber, body?.Sections, body?.Recipient), ct)), tag)
+            .WithSummary("Print the incident's report (PDF), by its record number");
+        Report(api.MapPost("/arrests/{id:guid}/report", (Guid id, PrintReportRequest? body, ISender sender, CancellationToken ct) =>
+                PdfAsync(sender, new PrintArrestReportCommand(id, null, body?.Sections, body?.Recipient), ct)), tag)
+            .WithSummary("Print the arrest's report (PDF)");
+        Report(api.MapPost("/arrests/by-number/{recordNumber:long}/report", (long recordNumber, PrintReportRequest? body, ISender sender, CancellationToken ct) =>
+                PdfAsync(sender, new PrintArrestReportCommand(null, recordNumber, body?.Sections, body?.Recipient), ct)), tag)
+            .WithSummary("Print the arrest's report (PDF), by its record number");
+        Report(api.MapPost("/cases/{caseId:guid}/report", (Guid caseId, PrintReportRequest? body, ISender sender, CancellationToken ct) =>
+                PdfAsync(sender, new PrintCaseReportCommand(caseId, null, body?.Sections, body?.Recipient), ct)), tag)
+            .WithSummary("Print the case's report (PDF)");
+        Report(api.MapPost("/incidents/by-number/{recordNumber:long}/case/report", (long recordNumber, PrintReportRequest? body, ISender sender, CancellationToken ct) =>
+                PdfAsync(sender, new PrintCaseReportCommand(null, recordNumber, body?.Sections, body?.Recipient), ct)), tag)
+            .WithSummary("Print the report of the case on an incident (PDF), by the incident's record number");
+
+        Export(api.MapPost("/incidents/export", (IncidentListParameters? body, ISender sender, CancellationToken ct) =>
+                CsvAsync(sender, new ExportIncidentListCommand(ToQuery(body ?? new IncidentListParameters())), ct)), tag)
+            .WithSummary("Export the incidents list, as filtered and sorted, to CSV");
+        Export(api.MapPost("/arrests/export", (ArrestExportRequest? body, ISender sender, CancellationToken ct) =>
+                CsvAsync(sender, new ExportArrestListCommand((body ?? new ArrestExportRequest()).ToQuery()), ct)), tag)
+            .WithSummary("Export the arrests list, as filtered and sorted, to CSV");
+        Export(api.MapPost("/citations/export", (CitationExportRequest? body, ISender sender, CancellationToken ct) =>
+                CsvAsync(sender, new ExportCitationListCommand((body ?? new CitationExportRequest()).ToQuery()), ct)), tag)
+            .WithSummary("Export the citations list, as filtered and sorted, to CSV");
+        Export(api.MapPost("/names/export", (NameListParameters? body, ISender sender, CancellationToken ct) =>
+                CsvAsync(sender, new ExportNameListCommand(ToQuery(body ?? new NameListParameters())), ct)), tag)
+            .WithSummary("Export the names list, as filtered and sorted, to CSV")
+            .WithDescription("The names list's filters; like the list endpoint, no licence-number filter. No SSN or licence number is exported.");
+        Export(api.MapPost("/locations/export", (LocationListParameters? body, ISender sender, CancellationToken ct) =>
+                CsvAsync(sender, new ExportLocationListCommand(ToQuery(body ?? new LocationListParameters())), ct)), tag)
+            .WithSummary("Export the locations list, as filtered and sorted, to CSV");
+        Export(api.MapPost("/cases/export", (CaseExportRequest? body, ISender sender, CancellationToken ct) =>
+                CsvAsync(sender, new ExportCaseListCommand((body ?? new CaseExportRequest()).ToQuery()), ct)), tag)
+            .WithSummary("Export a case queue to CSV");
+
+        return api;
+    }
+
+    private static RouteHandlerBuilder Report(RouteHandlerBuilder route, string tag) => route
+        .WithTags(tag)
+        .Produces(StatusCodes.Status200OK, typeof(IFormFile), Pdf)
+        .WithDescription("Optional body: `sections`, the section codes to print (null for the agency's defaults, empty for the front " +
+            "page only), and `recipient`, who the copy is for. Needs records.print and the record's read permission; a section " +
+            "you may not read is left out and named on the front page. The print is logged under the output number it carries.");
+
+    private static RouteHandlerBuilder Export(RouteHandlerBuilder route, string tag) => route
+        .WithTags(tag)
+        .Produces(StatusCodes.Status200OK, typeof(IFormFile), Csv);
+
+    private static async Task<IResult> PdfAsync(ISender sender, IRequest<RecordReport> command, CancellationToken ct)
+    {
+        var report = await sender.Send(command, ct);
+        var pdf = new RecordReportPdfDocument(report).GeneratePdf();
+        return TypedResults.File(pdf, Pdf, report.FileName);
+    }
+
+    private static async Task<IResult> CsvAsync(ISender sender, IRequest<CsvExport> command, CancellationToken ct)
+    {
+        var export = await sender.Send(command, ct);
+        return TypedResults.File(export.Content, Csv, export.FileName);
+    }
+
+    // The list endpoints' own mapping, with the page ignored: an export reads every page.
+    private static GetIncidentsPageQuery ToQuery(IncidentListParameters p) => new(
+        new IncidentListFilter(p.IncidentNum, p.Status, p.CreatedFrom, p.CreatedTo),
+        p.Sort ?? IncidentListSortFields.Created, p.Descending ?? true);
+
+    private static GetNamesPageQuery ToQuery(NameListParameters p) => new(
+        p.ToCriteria(), p.Sort ?? NameListSortFields.RecordNumber, p.Descending ?? true);
+
+    private static GetLocationsPageQuery ToQuery(LocationListParameters p) => new(
+        Blank(p.AddressContains), Blank(p.City), p.StateId, Blank(p.Zip), Blank(p.CommonPlaceName),
+        p.Sort ?? LocationListSortFields.RecordNumber, p.Descending ?? true);
+
+    internal static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
+}
+
+/// <summary>What to print. Both optional.</summary>
+/// <param name="Sections">Section codes, in any order (they print in the report's). Null for the agency's default sections; empty for the front page only. Incident: persons, offenses, narratives, links, case. Arrest: photo, charges, incidents, narratives. Case: screening, activities, tasks, filings.</param>
+/// <param name="Recipient">Who the copy is for, printed on it and logged (at most 120 characters).</param>
+public sealed record PrintReportRequest(IReadOnlyList<string>? Sections = null, string? Recipient = null);
+
+/// <summary>The Arrests list's filters and sort. Every one is optional.</summary>
+/// <param name="ArrestedFrom">Arrested on or after this date (<c>2026-01-01</c>).</param>
+/// <param name="ArrestedTo">Arrested on or before this date.</param>
+/// <param name="Sort">One of <see cref="ArrestListSortFields"/>; the record number by default.</param>
+public sealed record ArrestExportRequest(
+    string? SuspectContains = null,
+    DateOnly? ArrestedFrom = null,
+    DateOnly? ArrestedTo = null,
+    string? Status = null,
+    string? Sort = null,
+    bool? Descending = null)
+{
+    public GetArrestsPageQuery ToQuery() => new(
+        OutputApiEndpoints.Blank(SuspectContains), ArrestedFrom?.ToDateTime(TimeOnly.MinValue), ArrestedTo?.ToDateTime(TimeOnly.MinValue),
+        OutputApiEndpoints.Blank(Status), Sort ?? ArrestListSortFields.RecordNumber, Descending ?? true);
+}
+
+/// <summary>The Citations list's filters and sort. Every one is optional.</summary>
+/// <param name="IssuedFrom">Issued on or after this date (<c>2026-01-01</c>).</param>
+/// <param name="IssuedTo">Issued on or before this date.</param>
+/// <param name="IsIssued">True for issued citations only, false for pending ones only.</param>
+/// <param name="NeedsCorrection">True for the citations waiting on a correction only.</param>
+/// <param name="Sort">One of <see cref="CitationListSortFields"/>; the record number by default.</param>
+public sealed record CitationExportRequest(
+    string? DescriptionContains = null,
+    DateOnly? IssuedFrom = null,
+    DateOnly? IssuedTo = null,
+    bool? IsIssued = null,
+    bool? NeedsCorrection = null,
+    string? Sort = null,
+    bool? Descending = null)
+{
+    public GetCitationsPageQuery ToQuery() => new(
+        OutputApiEndpoints.Blank(DescriptionContains), IssuedFrom?.ToDateTime(TimeOnly.MinValue), IssuedTo?.ToDateTime(TimeOnly.MinValue),
+        IsIssued, Sort ?? CitationListSortFields.RecordNumber, Descending ?? true, NeedsCorrection: NeedsCorrection ?? false);
+}
+
+/// <summary>A case queue and its search, as the Cases page lists them.</summary>
+/// <param name="Queue">One of <see cref="CaseQueue"/> (Mine, Unassigned, Open, Stalled, ...); Open by default.</param>
+/// <param name="InvestigatorUserId">The investigator whose cases to list, where the queue takes one.</param>
+/// <param name="Search">The Cases page's search text.</param>
+public sealed record CaseExportRequest(CaseQueue? Queue = null, Guid? InvestigatorUserId = null, string? Search = null)
+{
+    public GetCasesQuery ToQuery() => new(Queue ?? CaseQueue.Open, InvestigatorUserId, OutputApiEndpoints.Blank(Search));
+}
