@@ -23,6 +23,9 @@ public sealed class CreateCitationCommandValidator : AbstractValidator<CreateCit
                 context.InstanceToValidate.IssueTimeUnknown ? null : context.InstanceToValidate.IssueDateChoice,
                 "Issue time cannot be in the future."));
 
+        RuleFor(x => x.CitationNum)
+            .MaximumLength(SaveCitationPageCommandValidator.CitationNumMaxLength).WithMessage($"Citation number must not exceed {SaveCitationPageCommandValidator.CitationNumMaxLength} characters.");
+
         RuleFor(x => x.EntryTimeZoneId)
             .Must(EntryTimeZone.IsValid)
             .WithMessage(EntryTimeZone.InvalidMessage);
