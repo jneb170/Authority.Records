@@ -663,3 +663,14 @@ what other decisions are needed: none block the sprint (theme pick, required che
   02:00 if not.**
 - #284 not merged at 22:50 (new head 808dd4cd at 22:35, in CI). Go-ahead to Indices at
   23:00 and NIBRS at 23:10 regardless.
+- 22:50 #284 needs one more CI round (took #278's migration, snapshot and ten shared
+  files); expects to merge about 23:15. **Second short hold (22:54):** PRs that carry a
+  migration or change the OpenAPI snapshot stay off `master` until #284 is in, 23:30 at
+  the latest (reminder `Release the hold for #284`): Indices #286, NIBRS #275 (after
+  #286; regardless at 23:45), Incidents #285, API PR 6, Config #292, Audit #295. On
+  release: broadcast `ReadToDecide` and the nullable counts.
+- 22:55 Owner asked for a roadmap summary as a PDF with graphics: built and sent
+  (scratchpad `report/authority-records-roadmap-progress-2026-11-26.pdf`, generator
+  `report/build_report.py`; four pages: headline numbers and sprint clock, roadmap by
+  tier, the go-live gate by slices, React and what to watch). Figures at 23:00: 56 PRs
+  merged, 11 of 29 tier 1 items in work, gate slices 29 merged, 8 in review, 36 to build.
