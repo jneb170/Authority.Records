@@ -17,5 +17,9 @@ public static class RecordsAuthorizationPolicies
         services.AddAuthorization();
         services.Replace(ServiceDescriptor.Singleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>());
         services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
+
+        // A refused page says why: its module is switched off, it is not found, or the role lacks it (PageRefusal).
+        services.AddScoped<PageRefusalExplainer>();
+        services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationMiddlewareResultHandler, PageRefusalResultHandler>();
     }
 }

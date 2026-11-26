@@ -58,7 +58,7 @@ public sealed class BlazorCurrentUserContext : ICurrentUserContext
             return false;
         return Permissions.IsJurisdictionLevel(permission)
             ? RolePermissions.IsGrantedInJurisdiction(permission, HomeAgencyOf(user), user.IsInRole)
-            : _rolePermissions.IsGranted(_tenantProvider.GetAgencyId(), permission, user.IsInRole);
+            : _rolePermissions.IsGranted(_tenantProvider.GetAgencyId(), UserIdOf(user), permission, user.IsInRole);
     }
 
     /// <summary>The user's own agency (their <c>agency</c> claim); <see cref="Guid.Empty"/> when they have none.</summary>
@@ -66,4 +66,7 @@ public sealed class BlazorCurrentUserContext : ICurrentUserContext
         => Guid.TryParse(user.FindFirst("agency")?.Value, out var agencyId) ? agencyId : Guid.Empty;
 
     public bool IsDemoUser => DemoUserMatching.IsDemoPrincipal(GetUser(), _demoEmail);
+
+    private static Guid UserIdOf(ClaimsPrincipal user)
+        => Guid.TryParse(user.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : Guid.Empty;
 }

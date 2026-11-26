@@ -7,6 +7,9 @@ internal sealed class DefaultAgencyRoles : IAgencyRolePermissions
 {
     public IReadOnlySet<string> For(Guid agencyId, string role) => RolePermissions.For(role);
 
+    public bool IsGranted(Guid agencyId, Guid userId, string permission, Func<string, bool> isInRole) => IsGranted(agencyId, permission, isInRole);
+
+
     public bool IsGranted(Guid agencyId, string permission, Func<string, bool> isInRole)
         => RolePermissions.IsGranted(permission, isInRole);
 

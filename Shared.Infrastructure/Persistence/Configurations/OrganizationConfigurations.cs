@@ -1,0 +1,66 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Modules.Records.Domain.Entities.Organization;
+
+namespace Shared.Infrastructure.Persistence.Configurations;
+
+internal sealed class OrgUnitConfiguration : IEntityTypeConfiguration<OrgUnit>
+{
+    public void Configure(EntityTypeBuilder<OrgUnit> builder)
+    {
+        builder.ToTable("OrgUnits");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.Name).HasMaxLength(OrgUnit.NameMaxLength).IsRequired();
+        builder.Property(x => x.Code).HasMaxLength(OrgUnit.CodeMaxLength);
+        builder.Property(x => x.TypeLabel).HasMaxLength(OrgUnit.TypeLabelMaxLength);
+        builder.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20).IsRequired();
+        builder.Property(x => x.Path).HasMaxLength(OrgUnit.PathMaxLength).IsRequired();
+        builder.Property(x => x.RowVersion).IsRowVersion();
+
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.ParentId });
+        builder.HasIndex(x => x.Path);
+    }
+}
+
+internal sealed class ShiftConfiguration : IEntityTypeConfiguration<Shift>
+{
+    public void Configure(EntityTypeBuilder<Shift> builder)
+    {
+        builder.ToTable("Shifts");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.Name).HasMaxLength(Shift.NameMaxLength).IsRequired();
+        builder.Property(x => x.RowVersion).IsRowVersion();
+        builder.Ignore(x => x.CrossesMidnight);
+
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId });
+    }
+}
+
+internal sealed class PersonnelConfiguration : IEntityTypeConfiguration<Personnel>
+{
+    public void Configure(EntityTypeBuilder<Personnel> builder)
+    {
+        builder.ToTable("Personnel");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.RowVersion).IsRowVersion();
+
+        // One per user per agency.
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.UserId }).IsUnique();
+
+        builder.OwnsMany(x => x.Assignments, a =>
+        {
+            a.ToTable("UnitAssignments");
+            a.WithOwner().HasForeignKey(x => x.PersonnelId);
+            a.HasKey(x => x.Id);
+            a.Property(x => x.Id).ValueGeneratedNever();
+            a.Property(x => x.Position).HasConversion<string>().HasMaxLength(20).IsRequired();
+            a.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20).IsRequired();
+            a.Ignore(x => x.IsCancelled);
+            a.HasIndex(x => x.UnitId);
+        });
+        builder.Navigation(x => x.Assignments).UsePropertyAccessMode(PropertyAccessMode.Field);
+    }
+}

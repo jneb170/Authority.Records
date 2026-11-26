@@ -1,0 +1,55 @@
+namespace Modules.Records.Application.Abstractions;
+
+/// <summary>
+/// A user's place in one agency's structure on one agency-local date (roadmap 1.3). "Subtree" sets hold each unit and
+/// every unit beneath it. All are empty for a user with no assignment on that date.
+/// </summary>
+/// <param name="PrimaryUnitId">The unit of the user's primary assignment, which new records are stamped with.</param>
+/// <param name="Units">Units the user is assigned to, as member or supervisor, primary or temporary.</param>
+/// <param name="SupervisedUnits">Units the user supervises.</param>
+/// <param name="UnitSubtree">What unit scope covers: the user's units and everything beneath them.</param>
+/// <param name="SupervisedSubtree">The supervised units and everything beneath them: a reviewer's queue (1.1).</param>
+/// <param name="UnitsAndAncestors">The user's units and every unit above them: what a module limited to units checks.</param>
+/// <param name="DivisionSubtree">
+/// What division scope covers: for each of the user's units, its nearest division (itself or an ancestor of kind
+/// Division, else its top-level ancestor), and everything beneath it.
+/// </param>
+public sealed record UserOrganization(
+    Guid AgencyId,
+    Guid UserId,
+    DateOnly On,
+    Guid? PrimaryUnitId,
+    IReadOnlySet<Guid> Units,
+    IReadOnlySet<Guid> SupervisedUnits,
+    IReadOnlySet<Guid> UnitSubtree,
+    IReadOnlySet<Guid> SupervisedSubtree,
+    IReadOnlySet<Guid> DivisionSubtree,
+    IReadOnlySet<Guid> UnitsAndAncestors)
+{
+    private static readonly IReadOnlySet<Guid> None = new HashSet<Guid>();
+
+    /// <summary>A user with no assignment.</summary>
+    public static UserOrganization Unassigned(Guid agencyId, Guid userId, DateOnly on)
+        => new(agencyId, userId, on, null, None, None, None, None, None, None);
+}
+
+/// <summary>
+/// Resolves <see cref="UserOrganization"/> (roadmap 1.3). Cached per agency: the agency's units and assignments are read
+/// once and shared by every user until a unit or assignment command drops them (<see cref="Invalidate"/>), with a
+/// short backstop for changes made by another process, and keyed by the agency-local date so an assignment that starts
+/// or ends at midnight takes effect without a change.
+/// </summary>
+public interface IUserOrganization
+{
+    /// <summary>The user's place in the agency today, in the agency's time zone.</summary>
+    UserOrganization For(Guid agencyId, Guid userId);
+
+    /// <summary>The user's place in the agency on <paramref name="on"/>.</summary>
+    UserOrganization For(Guid agencyId, Guid userId, DateOnly on);
+
+    /// <summary>Today in the agency's time zone.</summary>
+    DateOnly TodayIn(Guid agencyId);
+
+    /// <summary>Forgets the cached structure of <paramref name="agencyId"/>, after a unit or assignment changed.</summary>
+    void Invalidate(Guid agencyId);
+}

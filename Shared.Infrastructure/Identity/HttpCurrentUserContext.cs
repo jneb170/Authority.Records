@@ -32,12 +32,15 @@ public sealed class HttpCurrentUserContext : ICurrentUserContext
     {
         var user = _httpContextAccessor.HttpContext?.User;
         return user?.Identity?.IsAuthenticated == true
-            && _rolePermissions.IsGranted(AgencyOf(user), AgencyOf(user), permission, user.IsInRole);
+            && _rolePermissions.IsGrantedToUser(AgencyOf(user), AgencyOf(user), UserIdOf(user), permission, user.IsInRole);
     }
 
     // The agency claim, not HttpTenantProvider, which throws for a user without one (Super).
     private static Guid AgencyOf(System.Security.Claims.ClaimsPrincipal user)
         => Guid.TryParse(user.FindFirst("agency")?.Value, out var agencyId) ? agencyId : Guid.Empty;
+
+    private static Guid UserIdOf(System.Security.Claims.ClaimsPrincipal user)
+        => Guid.TryParse(user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var id) ? id : Guid.Empty;
 
     public bool IsDemoUser =>
         DemoUserMatching.IsDemoPrincipal(_httpContextAccessor.HttpContext?.User, _demoEmail);

@@ -78,6 +78,7 @@ public sealed class GetAgencySetupDefaultsHandler(ITenantProvider tenantProvider
                 "The official code tables (NCIC and NIBRS), loaded from the Picklists page.",
                 "For an agency in Texas, the DPS offense code list, loaded from the Charges page.",
                 "The agency's ORI and report heading, on the settings page.",
+                "Its units, shifts and assignments, if it organises access by unit (the OrganizationScope setting; agency-wide by default).",
             ]);
     }
 

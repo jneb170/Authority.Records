@@ -38,11 +38,11 @@ public sealed class AgencySetupTests
     {
         var roles = new StoredRoles();
         // A jurisdiction admin working in an agency they set up keeps the power; that agency's Admin role never holds it.
-        Assert.True(roles.IsGranted(HomeAgency, Guid.Empty, Permissions.AgencySetUp, In(RoleNames.Admin)));
-        Assert.False(roles.IsGranted(HomeAgency, HomeAgency, Permissions.AgencySetUp, In(RoleNames.Admin)));
+        Assert.True(roles.IsGrantedToUser(HomeAgency, Guid.Empty, Guid.NewGuid(), Permissions.AgencySetUp, In(RoleNames.Admin)));
+        Assert.False(roles.IsGrantedToUser(HomeAgency, HomeAgency, Guid.NewGuid(), Permissions.AgencySetUp, In(RoleNames.Admin)));
         Assert.Equal(0, roles.Asked);
         // Any other permission still asks the agency's roles.
-        Assert.True(roles.IsGranted(HomeAgency, Guid.Empty, Permissions.AdminAgencies, In(RoleNames.Admin)));
+        Assert.True(roles.IsGrantedToUser(HomeAgency, Guid.Empty, Guid.NewGuid(), Permissions.AdminAgencies, In(RoleNames.Admin)));
         Assert.Equal(1, roles.Asked);
     }
 

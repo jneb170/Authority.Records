@@ -90,7 +90,13 @@ public sealed class CaseAssigneeDirectory(AuthDbContext authDb, IAgencyRolePermi
             query = query.Where(x => x.user.Id == userId);
 
         var rows = await query.AsNoTracking().ToListAsync(cancellationToken);
-        return rows.Select(r => (r.user, r.RoleName)).ToList();
+        // Only people who hold case work themselves (roadmap 1.3): with the cases module limited to units, an investigator
+        // outside them could not open the case they were given.
+        return rows
+            .Where(r => Guid.TryParse(r.user.Id, out var id)
+                        && agencyRoles.IsGranted(agencyId, id, Permissions.CaseWork, role => role == r.RoleName))
+            .Select(r => (r.user, r.RoleName))
+            .ToList();
     }
 
     private static int RoleOrder(string role) => role switch
