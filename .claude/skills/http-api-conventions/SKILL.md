@@ -115,9 +115,10 @@ in the remarks on `ApiProblems`:
 | 400 | `validation` | FluentValidation, with `errors` keyed by the validator's property names (`Details.Description`, `LastOrBusinessName`), exactly as the UI receives them |
 | 400 | `bad-request`, `antiforgery` | A body that is not valid JSON or does not bind; a missing or bad token |
 | 401 | `unauthenticated` | Not signed in |
-| 403 | `forbidden`, `mfa-required` | `AuthorizationBehavior`; a session without a second factor |
+| 403 | `forbidden`, `mfa-required` | `AuthorizationBehavior` (and a lock takeover the agency's `LockTakeoverRoles` does not allow); a session without a second factor |
 | 404 | `not-found` | `ApiProblems.NotFound("incident")` (scope "agency"), `NotFound("name", "jurisdiction")` for the shared indices, or a handler's "Name record not found.", whose first word gives the record and the scope |
-| 409 | the domain's `record.lock*` code | A lock refusal, with `lockedBy` when another user holds it |
+| 409 | the domain's `record.lock*` code | A lock refusal, with `lockedBy` and `canTakeOver` when another user holds it, and `takenOver` when the caller's own lock was taken over |
+| 409 | `record.lock.takeover.conflict` | A lock takeover that lost a race with another takeover or a save |
 | 409 | `concurrency` | `DbUpdateConcurrencyException` |
 | 409 | `name.possible-duplicate`, `name.duplicate-blocked` | The name duplicate check (issue #128), with `matches`, `blocked`, `reasonRequired`, `reasonMissing` |
 | 422 | the domain's code, or `refused` | Any other `DomainException`; an `InvalidOperationException` a handler wrote for the user |
@@ -150,13 +151,53 @@ Rules for new errors:
 
 Editing follows the page: `POST /{id}/lock`, then `PUT /{id}` (renew with
 `POST /{id}/lock/renew` while the edit takes longer than the agency's lock timeout), then
-`DELETE /{id}/lock`. `ApiRecordWrites.LockStepAsync` sends the lock command and answers
-204; `ApiRecordWrites.LockConflictAsync` turns a lock refusal into a 409 that names the
-holder (`lockedBy`) when someone else holds a live lock. Each area passes a
-`LockedRecord` that says what to call the record and how to read its lock. A record in
+`DELETE /{id}/lock`. `ApiRecordWrites.SendAsync` sends a lock command (or a delete, or a
+takeover) and answers 204; `ApiRecordWrites.ChangeAsync` sends a save or a transition and
+reads the record back; both turn a lock refusal into the 409 that
+`ApiRecordWrites.LockConflictAsync` builds. Each area passes a `LockedRecord` that says what
+to call the record, its id and how to read its lock. A record in
 Draft (names and locations always are) may be saved without the lock when nobody holds
 it, as on the page (`DefaultAuthorizationPolicy.EnsureCanModify`); the API does not
 tighten or loosen that.
+
+- **The lock-refusal 409** names the holder (`lockedBy`) when someone else holds a live
+  lock, with `canTakeOver`: the answer of `CanTakeOverLocksQuery` (the agency's
+  `LockTakeoverRoles` includes one of the caller's roles). It is advice for a button, not
+  a permission: the takeover command still checks the record's write permission, which a
+  client reads from `GET /api/v1/auth/me`. Do not combine the two in an endpoint (the
+  page's `RecordLockService.CanTakeOverAsync` does; that is a rule an endpoint must not
+  copy).
+- **Takeover** (issue #127) is `POST /{id}/lock/take-over` with `{ "reason": "..." }`,
+  sending the type's `TakeOver*LockCommand`. A role the agency's setting leaves out is a
+  403; a missing reason a 400; a free lock or the caller's own a 422
+  (`record.lock.takeover.free`, `.own`); losing a race to another takeover or save a 409
+  (`record.lock.takeover.conflict`).
+- **The former holder** meets a lock-loss refusal (`record.lock.ownership`,
+  `record.lock.required`, `record.lock.release.denied`) on their next save, renew or
+  release; the 409 then carries `takenOver` (who, `takenAt` in UTC, the reason they gave)
+  from `GetLockTakeoverNoticeQuery`, which answers only the user the lock was taken from.
+
+## Record lifecycle, deletes and lookups by number
+
+- **Transitions are `POST /{id}/{transition}`** (`open`, `close`, `archive`, `void`,
+  `reopen`, `restore`), with a `ReasonRequest` body where the command takes a reason. They
+  go through `ApiRecordWrites.ChangeAsync`: 200 with the record read back, 204 for a role
+  that may make the change but not read the record. The aggregate decides whether the
+  transition is allowed (422 with its code) and whether it needs the lock (409).
+- **Soft delete is `DELETE /{id}`** (204), restore `POST /{id}/restore`, under the type's
+  delete permission. A deleted incident still reads, with `isDeleted` set, because the
+  incident page shows it read-only and its read model keeps it; a deleted name, location
+  or narrative is a 404 until restored. A deleted list is offered only through a paged
+  query (`GET /incidents/deleted`).
+- **Read by record number** is `GET /{type}/by-number/{recordNumber:long}`, because the
+  pages' addresses use record numbers and a client router will too.
+- **What the page fixes, the endpoint fixes.** A request parameter the page always sends
+  with one value is fixed in the endpoint and not exposed: `CloseIncidentCommand.Force`
+  is always false, so the close route takes no body at all. Check every parameter of a
+  request before exposing it, and say in the PR which ones were fixed.
+- **Route on the command's own key.** The route carries the id the command is keyed on, so
+  neither the body nor an ignored parent id chooses the record. A command keyed by a child
+  id gets the child's own route.
 
 ## Contracts
 
@@ -223,8 +264,9 @@ treat as an unknown 4xx is not breaking.
   into `web/src/api/schema.gen.ts` (`npm run gen:api`), so `npm run typecheck` in `web/` shows every screen the
   change affects (`.claude/skills/frontend-conventions/SKILL.md`).
 - **Declare what a route returns.** A handler that returns `IResult` has no response schema unless the route says
-  `.Produces<T>()` (`AuthApiEndpoints`, `IncidentApiEndpoints` get and save); without it the client's type is
-  `never`. Numbers are described as numbers only (the schema transformer in `RecordsApi.AddRecordsApi`), although
+  `.Produces<T>()` (and a route that answers 204 says `.Produces(StatusCodes.Status204NoContent)`); without it the
+  client's type is `never`. `OpenApiContractTests` fails when an operation has no success response, or a 200 or
+  201 with no schema. Numbers are described as numbers only (the schema transformer in `RecordsApi.AddRecordsApi`), although
   the server still reads a number sent as a string.
 - **Client settings.** A setting a screen needs (a timeout, a format, a required-field list) is added to
   `GetClientSettingsQuery`, read by `GET /api/v1/agency/settings`, with its code default, not given its own route.
@@ -239,7 +281,12 @@ treat as an unknown 4xx is not breaking.
   jurisdiction, enrolled in a second factor by default; `SignedInAsync` gives an
   `ApiClient` that signs in, keeps the antiforgery token and sends it on unsafe
   requests. `Problem.ReadAsync` asserts the status, the problem media type and that no
-  stack trace leaked.
+  stack trace leaked. `ApiRecords` makes records the way a client does
+  (`CreateCompleteIncidentAsync` fills what the default `IncidentRequiredFields` asks for
+  before an incident is opened) and `ApiRecords.JsonAsync` reads a body with its status.
+  `SetAgencySettingAsync` and `SetAgencyRolePermissionsAsync` set an agency's
+  settings and roles; every default role holds every read permission, so a 403 on a read
+  needs an agency role edited to drop it.
 - Every area's tests cover at least: the full workflow (create, lock, save, read back,
   release, list); the validator's 400 with its field names; 403 for a role without the
   permission; 404 for a record outside the caller's scope (another agency, or another
