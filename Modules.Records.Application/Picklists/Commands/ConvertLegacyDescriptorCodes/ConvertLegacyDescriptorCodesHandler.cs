@@ -68,6 +68,9 @@ public sealed class ConvertLegacyDescriptorCodesHandler : IRequestHandler<Conver
             var readModels = _dbContext.NameReadModels.IgnoreQueryFilters().Where(n => n.JurisdictionId == jurisdictionId);
             var history = names.SelectMany(n => n.DescriptorHistory);
 
+            // A bulk update bypasses SaveChanges: the converted names get a new content version here (1.25 PR 5), so a
+            // screen holding one from before cannot save the legacy code back over the conversion.
+            var version = Guid.NewGuid();
             switch (code.PicklistType)
             {
                 case PicklistTypes.Race:
@@ -76,12 +79,12 @@ public sealed class ConvertLegacyDescriptorCodesHandler : IRequestHandler<Conver
                         ncic.TryGetValue((PicklistTypes.Ethnicity, LegacyDescriptorCodes.HispanicEthnicity), out var hispanic))
                     {
                         await names.Where(n => n.RaceId == oldId && n.EthnicityId == null)
-                            .ExecuteUpdateAsync(s => s.SetProperty(n => n.EthnicityId, hispanic), cancellationToken);
+                            .ExecuteUpdateAsync(s => s.SetProperty(n => n.EthnicityId, hispanic).SetProperty(n => n.ContentVersion, version), cancellationToken);
                         await readModels.Where(n => n.RaceId == oldId && n.EthnicityId == null)
                             .ExecuteUpdateAsync(s => s.SetProperty(n => n.EthnicityId, hispanic), cancellationToken);
                     }
                     await names.Where(n => n.RaceId == oldId)
-                        .ExecuteUpdateAsync(s => s.SetProperty(n => n.RaceId, replacement), cancellationToken);
+                        .ExecuteUpdateAsync(s => s.SetProperty(n => n.RaceId, replacement).SetProperty(n => n.ContentVersion, version), cancellationToken);
                     await readModels.Where(n => n.RaceId == oldId)
                         .ExecuteUpdateAsync(s => s.SetProperty(n => n.RaceId, replacement), cancellationToken);
                     break;
@@ -89,7 +92,7 @@ public sealed class ConvertLegacyDescriptorCodesHandler : IRequestHandler<Conver
                 case PicklistTypes.HairColor:
                     changedNames.UnionWith(await names.Where(n => n.HairColorId == oldId).Select(n => n.Id).ToListAsync(cancellationToken));
                     await names.Where(n => n.HairColorId == oldId)
-                        .ExecuteUpdateAsync(s => s.SetProperty(n => n.HairColorId, replacement), cancellationToken);
+                        .ExecuteUpdateAsync(s => s.SetProperty(n => n.HairColorId, replacement).SetProperty(n => n.ContentVersion, version), cancellationToken);
                     await readModels.Where(n => n.HairColorId == oldId)
                         .ExecuteUpdateAsync(s => s.SetProperty(n => n.HairColorId, replacement), cancellationToken);
                     await history.Where(e => e.HairColorId == oldId)
@@ -99,7 +102,7 @@ public sealed class ConvertLegacyDescriptorCodesHandler : IRequestHandler<Conver
                 case PicklistTypes.EyeColor:
                     changedNames.UnionWith(await names.Where(n => n.EyeColorId == oldId).Select(n => n.Id).ToListAsync(cancellationToken));
                     await names.Where(n => n.EyeColorId == oldId)
-                        .ExecuteUpdateAsync(s => s.SetProperty(n => n.EyeColorId, replacement), cancellationToken);
+                        .ExecuteUpdateAsync(s => s.SetProperty(n => n.EyeColorId, replacement).SetProperty(n => n.ContentVersion, version), cancellationToken);
                     await readModels.Where(n => n.EyeColorId == oldId)
                         .ExecuteUpdateAsync(s => s.SetProperty(n => n.EyeColorId, replacement), cancellationToken);
                     await history.Where(e => e.EyeColorId == oldId)

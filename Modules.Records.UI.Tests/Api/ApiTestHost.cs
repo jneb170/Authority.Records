@@ -324,6 +324,67 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         return await command.ExecuteScalarAsync() as string;
     }
 
+    /// <summary>Test arrangement only: adds an active Texas charge to an agency's catalogue; its id.</summary>
+    public async Task<Guid> AddChargeAsync(Guid agencyId, string description = "Test charge")
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                .UseSqlite(connection).Options,
+            new FixedTenant(JurisdictionId, agencyId),
+            new NoDispatch());
+        var charge = new Modules.Records.Domain.Entities.Charge(JurisdictionId, agencyId, Modules.Records.Domain.Common.UsStates.Texas,
+            description, "Cat", "Group", "Person", $"{Random.Shared.Next(100, 999)}", Modules.Records.Domain.Common.OffenseLevel.MisdemeanorUnspecified, false);
+        db.Charges.Add(charge);
+        await db.SaveChangesAsync();
+        return charge.Id;
+    }
+
+    /// <summary>
+    /// Runs the read-model rebuild the maintenance coordinator runs for a jurisdiction, directly, as it does (it is
+    /// system maintenance, not a user's request).
+    /// </summary>
+    public async Task RebuildReadModelsAsync(Guid agencyId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        var tenant = new FixedTenant(JurisdictionId, agencyId);
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                .UseSqlite(connection).Options,
+            tenant,
+            new NoDispatch());
+        await new Modules.Records.Application.Admin.Commands.RebuildReadModels.RebuildReadModelsHandler(db, tenant)
+            .Handle(new Modules.Records.Application.Admin.Commands.RebuildReadModels.RebuildReadModelsCommand(), CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Replays every domain event stored in the outbox through the app's outbox processor, as after a restart that
+    /// finds them unprocessed: the projections run again over what they already applied.
+    /// </summary>
+    /// <returns>How many stored events the processor handled again.</returns>
+    public async Task<long> ReplayOutboxAsync()
+    {
+        await using (var connection = new SqliteConnection(AppConnection))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = "UPDATE OutboxMessages SET ProcessedOnUtc = NULL, Error = NULL";
+            await command.ExecuteNonQueryAsync();
+        }
+
+        using (var scope = Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<global::Shared.Infrastructure.Outbox.OutboxProcessor>()
+                .ProcessOutboxMessages(CancellationToken.None);
+
+        await using var counter = new SqliteConnection(AppConnection);
+        await counter.OpenAsync();
+        await using var count = counter.CreateCommand();
+        count.CommandText = "SELECT COUNT(*) FROM OutboxMessages WHERE ProcessedOnUtc IS NOT NULL";
+        return (long)(await count.ExecuteScalarAsync())!;
+    }
+
     /// <summary>The output log rows (1.7) an agency holds, of one output type.</summary>
     public async Task<long> RecordOutputCountAsync(Guid agencyId, string outputType, string outcome = "Completed")
     {

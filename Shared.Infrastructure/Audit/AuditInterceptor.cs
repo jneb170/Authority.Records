@@ -45,8 +45,11 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
 
     // What a lock acquire, renew, release or takeover writes to the record's own row, besides the
     // concurrency columns every save moves.
-    private static readonly HashSet<string> LockColumns = ["LockedByUserId", "LockedAtUtc", "LockedByAgencyId"];
-    private static readonly HashSet<string> ConcurrencyColumns = ["Version", "RowVersion"];
+    /// <summary>The lock's columns, on every lockable record (and the locking agency on a location or narrative).</summary>
+    internal static readonly IReadOnlySet<string> LockColumns = new HashSet<string> { "LockedByUserId", "LockedAtUtc", "LockedByAgencyId" };
+
+    /// <summary>The concurrency tokens and the event counter, which every save or lock step moves.</summary>
+    internal static readonly IReadOnlySet<string> ConcurrencyColumns = new HashSet<string> { "Version", "RowVersion", "ContentVersion" };
 
     private static readonly HashSet<Type> LockEventTypes =
     [

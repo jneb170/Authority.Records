@@ -196,6 +196,32 @@ public sealed class IncidentNibrsClearanceFlowTests : MasterIndexHarness
             Send(new SetExceptionalClearanceCommand(incidentId, "D", new DateOnly(2026, 7, 1), ConditionsConfirmed: true, Reason: "The victim declined to testify.")));
     }
 
+    /// <summary>
+    /// 1.25 PR 5: the Administrative Segment is saved by its own commands from the NIBRS section, never by the
+    /// incident's save, so it leaves the incident's version as it was: a user who answers cargo theft while
+    /// modifying the incident is not refused on their own next save. A change to the incident's details does move it.
+    /// </summary>
+    [Fact]
+    public async Task The_administrative_segment_leaves_the_incidents_version_as_it_was()
+    {
+        var incidentId = await RobberyAsync();
+        var original = await ContentVersionAsync(incidentId);
+
+        await Send(new SetIncidentCargoTheftCommand(incidentId, true));
+        await Send(new SetExceptionalClearanceCommand(incidentId, "D", new DateOnly(2026, 6, 16), true, "The victim declined to testify."));
+        await Send(new RemoveExceptionalClearanceCommand(incidentId, "The victim agreed to testify."));
+        Assert.Equal(original, await ContentVersionAsync(incidentId));
+
+        await SetOccurredOnAsync(incidentId, new DateTime(2026, 6, 15, 21, 30, 0));
+        Assert.NotEqual(original, await ContentVersionAsync(incidentId));
+    }
+
+    private async Task<Guid> ContentVersionAsync(Guid incidentId)
+    {
+        await using var db = CreateDb();
+        return await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incidentId).Select(i => i.ContentVersion).SingleAsync();
+    }
+
     private async Task SetOccurredOnAsync(Guid incidentId, DateTime occurredOn)
     {
         await using var db = CreateDb();
