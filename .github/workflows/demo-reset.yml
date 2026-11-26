@@ -100,7 +100,7 @@ jobs:
 
       - name: Undo the reset (the visitor check failed)
         if: failure() && steps.check.outcome == 'failure'
-        run: ssh "$SSH_TARGET" "cd '$DEPLOY_DIR' && bash -s undo-reset" < deploy/aws/run-detached.sh"
+        run: ssh "$SSH_TARGET" "cd '$DEPLOY_DIR' && bash -s undo-reset" < deploy/aws/run-detached.sh
 
       - name: Upload screenshots
         if: failure()
