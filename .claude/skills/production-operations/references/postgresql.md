@@ -340,7 +340,10 @@ The existing suites build a SQLite schema with `EnsureCreated()` and cannot see:
    SQLite and not on PostgreSQL. `CaseDisclosableItems.ActivityFingerprint` hashes
    `PerformedOnUtc` and `StruckOnUtc` **[code]**; whether a fingerprint is ever taken
    from an entity that has not been reloaded is for the specification's PR 3 to check
-   **[unverified]**.
+   **[unverified]**. For the same reason, anything that moves existing records from
+   SQLite into PostgreSQL (the plan moves none; a legacy import, 3.2, might) must
+   recompute the fingerprints stored on filings, or every disclosed activity will show
+   as changed since it was sent.
 
 ## What each environment needs
 
