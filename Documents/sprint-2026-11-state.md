@@ -320,3 +320,22 @@ what other decisions are needed: none block the sprint (theme pick, required che
   `/admin/configurations`, routed to Config; the Blazor Modify-mode one above).
 - API: record versions (optional `ExpectedVersion`, 409 on mismatch) is its PR 5, after
   arrests; tell React sessions to send it when it is on `master`.
+
+### 19:26 hourly check, and after
+
+- `master` green through #239. #257 (rule book: required checks, permissions rules, no
+  queue) merged 19:31; the conductor's branch restarts from `master` here.
+- Merged without the queue: #254 (Incidents web spec, 19:27), #260 (Names search and
+  profile, 19:30). Still free to merge: #256, #264, #261. Open in review: #266 arrests
+  API, #267 property on reports, #265 lock take-over, #263 audit pipeline.
+- Model-change hold still on, waiting for #244 (head f1df52b, in CI at 19:30).
+- **Owner decisions 19:25 to 19:30:** a deleted record of any type is hidden from users
+  without that type's delete permission (Permissions D30, in 1.3 PR 4: `incident.delete`,
+  `arrest.delete`, `citation.delete`; narratives `records.delete` plus the owner's read;
+  `name.delete`, `location.delete`, `property.delete` jurisdiction-wide; cases follow
+  their incident; mugshots to be confirmed). When PR 4 merges: tell API, Indices and the
+  React sessions the rule and the permission names.
+- Lock take-over (#265) will change an e2e assertion in the Locations and Names screens;
+  whichever PR merges second fixes it (told both sides).
+- Declined threads for the owner now also on #260 (two: profile waits for settings;
+  `?q=1.50` read as a number by the router).
