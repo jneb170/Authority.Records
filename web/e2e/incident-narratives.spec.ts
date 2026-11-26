@@ -101,3 +101,45 @@ test('leaving with unsaved narrative text asks first, and staying keeps the text
   await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
   noErrors();
 });
+
+test('a narrative another user is editing can be taken over with a reason, then edited from the newest version', async ({
+  browser,
+}) => {
+  // The holder edits a narrative, then releases the report but keeps the narrative's own lock.
+  const holder = await (await browser.newContext()).newPage();
+  await signInAsVisitor(holder);
+  await holder.goto('/app/incidents/new');
+  await holder.getByRole('textbox', { name: 'Description' }).fill(`Narrative take-over ${Date.now()}`);
+  await holder.getByRole('button', { name: /Create report/ }).click();
+  await expect(holder.getByText('You are editing')).toBeVisible();
+  const url = holder.url();
+  const add = holder.getByRole('region', { name: 'Narratives' }).getByRole('form', { name: 'Add a narrative' });
+  await add.getByRole('textbox', { name: /^Title/ }).fill('Held narrative');
+  await add.getByRole('textbox', { name: /^Narrative/ }).fill('Written by the holder.');
+  await add.getByRole('button', { name: /Add narrative/ }).click();
+  await holder.getByRole('article', { name: 'Held narrative' }).getByRole('button', { name: /Edit/ }).click();
+  const held = holder.getByRole('form', { name: /Edit the narrative/ });
+  await expect(held.getByRole('textbox', { name: /^Narrative/ })).not.toHaveAttribute('readonly', '');
+  await holder.getByRole('button', { name: /^Release/ }).click();
+  await expect(holder.getByText('You are editing')).toHaveCount(0);
+
+  // Another visitor (a Supervisor, whom the default LockTakeoverRoles allows) is refused, then takes over.
+  const taker = await (await browser.newContext()).newPage();
+  const takerErrors = watchForErrors(taker, [409]);
+  await signInAsVisitor(taker);
+  await taker.goto(url);
+  await taker.getByRole('button', { name: /^Modify/ }).click();
+  await expect(taker.getByText('You are editing')).toBeVisible();
+  await taker.getByRole('article', { name: 'Held narrative' }).getByRole('button', { name: /Edit/ }).click();
+  await taker.getByRole('button', { name: 'Take over the lock' }).click();
+  const dialog = taker.getByRole('dialog', { name: /Take over/ });
+  await dialog.getByRole('textbox', { name: /^Reason/ }).fill('Holder off shift');
+  await dialog.getByRole('button', { name: 'Take over and edit' }).click();
+
+  const editor = taker.getByRole('form', { name: /Edit the narrative/ });
+  const text = editor.getByRole('textbox', { name: /^Narrative/ });
+  await expect(text).not.toHaveAttribute('readonly', '');
+  await expect(text).toHaveValue('Written by the holder.');
+  await expect(editor.getByRole('textbox', { name: /^Title/ })).toBeFocused();
+  takerErrors();
+});
