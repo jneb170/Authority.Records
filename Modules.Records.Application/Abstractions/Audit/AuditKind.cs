@@ -1,0 +1,40 @@
+namespace Modules.Records.Application.Abstractions.Audit;
+
+/// <summary>
+/// What kind of access a MediatR request is, for the audit trail (roadmap 1.4,
+/// <c>Documents/specs/1.4-complete-audit.md</c>). Every request declares one with <see cref="AuditedAttribute"/>, and
+/// <c>AuditBehavior</c> decides from it what to record. Which kinds are recorded is fixed by the CJIS Security Policy
+/// (AU-2), not an agency setting.
+/// </summary>
+public enum AuditKind
+{
+    /// <summary>Shows one record, or part of one (its charges, narratives, people, mugshots, relationships). Needs a subject.</summary>
+    View,
+
+    /// <summary>Finds records from criteria the user typed. The criteria and the records returned are recorded.</summary>
+    Search,
+
+    /// <summary>Lists records without typed criteria: paged lists, map markers, recent activity. Filters and count are recorded.</summary>
+    List,
+
+    /// <summary>Produces a printable document of a record. Needs a subject; always writes its access row.</summary>
+    Print,
+
+    /// <summary>Sends records out of the system as a file. The response lists the records; always writes its access row.</summary>
+    Export,
+
+    /// <summary>Changes records. A success is recorded by its domain-event rows; an access row only when it wrote none.</summary>
+    Change,
+
+    /// <summary>Agency administration: users, roles, settings, picklists, charges, code tables, maintenance. Always recorded.</summary>
+    Admin,
+
+    /// <summary>Reads, verifies or acknowledges the audit log (CJIS AU-2 c (5)). Always recorded.</summary>
+    AuditRead,
+
+    /// <summary>
+    /// Picklists, the charge catalog, settings reads, lock state and renewals, counts. No criminal justice information or
+    /// person data, so only refused and failed attempts are recorded.
+    /// </summary>
+    Reference,
+}

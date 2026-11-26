@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -23,6 +24,7 @@ namespace Modules.Records.Application.PropertyItems.Queries.GetPropertyItemsPage
 /// <param name="Model">Contains on the model.</param>
 /// <param name="DescriptionContains">Contains on the description.</param>
 [RequiresPermission(Permissions.PropertyRead)]
+[Audited(AuditKind.List)]
 public sealed record GetPropertyItemsPageQuery(
     string? PropertyDescriptionCode = null,
     string? ArticleTypeCode = null,

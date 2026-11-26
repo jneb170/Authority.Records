@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -9,6 +10,7 @@ namespace Modules.Records.Application.Charges.Commands.ImportDpsNibrsMapping;
 /// the NIBRS offense code or codes DPS assigns to it.
 /// </summary>
 [RequiresPermission(Permissions.AdminCharges)]
+[Audited(AuditKind.Admin)]
 public sealed record ImportDpsNibrsMappingCommand(byte[] Content) : IRequest<DpsNibrsMappingImportResult>;
 
 /// <param name="Mapped">Current DPS rows whose NIBRS mapping was set or changed.</param>

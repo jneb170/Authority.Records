@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -12,6 +13,7 @@ namespace Modules.Records.Application.Cases.Commands.RequestCaseSuspension;
 /// approval" queue; nothing changes on the case until a supervisor approves. Returns the request id.
 /// </summary>
 [RequiresPermission(Permissions.CaseWork)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId))]
 public sealed record RequestCaseSuspensionCommand(Guid CaseId, string SuspensionReason, string Reason) : IRequest<Guid>;
 
 public sealed class RequestCaseSuspensionValidator : AbstractValidator<RequestCaseSuspensionCommand>

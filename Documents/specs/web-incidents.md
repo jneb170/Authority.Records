@@ -13,11 +13,10 @@ with the rule book's changes, and re-checks `web/openapi/v1.json` after every me
 
 - [x] **PR 1. This specification** (#254, merged 2026-11-26), by itself. Attacked by a fresh agent on 2026-11-26; its findings are
       folded in (see [Review of this specification](#review-of-this-specification)).
-- [ ] **PR 2. Start a report, location and charges** (in review). Also: the stale-save fix (untouched fields from
-      the newest read) and the server's new length limits from #241. `/app/incidents/new`; the location picker with search
-      before create; the charge picker; both on the editor too; New (button and hotkey) opens the React screen;
-      Escape inside a picker no longer triggers Release. Uses #241's response schemas (merged).
-- [ ] **PR 3. Lifecycle and readiness.** Open, close, archive, void, reopen, delete and restore; the readiness
+- [x] **PR 2. Start a report, location and charges** (#268, merged 2026-11-26). Also the stale-save fix (untouched
+      fields from the newest read) and the server's length limits from #241.
+- [ ] **PR 3. Lifecycle and readiness** (in review; follows report approval, #250: a report waiting for review
+      is read only, Open only where no approval is needed, Close once approved; the shared pickers move to `components/`). Open, close, archive, void, reopen, delete and restore; the readiness
       checklist; the status banners; the deleted list; the possible-duplicate warning on create and on a draft;
       `/app/incidents/by-number/{n}`; the Relationships view if slice F has landed, else a classic link. #241 merged.
 - [ ] **PR 4. Narratives.** List, add, edit under the narrative's own lock, delete; supplements shown, never
@@ -59,7 +58,8 @@ PRs 3 to 6 follow whichever endpoints merge first; the order above is the prefer
 | Report persons, relationships, the map key | 1.25 slice F | planned |
 | The case on an incident | 1.25 slice D | planned |
 | NIBRS view, administrative segment, clearance | 1.2 PR 6 (NIBRS track) | planned |
-| Submit, approve, return, amend, the frozen state | 1.1 PR 4 (Incidents track) | planned |
+| Submit, approve, return, withdraw, the review queues | 1.1 PR 4 (Incidents track) | on `master` (#279); the screens are 1.1's (PR 5b) |
+| Whether the agency requires report approval now, and what this user may do in review | `GET /incidents/{id}/review` (`approvalRequired`, `actions`) | on `master` (#279) |
 
 ## Screens
 
@@ -200,8 +200,9 @@ Workflow improvements over the page:
   first refusal and say which step failed.
 - After each transition the record and readiness are read again, and a success message that names what happened
   ("Report opened.") takes the focus.
-- **The deleted list**: a "Show deleted" toggle on the list for `incident.delete` (`?deleted=true` in the URL,
-  `GET /incidents/deleted`), with Restore on each row.
+- **The deleted list**: a "Show deleted reports" link on the list for `incident.delete` (`?deleted=true` in the URL,
+  `GET /incidents/deleted`). A row opens the report, whose lifecycle bar offers Restore (the list's rows are links,
+  so a button inside one is not offered).
 - **The possible-duplicate warning** (`POST /incidents/possible-duplicates`) runs on create (CFS number, location,
   occurred on) and on a draft in edit mode, as `IncidentDuplicateWarning` does, after the input settles. It warns
   and never blocks, except that Create report with matches on screen asks once ("It is a different call, or I have
@@ -267,6 +268,7 @@ way, this item leaves the hooks 1.1 needs, so it does not edit this item's compo
 
 | Question | Decision | Why |
 |---|---|---|
+| How the editor knows whether the agency requires approval, which a report's `reviewStatus` cannot say (a new draft is `NotSubmitted` either way) | One place, `review/approval.ts`, answers `required` or `off` from the report's review (`GET /incidents/{id}/review`, `approvalRequired`), and `unknown` until it answers, which follows the recommended default (no Open on a draft). Where review is off, Open and Close follow the status alone. The banners say only what is true under the answer, and promise no screen that does not exist: submitting is 1.1's, and an author who may approve their own reports is sent to the classic Open, which approves and opens it | The server decides at open and close time from the setting, so the screen asks the server rather than guess (#282 review) |
 | Create page or the editor in a "new" state | A create screen with the first page of the report, handing over to the editor, which takes the lock | The API creates a draft without time, place or charges; one screen for both states would mix a record that does not exist with its lock |
 | Time, place and charges on create | Entered on create, saved by an unlocked `PUT` right after the `POST` (a Draft needs no lock) | Enter once |
 | A failure after the create | Never repeat the create; open the report, hand the values over in memory | Never create twice, never lose typed values, nothing in browser storage |

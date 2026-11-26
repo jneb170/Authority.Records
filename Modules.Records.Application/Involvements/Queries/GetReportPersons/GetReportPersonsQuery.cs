@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.DTOs;
@@ -10,4 +11,9 @@ namespace Modules.Records.Application.Involvements.Queries.GetReportPersons;
 /// of its linked arrests and citations. Another agency's report returns nothing (issue #118).
 /// </summary>
 [RequiresPermission(Permissions.RecordsRead)]
-public sealed record GetReportPersonsQuery(string OwnerType, Guid OwnerId) : IRequest<ReportPersonsDto>;
+[Audited(AuditKind.View)]
+public sealed record GetReportPersonsQuery(string OwnerType, Guid OwnerId) : IRequest<ReportPersonsDto>, IAuditSubjectSource
+{
+    /// <summary>The record whose people are shown (roadmap 1.4); its type is in the request.</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.FromOwnerType(OwnerType), OwnerId)];
+}

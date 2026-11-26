@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -15,9 +16,10 @@ namespace Modules.Records.Application.PropertyItems.Queries.FindPropertyMatches;
 /// Writes nothing. The candidates carry no numbers, and <see cref="ToString"/> hides them from logs.
 /// </summary>
 [RequiresPermission(Permissions.PropertyRead)]
+[Audited(AuditKind.Search)]
 public sealed record FindPropertyMatchesQuery(
-    string? SerialNumber = null,
-    string? OwnerAppliedNumber = null,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.SerialNumber)] string? SerialNumber = null,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.SerialNumber)] string? OwnerAppliedNumber = null,
     string? Make = null,
     string? GunMakeCode = null,
     string? PropertyDescriptionCode = null,

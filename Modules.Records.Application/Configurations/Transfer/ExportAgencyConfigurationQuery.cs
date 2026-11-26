@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
@@ -14,10 +15,11 @@ namespace Modules.Records.Application.Configurations.Transfer;
 /// </summary>
 /// <remarks>
 /// A stored value the rules now refuse (shown as Refused on the settings page) is left out, so the file holds only
-/// values an import accepts; the other agency gets the default instead. Not audited yet: an export saves nothing, and
-/// auditing reads is roadmap 1.4's.
+/// values an import accepts; the other agency gets the default instead. Audited as an administrative read (roadmap 1.4):
+/// always recorded, and refused when its row cannot be written.
 /// </remarks>
 [RequiresPermission(Permissions.AdminConfig)]
+[Audited(AuditKind.Admin)]
 public sealed record ExportAgencyConfigurationQuery : IRequest<AgencyConfigurationDocument>;
 
 public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAgencyConfigurationQuery, AgencyConfigurationDocument>

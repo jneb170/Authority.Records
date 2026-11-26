@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -15,7 +16,8 @@ namespace Modules.Records.Application.Names.DriversLicenseScan;
 /// </para>
 /// </summary>
 [RequiresPermission(Permissions.NameWrite)]
-public sealed record ReadDriversLicenseScanQuery(string? Payload) : IRequest<DriversLicenseScanDto>
+[Audited(AuditKind.Reference)]
+public sealed record ReadDriversLicenseScanQuery([property: AuditRedact(AuditMask.Omit)] string? Payload) : IRequest<DriversLicenseScanDto>
 {
     /// <summary>Never prints the scan, so the query is safe in a log or exception message.</summary>
     public override string ToString() =>
