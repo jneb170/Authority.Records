@@ -22,6 +22,10 @@ namespace Authority.Records.Testing;
 /// Nothing is left out by field name, so a field added later is checked as soon as it exists. A
 /// fixed value that happens to contain a fragment (a count of 3212 against area number 212) fails
 /// on every run, not at random, and the message names its path: choose another test number then.
+/// A number whose value is random (elapsed milliseconds, ticks) would fail at random again, as a
+/// random string other than those shapes would: keep such values out of what is checked, or
+/// teach this class their shape. Numbers are matched as written, so a fragment spelt as
+/// <c>1.234e3</c> is not caught.
 /// </para>
 /// <para>Also compiled into Modules.Records.Domain.Tests (a linked file).</para>
 /// </summary>
