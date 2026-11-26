@@ -16,13 +16,12 @@ Keep this list current. A restarted session picks up from the first unchecked li
 
 - [x] **PR 1: this specification** (#252, merged 2026-11-26), by itself. Attacked by a fresh
       agent on 2026-11-26; its 13 findings are folded in.
-- [ ] **PR 2: list, record and edit.** `/app/locations` (search, filters, sort and paging in
-      the URL) and `/app/locations/$locationId` (every field the Blazor page shows; Modify,
-      Save and Release under the record lock; links to the classic page for what the API
-      cannot do yet); the navigation entry moves to `to`; the router line; Vitest,
-      Playwright and the axe crawl entries.
-- [ ] **PR 3: new location.** `/app/locations/new` with the possible-match check and
-      "Save and new"; New (Alt+N) on the list and the record opens it; tests.
+- [x] **PR 2: list, record, edit and new** (#256). `/app/locations` (search, filters, sort
+      and paging in the URL), `/app/locations/$locationId` (every field the Blazor page shows;
+      Modify, Save and Release under the record lock; links to the classic page for what the
+      API cannot do yet) and `/app/locations/new` (the possible-match check, "Save and
+      new"); the navigation entry moves to `to`; the router line; Vitest, Playwright and the
+      axe crawl entries. The planned PR 3 (new location) was folded into this PR.
 - [ ] **PR 4: the map**, once the API serves the map key and start point (see
       [API gaps](#api-gaps)). Until then the screens show the marked gap below.
 - [ ] **Item finished**: `ARCHITECTURE.md`, the conventions skill if a pattern changed,
@@ -166,7 +165,7 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
   else is a `ProblemMessage`, the edits kept on screen (a 409 names the holder when the 409
   does; a 404, the location deleted in the classic view meanwhile, says so).
 
-### New: `/app/locations/new` (PR 3)
+### New: `/app/locations/new`
 
 - `location.write` only; without it the screen says so and links back to the list.
 - The same sections, editable from the start, no lock. **State defaults** to the agency's
@@ -175,8 +174,9 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
 - **Search before create** (`rms-data-entry`: duplicate master records are the most
   expensive data-quality problem). When the user leaves the street name or city field, or
   the map fills them, and both have a value, the screen asks `GET /locations` with
-  `addressContains` set to the street name with any leading direction and trailing street
-  type or post-direction stripped (`parseStreet`, below), plus `city`, five rows, and shows
+  `addressContains` set to the street number and the street name, the name with any leading
+  direction and trailing street type or post-direction stripped (`parseStreet`, below), plus
+  `city`, five rows, and shows
   "Already in the index" with each match's street line, city and record #, each a link that
   opens it. One request per field exit, never per keystroke. It never blocks the create (two
   units at one address are separate records). The panel is a labelled region with a polite

@@ -1,11 +1,11 @@
 // One location of the Master Location Index, read and edited under its lock, as LocationDetails.razor does
 // (Documents/specs/web-locations.md). Delete, restore, lock takeover and the related-records view are not in the API
-// yet; for those the screen links to the classic page, and only for users the server would let do them.
+// yet; for those the screen links to the classic page, and only for users who hold the permission the server checks.
 import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useBlocker } from '@tanstack/react-router';
+import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
 import { ExternalLink, Network } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
@@ -31,6 +31,7 @@ import {
   type Location,
 } from './api';
 import { cityLine, streetLine } from './address';
+import { takeCreatedNotice } from './createdNotice';
 import { LocationFields } from './LocationFields';
 import {
   locationFormSchema,
@@ -53,16 +54,26 @@ export function LocationScreen({ id }: { id: string }) {
   });
   // The lock timeout, zone and clock are the agency's: the screen waits for them rather than guess.
   const { data: settings, error: settingsError } = useAgencySettings();
+  const notFound = error instanceof ApiProblem && error.code === ProblemCodes.notFound;
+  // Once the location is on screen, a failed re-read (on focus, after a lock step) must not unmount the editor and
+  // lose unsaved edits on a weak connection: it is shown above the form instead (LocationEditor).
+  if (location && settings) return <LocationEditor location={location} settings={settings} refreshError={error} />;
   // A location in another jurisdiction, deleted, or never there is a 404 (GetLocationByIdQuery answers null).
-  if (!uuid.test(id) || (error instanceof ApiProblem && error.code === ProblemCodes.notFound))
-    return <LocationNotFound />;
+  if (!uuid.test(id) || notFound) return <LocationNotFound />;
   if (error) return <ProblemMessage error={error} action="Could not load the location" />;
   if (settingsError) return <ProblemMessage error={settingsError} action="Could not load your agency's settings" />;
-  if (!location || !settings) return <p aria-busy="true">Loading the location…</p>;
-  return <LocationEditor location={location} settings={settings} />;
+  return <p aria-busy="true">Loading the location…</p>;
 }
 
-function LocationEditor({ location, settings }: { location: Location; settings: AgencySettings }) {
+function LocationEditor({
+  location,
+  settings,
+  refreshError,
+}: {
+  location: Location;
+  settings: AgencySettings;
+  refreshError: unknown;
+}) {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
   const zone = settings.timeZoneId;
@@ -78,6 +89,9 @@ function LocationEditor({ location, settings }: { location: Location; settings: 
   const [saveError, setSaveError] = useState<unknown>();
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
+  const navigate = useNavigate();
+  // "Location #n created." when the new-location form has just opened this record (read once).
+  const [createdNumber] = useState(() => takeCreatedNotice(location.id));
   const [failedSubmits, setFailedSubmits] = useState(0);
 
   const defaults = useMemo(() => locationValues(location), [location]);
@@ -148,8 +162,7 @@ function LocationEditor({ location, settings }: { location: Location; settings: 
   };
 
   const bindings = useShortcuts({
-    // Creating moves to React with the next slice; until then New opens the classic page.
-    new: canEdit && !editing ? () => window.location.assign('/locations/create') : undefined,
+    new: canEdit && !editing ? () => void navigate({ to: '/locations/new' }) : undefined,
     modify: canEdit && !editing && !heldByOther ? () => void lock.startEditing() : undefined,
     save: editing && !formState.isSubmitting ? () => void submit() : undefined,
     release: editing ? () => void release() : undefined,
@@ -200,10 +213,13 @@ function LocationEditor({ location, settings }: { location: Location; settings: 
         }
         actions={
           <>
-            <a className={styles.secondaryLink} href={`${classic}/relationships`}>
-              <Network aria-hidden="true" />
-              Related records
-            </a>
+            {/* GetRecordRelationshipsQuery needs records.read, which a customised role may leave out. */}
+            {hasPermission(user, Permissions.recordsRead) && (
+              <a className={styles.secondaryLink} href={`${classic}/relationships`}>
+                <Network aria-hidden="true" />
+                Related records
+              </a>
+            )}
             <a className={styles.secondaryLink} href={classic}>
               <ExternalLink aria-hidden="true" />
               Open in the classic view
@@ -212,6 +228,21 @@ function LocationEditor({ location, settings }: { location: Location; settings: 
         }
       />
 
+      {refreshError !== null && refreshError !== undefined && (
+        <ProblemMessage
+          error={refreshError}
+          action={
+            refreshError instanceof ApiProblem && refreshError.code === ProblemCodes.notFound
+              ? 'This location is no longer in your index (deleted, or out of your jurisdiction). What is on screen is the last copy read'
+              : 'Could not refresh the location. What is on screen is the last copy read'
+          }
+        />
+      )}
+      {createdNumber !== undefined && !saved && (
+        <StatusMessage kind="success" dismissible>
+          Location #{createdNumber} created.
+        </StatusMessage>
+      )}
       {saved && !editing && (
         <StatusMessage kind="success" dismissible>
           Saved.
@@ -232,7 +263,8 @@ function LocationEditor({ location, settings }: { location: Location; settings: 
         holder={holder}
         canEdit={canEdit}
         isSaving={formState.isSubmitting}
-        classicHref={heldByOther ? classic : undefined}
+        // Takeover (in the classic view until the API has it) needs location.write, and the agency's takeover roles.
+        classicHref={heldByOther && canEdit ? classic : undefined}
         onRelease={() => void release()}
         shortcuts={{
           modify: showBinding(bindings?.modify),

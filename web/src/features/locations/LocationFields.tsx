@@ -77,7 +77,14 @@ export function LocationFields({ formId, control, isReadOnly, loaded }: Location
           {citySection.title}
         </h2>
         <div className={styles.cityGrid}>
-          <FormTextField {...common} name="city" label={city.city} isRequired maxLength={100} />
+          <FormTextField
+            {...common}
+            name="city"
+            label={city.city}
+            isRequired
+            maxLength={100}
+            className={styles.cityName}
+          />
           <PicklistField
             {...common}
             name="stateId"
@@ -131,8 +138,9 @@ export function LocationFields({ formId, control, isReadOnly, loaded }: Location
         <h2 id={`${formId}-sec-map`} className={styles.cardTitle}>
           Map
         </h2>
-        {/* GAP (Documents/specs/web-locations.md, "The map"): the map needs the agency's Maps key and start point
-            from GET /api/v1/agency/settings, which the API does not carry yet. */}
+        {/* GAP (Documents/specs/web-locations.md, "The map" and "API gaps"): the map needs the jurisdiction's Maps
+            key and the agency's start point, served to location.read holders on a route of their own (not on
+            /agency/settings, which every role reads). The API does not serve them yet. */}
         <StatusMessage kind="info">
           The map is not in the new interface yet. To see this place on a map or pick it from one, open the classic
           view.

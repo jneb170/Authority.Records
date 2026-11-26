@@ -35,10 +35,8 @@ export function LocationListScreen({ params }: { params: LocationListParams }) {
 
   const update = (change: Partial<LocationListParams>) => void navigate({ search: (prev) => ({ ...prev, ...change }) });
 
-  // Creating moves to React with the next slice (Documents/specs/web-locations.md); until then New opens the
-  // classic page, as the incident list does.
   const bindings = useShortcuts({
-    new: canCreate ? () => window.location.assign('/locations/create') : undefined,
+    new: canCreate ? () => void navigate({ to: '/locations/new' }) : undefined,
   });
 
   const columns: DataColumn<Location>[] = [
@@ -91,11 +89,11 @@ export function LocationListScreen({ params }: { params: LocationListParams }) {
         }
         actions={
           canCreate && (
-            <a className={styles.primaryLink} href="/locations/create">
+            <Link className={styles.primaryLink} to="/locations/new">
               <Plus aria-hidden="true" />
               New location
               {bindings && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}
-            </a>
+            </Link>
           )
         }
       />
@@ -167,7 +165,7 @@ function Filters({ params, onApply }: { params: LocationListParams; onApply: (f:
   const set = (change: Partial<FilterValues>) => setValues((v) => ({ ...v, ...change }));
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    // Blank text is no filter; the server trims nothing, so send what was typed or nothing.
+    // Blank text is no filter, and spaces around a value are no part of it (the server trims them too).
     const clean = (s: string | undefined) => (s && s.trim() ? s.trim() : undefined);
     onApply({
       q: clean(values.q),

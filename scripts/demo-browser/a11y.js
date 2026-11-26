@@ -40,7 +40,7 @@ const VIEWPORTS = [{ name: 'desktop', width: 1280, height: 800 }, { name: 'phone
 
 // { route, modify?: true, admin?: true, who?: 'anon', clicks?: [selector...], as?: 'label' }. clicks open
 // a dialog or inline form before the check; who: 'anon' checks the page signed out. Record numbers are the fresh-database seed (see run-demo skill).
-// A row of the React incident list whose record nobody holds, so Modify can take the lock.
+// A row of a React list (incidents, locations) whose record nobody holds, so Modify can take the lock.
 const APP_FREE_ROW = '[role="row"][data-href]:has-text("Not locked")';
 const DEFAULT_PAGES = [
   { route: '/' },
@@ -74,6 +74,7 @@ const DEFAULT_PAGES = [
     { route: '/app/locations', dark },
     { route: '/app/locations', clicks: [APP_FREE_ROW], as: 'location', dark },
     { route: '/app/locations', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'location editing', dark },
+    { route: '/app/locations/new', dark },
   ]),
 ];
 

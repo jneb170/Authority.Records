@@ -42,6 +42,11 @@ describe('list search parameters', () => {
     expect(withDefaults(locationListSearch.parse({}))).toEqual({ sort: 'num', desc: true, page: 1, size: 50 });
   });
 
+  it('drops a filter longer than the server accepts rather than fail the list', () => {
+    const s = locationListSearch.parse({ q: 'x'.repeat(201), city: 'Plano', zip: '12345678901' });
+    expect(withDefaults(s)).toEqual({ city: 'Plano', sort: 'num', desc: true, page: 1, size: 50 });
+  });
+
   it('drops bad values and keeps numbers typed into text filters as text', () => {
     const s = locationListSearch.parse({ q: 4521, zip: 75074, state: 'TX', sort: 'nope', page: 0, size: 7 });
     expect(withDefaults(s)).toEqual({ q: '4521', zip: '75074', sort: 'num', desc: true, page: 1, size: 50 });

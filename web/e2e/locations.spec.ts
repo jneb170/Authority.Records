@@ -87,6 +87,7 @@ test('a location another user is editing is read only and says so', async ({ bro
 });
 
 test('releasing with unsaved changes asks first, and Cancel keeps them', async ({ page }) => {
+  const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
   await openLocations(page);
   await openFreeLocation(page, 2);
@@ -101,6 +102,7 @@ test('releasing with unsaved changes asks first, and Cancel keeps them', async (
   await page.getByRole('button', { name: /^Release/ }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Discard and release' }).click();
   await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
+  noErrors();
 });
 
 test('an address that is not a location is said to be not found', async ({ page }) => {
@@ -109,4 +111,62 @@ test('an address that is not a location is said to be not found', async ({ page 
   await expect(page.getByRole('heading', { level: 1, name: 'Location not found' })).toBeVisible();
   await page.goto('/app/locations/not-an-id');
   await expect(page.getByRole('heading', { level: 1, name: 'Location not found' })).toBeVisible();
+});
+
+test('a new location: the index is searched first, then Save and new keeps the city for the next one', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await openLocations(page);
+  await page.keyboard.press('Alt+n');
+  await expect(page.getByRole('heading', { level: 1, name: 'New location' })).toBeVisible();
+
+  // The seeded index has 1200 E 15th St in Plano: typing it shows the existing records before anything is created.
+  await page.getByRole('textbox', { name: /Street #/ }).fill('1200');
+  await page.getByRole('textbox', { name: /Street name/ }).fill('E 15th Street');
+  await page.getByRole('textbox', { name: /^City/ }).fill('Plano');
+  await page.getByRole('textbox', { name: /^ZIP/ }).focus();
+  const matches = page.getByRole('region', { name: 'Already in the index' });
+  await expect(matches.getByRole('status')).toContainText('may be this one');
+  await expect(matches.getByRole('link', { name: /1200 E 15th St/ }).first()).toBeVisible();
+
+  // A different unit at that address is still its own record.
+  const unit = `Unit ${Date.now() % 100000}`;
+  await page.getByRole('textbox', { name: /Apt \/ suite/ }).fill(unit);
+  await page.getByRole('button', { name: /^Save and new/ }).click();
+  await expect(page.getByText(/Location #\d+/).first()).toBeVisible();
+  await expect(page.getByRole('textbox', { name: /^City/ })).toHaveValue('Plano');
+  await expect(page.getByRole('textbox', { name: /Street name/ })).toHaveValue('');
+  await expect(page.getByRole('textbox', { name: /Street #/ })).toBeFocused();
+
+  // Only carried-over values on the form: leaving does not ask.
+  await page.getByRole('link', { name: 'Locations', exact: true }).first().click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Locations' })).toBeVisible();
+  noErrors();
+});
+
+test('a new location from the keyboard alone opens the record it created', async ({ page }) => {
+  await signInAsVisitor(page);
+  await page.goto('/app/locations/new');
+  await expect(page.getByRole('heading', { level: 1, name: 'New location' })).toBeVisible();
+  const street = `Keyboard ${Date.now() % 100000}`;
+  await page.getByRole('textbox', { name: /Street name/ }).focus();
+  await page.keyboard.type(street);
+  await page.getByRole('textbox', { name: /^City/ }).focus();
+  await page.keyboard.type('Plano');
+  await page.keyboard.press('Alt+s');
+  await expect(page.getByRole('heading', { level: 1, name: street })).toBeVisible();
+  await expect(page.getByText(/Location #\d+ created\./)).toBeVisible();
+});
+
+test('leaving a new location with entered data asks first', async ({ page }) => {
+  await signInAsVisitor(page);
+  await page.goto('/app/locations/new');
+  await page.getByRole('textbox', { name: /Street name/ }).fill('Half typed');
+  await page.getByRole('button', { name: /^Cancel/ }).click();
+  const dialog = page.getByRole('alertdialog', { name: 'Leave without saving?' });
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('textbox', { name: /Street name/ })).toHaveValue('Half typed');
 });

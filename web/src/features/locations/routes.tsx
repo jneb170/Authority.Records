@@ -3,6 +3,7 @@
 import { createRoute } from '@tanstack/react-router';
 import { signedInRoute } from '../../routes/base';
 import { LocationListScreen } from './LocationListScreen';
+import { LocationNewScreen } from './LocationNewScreen';
 import { LocationScreen } from './LocationScreen';
 import { locationListSearch, withDefaults } from './listSearch';
 
@@ -15,6 +16,13 @@ const list = createRoute({
   },
 });
 
+// A static segment: the router ranks it before $locationId.
+const create = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/locations/new',
+  component: LocationNewScreen,
+});
+
 const detail = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/locations/$locationId',
@@ -24,4 +32,4 @@ const detail = createRoute({
   },
 });
 
-export const locationRoutes = [list, detail] as const;
+export const locationRoutes = [list, create, detail] as const;

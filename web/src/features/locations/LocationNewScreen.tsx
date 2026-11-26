@@ -1,0 +1,253 @@
+// A new location for the Master Location Index, as LocationCreate.razor, with two workflow changes
+// (Documents/specs/web-locations.md, "New"): the index is searched for the address before it is created, and
+// "Save and new" keeps a clerk entering a batch of addresses on the form. No lock: nothing exists yet.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
+import { FilePlus2, Save, X } from 'lucide-react';
+import { useAgencySettings } from '../../api/agency';
+import { Permissions } from '../../auth/permissions';
+import { hasPermission, useCurrentUser } from '../../auth/session';
+import { Button } from '../../components/Button';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { ErrorSummary, Form, applyServerErrors, fieldId, serverFieldKey } from '../../components/form';
+import { PageHeader } from '../../components/PageHeader';
+import { ProblemMessage } from '../../components/ProblemMessage';
+import { StatusMessage } from '../../components/StatusMessage';
+import { showBinding, useShortcuts } from '../../layout/shortcuts';
+import { LocationPicklists, createLocation, locationKeys, picklistQuery } from './api';
+import { setCreatedNotice } from './createdNotice';
+import { LocationFields } from './LocationFields';
+import {
+  locationFormSchema,
+  locationLabels,
+  locationServerFields,
+  locationValues,
+  toLocationRequest,
+  type LocationFormValues,
+} from './locationForm';
+import { PossibleMatches, matchQuery, type MatchCriteria } from './PossibleMatches';
+import styles from './locations.module.css';
+
+const formId = 'new-location';
+
+export function LocationNewScreen() {
+  const user = useCurrentUser();
+  const { data: settings, error: settingsError } = useAgencySettings();
+  const states = useQuery(picklistQuery(LocationPicklists.state));
+  useEffect(() => {
+    document.title = 'New location — Authority Records';
+  }, []);
+
+  // Mirrors [RequiresPermission(location.write)] on CreateLocationCommand; the server still decides.
+  if (!hasPermission(user, Permissions.locationWrite)) {
+    return (
+      <>
+        <PageHeader eyebrow="Master Location Index" title="New location" />
+        <StatusMessage kind="info">Your role can read locations but not create them.</StatusMessage>
+        <Link to="/locations" search={{}}>
+          Back to locations
+        </Link>
+      </>
+    );
+  }
+  if (settingsError) return <ProblemMessage error={settingsError} action="Could not load your agency's settings" />;
+  // The state defaults to the agency's own, so wait for the states (or their refusal) and the settings.
+  if (!settings || states.isPending) return <p aria-busy="true">Loading the form…</p>;
+  const agencyState = states.data?.find((s) => s.value.toLowerCase() === settings.state.toLowerCase())?.id ?? '';
+  return <NewLocationForm agencyStateId={agencyState} />;
+}
+
+function NewLocationForm({ agencyStateId }: { agencyStateId: string }) {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const blank = useMemo(() => ({ ...locationValues(), stateId: agencyStateId }), [agencyStateId]);
+  const form = useForm<LocationFormValues>({
+    resolver: zodResolver(locationFormSchema),
+    shouldFocusError: false,
+    defaultValues: blank,
+  });
+  const { control, handleSubmit, reset, formState, getValues } = form;
+
+  const [saveError, setSaveError] = useState<unknown>();
+  const [unplaced, setUnplaced] = useState<string[]>([]);
+  const [failedSubmits, setFailedSubmits] = useState(0);
+  const [created, setCreated] = useState<{ recordNumber?: number | undefined; id?: string | undefined }>();
+  const [criteria, setCriteria] = useState<MatchCriteria>({ streetNumber: '', streetAddress: '', city: '' });
+  const leaving = useRef(false);
+
+  const directions = useQuery(picklistQuery(LocationPicklists.direction)).data ?? [];
+  const streetTypes = useQuery(picklistQuery(LocationPicklists.streetType)).data ?? [];
+  const match = matchQuery(criteria, directions, streetTypes);
+
+  // The possible-match check runs when the user leaves a field that names the street or the city (a focusout
+  // listener on the fields' container, which takes no input of its own).
+  const fields = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const container = fields.current;
+    if (!container) return;
+    const onFieldExit = (event: FocusEvent) => {
+      const name = (event.target as HTMLInputElement | null)?.name;
+      if (name === 'streetNumber' || name === 'streetAddress' || name === 'city') {
+        const { streetNumber, streetAddress, city } = getValues();
+        setCriteria({ streetNumber, streetAddress, city });
+      }
+    };
+    container.addEventListener('focusout', onFieldExit);
+    return () => container.removeEventListener('focusout', onFieldExit);
+  }, [getValues]);
+
+  const save = (then: 'open' | 'new') =>
+    handleSubmit(
+      async (values) => {
+        setSaveError(undefined);
+        setUnplaced([]);
+        setCreated(undefined);
+        try {
+          const { location, recordNumber } = await createLocation(toLocationRequest(values));
+          await queryClient.invalidateQueries({ queryKey: locationKeys.all });
+          if (then === 'open' && location) {
+            leaving.current = true;
+            setCreatedNotice(location.id, location.recordNumber);
+            await navigate({ to: '/locations/$locationId', params: { locationId: location.id } });
+            return;
+          }
+          // Save and new, or a create the role may not read back: a fresh form for the next address. A batch is
+          // usually one city, so city, state and country carry over, as the new form's defaults (not as edits).
+          const next = { ...locationValues(), city: values.city, stateId: values.stateId, countryId: values.countryId };
+          reset(next);
+          setCriteria({ streetNumber: '', streetAddress: '', city: '' });
+          setCreated({ recordNumber: location?.recordNumber ?? recordNumber, id: location?.id });
+          document.getElementById(fieldId(formId, 'streetNumber'))?.focus();
+        } catch (e) {
+          const { handled, unplaced: rest } = applyServerErrors(
+            e,
+            form,
+            (n) => locationServerFields[serverFieldKey(n)],
+          );
+          if (handled) {
+            setUnplaced(rest);
+            setFailedSubmits((n) => n + 1);
+          } else {
+            setSaveError(e);
+          }
+        }
+      },
+      () => setFailedSubmits((n) => n + 1),
+    )();
+
+  const cancel = () => void navigate({ to: '/locations', search: {} });
+
+  const bindings = useShortcuts({
+    save: formState.isSubmitting ? undefined : () => void save('open'),
+    new: formState.isSubmitting ? undefined : () => void save('new'),
+    release: cancel,
+  });
+
+  // Read during render: React Hook Form computes isDirty only for a form that reads it.
+  const entered = formState.isDirty;
+  const blocker = useBlocker({
+    shouldBlockFn: () => entered && !leaving.current,
+    enableBeforeUnload: () => entered && !leaving.current,
+    withResolver: true,
+  });
+
+  return (
+    <>
+      <nav aria-label="Breadcrumb" className={styles.breadcrumb}>
+        <ol>
+          <li>
+            <Link to="/locations" search={{}}>
+              Locations
+            </Link>
+          </li>
+          <li aria-current="page">New location</li>
+        </ol>
+      </nav>
+      <PageHeader
+        eyebrow="Master Location Index"
+        title="New location"
+        meta="A verified address for incidents, arrests, citations and names. Search the index first: the form shows addresses it already has."
+      />
+
+      {created && (
+        <StatusMessage kind="success" dismissible>
+          {created.id ? (
+            <>
+              <Link to="/locations/$locationId" params={{ locationId: created.id }}>
+                Location #{created.recordNumber}
+              </Link>{' '}
+              created. Enter the next one.
+            </>
+          ) : (
+            `Location${created.recordNumber ? ` #${created.recordNumber}` : ''} created.`
+          )}
+        </StatusMessage>
+      )}
+      {saveError !== undefined && (
+        <ProblemMessage
+          error={saveError}
+          action="Could not create the location"
+          onDismiss={() => setSaveError(undefined)}
+        />
+      )}
+
+      <ErrorSummary
+        formId={formId}
+        errors={formState.errors}
+        labels={locationLabels}
+        other={unplaced}
+        submitCount={failedSubmits}
+      />
+
+      <div className={styles.layout}>
+        <Form
+          id={formId}
+          label="New location"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save('open');
+          }}
+          className={styles.column}
+        >
+          {/* Leaving the street or city field runs the possible-match check (PossibleMatches.tsx). */}
+          <div ref={fields} className={styles.column}>
+            <LocationFields formId={formId} control={control} isReadOnly={false} loaded={blank} />
+          </div>
+          <div className={styles.formActions}>
+            <Button type="submit" variant="primary" isDisabled={formState.isSubmitting}>
+              <Save aria-hidden="true" />
+              Save
+              {bindings && <kbd aria-hidden="true">{showBinding(bindings.save)}</kbd>}
+            </Button>
+            <Button variant="secondary" isDisabled={formState.isSubmitting} onPress={() => void save('new')}>
+              <FilePlus2 aria-hidden="true" />
+              Save and new
+              {bindings && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}
+            </Button>
+            <Button variant="quiet" onPress={cancel}>
+              <X aria-hidden="true" />
+              Cancel
+              {bindings && <kbd aria-hidden="true">{showBinding(bindings.release)}</kbd>}
+            </Button>
+          </div>
+        </Form>
+        <aside className={styles.matchesAside}>
+          <PossibleMatches query={match} />
+        </aside>
+      </div>
+
+      <ConfirmDialog
+        isOpen={blocker.status === 'blocked'}
+        title="Leave without saving?"
+        confirmLabel="Leave"
+        onCancel={() => blocker.reset?.()}
+        onConfirm={() => blocker.proceed?.()}
+      >
+        The location you have entered is not saved. Leaving discards it.
+      </ConfirmDialog>
+    </>
+  );
+}
