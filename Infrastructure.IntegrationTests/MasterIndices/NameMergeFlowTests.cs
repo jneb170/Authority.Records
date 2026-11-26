@@ -190,6 +190,35 @@ public sealed class NameMergeFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task Preview_WithholdsTheCountsOfRecordTypesTheReviewerCannotRead()
+    {
+        // Access review, roadmap 1.3: a count of a type the reviewer cannot read is null, never 0, which would say none.
+        var a = await CreateNameAsync("Carter", "Marcus", Dob);
+        var b = await CreateNameAsync("Karter", "Marcus", Dob);
+        await CreateArrestAsync(b, AgencyA);
+
+        var full = (await Send(new GetNameMergePreviewQuery(await NumberOf(a), await NumberOf(b))))!;
+        Assert.Equal(((int?)1, (int?)0, (int?)0, (int?)0, (int?)0),
+            (full.Second.Arrests, full.Second.Citations, full.Second.Filings, full.Second.Involvements, full.Second.NibrsSegments));
+
+        // A reviewer who reads names and citations only: arrests, cases and incidents are withheld, and with them the
+        // involvements on incidents and arrests. Involvements on citations remain readable.
+        ActWith(new HashSet<string>([Permissions.NameMerge, Permissions.NameRead, Permissions.CitationRead]));
+        var limited = (await Send(new GetNameMergePreviewQuery(await NumberOf(a), await NumberOf(b))))!;
+        foreach (var side in new[] { limited.First, limited.Second })
+        {
+            Assert.Equal(((int?)null, (int?)0, (int?)null, (int?)0, (int?)null),
+                (side.Arrests, side.Citations, side.Filings, side.Involvements, side.NibrsSegments));
+        }
+
+        // With no report type readable, involvements are withheld too.
+        ActWith(new HashSet<string>([Permissions.NameMerge, Permissions.NameRead]));
+        var none = (await Send(new GetNameMergePreviewQuery(await NumberOf(a), await NumberOf(b))))!;
+        Assert.Equal(((int?)null, (int?)null), (none.Second.Citations, none.Second.Involvements));
+        ActWith(null);
+    }
+
+    [Fact]
     public async Task Merge_LeavesAnInvolvement_WhenTheReportAlreadyListsTheSurvivorInThatRole()
     {
         var survivor = await CreateNameAsync("Carter", "Marcus", Dob);

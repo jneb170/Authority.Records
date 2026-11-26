@@ -199,8 +199,46 @@ internal static class CaseCommandSupport
         return CaseClosureApprovalModes.AllowsSelfApproval(value);
     }
 
+    /// <summary>
+    /// Lists, counts and exports of cases are refused, not answered empty, to a user who cannot read cases (roadmap 1.3):
+    /// a case is the follow-up of an incident and shows it, so it needs <see cref="Permissions.IncidentRead"/> as well as
+    /// <see cref="Permissions.CaseRead"/>, as the case pages do. An empty list would say the agency has no cases. One case
+    /// by its incident reads as not found instead (GetCaseByIncidentQuery).
+    /// </summary>
+    public static void EnsureCanReadCases(RecordAccess access)
+    {
+        if (!access.CanReadCases)
+            throw new UnauthorizedAccessException(CannotReadCases);
+    }
+
+    public const string CannotReadCases =
+        "Reading cases needs the permission to read incidents as well, because a case is the follow-up of an incident.";
+
+    /// <summary>
+    /// Whether an arrest is linked to the case's incident, for "Cleared by arrest". Unfiltered, so ask it only after
+    /// <see cref="EnsureMayChooseClearedByArrest"/>: the answer is about arrests, which not every reader can see.
+    /// </summary>
     public static Task<bool> HasLinkedArrestAsync(IApplicationDbContext db, Case caseRecord, CancellationToken cancellationToken)
         => db.IncidentArrestLinks.AnyAsync(l => l.IncidentId == caseRecord.IncidentId, cancellationToken);
+
+    /// <summary>
+    /// "Cleared by arrest" turns on whether an arrest is linked to the incident, so a user who cannot read arrests (the
+    /// module switched off, or <see cref="Permissions.ArrestRead"/> not held, roadmap 1.3) cannot choose it, nor approve
+    /// a closure that asks for it: whether it were accepted would tell them an arrest is linked. Refused before any link
+    /// is looked at, with the same answer whether one is or not.
+    /// </summary>
+    /// <param name="approving">True when approving someone else's request rather than choosing the disposition.</param>
+    public static void EnsureMayChooseClearedByArrest(IApplicationDbContext db, string? disposition, bool approving = false)
+    {
+        if (disposition != CaseDispositions.ClearedByArrest || db.Access.CanReadArrests)
+            return;
+
+        throw new UnauthorizedAccessException(approving
+            ? "You cannot approve a closure as \"Cleared by arrest\": it depends on the incident's arrests, which you cannot see. "
+              + "Return the request, or ask a supervisor who can see arrests to approve it."
+            : "You cannot choose \"Cleared by arrest\": it depends on the incident's arrests, which you cannot see. "
+              + "Choose another disposition, or ask someone who can see arrests.");
+    }
 
     /// <summary>
     /// Suspending or closing in one step is for a supervisor or admin (who is then the approver), or

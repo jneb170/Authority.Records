@@ -72,20 +72,29 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
     {
         var access = _db.Access;
 
-        // Limited to the reviewer's agency (issue #118) and to the record types the reviewer can read (roadmap 1.3).
-        var arrests = await _db.Arrests.WhereVisibleTo(access).CountAsync(a => a.NameId == name.Id, cancellationToken);
-        var citations = await _db.Citations.WhereVisibleTo(access).CountAsync(c => c.DefendantNameId == name.Id, cancellationToken);
-        var filings = access.CanReadCases
+        // Limited to the reviewer's agency (issue #118) and to the record types the reviewer can read (roadmap 1.3). A
+        // type the reviewer cannot read is withheld (null), not counted as none.
+        int? arrests = access.CanReadArrests
+            ? await _db.Arrests.WhereVisibleTo(access).CountAsync(a => a.NameId == name.Id, cancellationToken)
+            : null;
+        int? citations = access.CanReadCitations
+            ? await _db.Citations.WhereVisibleTo(access).CountAsync(c => c.DefendantNameId == name.Id, cancellationToken)
+            : null;
+        int? filings = access.CanReadCases
             ? await _db.CaseFilings.CountAsync(f => f.DefendantNameId == name.Id, cancellationToken)
-            : 0;
-        var involvements = await _db.InvolvementReadModels
-            .Where(i => i.JurisdictionId == name.JurisdictionId && i.IndexType == MasterIndexTypes.Name && i.IndexEntryId == name.Id)
-            .WhereVisibleTo(access)
-            .CountAsync(cancellationToken);
-        var nibrsSegments = await _db.Incidents
-            .WhereVisibleTo(access)
-            .Where(i => i.Victims.Any(v => v.NameId == name.Id) || i.Offenders.Any(o => o.NameId == name.Id))
-            .SumAsync(i => i.Victims.Count(v => v.NameId == name.Id) + i.Offenders.Count(o => o.NameId == name.Id), cancellationToken);
+            : null;
+        int? involvements = access.ReadableReportTypes.Count > 0
+            ? await _db.InvolvementReadModels
+                .Where(i => i.JurisdictionId == name.JurisdictionId && i.IndexType == MasterIndexTypes.Name && i.IndexEntryId == name.Id)
+                .WhereVisibleTo(access)
+                .CountAsync(cancellationToken)
+            : null;
+        int? nibrsSegments = access.CanReadIncidents
+            ? await _db.Incidents
+                .WhereVisibleTo(access)
+                .Where(i => i.Victims.Any(v => v.NameId == name.Id) || i.Offenders.Any(o => o.NameId == name.Id))
+                .SumAsync(i => i.Victims.Count(v => v.NameId == name.Id) + i.Offenders.Count(o => o.NameId == name.Id), cancellationToken)
+            : null;
         var photos = await _db.MugshotLinks.CountAsync(
             l => l.OwnerType == MugshotOwnerTypes.Name && l.OwnerId == name.Id, cancellationToken);
         var detailRows = NameProfileItemKinds.All.Sum(kind => name.ProfileItems(kind).Count(i => !i.IsRemoved));

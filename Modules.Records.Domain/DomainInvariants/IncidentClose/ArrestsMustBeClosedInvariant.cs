@@ -14,6 +14,8 @@ public sealed class ArrestsMustBeClosedInvariant : IDomainInvariant<IncidentClos
 
         if (open.Count == 0)
             return DomainInvariantResult.Valid();
+        if (!context.ReadBy.CanReadArrests)
+            return WithheldLinkedRecords.Fail();
 
         return DomainInvariantResult.Fail(
             Code,

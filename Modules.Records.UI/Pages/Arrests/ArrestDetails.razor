@@ -1529,10 +1529,8 @@ else if (_arrest is not null)
         if (_actionError is not null)
             return;
 
-        if (IncidentRecordNumber.HasValue)
-            Nav.NavigateTo($"/incidents/{IncidentRecordNumber}");
-        else
-            Nav.NavigateTo("/arrests");
+        // Back to the incident only for a reader of incidents (roadmap 1.3); to anyone else it reads as not found.
+        Nav.NavigateTo(IncidentReturnLinks.Or(IncidentRecordNumber, _canReadIncidents, "/arrests"));
     }
 
     private async Task ResolveLocationDisplayAsync()
