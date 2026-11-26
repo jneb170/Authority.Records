@@ -198,7 +198,7 @@ Short version of the market research behind this roadmap (sources at the end):
 |---|---|---|---|---|---|
 | 0.x | Open defects: #134, #211 | 0 | S each | 4 | Two open: one step left on #134, #211 parked |
 | 0.1 | Always-on public demo: automatic rollback, uptime alerts, nightly reset, feature switches, landing page | 0 | M | 4 | In progress: health endpoint, automatic rollback, hourly check and nightly reset done |
-| 1.1 | Supervisor report review and approval | 1 | M | 5 | Specified, `Documents/specs/1.1-report-approval.md` |
+| 1.1 | Supervisor report review and approval | 1 | M | 5 | In progress: incident review in the domain and application; API and screens next (`Documents/specs/1.1-report-approval.md`) |
 | 1.2 | NIBRS completion: clearance, arrestee, Group B, Texas segments, resubmission | 1 | L | 5 | Partly in #181 and 1.2's first slices |
 | 1.3 | Permissions model: units, assignments, module access, scoped permissions, record restrictions, default roles | 1 | L | 5 | Permission catalogue; default roles editable per agency |
 | 1.3R | Role editor and unit setup: agencies change the default roles or create their own | 1 | M | 4 | Default roles editable; creating roles and units not built |
@@ -347,7 +347,7 @@ Item 1.6 was split into 1.6D (PostgreSQL), 1.6I (the AWS platform as code) and 1
 
 ### 1.1 Supervisor report review and approval
 
-Effort M · Value 5 · Status: specified in `Documents/specs/1.1-report-approval.md`, not built · Depends on: builds on #123; later stage with 1.3
+Effort M · Value 5 · Status: in progress, see the Progress list in `Documents/specs/1.1-report-approval.md` (incident review built in the domain and application layers) · Depends on: builds on #123; later stage with 1.3
 
 **Why.** Every RMS routes reports to a supervisor before they become official. Today an
 incident moves Draft → Open → Closed → Archived with no review step. Since #123 it can't leave
