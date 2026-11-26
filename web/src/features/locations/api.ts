@@ -92,7 +92,7 @@ export function isLocation(value: unknown): value is Location {
 }
 
 // The create and save routes answer the read-back location (201 or 200), a bare `{ recordNumber }` (201, a role
-// that may write but not read it), or nothing (204); their OpenAPI entries carry no schema yet, so the answer is
+// that may write but not read it), or nothing (204). The OpenAPI document names only the location, so the answer is
 // checked here rather than trusted as a type.
 export const createLocation = async (body: LocationRequest) => {
   const created: unknown = await unwrap(() => api.POST('/api/v1/locations', { body }));
