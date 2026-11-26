@@ -28,6 +28,8 @@ public sealed class IdentifierLeakAssertTests
               "Payload": "{\"EventId\":\"21212121-1234-4212-8212-123412341234\",\"Version\":3}",
               "ByName": { "abcd1234-0000-4000-8000-000000000212": true },
               "Compact": "00001234000040008000212551234000",
+              "PhotoUrl": "/mugshots/00001234000040008000212551234000",
+              "StorageKey": "a1b2c3d4000040008000000000000212/00001234000040008000212551234000.jpg",
               "RowVersion": "AAAA212AAAA1234AAAAAAA==",
               "Score": 60
             }
@@ -50,6 +52,8 @@ public sealed class IdentifierLeakAssertTests
     [InlineData("""{ "Note": "00001234-0000-4000-8000-000000000000 1234" }""")] // beside a GUID
     [InlineData("""{ "Note": "2026-11-26T12:00:00Z 212" }""")] // beside a timestamp
     [InlineData("""{ "Note": "000000001234-0000-4000-8000-000000000000" }""")] // not a GUID: a group too long
+    [InlineData("""{ "Url": "/mugshots/000012340000400080002125512340001" }""")] // not a compact GUID: 33 hex digits
+    [InlineData("""{ "Url": "/mugshots/00001234000040008000212551234000 1234" }""")] // beside a compact GUID
     [InlineData("""{ "Payload": "{\"Ssn\":\"212-55-1234\"}" }""")] // inside JSON held in a string
     [InlineData("""{ "Payload": "[1, {\"x\": 1234}]" }""")]
     [InlineData("""{ "ByNumber": { "212551234": true } }""")] // a property name

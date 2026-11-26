@@ -14,9 +14,10 @@ namespace Authority.Records.Testing;
 /// and so is every property name (a value keyed by the identifier). Only a string that is wholly
 /// a GUID (with or without its dashes), the Base64 form of 16 random bytes (a seeded
 /// <c>RowVersion</c> is <c>Guid.NewGuid().ToByteArray()</c>) or an ISO 8601 timestamp is left
-/// out, because no identifier can be one; GUIDs and
-/// timestamps inside a longer string are blanked before the rest of it is checked, and a string
-/// that holds JSON (an audit payload, an outbox message) is walked in turn.
+/// out, because no identifier can be one. GUIDs (dashed or compact, such as the one in a mugshot
+/// URL) and timestamps inside a longer string are blanked before the rest of it is checked, when
+/// no letter or digit touches them; a string that holds JSON (an audit payload, an outbox message)
+/// is walked in turn.
 /// </para>
 /// <para>
 /// Nothing is left out by field name, so a field added later is checked as soon as it exists. A
@@ -31,12 +32,13 @@ namespace Authority.Records.Testing;
 /// </summary>
 public static class IdentifierLeakAssert
 {
-    private const string GuidPattern = "[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}";
+    // Dashed, or compact as Guid.ToString("N") writes it (mugshot URLs and storage paths).
+    private const string GuidPattern = "[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}|[0-9A-Fa-f]{32}";
     private const string TimestampPattern = @"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?(?:Z|[+-]\d{2}:\d{2})?";
 
     private static readonly Regex WholeTimestamp = new($"^{TimestampPattern}$", RegexOptions.CultureInvariant);
     private static readonly Regex EmbeddedIdOrTimestamp = new(
-        $@"(?<![0-9A-Za-z]){GuidPattern}(?![0-9A-Za-z])|(?<!\d){TimestampPattern}(?!\d)", RegexOptions.CultureInvariant);
+        $@"(?<![0-9A-Za-z])(?:{GuidPattern})(?![0-9A-Za-z])|(?<!\d){TimestampPattern}(?!\d)", RegexOptions.CultureInvariant);
 
     /// <summary>
     /// The forms a Social Security number can leak in: as written, its nine digits, its last four
