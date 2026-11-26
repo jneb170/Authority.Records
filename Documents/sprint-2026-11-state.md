@@ -345,3 +345,18 @@ what other decisions are needed: none block the sprint (theme pick, required che
   sent to API, Persistence, Indices, NIBRS, Data, Permissions, Audit, Incidents and now
   in the rule book). #267 (property on reports) is clean and held with the model PRs.
 - Asked Persistence at 19:36 where #244 stands; release the hold at 19:46 if not merged.
+
+### 19:36 #244 merged; hold released
+
+- #244 (PostgreSQL provider, switched off, tested in CI) merged 19:32 as 52248ef. Hold
+  on model-changing PRs released 19:36 to Permissions (#248), NIBRS (#242), Incidents
+  (#250), Indices (#267), Audit (#263), API, Config and Data, with the rule (now in the
+  rule book). The first Persistence session (Fable 5.2) finished and stopped.
+- Started the continuation: `session_01NCKqUfZDKRwbbxSuFinMdB`,
+  `claude/sprint-postgres-16d-2`, Opus 5.5 `xhigh`, PR 3 (host on PostgreSQL) to PR 8.
+  It will ask for: one hand-started "Demo reset" after its PR 5 and the next checkpoint
+  deploy; a hold plus a deploy of the cutover commit alone at PR 6. Cutover's latest
+  time: 2026-11-28 03:30 UTC.
+- Instants now read back as `DateTimeKind.Utc`, so API responses write them with a
+  trailing `Z`: asked API to check the snapshot and tell the React sessions if a shape
+  changed; asked Audit and Data to check signed rows and printed times.
