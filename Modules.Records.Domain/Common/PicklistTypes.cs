@@ -86,6 +86,13 @@ public static class PicklistTypes
     public const string PropertyInvolvementRole = "PropertyInvolvementRole"; // Stolen, recovered, seized, ... mapped to NIBRS DE 14 (1.10, D2)
     public const string PropertyValueSource     = "PropertyValueSource";     // Whose estimate a property value is
 
+    // Protection orders (roadmap 1.18). Types and conditions have state defaults; a state's own values are written
+    // "TX:..." and are refused for an agency in another state (D8). The nine NCIC PCO conditions cannot be switched off (D9).
+    public const string ProtectionOrderType          = "ProtectionOrderType";
+    public const string ProtectionOrderCondition     = "ProtectionOrderCondition";
+    public const string ProtectionOrderRelationship  = "ProtectionOrderRelationship";  // What the restrained person is to the protected person
+    public const string ProtectionOrderServiceMethod = "ProtectionOrderServiceMethod";
+
     // Master Organization Index (phase 6)
     public const string OrganizationType = "OrganizationType"; // Gang, club, school, government body, other agency
 
@@ -146,6 +153,10 @@ public static class PicklistTypes
         ArticleType,
         PropertyInvolvementRole,
         PropertyValueSource,
+        ProtectionOrderType,
+        ProtectionOrderCondition,
+        ProtectionOrderRelationship,
+        ProtectionOrderServiceMethod,
         OrganizationType
     ];
 }

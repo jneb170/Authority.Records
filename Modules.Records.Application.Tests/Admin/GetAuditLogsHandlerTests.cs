@@ -241,6 +241,7 @@ public sealed class GetAuditLogsHandlerTests
         public DbSet<LocationReadModel> LocationReadModels { get; set; } = null!;
         public DbSet<PropertyItemReadModel> PropertyItemReadModels { get; set; } = null!;
         public DbSet<PropertyItem> PropertyItems { get; set; } = null!;
+        public DbSet<ProtectionOrder> ProtectionOrders { get; set; } = null!;
         public DbSet<PropertyInvolvement> PropertyInvolvements { get; set; } = null!;
         public DbSet<PropertyReportItemNumber> PropertyReportItemNumbers { get; set; } = null!;
         public DbSet<MugshotReadModel> MugshotReadModels => throw new NotImplementedException();

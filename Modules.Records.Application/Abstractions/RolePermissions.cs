@@ -12,14 +12,14 @@ public static class RolePermissions
     private static readonly string[] Reads =
     [
         Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead, Permissions.NameRead,
-        Permissions.LocationRead, Permissions.PropertyRead, Permissions.RecordsRead, Permissions.CaseRead, Permissions.ChargeRead,
+        Permissions.LocationRead, Permissions.PropertyRead, Permissions.ProtectionOrderRead, Permissions.RecordsRead, Permissions.CaseRead, Permissions.ChargeRead,
         Permissions.PicklistRead, Permissions.ConfigRead, Permissions.RecordsPrint,
     ];
 
     private static readonly string[] Writes =
     [
         Permissions.IncidentWrite, Permissions.ArrestWrite, Permissions.CitationWrite, Permissions.NameWrite,
-        Permissions.LocationWrite, Permissions.PropertyWrite, Permissions.RecordsWrite,
+        Permissions.LocationWrite, Permissions.PropertyWrite, Permissions.ProtectionOrderServe, Permissions.RecordsWrite,
     ];
 
     /// <summary>Supervisory acts on records and the agency set-up supervisors share with administrators.</summary>
@@ -28,7 +28,7 @@ public static class RolePermissions
         Permissions.IncidentDelete, Permissions.IncidentReopen, Permissions.IncidentArchive, Permissions.IncidentVoid,
         Permissions.IncidentApprove, Permissions.IncidentClear,
         Permissions.ArrestDelete, Permissions.CitationDelete, Permissions.NameDelete, Permissions.LocationDelete,
-        Permissions.PropertyDelete, Permissions.RecordsDelete, Permissions.CaseSupervise, Permissions.ChargeSeed, Permissions.AdminPicklists,
+        Permissions.PropertyDelete, Permissions.ProtectionOrderDelete, Permissions.RecordsDelete, Permissions.CaseSupervise, Permissions.ChargeSeed, Permissions.AdminPicklists,
         Permissions.DemoTestData,
     ];
 
@@ -45,10 +45,12 @@ public static class RolePermissions
             [RoleNames.Super] = Set(Permissions.SuperAuditRead, Permissions.SuperJurisdictions),
             [RoleNames.Admin] = Set([.. Reads, .. Writes, .. Supervision, .. Administration, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport]),
             [RoleNames.Command] = Set([.. Reads, Permissions.AuditRead, Permissions.RecordsExport]),
-            [RoleNames.Supervisor] = Set([.. Reads, .. Writes, .. Supervision, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport]),
+            [RoleNames.Supervisor] = Set([.. Reads, .. Writes, .. Supervision, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,
+                Permissions.ProtectionOrderWrite]),
             [RoleNames.Officer] = Set([.. Reads, .. Writes, Permissions.CaseWork]),
             [RoleNames.Investigator] = Set([.. Reads, .. Writes, Permissions.CaseWork]),
-            [RoleNames.Records] = Set([.. Reads, .. Writes, Permissions.NameMerge, Permissions.IncidentClear, Permissions.RecordsExport]),
+            [RoleNames.Records] = Set([.. Reads, .. Writes, Permissions.NameMerge, Permissions.IncidentClear, Permissions.RecordsExport,
+                Permissions.ProtectionOrderWrite, Permissions.ProtectionOrderConfidential]),
             [RoleNames.Dispatcher] = Set(Reads),
             [RoleNames.Analyst] = Set([.. Reads, Permissions.RecordsExport]),
         };

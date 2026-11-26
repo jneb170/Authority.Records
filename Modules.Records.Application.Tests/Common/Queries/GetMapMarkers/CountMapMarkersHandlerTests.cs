@@ -229,6 +229,7 @@ public sealed class CountMapMarkersHandlerTests
         public DbSet<Name>                          Names                          => throw new NotImplementedException();
         public DbSet<Location>                      Locations                      => throw new NotImplementedException();
         public DbSet<PropertyItem> PropertyItems => throw new NotImplementedException();
+        public DbSet<ProtectionOrder> ProtectionOrders => throw new NotImplementedException();
         public DbSet<PropertyInvolvement> PropertyInvolvements => throw new NotImplementedException();
         public DbSet<PropertyReportItemNumber> PropertyReportItemNumbers => throw new NotImplementedException();
         public DbSet<PropertyItemReadModel> PropertyItemReadModels => throw new NotImplementedException();

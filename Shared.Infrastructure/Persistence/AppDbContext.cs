@@ -97,6 +97,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<Name> Names => Set<Name>();
     public DbSet<Location> Locations => Set<Location>();
     public DbSet<PropertyItem> PropertyItems => Set<PropertyItem>();
+    public DbSet<ProtectionOrder> ProtectionOrders => Set<ProtectionOrder>();
     public DbSet<Mugshot> Mugshots => Set<Mugshot>();
     public DbSet<MugshotLink> MugshotLinks => Set<MugshotLink>();
     public DbSet<Narrative> Narratives => Set<Narrative>();
@@ -463,6 +464,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
         AssignSqliteRecordNumbers<Location>(seed: 20000);
         AssignSqliteRecordNumbers<Narrative>(seed: 30000);
         AssignSqliteRecordNumbers<PropertyItem>(seed: 40000);
+        AssignSqliteRecordNumbers<ProtectionOrder>(seed: 50000);
     }
 
     private void AssignSqliteRecordNumbers<T>(long seed) where T : class
@@ -622,6 +624,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<Location>().Property(x => x.RecordNumber).ValueGeneratedNever();
         modelBuilder.Entity<Narrative>().Property(x => x.RecordNumber).ValueGeneratedNever();
         modelBuilder.Entity<PropertyItem>().Property(x => x.RecordNumber).ValueGeneratedNever();
+        modelBuilder.Entity<ProtectionOrder>().Property(x => x.RecordNumber).ValueGeneratedNever();
 
         // datetime2 is SQL Server-specific; SQLite stores DateTime as TEXT.
         modelBuilder.Entity<Incident>().Property(x => x.OccurredOn).HasColumnType("TEXT");

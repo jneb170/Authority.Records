@@ -243,6 +243,14 @@ public static class ConfigurationKeys
     public const string PropertyDuplicateMatch = "PropertyDuplicateMatch";
 
     /// <summary>
+    /// How many days before its stated expiry an order in effect is flagged "expiring soon" on lists and name records
+    /// (roadmap 1.18, D15). Whole number 0 to 90; 0 switches the flag off. Read through
+    /// <c>ProtectionOrderSettings.ExpiringSoonDays</c>.
+    /// </summary>
+    public const string ProtectionOrderExpiringSoonDays = "ProtectionOrderExpiringSoonDays";
+    public const int DefaultProtectionOrderExpiringSoonDays = 14;
+
+    /// <summary>
     /// How close in time, in minutes, an existing incident at the same location has to have occurred
     /// for a new one to be flagged as a possible duplicate report of the same call (roadmap 2.7). The
     /// warning never stops the report. A whole number from 0 to 1440, where 0 checks only the CFS
