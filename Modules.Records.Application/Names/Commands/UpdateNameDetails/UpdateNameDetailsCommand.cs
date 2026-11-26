@@ -49,4 +49,6 @@ public sealed record UpdateNameDetailsCommand(
     string? FingerprintClassification = null,
     string? ModusOperandi = null,
     IReadOnlyList<Guid>? ReviewedMatchNameIds = null,
-    string? NotDuplicateReason = null) : IRequest;
+    string? NotDuplicateReason = null,
+    // 1.25 PR 5: the version of the name the screen read; a save over a newer one is refused. Null: not checked.
+    Guid? ExpectedVersion = null) : IRequest;

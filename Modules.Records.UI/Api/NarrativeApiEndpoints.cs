@@ -59,7 +59,7 @@ public static class NarrativeApiEndpoints
             : ApiProblems.NotFound("narrative");
 
     private static Task<IResult> SaveAsync(Guid id, UpdateNarrativeRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        ChangeAsync(new UpdateNarrativeContentCommand(id, request.Title ?? string.Empty, request.Content ?? string.Empty), id, sender, users, user, ct);
+        ChangeAsync(new UpdateNarrativeContentCommand(id, request.Title ?? string.Empty, request.Content ?? string.Empty, request.ExpectedVersion), id, sender, users, user, ct);
 
     private static Task<IResult> RestoreAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ChangeAsync(new RestoreNarrativeCommand(id), id, sender, users, user, ct);

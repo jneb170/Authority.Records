@@ -102,7 +102,9 @@ public sealed class ArrestService : IArrestService
         IReadOnlyCollection<Guid>? chargeIdsToRemove = null,
         NameSnapshotInput? atTimeOfName = null,
         string? entryTimeZoneId = null,
-        AmbiguousTimeChoice? arrestedAtChoice = null) =>
+        AmbiguousTimeChoice? arrestedAtChoice = null,
+        // 1.25 PR 5: the version the page loaded the record with; a save over a newer one is refused.
+        Guid? expectedVersion = null) =>
         _sender.Send(new SaveArrestPageCommand(
             id,
             nameId,
@@ -117,7 +119,8 @@ public sealed class ArrestService : IArrestService
             chargeIdsToRemove,
             atTimeOfName,
             entryTimeZoneId,
-            arrestedAtChoice));
+            arrestedAtChoice,
+            expectedVersion));
 
     public Task AcquireLockAsync(Guid id) =>
         _sender.Send(new AcquireArrestLockCommand(id));
