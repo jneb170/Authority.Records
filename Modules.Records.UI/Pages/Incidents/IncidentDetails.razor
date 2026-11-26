@@ -1,4 +1,6 @@
 @page "/incidents/{RecordNumber:long}"
+@* Roadmap 1.3: a user who cannot read incidents is answered by PageNotAuthorized (module switched off, or not found), never this page. *@
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Modules.Records.Application.Abstractions.Permissions.IncidentRead)]
 @inject ICurrentUserContext CurrentUser
 @inject IAgencyClock Clock
 @inject IRecordLockService RecordLocks
@@ -362,8 +364,12 @@ else if (_incident is not null)
                               RefreshBlocked="@(_incident.Status is nameof(RecordStatus.Closed) or nameof(RecordStatus.Archived))" />
     }
 
-    <!-- Arrests -->
-    <div class="record-related-section">
+    @* A section for a record type the user cannot read (its module switched off, or its read permission missing)
+       is not rendered at all, never shown empty: "No arrests recorded" would be false (roadmap 1.3). *@
+    @if (_canReadArrests)
+    {
+    @* Arrests *@
+    <div class="record-related-section" data-section="arrests">
         <div class="record-related-header">
             <h4 class="record-related-title">Arrests</h4>
             @if (_modifyMode)
@@ -420,8 +426,12 @@ else if (_incident is not null)
         </div>
     </div>
 
-    <!-- Citations -->
-    <div class="record-related-section">
+    }
+
+    @if (_canReadCitations)
+    {
+    @* Citations *@
+    <div class="record-related-section" data-section="citations">
         <div class="record-related-header">
             <h4 class="record-related-title">Citations</h4>
             @if (_modifyMode)
@@ -482,6 +492,7 @@ else if (_incident is not null)
         }
         </div>
     </div>
+    }
 
     <RecordChargesSection Title="Charges"
                           EmptyTitle="No charges linked."
@@ -619,6 +630,9 @@ else if (_incident is not null)
     private bool _canWrite;
     private bool _canAddArrest;
     private bool _canAddCitation;
+    // Which linked record types the user can read; the others' sections are not rendered (roadmap 1.3).
+    private bool _canReadArrests;
+    private bool _canReadCitations;
 
     protected override async Task OnInitializedAsync()
     {
@@ -632,6 +646,8 @@ else if (_incident is not null)
         _canReopen = CurrentUser.HasPermission(Permissions.IncidentReopen);
         _canArchive = CurrentUser.HasPermission(Permissions.IncidentArchive);
         _canVoid = CurrentUser.HasPermission(Permissions.IncidentVoid);
+        _canReadArrests = CurrentUser.HasPermission(Permissions.ArrestRead);
+        _canReadCitations = CurrentUser.HasPermission(Permissions.CitationRead);
         await LoadAsync();
         await LoadLockTimeoutAsync();
         _canWrite = CurrentUser.HasPermission(Permissions.IncidentWrite);
@@ -690,11 +706,12 @@ else if (_incident is not null)
             {
                 _incidentId = _incident.Id;
                 // Only the record types the user can read: a module switched off, or a role without the read
-                // permission, must not turn the whole report into an error (roadmap 1.3).
-                var t2 = CurrentUser.HasPermission(Permissions.ArrestRead)
+                // permission, must not turn the whole report into an error (roadmap 1.3). Their sections are not
+                // rendered, so the empty list here is never shown as "none recorded".
+                var t2 = _canReadArrests
                     ? ArrestService.GetByIncidentAsync(_incidentId)
                     : Task.FromResult<IReadOnlyList<ArrestDto>>([]);
-                var t3 = CurrentUser.HasPermission(Permissions.CitationRead)
+                var t3 = _canReadCitations
                     ? CitationService.GetByIncidentAsync(_incidentId)
                     : Task.FromResult<IReadOnlyList<CitationDto>>([]);
                 var t4 = ChargeService.GetByIncidentAsync(_incidentId);

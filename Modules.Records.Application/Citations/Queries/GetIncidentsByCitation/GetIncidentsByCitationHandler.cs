@@ -23,6 +23,11 @@ public sealed class GetIncidentsByCitationHandler
         GetIncidentsByCitationQuery request,
         CancellationToken cancellationToken)
     {
+        // A reader who cannot read incidents (the module switched off, or the permission missing) is refused rather
+        // than told the citation is linked to none (roadmap 1.3): the list is withheld, never shown empty.
+        if (!_dbContext.Access.CanReadIncidents)
+            throw new UnauthorizedAccessException("You don't have permission to do this.");
+
         var results = await _dbContext.IncidentCitationLinkReadModels
             .AsNoTracking()
             .Where(l => l.CitationId == request.CitationId)

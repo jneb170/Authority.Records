@@ -12,9 +12,13 @@ namespace Modules.Records.Application.Common.Queries.GetDashboardCounts;
 [RequiresPermission(Permissions.RecordsRead)]
 public sealed record GetDashboardCountsQuery(DateTime SinceUtc) : IRequest<DashboardCountsDto>;
 
+/// <summary>
+/// The dashboard's counts. A count of a record type the reader cannot read (its module switched off, or its read
+/// permission missing) is null, never 0: it is withheld, not "none" (roadmap 1.3).
+/// </summary>
 public sealed record DashboardCountsDto(
-    int NewIncidents,
-    int OpenIncidents,
-    int NewArrests,
-    int NewCitations,
-    int CitationsNeedingCorrection = 0);
+    int? NewIncidents,
+    int? OpenIncidents,
+    int? NewArrests,
+    int? NewCitations,
+    int? CitationsNeedingCorrection = 0);
