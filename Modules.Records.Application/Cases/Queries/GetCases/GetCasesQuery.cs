@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -49,6 +50,7 @@ public enum CaseQueue
 
 /// <param name="InvestigatorUserId">With <see cref="CaseQueue.Open"/>, limits the list to one investigator's caseload.</param>
 [RequiresPermission(Permissions.CaseRead)]
+[Audited(AuditKind.List)]
 public sealed record GetCasesQuery(CaseQueue Queue, Guid? InvestigatorUserId = null, string? Search = null)
     : IRequest<IReadOnlyList<CaseListItemDto>>;
 
@@ -146,6 +148,7 @@ public sealed class GetCasesHandler(
 
 /// <summary>Case counts for the queue tabs and the home page.</summary>
 [RequiresPermission(Permissions.CaseRead)]
+[Audited(AuditKind.Reference)]
 public sealed record GetCaseQueueCountsQuery : IRequest<CaseQueueCountsDto>;
 
 public sealed class GetCaseQueueCountsHandler(IApplicationDbContext db, ITenantProvider tenantProvider)

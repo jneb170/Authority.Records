@@ -1,0 +1,248 @@
+using Infrastructure.IntegrationTests.TestInfrastructure;
+using MediatR;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
+using Modules.Records.Application.Common.Audit;
+using Modules.Records.Application.Incidents.Commands.CreateIncident;
+using Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber;
+using Modules.Records.Application.Incidents.Queries.SearchIncidents;
+using Modules.Records.Application.ReadModels;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.Factories;
+using Modules.Records.Domain.ValueObjects;
+using Shared.Infrastructure.Audit;
+using Shared.Infrastructure.DomainEvents;
+using Shared.Infrastructure.Persistence;
+
+namespace Infrastructure.IntegrationTests.Audit;
+
+/// <summary>
+/// Roadmap 1.4 end to end against in-memory SQLite through the real MediatR pipeline: a view, a search and a refused
+/// request each write their access row with who, where, what and how it ended; a successful change writes only its
+/// change rows, stamped with the request they were written in; and a read whose row cannot be written is refused.
+/// </summary>
+public sealed class AccessAuditFlowTests : IDisposable
+{
+    private readonly SqliteConnection _connection;
+    private readonly Guid _jurisdictionId = Guid.NewGuid();
+    private readonly Guid _agencyId = Guid.NewGuid();
+    private readonly Guid _userId = Guid.NewGuid();
+    private ServiceProvider _provider;
+
+    public AccessAuditFlowTests()
+    {
+        _connection = new SqliteConnection("DataSource=:memory:");
+        _connection.Open();
+        _provider = Build();
+
+        using var scope = _provider.CreateScope();
+        scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreated();
+    }
+
+    private ServiceProvider Build(Action<IServiceCollection>? configure = null, params string[] roles)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddDbContext<AppDbContext, SqliteTestAppDbContext>(o => o.UseSqlite(_connection));
+        services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
+        services.AddScoped<ITenantProvider>(_ => new FixedTenant(_jurisdictionId, _agencyId, _userId));
+        services.AddScoped<IModificationContext>(_ => new UserModificationContext(_userId));
+        services.AddScoped<ICurrentUserContext>(_ => new TestCurrentUser(roles));
+        services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
+        services.AddScoped<IncidentFactory>();
+        services.AddApplication();
+        services.AddScoped<IAuditOrigin, WebOrigin>();
+        configure?.Invoke(services);
+        return services.BuildServiceProvider();
+    }
+
+    [Fact]
+    public async Task A_view_writes_its_access_row()
+    {
+        var recordNumber = await CreateIncidentAsync();
+
+        await Send(new GetIncidentByRecordNumberQuery(recordNumber));
+
+        var row = Assert.Single(await AccessRowsAsync("View"));
+        Assert.Equal(nameof(GetIncidentByRecordNumberQuery), row.RequestName);
+        Assert.Equal(AuditOutcomes.Succeeded, row.Outcome);
+        Assert.Equal("Incident", row.RecordType);
+        Assert.Equal(recordNumber, row.RecordNumber);
+        Assert.Equal((_jurisdictionId, _agencyId, _userId), (row.JurisdictionId!.Value, row.AgencyId!.Value, row.UserId!.Value));
+        Assert.Equal((AuditSources.Web, "198.51.100.7", "sid-42"), (row.Source, row.ClientAddress, row.SessionId));
+    }
+
+    [Fact]
+    public async Task A_search_lists_the_records_it_returned()
+    {
+        var first = await CreateIncidentAsync("Burglary of a habitation");
+        var second = await CreateIncidentAsync("Burglary of a vehicle");
+
+        await Send(new SearchIncidentsQuery("Burglary", 1, 25));
+
+        var row = Assert.Single(await AccessRowsAsync("Search"));
+        Assert.Equal(2, row.SubjectCount);
+        Assert.Contains("Burglary", row.Payload);
+        await using var db = Db();
+        var subjects = await db.Set<AuditEntrySubjectReadModel>().Where(s => s.AuditEntryId == row.Id).ToListAsync();
+        Assert.Equal([first, second], subjects.Select(s => s.RecordNumber!.Value).Order());
+    }
+
+    [Fact]
+    public async Task A_refused_request_is_recorded_as_denied()
+    {
+        var recordNumber = await CreateIncidentAsync();
+        await using var dispatcher = Build(roles: ["NoSuchRole"]);
+
+        using var scope = dispatcher.CreateScope();
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            scope.ServiceProvider.GetRequiredService<ISender>().Send(new GetIncidentByRecordNumberQuery(recordNumber)));
+
+        var row = Assert.Single(await AccessRowsAsync("View"));
+        Assert.Equal(AuditOutcomes.Denied, row.Outcome);
+        Assert.Equal("Warning", row.Severity);
+        Assert.Equal(recordNumber, row.RecordNumber);
+    }
+
+    [Fact]
+    public async Task A_successful_change_writes_only_its_change_rows_stamped_with_the_request()
+    {
+        await CreateIncidentAsync();
+
+        await using var db = Db();
+        Assert.Empty(await db.AuditLogReadModels.Where(a => a.Category != AuditCategories.Change).ToListAsync());
+        var change = await db.AuditLogReadModels.FirstAsync(a => a.Category == AuditCategories.Change);
+        Assert.NotNull(change.CorrelationId);
+        Assert.Equal((AuditSources.Web, "198.51.100.7", "sid-42"), (change.Source, change.ClientAddress, change.SessionId));
+    }
+
+    [Fact]
+    public async Task The_viewers_Changes_filter_hides_access_rows_including_a_refused_change()
+    {
+        await CreateIncidentAsync();
+        await using (var refused = Build(roles: ["NoSuchRole"]))
+        {
+            using var scope = refused.CreateScope();
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => scope.ServiceProvider.GetRequiredService<ISender>()
+                .Send(new CreateIncidentCommand(new IncidentDetails { Description = "Theft", IncidentNum = "", LocalNum = "" })));
+        }
+
+        // A refused change wrote no change rows, so its access row is a Command row, not a Change row.
+        var denied = Assert.Single(await AccessRowsAsync(AuditCategories.Command));
+        Assert.Equal(AuditOutcomes.Denied, denied.Outcome);
+
+        await using var viewer = Build(services => services.AddScoped<IUserLookupService, NoUserNames>());
+        var changes = await SendWith(viewer, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(Category: AuditLogCategoryFilters.Changes)));
+        var access = await SendWith(viewer, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(Category: AuditLogCategoryFilters.Access)));
+
+        var changeRowIds = (await AccessRowsAsync(AuditCategories.Change)).Select(r => r.Id).ToHashSet();
+        Assert.NotEmpty(changes.Items);
+        Assert.All(changes.Items, item => Assert.Contains(item.Id, changeRowIds));
+        Assert.Contains(access.Items, item => item.Id == denied.Id);
+        Assert.DoesNotContain(access.Items, item => changeRowIds.Contains(item.Id));
+    }
+
+    [Fact]
+    public async Task A_read_is_refused_when_its_row_cannot_be_written()
+    {
+        var recordNumber = await CreateIncidentAsync();
+        await using var failing = Build(services => services.AddScoped<IAuditWriter, FailingWriter>());
+
+        using var scope = failing.CreateScope();
+        await Assert.ThrowsAsync<AuditUnavailableException>(() =>
+            scope.ServiceProvider.GetRequiredService<ISender>().Send(new GetIncidentByRecordNumberQuery(recordNumber)));
+    }
+
+    [Fact]
+    public async Task The_infrastructure_writer_uses_a_context_of_its_own()
+    {
+        // A failed command can leave changes tracked on its context; the access row's save must not write them. The
+        // host's registration: an AppDbContext with its own options, and the owned-context factory.
+        var recordNumber = await CreateIncidentAsync();
+        await using var provider = Build(services =>
+        {
+            services.AddDbContext<AppDbContext>(o => o.UseSqlite(_connection));
+            services.AddScoped<IApplicationDbContextFactory, OwnedAppDbContextFactory>();
+            services.AddScoped<IAuditWriter, AppDbContextAuditWriter>();
+        });
+
+        using (var scope = provider.CreateScope())
+        {
+            var requestContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var incident = await requestContext.Incidents.SingleAsync(i => i.RecordNumber == recordNumber);
+            requestContext.Entry(incident).Property(i => i.Version).CurrentValue = 999;
+
+            await scope.ServiceProvider.GetRequiredService<ISender>().Send(new GetIncidentByRecordNumberQuery(recordNumber));
+        }
+
+        Assert.Single(await AccessRowsAsync("View"));
+        await using var db = Db();
+        Assert.NotEqual(999, (await db.Incidents.SingleAsync(i => i.RecordNumber == recordNumber)).Version);
+    }
+
+    private async Task<long> CreateIncidentAsync(string description = "Burglary of a habitation") =>
+        await Send(new CreateIncidentCommand(new IncidentDetails { Description = description, IncidentNum = "", LocalNum = "" }));
+
+    private async Task<List<AuditLogReadModel>> AccessRowsAsync(string category)
+    {
+        await using var db = Db();
+        return await db.AuditLogReadModels.AsNoTracking().Where(a => a.Category == category).ToListAsync();
+    }
+
+    private AppDbContext Db() => _provider.CreateScope().ServiceProvider.GetRequiredService<AppDbContext>();
+
+    private async Task<T> Send<T>(IRequest<T> request)
+    {
+        using var scope = _provider.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<ISender>().Send(request);
+    }
+
+    public void Dispose()
+    {
+        _provider.Dispose();
+        _connection.Dispose();
+    }
+
+    private sealed class WebOrigin : IAuditOrigin
+    {
+        public string Source => AuditSources.Web;
+        public string? ClientAddress => "198.51.100.7";
+        public string? SessionId => "sid-42";
+    }
+
+    private sealed class FailingWriter : IAuditWriter
+    {
+        public Task WriteAsync(AuditAccessEntry entry, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("database is locked");
+    }
+
+    private static async Task<T> SendWith<T>(ServiceProvider provider, IRequest<T> request)
+    {
+        using var scope = provider.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<ISender>().Send(request);
+    }
+
+    private sealed class NoUserNames : IUserLookupService
+    {
+        public Task<string?> GetDisplayNameAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<string?>(null);
+
+        public Task<Dictionary<Guid, string>> GetDisplayNamesAsync(IEnumerable<Guid> userIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new Dictionary<Guid, string>());
+    }
+
+    private sealed class FixedTenant(Guid jurisdiction, Guid agency, Guid user) : ITenantProvider
+    {
+        public Guid GetAgencyId() => agency;
+        public Guid GetJurisdictionId() => jurisdiction;
+        public Guid GetUserId() => user;
+        public void SetJurisdictionId(Guid jurisdictionId) { }
+    }
+}

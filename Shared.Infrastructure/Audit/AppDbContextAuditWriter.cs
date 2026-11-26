@@ -1,0 +1,61 @@
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Audit;
+using Modules.Records.Application.ReadModels;
+using Shared.Infrastructure.Persistence;
+
+namespace Shared.Infrastructure.Audit;
+
+/// <summary>
+/// Writes an access row through a context of its own (roadmap 1.4), from <see cref="IApplicationDbContextFactory"/>,
+/// which this host maps to <see cref="OwnedAppDbContextFactory"/>: created for the write, disposed after it, and not the
+/// request's, so it never saves a failed command's unsaved changes, and not tracked by the container, so a long-lived
+/// Blazor circuit does not pile up contexts. A busy database is retried once before the write is reported failed.
+/// </summary>
+internal sealed class AppDbContextAuditWriter(
+    IApplicationDbContextFactory contexts,
+    AuditDisplayNameCache names,
+    IServiceScopeFactory scopes) : IAuditWriter
+{
+    private static readonly TimeSpan BusyRetryDelay = TimeSpan.FromMilliseconds(200);
+
+    public async Task WriteAsync(AuditAccessEntry entry, CancellationToken cancellationToken)
+    {
+        string? displayName;
+        {
+            // A scope of its own: the request's (a Blazor circuit's) AuthDbContext is scoped, and two audited reads
+            // running at once (a page loading its parts with Task.WhenAll) must not share it.
+            await using var scope = scopes.CreateAsyncScope();
+            displayName = await names.GetAsync(entry.UserId, scope.ServiceProvider.GetService<IUserLookupService>(), cancellationToken);
+        }
+
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await using var lease = contexts.Create();
+                lease.Context.AuditLogReadModels.Add(AuditLogReadModel.CreateAccess(entry, displayName));
+                await lease.Context.SaveChangesAsync(cancellationToken);
+                return;
+            }
+            catch (Exception exception) when (attempt == 1 && IsBusy(exception))
+            {
+                await Task.Delay(BusyRetryDelay, cancellationToken);
+            }
+        }
+    }
+
+    /// <summary>SQLite's "database is locked" or "busy", or a SQL Server deadlock: worth one more try.</summary>
+    private static bool IsBusy(Exception exception)
+    {
+        for (var e = exception; e is not null; e = e.InnerException)
+        {
+            if (e is Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 5 or 6 })
+                return true;
+            if (e is Microsoft.Data.SqlClient.SqlException { Number: 1205 })
+                return true;
+        }
+        return false;
+    }
+}

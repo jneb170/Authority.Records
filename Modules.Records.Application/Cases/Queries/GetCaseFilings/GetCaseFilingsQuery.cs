@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -15,6 +16,7 @@ namespace Modules.Records.Application.Cases.Queries.GetCaseFilings;
 /// forms offer. Null when the case is not found or belongs to another agency.
 /// </summary>
 [RequiresPermission(Permissions.CaseRead)]
+[Audited(AuditKind.View, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId))]
 public sealed record GetCaseFilingsQuery(Guid CaseId) : IRequest<CaseFilingsDto?>;
 
 public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupService users)

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -10,6 +11,7 @@ namespace Modules.Records.Application.Cases.Queries.GetCaseByIncident;
 
 /// <summary>The case on an incident (by the incident's record number), with its history, activity log and tasks; null when none is open.</summary>
 [RequiresPermission(Permissions.CaseRead)]
+[Audited(AuditKind.View, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentRecordNumber))]
 public sealed record GetCaseByIncidentQuery(long IncidentRecordNumber) : IRequest<CaseDetailDto?>;
 
 public sealed class GetCaseByIncidentHandler(

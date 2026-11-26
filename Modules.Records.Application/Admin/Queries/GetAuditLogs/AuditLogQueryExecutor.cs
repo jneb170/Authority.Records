@@ -55,7 +55,8 @@ internal static class AuditLogQueryExecutor
                 x.OccurredOnUtc,
                 x.Severity,
                 x.RecordType,
-                recordLinks.TryGetValue(x.AggregateId, out var link) ? link.RecordNumber : null,
+                // An access row may name its record by number only (roadmap 1.4, D17).
+                recordLinks.TryGetValue(x.AggregateId, out var link) ? link.RecordNumber : x.RecordNumber,
                 recordLinks.TryGetValue(x.AggregateId, out link) ? link.NavigationUrl : null,
                 x.ActionType,
                 AuditEventTypeFormatter.Format(x.EventType, x.RecordType),
@@ -89,6 +90,21 @@ internal static class AuditLogQueryExecutor
             query = query.Where(x => x.Severity == request.Severity);
         }
 
+        // Roadmap 1.4: changes to records, the access rows beside them, or both. A refused or failed command's access
+        // row is Category "Command", so it is listed with the refusals, not with the changes that happened.
+        if (request.Category == AuditLogCategoryFilters.Changes)
+        {
+            query = query.Where(x => x.Category == AuditLogCategoryFilters.Changes);
+        }
+        else if (request.Category == AuditLogCategoryFilters.Access)
+        {
+            query = query.Where(x => x.Category != AuditLogCategoryFilters.Changes);
+        }
+        else if (!string.IsNullOrWhiteSpace(request.Category))
+        {
+            query = query.Where(x => x.Category == request.Category);
+        }
+
         if (!string.IsNullOrWhiteSpace(request.RecordType))
         {
             query = query.Where(x => x.RecordType == request.RecordType);
@@ -98,9 +114,11 @@ internal static class AuditLogQueryExecutor
         {
             var aggregateIds = await FindAggregateIdsByRecordNumberAsync(db, request.RecordNumber.Value, cancellationToken);
 
+            // A change row names its record by id; an access row may name it by number instead (roadmap 1.4, D17).
+            var recordNumber = request.RecordNumber.Value;
             query = aggregateIds.Count == 0
-                ? query.Where(_ => false)
-                : query.Where(x => aggregateIds.Contains(x.AggregateId));
+                ? query.Where(x => x.RecordNumber == recordNumber)
+                : query.Where(x => aggregateIds.Contains(x.AggregateId) || x.RecordNumber == recordNumber);
         }
 
         if (!string.IsNullOrWhiteSpace(request.ActionType))

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -12,6 +13,7 @@ namespace Modules.Records.Application.Cases.Commands.ScreenInCase;
 /// for whoever hands out the unit's cases. Supervisors and admins only.
 /// </summary>
 [RequiresPermission(Permissions.CaseSupervise)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId))]
 public sealed record ScreenInCaseCommand(Guid CaseId, Guid? UnitId, Guid? InvestigatorUserId, string? Reason = null) : IRequest;
 
 public sealed class ScreenInCaseValidator : AbstractValidator<ScreenInCaseCommand>

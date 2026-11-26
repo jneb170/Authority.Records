@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -13,6 +14,7 @@ namespace Modules.Records.Application.Cases.Queries.GetCaseload;
 /// who has room. Counts, not a ranking: case mix differs too much between units for comparison.
 /// </summary>
 [RequiresPermission(Permissions.CaseSupervise)]
+[Audited(AuditKind.List)]
 public sealed record GetCaseloadQuery : IRequest<IReadOnlyList<CaseloadRowDto>>;
 
 public sealed class GetCaseloadHandler(

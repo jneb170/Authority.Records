@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -14,6 +15,7 @@ namespace Modules.Records.Application.Cases.Commands.CloseCase;
 /// it does not set a NIBRS clearance.
 /// </summary>
 [RequiresPermission(Permissions.CaseWork)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId))]
 public sealed record CloseCaseCommand(Guid CaseId, string Disposition, string Reason) : IRequest;
 
 public sealed class CloseCaseValidator : AbstractValidator<CloseCaseCommand>

@@ -14,4 +14,5 @@ public sealed record AuditLogSearchRequest(
     int PageNumber = 1,
     int PageSize = 50,
     string Scope = AuditLogScopes.All,
-    Guid? JurisdictionId = null);
+    Guid? JurisdictionId = null,
+    string? Category = null);

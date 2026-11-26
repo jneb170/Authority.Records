@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Domain.ValueObjects;
 
 namespace Modules.Records.Application.DTOs;
@@ -33,8 +34,11 @@ public sealed record IncidentDto(
     // #134 step 4: OccurredOn's offset when it was entered and the zone the incident keeps. Null on an incident the
     // startup backfill has not reached; the screen then shows it in the agency's zone.
     short?          OccurredOnOffsetMinutes = null,
-    string?         OccurredOnTimeZoneId = null)
+    string?         OccurredOnTimeZoneId = null) : IAuditSubject
 {
+    /// <summary>The incident, for the audit row of a search or list that returned it (roadmap 1.4).</summary>
+    public AuditSubject GetAuditSubject() => new(AuditSubjects.Incident, Id, RecordNumber);
+
     /// <summary>True when the incident was voided (issue #122).</summary>
     public bool IsVoided => Status == nameof(Modules.Records.Domain.Common.RecordStatus.Voided);
 }

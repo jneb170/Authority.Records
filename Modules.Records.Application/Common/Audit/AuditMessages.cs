@@ -1,0 +1,63 @@
+using Modules.Records.Application.Abstractions.Audit;
+
+namespace Modules.Records.Application.Common.Audit;
+
+/// <summary>
+/// The short sentence on an access row: "Viewed incident 10023.", "Searched names: 12 results.", "Refused: view incident
+/// 10023." It never quotes criteria, which may hold identifiers; they are in the row's redacted payload.
+/// </summary>
+public static class AuditMessages
+{
+    public static string For(AuditKind kind, string requestName, IReadOnlyList<AuditSubject> subjects, int? resultCount, string outcome)
+    {
+        var what = Describe(kind, requestName, subjects, resultCount);
+        return outcome switch
+        {
+            AuditOutcomes.Succeeded => what + ".",
+            AuditOutcomes.Denied => $"Refused (no permission): {Lower(what)}.",
+            AuditOutcomes.NotFound => $"Not found: {Lower(what)}.",
+            AuditOutcomes.Rejected => $"Rejected: {Lower(what)}.",
+            AuditOutcomes.Conflict => $"Conflict (changed by someone else): {Lower(what)}.",
+            AuditOutcomes.Cancelled => $"Cancelled: {Lower(what)}.",
+            _ => $"Failed: {Lower(what)}.",
+        };
+    }
+
+    private static string Describe(AuditKind kind, string requestName, IReadOnlyList<AuditSubject> subjects, int? resultCount)
+    {
+        var subject = subjects.Count > 0 ? Name(subjects[0]) : null;
+        var more = subjects.Count > 1 ? $" and {subjects.Count - 1} more" : "";
+        var count = resultCount is { } n ? $": {n} result{(n == 1 ? "" : "s")}" : "";
+        var request = Humanize(requestName);
+
+        return kind switch
+        {
+            AuditKind.View => subject is null ? $"Viewed ({request})" : $"Viewed {subject}{more} ({request})",
+            AuditKind.Search => $"Searched ({request}){count}",
+            AuditKind.List => $"Listed ({request}){count}",
+            AuditKind.Print => subject is null ? $"Printed ({request})" : $"Printed {subject} ({request})",
+            AuditKind.Export => $"Exported {resultCount ?? subjects.Count} record{((resultCount ?? subjects.Count) == 1 ? "" : "s")} ({request})",
+            AuditKind.AuditRead => $"Read the audit log ({request}){count}",
+            AuditKind.Admin => subject is null ? $"Administration ({request})" : $"Administration of {subject} ({request})",
+            AuditKind.Reference => $"Reference lookup ({request})",
+            _ => subject is null ? $"Change ({request})" : $"Change to {subject} ({request})",
+        };
+    }
+
+    private static string Name(AuditSubject subject) =>
+        subject.RecordNumber is { } number
+            ? $"{subject.RecordType.ToLowerInvariant()} {number}"
+            : subject.RecordType.ToLowerInvariant();
+
+    private static string Humanize(string requestName)
+    {
+        foreach (var suffix in new[] { "Query", "Command" })
+        {
+            if (requestName.EndsWith(suffix, StringComparison.Ordinal) && requestName.Length > suffix.Length)
+                return requestName[..^suffix.Length];
+        }
+        return requestName;
+    }
+
+    private static string Lower(string text) => text.Length == 0 ? text : char.ToLowerInvariant(text[0]) + text[1..];
+}

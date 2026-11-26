@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -20,6 +21,7 @@ namespace Modules.Records.Application.Cases.Commands.FileCase;
 /// <param name="Method">How it was delivered: one of <see cref="CaseFilings.Methods"/>.</param>
 /// <param name="ProsecutorCaseNumber">The prosecutor's intake or cause number, when given at filing.</param>
 [RequiresPermission(Permissions.CaseWork)]
+[Audited(AuditKind.Change)]
 public sealed record FileCaseCommand(
     Guid FilingId,
     string Method,

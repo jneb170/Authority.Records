@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -9,6 +10,7 @@ namespace Modules.Records.Application.Involvements.Commands.LinkLocationInvolvem
 /// existing one. Like the other report links, it does not require the report's lock.
 /// </summary>
 [RequiresPermission(Permissions.RecordsWrite)]
+[Audited(AuditKind.Change)]
 public sealed record LinkLocationInvolvementCommand(
     string OwnerType,
     Guid OwnerId,

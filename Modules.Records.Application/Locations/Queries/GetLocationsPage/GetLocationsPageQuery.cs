@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Paging;
@@ -15,6 +16,7 @@ namespace Modules.Records.Application.Locations.Queries.GetLocationsPage;
 /// <param name="Zip">ZIP starts with.</param>
 /// <param name="CommonPlaceName">Contains on the common place name.</param>
 [RequiresPermission(Permissions.LocationRead)]
+[Audited(AuditKind.List)]
 public sealed record GetLocationsPageQuery(
     string? AddressContains = null,
     string? City = null,

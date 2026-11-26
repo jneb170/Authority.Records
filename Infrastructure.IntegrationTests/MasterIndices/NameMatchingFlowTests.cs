@@ -77,9 +77,15 @@ public sealed class NameMatchingFlowTests : MasterIndexHarness
         Assert.DoesNotContain("1234", json);
         Assert.DoesNotContain("212", json.Replace(nameId.ToString(), string.Empty));
 
-        // Nothing about the search is written: no audit row, no outbox message, no stored key with the SSN.
+        // The search is audited (roadmap 1.4: who searched, for what, and which names it returned), but the SSN is
+        // written nowhere: not in the audit row, which records only that one was given, not in an outbox message,
+        // not in a stored key.
         await using var db = CreateDb();
+        var search = Assert.Single(await db.AuditLogReadModels.Where(a => a.RequestName == nameof(FindNameMatchesQuery)).ToListAsync());
+        Assert.Contains("\"SocialSecurityNumber\":\"provided\"", search.Payload);
+        Assert.Equal(nameId, search.AggregateId); // the one name it returned is the row's own subject
         Assert.DoesNotContain(await db.AuditLogReadModels.Select(a => a.Payload).ToListAsync(), p => p.Contains("1234"));
+        Assert.DoesNotContain(await db.AuditLogReadModels.Select(a => a.Message).ToListAsync(), m => m.Contains("1234"));
         Assert.DoesNotContain(await db.OutboxMessages.Select(o => o.Content).ToListAsync(), c => c.Contains("1234"));
         var keyJson = JsonSerializer.Serialize(await db.NameMatchKeyReadModels.ToListAsync());
         Assert.DoesNotContain("1234", keyJson);

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Abstractions;
@@ -10,6 +11,7 @@ namespace Modules.Records.Application.Narratives.Commands.CreateNarrative;
 /// page writes and which is still allowed once the report is closed (issue #123).
 /// </summary>
 [RequiresPermission(Permissions.RecordsWrite)]
+[Audited(AuditKind.Change)]
 public sealed record CreateNarrativeCommand(
     string OwnerType,
     Guid OwnerId,

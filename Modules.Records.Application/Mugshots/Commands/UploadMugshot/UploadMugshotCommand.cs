@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Abstractions;
@@ -8,6 +9,7 @@ namespace Modules.Records.Application.Mugshots.Commands.UploadMugshot;
 // size cap: it carries image bytes (its validator enforces a 5 MB / image-type
 // limit), which the text-calibrated 64 KB cap would otherwise reject.
 [RequiresPermission(Permissions.RecordsWrite)]
+[Audited(AuditKind.Change)]
 public sealed record UploadMugshotCommand(
     string OwnerType,
     Guid OwnerId,

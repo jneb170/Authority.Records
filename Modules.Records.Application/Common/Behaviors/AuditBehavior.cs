@@ -1,0 +1,278 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using MediatR;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Audit;
+using Modules.Records.Domain.Abstractions;
+
+namespace Modules.Records.Application.Common.Behaviors;
+
+/// <summary>
+/// Records every MediatR request in the audit trail, from a Blazor page or from <c>/api/v1</c>, without the handler
+/// doing anything (roadmap 1.4, <c>Documents/specs/1.4-complete-audit.md</c>). Registered first, so it also sees the
+/// attempts <see cref="AuthorizationBehavior{TRequest,TResponse}"/> refuses (CJIS AU-2 c: unsuccessful attempts).
+/// </summary>
+/// <remarks>
+/// <para>What is written follows the request's <see cref="AuditedAttribute"/> (see <see cref="AuditKind"/>):</para>
+/// <list type="bullet">
+/// <item>a read writes its row before the response is returned, and is refused with
+/// <see cref="AuditUnavailableException"/> when the row cannot be written (D9);</item>
+/// <item>a change that recorded itself through its domain events writes no second row (D5); one that failed, was
+/// refused, or recorded nothing gets an access row, and a failed write of that row is logged but does not undo the
+/// committed change (D10);</item>
+/// <item>a <see cref="AuditKind.Reference"/> request is recorded only when it fails or is refused;</item>
+/// <item>a request sent from inside a handler is covered by the outer request's row (D4);</item>
+/// <item>a read identical to one the same session wrote seconds ago is coalesced (D18).</item>
+/// </list>
+/// </remarks>
+public sealed class AuditBehavior<TRequest, TResponse>(
+    IAuditWriter writer,
+    IAuditOrigin origin,
+    ITenantProvider tenant,
+    IAuditIdentifierTokenizer tokenizer,
+    AuditReadCoalescer coalescer,
+    ILogger<AuditBehavior<TRequest, TResponse>>? logger = null)
+    : IPipelineBehavior<TRequest, TResponse>
+    where TRequest : notnull
+{
+    /// <summary>How long an audit write may take before the read it records is refused.</summary>
+    public static readonly TimeSpan WriteTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>The most records one row lists: a search's first page, an export's rows.</summary>
+    public const int MaxSubjects = 10_000;
+
+    private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
+
+    public async Task<TResponse> Handle(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken)
+    {
+        // A request sent from inside a handler is part of the outer request, whose row covers it (D4).
+        if (AuditScope.Current is not null)
+            return await next(cancellationToken);
+
+        var rule = AuditRequestRule.For(request.GetType());
+        if (!rule.Declared)
+        {
+            _logger.LogWarning("Request {RequestName} has no [Audited] attribute; it is audited as a view with no subject.", rule.RequestName);
+        }
+
+        var scope = new AuditScope(Guid.NewGuid(), origin.Source, origin.ClientAddress, origin.SessionId);
+        var occurredOnUtc = TruncateToMilliseconds(DateTime.UtcNow);
+        var stopwatch = Stopwatch.StartNew();
+
+        TResponse response;
+        using (AuditScope.Enter(scope))
+        {
+            try
+            {
+                response = await next(cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                var outcome = RequestExceptionClassifier.Classify(exception);
+                await TryWriteAsync(
+                    Build(request, rule, scope, occurredOnUtc, stopwatch.Elapsed, outcome, default, exception),
+                    refuseOnFailure: false);
+                throw;
+            }
+        }
+
+        stopwatch.Stop();
+        var succeeded = rule.Kind is AuditKind.View or AuditKind.Print && response is null
+            ? AuditOutcomes.NotFound
+            : AuditOutcomes.Succeeded;
+
+        if (!ShouldWriteSuccess(rule, scope, succeeded))
+            return response;
+
+        var entry = Build(request, rule, scope, occurredOnUtc, stopwatch.Elapsed, succeeded, response, exception: null);
+
+        // A Blazor page load runs its queries in prerender and again in the circuit: the second is coalesced (D18).
+        var coalesceKey = rule.IsRead && rule.Kind is not (AuditKind.Print or AuditKind.Export) ? CoalesceKey(entry) : null;
+        if (coalesceKey is not null && coalescer.IsRecent(coalesceKey))
+            return response;
+
+        bool written;
+        try
+        {
+            written = await TryWriteAsync(entry, refuseOnFailure: rule.IsRead);
+        }
+        catch (AuditUnavailableException)
+        {
+            // The read is refused, so its response is never handed on: release what it holds (a mugshot's open file).
+            await DisposeAsync(response);
+            throw;
+        }
+
+        // Only a row that was written lets an identical read be coalesced: one remembered before its write could let a
+        // concurrent identical read through unrecorded if that write then failed.
+        if (written && coalesceKey is not null)
+            coalescer.Remember(coalesceKey);
+
+        return response;
+    }
+
+    private static async ValueTask DisposeAsync(TResponse response)
+    {
+        try
+        {
+            if (response is IAsyncDisposable asyncDisposable)
+                await asyncDisposable.DisposeAsync();
+            else if (response is IDisposable disposable)
+                disposable.Dispose();
+        }
+        catch (Exception)
+        {
+            // Best effort: the refusal is what the caller needs to see.
+        }
+    }
+
+    private static bool ShouldWriteSuccess(AuditRequestRule rule, AuditScope scope, string outcome) => rule.Kind switch
+    {
+        AuditKind.Reference => false,
+        // A change that wrote its own change rows is already in the trail with what changed (D5).
+        AuditKind.Change => !scope.ChangeRowsWritten,
+        AuditKind.Admin when !rule.IsQuery => !scope.ChangeRowsWritten,
+        _ => true,
+    } || outcome != AuditOutcomes.Succeeded;
+
+    private AuditAccessEntry Build(
+        TRequest request,
+        AuditRequestRule rule,
+        AuditScope scope,
+        DateTime occurredOnUtc,
+        TimeSpan elapsed,
+        string outcome,
+        TResponse? response,
+        Exception? exception)
+    {
+        var subjects = new List<AuditSubject>(SafeRequestSubjects(rule, request));
+        int? resultCount = null;
+        if (exception is null && rule.Kind is AuditKind.Search or AuditKind.List or AuditKind.Export or AuditKind.View or AuditKind.AuditRead)
+        {
+            // A view names extra records only when its response says so (a mugshot's owner); a search's or export's
+            // items are the records it returned.
+            var (returned, count) = AuditRequestRule.ResponseSubjects(response, MaxSubjects, itemsToo: rule.Kind != AuditKind.View);
+            if (rule.Kind is AuditKind.Search or AuditKind.List or AuditKind.AuditRead)
+                resultCount = count;
+            if (rule.Kind is AuditKind.Search or AuditKind.Export or AuditKind.View)
+            {
+                foreach (var subject in returned)
+                {
+                    if (subjects.Count >= MaxSubjects)
+                        break;
+                    if (!subjects.Contains(subject))
+                        subjects.Add(subject);
+                }
+            }
+            if (rule.Kind == AuditKind.Export)
+                resultCount = count ?? subjects.Count;
+        }
+
+        var (jurisdictionId, agencyId, userId) = Actor();
+        var payload = exception is not null
+            ? JsonSerializer.Serialize(RequestExceptionClassifier.Describe(exception))
+            : rule.KeepsCriteria ? AuditCriteria.Serialize(request, tokenizer) : "{}";
+
+        return new AuditAccessEntry
+        {
+            Category = AuditCategories.Of(rule.Kind),
+            ActionType = rule.Kind.ToString(),
+            EventType = rule.RequestName,
+            RequestName = rule.RequestName,
+            Outcome = outcome,
+            Severity = outcome is AuditOutcomes.Succeeded or AuditOutcomes.NotFound or AuditOutcomes.Cancelled ? "Information" : "Warning",
+            OccurredOnUtc = occurredOnUtc,
+            JurisdictionId = jurisdictionId,
+            AgencyId = agencyId,
+            UserId = userId,
+            Source = scope.Source,
+            ClientAddress = scope.ClientAddress,
+            SessionId = scope.SessionId,
+            CorrelationId = scope.CorrelationId,
+            DurationMs = (int)Math.Min(int.MaxValue, elapsed.TotalMilliseconds),
+            ResponseBytes = exception is null && rule.Kind is AuditKind.Print or AuditKind.Export ? AuditRequestRule.ResponseBytes(response) : null,
+            Subjects = subjects,
+            ResultCount = resultCount,
+            Message = AuditMessages.For(rule.Kind, rule.RequestName, subjects, resultCount, outcome),
+            Payload = payload,
+        };
+    }
+
+    private IReadOnlyList<AuditSubject> SafeRequestSubjects(AuditRequestRule rule, TRequest request)
+    {
+        try
+        {
+            return rule.RequestSubjects(request);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(exception, "Could not read the audit subjects of {RequestName}.", rule.RequestName);
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// The actor's jurisdiction, agency and user (D19). An agency user's row always carries their active agency; a
+    /// caller with no agency (Super, background work) gets neither jurisdiction nor agency, so the row is never shown
+    /// to an agency's administrators as jurisdiction-wide.
+    /// </summary>
+    private (Guid? JurisdictionId, Guid? AgencyId, Guid? UserId) Actor()
+    {
+        var userId = Try(tenant.GetUserId);
+        var agencyId = Try(tenant.GetAgencyId);
+        var jurisdictionId = agencyId is null ? null : Try(tenant.GetJurisdictionId);
+        return (jurisdictionId, agencyId, userId);
+    }
+
+    private static Guid? Try(Func<Guid> read)
+    {
+        try
+        {
+            var value = read();
+            return value == Guid.Empty ? null : value;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Writes the row; true when it was written. A successful read whose row failed is refused instead.</summary>
+    private async Task<bool> TryWriteAsync(AuditAccessEntry entry, bool refuseOnFailure)
+    {
+        try
+        {
+            // Not the request's token: a user navigating away must not leave the attempt unrecorded.
+            using var timeout = new CancellationTokenSource(WriteTimeout);
+            await writer.WriteAsync(entry, timeout.Token);
+            return true;
+        }
+        catch (Exception exception)
+        {
+            _logger.LogCritical(exception,
+                "Audit logging failed for {RequestName} ({Outcome}); correlation {CorrelationId}. CJIS AU-5 requires audit staff to be alerted.",
+                entry.RequestName, entry.Outcome, entry.CorrelationId);
+
+            if (refuseOnFailure && entry.Outcome == AuditOutcomes.Succeeded)
+                throw new AuditUnavailableException(exception);
+
+            return false;
+        }
+    }
+
+    private static string CoalesceKey(AuditAccessEntry entry)
+    {
+        var who = entry.SessionId ?? entry.UserId?.ToString() ?? "system";
+        var what = string.Join('|', entry.Subjects.Select(s => $"{s.RecordType}:{s.RecordId}:{s.RecordNumber}"));
+        var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(entry.Payload + "\n" + what)));
+        // The outcome too: a "not found" must never coalesce the successful read that follows it.
+        return $"{who}\n{entry.RequestName}\n{entry.AgencyId}\n{entry.Outcome}\n{digest}";
+    }
+
+    private static DateTime TruncateToMilliseconds(DateTime utc) =>
+        new(utc.Ticks - utc.Ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc);
+}

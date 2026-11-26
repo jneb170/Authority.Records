@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -13,4 +14,5 @@ namespace Modules.Records.Application.Charges.Commands.CorrectChargeCodes;
 /// Idempotent. Returns the number of charges changed.
 /// </summary>
 [RequiresPermission(Permissions.AdminCharges)]
+[Audited(AuditKind.Admin)]
 public sealed record CorrectChargeCodesCommand(string JsonContent) : IRequest<int>;

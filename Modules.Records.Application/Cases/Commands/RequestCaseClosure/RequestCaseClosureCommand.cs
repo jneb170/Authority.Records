@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -12,6 +13,7 @@ namespace Modules.Records.Application.Cases.Commands.RequestCaseClosure;
 /// now and again on approval. Returns the request id.
 /// </summary>
 [RequiresPermission(Permissions.CaseWork)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId))]
 public sealed record RequestCaseClosureCommand(Guid CaseId, string Disposition, string Reason) : IRequest<Guid>;
 
 public sealed class RequestCaseClosureValidator : AbstractValidator<RequestCaseClosureCommand>

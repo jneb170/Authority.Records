@@ -1,0 +1,58 @@
+using System.Text.RegularExpressions;
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Exceptions;
+using Modules.Records.Application.Names.Commands.CreateName;
+using Modules.Records.Domain.Common.Exceptions;
+
+namespace Modules.Records.Application.Common.Audit;
+
+/// <summary>
+/// Classifies how a request ended, for the audit row's outcome (roadmap 1.4, D22). <c>ApiProblems</c> shares
+/// <see cref="IsNotFound"/>, so the audit and the HTTP API agree on what a "not found" is.
+/// </summary>
+public static partial class RequestExceptionClassifier
+{
+    /// <summary>The outcome for a request that threw <paramref name="exception"/>.</summary>
+    public static string Classify(Exception exception) => exception switch
+    {
+        UnauthorizedAccessException => AuditOutcomes.Denied,
+        OperationCanceledException => AuditOutcomes.Cancelled,
+        DbUpdateConcurrencyException => AuditOutcomes.Conflict,
+        ValidationException or DomainException or PossibleDuplicateNameException or DemoLimitExceededException => AuditOutcomes.Rejected,
+        InvalidOperationException invalid when IsOurs(invalid) && IsNotFound(invalid.Message) => AuditOutcomes.NotFound,
+        InvalidOperationException invalid when IsOurs(invalid) => AuditOutcomes.Rejected,
+        _ => AuditOutcomes.Failed,
+    };
+
+    /// <summary>
+    /// The codes worth keeping about a failure, never its message: validation and domain messages can quote what the
+    /// user typed, which may be an identifier (CJIS AU-3(3)).
+    /// </summary>
+    public static object Describe(Exception exception) => exception switch
+    {
+        ValidationException validation => new
+        {
+            Error = exception.GetType().Name,
+            Errors = validation.Errors.Select(e => new { e.PropertyName, e.ErrorCode }).Take(20).ToArray(),
+        },
+        DomainException domain => new { Error = exception.GetType().Name, domain.Code },
+        _ => new { Error = exception.GetType().Name },
+    };
+
+    /// <summary>"Incident not found.", "Incident record not found.": the record is gone or in another agency.</summary>
+    /// <remarks>Not "One or more charges were not found.", which is about the request, not the record addressed.</remarks>
+    public static bool IsNotFound(string message) => NotFoundMessage().IsMatch(message);
+
+    /// <summary>The record type a "not found" message names, lower case ("name"), or empty.</summary>
+    public static string NotFoundRecordType(string message) =>
+        NotFoundMessage().Match(message).Groups["what"].Value.ToLowerInvariant();
+
+    /// <summary>Thrown by this application's own code, so its message is ours to show and to classify.</summary>
+    public static bool IsOurs(Exception exception) =>
+        exception.TargetSite?.DeclaringType?.Assembly.GetName().Name?.StartsWith("Modules.Records.", StringComparison.Ordinal) == true;
+
+    [GeneratedRegex(@"^(?<what>\w+)( record)? not found\.$", RegexOptions.CultureInvariant)]
+    private static partial Regex NotFoundMessage();
+}

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -12,6 +13,7 @@ namespace Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 /// which keeps the age at the time right when that date is corrected.
 /// </summary>
 [RequiresPermission(Permissions.RecordsWrite)]
+[Audited(AuditKind.Change)]
 public sealed record LinkNameInvolvementCommand(
     string OwnerType,
     Guid OwnerId,

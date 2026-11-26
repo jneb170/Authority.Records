@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -19,6 +20,7 @@ namespace Modules.Records.Application.Cases.Commands.StartCaseFiling;
 /// <param name="ArrestId">The defendant's arrest linked to the incident, when there is one.</param>
 /// <param name="RefilesFilingId">A filing the prosecutor returned, when this sends the case again.</param>
 [RequiresPermission(Permissions.CaseWork)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId))]
 public sealed record StartCaseFilingCommand(
     Guid CaseId,
     Guid DefendantNameId,

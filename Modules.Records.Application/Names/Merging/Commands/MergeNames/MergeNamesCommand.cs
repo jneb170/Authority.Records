@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -15,6 +16,7 @@ namespace Modules.Records.Application.Names.Merging.Commands.MergeNames;
 /// <see cref="NameMergeFields"/>) where the reviewer chose the retired record's value.
 /// </summary>
 [RequiresPermission(Permissions.NameMerge)]
+[Audited(AuditKind.Change)]
 public sealed record MergeNamesCommand(
     Guid SurvivorNameId,
     Guid RetiredNameId,

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -20,6 +21,7 @@ namespace Modules.Records.Application.Configurations.Queries.GetClientSettings;
 /// caller's own (the tenant provider); nothing in the request can choose another.
 /// </remarks>
 [RequiresPermission(Permissions.ConfigRead)]
+[Audited(AuditKind.Reference)]
 public sealed record GetClientSettingsQuery : IRequest<ClientSettingsDto>;
 
 /// <param name="AgencyId">The agency the caller acts in (their primary agency through the API).</param>
