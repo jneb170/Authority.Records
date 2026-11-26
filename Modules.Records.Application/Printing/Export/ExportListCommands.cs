@@ -191,16 +191,15 @@ internal static class ExportShapes
 /// incident's occurred date (the conduct can predate the arrest).
 /// </summary>
 /// <remarks>
-/// A protective check must not get weaker because the caller can see less (sprint ruling on 1.3): these facts are read
-/// whatever the caller's read permissions and module switches, so an exporter or printer without <c>name.read</c> or
-/// <c>incident.read</c> still has a juvenile's row withheld or marked. They decide the marking and are never put in the
-/// output. The read stays as narrow as it can: only the dates, only for the ids on rows the caller was already given,
-/// through the aggregates' jurisdiction filter (names, the shared index) and jurisdiction and agency filters
-/// (incidents). A deleted name or incident counts too, since more known dates only ever make the test stricter;
-/// the arrests are the caller's own rows, so the arrest read keeps every filter.
+/// A protective check must not get weaker because the caller can see less (the rule book's protective-check rule):
+/// these facts are read through <c>ReadToDecide</c>, whatever the caller's read permissions and module switches, so an
+/// exporter or printer without <c>name.read</c> or <c>incident.read</c> still has a juvenile's row withheld or marked.
+/// They decide the withholding and the marking and are never put in the output. The read stays narrow: only the
+/// dates, only for ids on rows the caller was already given, inside the jurisdiction (names, the shared index) and the
+/// active agency (arrests and incidents), deleted records included since more known dates only make the test
+/// stricter. Without an active agency nothing is read; the list queries then return no rows either, so nothing is
+/// released undecided.
 /// </remarks>
-// TODO(1.3): ReadToDecide. The Permissions track's #284 adds that helper for decision-only reads; switch these three
-// reads to it once #284 is on master, so they are found and widened in one place (record restrictions, 1.3 PR 4).
 internal sealed class LinkedRecordFacts(IApplicationDbContext db)
 {
     private Dictionary<Guid, DateTime?> _births = [];
@@ -216,9 +215,11 @@ internal sealed class LinkedRecordFacts(IApplicationDbContext db)
         IEnumerable<Guid?> nameIds, IEnumerable<Guid?> incidentIds, CancellationToken cancellationToken,
         IEnumerable<Guid>? arrestIds = null)
     {
+        var access = db.Access;
         var arrests = (arrestIds ?? []).Distinct().ToList();
         if (arrests.Count > 0)
             _arrestIncidents = await db.Arrests.AsNoTracking()
+                .ReadToDecide(access)
                 .Where(a => arrests.Contains(a.Id))
                 .Select(a => new { a.Id, a.PrimaryIncidentId })
                 .ToDictionaryAsync(a => a.Id, a => a.PrimaryIncidentId, cancellationToken);
@@ -226,7 +227,7 @@ internal sealed class LinkedRecordFacts(IApplicationDbContext db)
         var names = nameIds.OfType<Guid>().Distinct().ToList();
         if (names.Count > 0)
             _births = await db.Names.AsNoTracking()
-                .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .ReadToDecide(access)
                 .Where(n => names.Contains(n.Id))
                 .Select(n => new { n.Id, n.DateOfBirth })
                 .ToDictionaryAsync(n => n.Id, n => n.DateOfBirth, cancellationToken);
@@ -234,7 +235,7 @@ internal sealed class LinkedRecordFacts(IApplicationDbContext db)
         var incidents = incidentIds.Concat(_arrestIncidents.Values).OfType<Guid>().Distinct().ToList();
         if (incidents.Count > 0)
             _occurred = await db.Incidents.AsNoTracking()
-                .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .ReadToDecide(access)
                 .Where(i => incidents.Contains(i.Id))
                 .Select(i => new { i.Id, i.OccurredOn, i.OccurredOnOffsetMinutes, i.TimeZoneId })
                 .ToDictionaryAsync(i => i.Id, i => (i.OccurredOn, i.OccurredOnOffsetMinutes, i.TimeZoneId), cancellationToken);
