@@ -26,4 +26,6 @@ public sealed record SaveArrestPageCommand(
     // agency's current zone.
     string? EntryTimeZoneId = null,
     // #134 step 4: the user's answer when the entered arrest time happened twice as the clocks went back.
-    AmbiguousTimeChoice? ArrestedAtChoice = null) : IRequest;
+    AmbiguousTimeChoice? ArrestedAtChoice = null,
+    // 1.25 PR 5: the version of the arrest the screen read; a save over a newer one is refused. Null: not checked.
+    Guid? ExpectedVersion = null) : IRequest;

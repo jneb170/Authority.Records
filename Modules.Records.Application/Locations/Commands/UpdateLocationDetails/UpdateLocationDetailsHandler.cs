@@ -47,6 +47,9 @@ public sealed class UpdateLocationDetailsHandler : IRequestHandler<UpdateLocatio
             request.Address,
             _modificationContext);
 
+        // 1.25 PR 5: a save made against an older version is refused, once the lock has been checked.
+        location.EnsureVersion(request.ExpectedVersion, "location");
+
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
 }

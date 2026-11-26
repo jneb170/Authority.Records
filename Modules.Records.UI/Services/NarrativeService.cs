@@ -30,8 +30,8 @@ public sealed class NarrativeService : INarrativeService
     public Task<long> CreateAsync(string ownerType, Guid ownerId, string title, string content, bool asSupplement = false) =>
         _sender.Send(new CreateNarrativeCommand(ownerType, ownerId, title, content, asSupplement));
 
-    public Task UpdateContentAsync(Guid id, string title, string content) =>
-        _sender.Send(new UpdateNarrativeContentCommand(id, title, content));
+    public Task UpdateContentAsync(Guid id, string title, string content, Guid? expectedVersion = null) =>
+        _sender.Send(new UpdateNarrativeContentCommand(id, title, content, expectedVersion));
 
     public Task AcquireLockAsync(Guid id) =>
         _sender.Send(new AcquireNarrativeLockCommand(id));
