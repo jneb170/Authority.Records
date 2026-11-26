@@ -515,26 +515,12 @@ recorded as the agency's responsibility.
 
 ### 1.6D PostgreSQL for production and the demo
 
-Effort M · Value 5 · Status: SQLite in the demo; SQL Server supported; two SQLite-only branches in `AppDbContext` and `SqliteRecordNumberRepair` · Depends on: builds on decision D2
+Effort M · Value 5 · Status: planned, see the Progress checklist in `Documents/specs/1.6D-postgresql.md`. SQLite in the demo; SQL Server supported; two SQLite-only branches in `AppDbContext` and `SqliteRecordNumberRepair` · Depends on: builds on decision D2
 
-**Before starting.** Plan this item in a session of its own before any provider code is
-written, at the model and effort `CLAUDE.md`'s "Suggesting next steps" gives for planning
-1.6D. No skill or reference file covers PostgreSQL or Npgsql yet. That session changes
-nothing under `Shared.Infrastructure`, `deploy/` or `.github/workflows/`, and delivers:
-- `.claude/skills/production-operations/references/postgresql.md`, linked from that
-  skill, whose description then mentions PostgreSQL and Npgsql. It lists every place
-  behavior differs between SQLite, SQL Server and PostgreSQL in this codebase, with the
-  file each affects: case-insensitive comparison, timestamp types and the UTC-only rule,
-  record numbers from sequences, the `RowVersion` concurrency token and its SQLite seeding
-  in `AppDbContext`, raw SQL, and the provider branches. It also says what the in-memory
-  SQLite tests hide, and what CI, `scripts/run-local-demo.sh`, the cloud setup script, the
-  compose file and the nightly demo reset each need. Every statement is marked verified in
-  the code, verified in Npgsql or PostgreSQL documentation (page cited), or unverified.
-- The PRs in order: what each proves, what keeps `master` demo-ready after it, how it is
-  rolled back, and the model and effort for it.
-- The decisions the owner must make before the first PR, each with a recommendation.
-
-Delete this paragraph and list when that plan has merged.
+**Plan.** `Documents/specs/1.6D-postgresql.md` has the pull requests in order with a
+Progress checklist, and the decisions taken.
+`.claude/skills/production-operations/references/postgresql.md` lists every place SQLite,
+SQL Server and PostgreSQL differ in this codebase and how each statement was verified.
 
 **Why.** SQLite allows one writer at a time, cannot be shared by more than one app server,
 and has no replication or failover, so no agency can run on it. PostgreSQL is chosen over
