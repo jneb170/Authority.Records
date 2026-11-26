@@ -6,7 +6,8 @@ namespace Modules.Records.Application.DTOs;
 /// One property item (roadmap 1.10). Codes come with labels resolved for the reader: NIBRS meanings
 /// from the national list, NCIC labels from the reader's agency picklist (falling back to the code).
 /// Who entered the item and when is shown only to the agency that entered it (D16); another agency
-/// sees null.
+/// sees null. Who changed it last is not shown at all: it may be another agency's user, and the
+/// item does not record whose. The audit log has every change.
 /// </summary>
 public sealed record PropertyItemDto(
     Guid Id,
@@ -37,9 +38,7 @@ public sealed record PropertyItemDto(
     Guid? LockedByUserId,
     bool EnteredByYourAgency,
     Guid? CreatedBy,
-    DateTime? CreatedAtUtc,
-    Guid? ModifiedBy,
-    DateTime? ModifiedAtUtc);
+    DateTime? CreatedAtUtc);
 
 /// <summary>A row of the property list. The same visibility as <see cref="PropertyItemDto"/>.</summary>
 public sealed record PropertyItemListItemDto(

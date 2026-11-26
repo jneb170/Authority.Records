@@ -3,10 +3,11 @@ namespace Modules.Records.Domain.DomainEvents;
 // Property item events carry ids and field names only: never a serial number, an owner-applied
 // number (often a driver licence number) or free text (master indices specification, rule 12).
 
+// No agency: a shared item's history is the jurisdiction's, and which agency entered it is not
+// something the other agencies are told (roadmap 1.10, D16).
 public sealed record PropertyItemCreatedDomainEvent(
     Guid PropertyItemId,
-    Guid JurisdictionId,
-    Guid AgencyId) : DomainEvent;
+    Guid JurisdictionId) : DomainEvent;
 
 public sealed record PropertyItemDetailsUpdatedDomainEvent(
     Guid PropertyItemId,

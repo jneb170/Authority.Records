@@ -77,8 +77,6 @@ public sealed class GetPropertyItemByIdHandler : IRequestHandler<GetPropertyItem
             lockHolder,
             own,
             own ? item.CreatedBy : null,
-            own ? item.CreatedAt : null,
-            own ? item.ModifiedBy : null,
-            own ? item.ModifiedAt : null);
+            own ? item.CreatedAt : null);
     }
 }

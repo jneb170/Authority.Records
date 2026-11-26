@@ -212,7 +212,12 @@ public sealed class LockCleanupService
         await db.PropertyItems
             .IgnoreQueryFilters()
             .Where(p => p.LockedAtUtc != null)
-            .Select(p => new ExpiredLockRecord(p.Id, p.LockedByAgencyId ?? Guid.Empty, p.JurisdictionId, p.LockedByUserId!.Value, p.LockedAtUtc!.Value, p.Version))
+            .Select(p => new ExpiredLockRecord(p.Id, p.LockedByAgencyId ?? Guid.Empty, p.JurisdictionId, p.LockedByUserId!.Value, p.LockedAtUtc!.Value, p.Version)
+            {
+                // An item that cannot be told apart is its agency's only (roadmap 1.10, D6), and so
+                // is the record that its lock expired.
+                AuditAgencyId = p.IsIdentifiable ? null : p.AgencyId
+            })
             .ToListAsync(ct);
 
     // Narratives carry no permanent AgencyId (like Location); the locking agency is captured on
@@ -353,7 +358,7 @@ public sealed class LockCleanupService
                 r.LockedAtUtc,
                 // Incidents, arrests and citations are agency-owned; name and location locks
                 // are on the shared master index, so their rows stay jurisdiction-wide (#118).
-                agencyId: aggregateType is "Incident" or "Arrest" or "Citation" ? r.AgencyId : null));
+                agencyId: aggregateType is "Incident" or "Arrest" or "Citation" ? r.AgencyId : r.AuditAgencyId));
 
     // -----------------------------------------------------------------------
     // Internal projection for query results
@@ -365,6 +370,10 @@ public sealed class LockCleanupService
         Guid JurisdictionId,
         Guid LockedByUserId,
         DateTime LockedAtUtc,
-        long Version);
+        long Version)
+    {
+        /// <summary>The agency whose audit trail a shared-index row belongs to, when not the jurisdiction's.</summary>
+        public Guid? AuditAgencyId { get; init; }
+    }
 }
 

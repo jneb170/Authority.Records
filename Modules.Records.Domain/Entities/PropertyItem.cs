@@ -134,7 +134,7 @@ public sealed class PropertyItem : LockableAggregateRoot<PropertyItem>, IMultiTe
         AgencyId = agencyId;
         Apply(Validate(details));
 
-        AddDomainEvent(new PropertyItemCreatedDomainEvent(Id, JurisdictionId, AgencyId));
+        AddDomainEvent(new PropertyItemCreatedDomainEvent(Id, JurisdictionId));
     }
 
     /// <summary>

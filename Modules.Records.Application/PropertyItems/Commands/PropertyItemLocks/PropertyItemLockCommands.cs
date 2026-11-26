@@ -4,6 +4,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Locks;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.PropertyItems.Commands.PropertyItemLocks;
 
@@ -62,7 +63,7 @@ public sealed class PropertyItemLockHandlers :
     {
         var item = await PropertyItemRules.FindAsync(_dbContext, _tenantProvider, request.PropertyItemId, cancellationToken);
         var agencyId = _tenantProvider.GetAgencyId();
-        var lockTimeout = await LockTimeoutResolver.ResolveAsync(_dbContext, agencyId, cancellationToken);
+        var lockTimeout = await HolderTimeoutAsync(item, agencyId, cancellationToken);
         item.AcquireLock(_modificationContext, lockTimeout, agencyId);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
@@ -88,11 +89,23 @@ public sealed class PropertyItemLockHandlers :
         var context = await LockTakeover.AuthorizeAsync(
             _dbContext, _currentUser, _modificationContext, agencyId, cancellationToken);
 
-        var lockTimeout = await LockTimeoutResolver.ResolveAsync(_dbContext, agencyId, cancellationToken);
+        var lockTimeout = await HolderTimeoutAsync(item, agencyId, cancellationToken);
         if (item.IsLockActive(lockTimeout))
             LockTakeover.EnsureHolderInAgency(item.LockedByAgencyId, agencyId);
         item.TakeOverLock(context, request.Reason, lockTimeout, agencyId);
 
         await LockTakeover.SaveAsync(_dbContext, cancellationToken);
     }
+
+    /// <summary>
+    /// The item is shared by the jurisdiction's agencies, so whether a held lock is still live is
+    /// judged by the holder's agency's timeout, as the lock cleanup does; otherwise an agency with a
+    /// shorter timeout would treat another agency's live lock as expired and take it without a
+    /// take-over. A free item takes the caller's agency's timeout.
+    /// </summary>
+    private Task<TimeSpan> HolderTimeoutAsync(PropertyItem item, Guid callerAgencyId, CancellationToken cancellationToken) =>
+        LockTimeoutResolver.ResolveAsync(
+            _dbContext,
+            item.LockedByUserId is not null && item.LockedByAgencyId is { } holder ? holder : callerAgencyId,
+            cancellationToken);
 }

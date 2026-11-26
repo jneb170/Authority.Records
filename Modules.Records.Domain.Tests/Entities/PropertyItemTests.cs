@@ -45,7 +45,7 @@ public sealed class PropertyItemTests
         Assert.True(item.IsIdentifiable);
         var created = Assert.Single(item.DomainEvents.OfType<PropertyItemCreatedDomainEvent>());
         Assert.Equal(item.Id, created.PropertyItemId);
-        Assert.Equal(Agency, created.AgencyId);
+        Assert.Equal(Jurisdiction, created.JurisdictionId);
     }
 
     [Theory]

@@ -199,7 +199,6 @@ public sealed class PropertyIndexFlowTests : MasterIndexHarness
         Assert.False(other.EnteredByYourAgency);
         Assert.Null(other.CreatedBy);
         Assert.Null(other.CreatedAtUtc);
-        Assert.Null(other.ModifiedBy);
     }
 
     [Fact]
