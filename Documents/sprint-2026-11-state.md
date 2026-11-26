@@ -397,3 +397,14 @@ what other decisions are needed: none block the sprint (theme pick, required che
 - Rules now in the rule book on this branch (PR #269): declaring a setting; model changes
   and PostgreSQL. Still to add: report approval in tests (from #250), the parent-id
   visibility rule (when #248 merges), the audit marker rule (when #263 merges).
+- 20:26 QA answer: on master f53df0ec a draft incident cannot be opened by any path
+  (Blazor, `/app`, API 422 `incident.review.required`); `check-deploy.js` and the smoke
+  crawl pass. 20:31 asked Incidents for a small PR seeding the demo agency with
+  `ReportApprovalRequired=None` until the screens land, ahead of #279, and to say whether
+  the seeder writes it on an existing database (if not, hand-start "Demo reset" after the
+  deploy). QA re-tests when it merges. **The 21:30 deploy waits for that merge; at 22:30
+  (one-shot reminder `trig_01Mx4Syy4SWgbXdQTn5jgjSR`) deploy anyway and note the gap.**
+- 20:31 relayed to Arrests (web): shared pickers move to `web/src/components/` in
+  Incidents (web) PR 3; it must tell me when its `/app/arrests/new` and
+  `/app/arrests/by-number/{n}` routes are on master (#280), to pass on to Incidents (web).
+- A subagent is checking #242, #244, #246, #256 for declined threads marked resolved.
