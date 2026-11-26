@@ -1,0 +1,100 @@
+namespace Modules.Records.Domain.Common;
+
+/// <summary>
+/// The vocabulary of the output log (roadmap 1.7, <c>Documents/specs/1.7-prints-and-export.md</c>): what was
+/// printed or exported, in what format, and how it ended. Each value is stored as written, so a log row reads the
+/// same after the code changes.
+/// </summary>
+public static class RecordOutputs
+{
+    // ---- Kind ----
+
+    /// <summary>One record, printed or opened for printing.</summary>
+    public const string Print = "Print";
+
+    /// <summary>A list, exported as a file.</summary>
+    public const string Export = "Export";
+
+    public static readonly IReadOnlyList<string> Kinds = [Print, Export];
+
+    // ---- Outcome ----
+
+    /// <summary>The output was handed to the user.</summary>
+    public const string Completed = "Completed";
+
+    /// <summary>The output was asked for and refused (an export over the agency's row cap). Nothing was handed out.</summary>
+    public const string Refused = "Refused";
+
+    public static readonly IReadOnlyList<string> Outcomes = [Completed, Refused];
+
+    // ---- Output types: prints ----
+
+    public const string IncidentReport = "IncidentReport";
+    public const string ArrestReport = "ArrestReport";
+    public const string CaseReport = "CaseReport";
+    /// <summary>The browser-printed name record page.</summary>
+    public const string NamePrint = "NamePrint";
+    /// <summary>A state citation form handed to the defendant (today the Texas Uniform Traffic Citation).</summary>
+    public const string CitationForm = "CitationForm";
+
+    public static readonly IReadOnlyList<string> PrintTypes = [IncidentReport, ArrestReport, CaseReport, NamePrint, CitationForm];
+
+    // ---- Output types: exports ----
+
+    public const string IncidentList = "IncidentList";
+    public const string ArrestList = "ArrestList";
+    public const string CitationList = "CitationList";
+    public const string NameList = "NameList";
+    public const string LocationList = "LocationList";
+    public const string CaseList = "CaseList";
+
+    public static readonly IReadOnlyList<string> ExportTypes = [IncidentList, ArrestList, CitationList, NameList, LocationList, CaseList];
+
+    // ---- Formats ----
+
+    public const string Pdf = "Pdf";
+    /// <summary>An HTML page the browser prints (the name print).</summary>
+    public const string BrowserPrint = "BrowserPrint";
+    public const string Csv = "Csv";
+
+    public static readonly IReadOnlyList<string> Formats = [Pdf, BrowserPrint, Csv];
+
+    // ---- Limits ----
+
+    public const int RecipientMaxLength = 120;
+    public const int FilterDescriptionMaxLength = 300;
+    public const int SectionsMaxLength = 200;
+    public const int SubjectRecordTypeMaxLength = 40;
+
+    /// <summary>The counter key the output numbers are drawn from, per agency and year.</summary>
+    public const string SequenceKey = "RecordOutput";
+
+    /// <summary>The number printed on the paper and shown in the log, e.g. <c>P-2026-000045</c>.</summary>
+    public static string FormatNumber(int year, long number) => $"P-{year:D4}-{number:D6}";
+
+    /// <summary>How the log and the audit entry name an output type, e.g. "Incident report", "Name list".</summary>
+    public static string Label(string outputType) => outputType switch
+    {
+        IncidentReport => "Incident report",
+        ArrestReport => "Arrest report",
+        CaseReport => "Case report",
+        NamePrint => "Name record print",
+        CitationForm => "Citation form",
+        IncidentList => "Incident list",
+        ArrestList => "Arrest list",
+        CitationList => "Citation list",
+        NameList => "Name list",
+        LocationList => "Location list",
+        CaseList => "Case list",
+        _ => outputType,
+    };
+
+    /// <summary>The format as the audit message names it.</summary>
+    public static string FormatLabel(string format) => format switch
+    {
+        Pdf => "PDF",
+        BrowserPrint => "browser print",
+        Csv => "CSV",
+        _ => format,
+    };
+}
