@@ -159,9 +159,10 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
 
 ### Edit under the lock (PR 3)
 
-- **Modify** (`name.write`, not merged away, not held by someone else) acquires the lock
+- **Modify** (`name.write`, not merged away) acquires the lock
   through `useRecordLock` and turns the cards into fields in place, as `IncidentScreen`
-  does. Renew on input, Release with a discard confirm, unsaved-changes blocker, the
+  does. On a name someone else holds, the server refuses, and the banner names the holder
+  and offers take-over where the agency allows it (PR #265). Renew on input, Release with a discard confirm, unsaved-changes blocker, the
   agency's Modify, Save, Release hotkeys, `LockBanner`. A 409 lock conflict keeps the
   edits; lock take-over is `LockBanner`'s own (PR #265; frontend-conventions, "Record locks").
 - **Fields and their client checks**, each mirroring the server (comment names the
@@ -282,8 +283,8 @@ classic page for each until the endpoint is on `master`.
     `web/src/features/names/DuplicateReview.tsx` from `ApiProblems.PossibleDuplicate`, as the
     lock fields are in `web/src/api/problems.ts`.
 11. **Lock takeover, by record number, delete, restore, inactive picklist labels**: in the
-    API since slice A (#241). Delete and inactive labels are used here; takeover waits on
-    the shared `LockBanner` (another session), and restore has no button (see Decisions).
+    API since slice A (#241). Delete and inactive labels are used here; takeover comes with
+    the shared `LockBanner` (#265), and restore has no button (see Decisions).
 12. **Choosing a primary or secondary address**: a location picker over `GET /locations`
     is possible today but belongs with the Locations track's React screens; until then the
     two ids are kept as loaded and changed in the classic view.
