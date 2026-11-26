@@ -1,0 +1,216 @@
+---
+name: frontend-conventions
+description: How a screen is built in the Authority.Records React front end (web/, served at /app/ by Modules.Records.UI) - the folder layout, routes and URL search parameters, the design tokens and CSS Modules over React Aria components, server data with TanStack Query over the typed openapi-fetch client, forms with React Hook Form and Zod while the server stays the authority (server validation errors on their fields, the error summary), record locks with useRecordLock and LockBanner, problem-details errors by code, permissions and the session, agency settings and time zones, keyboard shortcuts, the accessibility rules carried over from the Blazor pages, the TypeScript types generated from the committed OpenAPI snapshot, and how a screen is tested with Vitest, Playwright and the axe crawl. Use whenever a task adds, changes or reviews anything under web/, builds a React screen for a module (new modules get React screens only during the sprint), adds a navigation entry, a route, a form, a list, a lock flow or an e2e test, changes the design tokens, or changes an /api/v1 contract the screens use.
+---
+
+# Front-end conventions
+
+The React front end lives in `web/` and is served by `Modules.Records.UI` at `/app/`, beside the Blazor pages that
+remain (`Modules.Records.UI/Endpoints/WebAppEndpoints.cs`). It talks only to `/api/v1` and decides nothing the
+server decides. The reasons behind every choice here are in `Documents/specs/frontend-shell.md`; the API side is the
+`http-api-conventions` skill. **The incident list and editor are the reference screens**: when in doubt, copy
+`web/src/features/incidents/`.
+
+## Adding a screen: the checklist
+
+1. The endpoints exist under `/api/v1` and `web/openapi/v1.json` is current (see [Types](#types-from-the-openapi-document)).
+   No endpoint, no screen: ask the API session, never call anything else.
+2. Put the screen in `web/src/features/<area>/`: `api.ts` (query options, mutations, lock routes), one
+   `*Screen.tsx` per screen, `routes.tsx`, and the area's `*.module.css`. Copy `features/incidents/`.
+3. Add the area's routes on one line in `web/src/router.tsx` (`...incidentRoutes`), hung from `signedInRoute`
+   (`web/src/routes/base.tsx`), which checks the session and wraps the screen in the layout.
+4. Change the area's navigation entry in `web/src/layout/navigation.tsx` from `href` (the Blazor page) to `to`
+   (the React route), with the same `anyOf` permissions as `Modules.Records.UI/Shared/NavMenu.razor`. That line and
+   the one in `router.tsx` are the only shared lines between tracks.
+5. Write Vitest tests next to the code (`*.test.ts(x)`), a Playwright test in `web/e2e/`, and add the screen to the
+   axe crawl (`scripts/demo-browser/a11y.js`, the `/app/` entries).
+6. Run `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` in `web/`, then the e2e tests against the
+   local demo (see [Testing](#testing-a-screen)).
+
+## Folder layout
+
+| Path | What |
+|---|---|
+| `web/src/api/` | `client.ts` (the one HTTP client), `problems.ts` (ApiProblem), `agency.ts` (agency settings), `schema.gen.ts` (generated, gitignored) |
+| `web/src/auth/` | Session (`session.ts`), cross-tab session events (`sessionEvents.ts`), the return-path check (`returnPath.ts`), permission names (`permissions.ts`) |
+| `web/src/components/` | Shared components: `Button`, `fields.tsx`, `form.tsx`, `DataTable`, `Pager`, `PageHeader`, `StatusMessage`, `ProblemMessage`, `ConfirmDialog`, `StatusBadge`, `LockBadge` |
+| `web/src/locks/` | `useRecordLock.ts` and `LockBanner.tsx` |
+| `web/src/layout/` | `AppFrame` (skip link, landmarks, drawer), `AppShell` (signed-in layout), `navigation.tsx`, `shortcuts.ts`, `focusHeading.ts` |
+| `web/src/routes/base.tsx`, `web/src/router.tsx` | Root, sign-in and signed-in routes; the route tree |
+| `web/src/theme/` | `tokens.css` (every visual value), `global.css`, `fonts.ts`, `preferences.ts` (theme and density) |
+| `web/src/time/zonedTime.ts` | Instants in an IANA zone, the agency's clock-change rules |
+| `web/src/features/<area>/` | One area's screens |
+| `web/e2e/` | Playwright tests against the published host |
+| `web/src/prototypes/` | The theme prototypes (`prototypes.html`, dev only; `Documents/frontend-prototypes/`) |
+
+## Components and styling
+
+- **Every colour, type, spacing, radius and density value is a token** in `web/src/theme/tokens.css`. Component CSS
+  uses only `var(--…)` tokens (`web/src/components/StatusMessage.module.css`). No raw colours, no new font, no
+  inline style except a computed value (a progress width). The app ships the Night shift direction
+  (`web/src/theme/preferences.ts`, `direction`); changing direction is a change of that one value.
+- **Contrast is tested.** A new text or UI colour pair goes into `web/src/theme/tokens.test.ts`, which checks WCAG
+  AA (4.5:1 text, 3:1 UI) in every direction and theme.
+- **Styles are CSS Modules** next to the component (`DataTable.tsx` with `DataTable.module.css`). No CSS-in-JS and
+  no inline `<style>`: the CSP allows `'self'` styles only (`Modules.Records.UI/Middleware/SecurityHeadersMiddleware.cs`).
+- **Controls are React Aria Components**, wrapped once in `web/src/components/` (`Button.tsx`, `fields.tsx`,
+  `DataTable.tsx`, `ConfirmDialog.tsx`). Do not use a bare `<input>` or `<button>` in a screen; use or extend the
+  wrapper so labels, errors and focus behave the same everywhere.
+- **Icons** are `lucide-react`, always `aria-hidden="true"`; an icon-only button has an `aria-label`
+  (`web/src/components/Pager.tsx`).
+
+## Server data
+
+- **One client:** `api` and `unwrap` from `web/src/api/client.ts`. `unwrap(() => api.GET('/api/v1/…', …))` returns the
+  data or throws an `ApiProblem`. It adds the antiforgery header on POST, PUT and DELETE, retries once after an
+  `antiforgery` refusal only if the same user is still signed in, and reports an ended session or a missing second
+  factor to `sessionEvents`. Never call `fetch` directly from a screen.
+- **Query options per area** with a key factory (`incidentKeys`, `incidentListQuery`, `incidentQuery` in
+  `web/src/features/incidents/api.ts`). A mutation invalidates the keys it changed (`IncidentScreen.tsx`, after a
+  save). Lists use `placeholderData: keepPreviousData` so paging does not flash.
+- **No polling while the user is idle.** Queries refetch on window focus and after the user's own actions
+  only, never on reconnect (`web/src/main.tsx`, the QueryClient defaults). A timer that keeps calling the API keeps the session alive and
+  defeats the idle sign-out (spec, "No background keep-alive").
+- **Nothing in browser storage** but the theme and density preferences (`web/src/theme/preferences.ts`) and a
+  reload-once flag after a deploy (`main.tsx`). Records, tokens and the session never go into `localStorage`, `sessionStorage` or IndexedDB; the cache is cleared on every
+  sign-in, sign-out and change of user (`web/src/auth/session.ts`, `web/src/main.tsx`).
+
+## Routing and the URL
+
+- **Code-based routes, one file per area** (`web/src/features/incidents/routes.tsx`). Path parameters are record ids
+  (GUIDs); client paths never contain a dot (the host's fallback is `{**path:nonfile}`).
+- **List state lives in the URL**: filters, sort, page and page size are search parameters validated by a Zod schema
+  in which every value is optional and a bad value falls back to its default (`listSearch` and `withDefaults` in
+  `routes.tsx`). A list can be bookmarked, shared and restored with Back.
+- **Rows link to the record** with `DataTable`'s `rowHref` (full `/app/...` path); links to a Blazor page are plain
+  `<a href>` (a full page load with the same cookie), as in `IncidentScreen.tsx`'s "Open in the classic view".
+- **Focus after navigation** moves to the page's `h1` (`web/src/layout/focusHeading.ts`, used by
+  `web/src/routes/base.tsx`); every screen has exactly one `PageHeader` (`web/src/components/PageHeader.tsx`), which
+  takes the focus when it mounts after its data loads. On the first load nothing is focused, so the skip link is the
+  first Tab stop.
+- `document.title` is "{Page} — Authority Records" (`IncidentScreen.tsx`).
+
+## Forms
+
+- **React Hook Form with a Zod schema** (`web/src/features/incidents/incidentForm.ts`). The schema checks only what
+  needs no server: required fields, lengths of the columns, formats. **Each rule names what it mirrors** (a validator,
+  a column size, the Blazor page) in a comment. A rule that is a per-agency setting (required fields, numbering,
+  clock-change handling) comes from `useAgencySettings()`, never a literal.
+- **The request body is typed from the contract**: `toUpdateRequest(...)` returns `… satisfies UpdateIncidentRequest`,
+  so a renamed contract field breaks `tsc`. A save replaces every field, so values the screen does not edit are sent
+  back as the record has them, and a field the user did not touch is sent exactly as loaded (`toUpdateRequest`,
+  `incidentForm.ts`).
+- **The server is the authority.** After a 400 `validation`, `applyServerErrors` puts each error on the field it
+  names, through one map from the validator's property names (`serverFields` in `IncidentScreen.tsx`); the rest go
+  to the summary. Any other problem is a `ProblemMessage`, never a field error.
+- **Fields** are `FormTextField` (bound to the form, `web/src/components/form.tsx`) or the plain `TextField` and
+  `SelectField` (`web/src/components/fields.tsx`): label bound, required spelled out "(required)" for screen readers,
+  description and error tied by `aria-describedby`, `aria-invalid`. Read mode is `isReadOnly`, not `isDisabled`, so
+  values stay in the tab order and selectable.
+- **The error summary** (`ErrorSummary`, `form.tsx`) lists every error as a link to its field and takes focus on a
+  failed submit; `useForm({ shouldFocusError: false })` so focus goes to the summary, not the first field.
+- **Unsaved changes** are guarded with TanStack Router's `useBlocker` (route changes and closing the tab) and a
+  `ConfirmDialog`, whose Cancel takes focus (`IncidentScreen.tsx`).
+
+## Record locks
+
+- `useRecordLock(recordKey, agency lock timeout, lockRoutes, onLockChanged)` (`web/src/locks/useRecordLock.ts`) runs
+  Modify, renew, release and expiry; `LockBanner` (`web/src/locks/LockBanner.tsx`) shows the state and the actions.
+  The lock routes come from the area's `api.ts` (`incidentLockRoutes`).
+- Renew on the user's input (`lock.noteActivity()` from a `watch` subscription), never on a timer. The timeout is
+  the agency's (`settings.lockTimeoutSeconds`).
+- Pass `onLockChanged` that invalidates the record's queries, so `isLocked` and `lockedByUserId` are re-read after
+  Modify, Save and Release.
+- A 409 lock conflict keeps the user's edits on screen; the banner names the holder when the 409 does (the record
+  itself carries only the holder's id, so on load it says "another user").
+  Lock takeover is on the Blazor page until the API has it (`classicHref`).
+- The record decides who may edit: `canEdit` is the permission (`hasPermission`) and the lifecycle state, and the
+  server still refuses what it must.
+
+## Errors, permissions and the session
+
+- **Errors by code, never by status** (`web/src/api/problems.ts`, `ProblemCodes`). Show them with
+  `ProblemMessage` (`web/src/components/ProblemMessage.tsx`): the server's `detail` is written for users, and a
+  `server-error` shows its trace id.
+- **Permissions** come from `/auth/me` (`useCurrentUser()`, `hasPermission(user, Permissions.x)`;
+  `web/src/auth/permissions.ts` mirrors `Permissions.cs`). They only hide what the server would refuse; every screen
+  still handles a 403 (`ProblemMessage`), because roles can change mid-session.
+- **Session handling is the shell's**, not the screen's: an ended session (401 `unauthenticated`), a missing second
+  factor (403 `mfa-required`) and sign-outs in other tabs are handled in `web/src/auth/sessionEvents.ts` and
+  `web/src/main.tsx`. A screen never redirects to sign-in itself.
+- **Agency settings** (`useAgencySettings()`, `web/src/api/agency.ts`, from `GET /api/v1/agency/settings`): time zone,
+  clock, clock-change handling, lock timeouts, required incident fields, hotkeys. A screen that depends on them waits
+  for them and shows the error if they cannot be read, never a guessed zone or timeout (`IncidentScreen`). A module that needs another
+  setting adds it to `GetClientSettingsQuery` (`Modules.Records.Application/Configurations/Queries/GetClientSettings/`)
+  with its code default, never to the screen.
+
+## Dates and times
+
+The API writes UTC instants without a zone designator (`"2026-11-26T13:17:40.44"`): always read them with
+`utcInstant` (`web/src/time/zonedTime.ts`), never `Date.parse` or `new Date(...)`, which would read them as the
+browser's local time. Instants are shown and entered in the record's zone (`occurredOnTimeZoneId`, else the agency's) with
+`web/src/time/zonedTime.ts`: `formatInstant` with the agency's 12- or 24-hour clock, `toLocalInput` for a
+`datetime-local` field (`occurredOnValues` keeps which of a repeated hour a stored time is), `resolveLocal` plus the agency's `ambiguousLocalTime` and `nonexistentLocalTime` for what the
+user typed (`incidentForm.ts`), and `toOffsetIso` for the API. The field's description says which zone it is in.
+
+## Accessibility (WCAG 2.1 AA, carried over from the Blazor pages)
+
+- Skip link first and a focusable `main` (`web/src/layout/AppFrame.tsx`); `nav aria-label="Primary"`.
+- One `h1` per page through `PageHeader`; focus moves to it after in-app navigation.
+- Every control has a bound label; required is spelled out; errors are tied to their control and listed in the
+  summary (`fields.tsx`, `form.tsx`).
+- Messages: errors `role="alert"` assertive, the rest `role="status"` polite, dismissible, never auto-hidden
+  (`StatusMessage.tsx`).
+- Tables are React Aria grids with a label, `aria-sort` on sortable headers, and on phone width cards in which every
+  value keeps a visible label and sorting has its own control (`DataTable.tsx`). The pager is a labelled `nav` with a
+  polite range (`Pager.tsx`).
+- Dialogs are modal, labelled by their heading, trap focus and put focus on the safe choice (`ConfirmDialog.tsx`).
+- Colour is never the only signal: statuses and locks carry text (`StatusBadge.tsx`, `LockBadge.tsx`).
+- Touch targets are `var(--touch-target)`; the Touch density raises them to 48 px (`tokens.css`).
+- `eslint-plugin-jsx-a11y` (strict) runs in `npm run lint`; a justified exception is disabled on its line with the
+  reason (`ConfirmDialog.tsx`, `autoFocus`).
+
+## Keyboard shortcuts
+
+`useShortcuts({ new, modify, save, release })` (`web/src/layout/shortcuts.ts`) binds the jurisdiction's hotkeys from
+`/agency/settings` while the screen is mounted, and returns them to show in `<kbd>` (`showBinding`). A key pressed
+inside a dialog, menu or listbox is left to it, so Escape closes that first. Offer only the actions the screen
+currently allows (`IncidentScreen.tsx`).
+
+## Types from the OpenAPI document
+
+- `web/openapi/v1.json` is a committed, normalised snapshot of `/api/v1/openapi.json`, checked by
+  `Modules.Records.UI.Tests/Api/OpenApiSnapshotTests.cs`. `npm run gen:api` turns it into
+  `web/src/api/schema.gen.ts` (`openapi-typescript`), and `typecheck`, `test` and `build` run it first.
+- **After changing the API**, regenerate the snapshot and commit it:
+  `UPDATE_OPENAPI_SNAPSHOT=1 dotnet test ./Modules.Records.UI.Tests/Modules.Records.UI.Tests.csproj -c Release --filter "FullyQualifiedName~OpenApiSnapshotTests"`,
+  then `npm run typecheck` in `web/` shows every screen the change affects. **Never hand-merge the snapshot**: after
+  merging `master`, regenerate it.
+- Use the generated types (`components['schemas']['IncidentDto']`, the `paths` of `api.GET`); never write a DTO type
+  by hand. An endpoint whose response has no schema needs `.Produces<T>()` on the route
+  (`Modules.Records.UI/Api/IncidentApiEndpoints.cs`).
+
+## Testing a screen
+
+- **Vitest** (`npm test` in `web/`, jsdom): behaviour and an axe check for components
+  (`web/src/components/shell.test.tsx`), pure logic (`incidentForm.test.ts`, `zonedTime.test.ts`), hooks with fake
+  timers (`web/src/locks/useRecordLock.test.ts`) and the client with a stubbed `fetch` (`web/src/api/client.test.ts`).
+- **Playwright** (`web/e2e/`, `web/playwright.config.ts`) against the published host:
+  `scripts/run-local-demo.sh --fresh`, then `cd web && npx playwright test`. Sign in with `signInAsVisitor` (each
+  visitor is its own user, so two contexts can test a lock conflict) and fail on console errors and CSP violations
+  with `watchForErrors` (`web/e2e/helpers.ts`). Query by role and accessible name, as a screen reader would
+  (`web/e2e/incidents.spec.ts`).
+- **The axe crawl** (`scripts/demo-browser/a11y.js`) checks each `/app/` page at desktop and phone width in light and
+  dark; add the new screens to its `/app/` entries.
+- CI: the `Front end` job (`.github/workflows/deploy.yml`) lints, typechecks, tests, audits and builds; the
+  `Accessibility` workflow (`.github/workflows/a11y.yml`) runs the crawl and the e2e tests against a fresh local demo.
+
+## Commands
+
+```bash
+cd web
+npm ci
+npm run dev          # Vite on :5173, proxying everything outside /app/ to the local demo on :8080
+npm run lint && npm run typecheck && npm test && npm run build   # build writes Modules.Records.UI/wwwroot/app/
+npx playwright test  # e2e, against scripts/run-local-demo.sh (E2E_BASE overrides the address)
+```

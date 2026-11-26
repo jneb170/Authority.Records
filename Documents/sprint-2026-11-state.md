@@ -7,7 +7,9 @@ current copy. The copy on `master` is only as recent as that branch's last merge
 
 ## Conductor's hourly check
 
-1. Read notifications and messages from track sessions; update the tables below.
+1. Read notifications and messages from track sessions; update the tables below. Do not
+   read a child's events with `list_events` and `kinds: ["result"]`: each result is tens
+   of thousands of characters. Use `list_sessions` summaries, the PR list, and messages.
 2. `list_sessions` with `children: true`. For each track: working, idle with work left
    (send it a message to continue), finished (start the track's next item in a fresh
    session, archive the old one), or stopped (resolve or log for the owner).
@@ -24,6 +26,19 @@ current copy. The copy on `master` is only as recent as that branch's last merge
 
 | Track | Item | Session | Branch | Model, effort | State |
 |---|---|---|---|---|---|
+| API | 1.25 remaining endpoints | `session_01NCKqUiCfe4SC6vUzNfAKCP` | `claude/sprint-api-125` | Opus 5.5 `xhigh` | Started 15:37 |
+| Persistence | 1.6D plan and first PR | `session_01NCKqUgJXZSvrBz36RrLxPk` | `claude/sprint-postgres-16d` | Fable 5.2 `high` | Started 15:37. Rest of 1.6D goes to a new Opus 5.5 `xhigh` session |
+| Indices | 1.10 property index (back end and API) | `session_01NCKqUi3ZCWTQ1zRXndHbhB` | `claude/sprint-property-110` | Opus 5.5 `high` | Started 15:37 |
+| NIBRS | 1.2 NIBRS completion | `session_01NCKqUhVJEDW9Npox9xZwym` | `claude/sprint-nibrs-12` | Opus 5.5 `xhigh` | Started 15:37 |
+| Front end | Theme prototypes and React shell | `session_01NCKqUfqDVUHnRQkcjwsrUY` | `claude/sprint-frontend-shell` | Opus 5.5 `high` | Shell merged 17:10 (#240); one docs PR left, then done |
+| Data | 1.7 prints and export | `session_01NCKqUg183zJbNoUrByRj27` | `claude/sprint-prints-17` | Opus 5.5 `high` | Started 16:01 |
+| Permissions | 1.3 remaining | `session_01NCKqUhhRUz7vUyfoB6F1LY` | `claude/sprint-permissions-13` | Opus 5.5 `xhigh` | Started 16:01 |
+| Audit | 1.4 complete audit | `session_01NCKqUjwzefAS5UFxHxf5Ni` | `claude/sprint-audit-14` | Opus 5.5 `xhigh` | Started 16:01 |
+| Configuration | 1.26 configuration and setup | `session_01NCKqUgv5DxgFfLwi2qpr2c` | `claude/sprint-config-126` | Opus 5.5 `high` | Started 16:01 |
+| Incidents | 1.1 report approval | `session_01NCKqUhUMvywEpP6JvdPhyX` | `claude/sprint-approval-11` | Opus 5.5 `high` | Started 16:01 |
+| QA (one-off) | Fix flaky licence-scan test, PR #236 | `session_01NCKqUh3EKjtGJev83WngGD` | `claude/sprint-flaky-scan-test` | Sonnet 5.5 `medium` | Done 16:39, merged; session stopped |
+| Front end | Names in React | `session_01NCKqUhhB7KoNJ4f7ipo1UK` | `claude/sprint-web-names` | Opus 5.5 `high` | Started 17:13 |
+| Front end | Locations in React | `session_01NCKqUgeJS1mmTmXjH1a7U9` | `claude/sprint-web-locations` | Opus 5.5 `high` | Started 17:13 |
 
 ## Queue (next item per track)
 
@@ -31,23 +46,39 @@ current copy. The copy on `master` is only as recent as that branch's last merge
 |---|---|
 | Permissions | 1.3 remaining → 1.3R |
 | Audit and sessions | 1.4 → 2.3 → 1.5 |
-| Configuration | 1.26 → 0.1 feature switches → 4.11 |
+| Configuration | 1.26 (running) → 4.11. "Module switched off" is built by Permissions 1.3, so 0.1's feature switches need no item of their own |
 | Persistence | 1.6D → #134 step 5 → 1.6I |
 | Incidents | 1.1 → 2.6 → 2.4 → 2.2 |
 | NIBRS | 1.2 → 1.15 → 1.10N → 1.21 |
 | Indices | 1.10 → 1.12 → 1.9 → 1.13 → 1.14 |
 | Data and records unit | 1.7 → 1.19 → 1.20 → 3.1 |
-| API and front end | 1.25 remaining → theme prototypes → shell → name search → new-module screens |
+| API | 1.25 remaining (running) |
+| Front end | theme prototypes and shell (running) → name search in React → new-module screens |
 | QA | continuous, from the second wave |
-| Extra | 1.17, 1.18, 1.16, 1.11 |
 
-Screens waiting for the React shell: none yet.
+Second wave started 16:01, after the first specification PR (#227) merged and proved a
+track session can push, open a PR and merge. QA starts once the first code PRs have merged.
+
+Screens waiting for the React shell: none yet (1.10 property will be the first).
+
+Status page: https://claude.ai/artifact/PaSbtBoWMUUYFis4TfDSfW (source file
+`sprint-board.html` in the conductor's scratchpad; if it is gone, read the artifact back).
+Hourly check: scheduled task `trig_01D5NeotP29EVdjGzxYNErBC`.
 
 ## Merged PRs
 
 | PR | Track | What it added | Where to click |
 |---|---|---|---|
 | #224 | (before the sprint) | Roadmap tier 0 table brought up to date | – |
+| #225 | Setup | Rule book, checkpoint deploys, React go-ahead | – |
+| #227 | Front end | Specification: React shell | `Documents/specs/frontend-shell.md` |
+| #228 | Indices | Specification: 1.10 property index | `Documents/specs/1.10-property-index.md` |
+| #230 | API | Specification: 1.25 remaining endpoints | `Documents/specs/1.25-http-api-remaining.md` |
+| #229 | Front end | `web/` scaffold and three theme prototypes | `Documents/frontend-prototypes/` |
+| #231, #232, #233, #234, #235, #237, #238 | Data, Config, Audit, NIBRS, Incidents, Persistence, Permissions | Specifications | `Documents/specs/` |
+| #236 | QA | Flaky licence-scan test fixed | – |
+| #226 | Conductor | Rule book: first-hour rules | `Documents/sprint-2026-11.md` |
+| #240 | Front end | React shell at `/app`: sign-in, layout, incident list and editor under the lock; `GET /api/v1/agency/settings`, `GET /api/v1/auth/options`; conventions skill | `/app/` and the "New interface (preview)" link in the Blazor menu |
 
 ## Checkpoints
 
@@ -58,6 +89,19 @@ Screens waiting for the React shell: none yet.
 
 | When | Track | Decision | How to change it |
 |---|---|---|---|
+| 11-26 16:31 | Persistence 1.6D | PostgreSQL 16; two databases mirroring `app.db` and `auth.db`; password generated on the host; demo accounts carried over once, records reseeded; SQL Server retired at the cutover | Spec `1.6D-postgresql.md` |
+| 11-26 16:45 | Configuration 1.26 | Required keys (state, time zone) cannot be reset; import never replaces them without opt-in, never imports official code tables, cannot grant a permission the importer lacks; setup writes no charges; "first administrator" step waits for 1.5 | Spec `1.26-agency-configuration.md` |
+| 11-26 16:52 | Incidents 1.1 | Approval opens the report; required for incidents and supplements by a supervisor, no self-approval; authors cannot decide; pending reports frozen; demo agency uses self-approval | Settings `ReportApprovalRequired`, `ReportApprovalMode`, `ReportApprovalNibrsErrors`, `ReportAmendmentMode` |
+| 11-26 16:53 | NIBRS 1.2 | Exceptional clearance on the incident with new permission `incident.clear`; arrest plus same-day citations is one apprehension; accepted reports marked for resubmission on change; acceptance recorded by hand (`nibrs.report`) until 1.15; Texas drug seizure moved to 1.10N | Spec `1.2-nibrs-completion.md` |
+| 11-26 16:55 | Audit 1.4 | Outermost pipeline step, fail-closed on reads; identifiers as keyed tokens; signed and chained rows; access rows kept 1095 days (floor 365), change rows never purged; `audit.manage` for Admin only | Setting `AuditAccessRetentionDays`; Roles page |
+| 11-26 16:55 | Permissions 1.3 | Modules can be switched off except core ones; unit scope only with `OrganizationScope=Units` (default agency-wide); juvenile computed at save; sealed deferred to 1.20; visibility as a global filter; existing agencies keep today's access | Settings and Roles page |
+| 11-26 16:56 | Data 1.7 | Prints are internal copies only; every print and export permission-checked and logged in `RecordOutput`; CSV only with a row cap, juvenile rows and identifiers left out | Settings in the spec |
+| 11-26 16:54 | Conductor | The NIBRS track builds the `/api/v1` write endpoints for the #181 offense, victim and offender segments | – |
+| 11-26 17:10 | Front end | Theme "Night shift"; code-based routes per area; Zod jitless for the CSP | One `data-direction` attribute |
+| 11-26 16:00 | Front end | App in `web/`, served at `/app/`; React Aria, CSS Modules, TanStack Router and Query; theme "Night shift" unless the owner picks another | Theme is one `data-direction` attribute |
+| 11-26 16:18 | Conductor, Data 1.7 | A data migration may grant a new permission to agency-edited roles only where it preserves what they can already do. `records.print` goes to roles that can read incidents, arrests, cases or names; `records.export` is not added to edited roles | Roles page, per agency |
+| 11-26 16:19 | Indices 1.10 | Identifiable property items shared across the jurisdiction, others agency-only; items store NIBRS and NCIC codes; role picklist with six fixed official values; settings `PropertyDuplicateMatch` (default Confirm) and `PropertyStolenNotice` (default None) | The two settings; sharing is a design choice in the spec |
+| 11-26 16:20 | API 1.25 | Endpoints fix what the pages fix; no tenant or user id parameters; unpaged queries not exposed; SSNs masked in name snapshots; filing-packet export is a POST | Spec `1.25-http-api-remaining.md` |
 
 ## For the owner
 
@@ -66,3 +110,64 @@ Screens waiting for the React shell: none yet.
   the flaky licence-scan test (QA track will look at it).
 - Branch protection: if "require conversation resolution" is on, declined threads will
   block sprint merges.
+
+## Conductor notes
+
+- 15:55 Front end: spec is PR #227. It builds `GET /api/v1/agency/settings` and
+  `GET /api/v1/auth/options` in the shell PR (told the API session; tell the Configuration
+  session about the settings endpoint when 1.26 starts). Lock takeover over HTTP (#127)
+  is the API session's. Its recommended theme is "Night shift"; three directions and
+  screenshots arrive as its PR 2, to show the owner on the status page.
+- When the shell PR merges: add the OpenAPI snapshot rule (regenerate
+  `web/openapi/v1.json`, never hand-merge) to the rule book's merge step and tell every
+  track. For the owner: make the new "Front end" CI job a required check.
+- 16:00 Front end: #227 (specification) merged. Decisions: app in `web/`, served at `/app/`;
+  React Aria and CSS Modules over design tokens; TanStack Router and Query; types from a
+  committed `web/openapi/v1.json`. Theme prototypes are PR #229: screenshots at
+  `Documents/frontend-prototypes/{night,casefile,field}-{list,form}-{desktop,phone}-{light,dark}.png`
+  with a README comparing them. Put them on the status page once #229 is on `master`.
+- Messages to pass on as they arrive: the settings-catalog rule (Configuration), the audit
+  rule (Audit), the permission-declaration rule (Permissions), the migration-set rule
+  (Persistence), the OpenAPI snapshot rule (Front end).
+- 16:17 Asked Permissions (1.3) for a general rule on how new permissions reach
+  agency-edited roles; forward its answer to Data (1.7) and then to every track.
+- 16:20 API: follow-ups it left out (active-agency choice over the API, user and agency
+  admin over the API, client credentials for outside systems). It will ask before its
+  admin slice (G). Existing access gaps it found were passed to Permissions.
+- 16:23 Persistence: spec is PR #237; it will fix a stray quote at line 103 of
+  `.github/workflows/demo-reset.yml` in its first code PR (not verified by the conductor).
+- 16:27 hourly check: all ten tracks working. Spec PRs open: #231 Data, #232 Config,
+  #233 Audit, #234 NIBRS, #235 Incidents, #237 Persistence; #229 theme prototypes.
+  Master run 370 (merge of #230, docs only) failed Build & Test; taken to be the flaky
+  licence-scan test; failed job re-run once. Confirm green at the next check.
+- 16:31 Persistence: #237 merged (spec `Documents/specs/1.6D-postgresql.md`, eight PRs).
+  Migration rule for tracks is unchanged (one SQLite and one SQL Server migration) until
+  its PR 6, the cutover; then "one PostgreSQL migration only". Decisions: PostgreSQL 16;
+  two databases mirroring `app.db` and `auth.db`; password generated on the host by
+  `deploy.sh`; demo accounts carried over once, records reseeded; SQL Server retired at
+  the cutover. **It will ask the conductor for:** (1) before its PR 2 merges, a hold of
+  about 15 minutes on merges of PRs that change the EF model; (2) after its PR 5, one
+  hand-started "Demo reset" run after the next checkpoint deploy; (3) at PR 6, a hold on
+  model-changing PRs and a deploy of that one commit by itself. Cutover's latest time is
+  2026-11-28 03:30 UTC; after that it waits for the owner. After PR 2 this Fable session
+  stops: start an Opus 5.5 `xhigh` session for PR 3 onward.
+- 16:30 API: resource paths sent to Data (1.7). Cases are keyed by case id. The filing
+  packet stays with the API track.
+- 17:10 Shell merged (#240). Broadcast the OpenAPI snapshot rule and "React screens
+  released" to all nine other tracks; started Names and Locations in React. Front-end
+  queue after those: incidents to parity (narratives, persons, links, transitions, NIBRS
+  segments: needs API slice A and the NIBRS endpoints), arrests, citations, cases (API
+  slices B, C, D), home (slice F), administration pages. One session per module.
+  Image build with the new Node stage is unverified: run an early deploy.
+- For the owner: three Texas citations already in code have no recorded verification
+  (Family Code 51.02(2), CCP 39.14, CCP 14.06(b)(4)); make "Front end" a required check.
+- Waiting for one-sentence rules from: Permissions (edited roles; `WhereVisibleTo`;
+  `ModuleCatalog`), Incidents (opening an incident in tests; pending freeze),
+  Configuration (declaring a setting), Audit (what a request must do), Persistence (holds).
+- Tell Data (1.7) when Audit's pipeline PR (its PR 3) merges: `[Audited]` on print
+  commands, `IAuditSubjects` on export responses.
+- QA track: start at the 18:26 check, once code PRs beyond the shell have merged.
+- 17:16 Early checkpoint deploy started by hand (`deploy.yml` on `master`, at or after
+  54cf35d) to verify the image build with the new Node stage. Check its result at the
+  17:26 check; if the image build fails, the Front end shell session fixes it first.
+  Rule-book PR is #249 (draft): add the rules that arrive, then merge.

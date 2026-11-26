@@ -33,26 +33,31 @@ public static class AuthApiEndpoints
         ApiRoutes.Auth + "/sign-in",
         ApiRoutes.Auth + "/sign-out",
         ApiRoutes.Auth + "/antiforgery",
+        ApiRoutes.Auth + "/options",
     ];
 
     public static RouteGroupBuilder MapAuthApi(this RouteGroupBuilder api)
     {
         var auth = api.MapGroup("/auth").WithTags("Sign-in");
 
-        auth.MapGet("/antiforgery", GetAntiforgeryToken).AllowAnonymous()
+        auth.MapGet("/antiforgery", GetAntiforgeryToken).AllowAnonymous().Produces<AntiforgeryTokenResponse>()
             .WithSummary("Get the antiforgery token for unsafe requests")
             .WithDescription("Sets the antiforgery cookie and returns the request token to send in the header it names. Fetch it again after signing in or out.");
 
-        auth.MapPost("/sign-in", SignInAsync).AllowAnonymous().RequireRateLimiting(SignInRateLimitPolicy)
+        auth.MapGet("/options", GetOptions).AllowAnonymous().Produces<SignInOptionsResponse>()
+            .WithSummary("How this server offers sign-in")
+            .WithDescription("Anonymous. Says only whether the public demo sign-in is offered, so a sign-in screen shows its button where the server would accept it.");
+
+        auth.MapPost("/sign-in", SignInAsync).AllowAnonymous().RequireRateLimiting(SignInRateLimitPolicy).Produces<SignInResponse>()
             .WithSummary("Sign in with email and password");
 
-        auth.MapPost("/sign-in/mfa", SecondFactorAsync).AllowAnonymous().RequireRateLimiting(SignInRateLimitPolicy)
+        auth.MapPost("/sign-in/mfa", SecondFactorAsync).AllowAnonymous().RequireRateLimiting(SignInRateLimitPolicy).Produces<SignInResponse>()
             .WithSummary("Complete sign-in with an authenticator or recovery code");
 
         auth.MapPost("/sign-out", SignOutAsync).AllowAnonymous()
             .WithSummary("Sign out");
 
-        auth.MapGet("/me", GetCurrentUser)
+        auth.MapGet("/me", GetCurrentUser).Produces<CurrentUserResponse>()
             .WithSummary("Who is signed in, their agency, roles and permissions");
 
         return auth;
@@ -64,6 +69,9 @@ public static class AuthApiEndpoints
         var tokens = antiforgery.GetAndStoreTokens(http);
         return TypedResults.Ok(new AntiforgeryTokenResponse(AntiforgeryHeader.Name, tokens.RequestToken!));
     }
+
+    private static IResult GetOptions(IConfiguration configuration) =>
+        TypedResults.Ok(new SignInOptionsResponse(Demo.DemoSignIn.IsOffered(configuration)));
 
     private static async Task<IResult> SignInAsync(
         SignInRequest request,
