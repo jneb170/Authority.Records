@@ -96,7 +96,8 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
         ConfigurationKeys.NibrsReportsCargoTheft => NibrsSettings.Canonical(value) ?? value,
         ConfigurationKeys.AdultCriminalAge or ConfigurationKeys.CaseFilingDisclosureLaw or ConfigurationKeys.CitationFineAlternativesNotice
             or ConfigurationKeys.AmbiguousLocalTime or ConfigurationKeys.NonexistentLocalTime
-            or ConfigurationKeys.TimeDisplayFormat => value.Trim(),
+            or ConfigurationKeys.TimeDisplayFormat or ConfigurationKeys.PrintHeaderText or ConfigurationKeys.PrintMarking
+            or ConfigurationKeys.ExportMaxRows => value.Trim(),
         _ => value,
     };
 }

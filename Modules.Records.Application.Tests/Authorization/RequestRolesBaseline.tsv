@@ -250,3 +250,6 @@ Modules.Records.Application.Roles.Queries.GetAgencyRoles.GetAgencyRolesQuery	Adm
 Modules.Records.Application.Incidents.Nibrs.Commands.SetIncidentCargoTheftCommand	Admin,Investigator,Officer,Records,Supervisor
 Modules.Records.Application.Incidents.Nibrs.Commands.SetExceptionalClearanceCommand	Admin,Records,Supervisor
 Modules.Records.Application.Incidents.Nibrs.Commands.RemoveExceptionalClearanceCommand	Admin,Records,Supervisor
+Modules.Records.Application.Printing.Commands.SetAgencyPrintLogoCommand	Admin
+Modules.Records.Application.Printing.Commands.RemoveAgencyPrintLogoCommand	Admin
+Modules.Records.Application.Printing.Commands.GetAgencyPrintLogoQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
