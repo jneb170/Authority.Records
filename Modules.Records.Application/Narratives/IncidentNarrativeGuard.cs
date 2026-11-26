@@ -9,7 +9,9 @@ namespace Modules.Records.Application.Narratives;
 /// <summary>
 /// Applies <see cref="IncidentNarrativeRules"/> in the narrative commands (issue #123): adding a
 /// narrative to an incident, and taking the lock on, editing, deleting or restoring one that is
-/// attached to an incident. Narratives that belong only to arrests or citations are not affected.
+/// attached to an incident. A narrative on an arrest or a citation is frozen with its record once that
+/// record is closed, archived or void, the states its page cannot be edited in (edit mode needs the
+/// record's lock, which those states refuse).
 /// A narrative attached to an incident is part of that report, so a closed (or archived, or void)
 /// report freezes it wherever it is opened, including from another record it is also linked to;
 /// otherwise the finished report's text could change through a side door. Today every narrative
@@ -35,6 +37,7 @@ public static class IncidentNarrativeGuard
         {
             if (asSupplement)
                 throw new InvalidOperationException("Supplements are written on incidents only.");
+            await EnsureOwnerRecordOpenAsync(db, ownerType, ownerId, cancellationToken);
             return;
         }
 
@@ -53,13 +56,16 @@ public static class IncidentNarrativeGuard
         IApplicationDbContext db, ICurrentUserContext currentUser, Guid userId,
         Guid narrativeId, Guid createdBy, NarrativeChange change, CancellationToken cancellationToken)
     {
-        var links = await db.NarrativeLinks
+        var allLinks = await db.NarrativeLinks
             .AsNoTracking()
-            .Where(l => l.NarrativeId == narrativeId && l.OwnerType == NarrativeOwnerTypes.Incident)
-            .Select(l => new { l.OwnerId, l.IsSupplement })
+            .Where(l => l.NarrativeId == narrativeId)
+            .Select(l => new { l.OwnerType, l.OwnerId, l.IsSupplement })
             .ToListAsync(cancellationToken);
 
-        foreach (var link in links)
+        foreach (var other in allLinks.Where(l => l.OwnerType != NarrativeOwnerTypes.Incident))
+            await EnsureOwnerRecordOpenAsync(db, other.OwnerType, other.OwnerId, cancellationToken);
+
+        foreach (var link in allLinks.Where(l => l.OwnerType == NarrativeOwnerTypes.Incident))
         {
             var incident = await LoadIncidentStateAsync(db, link.OwnerId, cancellationToken);
             if (incident is null)
@@ -153,6 +159,31 @@ public static class IncidentNarrativeGuard
             .FirstOrDefaultAsync(cancellationToken);
 
     private sealed record IncidentState(RecordStatus Status, bool IsDeleted);
+
+    /// <summary>
+    /// An arrest's or citation's narratives change only while the record itself could be edited on its page: not once
+    /// it is closed, archived or void. A record the caller cannot see is left to the caller's own access check.
+    /// </summary>
+    private static async Task EnsureOwnerRecordOpenAsync(
+        IApplicationDbContext db, string ownerType, Guid ownerId, CancellationToken cancellationToken)
+    {
+        RecordStatus? status = ownerType switch
+        {
+            NarrativeOwnerTypes.Arrest => await db.Arrests.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(a => a.Id == ownerId).Select(a => (RecordStatus?)a.Status).FirstOrDefaultAsync(cancellationToken),
+            NarrativeOwnerTypes.Citation => await db.Citations.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(c => c.Id == ownerId).Select(c => (RecordStatus?)c.Status).FirstOrDefaultAsync(cancellationToken),
+            _ => null,
+        };
+
+        if (status is RecordStatus.Closed or RecordStatus.Archived or RecordStatus.Voided)
+        {
+            var what = ownerType == NarrativeOwnerTypes.Arrest ? "arrest" : "citation";
+            throw new DomainException(
+                $"{what}.narrative.{status.Value.ToString().ToLowerInvariant()}",
+                $"This {what} is {(status == RecordStatus.Voided ? "void" : status.Value.ToString().ToLowerInvariant())}, so its narratives can't be changed.");
+        }
+    }
 }
 
 /// <summary>What a command does to an existing narrative, for <see cref="IncidentNarrativeGuard.EnsureCanChangeAsync"/>.</summary>

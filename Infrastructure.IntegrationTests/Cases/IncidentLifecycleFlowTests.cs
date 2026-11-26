@@ -194,6 +194,34 @@ public sealed partial class CaseManagementFlowTests
     }
 
     [Fact]
+    public async Task An_arrests_narratives_freeze_once_the_arrest_is_closed()
+    {
+        // The arrest page edits its narratives only in edit mode, which a closed arrest refuses; the commands agree.
+        ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
+        var arrest = new ArrestFactory().Create(JurisdictionId, AgencyA, nameId: null, DateTime.UtcNow.AddHours(-2), "AR-" + Random.Shared.Next(100000, 999999));
+        await using (var db = CreateDb())
+        {
+            db.Arrests.Add(arrest);
+            await db.SaveChangesAsync();
+        }
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Arrest narrative", "Transported without incident."));
+        var narrative = Assert.Single(await Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Arrest, arrest.Id)));
+
+        await using (var db = CreateDb())
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                "UPDATE Arrests SET Status = {0} WHERE upper(Id) = upper({1})", (int)RecordStatus.Closed, arrest.Id.ToString());
+        }
+
+        Assert.Equal("arrest.narrative.closed", (await Assert.ThrowsAsync<DomainException>(() => Send(
+            new UpdateNarrativeContentCommand(narrative.Id, "Arrest narrative", "Rewritten after the close")))).Code);
+        Assert.Equal("arrest.narrative.closed", (await Assert.ThrowsAsync<DomainException>(() => Send(
+            new AcquireNarrativeLockCommand(narrative.Id)))).Code);
+        Assert.Equal("arrest.narrative.closed", (await Assert.ThrowsAsync<DomainException>(() => Send(
+            new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Late addition", "Text")))).Code);
+    }
+
+    [Fact]
     public async Task A_narrative_shared_with_another_record_stays_frozen_with_its_closed_report()
     {
         var incident = await CreateClosedIncidentAsync();
