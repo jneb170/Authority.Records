@@ -47,6 +47,13 @@ public static class Permissions
     public const string LocationWrite = "location.write";
     public const string LocationDelete = "location.delete";
 
+    // Master property index (roadmap 1.10). What happens to an item on a report (stolen, recovered)
+    // is an involvement, under the records permissions like the people on a report.
+    public const string PropertyRead = "property.read";
+    public const string PropertyWrite = "property.write";
+    /// <summary>Delete and restore property items. Supervisory: an item may be on another agency's report.</summary>
+    public const string PropertyDelete = "property.delete";
+
     // What hangs off any record: narratives, people on reports, mugshots, related records, and the
     // dashboard, map and activity feed built from them. A later stage checks the owning record too.
     public const string RecordsRead = "records.read";
@@ -111,6 +118,7 @@ public static class Permissions
         CitationRead, CitationWrite, CitationDelete,
         NameRead, NameWrite, NameDelete, NameMerge,
         LocationRead, LocationWrite, LocationDelete,
+        PropertyRead, PropertyWrite, PropertyDelete,
         RecordsRead, RecordsWrite, RecordsDelete, RecordsPrint, RecordsExport,
         CaseRead, CaseWork, CaseSupervise,
         ChargeRead, ChargeSeed, PicklistRead, ConfigRead,
