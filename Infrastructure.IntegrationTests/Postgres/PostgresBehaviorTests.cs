@@ -3,6 +3,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
+using Modules.Records.Domain.ValueObjects;
 using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.Persistence;
 
@@ -94,6 +96,64 @@ public sealed class PostgresBehaviorTests : IDisposable
 
         Assert.NotEmpty(filtered);
         Assert.Equal(filtered, partial);
+    }
+
+    [PostgresFact]
+    public void EachPartialIndex_CoversTheRowsItsSqlServerFilterDid()
+    {
+        // The filters are translated by a lookup table (AppDbContext.PostgresIndexFilters). These are
+        // the meanings, written out independently of that table and read back from PostgreSQL itself,
+        // so a wrong translation (the two charge filters swapped, say) fails here.
+        var predicates = Database.Query(
+                "SELECT c.relname || ' => ' || pg_get_expr(i.indpred, i.indrelid) " +
+                "FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE i.indpred IS NOT NULL")
+            .Select(row => row!.Split(" => "))
+            .ToDictionary(parts => parts[0], parts => parts[1]);
+
+        // Agency-defined charges (no DPS list version) are unique by state, code and name.
+        Assert.Equal("(\"DpsListVersion\" IS NULL)", predicates["IX_Charges_JurisdictionId_AgencyId_State_UcrCode_OffenseName"]);
+        // Charges from a DPS list are unique by DPS code and effective date.
+        Assert.Equal("(\"DpsListVersion\" IS NOT NULL)", predicates["IX_Charges_JurisdictionId_AgencyId_DpsOffenseCode_EffectiveFrom"]);
+        // Only live links are unique, so a person can be linked again after the link was removed.
+        Assert.Equal("(\"IsDeleted\" = false)", predicates["IX_NameInvolvements_OwnerType_OwnerId_NameId_RoleId"]);
+        Assert.Equal("(\"IsDeleted\" = false)", predicates["IX_LocationInvolvements_OwnerType_OwnerId_LocationId_RoleId"]);
+        // Incidents with no number yet are not compared with each other.
+        Assert.Equal("(\"IncidentNum\" <> ''::text)", predicates["IX_Incidents_JurisdictionId_AgencyId_IncidentNum"]);
+        Assert.Equal(5, predicates.Count);
+    }
+
+    [PostgresFact]
+    public async Task IncidentNumbers_AreUniquePerAgency_ExceptWhileBlank()
+    {
+        Incident NewIncident(Guid agencyId, string number) => new IncidentFactory().Create(new CreateIncidentRequest
+        {
+            JurisdictionId = Database.TenantId,
+            AgencyId = agencyId,
+            Details = new IncidentDetails { IncidentNum = number, LocalNum = "", Description = "Test", CFSNum = "" },
+        });
+
+        await using (var app = Database.CreateAppContext())
+        {
+            // Two rows with a blank number, and the same number at another agency: all allowed. The
+            // factory refuses a blank number, so the blanks are set on the tracked entities; the index
+            // is what is under test, not the factory.
+            var blankOne = NewIncident(Database.AgencyId, "placeholder-1");
+            var blankTwo = NewIncident(Database.AgencyId, "placeholder-2");
+            app.Incidents.AddRange(
+                blankOne,
+                blankTwo,
+                NewIncident(Database.AgencyId, "26-000001"),
+                NewIncident(Guid.NewGuid(), "26-000001"));
+            app.Entry(blankOne).Property(i => i.IncidentNum).CurrentValue = "";
+            app.Entry(blankTwo).Property(i => i.IncidentNum).CurrentValue = "";
+            await app.SaveChangesAsync();
+        }
+
+        await using var duplicate = Database.CreateAppContext();
+        duplicate.Incidents.Add(NewIncident(Database.AgencyId, "26-000001"));
+
+        var error = await Assert.ThrowsAsync<DbUpdateException>(() => duplicate.SaveChangesAsync());
+        Assert.Contains("IX_Incidents_JurisdictionId_AgencyId_IncidentNum", error.InnerException?.Message);
     }
 
     [PostgresFact]

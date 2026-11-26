@@ -42,25 +42,37 @@ Until the specification's PR 6 merges, production and the demo run SQLite, the S
 provider still exists, and there is no PostgreSQL migration set. Statements below about
 "today" describe that state. Update this section as the PRs merge.
 
-**PR 2 has merged.** The provider can be selected (`DefaultDatabaseProvider=Postgres`,
-`ConnectionStrings:PostgresAppConnection` and `PostgresAuthConnection`), and the model
-builds for it: `DateTimeKindConvention`, `AppDbContext.ApplyPostgresOverrides` and
-`PostgresIndexFilters`. `Build & Test` runs `Infrastructure.IntegrationTests/Postgres`
-against a PostgreSQL 16 service. The host itself refuses to start on PostgreSQL until
-PR 3 adds its startup path.
+**PR 2 (#244).** The provider can be selected (`DefaultDatabaseProvider=Postgres`; the
+spellings `PostgreSQL` and `Npgsql` are accepted too) with
+`ConnectionStrings:PostgresAppConnection` and `PostgresAuthConnection`, and the model
+builds for it: `DateTimeKindConvention` (called by both contexts),
+`AppDbContext.ApplyPostgresOverrides` and `PostgresIndexFilters`. The `Run tests` step of
+`Build & Test` runs `Infrastructure.IntegrationTests/Postgres` with a PostgreSQL 16
+service. The host itself refuses to start on PostgreSQL until PR 3 adds its startup path
+(`PostgresStartupGuardTests`, which PR 3 replaces).
 
-**If the PostgreSQL step fails on your pull request,** the message names one of three
-things:
+**If a PostgreSQL test, or the model itself, fails on your pull request,** the message
+names one of these:
 
-- *A `DateTime` property is neither an instant nor a local value.* Rename it to end in
-  `Utc` if it is a UTC instant, or add it to `DateTimeKindConvention.LocalNames` if it is
-  an agency wall-clock time or a calendar date.
+- *A `DateTime` property is neither an instant nor a local value.* This one stops the
+  model from building, so it shows in many tests at once, on SQLite too. Rename the
+  property to end in `Utc` if it is a UTC instant, or add it to
+  `DateTimeKindConvention.LocalNames` if it is an agency wall-clock time or a calendar
+  date. It applies to `AuthDbContext` as well as `AppDbContext`, and to complex types.
+- *A `DateTime` property already has a value conversion.* The convention would replace
+  it. A `DateTime` stored as a `DateTime` needs none of its own; one stored as a number
+  or text needs a decision in `DateTimeKindConvention`.
 - *An index filter has no PostgreSQL form.* Add the filter to
   `AppDbContext.PostgresIndexFilters` with its PostgreSQL spelling: identifiers in double
-  quotes, `true` and `false` for booleans.
+  quotes, `true` and `false` for booleans. Then add its meaning to
+  `EachPartialIndex_CoversTheRowsItsSqlServerFilterDid`.
 - *An identity column that is not a key starts at 1.* Declare it as the existing
-  `RecordNumber` columns are, with `UseIdentityColumn(seed:, increment: 1)`, and add the
-  SQLite assignment beside the others in `AppDbContext.AssignSqliteRecordNumbers`.
+  `RecordNumber` columns are, with `UseIdentityColumn(seed:, increment: 1)`. For the
+  SQLite tests, add it beside the others in both `AppDbContext.AssignSqliteRecordNumbers`
+  and the `ValueGeneratedNever()` lines of `ApplySqliteOverrides`.
+- *A column declares a SQL Server type* (`nvarchar(...)`, `datetime`, and so on). Remove
+  the `HasColumnType`, or clear it for PostgreSQL in `ApplyPostgresOverrides` as
+  `datetime2` is.
 
 To run those tests locally, start a PostgreSQL (`service postgresql start` in a cloud
 session), create a role that may create databases, and set `AUTHORITY_TEST_POSTGRES` to a

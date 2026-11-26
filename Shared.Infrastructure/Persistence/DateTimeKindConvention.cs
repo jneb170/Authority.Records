@@ -26,7 +26,11 @@ namespace Shared.Infrastructure.Persistence;
 /// </list>
 /// <para>
 /// A property that is in neither group stops the model from building, with a message that says what to
-/// do. So whoever adds a timestamp decides which it is.
+/// do. So whoever adds a timestamp decides which it is. So does a property that already has a value
+/// converter: the convention would replace it, and that should be a decision, not an accident.
+/// </para>
+/// <para>
+/// Both contexts call it. Properties of complex types are included.
 /// </para>
 /// </remarks>
 public static class DateTimeKindConvention
@@ -95,38 +99,71 @@ public static class DateTimeKindConvention
     public static void Apply(ModelBuilder modelBuilder, bool postgres)
     {
         var unclassified = new List<string>();
+        var alreadyConverted = new List<string>();
 
-        foreach (var entityType in modelBuilder.Model.GetEntityTypes())
+        foreach (var property in modelBuilder.Model.GetEntityTypes().SelectMany(MutableDateTimeProperties))
         {
-            foreach (var property in entityType.GetDeclaredProperties())
-            {
-                if (!IsDateTime(property))
-                    continue;
+            var name = $"{property.DeclaringType.DisplayName()}.{property.Name}";
 
-                switch (IsInstant(property.Name))
-                {
-                    case true:
-                        property.SetValueConverter(InstantConverter);
-                        break;
-                    case false:
-                        property.SetValueConverter(LocalConverter);
-                        if (postgres)
-                            property.SetColumnType("timestamp without time zone");
-                        break;
-                    default:
-                        unclassified.Add($"{entityType.DisplayName()}.{property.Name}");
-                        break;
-                }
+            if (property.GetValueConverter() is not null || property.GetProviderClrType() is not null)
+            {
+                alreadyConverted.Add(name);
+                continue;
+            }
+
+            switch (IsInstant(property.Name))
+            {
+                case true:
+                    property.SetValueConverter(InstantConverter);
+                    break;
+                case false:
+                    property.SetValueConverter(LocalConverter);
+                    // A column type a configuration chose on purpose (a PostgreSQL "date", say) is kept.
+                    // SQL Server's datetime2 is not a choice PostgreSQL can honour.
+                    if (postgres && IsUnsetOrSqlServerType(property))
+                        property.SetColumnType("timestamp without time zone");
+                    break;
+                default:
+                    unclassified.Add(name);
+                    break;
             }
         }
 
         if (unclassified.Count > 0)
             throw new InvalidOperationException(UnclassifiedMessage(unclassified));
+
+        if (alreadyConverted.Count > 0)
+            throw new InvalidOperationException(AlreadyConvertedMessage(alreadyConverted));
     }
 
     /// <summary>True for a <see cref="DateTime"/> or nullable <see cref="DateTime"/> property.</summary>
     public static bool IsDateTime(IReadOnlyProperty property) =>
         (Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType) == typeof(DateTime);
+
+    /// <summary>
+    /// Every <see cref="DateTime"/> property a type declares, including those of its complex types, which
+    /// are not entity types and would otherwise be missed.
+    /// </summary>
+    public static IEnumerable<IReadOnlyProperty> DateTimeProperties(IReadOnlyTypeBase type) =>
+        type.GetDeclaredProperties().Where(IsDateTime)
+            .Concat(type.GetDeclaredComplexProperties().SelectMany(c => DateTimeProperties(c.ComplexType)));
+
+    private static IEnumerable<IMutableProperty> MutableDateTimeProperties(IMutableTypeBase type) =>
+        type.GetDeclaredProperties().Where(IsDateTime)
+            .Concat(type.GetDeclaredComplexProperties().SelectMany(c => MutableDateTimeProperties(c.ComplexType)));
+
+    private static bool IsUnsetOrSqlServerType(IMutableProperty property)
+    {
+        var declared = (string?)property.FindAnnotation(RelationalAnnotationNames.ColumnType)?.Value;
+        return declared is null || declared.StartsWith("datetime", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static string AlreadyConvertedMessage(IEnumerable<string> properties) =>
+        "These DateTime properties already have a value conversion, which DateTimeKindConvention would replace: " +
+        string.Join(", ", properties) + ". " +
+        "A DateTime stored as a DateTime needs no conversion of its own; one stored as something else " +
+        "(a number, text) is outside the convention and needs a decision in DateTimeKindConvention. " +
+        "See .claude/skills/production-operations/references/postgresql.md, \"Timestamps\".";
 
     internal static string UnclassifiedMessage(IEnumerable<string> properties) =>
         "These DateTime properties are neither an instant nor a local value: " +

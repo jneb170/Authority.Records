@@ -37,32 +37,19 @@ public sealed class PostgresModelTests
     [Fact]
     public void EveryDateTimeProperty_IsAnInstantOrALocalValue()
     {
+        // Both contexts apply the convention, which refuses to build a model with a property it cannot
+        // place, so this also fails as soon as either context is used. Stated here as its own test so
+        // the failure carries the instructions and nothing else.
         using var app = PostgresApp();
         using var auth = PostgresAuth();
 
         var unclassified = Design(app).GetEntityTypes().Concat(Design(auth).GetEntityTypes())
-            .SelectMany(e => e.GetDeclaredProperties()
-                .Where(DateTimeKindConvention.IsDateTime)
+            .SelectMany(e => DateTimeKindConvention.DateTimeProperties(e)
                 .Where(p => DateTimeKindConvention.IsInstant(p.Name) is null)
-                .Select(p => $"{e.DisplayName()}.{p.Name}"))
+                .Select(p => $"{p.DeclaringType.DisplayName()}.{p.Name}"))
             .ToList();
 
         Assert.True(unclassified.Count == 0, DateTimeKindConvention.UnclassifiedMessage(unclassified));
-    }
-
-    [Fact]
-    public void AuthContext_HasNoDateTimeProperties_SoItNeedsNoConvention()
-    {
-        // AuthDbContext does not call DateTimeKindConvention. Its timestamps are DateTimeOffset, which
-        // carries its own offset. A DateTime added to it would need the convention applied there too.
-        using var auth = PostgresAuth();
-
-        var dateTimes = Design(auth).GetEntityTypes()
-            .SelectMany(e => e.GetDeclaredProperties().Where(DateTimeKindConvention.IsDateTime)
-                .Select(p => $"{e.DisplayName()}.{p.Name}"))
-            .ToList();
-
-        Assert.Empty(dateTimes);
     }
 
     [Fact]
@@ -209,7 +196,11 @@ public sealed class PostgresModelTests
                 .Select(p => $"{e.DisplayName()}.{p.Name}: {p.GetColumnType()}"))
             .ToList();
 
-        Assert.Empty(offenders);
+        Assert.True(
+            offenders.Count == 0,
+            "These columns declare a SQL Server type PostgreSQL does not have: " + string.Join(", ", offenders) + ". " +
+            "Remove the HasColumnType, or clear it for PostgreSQL in AppDbContext.ApplyPostgresOverrides as datetime2 is. " +
+            "See .claude/skills/production-operations/references/postgresql.md.");
     }
 
     [Theory]

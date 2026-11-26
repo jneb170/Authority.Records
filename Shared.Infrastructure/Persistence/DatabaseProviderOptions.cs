@@ -1,3 +1,4 @@
+using System.Linq;
 using Microsoft.Extensions.Configuration;
 
 namespace Shared.Infrastructure.Persistence;
@@ -28,10 +29,14 @@ public static class DatabaseProviderResolver
     /// <summary>The accounts database (<see cref="AuthDbContext"/>) on PostgreSQL. A separate database, as on SQLite.</summary>
     public const string PostgresAuthConnectionStringName = "PostgresAuthConnection";
 
+    private static readonly string[] PostgresNames = { "Postgres", "PostgreSQL", "Npgsql" };
+
     public static DatabaseProvider Resolve(IConfiguration configuration)
     {
         var value = configuration[ProviderConfigKey];
-        if (string.Equals(value, "Postgres", System.StringComparison.OrdinalIgnoreCase))
+        // The other two spellings people type for it. Any other unknown value still means SQL Server, as
+        // it always has; that becomes an error when SQL Server is retired (roadmap 1.6D).
+        if (PostgresNames.Contains(value ?? string.Empty, System.StringComparer.OrdinalIgnoreCase))
             return DatabaseProvider.Postgres;
 
         return string.Equals(value, "Sqlite", System.StringComparison.OrdinalIgnoreCase)

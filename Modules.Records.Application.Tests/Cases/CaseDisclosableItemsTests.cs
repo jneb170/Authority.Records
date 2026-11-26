@@ -76,4 +76,44 @@ public sealed class CaseDisclosableItemsTests
 
         Assert.NotEqual(CaseDisclosableItems.ActivityFingerprint(first), CaseDisclosableItems.ActivityFingerprint(later));
     }
+
+    [Theory]
+    [InlineData(DateTimeKind.Unspecified)]
+    [InlineData(DateTimeKind.Utc)]
+    public void AnActivitysFingerprint_IsTheOneFilingsAlreadyStore(DateTimeKind kind)
+    {
+        // Filings made before roadmap 1.6D store fingerprints computed like this: the times in the
+        // round-trip format of a DateTime of kind Unspecified, which has no trailing "Z". This test
+        // works that value out for itself, so a change to how the fingerprint formats a time (writing
+        // the "Z", say) fails here even if it treats every kind alike. Such a change would show every
+        // activity already sent to a prosecutor as changed since it was sent.
+        var performed = new DateTime(2026, 11, 20, 15, 0, 0, DateTimeKind.Unspecified).AddTicks(1234567);
+        var now = DateTime.SpecifyKind(performed.AddDays(1), DateTimeKind.Utc);
+        var caseRecord = OpenCase(now);
+
+        var activity = caseRecord.LogActivity(
+            "Canvass", DateTime.SpecifyKind(performed, kind), "Spoke to the neighbours.", null, Detective, now);
+
+        var asStoredOnFilings = HashAsFilingsDo(
+            "A",
+            "Canvass",
+            "2026-11-20T15:00:00.1234567",
+            Detective.ToString(),
+            "Spoke to the neighbours.",
+            string.Empty,
+            string.Empty,
+            string.Empty);
+
+        Assert.Equal(asStoredOnFilings, CaseDisclosableItems.ActivityFingerprint(activity));
+    }
+
+    // CaseDisclosableItems.Hash, written out again on purpose: the stored fingerprints are data now.
+    private static string HashAsFilingsDo(params string[] parts)
+    {
+        var builder = new System.Text.StringBuilder();
+        foreach (var part in parts)
+            builder.Append(part.Length).Append(':').Append(part).Append('|');
+        var bytes = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(builder.ToString()));
+        return Convert.ToHexString(bytes, 0, 16).ToLowerInvariant();
+    }
 }
