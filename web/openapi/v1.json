@@ -1946,6 +1946,112 @@
         ],
         "type": "object"
       },
+      "RecordChargeDto": {
+        "properties": {
+          "chargeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "chargeLevel": {
+            "type": "string"
+          },
+          "dpsOffenseCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "isCitationEligible": {
+            "type": "boolean"
+          },
+          "levelLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "linkedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "nibrsCandidateCodes": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nibrsLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nibrsMappingKind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NibrsMappingKind"
+              }
+            ]
+          },
+          "offenseLevel": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OffenseLevel"
+              }
+            ]
+          },
+          "offenseName": {
+            "type": "string"
+          },
+          "stateClass": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statuteCitation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statuteCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statuteLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ucrCode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "chargeId",
+          "offenseName",
+          "ucrCode",
+          "chargeLevel",
+          "stateClass",
+          "isCitationEligible",
+          "isActive",
+          "linkedAtUtc"
+        ],
+        "type": "object"
+      },
       "SecondFactorRequest": {
         "properties": {
           "code": {
@@ -3011,7 +3117,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/ChargeDto"
+                    "$ref": "#/components/schemas/RecordChargeDto"
                   },
                   "type": "array"
                 }

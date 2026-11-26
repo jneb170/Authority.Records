@@ -9,9 +9,9 @@ namespace Modules.Records.Application.Narratives;
 /// <summary>
 /// Applies <see cref="IncidentNarrativeRules"/> in the narrative commands (issue #123): adding a
 /// narrative to an incident, and taking the lock on, editing, deleting or restoring one that is
-/// attached to an incident. A narrative on an arrest or a citation is frozen with its record once that
-/// record is closed, archived or void, the states its page cannot be edited in (edit mode needs the
-/// record's lock, which those states refuse).
+/// attached to an incident. A narrative on an arrest or a citation is changed only by a user who may
+/// edit that record, and is frozen with it once it is closed, archived, void or deleted, the states its
+/// page cannot be edited in (edit mode needs the record's lock, which those states refuse).
 /// A narrative attached to an incident is part of that report, so a closed (or archived, or void)
 /// report freezes it wherever it is opened, including from another record it is also linked to;
 /// otherwise the finished report's text could change through a side door. Today every narrative
@@ -45,7 +45,7 @@ public static class IncidentNarrativeGuard
         {
             if (asSupplement)
                 throw new InvalidOperationException("Supplements are written on incidents only.");
-            await EnsureOwnerRecordOpenAsync(db, ownerType, ownerId, cancellationToken);
+            await EnsureMayWriteOwnerRecordAsync(db, currentUser, ownerType, ownerId, cancellationToken);
             return;
         }
 
@@ -79,7 +79,7 @@ public static class IncidentNarrativeGuard
             .ToListAsync(cancellationToken);
 
         foreach (var other in allLinks.Where(l => l.OwnerType != NarrativeOwnerTypes.Incident))
-            await EnsureOwnerRecordOpenAsync(db, other.OwnerType, other.OwnerId, cancellationToken);
+            await EnsureMayWriteOwnerRecordAsync(db, currentUser, other.OwnerType, other.OwnerId, cancellationToken);
 
         foreach (var link in allLinks.Where(l => l.OwnerType == NarrativeOwnerTypes.Incident))
         {
@@ -126,12 +126,17 @@ public static class IncidentNarrativeGuard
 
     /// <summary>
     /// The caller works the incident's case, as the case page requires before it lets anyone write there: the case is
-    /// not closed, and the caller is its primary investigator or holds <see cref="Permissions.CaseSupervise"/>.
+    /// not closed, and the caller holds <see cref="Permissions.CaseSupervise"/>, or is its primary investigator and
+    /// holds <see cref="Permissions.CaseWork"/> (an agency can take case work from a role whose user is still assigned).
     /// </summary>
     private static async Task<bool> WorksTheCaseAsync(
         IApplicationDbContext db, ICurrentUserContext currentUser, Guid userId, Guid incidentId, CancellationToken cancellationToken)
     {
+        // As the case page decides who may write there: a supervisor, or the primary investigator, who works cases.
         var supervises = currentUser.HasPermission(Permissions.CaseSupervise);
+        if (!supervises && !currentUser.HasPermission(Permissions.CaseWork))
+            return false;
+
         return await db.Cases
             .AsNoTracking()
             .AnyAsync(c =>
@@ -189,29 +194,44 @@ public static class IncidentNarrativeGuard
     private sealed record IncidentState(RecordStatus Status, bool IsDeleted, Guid? LockedByUserId);
 
     /// <summary>
-    /// An arrest's or citation's narratives change only while the record itself could be edited on its page: not once
-    /// it is closed, archived or void. A record the caller cannot see is left to the caller's own access check.
+    /// An arrest's or citation's narratives change only as its page changes them, in edit mode: by a user who may edit
+    /// that kind of record (<see cref="Permissions.ArrestWrite"/>, <see cref="Permissions.CitationWrite"/>, which taking
+    /// the record's lock needs), and only while the record could be edited, so not once it is closed, archived, void
+    /// or deleted. A record the caller cannot see is left to the caller's own access check.
     /// </summary>
-    private static async Task EnsureOwnerRecordOpenAsync(
-        IApplicationDbContext db, string ownerType, Guid ownerId, CancellationToken cancellationToken)
+    private static async Task EnsureMayWriteOwnerRecordAsync(
+        IApplicationDbContext db, ICurrentUserContext currentUser, string ownerType, Guid ownerId, CancellationToken cancellationToken)
     {
-        RecordStatus? status = ownerType switch
+        var (what, permission) = ownerType switch
         {
-            NarrativeOwnerTypes.Arrest => await db.Arrests.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
-                .Where(a => a.Id == ownerId).Select(a => (RecordStatus?)a.Status).FirstOrDefaultAsync(cancellationToken),
-            NarrativeOwnerTypes.Citation => await db.Citations.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
-                .Where(c => c.Id == ownerId).Select(c => (RecordStatus?)c.Status).FirstOrDefaultAsync(cancellationToken),
-            _ => null,
+            NarrativeOwnerTypes.Arrest => ("arrest", Permissions.ArrestWrite),
+            NarrativeOwnerTypes.Citation => ("citation", Permissions.CitationWrite),
+            _ => (null, null),
         };
+        if (what is null || permission is null)
+            return;
 
-        if (status is RecordStatus.Closed or RecordStatus.Archived or RecordStatus.Voided)
-        {
-            var what = ownerType == NarrativeOwnerTypes.Arrest ? "arrest" : "citation";
+        if (!currentUser.HasPermission(permission))
+            throw new UnauthorizedAccessException($"Changing this {what}'s narratives needs permission to edit {what}s.");
+
+        var state = ownerType == NarrativeOwnerTypes.Arrest
+            ? await db.Arrests.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(a => a.Id == ownerId).Select(a => new OwnerState(a.Status, a.IsDeleted)).FirstOrDefaultAsync(cancellationToken)
+            : await db.Citations.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(c => c.Id == ownerId).Select(c => new OwnerState(c.Status, c.IsDeleted)).FirstOrDefaultAsync(cancellationToken);
+        if (state is null)
+            return;
+
+        if (state.IsDeleted)
+            throw new DomainException($"{what}.narrative.deleted", $"This {what} has been deleted, so its narratives can't be changed.");
+
+        if (state.Status is RecordStatus.Closed or RecordStatus.Archived or RecordStatus.Voided)
             throw new DomainException(
-                $"{what}.narrative.{status.Value.ToString().ToLowerInvariant()}",
-                $"This {what} is {(status == RecordStatus.Voided ? "void" : status.Value.ToString().ToLowerInvariant())}, so its narratives can't be changed.");
-        }
+                $"{what}.narrative.{state.Status.ToString().ToLowerInvariant()}",
+                $"This {what} is {(state.Status == RecordStatus.Voided ? "void" : state.Status.ToString().ToLowerInvariant())}, so its narratives can't be changed.");
     }
+
+    private sealed record OwnerState(RecordStatus Status, bool IsDeleted);
 }
 
 /// <summary>What a command does to an existing narrative, for <see cref="IncidentNarrativeGuard.EnsureCanChangeAsync"/>.</summary>

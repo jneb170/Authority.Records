@@ -105,7 +105,7 @@ public static class IncidentApiEndpoints
         incidents.MapPost("/{id:guid}/narratives", AddNarrativeAsync).Produces<NarrativeDto>(StatusCodes.Status201Created)
             .WithSummary("Add a narrative (or a supplement) to the incident");
 
-        incidents.MapGet("/{id:guid}/charges", ListChargesAsync).Produces<IReadOnlyList<ChargeDto>>()
+        incidents.MapGet("/{id:guid}/charges", ListChargesAsync).Produces<IReadOnlyList<RecordChargeDto>>()
             .WithSummary("The charges linked to the incident");
 
         return incidents;

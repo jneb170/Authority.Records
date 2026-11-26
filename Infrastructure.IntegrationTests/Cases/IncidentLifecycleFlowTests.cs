@@ -251,6 +251,55 @@ public sealed partial class CaseManagementFlowTests
     }
 
     [Fact]
+    public async Task An_arrests_narratives_are_changed_only_by_a_user_who_may_edit_arrests_and_not_once_it_is_deleted()
+    {
+        ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
+        var arrest = new ArrestFactory().Create(JurisdictionId, AgencyA, nameId: null, DateTime.UtcNow.AddHours(-2), "AR-" + Random.Shared.Next(100000, 999999));
+        await using (var db = CreateDb())
+        {
+            db.Arrests.Add(arrest);
+            await db.SaveChangesAsync();
+        }
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Arrest narrative", "Transported without incident."));
+        var narrative = Assert.Single(await Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Arrest, arrest.Id)));
+
+        // An agency's role that writes records but not arrests: the arrest page's edit mode needs arrest.write.
+        ActAsWithPermissions(DetectiveB, AgencyA,
+            RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.ArrestWrite), RoleNames.Officer);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(
+            new UpdateNarrativeContentCommand(narrative.Id, "Arrest narrative", "Rewritten")));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(
+            new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Late addition", "Text")));
+
+        await using (var db = CreateDb())
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                "UPDATE Arrests SET IsDeleted = 1 WHERE upper(Id) = upper({0})", arrest.Id.ToString());
+        }
+        ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
+        Assert.Equal("arrest.narrative.deleted", (await Assert.ThrowsAsync<DomainException>(() => Send(
+            new UpdateNarrativeContentCommand(narrative.Id, "Arrest narrative", "Rewritten after the delete")))).Code);
+    }
+
+    [Fact]
+    public async Task A_primary_investigator_whose_role_no_longer_works_cases_writes_no_supplement()
+    {
+        var incident = await CreateDraftIncidentAsync();
+        await CompleteAsync(incident.Id);
+        await Send(new OpenIncidentCommand(incident.Id));
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        var caseId = await Send(new OpenCaseCommand(incident.Id));
+        await Send(new AssignCaseCommand(caseId, DetectiveA, null, "Property crimes rotation"));
+
+        // Still the case's primary investigator, but the agency took case work from the role: the case page would not
+        // let them write there, and neither does the command.
+        ActAsWithPermissions(DetectiveA, AgencyA,
+            RolePermissions.For(RoleNames.Investigator).Where(p => p != Permissions.CaseWork), RoleNames.Investigator);
+        Assert.Equal("incident.supplement.case", (await Assert.ThrowsAsync<DomainException>(() => Send(
+            new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Follow-up", "Canvass done", AsSupplement: true)))).Code);
+    }
+
+    [Fact]
     public async Task A_narrative_shared_with_another_record_stays_frozen_with_its_closed_report()
     {
         var incident = await CreateClosedIncidentAsync();
