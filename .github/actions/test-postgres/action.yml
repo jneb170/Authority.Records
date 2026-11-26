@@ -1,0 +1,55 @@
+name: Start PostgreSQL 16 for tests
+description: >
+  Starts a throwaway PostgreSQL 16 (the version and Debian image the demo runs, roadmap 1.6D)
+  on the runner's loopback address, port 5432, and waits until it accepts connections. It
+  trusts local connections, so no password appears in a tracked file; connect with
+  "Host=127.0.0.1;Port=5432;Username=postgres". Used by Build & Test, and by any other job
+  that needs a real PostgreSQL.
+
+# Started with docker run, not as a `services:` container, so that one registry refusing the
+# pull does not fail the job for every pull request. A service has one image and no fallback,
+# and anonymous pulls from ECR Public share a quota across GitHub's runners ("Data limit
+# exceeded" stopped a Build & Test run on 2026-11-26). Each registry is tried twice, in order.
+
+outputs:
+  connection-string:
+    description: A connection string with no database, for the superuser of the throwaway server.
+    value: Host=127.0.0.1;Port=5432;Username=postgres
+
+runs:
+  using: composite
+  steps:
+    - name: Start PostgreSQL 16
+      shell: bash
+      run: |
+        started=""
+        for image in \
+          postgres:16-bookworm \
+          mirror.gcr.io/library/postgres:16-bookworm \
+          public.ecr.aws/docker/library/postgres:16-bookworm; do
+          for attempt in 1 2; do
+            if docker run -d --name authority-test-postgres \
+                 -e POSTGRES_HOST_AUTH_METHOD=trust \
+                 -p 127.0.0.1:5432:5432 "$image" >/dev/null; then
+              started="$image"; break 2
+            fi
+            docker rm -f authority-test-postgres >/dev/null 2>&1 || true
+            sleep 3
+          done
+        done
+        if [ -z "$started" ]; then
+          echo "::error::Could not start PostgreSQL 16 from any registry, so the PostgreSQL tests cannot run."
+          exit 1
+        fi
+        echo "PostgreSQL image: $started"
+        # Asked over TCP: while the image initialises, a temporary server answers on the socket only.
+        for i in $(seq 1 60); do
+          if docker exec authority-test-postgres pg_isready -q -h 127.0.0.1 -U postgres; then
+            docker exec authority-test-postgres psql -U postgres -tAc 'select version()'
+            exit 0
+          fi
+          sleep 1
+        done
+        echo "::error::PostgreSQL did not become ready within a minute."
+        docker logs authority-test-postgres || true
+        exit 1

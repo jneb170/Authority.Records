@@ -40,7 +40,7 @@ dotnet test ./Modules.Records.Domain.Tests/Modules.Records.Domain.Tests.csproj -
 
 `Infrastructure.IntegrationTests` takes about a minute and is most of the full run. While iterating, run the affected test project with a `FullyQualifiedName` filter; run the full suite once before pushing.
 
-CI runs every test project, `Infrastructure.IntegrationTests` included (in-memory SQLite), and a failing test blocks publish and deploy. The tests under `Infrastructure.IntegrationTests/Postgres` that need a real PostgreSQL (roadmap 1.6D) run in CI against a service container; locally they are skipped unless `AUTHORITY_TEST_POSTGRES` holds a connection string with no database, for example `Host=localhost;Username=postgres`. No tests carry a `Category` trait, so don't rely on category filters to select them. Check `.github/workflows/deploy.yml` before changing build, migration, publish, or deployment behavior.
+CI runs every test project, `Infrastructure.IntegrationTests` included (in-memory SQLite), and a failing test blocks publish and deploy. The tests under `Infrastructure.IntegrationTests/Postgres` that need a real PostgreSQL (roadmap 1.6D) run in CI against a PostgreSQL 16 the job starts (`.github/actions/test-postgres`); locally they are skipped unless `AUTHORITY_TEST_POSTGRES` holds a connection string with no database, for example `Host=localhost;Username=postgres`. No tests carry a `Category` trait, so don't rely on category filters to select them. Check `.github/workflows/deploy.yml` before changing build, migration, publish, or deployment behavior.
 
 ## Running the demo locally (manual QA, screenshots, UI verification)
 

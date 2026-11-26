@@ -47,8 +47,8 @@ spellings `PostgreSQL` and `Npgsql` are accepted too) with
 `ConnectionStrings:PostgresAppConnection` and `PostgresAuthConnection`, and the model
 builds for it: `DateTimeKindConvention` (called by both contexts),
 `AppDbContext.ApplyPostgresOverrides` and `PostgresIndexFilters`. The `Run tests` step of
-`Build & Test` runs `Infrastructure.IntegrationTests/Postgres` with a PostgreSQL 16
-service. The host itself refuses to start on PostgreSQL until PR 3 adds its startup path
+`Build & Test` runs `Infrastructure.IntegrationTests/Postgres` against a PostgreSQL 16
+started by the composite action `.github/actions/test-postgres`. The host itself refuses to start on PostgreSQL until PR 3 adds its startup path
 (`PostgresStartupGuardTests`, which PR 3 replaces).
 
 **If a PostgreSQL test, or the model itself, fails on your pull request,** the message
@@ -353,8 +353,8 @@ The existing suites build a SQLite schema with `EnsureCreated()` and cannot see:
 
 | Environment | Today **[code]** | After the item |
 |---|---|---|
-| CI, `Build & Test` (`.github/workflows/deploy.yml`) | Runs every test project on in-memory SQLite; no services | A `postgres:16` service and `AUTHORITY_TEST_POSTGRES`; the same job, so the required check keeps its name |
-| CI, accessibility crawl (`.github/workflows/a11y.yml`) | `scripts/run-local-demo.sh --fresh`, SQLite files | The same script on PostgreSQL, with a service and `DEMO_POSTGRES` |
+| CI, `Build & Test` (`.github/workflows/deploy.yml`) | Runs every test project on in-memory SQLite; no services | A PostgreSQL 16 started by `.github/actions/test-postgres` (`docker run`, with three registries tried in turn) and `AUTHORITY_TEST_POSTGRES`; the same job, so the required check keeps its name |
+| CI, accessibility crawl (`.github/workflows/a11y.yml`) | `scripts/run-local-demo.sh --fresh`, SQLite files | The same script on PostgreSQL, started by the same action, with `DEMO_POSTGRES` |
 | `scripts/run-local-demo.sh` | Publishes, sets the `Dockerfile`'s environment by hand, SQLite files under `DEMO_WORK_DIR/data/db`; `--fresh` deletes them | Uses `DEMO_POSTGRES` or the machine's cluster; `--fresh` drops and re-creates two databases |
 | Cloud session | .NET SDK from the environment's setup script or the script above | PostgreSQL 16 is already installed and stopped in the image used on 2026-11-26: `pg_lsclusters` shows `16 main … down`, and `service postgresql start` starts it **[run]**. Whether every environment's image has it is **[unverified]**, so the script installs it when missing |
 | `Dockerfile` | `DefaultDatabaseProvider=Sqlite` and two SQLite connection strings | `DefaultDatabaseProvider=Postgres`; connection strings come from `postgres.env` on the host |
@@ -404,8 +404,12 @@ Collected here so the next session can clear them. None blocks PR 2.
 4. `LIKE` with nondeterministic collations in PostgreSQL 16.
 5. SQLite's and SQL Server's comparison and sort rules, as stated in the table.
 6. Npgsql's default pool size and timeouts.
-7. (Settled by PR 2's CI run: a job on the runner reaches a `services:` PostgreSQL on
-   `localhost` at the mapped port.)
+7. (Settled by PR 2's CI runs: a job on the runner reaches a PostgreSQL container on
+   the loopback address at the mapped port. The same runs showed that an anonymous pull
+   from ECR Public can be refused on a GitHub runner with "Data limit exceeded", which is
+   why CI starts PostgreSQL with `.github/actions/test-postgres` and its fallbacks, not
+   as a `services:` container. The demo host pulls from ECR Public from its own address
+   and is not affected by the runners' shared quota.)
 8. (Settled in PR 2: the four names marked in [Timestamps](#timestamps) were checked
    against their entities and are calendar dates.)
 9. Memory use of the database container beside the app on the host.
