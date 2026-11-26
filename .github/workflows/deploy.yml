@@ -28,9 +28,10 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
-      # A real PostgreSQL 16 for the tests in Infrastructure.IntegrationTests/Postgres (roadmap
-      # 1.6D, Documents/specs/1.6D-postgresql.md). See the action for why it is not a service.
-      - name: Start PostgreSQL 16
+      # A real PostgreSQL for the tests in Infrastructure.IntegrationTests/Postgres (roadmap
+      # 1.6D, Documents/specs/1.6D-postgresql.md): the one installed on the runner image, so
+      # this required check pulls nothing. See the action for why it is not a container.
+      - name: Start PostgreSQL
         id: postgres
         uses: ./.github/actions/test-postgres
 

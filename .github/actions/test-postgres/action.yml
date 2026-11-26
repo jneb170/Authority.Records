@@ -1,55 +1,63 @@
-name: Start PostgreSQL 16 for tests
+name: Start PostgreSQL for tests
 description: >
-  Starts a throwaway PostgreSQL 16 (the version and Debian image the demo runs, roadmap 1.6D)
-  on the runner's loopback address, port 5432, and waits until it accepts connections. It
-  trusts local connections, so no password appears in a tracked file; connect with
-  "Host=127.0.0.1;Port=5432;Username=postgres". Used by Build & Test, and by any other job
-  that needs a real PostgreSQL.
+  Starts the PostgreSQL server that is already installed on GitHub's Ubuntu runner image and
+  gives the job's user a superuser role on it. No password and no network: the role connects
+  over the local socket as the operating-system user it is named after. Used by Build & Test
+  (roadmap 1.6D), and by any other job that needs a real PostgreSQL.
 
-# Started with docker run, not as a `services:` container, so that one registry refusing the
-# pull does not fail the job for every pull request. A service has one image and no fallback,
-# and anonymous pulls from ECR Public share a quota across GitHub's runners ("Data limit
-# exceeded" stopped a Build & Test run on 2026-11-26). Each registry is tried twice, in order.
+# Why not a container. Build & Test is a required check for every pull request, so it must not
+# depend on pulling an image: a `services:` container from ECR Public was refused on
+# 2026-11-26 ("Data limit exceeded", an anonymous quota GitHub's runners share) and failed the
+# job before any test ran. The server on the runner image needs nothing from outside.
+#
+# The price is that the major version is the runner image's, not necessarily the one the demo
+# runs (16). The step prints the version. The tests are written to pass on 15 and later.
 
 outputs:
   connection-string:
-    description: A connection string with no database, for the superuser of the throwaway server.
-    value: Host=127.0.0.1;Port=5432;Username=postgres
+    description: A connection string with no database, for a superuser of the runner's own server.
+    value: ${{ steps.start.outputs.connection-string }}
 
 runs:
   using: composite
   steps:
-    - name: Start PostgreSQL 16
+    - name: Start PostgreSQL
+      id: start
       shell: bash
       run: |
-        started=""
-        for image in \
-          postgres:16-bookworm \
-          mirror.gcr.io/library/postgres:16-bookworm \
-          public.ecr.aws/docker/library/postgres:16-bookworm; do
-          for attempt in 1 2; do
-            if docker run -d --name authority-test-postgres \
-                 -e POSTGRES_HOST_AUTH_METHOD=trust \
-                 -p 127.0.0.1:5432:5432 "$image" >/dev/null; then
-              started="$image"; break 2
-            fi
-            docker rm -f authority-test-postgres >/dev/null 2>&1 || true
-            sleep 3
-          done
-        done
-        if [ -z "$started" ]; then
-          echo "::error::Could not start PostgreSQL 16 from any registry, so the PostgreSQL tests cannot run."
-          exit 1
+        set -euo pipefail
+
+        # Only if a future runner image stops shipping it. Ubuntu's own archive, no shared quota.
+        if ! command -v pg_lsclusters >/dev/null 2>&1; then
+          echo "::warning::PostgreSQL is not installed on this runner image; installing it with apt."
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postgresql
         fi
-        echo "PostgreSQL image: $started"
-        # Asked over TCP: while the image initialises, a temporary server answers on the socket only.
+
+        sudo systemctl start postgresql.service 2>/dev/null || sudo service postgresql start
+
         for i in $(seq 1 60); do
-          if docker exec authority-test-postgres pg_isready -q -h 127.0.0.1 -U postgres; then
-            docker exec authority-test-postgres psql -U postgres -tAc 'select version()'
-            exit 0
-          fi
+          if pg_isready -q -h /var/run/postgresql; then break; fi
           sleep 1
         done
-        echo "::error::PostgreSQL did not become ready within a minute."
-        docker logs authority-test-postgres || true
-        exit 1
+        if ! pg_isready -h /var/run/postgresql; then
+          echo "::error::PostgreSQL did not become ready within a minute."
+          pg_lsclusters || true
+          exit 1
+        fi
+
+        # Peer authentication: a role named after this operating-system user connects over the
+        # socket with no password. Superuser, because each test class creates and drops databases.
+        role="$(id -un)"
+        sudo -u postgres psql -v ON_ERROR_STOP=1 -qAt -d postgres <<SQL
+        DO \$\$
+        BEGIN
+          IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '$role') THEN
+            CREATE ROLE "$role" LOGIN SUPERUSER;
+          END IF;
+        END
+        \$\$;
+        SQL
+
+        echo "PostgreSQL for tests: $(psql -h /var/run/postgresql -d postgres -qAtc 'select version()')"
+        echo "connection-string=Host=/var/run/postgresql;Username=$role" >> "$GITHUB_OUTPUT"
