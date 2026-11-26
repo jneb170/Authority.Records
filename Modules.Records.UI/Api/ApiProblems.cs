@@ -21,11 +21,14 @@ namespace Modules.Records.UI.Api;
 /// token (<c>antiforgery</c>).</description></item>
 /// <item><term>401</term><description>Not signed in (<c>unauthenticated</c>). Never a redirect to the sign-in page.</description></item>
 /// <item><term>403</term><description><see cref="UnauthorizedAccessException"/> from <c>AuthorizationBehavior</c>
-/// (<c>forbidden</c>), or a session that has not passed a required second factor (<c>mfa-required</c>).</description></item>
+/// (<c>forbidden</c>) (including a lock takeover the agency's <c>LockTakeoverRoles</c> setting does not allow the caller's roles),
+/// or a session that has not passed a required second factor (<c>mfa-required</c>).</description></item>
 /// <item><term>404</term><description>No such record, or one in another agency or jurisdiction (<c>not-found</c>):
 /// the tenant query filters hide it, so the API cannot tell the two apart and does not try.</description></item>
 /// <item><term>409</term><description>A record lock held by someone else or not held by the caller (the domain's
-/// <c>record.lock*</c> code, with <c>lockedBy</c> when another user holds it), or an optimistic concurrency conflict
+/// <c>record.lock*</c> code, with <c>lockedBy</c> and <c>canTakeOver</c> when another user holds it, and
+/// <c>takenOver</c> when the caller's own lock was taken over), a lock takeover that lost a race
+/// (<c>record.lock.takeover.conflict</c>), or an optimistic concurrency conflict
 /// (<c>concurrency</c>), or a name create or edit stopped by the duplicate check (<c>name.possible-duplicate</c>,
 /// or <c>name.duplicate-blocked</c> when the existing record has to be used), with the <c>matches</c>.</description></item>
 /// <item><term>422</term><description>Any other domain rule refusal (the domain's code, e.g.
@@ -53,6 +56,7 @@ public static class ApiProblems
     public const string ServerErrorCode = "server-error";
     public const string NamePossibleDuplicateCode = "name.possible-duplicate";
     public const string NameDuplicateBlockedCode = "name.duplicate-blocked";
+    public const string LockTakeoverConflictCode = "record.lock.takeover.conflict";
 
     /// <summary>A problem response with a code and the trace id.</summary>
     public static IResult Problem(int status, string code, string title, string? detail = null,
@@ -126,6 +130,11 @@ public static class ApiProblems
         DomainException domain when IsLockConflict(domain) =>
             Problem(StatusCodes.Status409Conflict, domain.Code, "Record lock", domain.Message),
 
+        // A takeover that lost a race with another takeover or a save is a conflict, like the lock refusals.
+        // (A takeover the agency's LockTakeoverRoles does not allow is an UnauthorizedAccessException: a 403.)
+        DomainException { Code: LockTakeoverConflictCode } lost =>
+            Problem(StatusCodes.Status409Conflict, lost.Code, "Record lock", lost.Message),
+
         AggregateDomainException many => Problem(StatusCodes.Status422UnprocessableEntity, many.Code, "Refused",
             string.Join(" ", many.Errors.Select(e => e.Message))),
 
@@ -141,7 +150,8 @@ public static class ApiProblems
 
     /// <summary>
     /// The domain's lock refusals: held by another user, or not held by the caller. Not the takeover codes
-    /// (<c>record.lock.takeover.*</c>), which are a missing reason or a permission refusal, not a conflict.
+    /// (<c>record.lock.takeover.*</c>): a missing reason, a lock that is free or already yours (422), and the race
+    /// (<c>record.lock.takeover.conflict</c>), which <see cref="ForException"/> answers as a conflict of its own.
     /// </summary>
     public static bool IsLockConflict(DomainException exception) => LockConflictCodes.Contains(exception.Code);
 

@@ -554,6 +554,40 @@
         ],
         "type": "object"
       },
+      "CreateNameResponse": {
+        "properties": {
+          "detailsProposed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "linkedToExisting": {
+            "type": "boolean"
+          },
+          "name": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NameDto"
+              }
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "recordNumber",
+          "linkedToExisting",
+          "detailsProposed",
+          "name"
+        ],
+        "type": "object"
+      },
       "CreateNarrativeRequest": {
         "properties": {
           "asSupplement": {
@@ -908,6 +942,27 @@
           "modifiedBy",
           "createdAtUtc",
           "updatedAtUtc"
+        ],
+        "type": "object"
+      },
+      "IncidentReadinessDto": {
+        "properties": {
+          "isComplete": {
+            "type": "boolean"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "missingText": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "missing",
+          "missingText"
         ],
         "type": "object"
       },
@@ -1575,6 +1630,75 @@
         ],
         "type": "object"
       },
+      "NarrativeDto": {
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "createdAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdBy": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isLocked": {
+            "type": "boolean"
+          },
+          "isSupplement": {
+            "default": false,
+            "type": "boolean"
+          },
+          "jurisdictionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "lockedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "modifiedBy": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updatedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "jurisdictionId",
+          "title",
+          "content",
+          "isLocked",
+          "lockedByUserId",
+          "createdBy",
+          "modifiedBy",
+          "createdAtUtc",
+          "updatedAtUtc"
+        ],
+        "type": "object"
+      },
       "NibrsMappingKind": {
         "type": "integer"
       },
@@ -1748,6 +1872,233 @@
           "sortOrder",
           "isActive",
           "isSystemDefault"
+        ],
+        "type": "object"
+      },
+      "PicklistSettingResponse": {
+        "properties": {
+          "isRequired": {
+            "type": "boolean"
+          },
+          "picklistType": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "picklistType",
+          "isRequired"
+        ],
+        "type": "object"
+      },
+      "PossibleDuplicateIncidentDto": {
+        "properties": {
+          "cfsNumber": {
+            "type": "string"
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "incidentNum": {
+            "type": "string"
+          },
+          "location": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "minutesApart": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "occurredOnUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "sameCfsNumber": {
+            "type": "boolean"
+          },
+          "sameLocationNearTime": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "incidentId",
+          "recordNumber",
+          "incidentNum",
+          "cfsNumber",
+          "status",
+          "occurredOnUtc",
+          "location",
+          "sameCfsNumber",
+          "sameLocationNearTime",
+          "minutesApart"
+        ],
+        "type": "object"
+      },
+      "PossibleDuplicateIncidentsRequest": {
+        "properties": {
+          "cfsNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "excludeIncidentId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "locationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "occurredOn": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "ReasonRequest": {
+        "properties": {
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
+      "RecordChargeDto": {
+        "properties": {
+          "chargeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "chargeLevel": {
+            "type": "string"
+          },
+          "dpsOffenseCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "isCitationEligible": {
+            "type": "boolean"
+          },
+          "levelLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "linkedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "nibrsCandidateCodes": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nibrsLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nibrsMappingKind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NibrsMappingKind"
+              }
+            ]
+          },
+          "offenseLevel": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OffenseLevel"
+              }
+            ]
+          },
+          "offenseName": {
+            "type": "string"
+          },
+          "stateClass": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statuteCitation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statuteCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statuteLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ucrCode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "chargeId",
+          "offenseName",
+          "ucrCode",
+          "chargeLevel",
+          "stateClass",
+          "isCitationEligible",
+          "isActive",
+          "linkedAtUtc"
         ],
         "type": "object"
       },
@@ -2161,6 +2512,27 @@
           "lastOrBusinessName"
         ],
         "type": "object"
+      },
+      "UpdateNarrativeRequest": {
+        "properties": {
+          "content": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "content"
+        ],
+        "type": "object"
       }
     }
   },
@@ -2317,8 +2689,8 @@
     "/api/v1/auth/sign-out": {
       "post": {
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Sign out",
@@ -2456,6 +2828,7 @@
         ]
       },
       "post": {
+        "description": "201 with the record; or with only { recordNumber } when your roles may create but not read it.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2479,6 +2852,154 @@
           }
         },
         "summary": "Create a draft incident",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/by-number/{recordNumber}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recordNumber",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One incident, by its record number (the number in the incident pages' addresses)",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/deleted": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "IncidentNum",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "CreatedFrom",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "CreatedTo",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Descending",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentsPage"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One page of the agency's deleted incidents, filtered and sorted as the list, for finding one to restore",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/possible-duplicates": {
+      "post": {
+        "description": "The check the incident pages run while a report is written (roadmap 2.7). Nothing is saved. At most 10 incidents, the closest first.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PossibleDuplicateIncidentsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PossibleDuplicateIncidentDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Incidents that may be a report of the same call: the same CFS number, or the same location close in time",
         "tags": [
           "Incidents"
         ]
@@ -2531,6 +3052,28 @@
       }
     },
     "/api/v1/incidents/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Delete the incident (it can be restored)",
+        "tags": [
+          "Incidents"
+        ]
+      },
       "get": {
         "operationId": "api.v1.incidents.get",
         "parameters": [
@@ -2556,7 +3099,7 @@
             "description": "OK"
           }
         },
-        "summary": "One incident",
+        "summary": "One incident. A deleted incident still opens, read-only, with isDeleted set",
         "tags": [
           "Incidents"
         ]
@@ -2604,6 +3147,40 @@
         ]
       }
     },
+    "/api/v1/incidents/{id}/archive": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Archive a closed incident",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
     "/api/v1/incidents/{id}/charges": {
       "get": {
         "parameters": [
@@ -2619,10 +3196,55 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RecordChargeDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
             "description": "OK"
           }
         },
         "summary": "The charges linked to the incident",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/close": {
+      "post": {
+        "description": "Refused (422) while the incident's arrests or citations are not ready, as on the page; there is no override.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Close the incident",
         "tags": [
           "Incidents"
         ]
@@ -2642,8 +3264,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Release the edit lock you hold",
@@ -2664,8 +3286,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Acquire the incident's edit lock",
@@ -2688,11 +3310,46 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Renew the edit lock you hold",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/lock/take-over": {
+      "post": {
+        "description": "Allowed where the agency's lock takeover setting includes one of your roles and you may edit incidents. The former holder's next save is refused and told who took the lock and why.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Take over another user's live lock on the incident, with the reason",
         "tags": [
           "Incidents"
         ]
@@ -2713,6 +3370,16 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NarrativeDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
             "description": "OK"
           }
         },
@@ -2722,6 +3389,7 @@
         ]
       },
       "post": {
+        "description": "201 with the narrative; or with only { recordNumber } when your roles may add narratives but not read them. A supplement is written by the case's primary investigator or a supervisor.",
         "parameters": [
           {
             "in": "path",
@@ -2744,11 +3412,205 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NarrativeDto"
+                }
+              }
+            },
+            "description": "Created"
           }
         },
         "summary": "Add a narrative (or a supplement) to the incident",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/open": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Open a draft incident",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/readiness": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentReadinessDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What the incident still needs before it can be opened or closed, under the agency's required-fields setting",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/reopen": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Reopen a closed incident, with the reason",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/restore": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Restore a deleted incident",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/void": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Void the incident, with the reason",
         "tags": [
           "Incidents"
         ]
@@ -2843,6 +3705,7 @@
         ]
       },
       "post": {
+        "description": "201 with the record; or with only { recordNumber } when your roles may create but not read it.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2854,8 +3717,15 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationDto"
+                }
+              }
+            },
+            "description": "Created"
           }
         },
         "summary": "Create a location",
@@ -2864,7 +3734,61 @@
         ]
       }
     },
+    "/api/v1/locations/by-number/{recordNumber}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recordNumber",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One location, by its record number (the number in the Locations pages' addresses)",
+        "tags": [
+          "Locations"
+        ]
+      }
+    },
     "/api/v1/locations/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Delete the location (it can be restored)",
+        "tags": [
+          "Locations"
+        ]
+      },
       "get": {
         "operationId": "api.v1.locations.get",
         "parameters": [
@@ -2920,7 +3844,17 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationDto"
+                }
+              }
+            },
             "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Save the location's details (requires the lock while someone else may hold it)",
@@ -2943,8 +3877,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Release the edit lock you hold",
@@ -2965,8 +3899,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Acquire the location's edit lock",
@@ -2989,11 +3923,80 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Renew the edit lock you hold",
+        "tags": [
+          "Locations"
+        ]
+      }
+    },
+    "/api/v1/locations/{id}/lock/take-over": {
+      "post": {
+        "description": "Allowed where the agency's lock takeover setting includes one of your roles and you may edit locations.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Take over another user's live lock on the location, with the reason",
+        "tags": [
+          "Locations"
+        ]
+      }
+    },
+    "/api/v1/locations/{id}/restore": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Restore a deleted location",
         "tags": [
           "Locations"
         ]
@@ -3224,10 +4227,59 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateNameResponse"
+                }
+              }
+            },
             "description": "OK"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateNameResponse"
+                }
+              }
+            },
+            "description": "Created"
           }
         },
         "summary": "Create a name (201), or answer with the existing record automatic linking used (200)",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/by-number/{recordNumber}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recordNumber",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NameDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One name, by its record number (the number in the Names pages' addresses)",
         "tags": [
           "Names"
         ]
@@ -3268,6 +4320,28 @@
       }
     },
     "/api/v1/names/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Delete the name (it can be restored)",
+        "tags": [
+          "Names"
+        ]
+      },
       "get": {
         "operationId": "api.v1.names.get",
         "parameters": [
@@ -3283,6 +4357,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NameDto"
+                }
+              }
+            },
             "description": "OK"
           }
         },
@@ -3316,7 +4397,17 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NameDto"
+                }
+              }
+            },
             "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Save the name's details (requires the lock while someone else may hold it)",
@@ -3339,8 +4430,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Release the edit lock you hold",
@@ -3361,8 +4452,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Acquire the name's edit lock",
@@ -3385,13 +4476,354 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Renew the edit lock you hold",
         "tags": [
           "Names"
+        ]
+      }
+    },
+    "/api/v1/names/{id}/lock/take-over": {
+      "post": {
+        "description": "Allowed where the agency's lock takeover setting includes one of your roles and you may edit names.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Take over another user's live lock on the name, with the reason",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/{id}/restore": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NameDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Restore a deleted name",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/narratives/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Delete the narrative (it can be restored)",
+        "tags": [
+          "Narratives"
+        ]
+      },
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NarrativeDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One narrative",
+        "tags": [
+          "Narratives"
+        ]
+      },
+      "put": {
+        "description": "Replaces both. The title is required; text left out is cleared.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateNarrativeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NarrativeDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Save the narrative's title and text (requires the lock while someone else may hold it)",
+        "tags": [
+          "Narratives"
+        ]
+      }
+    },
+    "/api/v1/narratives/{id}/lock": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Release the edit lock you hold",
+        "tags": [
+          "Narratives"
+        ]
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Acquire the narrative's edit lock",
+        "tags": [
+          "Narratives"
+        ]
+      }
+    },
+    "/api/v1/narratives/{id}/lock/renew": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Renew the edit lock you hold",
+        "tags": [
+          "Narratives"
+        ]
+      }
+    },
+    "/api/v1/narratives/{id}/lock/take-over": {
+      "post": {
+        "description": "Allowed where the agency's lock takeover setting includes one of your roles and you may edit records.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Take over another user's live lock on the narrative, with the reason",
+        "tags": [
+          "Narratives"
+        ]
+      }
+    },
+    "/api/v1/narratives/{id}/restore": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NarrativeDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Restore a deleted narrative",
+        "tags": [
+          "Narratives"
+        ]
+      }
+    },
+    "/api/v1/picklist-items": {
+      "get": {
+        "description": "Repeat ids for each item (?ids=...&ids=...). Ids that are not a picklist item in your jurisdiction are left out.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "ids",
+            "schema": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The labels of the picklist items with these ids, inactive ones included, as an id-to-label map",
+        "tags": [
+          "Lookups"
         ]
       }
     },
@@ -3450,6 +4882,36 @@
           "Lookups"
         ]
       }
+    },
+    "/api/v1/picklists/{type}/setting": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PicklistSettingResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Whether the agency requires a value from this picklist on the record pages that use it",
+        "tags": [
+          "Lookups"
+        ]
+      }
     }
   },
   "tags": [
@@ -3458,6 +4920,9 @@
     },
     {
       "name": "Incidents"
+    },
+    {
+      "name": "Narratives"
     },
     {
       "name": "Names"

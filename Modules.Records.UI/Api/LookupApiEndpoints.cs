@@ -2,14 +2,17 @@ using MediatR;
 using Modules.Records.Application.Charges.Queries.SearchCharges;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Picklists.Queries.GetPicklistItems;
+using Modules.Records.Application.Picklists.Queries.GetPicklistItemsByIds;
+using Modules.Records.Application.Picklists.Queries.GetPicklistSetting;
 using Modules.Records.Application.Picklists.Queries.GetPicklistTypes;
 
 namespace Modules.Records.UI.Api;
 
 /// <summary>
-/// The lookups an incident form needs: the agency's picklists and its charge catalog. Each serves what the form's
+/// The lookups the record forms need: the agency's picklists and its charge catalog. Each serves what the forms'
 /// pickers get, not what the admin pages browse: active items only, and only charges under the agency's own state's
-/// law (the state gate is the query handler's, so no request can widen it).
+/// law (the state gate is the query handler's, so no request can widen it). A record that holds an item since made
+/// inactive still shows its label, through <c>/picklist-items</c>, as the record pages show it.
 /// </summary>
 public static class LookupApiEndpoints
 {
@@ -23,6 +26,13 @@ public static class LookupApiEndpoints
         lookups.MapGet("/picklists/{type}", GetPicklistAsync)
             .WithSummary("The agency's active items in one picklist, in display order");
 
+        lookups.MapGet("/picklists/{type}/setting", GetPicklistSettingAsync)
+            .WithSummary("Whether the agency requires a value from this picklist on the record pages that use it");
+
+        lookups.MapGet("/picklist-items", GetPicklistItemLabelsAsync)
+            .WithSummary("The labels of the picklist items with these ids, inactive ones included, as an id-to-label map")
+            .WithDescription("Repeat ids for each item (?ids=...&ids=...). Ids that are not a picklist item in your jurisdiction are left out.");
+
         lookups.MapGet("/charges", SearchChargesAsync)
             .WithSummary("Search the agency's active charges, as the charge picker does");
 
@@ -31,6 +41,13 @@ public static class LookupApiEndpoints
 
     private static Task<IReadOnlyList<PicklistItemDto>> GetPicklistAsync(string type, ISender sender, CancellationToken ct) =>
         sender.Send(new GetPicklistItemsQuery(type, ActiveOnly: true), ct);
+
+    private static async Task<PicklistSettingResponse> GetPicklistSettingAsync(string type, ISender sender, CancellationToken ct) =>
+        new(type, (await sender.Send(new GetPicklistSettingQuery(type), ct))?.IsRequired ?? false);
+
+    /// <param name="ids">The picklist item ids, repeated.</param>
+    private static Task<Dictionary<Guid, string>> GetPicklistItemLabelsAsync(Guid[]? ids, ISender sender, CancellationToken ct) =>
+        sender.Send(new GetPicklistItemsByIdsQuery(ids ?? []), ct);
 
     /// <param name="q">Words matched against the offense literal, statute, DPS offense code, NIBRS code and level.</param>
     /// <param name="citationEligibleOnly">Only charges a citation may carry.</param>

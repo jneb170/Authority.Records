@@ -339,6 +339,14 @@ public sealed partial class CaseManagementFlowTests : IDisposable
         _actor.AgencyId = agencyId;
         _actor.Roles = roles.ToHashSet();
         _actor.Withheld = [];
+        _actor.Permissions = null;
+    }
+
+    /// <summary>Acts as a user whose role an agency has edited to hold exactly <paramref name="permissions"/>.</summary>
+    private void ActAsWithPermissions(Guid userId, Guid agencyId, IEnumerable<string> permissions, params string[] roles)
+    {
+        ActAs(userId, agencyId, roles);
+        _actor.Permissions = permissions.ToHashSet(StringComparer.Ordinal);
     }
 
     private AppDbContext CreateDb() => _provider.CreateScope().ServiceProvider.GetRequiredService<AppDbContext>();
@@ -369,6 +377,9 @@ public sealed partial class CaseManagementFlowTests : IDisposable
 
         /// <summary>Permissions the agency has taken from the actor's roles (roadmap 1.3), so the roles lack them.</summary>
         public HashSet<string> Withheld { get; set; } = [];
+
+        /// <summary>The permissions an edited role holds; null for the roles' defaults.</summary>
+        public HashSet<string>? Permissions { get; set; }
     }
 
     private sealed class ActorTenantProvider(Actor actor) : ITenantProvider
@@ -383,7 +394,8 @@ public sealed partial class CaseManagementFlowTests : IDisposable
     {
         public bool IsInRole(string roleName) => actor.Roles.Contains(roleName);
         public bool HasPermission(string permission) =>
-            !actor.Withheld.Contains(permission) && RolePermissions.IsGranted(permission, IsInRole);
+            !actor.Withheld.Contains(permission)
+            && (actor.Permissions?.Contains(permission) ?? RolePermissions.IsGranted(permission, IsInRole));
         public bool IsDemoUser => false;
     }
 
