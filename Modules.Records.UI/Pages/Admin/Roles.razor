@@ -220,6 +220,11 @@ else if (_roles.Count > 0 && Selected is { } role)
         {
             _error = string.Join(" ", ex.Errors.Select(e => e.ErrorMessage).Distinct());
         }
+        catch (UnauthorizedAccessException ex)
+        {
+            // D37: the change gives a permission the editor does not hold. Keep their edits, so they can take it out.
+            _error = ex.Message;
+        }
         catch (Exception ex)
         {
             // Most often someone else saved this role meanwhile: show their version, and drop these edits, which were
