@@ -172,6 +172,7 @@ Modules.Records.Application.Locations.Commands.TakeOverLocationLock.TakeOverLoca
 Modules.Records.Application.Locations.Commands.UpdateLocationDetails.UpdateLocationDetailsCommand	Admin,Investigator,Officer,Records,Supervisor
 Modules.Records.Application.Locations.Queries.GetLocationById.GetLocationByIdQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
 Modules.Records.Application.Locations.Queries.GetLocationByRecordNumber.GetLocationByRecordNumberQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
+Modules.Records.Application.Locations.Queries.GetLocationMapSettings.GetLocationMapSettingsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
 Modules.Records.Application.Locations.Queries.GetLocationsByJurisdiction.GetLocationsByJurisdictionQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
 Modules.Records.Application.Locations.Queries.GetLocationsPage.GetLocationsPageQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
 Modules.Records.Application.Locations.Queries.SearchLocations.SearchLocationsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
@@ -263,3 +264,10 @@ Modules.Records.Application.PropertyItems.Queries.SearchPropertyBySerial.SearchP
 Modules.Records.Application.Printing.Commands.SetAgencyPrintLogoCommand	Admin
 Modules.Records.Application.Printing.Commands.RemoveAgencyPrintLogoCommand	Admin
 Modules.Records.Application.Printing.Commands.GetAgencyPrintLogoQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
+Modules.Records.Application.Users.Queries.GetUserDisplayNames.GetUserDisplayNamesQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
+Modules.Records.Application.Printing.Export.ExportIncidentListCommand	Admin,Analyst,Command,Records,Supervisor
+Modules.Records.Application.Printing.Export.ExportArrestListCommand	Admin,Analyst,Command,Records,Supervisor
+Modules.Records.Application.Printing.Export.ExportCitationListCommand	Admin,Analyst,Command,Records,Supervisor
+Modules.Records.Application.Printing.Export.ExportNameListCommand	Admin,Analyst,Command,Records,Supervisor
+Modules.Records.Application.Printing.Export.ExportLocationListCommand	Admin,Analyst,Command,Records,Supervisor
+Modules.Records.Application.Printing.Export.ExportCaseListCommand	Admin,Analyst,Command,Records,Supervisor
