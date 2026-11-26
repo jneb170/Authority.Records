@@ -24,8 +24,23 @@ public enum AuditIdentifier
     StateIdNumber,
     PlateNumber,
 
-    /// <summary>A property item's serial number or owner-applied number, or a fragment of one.</summary>
+    /// <summary>A property item's serial number or owner-applied number, or a fragment of one; a vehicle's VIN.</summary>
     SerialNumber,
+
+    /// <summary>A telephone number, tokenized by its digits.</summary>
+    Phone,
+
+    /// <summary>An e-mail address, tokenized lower-cased.</summary>
+    Email,
+
+    /// <summary>A date of birth, tokenized as <c>yyyy-MM-dd</c>.</summary>
+    DateOfBirth,
+
+    /// <summary>An NCIC miscellaneous number (MNU) or another agency's number for a person.</summary>
+    MiscellaneousNumber,
+
+    /// <summary>A user name typed at sign-in that no account has (often a password typed in the wrong box).</summary>
+    UserName,
 }
 
 /// <summary>

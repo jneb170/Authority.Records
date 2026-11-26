@@ -1,6 +1,5 @@
 using System.Collections;
 using System.Reflection;
-using System.Text.RegularExpressions;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions.Audit;
@@ -109,7 +108,7 @@ public sealed partial class RequestAuditCoverageTests
         // CJIS AU-3(3): the criteria keep the minimum PII. Any property, at any depth the criteria read, whose name says
         // it holds an identifier or a secret must be redacted; file content is never written.
         var unredacted = CriteriaProperties(request, $"{request.Name}", depth: 0, seen: [])
-            .Where(p => SensitiveName().IsMatch(p.Property.Name))
+            .Where(p => AuditCriteria.MaskedByName(p.Property))
             .Where(p => p.Property.GetCustomAttribute<AuditRedactAttribute>(inherit: true) is null)
             .Select(p => p.Path)
             .ToList();
@@ -134,23 +133,67 @@ public sealed partial class RequestAuditCoverageTests
         Assert.Equal(typeof(AuditBehavior<,>), behaviors.First());
     }
 
-    [Fact]
-    public void The_redaction_names_catch_what_they_should()
+    [Theory]
+    [InlineData("SocialSecurityNumber")]
+    [InlineData("Ssn")]
+    [InlineData("DriversLicenseNumber")]
+    [InlineData("OperatorLicenseNumber")]
+    [InlineData("Oln")]
+    [InlineData("FbiNumber")]
+    [InlineData("StateIdNumber")]
+    [InlineData("MiscellaneousNumber")]
+    [InlineData("PlateNumber")]
+    [InlineData("Plate")]
+    [InlineData("TagNumber")]
+    [InlineData("Vin")]
+    [InlineData("SerialNumber")]
+    [InlineData("SerialNumberAsMarked")]
+    [InlineData("OwnerAppliedNumber")]
+    [InlineData("Phone")]
+    [InlineData("HomePhone")]
+    [InlineData("PhoneNumber")]
+    [InlineData("Email")]
+    [InlineData("EmailAddress")]
+    [InlineData("Address")]
+    [InlineData("StreetAddress")]
+    [InlineData("Street")]
+    [InlineData("AddressLine1")]
+    [InlineData("AddressContains")]
+    [InlineData("DateOfBirth")]
+    [InlineData("Dob")]
+    [InlineData("Password")]
+    [InlineData("ApiKey")]
+    [InlineData("RecoveryCode")]
+    [InlineData("RawBarcode")]
+    public void An_identifier_name_is_caught(string name) => Assert.True(AuditIdentifierNames.LooksLikeIdentifier(name), name);
+
+    [Theory]
+    [InlineData("ChargeCode")]
+    [InlineData("OffenseCode")]
+    [InlineData("DriversLicenseStateId")]
+    [InlineData("RecordNumber")]
+    [InlineData("SerialNumberState")]
+    [InlineData("AddressId")]
+    [InlineData("PhoneTypeId")]
+    [InlineData("ClientAddress")]
+    [InlineData("LastName")]
+    public void An_ordinary_name_is_not(string name) => Assert.False(AuditIdentifierNames.LooksLikeIdentifier(name), name);
+
+    [Theory]
+    [MemberData(nameof(Requests))]
+    public void No_identifier_reaches_the_criteria_at_any_depth_in_any_assembly(Type request)
     {
-        Assert.Matches(SensitiveName(), "SocialSecurityNumber");
-        Assert.Matches(SensitiveName(), "Ssn");
-        Assert.Matches(SensitiveName(), "DriversLicenseNumber");
-        Assert.Matches(SensitiveName(), "FbiNumber");
-        Assert.Matches(SensitiveName(), "StateIdNumber");
-        Assert.Matches(SensitiveName(), "PlateNumber");
-        Assert.Matches(SensitiveName(), "Password");
-        Assert.Matches(SensitiveName(), "ApiKey");
-        Assert.Matches(SensitiveName(), "RecoveryCode");
-        Assert.Matches(SensitiveName(), "RawBarcode");
-        Assert.DoesNotMatch(SensitiveName(), "ChargeCode");
-        Assert.DoesNotMatch(SensitiveName(), "OffenseCode");
-        Assert.DoesNotMatch(SensitiveName(), "DriversLicenseStateId");
-        Assert.DoesNotMatch(SensitiveName(), "RecordNumber");
+        // Every string and date the request can hold, set to a value of its own (CriteriaMarkers). Whatever the
+        // attributes say, none set under an identifier-named property, or inside a type of another assembly, may come out.
+        var markers = new CriteriaMarkers();
+        var instance = markers.Build(request);
+        if (instance is null)
+            return;
+
+        var json = AuditCriteria.SerializeFull(instance, new NoAuditIdentifierTokenizer());
+
+        var leaked = markers.Forbidden.Where(m => json.Contains(m.Value, StringComparison.Ordinal)).Select(m => m.Path).ToList();
+        Assert.True(leaked.Count == 0, $"{request.Name}'s criteria wrote {string.Join(", ", leaked)} as given: {json}");
     }
 
     private static Type? ResponseType(Type request) =>
@@ -209,11 +252,4 @@ public sealed partial class RequestAuditCoverageTests
         }
     }
 
-    // Identifiers and secrets by name: SSN, licence, FBI, state id and plate numbers, passwords, keys, tokens, secrets,
-    // one-time and recovery codes, and the raw text of a scanned licence. Not "code" alone, which is a charge or
-    // offense code, nor a licence's issuing state.
-    [GeneratedRegex(
-        @"(Ssn|SocialSecurity|DriversLicenseNumber|LicenseNumber|FbiNumber|StateIdNumber|Sid\b|PlateNumber|LicensePlate|Password|Passphrase|ApiKey|Secret|Token|RecoveryCode|TwoFactorCode|AuthenticatorCode|VerificationCode|Barcode)",
-        RegexOptions.CultureInvariant)]
-    private static partial Regex SensitiveName();
 }

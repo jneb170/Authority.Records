@@ -8,9 +8,9 @@ namespace Modules.Records.Application.Locations.Commands.UpdateLocationDetails;
 [Audited(AuditKind.Change, Subject = AuditSubjects.Location, SubjectKey = nameof(LocationId))]
 public sealed record UpdateLocationDetailsCommand(
     Guid LocationId,
-    string StreetAddress,
+    [property: AuditRedact(AuditMask.Omit)] string StreetAddress,
     string City,
-    string? StreetNumber = null,
+    [property: AuditRedact(AuditMask.Omit)] string? StreetNumber = null,
     Guid? PreDirectionId = null,
     Guid? StreetTypeId = null,
     Guid? PostDirectionId = null,
@@ -21,4 +21,4 @@ public sealed record UpdateLocationDetailsCommand(
     string? Coordinates = null,
     string? CommonPlaceName = null,
     string? Comments = null,
-    string? Address = null) : IRequest;
+    [property: AuditRedact(AuditMask.Omit)] string? Address = null) : IRequest;

@@ -15,10 +15,28 @@ namespace Modules.Records.Application.Common.Audit;
 /// by a keyed token or by <c>"provided"</c>, and file content (<see cref="byte"/> arrays, streams) is never written, so
 /// no identifier, secret or document reaches the audit trail (CJIS AU-3(3)).
 /// </summary>
+/// <remarks>
+/// Safe by construction, so a property nobody marked still cannot leak:
+/// <list type="bullet">
+/// <item>a nested value whose type is defined outside this assembly (a Domain record such as <c>PropertyItemDetails</c>)
+/// is written as <see cref="NotRecorded"/>, never walked, because it cannot carry <see cref="AuditRedactAttribute"/>;</item>
+/// <item>a value whose property name looks like an identifier (<see cref="AuditIdentifierNames"/>) is written as
+/// <c>"provided"</c> even without the attribute. The coverage test still requires the attribute, so that whether it
+/// is tokenized is chosen on purpose.</item>
+/// </list>
+/// </remarks>
 public static class AuditCriteria
 {
     /// <summary>What a redacted value that was given is recorded as.</summary>
     public const string Provided = "provided";
+
+    /// <summary>What a value of a type the criteria cannot redact (one defined outside this assembly) is recorded as.</summary>
+    public const string NotRecorded = "not recorded";
+
+    /// <summary>The mask for an identifier-named property that carries no attribute: only that it was given.</summary>
+    private static readonly AuditRedactAttribute UnmarkedIdentifier = new(AuditMask.Omit);
+
+    private static readonly Assembly Own = typeof(AuditCriteria).Assembly;
 
     private const int MaxDepth = 3;
     private const int MaxItems = 50;
@@ -87,6 +105,10 @@ public static class AuditCriteria
         if (depth >= MaxDepth)
             return null;
 
+        // Below the request itself (whose properties the coverage test checks), only this assembly's types are walked.
+        if (depth > 0 && value is not IEnumerable && type.Assembly != Own)
+            return NotRecorded;
+
         if (value is IEnumerable sequence)
         {
             var items = new List<object?>();
@@ -118,7 +140,8 @@ public static class AuditCriteria
             if (propertyValue is null || propertyValue is string { Length: 0 })
                 continue;
 
-            var redact = property.GetCustomAttribute<AuditRedactAttribute>(inherit: true);
+            var redact = property.GetCustomAttribute<AuditRedactAttribute>(inherit: true)
+                ?? (MaskedByName(property) ? UnmarkedIdentifier : null);
             result[property.Name] = redact is null
                 ? Walk(propertyValue, redactor, depth + 1)
                 : redactor(redact, propertyValue);
@@ -127,9 +150,33 @@ public static class AuditCriteria
         return result;
     }
 
+    /// <summary>
+    /// True for a property masked by its name alone: one named like an identifier, holding text, a date, a number or a
+    /// list of them. A flag, an id or a code (<c>EmailConfirmed</c> is a flag) says nothing about a person.
+    /// </summary>
+    public static bool MaskedByName(PropertyInfo property)
+    {
+        if (!AuditIdentifierNames.LooksLikeIdentifier(property.Name))
+            return false;
+
+        var type = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+        if (type != typeof(string) && typeof(IEnumerable).IsAssignableFrom(type))
+            type = (type.IsArray ? type.GetElementType() : type.GetGenericArguments().FirstOrDefault()) ?? typeof(object);
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        return type != typeof(bool) && type != typeof(Guid) && !type.IsEnum;
+    }
+
     private static string Redact(AuditRedactAttribute redact, object value, IAuditIdentifierTokenizer tokenizer)
     {
-        if (redact.Mask == AuditMask.Token && value is string text && !string.IsNullOrWhiteSpace(text))
+        var text = value switch
+        {
+            string s => s,
+            DateOnly date => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            DateTime date => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            DateTimeOffset date => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            _ => null,
+        };
+        if (redact.Mask == AuditMask.Token && !string.IsNullOrWhiteSpace(text))
             return tokenizer.Tokenize(redact.Identifier, text) ?? Provided;
 
         return Provided;

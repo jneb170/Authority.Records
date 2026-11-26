@@ -18,7 +18,7 @@ namespace Modules.Records.Application.Locations.Queries.GetLocationsPage;
 [RequiresPermission(Permissions.LocationRead)]
 [Audited(AuditKind.List)]
 public sealed record GetLocationsPageQuery(
-    string? AddressContains = null,
+    [property: AuditRedact(AuditMask.Omit)] string? AddressContains = null,
     string? City = null,
     Guid? StateId = null,
     string? Zip = null,
