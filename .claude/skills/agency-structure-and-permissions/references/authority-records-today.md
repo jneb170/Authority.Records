@@ -85,7 +85,10 @@ involvements) are limited by `name.read` and `location.read`. So a record type t
 lists, counts, relationships, the name profile, name links and merge preview, report persons, the dashboard, map and
 activity feed, and the case queues. `AgencyRecordAccess.CanAccessOwnerAsync` asks the owner's read permission too, so
 narratives, mugshots, involvements and charge links follow their owner; a narrative linked to no record is visible
-only to its author, a photo linked to no record only to its agency. Record restrictions and scopes extend
+only to its author, a photo linked to no record only to its agency. Writes follow the same rule: linking people,
+uploading photos, linking an arrest or citation to an incident and relinking a name's records need the owner's read
+permission, so `records.write` (a core permission) never reaches a switched-off module's records. The Blazor record
+pages and the dashboard only load and show the record types the user can read. Record restrictions and scopes extend
 `RecordAccess` in later slices.
 
 **Page guards.** `Pages/_Imports.razor` applies `[Authorize]` to every page, so any

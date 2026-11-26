@@ -138,9 +138,11 @@ public sealed class GetCaseByIncidentHandler(
                 a.AssessedByUserId, names.GetValueOrDefault(a.AssessedByUserId))));
         }
 
-        var hasArrest = await db.IncidentArrestLinks.AsNoTracking()
+        // Only what the reader can read (roadmap 1.3): an arrest of a switched-off module is not mentioned.
+        var access = db.Access;
+        var hasArrest = access.CanReadArrests && await db.IncidentArrestLinks.AsNoTracking()
             .AnyAsync(l => l.IncidentId == source.IncidentId, cancellationToken);
-        var hasCitation = await db.IncidentCitationLinks.AsNoTracking()
+        var hasCitation = access.CanReadCitations && await db.IncidentCitationLinks.AsNoTracking()
             .AnyAsync(l => l.IncidentId == source.IncidentId, cancellationToken);
 
         var typeLabels = await CaseTaskQueries.TypeLabelsAsync(

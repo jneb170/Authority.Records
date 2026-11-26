@@ -77,20 +77,4 @@ internal static class AgencyScopeExtensions
         => !access.CanReadCitations || access.AgencyId == Guid.Empty
             ? query.Where(_ => false)
             : query.Where(x => x.AgencyId == access.AgencyId);
-
-    /// <summary>
-    /// The agency's own records of a type, whatever the user may read: for a write that has already passed its own
-    /// permission check and must find the record to change it (creating a record in the agency, linking to one).
-    /// Never for a query that returns records to the user.
-    /// </summary>
-    public static IQueryable<Incident> WhereInAgency(this IQueryable<Incident> query, Guid agencyId)
-        => agencyId == Guid.Empty ? query.Where(_ => false) : query.Where(x => x.AgencyId == agencyId);
-
-    /// <inheritdoc cref="WhereInAgency(IQueryable{Incident}, Guid)"/>
-    public static IQueryable<Arrest> WhereInAgency(this IQueryable<Arrest> query, Guid agencyId)
-        => agencyId == Guid.Empty ? query.Where(_ => false) : query.Where(x => x.AgencyId == agencyId);
-
-    /// <inheritdoc cref="WhereInAgency(IQueryable{Incident}, Guid)"/>
-    public static IQueryable<Citation> WhereInAgency(this IQueryable<Citation> query, Guid agencyId)
-        => agencyId == Guid.Empty ? query.Where(_ => false) : query.Where(x => x.AgencyId == agencyId);
 }

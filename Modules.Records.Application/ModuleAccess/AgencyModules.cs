@@ -23,8 +23,11 @@ internal sealed class AgencyModules(IApplicationDbContextFactory contexts, Agenc
         return !off.Contains(moduleKey) && ModuleCatalog.DependenciesOf(moduleKey).All(d => !off.Contains(d));
     }
 
+    // A permission in a module needs an agency to hold it in: with none (a user with no agency claim or no active
+    // agency), it is refused rather than every module counting as on. The Super role's powers are in no module.
     public bool Allows(Guid agencyId, string permission)
-        => ModuleCatalog.ForPermission(permission) is not { } module || IsEnabled(agencyId, module.Key);
+        => ModuleCatalog.ForPermission(permission) is not { } module
+           || (agencyId != Guid.Empty && IsEnabled(agencyId, module.Key));
 
     public void Invalidate(Guid agencyId) => cache.Invalidate(agencyId);
 

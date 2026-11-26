@@ -17,7 +17,8 @@ public interface IAgencyModules
 
     /// <summary>
     /// True when the module <paramref name="permission"/> belongs to is enabled in the agency. A permission in no
-    /// module (the Super role's) is allowed; with no agency (<see cref="Guid.Empty"/>) every module counts as on.
+    /// module (the Super role's) is allowed; with no agency (<see cref="Guid.Empty"/>) a module's permission is refused,
+    /// because there is no agency to hold it in.
     /// </summary>
     bool Allows(Guid agencyId, string permission);
 

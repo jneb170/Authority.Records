@@ -38,7 +38,20 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
         if (target.Id == request.FromNameId)
             throw new DomainException("name.link.same", "That record already points at that name.");
 
-        // The agency filter stays on: a reviewer moves their own agency's records only.
+        // The agency filter stays on: a reviewer moves their own agency's records only, and only records of a type
+        // they can read (roadmap 1.3): a switched-off module's records are not moved through the name index.
+        var access = _db.Access;
+        var readable = request.RecordType switch
+        {
+            NameLinkRecordTypes.Arrest => access.CanReadArrests,
+            NameLinkRecordTypes.Citation => access.CanReadCitations,
+            NameLinkRecordTypes.CaseFiling => access.CanReadCases,
+            NameLinkRecordTypes.IncidentVictim or NameLinkRecordTypes.IncidentOffender => access.CanReadIncidents,
+            _ => true, // involvements check their report below
+        };
+        if (!readable)
+            throw NotFound();
+
         switch (request.RecordType)
         {
             case NameLinkRecordTypes.Arrest:

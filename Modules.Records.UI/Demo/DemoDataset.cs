@@ -232,7 +232,8 @@ internal static partial class DemoDataset
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Demo dataset: could not apply {Key}.", DemoModules.ConfigKey);
+            // An error, not a warning: a module meant to be hidden from the public demo is still showing.
+            logger.LogError(ex, "Demo dataset: could not apply {Key}; the modules it lists may still be showing.", DemoModules.ConfigKey);
         }
     }
 

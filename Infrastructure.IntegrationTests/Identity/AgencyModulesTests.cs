@@ -188,6 +188,19 @@ public sealed class AgencyModulesTests : IDisposable
         Assert.False(await db.AgencyModules.AnyAsync());
     }
 
+    [Fact]
+    public void A_user_with_no_agency_holds_no_module_permission()
+    {
+        // "No agency" must not mean "every module on" (roadmap 1.3): there is no agency to hold the permission in.
+        ActAs(RoleNames.Officer, Guid.Empty);
+        Assert.False(CurrentUserHas(Permissions.IncidentRead));
+        Assert.False(CurrentUserHas(Permissions.NameRead));
+
+        // The Super role's powers belong to no module and do not depend on an agency.
+        ActAs(RoleNames.Super, Guid.Empty);
+        Assert.True(CurrentUserHas(Permissions.SuperJurisdictions));
+    }
+
     private bool CurrentUserHas(string permission)
     {
         using var scope = _provider.CreateScope();

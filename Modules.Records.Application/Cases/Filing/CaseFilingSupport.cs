@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Names.Merging;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -81,7 +82,7 @@ public static class CaseFilingSupport
             var arrest = await (
                     from link in db.IncidentArrestLinks.AsNoTracking()
                     where link.IncidentId == caseRecord.IncidentId && link.ArrestId == aid
-                    join a in db.Arrests.AsNoTracking() on link.ArrestId equals a.Id
+                    join a in db.Arrests.AsNoTracking().WhereVisibleTo(db.Access) on link.ArrestId equals a.Id
                     select new { a.NameId })
                 .FirstOrDefaultAsync(cancellationToken)
                 ?? throw new InvalidOperationException("Choose an arrest linked to this case's incident.");
@@ -212,7 +213,7 @@ public static class CaseFilingSupport
         return await (
                 from link in db.IncidentArrestLinks.AsNoTracking()
                 where link.IncidentId == caseRecord.IncidentId
-                join a in db.Arrests.AsNoTracking() on link.ArrestId equals a.Id
+                join a in db.Arrests.AsNoTracking().WhereVisibleTo(db.Access) on link.ArrestId equals a.Id
                 where a.NameId == nameId
                 select a.Id)
             .AnyAsync(cancellationToken);

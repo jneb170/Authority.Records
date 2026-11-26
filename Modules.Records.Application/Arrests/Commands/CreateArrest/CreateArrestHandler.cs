@@ -67,7 +67,7 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
         {
             primaryIncidentId = await _dbContext.Incidents
                 .AsNoTracking()
-                .WhereInAgency(agencyId)
+                .WhereVisibleTo(_dbContext.Access)
                 .Where(i => i.Id == request.PrimaryIncidentId.Value && i.JurisdictionId == jurisdictionId)
                 .Select(i => (Guid?)i.Id)
                 .FirstOrDefaultAsync(cancellationToken);
@@ -118,7 +118,7 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
         {
             var incidentIds = await _dbContext.Incidents
                 .AsNoTracking()
-                .WhereInAgency(agencyId)
+                .WhereVisibleTo(_dbContext.Access)
                 .Where(i => i.JurisdictionId == jurisdictionId && incidentRecordNumbers.Contains(i.RecordNumber))
                 .Select(i => i.Id)
                 .ToListAsync(cancellationToken);

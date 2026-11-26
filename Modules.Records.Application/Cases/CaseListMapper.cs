@@ -29,7 +29,12 @@ internal static class CaseListMapper
         var units = await UnitLabelsAsync(db, rows.Select(r => r.AssignedUnitId), cancellationToken);
         var offenses = await TopOffensesAsync(db, rows.Select(r => r.IncidentId), cancellationToken);
 
-        return rows.Select(r => Map(r, names, units, clock, screening, offenses.GetValueOrDefault(r.IncidentId))).ToList();
+        // A reader who cannot read arrests is not told an arrest is waiting to be filed (roadmap 1.3).
+        var arrestsReadable = db.Access.CanReadArrests;
+        return rows
+            .Select(r => Map(r, names, units, clock, screening, offenses.GetValueOrDefault(r.IncidentId)))
+            .Select(dto => arrestsReadable ? dto : dto with { UnfiledArrestAtUtc = null })
+            .ToList();
     }
 
     public static CaseListItemDto Map(

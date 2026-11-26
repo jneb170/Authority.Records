@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common;
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
@@ -80,7 +81,7 @@ public static class FilingPacketBuilder
             .ToListAsync(cancellationToken);
 
         var arrest = filing.ArrestId is { } arrestId
-            ? await db.Arrests.AsNoTracking().FirstOrDefaultAsync(a => a.Id == arrestId, cancellationToken)
+            ? await db.Arrests.AsNoTracking().WhereVisibleTo(db.Access).FirstOrDefaultAsync(a => a.Id == arrestId, cancellationToken)
             : null;
 
         var nameIds = involvements.Select(i => i.NameId).Append(filing.DefendantNameId).Distinct().ToList();

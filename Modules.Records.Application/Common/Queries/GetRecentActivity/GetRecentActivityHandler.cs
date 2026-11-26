@@ -59,6 +59,7 @@ public sealed class GetRecentActivityHandler
 
         var names = await _dbContext.NameReadModels
             .AsNoTracking()
+            .WhereVisibleTo(_dbContext.Access)
             .Where(r => r.JurisdictionId == jurisdictionId
                      && (allUsers || r.CreatedBy == userId || r.ModifiedBy == userId))
             .OrderByDescending(r => r.UpdatedAtUtc)
