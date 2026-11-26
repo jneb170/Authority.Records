@@ -182,12 +182,10 @@ public sealed partial class Incident
     }
 
     /// <summary>
-    /// Close, reopen and delete consult this. While a review is pending nothing changes; a report that still
-    /// awaits approval closes only once approval is no longer required for incidents.
-    /// </summary>
-    /// <summary>
     /// Whether only an approval can open this report: it is a draft and the agency now requires approval for its type,
-    /// so the open command refuses it (<c>incident.review.required</c>). Clients offer Submit instead of Open.
+    /// so the open command refuses it (<c>incident.review.required</c>). Clients offer Submit instead of Open. A draft
+    /// already waiting for review is refused by <see cref="Open"/> whatever this says (<c>incident.review.pending</c>);
+    /// clients show it as waiting from its <see cref="ReviewStatus"/>.
     /// </summary>
     public bool OpenNeedsApproval(bool approvalRequiredNow) => approvalRequiredNow && Status == RecordStatus.Draft;
 
@@ -199,6 +197,10 @@ public sealed partial class Incident
         ReviewStatus == ReviewStatuses.Pending ||
         (approvalRequiredNow && Status == RecordStatus.Open && ReviewStatuses.AwaitsApproval(ReviewStatus));
 
+    /// <summary>
+    /// Close, reopen and delete consult this. While a review is pending nothing changes; a report that still
+    /// awaits approval closes only once approval is no longer required for incidents.
+    /// </summary>
     private void EnsureReviewAllowsClose(bool approvalRequiredNow)
     {
         if (!CloseNeedsApproval(approvalRequiredNow))

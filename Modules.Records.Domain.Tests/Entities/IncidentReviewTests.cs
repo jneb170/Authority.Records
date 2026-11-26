@@ -356,6 +356,12 @@ public sealed class IncidentReviewTests
     [Fact]
     public void The_open_and_close_flags_say_what_open_and_close_will_refuse()
     {
+        var waiting = NewDraft();
+        waiting.SubmitForReview(Ctx(Officer), 0, 0, LockTimeout);
+        Assert.False(waiting.OpenNeedsApproval(approvalRequiredNow: false));   // approval turned off while it waits:
+        Assert.Equal("incident.review.pending", Assert.Throws<DomainException>(   // Open is still refused, as pending
+            () => waiting.Open(Ctx(Officer), Lifecycle())).Code);
+
         var draft = NewDraft();
         Assert.True(draft.OpenNeedsApproval(approvalRequiredNow: true));
         Assert.False(draft.OpenNeedsApproval(approvalRequiredNow: false));
