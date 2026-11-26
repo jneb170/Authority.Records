@@ -343,6 +343,28 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.Equal("Archived", (await JsonAsync(await supervisor.PostAsync($"/api/v1/arrests/{id}/archive"))).GetProperty("status").GetString());
     }
 
+    /// <summary>
+    /// While a report waits for review (roadmap 1.1), linking an arrest to it changes the report, so the save is refused
+    /// from the save itself: a 422 with the freeze's code, and the arrest keeps no link.
+    /// </summary>
+    [Fact]
+    public async Task LinkingAReportAwaitingReview_Is422_AndLinksNothing()
+    {
+        // A new agency reviews its reports, the default (the shared test agencies open theirs directly).
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid()));
+        var incidentId = await CreateCompleteIncidentAsync(officer);
+        await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{incidentId}/review/submit", new { }));
+        var nameId = await CreatePersonAsync(officer);
+        var id = await CreateArrestAsync(officer, nameId);
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
+
+        var refused = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}",
+            new { nameId, arrestedAt = "2026-11-20T14:30:00", incidentIdsToAdd = new[] { incidentId } }), HttpStatusCode.UnprocessableEntity);
+
+        Assert.Equal("incident.review.pending", Problem.Code(refused));
+        Assert.Empty((await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}/incidents"))).EnumerateArray());
+    }
+
     [Fact]
     public async Task AClosedArrest_IsArchived_AfterItsClosersLockHasLapsed()
     {
