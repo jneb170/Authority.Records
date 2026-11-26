@@ -219,20 +219,21 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
             if (charges.Count != chargeIdsToAdd.Count)
                 throw new InvalidOperationException("One or more charges were not found.");
 
-            if (charges.Any(c => !c.IsActive))
-                throw new InvalidOperationException("Only active charges can be linked.");
-
-            if (charges.Any(c => !c.IsCitationEligible))
-                throw new InvalidOperationException("This charge is not eligible for citation use.");
-
             var existingChargeIds = await _dbContext.CitationChargeLinks
                 .Where(l => l.CitationId == request.CitationId && chargeIdsToAdd.Contains(l.ChargeId))
                 .Select(l => l.ChargeId)
                 .ToListAsync(cancellationToken);
 
-            // Re-sending a charge that is already linked is a no-op; only a new link must follow the agency's state.
-            await ChargeAvailability.EnsureOfferedAsync(
-                _dbContext, _tenantProvider.GetAgencyId(), charges.Where(c => !existingChargeIds.Contains(c.Id)).ToList(), cancellationToken);
+            // Re-sending a charge that is already linked is a no-op, even one since retired or no longer citation
+            // eligible; only a new link must be to an active, citation-eligible charge that follows the agency's state.
+            var newCharges = charges.Where(c => !existingChargeIds.Contains(c.Id)).ToList();
+            if (newCharges.Any(c => !c.IsActive))
+                throw new InvalidOperationException("Only active charges can be linked.");
+
+            if (newCharges.Any(c => !c.IsCitationEligible))
+                throw new InvalidOperationException("This charge is not eligible for citation use.");
+
+            await ChargeAvailability.EnsureOfferedAsync(_dbContext, _tenantProvider.GetAgencyId(), newCharges, cancellationToken);
 
             foreach (var chargeId in chargeIdsToAdd.Except(existingChargeIds))
             {

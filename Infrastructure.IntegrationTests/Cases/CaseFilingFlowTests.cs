@@ -460,6 +460,62 @@ public sealed partial class CaseManagementFlowTests
     }
 
     [Fact]
+    public async Task A_filing_keeps_a_retired_charge_already_on_the_record_but_takes_no_new_one()
+    {
+        var s = await FilingSetupAsync();
+        Guid fraud, embezzlement;
+        await using (var db = CreateDb())
+        {
+            // The arrest was charged with the generic Fraud row, since retired (#210). Another retired row it never carried.
+            var onArrest = new Charge(JurisdictionId, AgencyA, UsStates.Texas, "Fraud", "Part II", "Group A", "Property", "26A",
+                OffenseLevel.MisdemeanorUnspecified, false);
+            var other = new Charge(JurisdictionId, AgencyA, UsStates.Texas, "Embezzlement", "Part II", "Group A", "Property", "270",
+                OffenseLevel.MisdemeanorUnspecified, false);
+            onArrest.Deactivate();
+            other.Deactivate();
+            db.Charges.AddRange(onArrest, other);
+            db.ArrestChargeLinks.Add(new ArrestChargeLink(JurisdictionId, s.ArrestId, onArrest.Id, ReportingOfficer));
+            db.ArrestChargeLinks.Add(new ArrestChargeLink(JurisdictionId, s.ArrestId, s.ChargeId, ReportingOfficer));
+            await db.SaveChangesAsync();
+            (fraud, embezzlement) = (onArrest.Id, other.Id);
+        }
+        const string NotActive = "Choose each charge from the active charge catalog.";
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+
+        // Without the arrest that carries it, the retired charge is a new addition, and is refused.
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new StartCaseFilingCommand(
+            s.CaseId, s.DefendantId, null, s.OfficeId, CaseFilings.AtLargeNoWarrant, [new FilingChargeInput(fraud)])));
+        Assert.Equal(NotActive, ex.Message);
+
+        // The form starts a filing from the arrest's charges, the retired one among them, and the case can be filed on them.
+        var arrest = Assert.Single((await FilingsAsync(s.CaseId)).Arrests);
+        Assert.Contains(arrest.Charges, c => c.ChargeId == fraud);
+        var draft = await Send(new StartCaseFilingCommand(s.CaseId, s.DefendantId, s.ArrestId, s.OfficeId, CaseFilings.InCustody,
+            arrest.Charges.Select(c => new FilingChargeInput(c.ChargeId)).ToList()));
+
+        // A retired charge neither the filing nor the arrest carries is not added.
+        ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new UpdateCaseFilingCommand(draft, s.DefendantId, s.ArrestId,
+            s.OfficeId, CaseFilings.InCustody, [new FilingChargeInput(fraud), new FilingChargeInput(embezzlement)], [])));
+        Assert.Equal(NotActive, ex.Message);
+
+        // The draft keeps the charge it carries when saved, even with the arrest taken off, and files with it.
+        await Send(new UpdateCaseFilingCommand(draft, s.DefendantId, null, s.OfficeId, CaseFilings.OnBond,
+            [new FilingChargeInput(s.ChargeId), new FilingChargeInput(fraud)], []));
+        await Send(new FileCaseCommand(draft, CaseFilings.Portal, true));
+
+        // Returned, it is refiled on the same charges.
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        await Send(new RecordFilingDecisionCommand(draft, CaseFilings.Returned, Note: "Need the bank records."));
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var refiled = await Send(new StartCaseFilingCommand(s.CaseId, s.DefendantId, null, s.OfficeId, CaseFilings.OnBond,
+            [new FilingChargeInput(s.ChargeId), new FilingChargeInput(fraud)], draft));
+
+        var filings = (await FilingsAsync(s.CaseId)).Filings;
+        Assert.Equal(["BURGLARY OF BUILDING", "Fraud"], filings.Single(f => f.Id == draft).Charges.Select(c => c.OffenseName));
+        Assert.Equal(["BURGLARY OF BUILDING", "Fraud"], filings.Single(f => f.Id == refiled).Charges.Select(c => c.OffenseName));
+    }
+
+    [Fact]
     public async Task Deleting_the_arrest_takes_the_case_out_of_To_file()
     {
         var s = await FilingSetupAsync();

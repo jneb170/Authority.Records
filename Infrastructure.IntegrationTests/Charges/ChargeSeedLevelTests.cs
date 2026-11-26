@@ -3,13 +3,16 @@ using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Charges.Commands.ActivateCharge;
 using Modules.Records.Application.Charges.Commands.LinkChargeToIncident;
 using Modules.Records.Application.Charges.Commands.SeedCharges;
 using Modules.Records.Application.Charges.Queries.GetChargesByIncident;
 using Modules.Records.Application.Charges.Queries.SearchCharges;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
@@ -57,7 +60,7 @@ public sealed class ChargeSeedLevelTests : IDisposable
     [InlineData("Public Intoxication", OffenseLevel.ClassCMisdemeanor, false)]      // CCP 14.06(b) excludes PC 49.02
     [InlineData("Disorderly Conduct", OffenseLevel.ClassCMisdemeanor, true)]        // PC 42.01(d)
     [InlineData("Credit Card or Debit Card Abuse", OffenseLevel.StateJailFelony, false)]                          // PC 32.31, DPS 26050014
-    [InlineData("Fraudulent Use or Possession of Identifying Information", OffenseLevel.StateJailFelony, false)] // PC 32.51(c)(1), DPS 26040042
+    [InlineData("Fraudulent Use or Possession of Identifying Information (Fewer Than 5 Items)", OffenseLevel.StateJailFelony, false)] // PC 32.51(c)(1), DPS 26040042
     public async Task SeedFile_GivesTheStatutoryLevelAndCitationEligibility(
         string name, OffenseLevel level, bool citationEligible)
     {
@@ -76,7 +79,7 @@ public sealed class ChargeSeedLevelTests : IDisposable
     // sheet "TX Code Table 12.2025"), where each of these DPS codes maps to the one NIBRS code below (#210).
     [Theory]
     [InlineData("Credit Card or Debit Card Abuse", "32.31", "26050014", "26B")]                          // CREDIT CARD OR DEBIT CARD ABUSE
-    [InlineData("Fraudulent Use or Possession of Identifying Information", "32.51(c)(1)", "26040042", "26A")] // FRAUD USE/POSS IDENTIFYING INFO # OF ITEMS <5
+    [InlineData("Fraudulent Use or Possession of Identifying Information (Fewer Than 5 Items)", "32.51(c)(1)", "26040042", "26A")] // FRAUD USE/POSS IDENTIFYING INFO # OF ITEMS <5
     public async Task SeedFile_GivesTheSpecificFraudRows_TheirDpsStatuteAndNibrsCode(
         string name, string citation, string dpsCode, string nibrsCode)
     {
@@ -156,6 +159,73 @@ public sealed class ChargeSeedLevelTests : IDisposable
                     .Handle(new LinkChargeToIncidentCommand(otherIncident, fraudId), CancellationToken.None));
             Assert.Contains("active", ex.Message);
         }
+    }
+
+    [Fact]
+    public async Task Reseed_LeavesTheRetiredFraudRowInactive_WithoutRetiringItAgain()
+    {
+        await SeedAsync(File.ReadAllText(SeedFilePath()));
+        Guid fraudId;
+        await using (var db = NewDb())
+            fraudId = (await db.Charges.SingleAsync(c => c.OffenseName == "Fraud")).Id;
+
+        var reseeded = await SeedAsync(File.ReadAllText(SeedFilePath()));
+
+        Assert.Equal(0, reseeded.Inserted);
+        await using var check = NewDb();
+        var fraud = Assert.Single(await check.Charges.Where(c => c.OffenseName == "Fraud").ToListAsync());
+        Assert.Equal(fraudId, fraud.Id);
+        Assert.False(fraud.IsActive);
+        // Retired once, when first seeded: a re-seed over the inactive row records no second deactivation.
+        Assert.Equal(1, await check.OutboxMessages.CountAsync(o =>
+            o.AggregateId == fraudId && o.Type.Contains(nameof(ChargeDeactivatedDomainEvent))));
+    }
+
+    [Fact]
+    public async Task Reseed_RetiresTheFraudRowAgain_AfterAnAdminReactivatedIt()
+    {
+        await SeedAsync(File.ReadAllText(SeedFilePath()));
+        Guid fraudId;
+        await using (var db = NewDb())
+        {
+            fraudId = (await db.Charges.SingleAsync(c => c.OffenseName == "Fraud")).Id;
+            await new ActivateChargeHandler(db).Handle(new ActivateChargeCommand(fraudId), CancellationToken.None);
+        }
+        await using (var db = NewDb())
+            Assert.True((await db.Charges.SingleAsync(c => c.Id == fraudId)).IsActive);
+
+        // A re-seed overwrites the rows it seeded, retirement included, as it does their codes and levels.
+        await SeedAsync(File.ReadAllText(SeedFilePath()));
+
+        await using var check = NewDb();
+        var fraud = Assert.Single(await check.Charges.Where(c => c.OffenseName == "Fraud").ToListAsync());
+        Assert.Equal(fraudId, fraud.Id);
+        Assert.False(fraud.IsActive);
+    }
+
+    [Fact]
+    public async Task SaveIncidentPage_KeepsTheRetiredFraudRowAReportCarries_ButLinksItToNoNewReport()
+    {
+        await SeedAsync(File.ReadAllText(SeedFilePath()));
+        var incidentId = await AddIncidentAsync("INC-1");
+        Guid fraudId;
+        await using (var db = NewDb())
+        {
+            // A report charged with the generic Fraud row before it was retired.
+            fraudId = (await db.Charges.SingleAsync(c => c.OffenseName == "Fraud")).Id;
+            db.IncidentChargeLinks.Add(new IncidentChargeLink(_jurisdictionId, incidentId, fraudId, Guid.NewGuid()));
+            await db.SaveChangesAsync();
+        }
+
+        // Saving the report again with the charge it already carries is not a new link, so it is not refused.
+        await SaveIncidentAsync(incidentId, [fraudId]);
+
+        var otherIncident = await AddIncidentAsync("INC-2");
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => SaveIncidentAsync(otherIncident, [fraudId]));
+        Assert.Equal("Only active charges can be linked.", ex.Message);
+
+        await using var check = NewDb();
+        Assert.Equal([incidentId], await check.IncidentChargeLinks.Where(l => l.ChargeId == fraudId).Select(l => l.IncidentId).ToListAsync());
     }
 
     [Fact]
@@ -294,11 +364,22 @@ public sealed class ChargeSeedLevelTests : IDisposable
         await db.SaveChangesAsync();
     }
 
-    private async Task SeedAsync(string json)
+    private async Task<ChargeSeedResult> SeedAsync(string json)
     {
         await using var db = NewDb();
         var handler = new SeedChargesHandler(db, new TestTenantProvider(_jurisdictionId, _agencyId));
-        await handler.Handle(new SeedChargesCommand(json), CancellationToken.None);
+        return await handler.Handle(new SeedChargesCommand(json), CancellationToken.None);
+    }
+
+    private async Task SaveIncidentAsync(Guid incidentId, IReadOnlyCollection<Guid> add)
+    {
+        await using var db = NewDb();
+        var incident = await db.Incidents.SingleAsync(i => i.Id == incidentId);
+        var tenant = new UserTenantProvider(_jurisdictionId, _agencyId);
+        var handler = new SaveIncidentPageHandler(db, tenant, new UserModificationContext(tenant.GetUserId()));
+        await handler.Handle(new SaveIncidentPageCommand(incidentId,
+            new IncidentDetails { Description = incident.Description, IncidentNum = incident.IncidentNum, LocalNum = incident.LocalNum },
+            ChargeIdsToAdd: add), CancellationToken.None);
     }
 
     private async Task<IReadOnlyList<Modules.Records.Application.DTOs.ChargeDto>> SearchAsync(SearchChargesQuery query)

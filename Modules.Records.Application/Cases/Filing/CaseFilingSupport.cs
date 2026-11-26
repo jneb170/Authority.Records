@@ -40,7 +40,9 @@ public static class CaseFilingSupport
     /// arrest linked to the incident is of; the arrest is linked to the incident and of the
     /// defendant; the office is one of the agency's active prosecutor offices; each charge is active
     /// and, when the offense date is known, in effect on it, and each charge not in
-    /// <paramref name="alreadyOnFiling"/> follows the agency's state's law.
+    /// <paramref name="alreadyOnFiling"/> follows the agency's state's law. A charge already on the
+    /// record may stay even if retired (<see cref="ResolveChargesAsync"/>): the arrest's charges count,
+    /// since the form starts a filing from them, as do <paramref name="alreadyOnFiling"/> and <paramref name="onRecord"/>.
     /// </summary>
     public static async Task<CaseFilingDetails> ResolveDetailsAsync(
         IApplicationDbContext db,
@@ -51,7 +53,8 @@ public static class CaseFilingSupport
         string custodyStatus,
         IReadOnlyList<FilingChargeInput> charges,
         CancellationToken cancellationToken,
-        IReadOnlyCollection<Guid>? alreadyOnFiling = null)
+        IReadOnlyCollection<Guid>? alreadyOnFiling = null,
+        IReadOnlyCollection<Guid>? onRecord = null)
     {
         if (arrestId == Guid.Empty)
             arrestId = null;
@@ -61,6 +64,7 @@ public static class CaseFilingSupport
         if (await ActiveNames.FindAsync(db, defendantNameId, caseRecord.JurisdictionId, cancellationToken) is { } active)
             defendantNameId = active.Id;
 
+        List<Guid> arrestCharges = [];
         if (arrestId is { } aid)
         {
             var arrest = await (
@@ -72,6 +76,11 @@ public static class CaseFilingSupport
                 ?? throw new InvalidOperationException("Choose an arrest linked to this case's incident.");
             if (arrest.NameId is { } arrested && arrested != defendantNameId)
                 throw new InvalidOperationException("That arrest is of someone else. Choose the defendant's arrest, or none.");
+
+            arrestCharges = await db.ArrestChargeLinks.AsNoTracking()
+                .Where(l => l.ArrestId == aid)
+                .Select(l => l.ChargeId)
+                .ToListAsync(cancellationToken);
         }
 
         if (!await IsCaseDefendantAsync(db, caseRecord, defendantNameId, cancellationToken))
@@ -85,7 +94,8 @@ public static class CaseFilingSupport
         if (!officeOk)
             throw new InvalidOperationException("Choose one of the agency's prosecutor offices.");
 
-        var details = await ResolveChargesAsync(db, caseRecord, charges, cancellationToken, alreadyOnFiling);
+        var details = await ResolveChargesAsync(db, caseRecord, charges, cancellationToken, alreadyOnFiling,
+            [.. onRecord ?? [], .. arrestCharges]);
         return new CaseFilingDetails(defendantNameId, arrestId, prosecutorOfficeId, custodyStatus, details);
     }
 
@@ -94,10 +104,18 @@ public static class CaseFilingSupport
     /// not in <paramref name="alreadyOnFiling"/> must also follow the agency's state's law
     /// (<see cref="ChargeAvailability"/>): a charge the filing already carries stays when the agency's state changes.
     /// </summary>
+    /// <param name="alreadyOnFiling">Charges the filing already carries.</param>
+    /// <param name="onRecord">
+    /// Other charges already on the record the filing comes from: its arrest's, or those of the filing it refiles.
+    /// These and <paramref name="alreadyOnFiling"/> may stay even if since retired (inactive), so a case can be filed
+    /// on the charges it was made on; a charge newly added must be active.
+    /// </param>
     public static async Task<IReadOnlyList<CaseFilingChargeDetails>> ResolveChargesAsync(
         IApplicationDbContext db, Case caseRecord, IReadOnlyList<FilingChargeInput> charges, CancellationToken cancellationToken,
-        IReadOnlyCollection<Guid>? alreadyOnFiling = null)
+        IReadOnlyCollection<Guid>? alreadyOnFiling = null, IReadOnlyCollection<Guid>? onRecord = null)
     {
+        bool OnRecord(Guid id) => alreadyOnFiling?.Contains(id) == true || onRecord?.Contains(id) == true;
+
         var ids = charges.Select(c => c.ChargeId).Distinct().ToList();
         var catalog = await db.Charges.AsNoTracking()
             .Where(c => ids.Contains(c.Id))
@@ -122,7 +140,7 @@ public static class CaseFilingSupport
         var details = new List<CaseFilingChargeDetails>();
         foreach (var input in charges)
         {
-            if (!catalog.TryGetValue(input.ChargeId, out var charge) || !charge.IsActive)
+            if (!catalog.TryGetValue(input.ChargeId, out var charge) || (!charge.IsActive && !OnRecord(charge.Id)))
                 throw new InvalidOperationException("Choose each charge from the active charge catalog.");
             if (offenseDate is { } occurred && !charge.IsEffectiveOn(occurred))
                 throw new InvalidOperationException(
