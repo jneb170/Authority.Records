@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Net;
 using Modules.Records.Application.Abstractions;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
@@ -171,5 +172,72 @@ public sealed class IncidentReviewApiTests(ApiTestHost host) : IClassFixture<Api
             Assert.True(paths.TryGetProperty(path, out var operations), $"{path} is not in the document.");
             Assert.All(operations.EnumerateObject(), o => Assert.False(string.IsNullOrWhiteSpace(o.Value.GetProperty("summary").GetString())));
         }
+    }
+
+    [Fact]
+    public async Task Users_are_named_by_name_only_never_by_email_address()
+    {
+        var agency = Guid.NewGuid();
+        var officerAccount = await host.CreateUserAsync(RoleNames.Officer, agency);
+        using var officer = await host.SignedInAsync(officerAccount);
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        var id = await CreateCompleteIncidentAsync(officer);
+        await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{id}/review/submit", new { }));
+        await host.ClearUserNamesAsync(officerAccount.UserId);
+
+        var reviewResponse = await supervisor.GetAsync($"/api/v1/incidents/{id}/review");
+        var queueResponse = await supervisor.GetAsync("/api/v1/incidents/reviews/awaiting");
+        var review = await JsonAsync(reviewResponse);
+        var queue = await JsonAsync(queueResponse);
+
+        Assert.Equal(JsonValueKind.Null, review.GetProperty("history")[0].GetProperty("submittedByName").ValueKind);
+        Assert.Equal(JsonValueKind.Null, Assert.Single(queue.GetProperty("items").EnumerateArray()).GetProperty("submittedByName").ValueKind);
+        Assert.DoesNotContain(officerAccount.Email, review.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(officerAccount.Email, queue.GetRawText(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task A_supervisor_who_wrote_the_report_cannot_decide_it_under_the_default()
+    {
+        var agency = Guid.NewGuid();
+        using var sergeant = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var id = await CreateCompleteIncidentAsync(sergeant);
+        var reviewId = (await JsonAsync(await sergeant.PostAsync($"/api/v1/incidents/{id}/review/submit", new { })))
+            .GetProperty("pendingReviewId").GetGuid();
+
+        var approve = await Problem.ReadAsync(
+            await sergeant.PostAsync($"/api/v1/incidents/{id}/review/approve", new { reviewId }), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("incident.review.self-approval", Problem.Code(approve));
+        var ret = await Problem.ReadAsync(
+            await sergeant.PostAsync($"/api/v1/incidents/{id}/review/return", new { reviewId, comments = "Mine." }), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("incident.review.self-return", Problem.Code(ret));
+        Assert.Empty((await JsonAsync(await sergeant.GetAsync("/api/v1/incidents/reviews/awaiting"))).GetProperty("items").EnumerateArray());
+
+        // Without incident.approve, a return is refused before the record is looked at.
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await officer.PostAsync($"/api/v1/incidents/{id}/review/return", new { reviewId, comments = "Not mine to return." })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Return_comments_are_hidden_from_readers_who_are_not_authors_or_reviewers()
+    {
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        using var dispatcher = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Dispatcher, agency));
+        var id = await CreateCompleteIncidentAsync(officer);
+        var reviewId = (await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{id}/review/submit", new { })))
+            .GetProperty("pendingReviewId").GetGuid();
+        await JsonAsync(await supervisor.PostAsync($"/api/v1/incidents/{id}/review/return", new { reviewId, comments = "Fix the victim's age." }));
+
+        var seenByAuthor = (await JsonAsync(await officer.GetAsync($"/api/v1/incidents/{id}/review"))).GetProperty("history")[0];
+        Assert.Equal("Fix the victim's age.", seenByAuthor.GetProperty("comments").GetString());
+
+        var seenByDispatcher = await JsonAsync(await dispatcher.GetAsync($"/api/v1/incidents/{id}/review"));
+        var entry = seenByDispatcher.GetProperty("history")[0];
+        Assert.Equal(JsonValueKind.Null, entry.GetProperty("comments").ValueKind);
+        Assert.True(entry.GetProperty("commentsHidden").GetBoolean());
+        Assert.DoesNotContain("victim's age", seenByDispatcher.GetRawText());
     }
 }

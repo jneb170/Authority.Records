@@ -1009,7 +1009,18 @@ else if (_incident is not null)
     private async Task ConfirmOpenAsync()
     {
         _showOpenConfirm = false;
-        await RunActionAsync(() => IncidentService.OpenAsync(_incidentId), "Incident opened.");
+        var approved = false;
+        await RunActionAsync(async () => approved = await IncidentService.OpenAsync(_incidentId), "Incident opened.");
+        if (approved && _actionError is null)
+        {
+            // Submitting released this user's lock, so modify mode ends without releasing it again.
+            StopLockTimer();
+            _modifyMode = false;
+            ReleaseAgencySelectionLock();
+            ClearPendingChanges();
+            await LoadAsync();
+            _successMessage = "Incident approved and opened. You approved your own report, as this agency allows; it is recorded as a self-approval.";
+        }
     }
 
     private async Task ConfirmCloseAsync()
