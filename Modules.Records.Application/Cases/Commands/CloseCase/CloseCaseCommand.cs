@@ -54,7 +54,7 @@ public sealed class CloseCaseHandler(
 
         caseRecord.Close(request.Disposition, request.Reason, hasArrest, userId, DateTime.UtcNow, openTasks, selfApproval, openFilings, clearance);
         if (clearance is not null)
-            await CaseClearance.ApplyAsync(db, caseRecord, clearance, request.Reason, modificationContext, cancellationToken);
+            await CaseClearance.ApplyAsync(db, caseRecord, clearance, modificationContext, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
     }
 }

@@ -62,7 +62,7 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
         RuleFor(x => x.Value)
             .Must(NibrsSettings.IsValidOri)
             .When(x => x.Key == ConfigurationKeys.AgencyOri)
-            .WithMessage($"AgencyOri is the agency's nine-character ORI (NIBRS data element 1): capital letters and digits, starting with the state's code, for example TX0000000.");
+            .WithMessage($"AgencyOri is the agency's nine-character ORI (NIBRS data element 1): letters and digits only, for example TX0000000. The NIBRS check reports an ORI that does not start with the state's code.");
 
         RuleFor(x => x.Value)
             .Must(v => NibrsSettings.Canonical(v) is not null)

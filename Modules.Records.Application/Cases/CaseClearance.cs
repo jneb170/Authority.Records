@@ -22,6 +22,9 @@ public sealed record CaseClearanceInput(string Code, DateOnly Date, bool Conditi
 /// </summary>
 internal static class CaseClearance
 {
+    /// <summary>The reason recorded when a case's closure replaces an earlier exceptional clearance.</summary>
+    public const string ReplacedByCaseClosure = "Replaced by the closure of the incident's case as cleared by exceptional means.";
+
     /// <summary>The clearance to record with the closure, or null for any other disposition.</summary>
     public static CaseExceptionalClearance? From(CaseClearanceInput? input) =>
         input is null ? null : CaseExceptionalClearance.Create(input.Code, input.Date);
@@ -61,14 +64,17 @@ internal static class CaseClearance
     /// <summary>
     /// Applies the clearance to the case's incident, tracked by <paramref name="db"/> so the caller's
     /// save writes it with the case. The incident's own rules apply: refused when it is voided,
-    /// archived, deleted or open in another user's hands, or when the date is after today. The case
-    /// closure's reason is the clearance's reason, which matters when it replaces an earlier one.
+    /// archived, deleted or open in another user's hands, or when the date is after today.
+    /// <para>
+    /// The case closure's free-text reason is not copied to the incident: it stays in the case
+    /// history, as the case events keep it out of the audit trail. When the closure replaces an
+    /// earlier clearance, the reason recorded is that the case's closure replaced it.
+    /// </para>
     /// </summary>
     public static async Task ApplyAsync(
         IApplicationDbContext db,
         Case caseRecord,
         CaseExceptionalClearance clearance,
-        string reason,
         IModificationContext context,
         CancellationToken cancellationToken)
     {
@@ -77,6 +83,7 @@ internal static class CaseClearance
         var settings = await AgencyNibrsSettings.GetAsync(db, incident.AgencyId, cancellationToken);
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(db, incident.AgencyId, cancellationToken);
 
+        var reason = incident.IsClearedExceptionally ? ReplacedByCaseClosure : null;
         incident.ClearExceptionally(
             clearance.Code, clearance.Date, conditionsConfirmed: true, reason, caseRecord.Id,
             settings.Today(DateTime.UtcNow), context, lockTimeout);

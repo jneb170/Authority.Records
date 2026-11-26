@@ -136,6 +136,22 @@ public sealed partial class CaseManagementFlowTests
     }
 
     [Fact]
+    public async Task A_long_closure_reason_stays_on_the_case_and_out_of_the_clearance()
+    {
+        var (incident, caseId) = await AssignedToDetectiveAAsync();
+        var reason = "The district attorney declined to prosecute. " + new string('x', 900);
+
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        await Send(new CloseCaseCommand(caseId, CaseDispositions.ClearedExceptionally, reason, Declined));
+
+        Assert.Equal("B", (await IncidentAsync(incident.Id)).ExceptionalClearance);
+        await using var db = CreateDb();
+        var audit = await db.AuditLogReadModels.IgnoreQueryFilters()
+            .SingleAsync(a => a.AggregateId == incident.Id && a.ActionType == "ExceptionalClearanceSet");
+        Assert.DoesNotContain("district attorney", audit.Message);
+    }
+
+    [Fact]
     public async Task Reopening_the_case_leaves_the_incident_cleared()
     {
         var (incident, caseId) = await AssignedToDetectiveAAsync();

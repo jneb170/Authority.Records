@@ -48,7 +48,7 @@ public sealed class ApproveCaseClosureHandler(
 
         caseRecord.ApproveClosureRequest(request.Note, tenantProvider.GetUserId(), selfApproval, hasArrest, openTasks, DateTime.UtcNow, openFilings);
         if (clearance is not null)
-            await CaseClearance.ApplyAsync(db, caseRecord, clearance, pending!.Reason, modificationContext, cancellationToken);
+            await CaseClearance.ApplyAsync(db, caseRecord, clearance, modificationContext, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
     }
 }
