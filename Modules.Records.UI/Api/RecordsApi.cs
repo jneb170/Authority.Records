@@ -196,6 +196,7 @@ public static class RecordsApi
         api.MapLookupApi();
         api.MapUserApi();
         api.MapModuleApi();
+        api.MapOrganizationApi();
         api.MapAgencyApi();
         api.MapOutputApi();
 

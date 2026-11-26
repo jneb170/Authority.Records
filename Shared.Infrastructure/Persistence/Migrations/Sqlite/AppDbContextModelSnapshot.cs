@@ -70,6 +70,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<Guid?>("NameId")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("OwningUnitId")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("PrimaryIncidentId")
                         .HasColumnType("TEXT");
 
@@ -390,6 +393,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<Guid?>("ModifiedBy")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("OwningUnitId")
+                        .HasColumnType("TEXT");
+
                     b.Property<long>("RecordNumber")
                         .HasColumnType("INTEGER");
 
@@ -547,6 +553,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
 
                     b.Property<short?>("OccurredOnOffsetMinutes")
                         .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("OwningUnitId")
+                        .HasColumnType("TEXT");
 
                     b.Property<long>("RecordNumber")
                         .HasColumnType("INTEGER");
@@ -1471,6 +1480,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<Guid>("JurisdictionId")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("LimitedToUnits")
+                        .HasMaxLength(3300)
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime?>("ModifiedAt")
                         .HasColumnType("TEXT");
 
@@ -1662,6 +1675,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT");
 
                     b.Property<Guid?>("NameId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("OwningUnitId")
                         .HasColumnType("TEXT");
 
                     b.Property<Guid?>("PrimaryIncidentId")
@@ -2685,6 +2701,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<Guid?>("ModifiedBy")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("OwningUnitId")
+                        .HasColumnType("TEXT");
+
                     b.Property<long>("RecordNumber")
                         .HasColumnType("INTEGER")
                         .HasAnnotation("SqlServer:IdentityIncrement", 1)
@@ -3278,6 +3297,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
 
                     b.Property<short?>("OccurredOnOffsetMinutes")
                         .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("OwningUnitId")
+                        .HasColumnType("TEXT");
 
                     b.Property<long>("RecordNumber")
                         .HasColumnType("INTEGER")
@@ -5080,6 +5102,178 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.ToTable("NarrativeLinks");
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Organization.OrgUnit", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Code")
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ParentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Path")
+                        .IsRequired()
+                        .HasMaxLength(528)
+                        .HasColumnType("TEXT");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("BLOB");
+
+                    b.Property<string>("TypeLabel")
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Path");
+
+                    b.HasIndex("JurisdictionId", "AgencyId", "ParentId");
+
+                    b.ToTable("OrgUnits", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Organization.Personnel", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("BLOB");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JurisdictionId", "AgencyId", "UserId")
+                        .IsUnique();
+
+                    b.ToTable("Personnel", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Organization.Shift", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<TimeOnly>("EndsAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("BLOB");
+
+                    b.Property<TimeOnly>("StartsAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JurisdictionId", "AgencyId");
+
+                    b.ToTable("Shifts", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.PicklistItem", b =>
                 {
                     b.Property<Guid>("Id")
@@ -6512,6 +6706,71 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .HasForeignKey("NameId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Organization.Personnel", b =>
+                {
+                    b.OwnsMany("Modules.Records.Domain.Entities.Organization.UnitAssignment", "Assignments", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateTime>("AssignedAtUtc")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid>("AssignedByUserId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateTime?>("CancelledAtUtc")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid?>("CancelledByUserId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateTime?>("EndedAtUtc")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid?>("EndedByUserId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateOnly?>("EndsOn")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Kind")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid>("PersonnelId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Position")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid?>("ShiftId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateOnly>("StartsOn")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid>("UnitId")
+                                .HasColumnType("TEXT");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("PersonnelId");
+
+                            b1.HasIndex("UnitId");
+
+                            b1.ToTable("UnitAssignments", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("PersonnelId");
+                        });
+
+                    b.Navigation("Assignments");
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Name", b =>

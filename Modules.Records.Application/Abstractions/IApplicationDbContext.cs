@@ -3,6 +3,7 @@ using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Organization;
 
 namespace Modules.Records.Application.Abstractions;
 
@@ -81,6 +82,11 @@ public interface IApplicationDbContext
     DbSet<AgencyRole> AgencyRoles { get; }
     /// <summary>Modules an agency changed from the default (roadmap 1.3); one row per changed module.</summary>
     DbSet<AgencyModule> AgencyModules { get; }
+
+    /// <summary>The agency's structure (roadmap 1.3): units, shifts and each user's dated assignments.</summary>
+    DbSet<OrgUnit> OrgUnits { get; }
+    DbSet<Shift> Shifts { get; }
+    DbSet<Personnel> Personnel { get; }
     DbSet<AgencySequenceCounter> AgencySequenceCounters { get; }
 
     /// <summary>Who changed each incident report (roadmap 1.1), written at save time; read to find a report's authors.</summary>

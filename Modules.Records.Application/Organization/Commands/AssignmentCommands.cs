@@ -1,0 +1,175 @@
+using FluentValidation;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Entities.Organization;
+
+namespace Modules.Records.Application.Organization.Commands;
+
+/// <summary>
+/// Assigns one of the agency's users to a unit from <paramref name="StartsOn"/> to <paramref name="EndsOn"/> (inclusive,
+/// open-ended when null), agency-local dates (roadmap 1.3). Returns the assignment's id. Nobody changes their own
+/// assignments.
+/// </summary>
+[RequiresPermission(Permissions.AdminOrg)]
+public sealed record AssignUserCommand(
+    Guid UserId,
+    Guid UnitId,
+    AssignmentPosition Position,
+    AssignmentKind Kind,
+    Guid? ShiftId,
+    DateOnly StartsOn,
+    DateOnly? EndsOn) : IRequest<Guid>;
+
+/// <summary>Ends an assignment on <paramref name="EndsOn"/>, its last day. History that has passed is not changed.</summary>
+[RequiresPermission(Permissions.AdminOrg)]
+public sealed record EndAssignmentCommand(Guid AssignmentId, DateOnly EndsOn) : IRequest;
+
+/// <summary>Cancels an assignment that has not started; it stays in the history as cancelled.</summary>
+[RequiresPermission(Permissions.AdminOrg)]
+public sealed record CancelAssignmentCommand(Guid AssignmentId) : IRequest;
+
+public sealed class AssignUserValidator : AbstractValidator<AssignUserCommand>
+{
+    // A start left out reaches the command as 0001-01-01; no agency's history goes back that far.
+    private static readonly DateOnly EarliestStart = new(1900, 1, 1);
+
+    public AssignUserValidator()
+    {
+        RuleFor(c => c.UserId).NotEmpty();
+        RuleFor(c => c.UnitId).NotEmpty();
+        RuleFor(c => c.Position).IsInEnum();
+        RuleFor(c => c.Kind).IsInEnum();
+        RuleFor(c => c.StartsOn).GreaterThan(EarliestStart).WithMessage("Give the day the assignment starts.");
+        RuleFor(c => c.EndsOn)
+            .GreaterThanOrEqualTo(c => c.StartsOn)
+            .When(c => c.EndsOn is not null)
+            .WithMessage("An assignment ends on or after the day it starts.");
+    }
+}
+
+internal static class AssignmentRules
+{
+    internal const string SelfAssignment = "Nobody changes their own assignments; ask another administrator.";
+
+    public static async Task<Personnel> FindByAssignmentAsync(
+        IApplicationDbContext db, Guid agencyId, Guid assignmentId, CancellationToken cancellationToken)
+        => await db.Personnel.FirstOrDefaultAsync(
+               p => p.AgencyId == agencyId && p.Assignments.Any(a => a.Id == assignmentId), cancellationToken)
+           ?? throw new InvalidOperationException("Assignment record not found.");
+
+    /// <summary>The person's and the assignment's unit's names, for the audit message.</summary>
+    public static async Task<(string? Person, string? Unit)> NamesAsync(
+        IApplicationDbContext db, IUserLookupService names, Personnel personnel, Guid assignmentId, CancellationToken cancellationToken)
+    {
+        var unitId = personnel.Assignments.FirstOrDefault(a => a.Id == assignmentId)?.UnitId;
+        var unit = unitId is { } id
+            ? await db.OrgUnits.AsNoTracking().Where(u => u.Id == id).Select(u => u.Name).FirstOrDefaultAsync(cancellationToken)
+            : null;
+        return (await names.GetDisplayNameAsync(personnel.UserId, cancellationToken), unit);
+    }
+
+    public static void EnsureNotSelf(ITenantProvider tenant, Guid userId)
+    {
+        if (tenant.GetUserId() == userId)
+            throw new UnauthorizedAccessException(SelfAssignment);
+    }
+}
+
+public sealed class AssignUserHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenant,
+    IUserDirectory users,
+    IUserOrganization organization,
+    IUserLookupService names) : IRequestHandler<AssignUserCommand, Guid>
+{
+    private const string AssignedMeanwhile = "Someone else changed this person's assignments at the same time. Reload and try again.";
+
+    public async Task<Guid> Handle(AssignUserCommand request, CancellationToken cancellationToken)
+    {
+        var agencyId = OrgUnitRules.RequireAgency(tenant);
+        AssignmentRules.EnsureNotSelf(tenant, request.UserId);
+        if (!await users.BelongsToAgencyAsync(request.UserId, agencyId, cancellationToken))
+            throw new InvalidOperationException("User record not found.");
+
+        var unit = await OrgUnitRules.FindAsync(db, agencyId, request.UnitId, cancellationToken);
+        var shift = request.ShiftId is { } shiftId ? await ShiftRules.FindAsync(db, agencyId, shiftId, cancellationToken) : null;
+
+        var personnel = await db.Personnel.FirstOrDefaultAsync(p => p.AgencyId == agencyId && p.UserId == request.UserId, cancellationToken);
+        var created = personnel is null;
+        if (personnel is null)
+        {
+            personnel = Personnel.Create(tenant.GetJurisdictionId(), agencyId, request.UserId);
+            db.Personnel.Add(personnel);
+        }
+
+        var assignment = personnel.Assign(
+            unit, request.Position, request.Kind, shift, request.StartsOn, request.EndsOn, tenant.GetUserId(), DateTime.UtcNow,
+            await names.GetDisplayNameAsync(request.UserId, cancellationToken));
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            throw new InvalidOperationException(AssignedMeanwhile, ex);
+        }
+        catch (DbUpdateException ex) when (created)
+        {
+            // Two first assignments at once both create the person's record; the unique index refuses the second.
+            throw new InvalidOperationException(AssignedMeanwhile, ex);
+        }
+        finally
+        {
+            organization.Invalidate(agencyId);
+        }
+        return assignment.Id;
+    }
+}
+
+public sealed class EndAssignmentHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IUserOrganization organization, IUserLookupService names)
+    : IRequestHandler<EndAssignmentCommand>
+{
+    public async Task Handle(EndAssignmentCommand request, CancellationToken cancellationToken)
+    {
+        var agencyId = OrgUnitRules.RequireAgency(tenant);
+        var personnel = await AssignmentRules.FindByAssignmentAsync(db, agencyId, request.AssignmentId, cancellationToken);
+        AssignmentRules.EnsureNotSelf(tenant, personnel.UserId);
+
+        var (person, unit) = await AssignmentRules.NamesAsync(db, names, personnel, request.AssignmentId, cancellationToken);
+        personnel.End(request.AssignmentId, request.EndsOn, organization.TodayIn(agencyId), tenant.GetUserId(), DateTime.UtcNow, person, unit);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        finally
+        {
+            organization.Invalidate(agencyId);
+        }
+    }
+}
+
+public sealed class CancelAssignmentHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IUserOrganization organization, IUserLookupService names)
+    : IRequestHandler<CancelAssignmentCommand>
+{
+    public async Task Handle(CancelAssignmentCommand request, CancellationToken cancellationToken)
+    {
+        var agencyId = OrgUnitRules.RequireAgency(tenant);
+        var personnel = await AssignmentRules.FindByAssignmentAsync(db, agencyId, request.AssignmentId, cancellationToken);
+        AssignmentRules.EnsureNotSelf(tenant, personnel.UserId);
+
+        var (person, unit) = await AssignmentRules.NamesAsync(db, names, personnel, request.AssignmentId, cancellationToken);
+        personnel.Cancel(request.AssignmentId, organization.TodayIn(agencyId), tenant.GetUserId(), DateTime.UtcNow, person, unit);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        finally
+        {
+            organization.Invalidate(agencyId);
+        }
+    }
+}

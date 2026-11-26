@@ -10,6 +10,8 @@ public sealed class IncidentReadModel
     public long    RecordNumber   { get; private set; }
     public Guid    JurisdictionId { get; private set; }
     public Guid    AgencyId       { get; private set; }
+    /// <summary>The unit the record belongs to (roadmap 1.3), copied from the record.</summary>
+    public Guid? OwningUnitId { get; private set; }
 
     // Flat EF columns — kept for SQL filtering/sorting. Update these when adding a new field.
     public string IncidentNum { get; private set; } = string.Empty;
@@ -156,4 +158,7 @@ public sealed class IncidentReadModel
     // Taking or releasing the lock is not an edit: UpdatedAtUtc and ModifiedBy keep describing the last change.
     public void ApplyLockAcquired(Guid userId)             { IsLocked = true;  LockedByUserId = userId; }
     public void ApplyLockReleased()                        { IsLocked = false; LockedByUserId = null; }
+
+    /// <summary>Copies the record's owning unit (roadmap 1.3).</summary>
+    public void ApplyOwningUnit(Guid? unitId) => OwningUnitId = unitId;
 }

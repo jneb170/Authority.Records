@@ -73,7 +73,7 @@ every check for the user's active agency from a cache that the command clears; t
 cannot be given to an agency role, `Super` is not editable, and `Admin` always keeps `admin.users` and
 `admin.roles` (`RolePermissions.LockedFor`). Each change is audited with what was added and removed.
 Not yet: creating, renaming or retiring roles, per-agency or dated role assignments (a user's roles are
-still Identity roles, the same in every agency they belong to), units and scope.
+still Identity roles, the same in every agency they belong to) and scope.
 
 **Modules (1.3, the first build slice).** `ModuleCatalog` (`Modules.Records.Application/Abstractions`) groups the
 permissions into modules by area: incidents, arrests, citations and cases can be switched off per agency; names,
@@ -84,8 +84,24 @@ a module switched off, or one its module depends on (cases needs incidents), tak
 the agency, and every guard (requests, page policies, nav links, the sign-in response's permission list) agrees. Rows
 for a core or unknown module are ignored. `Demo:DisabledModules` (comma-separated keys) switches modules off for the
 demo agency on each start, and a bad key stops the start. A new permission area must join a module:
-`ModuleCatalogTests` fails otherwise, and `RequestRolesBaseline.tsv` records each request's module. Not yet: modules
-limited to units (needs the organisation structure).
+`ModuleCatalogTests` fails otherwise, and `RequestRolesBaseline.tsv` records each request's module. A module can also
+be limited to units (`SetAgencyModuleUnitsCommand`, `PUT /api/v1/modules/{key}/units`, `admin.roles`): only members of a
+listed unit, or of a unit beneath one, hold its permissions, so `IsGranted` names the user.
+
+**Agency structure (1.3).** Units form a tree per agency (`OrgUnit`, kinds `Division` and `Unit`, a materialised
+`Path`), with shifts (`Shift`) and dated assignments (`Personnel` with owned `UnitAssignment`: member or supervisor,
+primary or temporary, start and inclusive end dates in the agency's calendar, at most one primary on any day, ended
+or cancelled but never rewritten). Units are deactivated, never deleted. Commands and queries live in
+`Modules.Records.Application/Organization` (`admin.org`, Admin only by default; reading units and shifts needs
+`config.read`), with endpoints under `/api/v1/units`, `/shifts`, `/personnel` and `/assignments`; every change is
+audited. `IUserOrganization` answers, for a user on a date, their units, supervised units, the unit and division
+subtrees and the primary unit, from a cache the commands clear. A new incident, arrest or citation is stamped with its
+author's primary unit that day (`IUnitOwned.OwningUnitId`, copied to the read models); `SetRecordOwningUnitCommand`
+(`PUT /api/v1/records/{type}/{id}/owning-unit`) moves it, refused while someone else has it open. Cases are routed to
+units: the `InvestigativeUnit` picklist is retired, its items became top-level units with the same ids, and
+`SeedDefaultOrgUnitsCommand` creates the six defaults for an agency with none. The `OrganizationScope` setting
+(`AgencyWide` default, or `Units`) is stored now and read by scopes (1.3 PR 5). Shared master-index records (names,
+locations, property) stay jurisdiction-wide; only their links to agency records are filtered (spec D29).
 
 **What a user may see in queries (1.3).** `IApplicationDbContext.Access` is a `RecordAccess` snapshot: the active
 agency, the user, and which record types the user can read (a case needs `case.read` and `incident.read`). Every query

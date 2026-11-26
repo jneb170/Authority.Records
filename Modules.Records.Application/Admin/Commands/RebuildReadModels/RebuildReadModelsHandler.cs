@@ -165,6 +165,7 @@ public sealed class RebuildReadModelsHandler
                  createdBy:      a.CreatedBy,
                  arrestNum:      a.ArrestNum,
                  primaryIncidentId: a.PrimaryIncidentId);
+            rm.ApplyOwningUnit(a.OwningUnitId);
             rm.ApplyDetailsChanged(a.NameId, a.ArrestedAt, a.ArrestTypeId, a.ArrestNum, a.PrimaryIncidentId);
             rm.ApplyLocationChanged(a.LocationId);
             rm.ApplyRecordedTime(a.ArrestedAtUtc, a.ArrestedAtOffsetMinutes, a.TimeZoneId, a.ArrestedAtTimeUnknown);
@@ -195,6 +196,7 @@ public sealed class RebuildReadModelsHandler
                 createdAtUtc:   c.CreatedAt,
                  createdBy:      c.CreatedBy,
                  citationNum:    c.CitationNum);
+            rm.ApplyOwningUnit(c.OwningUnitId);
             rm.ApplyDetailsChanged(c.Description, c.IssueDate, c.CourtId, c.CitationNum, c.DefendantNameId);
             rm.ApplyLocationChanged(c.LocationId);
             rm.ApplyRecordedTime(c.IssuedAtUtc, c.IssuedAtOffsetMinutes, c.TimeZoneId, c.CourtAppearanceTimeZoneId, c.IssuedAtTimeUnknown);
@@ -244,6 +246,7 @@ public sealed class RebuildReadModelsHandler
                 status:         i.Status,
                  createdAtUtc:   i.CreatedAt,
                  createdBy:      i.CreatedBy);
+            rm.ApplyOwningUnit(i.OwningUnitId);
 
             rm.ApplyLocationChanged(i.LocationId);
             rm.ApplyOccurredOnChanged(i.OccurredOn);

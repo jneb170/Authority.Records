@@ -13,7 +13,8 @@ public sealed record GetAgencyModulesQuery : IRequest<IReadOnlyList<AgencyModule
 /// One module as the agency has it. <see cref="IsSwitchedOn"/> is the agency's own choice; <see cref="IsEnabled"/>
 /// also counts the modules it depends on, and is what decides access. <see cref="Version"/> is what
 /// <c>SetAgencyModuleCommand</c> expects back, so a save does not overwrite a change someone else made; 0 for a
-/// module never changed.
+/// module never changed. <see cref="LimitedToUnitIds"/> is null when the module is not limited to units, and empty when
+/// it is limited to no unit (hidden from everyone).
 /// </summary>
 public sealed record AgencyModuleDto(
     string Key,
@@ -24,7 +25,8 @@ public sealed record AgencyModuleDto(
     IReadOnlyList<string> Permissions,
     bool IsSwitchedOn,
     bool IsEnabled,
-    long Version);
+    long Version,
+    IReadOnlyList<Guid>? LimitedToUnitIds = null);
 
 public sealed class GetAgencyModulesHandler(IApplicationDbContext db, ITenantProvider tenant)
     : IRequestHandler<GetAgencyModulesQuery, IReadOnlyList<AgencyModuleDto>>
@@ -52,6 +54,9 @@ public sealed class GetAgencyModulesHandler(IApplicationDbContext db, ITenantPro
             Permissions.Agency.Where(p => ModuleCatalog.ForPermission(p)?.Key == module.Key).ToArray(),
             switchedOn[module.Key],
             switchedOn[module.Key] && ModuleCatalog.DependenciesOf(module.Key).All(d => switchedOn[d]),
-            stored.TryGetValue(module.Key, out var row) ? row.Version : 0)).ToList();
+            stored.TryGetValue(module.Key, out var row) ? row.Version : 0,
+            module.Switchable && stored.TryGetValue(module.Key, out var limited) && limited.LimitedToUnitIds is { } units
+                ? units.Order().ToArray()
+                : null)).ToList();
     }
 }

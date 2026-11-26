@@ -571,6 +571,9 @@ public sealed class GetRecordRelationshipsHandlerTests
         public DbSet<AgencyConfiguration> AgencyConfigurations => throw new NotImplementedException();
         public DbSet<AgencyRole> AgencyRoles => throw new NotImplementedException();
         public DbSet<AgencyModule> AgencyModules => throw new NotImplementedException();
+        public DbSet<Modules.Records.Domain.Entities.Organization.OrgUnit> OrgUnits => throw new NotImplementedException();
+        public DbSet<Modules.Records.Domain.Entities.Organization.Shift> Shifts => throw new NotImplementedException();
+        public DbSet<Modules.Records.Domain.Entities.Organization.Personnel> Personnel => throw new NotImplementedException();
         public DbSet<AgencySequenceCounter> AgencySequenceCounters => throw new NotImplementedException();
         public DbSet<IncidentContributor> IncidentContributors => throw new NotImplementedException();
         public DbSet<PicklistItem> PicklistItems => throw new NotImplementedException();

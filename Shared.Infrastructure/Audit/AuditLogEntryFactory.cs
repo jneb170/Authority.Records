@@ -273,6 +273,46 @@ internal static class AuditLogEntryFactory
                 $"Module {name} switched {(module.IsEnabled ? "on" : "off")}.");
         }
 
+        // The agency's structure (1.3): units, shifts and assignments name what changed.
+        if (domainEvent is OrgUnitChangedDomainEvent unit)
+        {
+            var severity = unit.Change is OrgUnitChanges.Deactivated or OrgUnitChanges.Moved ? "Warning" : "Information";
+            return new AuditLogMetadata(severity, "Unit", unit.Change,
+                Truncate($"Unit {unit.Change.ToLowerInvariant()}: {unit.Description}.", AuditMessageMaxLength));
+        }
+
+        if (domainEvent is ShiftChangedDomainEvent shift)
+        {
+            return new AuditLogMetadata("Information", "Shift", shift.Change,
+                Truncate($"Shift {shift.Change.ToLowerInvariant()}: {shift.Description}.", AuditMessageMaxLength));
+        }
+
+        if (domainEvent is PersonnelAssignmentChangedDomainEvent assignment)
+        {
+            return new AuditLogMetadata("Warning", "Assignment", assignment.Change,
+                Truncate($"{assignment.Description}.", AuditMessageMaxLength));
+        }
+
+        // Logged against the record itself, so its history shows which unit it was moved to and when.
+        if (domainEvent is RecordOwningUnitChangedDomainEvent owning)
+        {
+            var from = owning.PreviousUnitId is null ? "from no unit " : "";
+            return new AuditLogMetadata("Warning", owning.RecordType, "OwningUnitChanged",
+                Truncate($"{owning.RecordType} {owning.RecordNumber} moved {from}to unit {owning.UnitName}.", AuditMessageMaxLength));
+        }
+
+        if (domainEvent is AgencyModuleUnitsChangedDomainEvent limited)
+        {
+            var name = ModuleCatalog.Find(limited.ModuleKey)?.Name ?? limited.ModuleKey;
+            var what = limited.UnitIds switch
+            {
+                null => "no longer limited to units",
+                { Length: 0 } => "limited to no unit, so hidden from everyone",
+                var ids => $"limited to {ids.Length} unit(s)",
+            };
+            return new AuditLogMetadata("Warning", "Module", "UnitsChanged", $"Module {name} {what}.");
+        }
+
         if (domainEvent is PicklistCodeTableImportedDomainEvent imported)
         {
             return new AuditLogMetadata("Information", "Picklist", "Imported",
