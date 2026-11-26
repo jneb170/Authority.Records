@@ -37,6 +37,8 @@ namespace Modules.Records.UI.Api;
 /// <item><term>429</term><description>The per-visitor demo quota (<c>demo-limit</c>) or the sign-in rate limit
 /// (<c>rate-limited</c>).</description></item>
 /// <item><term>500</term><description>Anything else (<c>server-error</c>), logged with the trace id.</description></item>
+/// <item><term>503</term><description>A read (view, search, list, print, export, audit read) whose access audit row
+/// could not be written, so it was refused (<c>audit-unavailable</c>, roadmap 1.4). The client may retry.</description></item>
 /// </list>
 /// </remarks>
 public static class ApiProblems
