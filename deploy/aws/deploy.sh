@@ -121,9 +121,21 @@ running_image() {
 # sqlite, postgres or unknown: the storage an image uses, from its DefaultDatabaseProvider.
 # The image decides (the Dockerfile sets it), so a rollback that starts an older image with
 # the current compose file still uses that image's storage.
-image_kind() {
+image_kind() { env_kind image "$1"; }
+
+# The same for the running app container, whose environment also holds what app.env or an
+# override file set, so a DefaultDatabaseProvider set there (against the guide) still counts.
+running_kind() {
+  local id
+  id="$(docker compose ps -q app 2>/dev/null | head -n 1 || true)"
+  if [ -z "$id" ]; then echo unknown; return 0; fi
+  env_kind container "$id"
+}
+
+# env_kind image|container <ref>
+env_kind() {
   local env provider
-  if ! env="$(docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$1" 2>/dev/null)"; then
+  if ! env="$(docker "$1" inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$2" 2>/dev/null)"; then
     echo unknown
     return 0
   fi
@@ -321,7 +333,11 @@ start_db() {
 ensure_app_role() {
   local pw
   pw="$(app_role_password)" || return 1
+  # The server would otherwise write a failing statement, password included, to its log
+  # (log_min_error_statement), and start_db prints that log into the workflow output.
   if ! printf '%s\n' \
+      "SET log_min_error_statement = panic;" \
+      "SET log_statement = 'none';" \
       "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '$PG_APP_ROLE') THEN CREATE ROLE $PG_APP_ROLE; END IF; END \$\$;" \
       "ALTER ROLE $PG_APP_ROLE WITH LOGIN CREATEDB NOSUPERUSER NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '$pw';" \
       "ALTER ROLE postgres WITH PASSWORD NULL;" | pg_exec >/dev/null 2>&1; then
@@ -540,13 +556,19 @@ do_rollback() {
 
   log "Rolling back from $failed_image to $target (storage: $kind)."
   docker compose stop app || true
-  if ! restore_snapshot_for "$failed_image" "$kind"; then
+  # The one-off container that copies the SQLite files runs the target image, which is known
+  # to start, not the failed one named in .env (the shell's APP_IMAGE wins over .env).
+  if ! APP_IMAGE="$target" restore_snapshot_for "$failed_image" "$kind"; then
     echo "::warning::The databases could not all be restored from the snapshot; starting $target anyway."
   fi
   # Only now: a rollback stopped before this point (the host went down) can be run again,
   # because .env still names the failed image and previous-image the target. Each restore
   # step can be repeated.
   set_env_image "$target"
+  # start_app never starts db, and the restore above starts it only when it had a snapshot.
+  if [ "$kind" != sqlite ] && ! start_db; then
+    echo "::warning::The database container is not ready; starting $target anyway."
+  fi
   start_app || true
   restore_caddyfile
 
@@ -570,10 +592,6 @@ do_deploy() {
   rm -f Caddyfile.rollback
 
   prev="$(running_image)"
-  # Re-running a deploy of the same image keeps the real rollback target.
-  if [ -n "$prev" ] && [ "$prev" != "$new_image" ]; then
-    printf '%s\n' "$prev" > previous-image
-  fi
 
   log "Pulling $new_image."
   if ! docker compose pull; then
@@ -594,6 +612,13 @@ do_deploy() {
     exit 1
   fi
 
+  # Written only now, once nothing can stop the deploy before the app is: a deploy that stops
+  # earlier leaves the rollback target of the last deploy that ran. Re-running a deploy of the
+  # same image keeps the real rollback target.
+  if [ -n "$prev" ] && [ "$prev" != "$new_image" ]; then
+    printf '%s\n' "$prev" > previous-image
+  fi
+
   if [ -n "$prev" ]; then
     docker compose stop app
     if ! snapshot_databases "$new_image"; then
@@ -604,7 +629,9 @@ do_deploy() {
     fi
   fi
 
-  docker compose up -d --remove-orphans
+  # Guarded: under set -e a failed `up` would exit with the app stopped and no rollback. A
+  # failure here fails the health wait below, which rolls back.
+  start_app || log "Starting $new_image failed."
 
   if wait_until_up "/health" "$revision"; then
     printf '%s\n' "$new_image" > current-image
@@ -746,7 +773,7 @@ do_reset() {
   # that never started.
   image="$(running_image)"
   [ -n "$image" ] || { log "No app container; nothing has been deployed here."; exit 1; }
-  kind="$(image_kind "$image")"
+  kind="$(running_kind)"
   if [ "$kind" = unknown ]; then
     log "Cannot tell whether $image uses SQLite or PostgreSQL; not resetting."
     exit 1

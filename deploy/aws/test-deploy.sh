@@ -194,6 +194,9 @@ app_db() { docker run --rm -v "${project}_app-db:/data/db" "$busybox_image" sh -
 volume_sh() { docker run --rm -v "${project}_app-db:/data/db" -v "${project}_app-uploads:/data/uploads" "$busybox_image" sh -c "$1"; }
 psql_su() { dc exec -T db psql -X -At -U postgres -d "${2:-postgres}" -c "$1"; }
 databases() { psql_su "SELECT coalesce(string_agg(datname, ' ' ORDER BY datname), '') FROM pg_database WHERE datname LIKE 'authority%'"; }
+# The same without the deploy snapshot's <name>_predeploy copies, which a successful deploy keeps
+# for the workflow's rollback; for the checks that a reset or undo left nothing of its own.
+reset_leftovers() { psql_su "SELECT coalesce(string_agg(datname, ' ' ORDER BY datname), '') FROM pg_database WHERE datname LIKE 'authority%' AND datname NOT LIKE '%\\_predeploy'"; }
 notes() { psql_su "SELECT string_agg(text, '|' ORDER BY ctid) FROM note" "$1"; }
 owner() { psql_su "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = '$1'"; }
 stub_tables() { psql_su "SELECT coalesce(string_agg(tablename, ' ' ORDER BY tablename), '') FROM pg_tables WHERE tablename LIKE 'schema_%'" "$1"; }
@@ -353,7 +356,7 @@ check "$(volume_sh 'ls /data/uploads/mugshots | wc -l')" 0 "mugshots set aside"
 check "$(sed -n 2p "$host/prereset-complete")" postgres "the reset recorded its kind"
 workflow_undo_reset || fail "undo-reset"
 check "$(notes authority_app)" "$app_notes" "the records from before the reset are back"
-check "$(databases)" "authority_app authority_auth" "nothing left over"
+check "$(reset_leftovers)" "authority_app authority_auth" "nothing left over"
 check "$(volume_sh 'cat /data/uploads/mugshots/two.jpg')" jpeg "mugshots back"
 
 say "13. A reset whose app does not come back is undone by itself"
@@ -363,7 +366,7 @@ app_notes="$(notes authority_app)"
 if workflow_reset; then fail "the failed reset reported success"; fi
 check "$(revision)" p4fresh "the app answers again"
 check "$(notes authority_app)" "$app_notes" "the records from before the reset are back"
-check "$(databases)" "authority_app authority_auth" "nothing left over"
+check "$(reset_leftovers)" "authority_app authority_auth" "nothing left over"
 [ ! -e "$host/reset-undo-failed" ] || fail "the undo succeeded"
 pass "the undo succeeded"
 
