@@ -21,7 +21,7 @@
             <div class="row g-2">
                 <div class="col-sm-6 col-lg-2">
                     <label for="@($"{_uid}-category")" class="form-label mb-1">Show</label>
-                    <select id="@($"{_uid}-category")" class="form-select form-select-sm" @bind="_category">
+                    <select id="@($"{_uid}-category")" class="form-select form-select-sm" @bind="_category" @bind:after="OnCategoryChanged">
                         <option value="@AuditLogCategoryFilters.Changes">Changes to records</option>
                         <option value="@AuditLogCategoryFilters.Access">Access (views, searches, refusals)</option>
                         <option value="">Everything</option>
@@ -361,6 +361,14 @@ else if (_result is not null)
     {
         _pageNumber = 1;
         await LoadAsync();
+    }
+
+    // Record types and actions differ between changes and access rows (the lists follow the category), so a choice
+    // made under one would hide everything under the other.
+    private void OnCategoryChanged()
+    {
+        _recordType = string.Empty;
+        _actionType = string.Empty;
     }
 
     private async Task ClearFiltersAsync()
