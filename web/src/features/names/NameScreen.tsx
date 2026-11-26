@@ -2,7 +2,7 @@
 // Blazor name page shows that /api/v1 returns; Modify turns them into fields in place, as the incident editor does.
 // The profile items, mugshots, merge history, links, relationships and print are in the classic view, linked from
 // here. The SSN is shown exactly as the API returns it (masked); nothing here can show more.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
@@ -89,12 +89,11 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const today = todayIn(settings.timeZoneId);
-  const lock = useRecordLock(
-    `name:${name.id}`,
-    settings.lockTimeoutSeconds,
-    nameLockRoutes(name.id),
-    () => void queryClient.invalidateQueries({ queryKey: nameKeys.all }),
-  );
+  // Set once the name is deleted: the lock ending then must not read the deleted record again (a 404).
+  const deleted = useRef(false);
+  const lock = useRecordLock(`name:${name.id}`, settings.lockTimeoutSeconds, nameLockRoutes(name.id), () => {
+    if (!deleted.current) void queryClient.invalidateQueries({ queryKey: nameKeys.all });
+  });
   const editing = lock.mode === 'editing';
 
   const defaults = useMemo(() => valuesOf(name), [name]);
@@ -135,11 +134,12 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
     setDeleteError(undefined);
     try {
       await deleteName(name.id);
-      // Leave first, so the deleted record is not read again (a 404) while this screen is still shown; then end
-      // the lock on this side (the delete released it on the server) and drop the record from the cache.
+      // The delete released the lock on the server: end it here without a release call or a read of the deleted
+      // record, leave, then drop the record from the cache.
+      deleted.current = true;
+      lock.markReleased();
       reset(defaults);
       await navigate({ to: '/names', search: lastNameSearch(user.userId), state: { nameDeleted: name.recordNumber } });
-      lock.markReleased();
       queryClient.removeQueries({ queryKey: nameKeys.detail(name.id) });
       await queryClient.invalidateQueries({ queryKey: nameKeys.all });
     } catch (e) {
