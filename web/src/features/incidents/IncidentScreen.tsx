@@ -114,12 +114,10 @@ function IncidentEditor({ incident, settings }: { incident: Incident; settings: 
 
   const canEdit =
     hasPermission(user, Permissions.incidentWrite) && editable.has(incident.status) && !incident.isDeleted;
-  // The record carries the holder's id only; a refused Modify (409) names them, so use that name when there is one.
+  // The record carries the holder's id only; a refused Modify (409) names them. The banner takes that name, and the
+  // take-over it offers, only while the refusal names the holder the record shows (`userId`).
   const holder = incident.isLocked
-    ? {
-        isYou: incident.lockedByUserId === user.userId,
-        name: lock.problem?.problem.lockedBy?.displayName ?? undefined,
-      }
+    ? { isYou: incident.lockedByUserId === user.userId, userId: incident.lockedByUserId }
     : undefined;
 
   const submit = handleSubmit(

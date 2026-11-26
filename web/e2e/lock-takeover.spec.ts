@@ -3,6 +3,7 @@
 // it does not (the same visitors once the agency lets only administrators take over).
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import {
+  agencySetting,
   displayNameOf,
   openFreeIncident,
   setAgencySetting,
@@ -32,8 +33,6 @@ test('a supervisor takes over the lock; the former holder is told who, when and 
   const holderErrors = watchForErrors(holder, [409]);
   const { url, holderName } = await holdAnIncident(holder, 3);
   const description = holder.getByRole('textbox', { name: 'Description' });
-  const unsaved = `Holder's words, never saved ${Date.now()}`;
-  await description.fill(unsaved);
 
   const taker = await visitor(browser);
   const takerErrors = watchForErrors(taker, [409]);
@@ -45,6 +44,16 @@ test('a supervisor takes over the lock; the former holder is told who, when and 
   await taker.getByRole('button', { name: /^Modify/ }).click();
   await expect(taker.getByRole('alert').filter({ hasText: `${holderName} is editing` })).toBeVisible();
   await expect(taker.getByText(`Read only while ${holderName} edits it.`)).toBeVisible();
+
+  // Meanwhile the holder saves, locks again and types more: the taker's screen has not read that save.
+  const savedByHolder = `Holder's saved words ${Date.now()}`;
+  await description.fill(savedByHolder);
+  await holder.getByRole('button', { name: /^Save/ }).click();
+  await expect(holder.getByText('Saved.')).toBeVisible();
+  await holder.getByRole('button', { name: /^Modify/ }).click();
+  await expect(holder.getByText('You are editing')).toBeVisible();
+  const unsaved = `Holder's words, never saved ${Date.now()}`;
+  await description.fill(unsaved);
 
   // Keyboard first: focus the offer, open the dialog, type the reason, Enter.
   await taker.getByRole('button', { name: /Take over the lock/ }).focus();
@@ -64,7 +73,7 @@ test('a supervisor takes over the lock; the former holder is told who, when and 
   await expect(taker.getByRole('status').filter({ hasText: `You took over ${holderName}’s lock` })).toBeVisible();
   await expect(taker.getByRole('textbox', { name: /Incident number/ })).toBeFocused();
   const takerDescription = taker.getByRole('textbox', { name: 'Description' });
-  await expect(takerDescription).not.toHaveValue(unsaved);
+  await expect(takerDescription).toHaveValue(savedByHolder); // read again after the take-over
   const newest = `Supervisor's edit ${Date.now()}`;
   await takerDescription.fill(newest);
   await taker.getByRole('button', { name: /^Save/ }).click();
@@ -101,7 +110,11 @@ test.describe('where the agency lets only administrators take over', () => {
   test.beforeAll(async ({ browser }) => {
     admin = await (await browser.newContext()).newPage();
     await signInAsAdmin(admin);
-    before = await setAgencySetting(admin, 'LockTakeoverRoles', 'Admin');
+    // Read before changing, so afterAll restores it even if the change itself fails half way. A run that was killed
+    // before afterAll left 'Admin': put back the demo's seeded value (LockTakeoverRoles.DefaultValue) instead.
+    const current = await agencySetting(admin, 'LockTakeoverRoles');
+    before = current === 'Admin' ? 'Supervisor,Admin' : current;
+    await setAgencySetting(admin, 'LockTakeoverRoles', 'Admin');
   });
 
   test.afterAll(async () => {

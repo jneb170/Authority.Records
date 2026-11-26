@@ -131,6 +131,10 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   - The banner offers **Modify** also while someone else holds the lock. The server's refusal names the holder and
     says whether this user's roles may take over (`canTakeOver`, the agency's `LockTakeoverRoles`); only then, and
     only when `canEdit`, does the banner offer **Take over the lock…**. It never decides who may take over itself.
+    Pass `holder.userId` (the record's `lockedByUserId`): a refusal naming someone else is then out of date, and the
+    banner neither names them nor offers to take their lock.
+  - The take-over route moves whoever's lock it finds, so the hook asks for the lock first: free, the user simply
+    gets it; held by someone other than the user the dialog named, nothing is taken and the new holder is offered.
   - The dialog (`TakeOverDialog.tsx`) names whose lock it is, asks for a required reason (250 characters, the
     domain's limit; it goes in the audit trail), focuses the reason, sends on Enter and cancels on Escape. A refused
     reason (400) stays on the field; any other refusal (403, a lock freed or taken meanwhile) closes it and the
@@ -144,9 +148,11 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
     keeps what they typed on screen read only so they can copy it, offers no Save or Modify, and offers **Show the
     newest version**, which calls `onRelease`: the screen confirms discarding the changes and resets the form, as
     `IncidentScreen.tsx` does. A screen with a form must pass that `onRelease`.
-  - An edit that ended unsaved (lapsed, lost) keeps its values protected: a refused **Modify again** stays in that
-    state, **Show the newest version** is always offered there, and take-over is offered only from a clean view, so
-    a take-over never starts with stale values in the form and nothing typed is dropped without the user choosing.
+  - An edit that ended unsaved (lapsed, lost) keeps its values protected: **Modify again** first renews, so a lock
+    taken over meanwhile ends in the notice rather than a fresh lock over the new holder's work; a refused Modify
+    again stays in that state; **Show the newest version** is always offered there; and take-over is offered only
+    from a clean view, so a take-over never starts with stale values and nothing typed is dropped without the user
+    choosing.
   - `classicHref` (the classic page, for take-over) is shown only for a record type the API cannot take over yet
     (arrests, citations); a screen may keep passing it.
 - The record decides who may edit: `canEdit` is the permission (`hasPermission`) and the lifecycle state, and the

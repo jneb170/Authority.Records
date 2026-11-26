@@ -247,6 +247,7 @@ describe('LockBanner take-over', () => {
       expect(screen.getByText('Your lock lapsed')).toBeInTheDocument();
 
       acquire.mockRejectedValue(heldByReyes(true));
+      r.renew = vi.fn(async () => Promise.reject(new ApiProblem(409, { code: 'record.lock.required' })));
       view.rerenderWith({ holder: { isYou: false } });
       await userEvent.click(screen.getByRole('button', { name: 'Modify again' }));
       expect(await screen.findByText(/D. Reyes is editing this incident/)).toBeInTheDocument();
@@ -282,5 +283,56 @@ describe('LockBanner take-over', () => {
       "Your agency does not let your role take over another user's lock.",
     );
     expect(takeOverButton()).toBeNull();
+  });
+
+  it('takes a refusal that names someone other than the holder the record now shows as out of date', async () => {
+    const r = routes({ acquire: vi.fn(async () => Promise.reject(heldByReyes(true))) });
+    const view = renderBanner({ routes: r, holder: { isYou: false, userId: 'u2' }, canEdit: true });
+    await userEvent.click(screen.getByRole('button', { name: 'Modify' }));
+    expect(await screen.findByRole('button', { name: /Take over the lock/ })).toBeInTheDocument();
+    expect(screen.getByText('Read only while D. Reyes edits it.')).toBeInTheDocument();
+
+    view.rerenderWith({ holder: { isYou: false, userId: 'u7' } }); // D. Reyes released, someone else locked it
+    expect(takeOverButton()).toBeNull();
+    expect(screen.queryByText(/D. Reyes/)).toBeNull();
+    expect(screen.getByText('Read only while another user edits it.')).toBeInTheDocument();
+  });
+
+  it('stops a take-over whose lock changed hands while the dialog was open, and offers the new holder instead', async () => {
+    const patel = new ApiProblem(409, {
+      code: 'record.locked',
+      detail: 'S. Patel is editing this incident. Try again when they release it.',
+      lockedBy: { userId: 'u3', displayName: 'S. Patel' },
+      canTakeOver: true,
+    });
+    const acquire = vi.fn<() => Promise<unknown>>().mockRejectedValueOnce(heldByReyes(true)).mockRejectedValue(patel);
+    const r = routes({ acquire });
+    renderBanner({ routes: r, holder: { isYou: false }, canEdit: true });
+    await userEvent.click(screen.getByRole('button', { name: 'Modify' }));
+    await userEvent.click(await screen.findByRole('button', { name: /Take over the lock/ }));
+    await userEvent.type(screen.getByRole('textbox', { name: /Reason/ }), 'Reyes is off shift{Enter}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(r.takeOver).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('S. Patel is editing this incident');
+    await userEvent.click(screen.getByRole('button', { name: /Take over the lock/ }));
+    expect(screen.getByRole('dialog', { name: 'Take over S. Patel’s lock?' })).toBeInTheDocument();
+  });
+
+  it('keeps the dialog and the reason through a failure worth retrying', async () => {
+    const takeOver = vi
+      .fn<(reason: string) => Promise<unknown>>()
+      .mockRejectedValueOnce(new ApiProblem(429, { code: 'rate-limited', detail: 'Wait a minute and try again.' }))
+      .mockResolvedValueOnce(undefined);
+    const r = routes({ acquire: vi.fn(async () => Promise.reject(heldByReyes(true))), takeOver });
+    renderBanner({ routes: r, holder: { isYou: false }, canEdit: true });
+    await userEvent.click(screen.getByRole('button', { name: 'Modify' }));
+    await userEvent.click(await screen.findByRole('button', { name: /Take over the lock/ }));
+    const reason = screen.getByRole('textbox', { name: /Reason/ });
+    await userEvent.type(reason, 'Officer off shift{Enter}');
+    expect(await screen.findByText('Wait a minute and try again.')).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(reason).toHaveValue('Officer off shift');
+    await userEvent.click(screen.getByRole('button', { name: 'Take over and edit' }));
+    expect(await screen.findByText(/You are editing/)).toBeInTheDocument();
   });
 });

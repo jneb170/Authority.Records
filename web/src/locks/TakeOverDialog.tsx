@@ -7,6 +7,7 @@ import { ApiProblem, ProblemCodes, type LockHolder } from '../api/problems';
 import { Button } from '../components/Button';
 import { ProblemMessage } from '../components/ProblemMessage';
 import { TextField } from '../components/fields';
+import { isTransient } from './useRecordLock';
 import styles from './TakeOverDialog.module.css';
 
 /** LockTakeoverRules.ReasonMaxLength (Modules.Records.Domain/Common/Primitives/LockableAggregateRoot.cs). */
@@ -19,10 +20,13 @@ export interface TakeOverDialogProps {
   /** Whose lock: the dialog is open while this is set. */
   holder: LockHolder | undefined;
   onCancel: () => void;
-  /** Sends the take-over; resolves once this user holds the lock and the record is read again, throws the refusal. */
-  onConfirm: (reason: string) => Promise<void>;
+  /**
+   * Sends the take-over of `holder`'s lock; resolves once this user holds the lock and the record is read again
+   * (`'acquired'` when it had been released meanwhile), throws the refusal.
+   */
+  onConfirm: (reason: string, holderId: string) => Promise<'taken-over' | 'acquired'>;
   /** The take-over is done: the screen is editing. */
-  onDone: () => void;
+  onDone: (outcome: 'taken-over' | 'acquired') => void;
   /** Refused in a way that ends the attempt (not allowed, freed or taken meanwhile): the banner shows why. */
   onRefused: () => void;
 }
@@ -88,18 +92,18 @@ function TakeOverForm({
     setError(undefined);
     setFailure(undefined);
     try {
-      await onConfirm(trimmed);
+      const outcome = await onConfirm(trimmed, holder.userId);
       setBusy(false);
-      onDone();
+      onDone(outcome);
     } catch (e) {
       setBusy(false);
       if (e instanceof ApiProblem && e.code === ProblemCodes.validation) {
         setError(reasonError(e) ?? reasonRequired);
         field.current?.focus();
-      } else if (e instanceof ApiProblem) {
-        onRefused();
+      } else if (e instanceof ApiProblem && !isTransient(e)) {
+        onRefused(); // not allowed, freed or changed hands meanwhile: the banner says which
       } else {
-        setFailure(e); // offline: keep the reason, so Take over can be pressed again
+        setFailure(e); // offline, rate limited, the server failing: keep the reason, so it can be sent again
       }
     }
   };

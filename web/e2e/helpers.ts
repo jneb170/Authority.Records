@@ -100,14 +100,20 @@ export async function signInAsAdmin(page: Page) {
   await expect(page).not.toHaveURL(/\/account\//i);
 }
 
-/**
- * Changes one of the demo agency's settings on the classic Agency Configurations page, as its administrator would,
- * and returns the value it had. The setting must already exist (the demo seeds the ones the tests change).
- */
-export async function setAgencySetting(page: Page, key: string, value: string): Promise<string> {
+function settingRow(page: Page, key: string) {
+  return page.getByRole('row').filter({ has: page.locator('small', { hasText: new RegExp(`^${key}$`) }) });
+}
+
+/** One of the demo agency's settings, from the classic Agency Configurations page (the demo seeds the tests' ones). */
+export async function agencySetting(page: Page, key: string): Promise<string> {
   await page.goto('/admin/configurations');
-  const row = page.getByRole('row').filter({ has: page.locator('small', { hasText: new RegExp(`^${key}$`) }) });
-  const before = (await row.locator('code').innerText()).trim();
+  return (await settingRow(page, key).locator('code').innerText()).trim();
+}
+
+/** Changes one of the demo agency's settings on the classic Agency Configurations page, as its administrator would. */
+export async function setAgencySetting(page: Page, key: string, value: string): Promise<void> {
+  await page.goto('/admin/configurations');
+  const row = settingRow(page, key);
   const input = row.getByRole('textbox');
   // A Blazor page: the button works once its circuit is connected.
   await expect(async () => {
@@ -117,5 +123,4 @@ export async function setAgencySetting(page: Page, key: string, value: string): 
   await input.fill(value);
   await row.getByRole('button', { name: 'Save' }).click();
   await expect(row.locator('code')).toHaveText(value);
-  return before;
 }

@@ -13,8 +13,12 @@ import styles from './LockBanner.module.css';
 
 export interface LockBannerProps {
   lock: RecordLockState;
-  /** Who holds the lock according to the record, when someone does. */
-  holder?: { isYou: boolean; name?: string | undefined } | undefined;
+  /**
+   * Who holds the lock according to the record, when someone does. With `userId` (the record's `lockedByUserId`), a
+   * refused Modify that named someone else is taken as out of date: its name is not shown and no take-over is offered
+   * from it until Modify is pressed again.
+   */
+  holder?: { isYou: boolean; name?: string | undefined; userId?: string | null | undefined } | undefined;
   /**
    * Whether the user may edit this record at all (permission and lifecycle); hides Modify when not. Lock take-over is
    * offered only to a user who may edit the record and whom the server's lock refusal allows to (`canTakeOver`).
@@ -105,18 +109,20 @@ export function LockBanner({
     <TakeOverDialog
       holder={takeOverFrom}
       onCancel={() => setTakeOverFrom(undefined)}
-      onConfirm={async (reason) => {
+      onConfirm={async (reason, holderId) => {
+        if (!lock.takeOver) throw new Error('This record type has no take-over route.');
         focusFormAfterTakeOver.current = true;
         try {
-          await lock.takeOver?.(reason);
+          return await lock.takeOver(reason, holderId);
         } catch (e) {
           focusFormAfterTakeOver.current = false;
           setTakeOverRefusal(e);
           throw e;
         }
       }}
-      onDone={() => {
-        setTookOverFrom(takeOverFrom);
+      onDone={(outcome) => {
+        // Released meanwhile: the lock was simply taken, with nobody's taken over.
+        if (outcome === 'taken-over') setTookOverFrom(takeOverFrom);
         setTakeOverFrom(undefined);
       }}
       onRefused={() => setTakeOverFrom(undefined)}
@@ -190,7 +196,10 @@ export function LockBanner({
 
   // The refusal of Modify (or of a take-over) while viewing. When it names another holder and says this user may take
   // over, and the record still shows them holding it, take-over is offered with it.
-  const refusal = mode === 'view' || mode === 'acquiring' ? lock.problem : undefined;
+  const shown = mode === 'view' || mode === 'acquiring' ? lock.problem : undefined;
+  // A refusal naming someone other than the holder the record now shows is out of date (the lock changed hands).
+  const refusal =
+    shown?.problem.lockedBy && holder?.userId && holder.userId !== shown.problem.lockedBy.userId ? undefined : shown;
   const offerFrom =
     lock.takeOver &&
     canEdit &&
