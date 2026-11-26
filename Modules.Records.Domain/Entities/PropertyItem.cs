@@ -261,7 +261,9 @@ public sealed class PropertyItem : LockableAggregateRoot<PropertyItem>, IMultiTe
             throw new DomainException("property.firearm", "Firearm details are recorded only on an item described as firearms (13).");
         if (caliber is not null && !caliber.All(char.IsAsciiDigit))
             throw new DomainException("property.firearm", "The caliber is written in digits only, as NCIC does (9 for 9 mm, 12 for 12 gauge).");
-        if (d.BarrelLength is { } barrel && (barrel <= 0 || barrel > BarrelLengthMax))
+        // Checked as stored (rounded to tenths), so a length that rounds to 0.0 is refused.
+        var barrelLength = d.BarrelLength is { } length ? decimal.Round(length, 1) : (decimal?)null;
+        if (barrelLength is { } barrel && (barrel <= 0 || barrel > BarrelLengthMax))
             throw new DomainException("property.firearm", $"The barrel length must be over 0 and no more than {BarrelLengthMax} inches.");
 
         return new Normalized(
@@ -281,7 +283,7 @@ public sealed class PropertyItem : LockableAggregateRoot<PropertyItem>, IMultiTe
             gunType,
             gunMake,
             caliber,
-            d.BarrelLength is { } length ? decimal.Round(length, 1) : null,
+            barrelLength,
             finish,
             importer);
     }

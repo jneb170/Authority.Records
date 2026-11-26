@@ -17,7 +17,7 @@ public sealed class PropertyItemDetailsValidator : AbstractValidator<PropertyIte
         RuleFor(x => x.PropertyDescriptionCode)
             .NotEmpty().WithMessage("Choose a property description.")
             .Must(c => NibrsCodes.PropertyDescription.Contains(c?.Trim()))
-            .When(x => !string.IsNullOrWhiteSpace(x.PropertyDescriptionCode))
+            .When(x => !string.IsNullOrWhiteSpace(x.PropertyDescriptionCode), ApplyConditionTo.CurrentValidator)
             .WithMessage("The property description must be a NIBRS property description code.");
 
         RuleFor(x => x.SerialNumberState)
@@ -57,9 +57,11 @@ public sealed class PropertyItemDetailsValidator : AbstractValidator<PropertyIte
             .Must(c => c!.Trim().All(char.IsAsciiDigit))
             .When(x => !string.IsNullOrWhiteSpace(x.Caliber))
             .WithMessage("The caliber is written in digits only, as NCIC does (9 for 9 mm, 12 for 12 gauge).");
+        // Checked as stored (rounded to tenths), so 0.04 is not accepted and then saved as 0.0.
         RuleFor(x => x.BarrelLength)
-            .GreaterThan(0).LessThanOrEqualTo(PropertyItem.BarrelLengthMax)
-            .When(x => x.BarrelLength is not null);
+            .Must(b => decimal.Round(b!.Value, 1) is > 0 and <= PropertyItem.BarrelLengthMax)
+            .When(x => x.BarrelLength is not null)
+            .WithMessage($"The barrel length must be over 0 and no more than {PropertyItem.BarrelLengthMax} inches.");
 
         RuleFor(x => x)
             .Must(x => x.PropertyDescriptionCode?.Trim() == NibrsCodes.PropertyFirearms)
