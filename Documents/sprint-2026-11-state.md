@@ -539,3 +539,53 @@ what other decisions are needed: none block the sprint (theme pick, required che
 - Small fixes with QA: LIKE escape in charge search; `/admin/nicknames` button contrast
   and making the a11y crawl see the page with rows.
 - Names (web) #287 draft: create with search-before-create.
+- 21:53 PR #269 marked ready, head ad0f2d40 (master merged in); merge when the three
+  checks are green (reminder 22:10, trig_019HibGefP8yWs4VPdiVT8Cj). No pushes until then.
+- 21:53 API plan after #265's gaps: PR 6 defects (gap 5, narrative delete under lock,
+  archive needs a final arrest, string lengths) waits on #278; PR 7 locks (GET /{id}/lock,
+  takenOver on the acquire refusal, expectedHolderUserId, stale take-over notice); then
+  arrests parity, allowed actions, name tools, slice F, slice G.
+- 21:54 **Second API session** `session_01NCKqUjFmwigY47FNFP6sEE`
+  (`claude/sprint-api-125-citations`, Opus 5.5 `xhigh`): slice C citations, then slice D
+  cases, taken from the first API session's queue so React citations and cases are not
+  last. First API session told at 21:56 (hand over notes; update the spec's plan).
+  When citations endpoints merge: start "Citations in React" (Opus 5.5 `high`).
+- 21:55 #288 merged (013dbdb): export and import of agency settings (Config PR 4a). One
+  declined test-gap thread for the owner (list: 26 across thirteen PRs). Settings export
+  not audited yet: told Audit 21:58. Config next: PR 4b, picklists and roles in the file.
+- 21:58 asked Audit what #263 is waiting on (ready since before 20:26).
+- 21:58 **MERGE HOLD for #263.** #263's `RequestAuditCoverageTests` fails for any request
+  without its audit annotation, so each merge that adds a request sent it round again
+  (#267 at 21:45, then #288). Told API, NIBRS, Data, Permissions, Config, Incidents,
+  Indices, Persistence-2, QA: no merge that touches `Modules.Records.Application`,
+  `Modules.Records.UI/Api`, a migration or `web/openapi/v1.json` until lifted; documents
+  and `web/`-only PRs may merge. Audit: merge master, annotate, push, send the head, merge
+  when green, then send the merge commit and the marker rule. Lift by 22:25, at the latest
+  22:40 (reminder set). **On lift: broadcast the marker rule to every server-side session
+  and the three new ones (1.9, 1.18, API citations).**
+- 21:57 Indices #286 (PR 3b: owners on property involvements, stolen notice) ready, held.
+  Property/vehicle agreed: vehicle index owns VIN, plates, make/model, registered owner;
+  NIBRS loss facts stay on PropertyInvolvement; vehicle-coded PropertyItem gets a nullable
+  VehicleId after the Vehicles table merges. Indices starting PR 4 (property endpoints).
+- QA: LIKE-escape fix ready, held; nicknames contrast fix as its own PR after #283.
+- 22:00 Config found: `SetAgencyRolePermissionsCommand` has no escalation guard (admin.roles
+  can grant permissions the caller lacks); its import (PR 4b) refuses that. Sent to
+  Permissions to rule on; **put the decision on the owner's list when it answers.**
+- 22:04 Audit: #263 final head bff783db in CI (started ~22:01). Asked API to hold #278
+  too. Permissions has #284 pre-annotated on a scratch merge (19 requests, 10,834 tests).
+- 22:05 **Permissions D37** (owner's list, on the board): nobody grants a permission they
+  do not hold; one rule for the Roles page, PUT /roles and the settings import; Super and
+  seeded defaults excepted. Built after #284 unless the owner rules otherwise.
+- 22:04 QA: fix `web/e2e/lock-takeover.spec.ts` (helper `setAgencySetting` broken by #271;
+  use the settings API); CI does not run Playwright, QA runs e2e each round.
+- 22:05 Persistence: #281 (1.6D PR 5, deploy plumbing: `db` container, postgres env files,
+  snapshot of both stores, memory lines in the deploy log, detached rollback) ready soon;
+  touches only `deploy/aws`, workflows and documents. **After it merges: at the next
+  checkpoint deploy read the db-healthy and memory lines, then hand-start one "Demo
+  reset", and tell Persistence whether both passed** (the cutover waits for both).
+- 22:06 **Required check red.** The "Accessibility crawl" check also runs the React e2e
+  suite (`a11y.yml`); `web/e2e/lock-takeover.spec.ts:155` fails on every head containing
+  master 5a616c9 or later (#271 rebuilt the settings page that #265's test drove through
+  `setAgencySetting`). I had wrongly told QA and the owner that CI does not run
+  Playwright. QA fixed the helper in one commit, 7769dcd1 (through the settings API), on
+  #283; ready PRs cherry-pick it. Hold for server-side PRs extended to 23:00 at the latest.
