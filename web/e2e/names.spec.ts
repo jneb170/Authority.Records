@@ -130,3 +130,60 @@ test('a save that makes the name match another shows the possible duplicates and
   await page.getByRole('alertdialog').getByRole('button', { name: 'Discard and release' }).click();
   await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
 });
+
+test('a new name starts from the search, shows the possible matches while typing, and opens once created', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/names?q=Carter');
+  await page.getByRole('link', { name: /New name/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'New name' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: /Last name/ })).toHaveValue('Carter');
+
+  await page.getByRole('textbox', { name: 'First name' }).fill('Marcus');
+  const panel = page.getByRole('region', { name: 'Possible matches already in the index' });
+  await expect(panel.getByRole('link', { name: /Carter, Marcus/ }).first()).toBeVisible();
+  await expect(panel.getByRole('status')).toHaveText(/possible match/);
+
+  // A name nobody else has, so the server creates it.
+  const unique = `Zyx${Date.now().toString(36)}`;
+  await page.getByRole('textbox', { name: /Last name/ }).fill(unique);
+  await page.getByRole('textbox', { name: 'First name' }).fill('Quinn');
+  await page.getByRole('button', { name: /Create name/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: new RegExp(`^${unique}, Quinn`) })).toBeVisible();
+  await expect(page.getByText('Created.')).toBeVisible();
+  noErrors();
+});
+
+test('creating a look-alike asks for the review, and Create anyway creates it', async ({ page }) => {
+  await signInAsVisitor(page);
+  await page.goto('/app/names/new');
+  await page.getByRole('textbox', { name: /Last name/ }).fill('Carter');
+  await page.getByRole('textbox', { name: 'First name' }).fill('Marcus');
+  await page.getByLabel('Date of birth').fill('1994-03-12');
+  await page.getByRole('button', { name: /Create name/ }).click();
+  await expect(
+    page.getByRole('heading', { name: /^Possible duplicate|^This one is already in the index/ }),
+  ).toBeFocused();
+  const anyway = page.getByRole('button', { name: 'Create new record anyway' });
+  if (await anyway.isVisible()) {
+    await page.getByText('I have checked these records').click();
+    await page.getByRole('textbox', { name: /Why it is a different one/ }).fill('Different person: checked the ID.');
+    await anyway.click();
+    await expect(page.getByText(/Created\.|already in the index/).first()).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: /^Carter, Marcus/ })).toBeVisible();
+  }
+});
+
+test('leaving a new name with something typed asks first', async ({ page }) => {
+  await signInAsVisitor(page);
+  await page.goto('/app/names/new');
+  await page.getByRole('textbox', { name: /Last name/ }).fill('Unsaved');
+  await page.getByRole('link', { name: 'Names', exact: true }).first().click();
+  const dialog = page.getByRole('alertdialog', { name: 'Leave without creating?' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('textbox', { name: /Last name/ })).toHaveValue('Unsaved');
+});

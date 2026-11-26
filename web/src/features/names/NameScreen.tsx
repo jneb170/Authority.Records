@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
+import { Link, useBlocker, useNavigate, useRouterState } from '@tanstack/react-router';
 import { ExternalLink, Trash2 } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { isProblem, ProblemCodes } from '../../api/problems';
@@ -124,6 +124,8 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   const [confirmBusiness, setConfirmBusiness] = useState(false);
   const [confirmRelease, setConfirmRelease] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // From the new-name form: created, or an existing record used by automatic linking (notice.ts).
+  const notice = useRouterState({ select: (s) => s.location.state.nameNotice });
   const [deleteError, setDeleteError] = useState<unknown>();
   const canDelete = hasPermission(user, Permissions.nameDelete);
 
@@ -309,6 +311,19 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
           )}
           {name.mergedAtUtc && ` on ${when(name.mergedAtUtc)}`}. It is kept so old paperwork still finds it, and it
           cannot be changed.
+        </StatusMessage>
+      )}
+      {notice?.kind === 'created' && !saved && (
+        <StatusMessage kind="success" dismissible>
+          Created.
+        </StatusMessage>
+      )}
+      {notice?.kind === 'linked' && (
+        <StatusMessage kind="info" title="This one was already in the index" dismissible>
+          Your agency links a new entry to an existing record when they clearly match, so this record was used instead
+          of a new one.
+          {notice.detailsProposed.length > 0 &&
+            ` The details you entered that differ were proposed as updates to it: ${notice.detailsProposed.join(', ')}. Review them in the classic view.`}
         </StatusMessage>
       )}
       {saved && !editing && (

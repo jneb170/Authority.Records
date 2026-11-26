@@ -54,6 +54,15 @@ export function withDefaults(s: z.infer<typeof nameListSearch>): NameListParams 
   return { ...s, sort: s.sort ?? NameSort.recordNumber, desc: s.desc ?? true, page: s.page ?? 1, size: s.size ?? 50 };
 }
 
+/** What a search carries into a new name (NameCreateScreen's seed). A name fragment and descriptors, never an identifier. */
+export const newNameSearch = z.object({
+  last: z.string().max(250).optional().catch(undefined),
+  type: z.enum(['Person', 'Business']).optional().catch(undefined),
+  sex: guid,
+  race: guid,
+  dob: isoDate,
+});
+
 /**
  * The last name search the signed-in user was shown, so the profile's breadcrumb returns to it. Kept in memory only
  * (never browser storage), only what the URL already held, and only for the user who made it: after a sign-out or a
