@@ -60,7 +60,7 @@ internal static class IncidentListReader
         var jurisdictionId = tenantProvider.GetJurisdictionId();
         var query = dbContext.IncidentReadModels
             .AsNoTracking()
-            .WhereAgencyScoped(tenantProvider.GetAgencyId())
+            .WhereVisibleTo(dbContext.Access)
             .Where(i => i.JurisdictionId == jurisdictionId && i.IsDeleted == deleted);
 
         filter ??= new IncidentListFilter();
@@ -97,10 +97,16 @@ internal static class IncidentListReader
             query = query.Where(i => i.Status != archived);
         }
 
+        // A reader who cannot read arrests sees no arrest counts (roadmap 1.3), so the list must not be ordered by them
+        // either: the order would tell which reports have arrests. The default order applies instead.
+        var access = dbContext.Access;
+        if (sortField == IncidentListSortFields.Arrests && !access.CanReadArrests)
+            sortField = string.Empty;
+
         var (items, totalCount, page) = await Sort(query, sortField, sortDescending)
             .ReadPageAsync(pageNumber, pageSize, cancellationToken);
 
-        var dtos = items.Select(rm => rm.ToDto()).ToList();
+        var dtos = items.Select(rm => rm.ToDto(access)).ToList();
         return new IncidentsPage(new PagedResult<IncidentDto>(dtos, totalCount, page, pageSize), hiddenArchived);
     }
 
