@@ -413,3 +413,11 @@ what other decisions are needed: none block the sprint (theme pick, required che
   #244 fingerprint precision documented with a PR 3 check, unknown provider names still
   fall to SQL Server until PR 7, re-link-after-soft-delete test deferred to PR 3,
   `NameDuplicateScanState` not tested separately on PostgreSQL). Nothing to undo.
+- 20:31 #268 merged (702dcd7): start an incident in `/app` (New incident, pickers).
+- 20:37 **#248 merged (4825a63)**: modules and `WhereVisibleTo`. Rule book updated on this
+  branch and broadcast to all working tracks at 20:40. Three declined threads left open
+  for the owner on #248 (was counted as one; the owner's list is now 20). Close-down uses
+  `Demo:DisabledModules` or `PUT /api/v1/modules/{key}` to hide unfinished modules.
+  Permissions PR 3 (agency structure) opens next.
+- 20:34 NIBRS #275: review freeze applied to everything 1.2 writes on an incident; arrest
+  and citation arrestee fields are not frozen; merges when CI is green.
