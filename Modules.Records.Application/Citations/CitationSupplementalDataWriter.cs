@@ -153,6 +153,12 @@ internal static class CitationSupplementalDataWriter
             return;
         }
 
+        // The demand for an earlier hearing is kept only where the state's law lets it lift the minimum days
+        // (StateProfile.CitationMinimumWaivedOnEarlierHearingDemand): elsewhere it would mean nothing now and would
+        // start waiving the minimum if the agency's state were later changed.
+        var demandedEarlierHearing = input.DefendantDemandedEarlierHearing
+            && (await AgencyStateSettings.GetAsync(dbContext, citation.AgencyId, cancellationToken)).State.CitationMinimumWaivedOnEarlierHearingDemand;
+
         if (existing is null)
         {
             dbContext.CitationOffenseDetails.Add(new CitationOffenseDetails(
@@ -174,7 +180,8 @@ internal static class CitationSupplementalDataWriter
                 input.ComplainantSignatureText,
                 input.DefendantSignatureText,
                 input.AcceptedBondNotes,
-                input.ReceiptNumber));
+                input.ReceiptNumber,
+                demandedEarlierHearing));
             return;
         }
 
@@ -194,7 +201,8 @@ internal static class CitationSupplementalDataWriter
             input.ComplainantSignatureText,
             input.DefendantSignatureText,
             input.AcceptedBondNotes,
-            input.ReceiptNumber);
+            input.ReceiptNumber,
+            demandedEarlierHearing);
     }
 
     /// <summary>

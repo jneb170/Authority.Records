@@ -38,10 +38,11 @@ public sealed class GetCitationIssueWarningsHandler : IRequestHandler<GetCitatio
 
         var appearance = await _dbContext.CitationOffenseDetails.AsNoTracking()
             .Where(o => o.CitationId == request.CitationId)
-            .Select(o => o.CourtAppearanceDateTime)
+            .Select(o => new { o.CourtAppearanceDateTime, o.DefendantDemandedEarlierHearing })
             .FirstOrDefaultAsync(cancellationToken);
         var state = (await AgencyStateSettings.GetAsync(_dbContext, agencyId, cancellationToken)).State;
 
-        return CitationIssueRequirements.IssuedWarnings(citation.IssueDate, appearance, state);
+        return CitationIssueRequirements.IssuedWarnings(
+            citation.IssueDate, appearance?.CourtAppearanceDateTime, state, appearance?.DefendantDemandedEarlierHearing ?? false);
     }
 }

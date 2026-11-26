@@ -8,7 +8,9 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Citations.Commands.IssueCitation;
 using Modules.Records.Application.Citations.Commands.SaveCitationPage;
+using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.Citations.Queries.GetCitationIssueProblems;
+using Modules.Records.Application.Citations.Queries.GetCitationIssueWarnings;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Abstractions;
@@ -146,6 +148,91 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationMinimumDaysToAppearance, "14"));
         await Send(new IssueCitationCommand(citationId));
         Assert.True(await IsIssuedAsync(citationId));
+    }
+
+    [Fact]
+    public async Task DefendantDemandedAnEarlierHearing_LetsTheCitationIssueWithASoonerAppearance()
+    {
+        var citationId = await CreateCitationAsync();
+        var save = CompleteSave(citationId);
+        var soon = save.OffenseDetails! with { CourtAppearanceDateTime = IssuedAt.Date.AddDays(3).AddHours(9) };
+        await Send(save with { OffenseDetails = soon });
+
+        var ex = await Assert.ThrowsAsync<CitationNotReadyToIssueException>(() => Send(new IssueCitationCommand(citationId)));
+        Assert.Equal(CitationIssueRequirements.AppearanceTooSoon, Assert.Single(ex.Problems).Code);
+
+        await Send(save with { OffenseDetails = soon with { DefendantDemandedEarlierHearing = true } });
+        Assert.Empty((await Send(new GetCitationIssueProblemsQuery(citationId)))!);
+        await Send(new IssueCitationCommand(citationId));
+
+        Assert.True(await IsIssuedAsync(citationId));
+        Assert.Empty((await Send(new GetCitationIssueWarningsQuery(citationId)))!);
+        var stored = await Send(new GetCitationByIdQuery(citationId));
+        Assert.True(stored!.OffenseDetails!.DefendantDemandedEarlierHearing);
+    }
+
+    [Fact]
+    public async Task OutsideTexas_TheDemandDoesNotLiftTheAgencysMinimum()
+    {
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationMinimumDaysToAppearance, "14"));
+        var citationId = await CreateCitationAsync();
+        var save = CompleteSave(citationId);
+        await Send(save with
+        {
+            OffenseDetails = save.OffenseDetails! with
+            {
+                CourtAppearanceDateTime = IssuedAt.Date.AddDays(3).AddHours(9),
+                DefendantDemandedEarlierHearing = true,
+            },
+        });
+
+        var ex = await Assert.ThrowsAsync<CitationNotReadyToIssueException>(() => Send(new IssueCitationCommand(citationId)));
+        Assert.Equal(CitationIssueRequirements.AppearanceTooSoon, Assert.Single(ex.Problems).Code);
+        Assert.False(await IsIssuedAsync(citationId));
+
+        // The server does not keep a demand its state's law gives no effect, so a later change of state cannot revive it.
+        var stored = await Send(new GetCitationByIdQuery(citationId));
+        Assert.False(stored!.OffenseDetails!.DefendantDemandedEarlierHearing);
+    }
+
+    [Fact]
+    public async Task IssuedCitationUnderTheFloor_IsWarned_UntilTheDemandIsRecorded()
+    {
+        // Issued before the floor was enforced: the appearance is 3 days out, written straight to the row.
+        var citationId = await CreateCitationAsync();
+        await Send(CompleteSave(citationId));
+        await Send(new IssueCitationCommand(citationId));
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await db.CitationOffenseDetails.Where(o => o.CitationId == citationId)
+                .ExecuteUpdateAsync(u => u.SetProperty(o => o.CourtAppearanceDateTime, IssuedAt.Date.AddDays(3).AddHours(9)));
+        }
+
+        var warning = Assert.Single(await Send(new GetCitationIssueWarningsQuery(citationId)) ?? []);
+        Assert.Equal(CitationIssueRequirements.AppearanceUnderStateFloor, warning.Code);
+        Assert.Contains("record it on the citation", warning.Message);
+
+        var save = CompleteSave(citationId);
+        await Send(save with
+        {
+            OffenseDetails = save.OffenseDetails! with
+            {
+                CourtAppearanceDateTime = IssuedAt.Date.AddDays(3).AddHours(9),
+                DefendantDemandedEarlierHearing = true,
+            },
+        });
+
+        Assert.Empty(await Send(new GetCitationIssueWarningsQuery(citationId)) ?? []);
+        Assert.True(await IsIssuedAsync(citationId));
+
+        // Unticked again, the warning comes back.
+        await Send(save with
+        {
+            OffenseDetails = save.OffenseDetails! with { CourtAppearanceDateTime = IssuedAt.Date.AddDays(3).AddHours(9) },
+        });
+        Assert.Equal(CitationIssueRequirements.AppearanceUnderStateFloor, Assert.Single(await Send(new GetCitationIssueWarningsQuery(citationId)) ?? []).Code);
     }
 
     [Theory]

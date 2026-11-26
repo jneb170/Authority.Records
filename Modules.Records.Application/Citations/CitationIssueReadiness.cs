@@ -68,6 +68,7 @@ internal static class CitationIssueReadiness
             HasVehiclePlate = db.CitationVehicles.Any(v => v.CitationId == c.Id && !string.IsNullOrWhiteSpace(v.PlateNumber)),
             HasDefendantSignature = db.CitationOffenseDetails.Any(o => o.CitationId == c.Id && !string.IsNullOrWhiteSpace(o.DefendantSignatureText)),
             DefendantIsBusiness = db.CitationNameSnapshots.Any(s => s.CitationId == c.Id && s.NameType == NameTypes.Business),
+            DefendantDemandedEarlierHearing = db.CitationOffenseDetails.Any(o => o.CitationId == c.Id && o.DefendantDemandedEarlierHearing),
         };
     }
 
@@ -121,12 +122,13 @@ internal static class CitationIssueReadiness
         CitationIssueRequirements.TryParseOptional(Value(ConfigurationKeys.CitationIssueRequiredFields), out var required, out _);
 
         // Never below the state's legal floor, even for a value stored before the floor was enforced.
-        var floor = StateProfile.FromConfigValue(Value(ConfigurationKeys.AgencyState)).MinimumCitationDaysToAppearance;
+        var state = StateProfile.FromConfigValue(Value(ConfigurationKeys.AgencyState));
+        var floor = state.MinimumCitationDaysToAppearance;
         var days = int.TryParse(Value(ConfigurationKeys.CitationMinimumDaysToAppearance), out var d) && d is >= 0 and <= 60
             ? Math.Max(d, floor)
             : Math.Max(ConfigurationKeys.DefaultCitationMinimumDaysToAppearance, floor);
 
-        return new CitationIssuePolicy(required, days);
+        return new CitationIssuePolicy(required, days, state.CitationMinimumWaivedOnEarlierHearingDemand);
     }
 }
 
@@ -152,9 +154,10 @@ internal sealed class CitationIssueFactsRow
     public bool HasVehiclePlate { get; init; }
     public bool HasDefendantSignature { get; init; }
     public bool DefendantIsBusiness { get; init; }
+    public bool DefendantDemandedEarlierHearing { get; init; }
 
     public CitationIssueFacts ToFacts() => new(
         HasDefendantName, HasDefendantAddress, HasOffense, HasOffenseLocation, HasOfficerName, HasCourtAddress,
         CourtAppearanceDateTime, HasViolationStatute, HasOfficerIdentifier, HasOfficerUnit, HasDefendantDateOfBirth,
-        HasDriversLicense, HasVehiclePlate, HasDefendantSignature, DefendantIsBusiness);
+        HasDriversLicense, HasVehiclePlate, HasDefendantSignature, DefendantIsBusiness, DefendantDemandedEarlierHearing);
 }

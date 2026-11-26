@@ -796,6 +796,22 @@ else if (_citation is not null)
                             }
                         </div>
                     </div>
+                    @* Only where the state's law lets the defendant's demand lift the minimum days (Texas). *@
+                    @if (_earlierHearingDemandWaivesMinimum)
+                    {
+                    <div class="col-12">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="citation-details-earlier-hearing"
+                                   aria-describedby="citation-details-earlier-hearing-help"
+                                   checked="@_editDefendantDemandedEarlierHearing" disabled="@(!_modifyMode)"
+                                   @onchange="e => _editDefendantDemandedEarlierHearing = (bool)(e.Value ?? false)" />
+                            <label class="form-check-label" for="citation-details-earlier-hearing">Defendant demanded an earlier hearing</label>
+                        </div>
+                        <div id="citation-details-earlier-hearing-help" class="form-text mt-0">
+                            The court appearance may then be sooner than the minimum days to appearance. It must still be after the citation is issued.
+                        </div>
+                    </div>
+                    }
                     <div class="col-sm-6 col-md-4">
                         <label for="citation-details-affidavit-signed-date" class="form-label mb-1">Affidavit Signed Date</label>
                         <input id="citation-details-affidavit-signed-date" type="date" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
@@ -1058,6 +1074,7 @@ else if (_citation is not null)
     private string? _editTexasDefendantSignatureText;
     private string? _editTexasAcceptedBondNotes;
     private string? _editTexasReceiptNumber;
+    private bool _editDefendantDemandedEarlierHearing;
     private string? _texasViolationSourceTypeLabel;
     private string? _texasViolationGroupLabel;
     private string? _texasSpeedBandLabel;
@@ -1144,13 +1161,16 @@ else if (_citation is not null)
 
     /// <summary>The agency's state prints the Texas Uniform Traffic Citation (see <see cref="StateProfile"/>).</summary>
     private bool _hasTexasCitationForm;
+    private bool _earlierHearingDemandWaivesMinimum;
 
     protected override async Task OnInitializedAsync()
     {
         _editContext = new EditContext(_editVm);
         await ActiveAgencyContext.EnsureLoadedAsync();
         // After the active agency is known, so the tenant provider answers for the selected agency.
-        _hasTexasCitationForm = (await AgencyState.GetAsync()).State.HasTexasCitationForm;
+        var agencyState = (await AgencyState.GetAsync()).State;
+        _hasTexasCitationForm = agencyState.HasTexasCitationForm;
+        _earlierHearingDemandWaivesMinimum = agencyState.CitationMinimumWaivedOnEarlierHearingDemand;
         _currentUserId = TenantProvider.GetUserId();
         await LoadAsync();
         await LoadLockTimeoutAsync();
@@ -1232,6 +1252,10 @@ else if (_citation is not null)
                 LoadAtTimeOfName(_citation.AtTimeOfName);
                 LoadOfficerProfile(_citation.OfficerProfile);
                 LoadTexasDetails(_citation.TexasDetails);
+                // The form fields card shows these in view mode too, and the appearance location and Texas labels
+                // resolved below are read from them.
+                LoadOffenseDetails(_citation.OffenseDetails);
+                LoadViolationFlags(_citation.ViolationFlags);
                 LoadVehicle(_citation.Vehicle);
                 await ResolveLocationDisplayAsync();
                 await ResolveTexasAppearanceLocationDisplayAsync();
@@ -1875,7 +1899,12 @@ else if (_citation is not null)
         || !string.IsNullOrWhiteSpace(_editTexasComplainantSignatureText)
         || !string.IsNullOrWhiteSpace(_editTexasDefendantSignatureText)
         || !string.IsNullOrWhiteSpace(_editTexasAcceptedBondNotes)
-        || !string.IsNullOrWhiteSpace(_editTexasReceiptNumber);
+        || !string.IsNullOrWhiteSpace(_editTexasReceiptNumber)
+        || DemandedEarlierHearingToSave;
+
+    // The demand only means something where the state's law lets it lift the minimum (the checkbox is shown only
+    // there). A flag stored before the agency's state changed is neither kept alive nor sent back.
+    private bool DemandedEarlierHearingToSave => _editDefendantDemandedEarlierHearing && _earlierHearingDemandWaivesMinimum;
 
     // Whether the citation has any offense/Texas/flag data worth showing the section for.
     private bool HasCitationFormData =>
@@ -1989,7 +2018,8 @@ else if (_citation is not null)
             NullIfWhiteSpace(_editTexasComplainantSignatureText),
             NullIfWhiteSpace(_editTexasDefendantSignatureText),
             NullIfWhiteSpace(_editTexasAcceptedBondNotes),
-            NullIfWhiteSpace(_editTexasReceiptNumber));
+            NullIfWhiteSpace(_editTexasReceiptNumber),
+            DemandedEarlierHearingToSave);
     }
 
     // The full manual flag set sent on save (non-null replaces the manual set; empty clears it).
@@ -2188,6 +2218,7 @@ else if (_citation is not null)
         _editTexasDefendantSignatureText = offenseDetails?.DefendantSignatureText;
         _editTexasAcceptedBondNotes = offenseDetails?.AcceptedBondNotes;
         _editTexasReceiptNumber = offenseDetails?.ReceiptNumber;
+        _editDefendantDemandedEarlierHearing = offenseDetails?.DefendantDemandedEarlierHearing ?? false;
 
         if (offenseDetails is null)
         {

@@ -139,7 +139,8 @@ internal static class CitationDtoMapper
                             offenseDetail.ComplainantSignatureText,
                             offenseDetail.DefendantSignatureText,
                             offenseDetail.AcceptedBondNotes,
-                            offenseDetail.ReceiptNumber),
+                            offenseDetail.ReceiptNumber,
+                            offenseDetail.DefendantDemandedEarlierHearing),
                     violationFlags: flags is null
                         ? null
                         : flags

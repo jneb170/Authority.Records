@@ -34,6 +34,15 @@ public sealed class CitationOffenseDetails : IMultiTenant
     public string? AcceptedBondNotes { get; private set; }
     public string? ReceiptNumber { get; private set; }
 
+    /// <summary>
+    /// The defendant demanded a hearing sooner than the minimum days to the court appearance (issue #124). Where the
+    /// state's law allows an earlier appearance on the defendant's demand (Texas: Transportation Code sec. 543.006(a);
+    /// <see cref="Common.StateProfile.CitationMinimumWaivedOnEarlierHearingDemand"/>), the appearance is then not held
+    /// to the minimum days, on issue or afterwards; elsewhere the flag is not kept. The appearance must still be after
+    /// the citation is issued.
+    /// </summary>
+    public bool DefendantDemandedEarlierHearing { get; private set; }
+
     private CitationOffenseDetails()
     {
     }
@@ -57,7 +66,8 @@ public sealed class CitationOffenseDetails : IMultiTenant
         string? complainantSignatureText,
         string? defendantSignatureText,
         string? acceptedBondNotes,
-        string? receiptNumber)
+        string? receiptNumber,
+        bool defendantDemandedEarlierHearing)
     {
         Id = Guid.NewGuid();
         JurisdictionId = jurisdictionId;
@@ -79,7 +89,8 @@ public sealed class CitationOffenseDetails : IMultiTenant
             complainantSignatureText,
             defendantSignatureText,
             acceptedBondNotes,
-            receiptNumber);
+            receiptNumber,
+            defendantDemandedEarlierHearing);
     }
 
     public void UpdateDetails(
@@ -98,7 +109,8 @@ public sealed class CitationOffenseDetails : IMultiTenant
         string? complainantSignatureText,
         string? defendantSignatureText,
         string? acceptedBondNotes,
-        string? receiptNumber)
+        string? receiptNumber,
+        bool defendantDemandedEarlierHearing)
     {
         ViolationSourceTypeId = violationSourceTypeId;
         ViolationSection = violationSection;
@@ -116,5 +128,6 @@ public sealed class CitationOffenseDetails : IMultiTenant
         DefendantSignatureText = defendantSignatureText;
         AcceptedBondNotes = acceptedBondNotes;
         ReceiptNumber = receiptNumber;
+        DefendantDemandedEarlierHearing = defendantDemandedEarlierHearing;
     }
 }
