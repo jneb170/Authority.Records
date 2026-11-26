@@ -1,0 +1,272 @@
+@* Supervisor review of an incident report (roadmap 1.1): where it stands, what the user may do now, and its history.
+   Every action is the review command the API sends, so the server decides; the buttons only follow its answer. *@
+@using Modules.Records.Application.Incidents.Review.Queries
+@inject IIncidentReviewService Reviews
+@inject IAgencyClock Clock
+@inject ICurrentUserContext CurrentUser
+
+@if (_review is not null && Shown)
+{
+    <section class="card mb-3 incident-review" aria-labelledby="incident-review-title">
+        <div class="card-header d-flex flex-wrap align-items-center gap-2">
+            <h2 id="incident-review-title" class="h6 mb-0"><i class="bi bi-patch-check me-1" aria-hidden="true"></i>Supervisor review</h2>
+            <span class="badge @BadgeClass(_review.ReviewStatus) incident-review-status">@_review.ReviewStatusLabel</span>
+            @if (_review.ApprovalWasSelf && _review.ReviewStatus == ReviewStatuses.Approved)
+            {
+                <span class="badge text-bg-light border">Self-approved</span>
+            }
+        </div>
+        <div class="card-body">
+            <StatusMessage Kind="error" Message="@_error" OnDismiss="() => _error = null" />
+
+            @if (_pending is not null)
+            {
+                <div class="alert alert-info py-2 incident-review-pending" role="status">
+                    <i class="bi bi-hourglass-split me-1" aria-hidden="true"></i>
+                    Waiting for review since @Clock.Format(_pending.SubmittedAtUtc, Clock.DateTimePattern, withZone: true)@(_pending.SubmittedByName is null ? "" : $", submitted by {_pending.SubmittedByName}").
+                    Nothing on this report can change until a reviewer approves or returns it, or it is withdrawn.
+                    @if (_pending.NibrsErrorCount > 0 || _pending.NibrsWarningCount > 0)
+                    {
+                        <span class="d-block small mt-1">The NIBRS check found @_pending.NibrsErrorCount error(s) and @_pending.NibrsWarningCount warning(s) when it was submitted.</span>
+                    }
+                </div>
+            }
+            else if (_review.ReviewStatus == ReviewStatuses.Returned && _lastReturn is not null)
+            {
+                <div class="alert alert-warning py-2 incident-review-returned" role="status">
+                    <i class="bi bi-arrow-return-left me-1" aria-hidden="true"></i>
+                    Returned@(_lastReturn.DecidedByName is null ? "" : $" by {_lastReturn.DecidedByName}")@(_lastReturn.DecidedAtUtc is { } at ? $" on {Clock.Format(at, Clock.DateTimePattern, withZone: true)}" : "").
+                    @if (_lastReturn.Comments is not null)
+                    {
+                        <span class="d-block mt-1"><strong>To fix:</strong> <span class="incident-review-comments">@_lastReturn.Comments</span></span>
+                    }
+                    <span class="d-block small mt-1">Fix the report, then submit it again.</span>
+                </div>
+            }
+            else if (_review.ReviewStatus == ReviewStatuses.Approved && _review.ApprovedAtUtc is { } approvedAt)
+            {
+                <p class="mb-2 small">
+                    Approved@(_review.ApprovedByName is null ? "" : $" by {_review.ApprovedByName}") on @Clock.Format(approvedAt, Clock.DateTimePattern, withZone: true)@(_review.ApprovalWasSelf ? ", by its author, as this agency allows" : "").
+                </p>
+            }
+            else if (_review.ReviewStatus is ReviewStatuses.NotSubmitted or ReviewStatuses.Reopened or ReviewStatuses.Amended && _review.ApprovalRequired)
+            {
+                <p class="mb-2 small">
+                    This agency has incident reports approved before they @(_review.ReviewStatus == ReviewStatuses.NotSubmitted ? "open" : "close")@(_review.ApprovalMode == ReportApprovalModes.SelfApproval ? "; an author who may approve reports can approve their own, recorded as a self-approval" : ", by someone who didn't write or change them"). Submit it when it is ready.
+                </p>
+            }
+
+            <div class="d-flex flex-wrap gap-2 align-items-center">
+                @if (_review.Actions.CanSubmit && !InModifyMode)
+                {
+                    @if (_review.Actions.CanApproveNow)
+                    {
+                        <BusyButton Class="btn btn-sm btn-success" OnClick="() => SubmitAsync(approveNow: true)" BusyText="Approving…">
+                            <i class="bi bi-check2-circle me-1" aria-hidden="true"></i>Approve my report
+                        </BusyButton>
+                    }
+                    <BusyButton Class="@(_review.Actions.CanApproveNow ? "btn btn-sm btn-outline-primary" : "btn btn-sm btn-primary")"
+                                OnClick="() => SubmitAsync(approveNow: false)" BusyText="Submitting…">
+                        <i class="bi bi-send me-1" aria-hidden="true"></i>Submit for review
+                    </BusyButton>
+                }
+                @if (_review.Actions.CanApprove)
+                {
+                    <button class="btn btn-sm btn-success" @onclick="() => _showApprove = true">
+                        <i class="bi bi-check2-circle me-1" aria-hidden="true"></i>Approve
+                    </button>
+                }
+                @if (_review.Actions.CanReturn)
+                {
+                    <button class="btn btn-sm btn-outline-warning" @onclick="() => _showReturn = true">
+                        <i class="bi bi-arrow-return-left me-1" aria-hidden="true"></i>Return to author
+                    </button>
+                }
+                @if (_review.Actions.CanWithdraw)
+                {
+                    <BusyButton Class="btn btn-sm btn-outline-secondary" OnClick="WithdrawAsync" BusyText="Withdrawing…">
+                        <i class="bi bi-x-circle me-1" aria-hidden="true"></i>Withdraw submission
+                    </BusyButton>
+                }
+                @if (_pending is not null && !_review.Actions.CanApprove && CanApproveReports && _review.Actions.CannotApproveReason is { } why)
+                {
+                    <span class="small text-muted incident-review-why">@why</span>
+                }
+            </div>
+
+            @if (_review.History.Count > 0)
+            {
+                <details class="mt-3 incident-review-history">
+                    <summary class="small">Review history (@_review.History.Count)</summary>
+                    <div class="table-responsive mt-2">
+                        <table class="table table-sm mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th scope="col">Submitted</th>
+                                    <th scope="col">Outcome</th>
+                                    <th scope="col">Decided</th>
+                                    <th scope="col">Comments</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var entry in _review.History)
+                                {
+                                    <tr>
+                                        <td>@Clock.Format(entry.SubmittedAtUtc, Clock.DateTimePattern, withZone: true)<span class="d-block small text-muted">@(entry.SubmittedByName ?? "—")</span></td>
+                                        <td>@entry.OutcomeLabel@(entry.IsSelfApproval ? " (self)" : "")</td>
+                                        <td>
+                                            @if (entry.DecidedAtUtc is { } decidedAt)
+                                            {
+                                                @Clock.Format(decidedAt, Clock.DateTimePattern, withZone: true)<span class="d-block small text-muted">@(entry.DecidedByName ?? "—")</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="text-muted">—</span>
+                                            }
+                                        </td>
+                                        <td>
+                                            @if (entry.Comments is not null)
+                                            {
+                                                @entry.Comments
+                                            }
+                                            else if (entry.CommentsHidden)
+                                            {
+                                                <span class="text-muted small">Shown to the report's authors and reviewers</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="text-muted">—</span>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </details>
+            }
+        </div>
+    </section>
+
+    <ConfirmDialog Visible="_showApprove"
+                   Title="Approve report"
+                   Message="@ApproveMessage"
+                   OnConfirm="ApproveAsync"
+                   OnCancel="() => _showApprove = false" />
+
+    <VoidReasonDialog Visible="_showReturn"
+                      Title="Return report"
+                      Message="What must the author fix? They see this with the report."
+                      ConfirmLabel="Return"
+                      MaxLength="@ReportReviewRules.MaxCommentsLength"
+                      OnConfirm="ReturnAsync"
+                      OnCancel="() => _showReturn = false" />
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid IncidentId { get; set; }
+
+    /// <summary>Changes whenever the page reloads the incident, so the review is read again.</summary>
+    [Parameter] public int Revision { get; set; }
+
+    /// <summary>In modify mode the page's action bar offers Submit, after unsaved changes are saved.</summary>
+    [Parameter] public bool InModifyMode { get; set; }
+
+    /// <summary>Raised after a review step changed the report, so the page reloads it.</summary>
+    [Parameter] public EventCallback<string> OnChanged { get; set; }
+
+    private IncidentReviewDto? _review;
+    private IncidentReviewEntryDto? _pending;
+    private IncidentReviewEntryDto? _lastReturn;
+    private string? _error;
+    private bool _showApprove;
+    private bool _showReturn;
+    private int _loadedRevision = -1;
+    private Guid _loadedId;
+
+    private bool CanApproveReports => CurrentUser.HasPermission(Permissions.IncidentApprove);
+
+    /// <summary>Shown where the agency reviews incident reports, or the report has a review history.</summary>
+    private bool Shown => _review is not null &&
+                          (_review.ApprovalRequired || _review.History.Count > 0 || _review.ReviewStatus != ReviewStatuses.NotRequired);
+
+    private string ApproveMessage =>
+        _review is null ? string.Empty
+        : _review.Actions.IsAuthor
+            ? "Approve your own report? It is recorded as a self-approval, which this agency allows."
+            : "Approve this report? A draft is opened by the approval and becomes part of the record.";
+
+    public Task RefreshAsync() => LoadAsync();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedRevision == Revision && _loadedId == IncidentId)
+            return;
+        _loadedRevision = Revision;
+        _loadedId = IncidentId;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _review = await Reviews.GetAsync(IncidentId);
+            _pending = _review.PendingReviewId is { } id ? _review.History.FirstOrDefault(h => h.ReviewId == id) : null;
+            _lastReturn = _review.History.FirstOrDefault(h => h.Outcome == ReviewOutcomes.Returned);
+        }
+        catch (Exception ex)
+        {
+            _review = null;
+            _error = ex.Message;
+        }
+    }
+
+    private Task SubmitAsync(bool approveNow) =>
+        RunAsync(() => Reviews.SubmitAsync(IncidentId, approveNow),
+            approveNow ? "Report approved and opened, recorded as a self-approval." : "Report submitted for review.");
+
+    private Task WithdrawAsync() =>
+        _review?.PendingReviewId is { } id
+            ? RunAsync(() => Reviews.WithdrawAsync(IncidentId, id), "Submission withdrawn. The report can be changed again.")
+            : Task.CompletedTask;
+
+    private async Task ApproveAsync()
+    {
+        _showApprove = false;
+        if (_review?.PendingReviewId is { } id)
+            await RunAsync(() => Reviews.ApproveAsync(IncidentId, id, null), "Report approved.");
+    }
+
+    private async Task ReturnAsync(string comments)
+    {
+        _showReturn = false;
+        if (_review?.PendingReviewId is { } id)
+            await RunAsync(() => Reviews.ReturnAsync(IncidentId, id, comments), "Report returned to its author.");
+    }
+
+    private async Task RunAsync(Func<Task> action, string done)
+    {
+        _error = null;
+        try
+        {
+            await action();
+            await LoadAsync();
+            await OnChanged.InvokeAsync(done);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            await LoadAsync();
+        }
+    }
+
+    private static string BadgeClass(string status) => status switch
+    {
+        ReviewStatuses.Approved => "text-bg-success",
+        ReviewStatuses.Pending => "text-bg-info",
+        ReviewStatuses.Returned => "text-bg-warning",
+        ReviewStatuses.NotRequired => "text-bg-light border",
+        _ => "text-bg-secondary",
+    };
+}
