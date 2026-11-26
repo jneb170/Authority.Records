@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using FluentValidation.Results;
 using MediatR;
@@ -19,8 +20,10 @@ namespace Modules.Records.Application.Configurations.Transfer;
 /// <param name="Sections">The sections to import; each must be listed in the document.</param>
 /// <param name="BaseFingerprint">The preview's <see cref="ConfigurationImportPreview.BaseFingerprint"/>. Refused with <see cref="ConfigurationChangedCode"/> when the agency's configuration changed since, or the document or <paramref name="ChangeStateAndTimeZone"/> is not the one previewed.</param>
 [RequiresPermission(Permissions.AdminConfig)]
+[Audited(AuditKind.Admin)]
 public sealed record ImportAgencyConfigurationCommand(
-    AgencyConfigurationDocument Document,
+    // A file's content is never written to the audit trail (roadmap 1.4); each setting it changes is its own change row.
+    [property: AuditRedact(AuditMask.Omit)] AgencyConfigurationDocument Document,
     IReadOnlyList<string> Sections,
     string BaseFingerprint,
     bool ChangeStateAndTimeZone = false) : IRequest<ConfigurationImportResult>

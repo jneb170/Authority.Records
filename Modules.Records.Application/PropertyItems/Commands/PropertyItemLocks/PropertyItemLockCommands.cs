@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -10,14 +11,17 @@ namespace Modules.Records.Application.PropertyItems.Commands.PropertyItemLocks;
 
 /// <summary>Acquires the edit lock on a property item, as for names and locations.</summary>
 [RequiresPermission(Permissions.PropertyWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.PropertyItem, SubjectKey = nameof(PropertyItemId))]
 public sealed record AcquirePropertyItemLockCommand(Guid PropertyItemId) : IRequest;
 
 /// <summary>Renews the edit lock the user holds.</summary>
 [RequiresPermission(Permissions.PropertyWrite)]
+[Audited(AuditKind.Reference)]
 public sealed record RenewPropertyItemLockCommand(Guid PropertyItemId) : IRequest;
 
 /// <summary>Releases the edit lock the user holds.</summary>
 [RequiresPermission(Permissions.PropertyWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.PropertyItem, SubjectKey = nameof(PropertyItemId))]
 public sealed record ReleasePropertyItemLockCommand(Guid PropertyItemId) : IRequest;
 
 /// <summary>
@@ -25,6 +29,7 @@ public sealed record ReleasePropertyItemLockCommand(Guid PropertyItemId) : IRequ
 /// agency's <c>LockTakeoverRoles</c> setting, which the handler enforces.
 /// </summary>
 [RequiresPermission(Permissions.PropertyWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.PropertyItem, SubjectKey = nameof(PropertyItemId))]
 public sealed record TakeOverPropertyItemLockCommand(Guid PropertyItemId, string Reason) : IRequest;
 
 public sealed class TakeOverPropertyItemLockCommandValidator : AbstractValidator<TakeOverPropertyItemLockCommand>

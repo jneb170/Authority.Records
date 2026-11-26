@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -12,6 +13,7 @@ namespace Modules.Records.Application.Cases.Commands.StrikeCaseActivity;
 /// it and why. Its author can strike it; so can a supervisor or admin.
 /// </summary>
 [RequiresPermission(Permissions.CaseWork)]
+[Audited(AuditKind.Change)]
 public sealed record StrikeCaseActivityCommand(Guid ActivityId, string Reason) : IRequest;
 
 public sealed class StrikeCaseActivityValidator : AbstractValidator<StrikeCaseActivityCommand>

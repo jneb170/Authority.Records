@@ -12,10 +12,16 @@
     <HeadOutlet @rendermode="@RenderMode.InteractiveServer" />
 </head>
 <body>
-    <Routes @rendermode="@RenderMode.InteractiveServer" />
+    <Routes @rendermode="@RenderMode.InteractiveServer" ClientAddress="@UiAuditOrigin.AddressOf(HttpContext)" />
     <script src="js/agencySelection.js"></script>
     <script src="js/skipLink.js"></script>
     <script src="js/download.js"></script>
     <script src="_framework/blazor.server.js"></script>
 </body>
 </html>
+
+@code {
+    // Roadmap 1.4: the page request's client address, handed to the circuit, which has no HttpContext of its own.
+    // Blazor protects a root component's parameters, so the browser cannot change it.
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+}

@@ -20,8 +20,9 @@ Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, 
 
 1. Find the MediatR request the page sends (through the UI service in
    `Modules.Records.UI/Services/`). If the page has none, the request is missing from the
-   application layer: add it there, with its `[RequiresPermission]` and validator, and
-   have the page use it too. Never write a handler, a query or a rule in the endpoint.
+   application layer: add it there, with its `[RequiresPermission]`, `[Audited]` and
+   validator, and have the page use it too. Never write a handler, a query or a rule in
+   the endpoint.
 2. Map the route in the area's `*ApiEndpoints.cs` group, with `.WithSummary(...)` and,
    where a client needs more, `.WithDescription(...)`. Add the group to `MapRecordsApi`.
 3. Bind query strings to a `sealed record` of nullable parameters with
@@ -82,6 +83,10 @@ Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, 
 - Validation is the validators' (`ValidationBehavior.cs`); the demo create quota is
   `DemoRateLimitBehavior.cs` (requests marked `IRateLimitedCommand`); locks and
   lifecycle are the aggregates'. The API inherits all of them by sending the request.
+- Audit is the pipeline's too (roadmap 1.4): `AuditBehavior` records every request the
+  endpoint sends, with `Source` `Api`, the client's address and the session, refusals
+  included, from the request's `[Audited]`. The endpoint writes no audit of its own. A
+  read whose row cannot be written is refused with 503 `audit-unavailable`.
 
 ## Tenant and agency outside a circuit
 
@@ -126,6 +131,7 @@ in the remarks on `ApiProblems`:
 | 422 | the domain's code, or `refused` | Any other `DomainException`; an `InvalidOperationException` a handler wrote for the user |
 | 429 | `demo-limit`, `rate-limited` | The demo quota; the sign-in limit |
 | 500 | `server-error` | Anything else, logged with the trace id |
+| 503 | `audit-unavailable` | A read (view, search, list, print, export, audit read) refused because its access audit row could not be written (roadmap 1.4); the client may retry |
 
 Rules for new errors:
 
