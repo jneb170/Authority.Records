@@ -36,7 +36,8 @@ public sealed class ReportReviewMigrationTests : IDisposable
         var draft = Guid.NewGuid();
         var opened = Guid.NewGuid();
         Insert("Incidents", new() { ["Id"] = draft, ["AgencyId"] = _agencyId, ["RecordNumber"] = 1, ["IncidentNum"] = "26-000001", ["Status"] = 0, ["CreatedBy"] = author, ["ModifiedBy"] = editor, ["ModifiedAt"] = "2026-11-20 10:00:00" });
-        Insert("Incidents", new() { ["Id"] = opened, ["AgencyId"] = _agencyId, ["RecordNumber"] = 2, ["IncidentNum"] = "26-000002", ["Status"] = 1, ["CreatedBy"] = author, ["ModifiedBy"] = author });
+        // Last changed by the sergeant who closed it: a status change, not authorship.
+        Insert("Incidents", new() { ["Id"] = opened, ["AgencyId"] = _agencyId, ["RecordNumber"] = 2, ["IncidentNum"] = "26-000002", ["Status"] = 2, ["CreatedBy"] = author, ["ModifiedBy"] = editor });
 
         var supervisors = Guid.NewGuid();
         var officers = Guid.NewGuid();
@@ -63,7 +64,7 @@ public sealed class ReportReviewMigrationTests : IDisposable
         var id = Scalar("SELECT Id FROM AuditTrailEntries WHERE EventType = 'SystemPermissionGranted'");
         Assert.True(Guid.TryParse(id, out _), id);
 
-        // The draft's editor is a writer; the opened report's only modifier is its author, so nothing is added.
+        // The draft's editor is a writer; the closed report's last modifier only closed it, so nothing is added.
         Assert.Equal(Up(editor), Scalar($"SELECT UserId FROM IncidentContributors WHERE IncidentId = '{Up(draft)}'"));
         Assert.Equal("0", Scalar($"SELECT CAST(COUNT(*) AS TEXT) FROM IncidentContributors WHERE IncidentId = '{Up(opened)}'"));
 

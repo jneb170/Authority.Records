@@ -191,8 +191,9 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// written to the database.</returns>
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
-        // Roadmap 1.1: refuse changes to a report waiting for review and record who changed each report. First,
-        // so the concurrency tokens it moves get new values below.
+        // Roadmap 1.1: refuse changes to a report waiting for review and record who changed each report, before
+        // anything else so a refused save writes nothing. It does not move the incident's concurrency token (see
+        // the spec's "Built differently": a child write committing in the same instant as a submit is a known gap).
         var exemption = _reviewFreezeExemption;
         _reviewFreezeExemption = null;
         await IncidentReviewFreeze.ApplyAsync(this, TryGetCurrentUserId(), exemption, cancellationToken);
@@ -587,6 +588,11 @@ public class AppDbContext : DbContext, IApplicationDbContext
         // Not an AggregateRoot either.
         modelBuilder.Entity<NameDuplicateScanState>()
             .HasQueryFilter(c => c.JurisdictionId == CurrentTenantId);
+
+        // Who changed each incident report (roadmap 1.1): not an AggregateRoot, so it gets the tenant and agency
+        // filters of the incident it belongs to by hand.
+        modelBuilder.Entity<IncidentContributor>()
+            .HasQueryFilter(c => c.JurisdictionId == CurrentTenantId && (!IsAgencyScoped || c.AgencyId == CurrentAgencyId));
     }
 
 

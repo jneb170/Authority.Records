@@ -18,6 +18,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Common.Policies;
+using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
@@ -405,6 +406,74 @@ public sealed class IncidentReviewFlowTests : IDisposable
         var ex = await Assert.ThrowsAsync<DomainException>(() =>
             Send(new Modules.Records.Application.Charges.Commands.LinkChargeToIncident.LinkChargeToIncidentCommand(incident.Id, chargeId)));
         Assert.Equal("incident.review.pending", ex.Code);
+    }
+
+    [Theory]
+    [InlineData("arrest link")]
+    [InlineData("citation link")]
+    [InlineData("person on the report")]
+    public async Task The_save_time_freeze_refuses_each_kind_of_child_write(string child)
+    {
+        var (incident, _) = await SubmittedAsync();
+        ActAsOfficer();
+
+        await using var db = CreateDb();
+        switch (child)
+        {
+            case "arrest link":
+                db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, incident.Id, Guid.NewGuid(), Officer));
+                break;
+            case "citation link":
+                db.IncidentCitationLinks.Add(new IncidentCitationLink(JurisdictionId, incident.Id, Guid.NewGuid(), Officer));
+                break;
+            case "person on the report":
+                db.NameInvolvements.Add(new NameInvolvement(JurisdictionId, AgencyA, InvolvementOwnerTypes.Incident, incident.Id,
+                    Guid.NewGuid(), Guid.NewGuid(), null, 1, Officer));
+                break;
+        }
+
+        var ex = await Assert.ThrowsAsync<DomainException>(() => db.SaveChangesAsync());
+        Assert.Equal("incident.review.pending", ex.Code);
+    }
+
+    [Fact]
+    public async Task A_report_narrative_cannot_be_opened_for_editing_while_the_report_waits()
+    {
+        var incident = await CreateDraftAsync(Officer);
+        ActAsOfficer();
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Report", "Rear door forced."));
+        Guid narrativeId;
+        await using (var db = CreateDb())
+            narrativeId = await db.NarrativeLinks.Where(l => l.OwnerId == incident.Id).Select(l => l.NarrativeId).SingleAsync();
+        await Send(new SubmitIncidentForReviewCommand(incident.Id));
+
+        var ex = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock.AcquireNarrativeLockCommand(narrativeId)));
+        Assert.Equal("incident.review.pending", ex.Code);
+    }
+
+    [Fact]
+    public async Task The_queue_leaves_out_reports_the_reviewer_wrote_or_changed()
+    {
+        var own = await CreateDraftAsync(Sergeant);
+        ActAsSergeant();
+        await Send(new SubmitIncidentForReviewCommand(own.Id));
+
+        var changed = await CreateDraftAsync(Officer);
+        ActAsSergeant();
+        await Send(new UpdateIncidentDetailsCommand(changed.Id, Details("Burglary, sergeant's wording")));
+        ActAsOfficer();
+        await Send(new SubmitIncidentForReviewCommand(changed.Id));
+
+        var (untouched, _) = await SubmittedAsync();
+
+        ActAsSergeant();
+        var mine = (await Send(new GetReportsAwaitingReviewQuery())).Items.Select(i => i.IncidentId).ToList();
+        Assert.Equal([untouched.Id], mine);
+
+        ActAs(OtherSergeant, AgencyA, RoleNames.Supervisor);
+        var theirs = (await Send(new GetReportsAwaitingReviewQuery())).Items.Select(i => i.IncidentId).ToHashSet();
+        Assert.Equal(new HashSet<Guid> { own.Id, changed.Id, untouched.Id }, theirs);
     }
 
     [Fact]

@@ -140,6 +140,21 @@ public sealed class IncidentReviewTests
     }
 
     [Fact]
+    public void Withdrawing_on_a_reopened_report_does_not_bring_back_a_return_from_the_draft()
+    {
+        var incident = Pending();
+        incident.ReturnReport(incident.PendingReview!.Id, Ctx(Sergeant), Authors(Officer), "Fix the time");
+        incident.Open(Ctx(Officer), Lifecycle());              // approval turned off meanwhile
+        incident.Close(Ctx(Officer), Lifecycle());
+        incident.Reopen("Correction", Ctx(Sergeant), LockTimeout, approvalRequired: true);
+        incident.SubmitForReview(Ctx(Officer), 0, 0, LockTimeout);
+
+        incident.WithdrawReview(incident.PendingReview!.Id, Ctx(Officer));
+
+        Assert.Equal(ReviewStatuses.Reopened, incident.ReviewStatus);
+    }
+
+    [Fact]
     public void A_reviewer_cannot_withdraw_someone_elses_submission()
     {
         var incident = Pending();

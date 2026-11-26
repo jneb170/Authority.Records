@@ -216,8 +216,11 @@ public sealed partial class Incident
     // (reopened or amended) still needs approval. Withdrawn submissions are skipped, the one just withdrawn too.
     private string StatusBeforeSubmit()
     {
+        // Only this round of review counts: for an opened report, the submissions since it was last reopened, so a
+        // draft-era return is not brought back on a reopened report.
+        var since = Status == RecordStatus.Draft ? null : ReopenedAtUtc;
         var previous = _reviews
-            .Where(r => !r.IsPending && r.Outcome != ReviewOutcomes.Withdrawn)
+            .Where(r => !r.IsPending && r.Outcome != ReviewOutcomes.Withdrawn && (since == null || r.SubmittedAtUtc >= since))
             .MaxBy(r => r.SubmittedAtUtc);
         if (previous?.Outcome == ReviewOutcomes.Returned)
             return ReviewStatuses.Returned;

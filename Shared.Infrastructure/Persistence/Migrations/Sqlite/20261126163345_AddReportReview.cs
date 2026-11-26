@@ -140,12 +140,14 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                 name: "IX_IncidentReviews_Outcome_SubmittedAtUtc",
                 table: "IncidentReviews",
                 columns: new[] { "Outcome", "SubmittedAtUtc" });
-            // Report authors (who may not approve): changes before this release were not tracked, so each report's
-            // last modifier other than its creator is recorded as a contributor.
+            // Report authors (who may not approve): changes before this release were not tracked, so each draft's
+            // last modifier other than its creator is recorded as a contributor. Only drafts: on an opened report the
+            // last modifier may only have opened or closed it, which is not authorship, and an opened report's
+            // contributors only count again after a reopen, from when this release tracks them.
             migrationBuilder.Sql(
                 "INSERT INTO IncidentContributors (Id, JurisdictionId, AgencyId, IncidentId, UserId, LastChangedAtUtc) " +
                 "SELECT (SELECT upper(substr(h,1,8)||'-'||substr(h,9,4)||'-'||substr(h,13,4)||'-'||substr(h,17,4)||'-'||substr(h,21,12)) FROM (SELECT hex(randomblob(16)) || substr(i.Id, 1, 0) AS h)), i.JurisdictionId, i.AgencyId, i.Id, i.ModifiedBy, COALESCE(i.ModifiedAt, i.CreatedAt) " +
-                "FROM Incidents i WHERE i.ModifiedBy IS NOT NULL AND i.ModifiedBy <> i.CreatedBy AND i.ModifiedBy <> '00000000-0000-0000-0000-000000000000';");
+                "FROM Incidents i WHERE i.Status = 0 AND i.ModifiedBy IS NOT NULL AND i.ModifiedBy <> i.CreatedBy AND i.ModifiedBy <> '00000000-0000-0000-0000-000000000000';");
         }
 
         /// <inheritdoc />
