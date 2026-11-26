@@ -16,6 +16,22 @@ public sealed class AuditDisplayNameCache(TimeProvider? clock = null)
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
     private readonly ConcurrentDictionary<Guid, (string? Name, DateTimeOffset At)> _names = new();
 
+    /// <summary>True when <paramref name="userId"/>'s name (or that there is none) was looked up recently.</summary>
+    public bool TryGetCached(Guid? userId, out string? name)
+    {
+        name = null;
+        if (userId is not { } id)
+            return true;
+
+        if (_names.TryGetValue(id, out var cached) && _clock.GetUtcNow() - cached.At < Lifetime)
+        {
+            name = cached.Name;
+            return true;
+        }
+
+        return false;
+    }
+
     public async Task<string?> GetAsync(Guid? userId, IUserLookupService? lookup, CancellationToken cancellationToken)
     {
         if (userId is not { } id || lookup is null)
