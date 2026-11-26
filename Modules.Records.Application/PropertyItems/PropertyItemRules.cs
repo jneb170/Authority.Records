@@ -108,10 +108,11 @@ internal static class PropertyItemRules
     /// The guards on a correction that depend on the item's reports: an item can be made not
     /// identifiable only while every report it is on is one report of the entering agency (D6),
     /// it can stop being drugs only while no report has drug lines for it, and it can become a
-    /// vehicle only while no report records more than one of it.
+    /// vehicle only while no report records more than one of it. What a report says is its agency's only, so a
+    /// refusal over another agency's report says no more than that a report depends on the item as it is.
     /// </summary>
     public static async Task EnsureCorrectionFitsReportsAsync(
-        IApplicationDbContext db, PropertyItem item, PropertyItemDetails next, CancellationToken cancellationToken)
+        IApplicationDbContext db, PropertyItem item, PropertyItemDetails next, Guid editorAgencyId, CancellationToken cancellationToken)
     {
         if (item.IsIdentifiable && !next.IsIdentifiable)
         {
@@ -125,16 +126,24 @@ internal static class PropertyItemRules
         }
 
         if (item.IsDrugs && next.PropertyDescriptionCode?.Trim() != NibrsCodes.PropertyDrugs
-            && await AllLinkedInvolvements(db, item.Id).AnyAsync(x => x.DrugLines.Any(), cancellationToken))
-            throw new InvalidOperationException(
-                "Reports list drugs for this item, so its description must stay drugs until those lines are removed.");
+            && await ReportingAgenciesAsync(AllLinkedInvolvements(db, item.Id).Where(x => x.DrugLines.Any()), cancellationToken) is { Count: > 0 } withDrugs)
+            throw new InvalidOperationException(withDrugs.Contains(editorAgencyId)
+                ? "Reports list drugs for this item, so its description must stay drugs until those lines are removed."
+                : AnotherAgencysReport);
 
         if (!NibrsCodes.MotorVehicleDescriptions.Contains(item.PropertyDescriptionCode)
             && next.PropertyDescriptionCode?.Trim() is { } nextCode && NibrsCodes.MotorVehicleDescriptions.Contains(nextCode)
-            && await AllLinkedInvolvements(db, item.Id).AnyAsync(x => x.Quantity > 1, cancellationToken))
-            throw new InvalidOperationException(
-                "A report records more than one of this item, and a vehicle is one item per vehicle, so it cannot be described as a vehicle.");
+            && await ReportingAgenciesAsync(AllLinkedInvolvements(db, item.Id).Where(x => x.Quantity > 1), cancellationToken) is { Count: > 0 } several)
+            throw new InvalidOperationException(several.Contains(editorAgencyId)
+                ? "A report records more than one of this item, and a vehicle is one item per vehicle, so it cannot be described as a vehicle."
+                : AnotherAgencysReport);
     }
+
+    private const string AnotherAgencysReport =
+        "A report this item is on depends on its present description, so it cannot be changed this way.";
+
+    private static async Task<List<Guid>> ReportingAgenciesAsync(IQueryable<PropertyInvolvement> involvements, CancellationToken cancellationToken) =>
+        await involvements.Select(x => x.AgencyId).Distinct().ToListAsync(cancellationToken);
 
     public static string DescriptionLabel(string code) => NibrsCodes.PropertyDescription.MeaningOf(code) ?? code;
 }

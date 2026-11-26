@@ -500,10 +500,34 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(await client.PostAsync(
             $"/api/v1/incidents/{Guid.NewGuid()}/property", new { propertyItemId = item, roleId = stolen }), HttpStatusCode.NotFound)));
 
-        // A save that leaves out isIdentifiable would share an item only its agency sees: required.
+        // A create or a save that leaves out isIdentifiable would share an item only its agency sees: required.
+        var unsaidCreate = await Problem.ReadAsync(await client.PostAsync("/api/v1/property",
+            new { details = new { propertyDescriptionCode = "20", serialNumberState = "None", description = "Cash" } }), HttpStatusCode.BadRequest);
+        Assert.True(unsaidCreate.GetProperty("errors").TryGetProperty("Details.IsIdentifiable", out _), unsaidCreate.GetRawText());
         var unsaid = await Problem.ReadAsync(await client.PutAsync($"/api/v1/property/{item}",
             new { details = new { propertyDescriptionCode = "07", make = "Bose" } }), HttpStatusCode.BadRequest);
         Assert.True(unsaid.GetProperty("errors").TryGetProperty("Details.IsIdentifiable", out _), unsaid.GetRawText());
+    }
+
+    [Fact]
+    public async Task ARepeatLink_IsStillTheCommand_SoARoleThatMayNotWriteRecordsIsRefused()
+    {
+        var agency = Guid.NewGuid();
+        // The agency's supervisors may read records but not write them; its officers keep the defaults.
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Supervisor,
+            RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.RecordsWrite).ToArray());
+        var stolen = await host.AddPicklistItemAsync(agency, PicklistTypes.PropertyInvolvementRole, "7", "Stolen");
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var incident = await CreateIncidentAsync(officer);
+        var item = await CreateItemAsync(officer, Unique("Canon"), Serial());
+        await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{incident}/property", new { propertyItemId = item, roleId = stolen }),
+            HttpStatusCode.Created);
+
+        using var reader = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        Assert.Single((await JsonAsync(await reader.GetAsync($"/api/v1/incidents/{incident}/property"))).EnumerateArray());
+
+        var repeat = await reader.PostAsync($"/api/v1/incidents/{incident}/property", new { propertyItemId = item, roleId = stolen });
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(repeat, HttpStatusCode.Forbidden)));
     }
 
     [Fact]
@@ -518,13 +542,11 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
             RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.PropertyRead).ToArray());
         using var writer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, noRead));
 
-        // A match is still a 409, with the candidates' ids only.
+        // A match is still a 409, with no candidates: the caller cannot review them, so cannot create past them.
         var duplicate = await Problem.ReadAsync(await writer.PostAsync("/api/v1/property", Item("Garmin", serial)), HttpStatusCode.Conflict);
         Assert.Equal("property.possible-duplicate", Problem.Code(duplicate));
-        var match = Assert.Single(duplicate.GetProperty("matches").EnumerateArray());
-        Assert.Equal(existing, match.GetProperty("propertyItemId").GetGuid());
-        Assert.False(match.TryGetProperty("recordNumber", out _), duplicate.GetRawText());
-        Assert.False(match.TryGetProperty("evidence", out _), duplicate.GetRawText());
+        Assert.Empty(duplicate.GetProperty("matches").EnumerateArray());
+        Assert.DoesNotContain(existing.ToString(), duplicate.GetRawText());
 
         var create = await writer.PostAsync("/api/v1/property", Item(Unique("Sony"), Serial()));
         var created = await JsonAsync(create, HttpStatusCode.Created);

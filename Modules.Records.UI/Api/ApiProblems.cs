@@ -5,6 +5,7 @@ using FluentValidation;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Common.Exceptions;
+using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Configurations.Transfer;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
@@ -218,18 +219,17 @@ public static class ApiProblems
     /// create again naming every candidate in <c>reviewedMatchItemIds</c>, and with <c>notDuplicateReason</c> when
     /// <c>reasonRequired</c> (<c>reasonMissing</c>: every candidate was reviewed, the reason was not given). Nothing was saved.
     /// </summary>
-    /// <param name="idsOnly">For a caller whose roles may add property but not read the index: the candidates' ids
-    /// only (to name in <c>reviewedMatchItemIds</c>), without their numbers, descriptions or evidence.</param>
-    public static IResult PossibleDuplicate(PossibleDuplicatePropertyException duplicate, bool idsOnly = false) =>
+    /// <param name="withheld">For a caller whose roles may add property but not read the index: no candidates at all.
+    /// Such a caller cannot review a match, so cannot name it in <c>reviewedMatchItemIds</c> either; someone who may
+    /// read the index adds the item.</param>
+    public static IResult PossibleDuplicate(PossibleDuplicatePropertyException duplicate, bool withheld = false) =>
         Problem(StatusCodes.Status409Conflict, PropertyPossibleDuplicateCode, "Possible duplicate property item",
-            idsOnly
-                ? "This item may already be in the property index. Your roles may not read the index: ask someone who can to check the matches."
+            withheld
+                ? "This item may already be in the property index. Your roles may not read the index, so someone who can must review the matches and add it."
                 : duplicate.Message,
             new Dictionary<string, object?>
             {
-                ["matches"] = idsOnly
-                    ? duplicate.Matches.Select(m => new { m.PropertyItemId }).ToList()
-                    : duplicate.Matches,
+                ["matches"] = withheld ? Array.Empty<PropertyMatchCandidateDto>() : duplicate.Matches,
                 ["reasonRequired"] = duplicate.ReasonRequired,
                 ["reasonMissing"] = duplicate.ReasonMissing,
             });
@@ -238,20 +238,21 @@ public static class ApiProblems
         "Something went wrong", "The request failed on the server. Quote the trace id if you report it.");
 
     /// <summary>
-    /// Handlers throw <see cref="InvalidOperationException"/> with a message written for the user (the UI shows it).
-    /// Only those are passed on: one thrown by the framework (EF Core, the container) may name internals.
-    /// </summary>
-    /// <summary>
-    /// A handler's "Location record not found." about a record the body names (a place or owner on a report's
-    /// property, the item to link), once the endpoint has made sure the route's own record is there: a 422, so a
-    /// client does not take the record the route addresses for gone. Null for any other exception.
+    /// A handler's "Location record not found." about a record other than the one the route addresses (a place or
+    /// owner named in the body, the item to link, or the item a report's copy is refreshed from), once the endpoint
+    /// has made sure the route's own record is there: a 422, so a client does not take that record for gone. Null for
+    /// any other exception.
     /// </summary>
     public static IResult? ForReferencedRecord(Exception exception) =>
         exception is InvalidOperationException && IsOurs(exception) && IsNotFound(exception)
             ? Problem(StatusCodes.Status422UnprocessableEntity, "refused", "Refused",
-                $"{exception.Message} Check the ids in the request body.")
+                $"{exception.Message} The record the route names is there; check the other records the request refers to.")
             : null;
 
+    /// <summary>
+    /// Handlers throw <see cref="InvalidOperationException"/> with a message written for the user (the UI shows it).
+    /// Only those are passed on: one thrown by the framework (EF Core, the container) may name internals.
+    /// </summary>
     private static bool IsOurs(Exception exception) => RequestExceptionClassifier.IsOurs(exception);
 
     /// <summary>

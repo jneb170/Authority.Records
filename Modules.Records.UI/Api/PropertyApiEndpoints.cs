@@ -48,7 +48,7 @@ public static class PropertyApiEndpoints
             .WithSummary("One page of the jurisdiction's property index, filtered and sorted")
             .WithDescription($"Every filter is optional. propertyDescriptionCode (NIBRS DE 15) and articleTypeCode (NCIC) are exact; make, model "
                 + $"and descriptionContains are contains, ignoring case. ownerNameId lists the items your agency's reports name that owner on. "
-                + $"identifiableOnly (default true) false adds your agency's own items that cannot be told apart. No serial or owner-applied "
+                + $"identifiableOnly (default true) false adds your agency's own items that cannot be told apart, as an ownerNameId search always does. No serial or owner-applied "
                 + $"number filter: search those with POST /property/matches or /property/serial-search. "
                 + $"pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400.");
         property.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<PropertyItemDto>()
@@ -73,8 +73,8 @@ public static class PropertyApiEndpoints
             .WithDescription("A strong match with an existing item is a 409 (property.possible-duplicate) listing the candidates, under the "
                 + "agency's PropertyDuplicateMatch setting; send again naming every candidate in reviewedMatchItemIds, and with "
                 + "notDuplicateReason when reasonRequired. A role that may add property but not read the index gets the record number "
-                + "only, and in a 409 the candidates' ids only.");
-        property.MapPut("/{id:guid}", SaveAsync).Produces<UpdatePropertyItemDetailsResult>()
+                + "only, and a 409 with no candidates: someone who may read the index reviews the matches.");
+        property.MapPut("/{id:guid}", SaveAsync).Produces<UpdatePropertyItemDetailsResult>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Save the item's details (requires the lock while someone else may hold it); 200 with the fields that changed and the cross-references")
             .WithDescription("Replaces every field in details; a field left out is cleared. A match never refuses a save: when the serial, "
                 + "owner-applied number, make or description changed, the item's candidates come back as crossReferences. isIdentifiable "
@@ -82,7 +82,7 @@ public static class PropertyApiEndpoints
         property.MapDelete("/{id:guid}", DeleteAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Delete the item (it can be restored)")
             .WithDescription("Refused while the item is on any agency's report.");
-        property.MapPost("/{id:guid}/restore", RestoreAsync).Produces<IReadOnlyList<PropertyMatchCandidateDto>>()
+        property.MapPost("/{id:guid}/restore", RestoreAsync).Produces<IReadOnlyList<PropertyMatchCandidateDto>>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Restore a deleted item; 200 with its cross-references")
             .WithDescription("While it was deleted the same item may have been entered again; the candidates say so. A role that may "
                 + "delete property but not read the index gets a 204.");
@@ -174,47 +174,43 @@ public static class PropertyApiEndpoints
         }
         catch (PossibleDuplicatePropertyException duplicate)
         {
-            return ApiProblems.PossibleDuplicate(duplicate, idsOnly: !await CanReadAsync(sender, ct));
+            // The candidates only for a caller who may read them: one who may not cannot review a match.
+            var readable = duplicate.Matches.Count == 0
+                || await ReadAsync(duplicate.Matches[0].PropertyItemId, sender, ct) is not null;
+            return ApiProblems.PossibleDuplicate(duplicate, withheld: !readable);
         }
 
         // A role that may add property but not read the index gets the new record number only, as the other areas
         // answer: the cross-references are the index's.
-        return await CanReadAsync(sender, ct)
+        return await ReadAsync(result.Id, sender, ct) is not null
             ? TypedResults.Created(links.GetPathByName(http, GetRouteName, new { id = result.Id }), result)
             : TypedResults.Created((string?)null, new CreatedRecordResponse(result.RecordNumber));
     }
 
     private static async Task<IResult> SaveAsync(Guid id, UpdatePropertyItemRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        WithoutBodyUnlessReadable(await ApiRecordWrites.SendAsync(request.ToCommand(id), Locked(id, sender), sender, users, user, ct),
-            await CanReadAsync(sender, ct));
+        await WithoutBodyUnlessReadableAsync(id, await ApiRecordWrites.SendAsync(request.ToCommand(id), Locked(id, sender), sender, users, user, ct), sender, ct);
 
     private static Task<IResult> DeleteAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ApiRecordWrites.SendAsync(new SoftDeletePropertyItemCommand(id), Locked(id, sender), sender, users, user, ct);
 
     private static async Task<IResult> RestoreAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        WithoutBodyUnlessReadable(await ApiRecordWrites.SendAsync(new RestorePropertyItemCommand(id), Locked(id, sender), sender, users, user, ct),
-            await CanReadAsync(sender, ct));
+        await WithoutBodyUnlessReadableAsync(id, await ApiRecordWrites.SendAsync(new RestorePropertyItemCommand(id), Locked(id, sender), sender, users, user, ct), sender, ct);
 
     /// <summary>
-    /// Whether the caller's roles may read the property index (agencies edit their roles, so one may write or delete
-    /// property without reading it). The probe is the item read itself, for an id no item has.
+    /// The item read back after a write, or null when the caller's roles may write property but not read it
+    /// (agencies edit their roles). The read is the item's own, as the other areas read back their records.
     /// </summary>
-    private static async Task<bool> CanReadAsync(ISender sender, CancellationToken ct)
-    {
-        try
-        {
-            await sender.Send(new GetPropertyItemByIdQuery(Guid.Empty), ct);
-            return true;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return false;
-        }
-    }
+    private static Task<PropertyItemDto?> ReadAsync(Guid id, ISender sender, CancellationToken ct) =>
+        ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetPropertyItemByIdQuery(id), ct));
 
-    /// <summary>A save's or restore's 200 carries the index's cross-references: a 204 for a caller who may not read them.</summary>
-    private static IResult WithoutBodyUnlessReadable(IResult result, bool canRead) =>
-        !canRead && result is IStatusCodeHttpResult { StatusCode: StatusCodes.Status200OK } ? TypedResults.NoContent() : result;
+    /// <summary>
+    /// A save's or restore's 200 carries the index's cross-references: once the write has succeeded, the item is read
+    /// back, and a caller who may not read it gets a 204. Any refusal is answered as it is.
+    /// </summary>
+    private static async Task<IResult> WithoutBodyUnlessReadableAsync(Guid id, IResult result, ISender sender, CancellationToken ct) =>
+        result is IStatusCodeHttpResult { StatusCode: StatusCodes.Status200OK } && await ReadAsync(id, sender, ct) is null
+            ? TypedResults.NoContent()
+            : result;
 
     private static Task<IResult> AcquireLockAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ApiRecordWrites.SendAsync(new AcquirePropertyItemLockCommand(id), Locked(id, sender), sender, users, user, ct);
@@ -240,19 +236,20 @@ public static class PropertyApiEndpoints
 
     private static async Task<IResult> LinkToIncidentAsync(Guid id, LinkPropertyRequest request, ISender sender, CancellationToken ct)
     {
-        // Read first, so that a missing incident is the route's 404 and an item already there in that role is told
-        // apart from a new entry (the command answers the existing entry's id without applying the facts).
+        // Read first, so that a missing incident is the route's 404 and the entries already there are known. The command
+        // is always sent, so its permissions, report status rules and audit apply to a repeat as to a new link; it
+        // answers the existing entry's id, without applying the facts, when the item is already there in that role.
         var property = await sender.Send(new GetReportPropertyQuery(InvolvementOwnerTypes.Incident, id), ct);
         if (property is null)
             return ApiProblems.NotFound("incident");
-        if (property.FirstOrDefault(p => p.PropertyItemId == request.PropertyItemId && p.RoleId == request.RoleId) is { } existing)
-            return TypedResults.Ok(new LinkPropertyResponse(existing.InvolvementId, LinkedToExisting: true));
 
         return await ReferencingAsync(async () =>
         {
             var involvementId = await sender.Send(request.ToCommand(InvolvementOwnerTypes.Incident, id), ct);
             // No route reads one entry: the entry is on the incident's property list, which has no Location to give.
-            return TypedResults.Created((string?)null, new LinkPropertyResponse(involvementId, LinkedToExisting: false));
+            return property.Any(p => p.InvolvementId == involvementId)
+                ? TypedResults.Ok(new LinkPropertyResponse(involvementId, LinkedToExisting: true))
+                : TypedResults.Created((string?)null, new LinkPropertyResponse(involvementId, LinkedToExisting: false));
         });
     }
 
@@ -349,7 +346,7 @@ public static class PropertyApiEndpoints
 /// <param name="Make">Contained in the make, ignoring case.</param>
 /// <param name="Model">Contained in the model, ignoring case.</param>
 /// <param name="DescriptionContains">Contained in the description, ignoring case.</param>
-/// <param name="IdentifiableOnly">True (the default): identifiable items only. False adds your agency's own items that cannot be told apart.</param>
+/// <param name="IdentifiableOnly">True (the default): identifiable items only. False adds your agency's own items that cannot be told apart; a search by <paramref name="OwnerNameId"/> always adds them.</param>
 /// <param name="OwnerNameId">Items your agency's reports name this owner on (a name id).</param>
 /// <param name="Sort">One of <see cref="PropertyListSortFields"/>: num (the default), description, make, created.</param>
 /// <param name="Page">1-based. A page past the last returns the last page.</param>

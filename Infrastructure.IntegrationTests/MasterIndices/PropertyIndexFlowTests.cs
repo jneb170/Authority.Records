@@ -28,6 +28,7 @@ public sealed class PropertyIndexFlowTests : MasterIndexHarness
     private static PropertyItemDetailsInput Laptop(string serial = "C02XK1234", string make = "Apple") => new()
     {
         PropertyDescriptionCode = "07",
+        IsIdentifiable = true,
         Make = make,
         Model = "MacBook Pro",
         SerialNumberState = PropertySerialStates.Known,
@@ -278,6 +279,7 @@ public sealed class PropertyIndexFlowTests : MasterIndexHarness
         var pistol = new PropertyItemDetailsInput
         {
             PropertyDescriptionCode = "13",
+            IsIdentifiable = true,
             SerialNumberState = PropertySerialStates.Known,
             SerialNumber = "BXYZ123",
             GunMakeCode = "GLC",

@@ -635,74 +635,16 @@ public sealed record ImportConfigurationRequest(
 /// <summary>
 /// A save of a property item (roadmap 1.10), sent while holding its lock when someone else may hold it. Like every
 /// save it replaces every field of <see cref="Details"/>: a field left out is cleared (<c>serialNumberState</c> left
-/// out is <c>Unknown</c>). <c>isIdentifiable</c> is required: left out it would make an item only its agency sees
-/// (cash, loose drugs) one every agency in the jurisdiction sees. Errors are keyed <c>Details.SerialNumber</c>, as
-/// the body nests them.
+/// out is <c>Unknown</c>), and <c>isIdentifiable</c> is required, as on a create. Errors are keyed
+/// <c>Details.SerialNumber</c>, as the body nests them.
 /// </summary>
-public sealed record UpdatePropertyItemRequest(PropertyItemDetailsRequest? Details)
+public sealed record UpdatePropertyItemRequest(PropertyItemDetailsInput? Details)
 {
-    public UpdatePropertyItemDetailsCommand ToCommand(Guid propertyItemId)
-    {
-        if (Details is { IsIdentifiable: null })
-            throw new FluentValidation.ValidationException([new FluentValidation.Results.ValidationFailure(
-                "Details.IsIdentifiable", "Say whether the item can be told apart from others like it.")]);
-        // Details left out: the command's validator answers it, keyed Details.
-        return new(propertyItemId, Details?.ToDetails()!);
-    }
+    // Details left out: the command's validator answers it, keyed Details.
+    public UpdatePropertyItemDetailsCommand ToCommand(Guid propertyItemId) => new(propertyItemId, Details!);
 
     // The serial and owner-applied numbers stay out of logs.
     public override string ToString() => nameof(UpdatePropertyItemRequest);
-}
-
-/// <summary>
-/// The fields of a property item as a save sends them: <see cref="PropertyItemDetailsInput"/>, with
-/// <see cref="IsIdentifiable"/> required. Codes, not picklist ids (the item is shared by the jurisdiction's agencies).
-/// </summary>
-/// <param name="PropertyDescriptionCode">NIBRS DE 15 code. Required.</param>
-/// <param name="IsIdentifiable">Whether the item can be told apart from others like it. Required.</param>
-/// <param name="SerialNumberState">Known, None or Unknown (the default). The serial is kept only when Known.</param>
-public sealed record PropertyItemDetailsRequest(
-    string? PropertyDescriptionCode = null,
-    bool? IsIdentifiable = null,
-    string? ArticleTypeCode = null,
-    string? Make = null,
-    string? Model = null,
-    string? SerialNumberState = null,
-    string? SerialNumber = null,
-    string? OwnerAppliedNumber = null,
-    string? Color = null,
-    string? Size = null,
-    string? Description = null,
-    string? GunTypeCode = null,
-    string? GunMakeCode = null,
-    string? Caliber = null,
-    decimal? BarrelLength = null,
-    string? Finish = null,
-    string? Importer = null)
-{
-    public PropertyItemDetailsInput ToDetails() => new()
-    {
-        PropertyDescriptionCode = PropertyDescriptionCode ?? string.Empty,
-        IsIdentifiable = IsIdentifiable ?? true,
-        ArticleTypeCode = ArticleTypeCode,
-        Make = Make,
-        Model = Model,
-        SerialNumberState = SerialNumberState ?? PropertySerialStates.Unknown,
-        SerialNumber = SerialNumber,
-        OwnerAppliedNumber = OwnerAppliedNumber,
-        Color = Color,
-        Size = Size,
-        Description = Description,
-        GunTypeCode = GunTypeCode,
-        GunMakeCode = GunMakeCode,
-        Caliber = Caliber,
-        BarrelLength = BarrelLength,
-        Finish = Finish,
-        Importer = Importer,
-    };
-
-    // The serial and owner-applied numbers stay out of logs.
-    public override string ToString() => nameof(PropertyItemDetailsRequest);
 }
 
 /// <summary>
