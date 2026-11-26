@@ -196,7 +196,7 @@ Short version of the market research behind this roadmap (sources at the end):
 
 | ID | Feature | Tier | Effort | Value | Status |
 |---|---|---|---|---|---|
-| 0.x | Open defects: #124, #132, #134, #210, #211 | 0 | S each | 4 | Five open: three partly fixed, two follow-ups from #196 |
+| 0.x | Open defects: #134, #210, #211 | 0 | S each | 4 | Three open: one step left on #134, one owner decision on #210, #211 parked |
 | 0.1 | Always-on public demo: automatic rollback, uptime alerts, nightly reset, feature switches, landing page | 0 | M | 4 | In progress: health endpoint, automatic rollback, hourly check and nightly reset done |
 | 1.1 | Supervisor report review and approval | 1 | M | 5 | Not built |
 | 1.2 | NIBRS completion: clearance, arrestee, Group B, Texas segments, resubmission | 1 | L | 5 | Partly in #181 |
@@ -282,18 +282,17 @@ Short version of the market research behind this roadmap (sources at the end):
 
 Fix these before demonstrating to an agency. An evaluator who finds an empty incident that
 can be closed or a citation issued without a court date will stop looking at features.
-Nine of the twelve defects first listed here are fixed and closed (#123, #126, #127, #128,
-#129, #130, #131, #133 and #135). The three still open are partly fixed, and #210 and #211
-are follow-ups the owner agreed in #196. #211 is parked work, kept here so it is not lost;
-it blocks no demonstration. Each row says what is left; the issue's latest status comment
-has the detail.
+Eleven of the twelve defects first listed here are fixed and closed (#123, #124, #126,
+#127, #128, #129, #130, #131, #132, #133 and #135). #134 has one step left, which waits on
+a deploy. #210 and #211 are follow-ups the owner agreed in #196: #210 waits on an owner
+decision, and #211 is parked work, kept here so it is not lost. Neither blocks a
+demonstration. Each row says what is left; the issue's latest status comment has the
+detail.
 
 | Issue | Problem | What is left | Why it matters |
 |---|---|---|---|
-| [#124](https://github.com/jneb170/Authority.Records/issues/124) | Citations could be issued without court, officer, statute or appearance date; the PDF truncated the offense | A way to record that the defendant demanded an earlier hearing, so the 10-day appearance warning can be cleared. Deferred by the owner: a "traffic citation" flag in place of the floor on every citation | A citation is a legal document |
-| [#132](https://github.com/jneb170/Authority.Records/issues/132) | Accessibility and phone layout problems | Running the axe-core crawl (`scripts/demo-browser/a11y.js`) on pull requests and failing on violations beyond its baseline | Public-sector procurement often requires accessibility; feeds 1.23 |
 | [#134](https://github.com/jneb170/Authority.Records/issues/134) | Time handling inconsistencies and daylight-saving ambiguity | Step 5 of `Documents/time-handling-decision.md`: dropping the old wall-clock columns once a deploy snapshot holds the finished backfill. Steps 1 to 4 (zone labels, the UTC, offset and zone columns, the backfill, and the daylight-saving prompts) are done | NIBRS dates, deadlines and statistics depend on it |
-| [#210](https://github.com/jneb170/Authority.Records/issues/210) | Charge catalog follow-ups from #196 | A Class C row for refusing to identify after arrest (PC 38.02(a)), and rows for specific fraud statutes in place of the generic Fraud row, which is retired rather than deleted | Every NIBRS item depends on correct codes |
+| [#210](https://github.com/jneb170/Authority.Records/issues/210) | Charge catalog follow-ups from #196 | An owner decision on a Class C row for refusing to identify after arrest (PC 38.02(a)): the DPS list has no code for it, so it would be an agency-defined row (the generic `48999999 OBSTRUCT POLICE CLASS C` is a local agency choice). The fraud statutes are done: the generic Fraud row is retired, and rows for PC 32.31 and 32.51(c)(1) replace it | Every NIBRS item depends on correct codes |
 | [#211](https://github.com/jneb170/Authority.Records/issues/211) | Deferred from #196: rename `Charge.UcrCode`, a search-first Names list, keyset paging | Nothing to do yet: each waits for other work (1.26, a real agency's data, 3.2) | Bundled so none is lost |
 
 ### 0.1 Always-on public demo
@@ -491,6 +490,9 @@ audit logs.
 **Scope.**
 - Audit record views (at least for restricted and person records), searches with their
   criteria, exports, prints, sign-in success and failure, and permission changes.
+- Audit changes to a citation's offense details, which raise no domain event today: the
+  court appearance time, and the earlier-hearing demand that waives the minimum days to
+  appearance (#219).
 - Make audit tamper-evident (for example a hash chain), and alert if audit writing fails.
 - Set a stated audit retention, and keep cleanup jobs away from audit tables.
 - An audit search screen for the agency's security officer, filtered by user, record and
@@ -836,7 +838,7 @@ screening questions, release, and Texas magistration and release-deadline timers
 
 ### 1.23 Field-usable layout on tablets and phones
 
-Effort M · Value 4 · Status: desktop-first; #132 lists phone layout problems · Depends on: builds on #132
+Effort M · Value 4 · Status: desktop-first; #132 (closed) fixed labels and landmarks, shows lists as cards on phones, made the save bar sticky, and runs the accessibility crawl at desktop and phone width on every pull request · Depends on: builds on #132
 
 Every entry screen usable on an in-car laptop or tablet: touch-sized controls, no
 horizontal scroll, fast keyboard paths kept. This is online-only; offline is 3.10 and
