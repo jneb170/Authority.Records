@@ -88,7 +88,13 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var officer = await host.CreateUserAsync(RoleNames.Officer);
         using var client = await host.SignedInAsync(officer);
 
-        var response = await client.PostAsync("/api/v1/incidents", new { description = new string('x', 501), cfsNum = new string('9', 31) });
+        var response = await client.PostAsync("/api/v1/incidents", new
+        {
+            description = new string('x', 501),
+            cfsNum = new string('9', 31),
+            incidentNum = new string('1', 31),
+            localNum = new string('2', 31),
+        });
 
         var problem = await Problem.ReadAsync(response, HttpStatusCode.BadRequest);
         Assert.Equal("validation", Problem.Code(problem));
@@ -96,6 +102,34 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         // The property names and messages CreateIncidentCommandValidator gives the UI.
         Assert.Equal("Description must not exceed 500 characters.", errors.GetProperty("Details.Description")[0].GetString());
         Assert.Equal("CFSNum must not exceed 30 characters.", errors.GetProperty("Details.CFSNum")[0].GetString());
+        Assert.Equal("IncidentNum must not exceed 30 characters.", errors.GetProperty("Details.IncidentNum")[0].GetString());
+        Assert.Equal("LocalNum must not exceed 30 characters.", errors.GetProperty("Details.LocalNum")[0].GetString());
+    }
+
+    [Fact]
+    public async Task Save_WithTooLongNumbers_Returns400WithTheValidatorsFieldErrors()
+    {
+        // The page's inputs stop at 30 characters; a client is not behind them, so the validator checks (not the database).
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = await host.SignedInAsync(officer);
+        var id = await CreateIncidentAsync(client);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
+
+        var response = await client.PutAsync($"/api/v1/incidents/{id}", new
+        {
+            incidentNum = new string('1', 31),
+            localNum = new string('2', 31),
+            cfsNum = new string('3', 31),
+            description = new string('x', 50_001),
+        });
+
+        var problem = await Problem.ReadAsync(response, HttpStatusCode.BadRequest);
+        Assert.Equal("validation", Problem.Code(problem));
+        var errors = problem.GetProperty("errors");
+        Assert.Equal("IncidentNum must not exceed 30 characters.", errors.GetProperty("Details.IncidentNum")[0].GetString());
+        Assert.Equal("LocalNum must not exceed 30 characters.", errors.GetProperty("Details.LocalNum")[0].GetString());
+        Assert.Equal("CFSNum must not exceed 30 characters.", errors.GetProperty("Details.CFSNum")[0].GetString());
+        Assert.Equal("Description must not exceed 50000 characters.", errors.GetProperty("Details.Description")[0].GetString());
     }
 
     [Fact]

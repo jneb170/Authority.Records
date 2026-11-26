@@ -17,6 +17,12 @@ public sealed record IncidentDetails
     /// </summary>
     public const int MaxDescriptionLength = 50_000;
 
+    /// <summary>
+    /// Upper bound on the incident, CFS and local numbers, as the incident pages' inputs allow. The CFS and local
+    /// number columns hold 30 characters.
+    /// </summary>
+    public const int MaxNumberLength = 30;
+
     public required string IncidentNum { get; init; }
     public required string LocalNum { get; init; }
     public          string Description { get; init; } = string.Empty;
@@ -30,8 +36,8 @@ public sealed record IncidentDetails
         if (string.IsNullOrWhiteSpace(IncidentNum))
             throw new DomainException("incident.incidentnum.empty", "IncidentNum is required.");
 
-        if(CFSNum.Length > 30)
-            throw new DomainException("incident.cfsnum.length", "CFSNum must not exceed 30 characters.");
+        if (CFSNum.Length > MaxNumberLength)
+            throw new DomainException("incident.cfsnum.length", $"CFSNum must not exceed {MaxNumberLength} characters.");
 
         if (Description.Length > MaxDescriptionLength)
             throw new DomainException(
