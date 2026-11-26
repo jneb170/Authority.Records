@@ -137,6 +137,38 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task An_arrest_of_a_juvenile_is_marked_though_the_printer_cannot_read_names_or_incidents()
+    {
+        // The marking is decided from the linked name and the primary incident though the printer holds neither
+        // name.read nor incident.read; nothing of either prints.
+        var nameId = await CreateNameAsync("Printhidden", "Lou", new DateTime(2010, 6, 1));
+        var arrest = new Arrest(JurisdictionId, AgencyA, nameId, new DateTime(2025, 7, 1, 10, 0, 0), "AR-PRINTHID", null);
+        // Seventeen (an adult in Texas) at the arrest, sixteen when the incident occurred.
+        var conductName = await CreateNameAsync("Printconduct", "Max", DateTime.Today.AddYears(-17).AddDays(-20));
+        var incidentId = await CreateIncidentAsync(number: "26-PRINTHID");
+        Arrest conduct;
+        await using (var db = CreateDb())
+        {
+            var incident = await db.Incidents.SingleAsync(i => i.Id == incidentId);
+            var context = new Modules.Records.Domain.Common.Implementations.UserModificationContext(UserA);
+            incident.AcquireLock(context, TimeSpan.FromMinutes(5));
+            incident.UpdateDetails(incident.Details, DateTime.SpecifyKind(DateTime.Today.AddDays(-40), DateTimeKind.Utc), context);
+            conduct = new Arrest(JurisdictionId, AgencyA, conductName, DateTime.Today.AddDays(-1).AddHours(9), "AR-PRINTHID2", incidentId);
+            db.Arrests.AddRange(arrest, conduct);
+            await db.SaveChangesAsync();
+        }
+
+        ActWith(Holding(Permissions.RecordsPrint, Permissions.ArrestRead));
+        var report = await Send(new PrintArrestReportCommand(arrest.Id));
+        var byConduct = await Send(new PrintArrestReportCommand(conduct.Id));
+        ActWith(null);
+
+        Assert.True(report.Header.ContainsJuvenile);
+        Assert.EndsWith("Contains juvenile information.", report.Header.Marking);
+        Assert.True(byConduct.Header.ContainsJuvenile);
+    }
+
+    [Fact]
     public async Task A_case_prints_by_its_own_id_or_its_incidents_record_number()
     {
         var incidentId = await CreateIncidentAsync(number: "26-PRINT06");

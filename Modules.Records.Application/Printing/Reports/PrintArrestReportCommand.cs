@@ -90,9 +90,9 @@ public sealed class PrintArrestReportHandler(
         // Marked juvenile by the export's fail-safe rule: either known date of birth (the snapshot, else the linked
         // name's), at the arrest or at the primary incident's occurred date.
         var facts = new Export.LinkedRecordFacts(db);
-        await facts.LoadAsync([arrest.NameId], [arrest.PrimaryIncidentId], cancellationToken);
+        await facts.LoadAsync([arrest.NameId], [], cancellationToken, [arrest.Id]);
         var juvenile = Export.ExportContext.WasJuvenile(
-            [person?.DateOfBirth, facts.BirthOf(arrest.NameId)], [arrest.ArrestedAt.Date, facts.OccurredOn(arrest.PrimaryIncidentId, p.Zone)],
+            [person?.DateOfBirth, facts.BirthOf(arrest.NameId)], [arrest.ArrestedAt.Date, facts.OccurredOnOfArrest(arrest.Id, p.Zone)],
             p.AdultCriminalAge);
         string? location = null;
         if (arrest.LocationId is { } locationId && p.Can(Permissions.LocationRead)
