@@ -5,26 +5,35 @@ namespace Modules.Records.Application.Configurations.Transfer;
 
 /// <summary>
 /// An agency's configuration as a file, for copying a test setup to production or a vendor's starter configuration to an
-/// agency (roadmap 1.26). Holds no ids, users, records, audit or secrets. Version 1 carries the settings section; picklists
-/// and roles follow in a later version of this item.
+/// agency (roadmap 1.26). Holds no ids, users, records, audit or secrets. Each section is optional: a file lists the
+/// sections it holds, and the exporter's permissions decide which those are.
 /// </summary>
 /// <param name="Format">Always <see cref="FormatName"/>.</param>
 /// <param name="Version">The document version; this build reads <see cref="CurrentVersion"/>.</param>
 /// <param name="Sections">What the file holds. Only a listed section can be imported.</param>
 /// <param name="Settings">The agency's stored settings, the required ones always at their effective value. An optional setting that is absent means its default.</param>
+/// <param name="Picklists">The agency's picklists, each with all its items, active or not. A picklist the file leaves out is left as it is.</param>
+/// <param name="Roles">The roles the agency changed from their default permissions. A role the file leaves out means its default.</param>
 public sealed record AgencyConfigurationDocument(
     string Format,
     int Version,
     DateTime ExportedAtUtc,
     ConfigurationSource Source,
     IReadOnlyList<string> Sections,
-    IReadOnlyList<ExportedSetting>? Settings)
+    IReadOnlyList<ExportedSetting>? Settings,
+    IReadOnlyList<ExportedPicklist>? Picklists = null,
+    IReadOnlyList<ExportedRole>? Roles = null)
 {
     public const string FormatName = "authority-records.agency-configuration";
     public const int CurrentVersion = 1;
 
     /// <summary>Most settings a document may hold: every declared setting fits many times over.</summary>
     public const int MaxSettings = 500;
+
+    /// <summary>Most picklists, items in one picklist, and roles a document may hold.</summary>
+    public const int MaxPicklists = 200;
+    public const int MaxPicklistItems = 2000;
+    public const int MaxRoles = 50;
 
     /// <summary>The longest value a file may carry before it is put in stored form (spaces around it included).</summary>
     public const int MaxRawValueLength = 2 * ConfigurationKeys.MaxValueLength;
@@ -35,12 +44,34 @@ public sealed record ConfigurationSource(string? AgencyName, string State);
 
 public sealed record ExportedSetting(string Key, string Value);
 
+/// <param name="Required">Whether a value must be chosen from the picklist where it is used; null leaves the agency's choice.</param>
+/// <param name="Official">An official code table (NCIC, NIBRS): exported for reference, never imported.</param>
+public sealed record ExportedPicklist(string Type, bool? Required, bool Official, IReadOnlyList<ExportedPicklistItem>? Items);
+
+public sealed record ExportedPicklistItem(string Value, string Label, int SortOrder, bool IsActive);
+
+/// <param name="Permissions">Every permission the role holds.</param>
+public sealed record ExportedRole(string Role, IReadOnlyList<string>? Permissions);
+
 /// <summary>The sections a document may hold.</summary>
 public static class ConfigurationSections
 {
     public const string Settings = "settings";
+    public const string Picklists = "picklists";
+    public const string Roles = "roles";
 
-    public static readonly IReadOnlyList<string> All = [Settings];
+    public static readonly IReadOnlyList<string> All = [Settings, Picklists, Roles];
+
+    /// <summary>
+    /// The permission a section needs beyond <see cref="Permissions.AdminConfig"/>, to export it or import it: the one
+    /// that edits it on its own page.
+    /// </summary>
+    public static string? PermissionFor(string section) => section switch
+    {
+        Picklists => Abstractions.Permissions.AdminPicklists,
+        Roles => Abstractions.Permissions.AdminRoles,
+        _ => null,
+    };
 }
 
 /// <summary>The shape every import and preview checks before comparing anything.</summary>
@@ -82,5 +113,47 @@ public sealed class AgencyConfigurationDocumentValidator : AbstractValidator<Age
             .Must(s => s!.Select(x => x.Key).Distinct(StringComparer.Ordinal).Count() == s!.Count)
             .When(d => d.Settings is not null && d.Settings.All(s => s is not null))
             .WithMessage("A setting appears more than once in the file.");
+
+        RuleFor(d => d.Picklists)
+            .NotNull()
+            .When(d => d.Sections?.Contains(ConfigurationSections.Picklists) == true)
+            .WithMessage("The file lists a picklists section but holds no picklists.");
+        RuleFor(d => d.Picklists)
+            .Must(p => p!.Count <= AgencyConfigurationDocument.MaxPicklists)
+            .WithMessage($"A file can hold at most {AgencyConfigurationDocument.MaxPicklists} picklists.")
+            .Must(p => p!.All(ValidPicklist))
+            .WithMessage($"Each picklist needs a type of at most 100 characters and at most {AgencyConfigurationDocument.MaxPicklistItems} items, "
+                + "each with a value of at most 100 characters, a label of at most 200 and an order of 0 or more, and no value twice.")
+            .Must(p => p!.Select(x => x.Type).Distinct(StringComparer.Ordinal).Count() == p!.Count)
+            .WithMessage("A picklist appears more than once in the file.")
+            .When(d => d.Picklists is not null && d.Picklists.All(p => p is not null));
+        RuleFor(d => d.Picklists)
+            .Must(p => p!.All(x => x is not null))
+            .When(d => d.Picklists is not null)
+            .WithMessage("The file holds an empty picklist entry.");
+
+        RuleFor(d => d.Roles)
+            .NotNull()
+            .When(d => d.Sections?.Contains(ConfigurationSections.Roles) == true)
+            .WithMessage("The file lists a roles section but holds no roles.");
+        RuleFor(d => d.Roles)
+            .Must(r => r!.Count <= AgencyConfigurationDocument.MaxRoles)
+            .WithMessage($"A file can hold at most {AgencyConfigurationDocument.MaxRoles} roles.")
+            .Must(r => r!.All(x => x is not null && !string.IsNullOrWhiteSpace(x.Role) && x.Role.Length <= 100
+                && x.Permissions is not null && x.Permissions.Count <= 500
+                && x.Permissions.All(p => !string.IsNullOrWhiteSpace(p) && p.Length <= 100)))
+            .WithMessage("Each role needs a name of at most 100 characters and a list of at most 500 permissions.")
+            .Must(r => r!.Where(x => x is not null).Select(x => x.Role.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() == r!.Count)
+            .WithMessage("A role appears more than once in the file.")
+            .When(d => d.Roles is not null);
     }
+
+    private static bool ValidPicklist(ExportedPicklist p) =>
+        !string.IsNullOrWhiteSpace(p.Type) && p.Type.Length <= 100
+        && p.Items is not null && p.Items.Count <= AgencyConfigurationDocument.MaxPicklistItems
+        && p.Items.All(i => i is not null
+            && !string.IsNullOrWhiteSpace(i.Value) && i.Value.Trim().Length <= 100
+            && !string.IsNullOrWhiteSpace(i.Label) && i.Label.Trim().Length <= 200
+            && i.SortOrder >= 0)
+        && p.Items.Select(i => i.Value.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() == p.Items.Count;
 }

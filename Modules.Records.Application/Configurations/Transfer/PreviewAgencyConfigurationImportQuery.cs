@@ -11,8 +11,10 @@ namespace Modules.Records.Application.Configurations.Transfer;
 /// anything (roadmap 1.26). The document's source never chooses the agency.
 /// </summary>
 /// <param name="ChangeStateAndTimeZone">Take the file's state and time zone. Without it the agency keeps its own, and the other values are checked against its state.</param>
+/// <param name="Sections">The sections to compare; null for every section the file lists. Import with the same sections.</param>
 [RequiresPermission(Permissions.AdminConfig)]
-public sealed record PreviewAgencyConfigurationImportQuery(AgencyConfigurationDocument Document, bool ChangeStateAndTimeZone = false)
+public sealed record PreviewAgencyConfigurationImportQuery(
+    AgencyConfigurationDocument Document, bool ChangeStateAndTimeZone = false, IReadOnlyList<string>? Sections = null)
     : IRequest<ConfigurationImportPreview>;
 
 public sealed class PreviewAgencyConfigurationImportQueryValidator : AbstractValidator<PreviewAgencyConfigurationImportQuery>
@@ -21,6 +23,9 @@ public sealed class PreviewAgencyConfigurationImportQueryValidator : AbstractVal
     {
         RuleFor(q => q.Document).NotNull().WithMessage("Choose a configuration file.");
         RuleFor(q => q.Document).SetValidator(new AgencyConfigurationDocumentValidator()).When(q => q.Document is not null);
+        RuleForEach(q => q.Sections)
+            .Must((q, section) => q.Document?.Sections?.Contains(section) == true)
+            .WithMessage((_, section) => $"The file holds no {section} section.");
     }
 }
 
@@ -44,7 +49,7 @@ public sealed class PreviewAgencyConfigurationImportHandler : IRequestHandler<Pr
     public async Task<ConfigurationImportPreview> Handle(PreviewAgencyConfigurationImportQuery request, CancellationToken cancellationToken)
     {
         var agencyId = _tenantProvider.GetAgencyId();
-        var target = await AgencySettings.ReadAsync(_dbContext, agencyId, cancellationToken);
-        return ConfigurationImportPlan.Build(request.Document, request.ChangeStateAndTimeZone, target, agencyId, _agencyRoles, _currentUser);
+        var target = await ConfigurationTarget.ReadAsync(_dbContext, agencyId, cancellationToken);
+        return ConfigurationImportPlan.Build(request.Document, request.Sections, request.ChangeStateAndTimeZone, target, agencyId, _agencyRoles, _currentUser);
     }
 }

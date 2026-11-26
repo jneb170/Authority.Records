@@ -23,6 +23,9 @@ public enum ImportRowKind
     /// <summary>Stored in the agency but absent from the file, which means the default: the stored value is removed.</summary>
     ResetToDefault,
 
+    /// <summary>A picklist item the agency has but the file leaves out: switched off, never deleted, because records use it.</summary>
+    Deactivate,
+
     /// <summary>Left as it is, with the reason: kept by the application, not a setting the agency stored, not used in the state, or needing a permission the importer lacks.</summary>
     Skipped,
 
@@ -47,6 +50,7 @@ public sealed record ImportRow(
 /// any of them, or the agency's configuration, changed since.
 /// </summary>
 /// <param name="StateOrTimeZoneDiffers">The file's state or time zone is not the agency's. Shown at the top of the preview: they change only when the import says so.</param>
+/// <param name="Sections">The sections compared: those the file lists and the import was asked for. A section the caller may not change is still listed, its rows Skipped.</param>
 /// <param name="CanImport">No row is refused.</param>
 public sealed record ConfigurationImportPreview(
     string BaseFingerprint,
@@ -66,16 +70,43 @@ public sealed record ConfigurationImportPreview(
 /// and the import applies it, so both run exactly the same rules: the setting definitions, the legal floors of the state
 /// the agency will be in, and the per-setting permission.
 /// </summary>
-internal static class ConfigurationImportPlan
+internal static partial class ConfigurationImportPlan
 {
+    /// <param name="sections">The sections to compare; null for every section the file lists.</param>
     public static ConfigurationImportPreview Build(
         AgencyConfigurationDocument document,
+        IReadOnlyCollection<string>? sections,
         bool changeStateAndTimeZone,
-        AgencySettings target,
+        ConfigurationTarget configuration,
+        Guid agencyId,
+        IAgencyRolePermissions roles,
+        ICurrentUserContext? currentUser) =>
+        Plan(document, sections, changeStateAndTimeZone, configuration, agencyId, roles, currentUser).Preview;
+
+    /// <summary>The preview, and the role and picklist changes it describes, for the import to apply.</summary>
+    public static ConfigurationPlan Plan(
+        AgencyConfigurationDocument document,
+        IReadOnlyCollection<string>? sections,
+        bool changeStateAndTimeZone,
+        ConfigurationTarget configuration,
         Guid agencyId,
         IAgencyRolePermissions roles,
         ICurrentUserContext? currentUser)
     {
+        var target = configuration.Settings;
+        // Only a section the file lists is compared, and so only it can be imported.
+        var chosen = (sections ?? document.Sections ?? []).Where(s => document.Sections?.Contains(s) == true)
+            .Distinct(StringComparer.Ordinal).ToList();
+        var rows = new List<ImportRow>();
+
+        // Roles first: the settings are checked against the roles the agency will have (LockTakeoverRoles may name only
+        // roles that edit records).
+        var plannedRoles = new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
+        if (chosen.Contains(ConfigurationSections.Roles))
+            rows.AddRange(MaySection(ConfigurationSections.Roles, currentUser)
+                ?? PlanRoles(document.Roles ?? [], configuration, currentUser, plannedRoles));
+        var rolesAfter = plannedRoles.Count == 0 ? roles : new ProjectedRoles(roles, plannedRoles);
+
         var incoming = (document.Settings ?? []).ToDictionary(s => s.Key, s => s.Value, StringComparer.Ordinal);
         string? Incoming(string key) => incoming.TryGetValue(key, out var v) ? v : null;
 
@@ -85,11 +116,9 @@ internal static class ConfigurationImportPlan
         if (changeStateAndTimeZone && incomingState is not null
             && SettingsCatalog.Get(ConfigurationKeys.AgencyState).Validate(incomingState) is null)
             state = StateProfile.FromConfigValue(SettingsCatalog.Get(ConfigurationKeys.AgencyState).Canonical(incomingState));
-        var context = new SettingContext(state, agencyId, roles);
+        var context = new SettingContext(state, agencyId, rolesAfter);
 
-        var rows = new List<ImportRow>();
-        // Only a section the file lists is compared, and so only it can be imported.
-        if (document.Settings is not null && document.Sections?.Contains(ConfigurationSections.Settings) == true)
+        if (document.Settings is not null && chosen.Contains(ConfigurationSections.Settings))
         {
             foreach (var setting in document.Settings)
                 rows.Add(PlanIncoming(setting, target, context, changeStateAndTimeZone, currentUser));
@@ -103,16 +132,39 @@ internal static class ConfigurationImportPlan
                     rows.Add(row);
             }
         }
+        else if (plannedRoles.Count > 0
+                 && SettingsCatalog.Get(ConfigurationKeys.LockTakeoverRoles) is var takeover
+                 && takeover.CheckForAgency?.Invoke(target.Effective(ConfigurationKeys.LockTakeoverRoles) ?? string.Empty, context) is { } kept)
+        {
+            // The settings are kept, so the takeover roles the agency keeps must still edit records once the roles change.
+            rows.Add(new ImportRow(ConfigurationSections.Settings, takeover.Key, takeover.Title, ImportRowKind.Refused,
+                target.StoredValue(takeover.Key), null, $"{kept} Change the setting, or import the settings too."));
+        }
+
+        var picklistChanges = (Items: new List<PicklistChange>(), Required: new List<PicklistRequiredChange>());
+        if (chosen.Contains(ConfigurationSections.Picklists))
+        {
+            if (MaySection(ConfigurationSections.Picklists, currentUser) is { } skipped)
+                rows.AddRange(skipped);
+            else
+            {
+                var picklistRows = PlanPicklists(document.Picklists ?? [], configuration).ToList();
+                rows.AddRange(picklistRows);
+                picklistChanges = PicklistChanges(document.Picklists ?? [], configuration, picklistRows);
+            }
+        }
 
         var currentTimeZone = target.Effective(ConfigurationKeys.TimeZoneId);
-        var incomingTimeZone = Incoming(ConfigurationKeys.TimeZoneId);
+        var incomingTimeZone = chosen.Contains(ConfigurationSections.Settings) ? Incoming(ConfigurationKeys.TimeZoneId) : null;
+        if (!chosen.Contains(ConfigurationSections.Settings))
+            incomingState = null;
         var stateDiffers = incomingState is not null && !SameValue(ConfigurationKeys.AgencyState, incomingState, target.State.Code);
         var zoneDiffers = incomingTimeZone is not null && !SameValue(ConfigurationKeys.TimeZoneId, incomingTimeZone, currentTimeZone);
 
-        return new ConfigurationImportPreview(
-            Fingerprint(target, document, changeStateAndTimeZone),
+        var preview = new ConfigurationImportPreview(
+            configuration.Fingerprint(document, chosen, changeStateAndTimeZone),
             document.Source,
-            document.Sections,
+            chosen,
             target.State.Code,
             incomingState,
             currentTimeZone,
@@ -121,7 +173,19 @@ internal static class ConfigurationImportPlan
             changeStateAndTimeZone,
             rows,
             rows.All(r => r.Kind != ImportRowKind.Refused));
+        return new ConfigurationPlan(
+            preview,
+            plannedRoles.Select(r => new RoleChange(r.Key, r.Value)).ToList(),
+            picklistChanges.Items,
+            picklistChanges.Required);
     }
+
+    /// <summary>One Skipped row for a section the caller may not change, or null when they may.</summary>
+    private static ImportRow[]? MaySection(string section, ICurrentUserContext? currentUser) =>
+        ConfigurationSections.PermissionFor(section) is { } permission && currentUser?.HasPermission(permission) != true
+            ? [new ImportRow(section, section, null, ImportRowKind.Skipped, null, null,
+                $"Importing the {section} needs the {permission} permission, so they are left as they are.")]
+            : null;
 
     private static ImportRow PlanIncoming(
         ExportedSetting setting, AgencySettings target, SettingContext context, bool changeStateAndTimeZone, ICurrentUserContext? currentUser)
@@ -223,28 +287,4 @@ internal static class ConfigurationImportPlan
     private static bool SameValue(string key, string? a, string? b) =>
         a is not null && b is not null
         && string.Equals(SettingsCatalog.Get(key).Canonical(a), SettingsCatalog.Get(key).Canonical(b), StringComparison.Ordinal);
-
-    /// <summary>
-    /// A hash of what the preview compared: the agency's stored settings (System ones aside, which the application changes
-    /// on its own), the file's settings and whether the state and time zone are taken. An import whose fingerprint differs
-    /// would apply something its preview did not show, so it is refused.
-    /// </summary>
-    public static string Fingerprint(AgencySettings target, AgencyConfigurationDocument? document = null, bool changeStateAndTimeZone = false)
-    {
-        var text = new StringBuilder();
-        static void Pair(StringBuilder text, string key, string value) =>
-            text.Append(key.Length).Append(':').Append(key).Append(value.Length).Append(':').Append(value).Append('\n');
-
-        foreach (var row in target.Stored
-                     .Where(s => SettingsCatalog.Find(s.Key)?.Scope != SettingScope.System)
-                     .OrderBy(s => s.Key, StringComparer.Ordinal))
-            Pair(text, row.Key, row.Value);
-        text.Append("file\n");
-        foreach (var section in (document?.Sections ?? []).Order(StringComparer.Ordinal))
-            text.Append(section.Length).Append(':').Append(section).Append('\n');
-        foreach (var setting in (document?.Settings ?? []).OrderBy(s => s.Key, StringComparer.Ordinal))
-            Pair(text, setting.Key, setting.Value);
-        text.Append(changeStateAndTimeZone ? "state:take\n" : "state:keep\n");
-        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
-    }
 }

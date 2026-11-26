@@ -8,6 +8,7 @@ using Modules.Records.Application.Configurations.Transfer;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
 using Infrastructure.IntegrationTests.Common;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 
@@ -225,6 +226,58 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
         Assert.DoesNotContain(without.Rows, r => r.Key == ConfigurationKeys.AgencyOri);
     }
 
+    [Fact]
+    public async Task Picklists_and_roles_travel_and_absent_items_are_switched_off_not_deleted()
+    {
+        _tenant.AgencyId = AgencyA;
+        await using (var db = CreateContext())
+        {
+            db.PicklistItems.Add(new PicklistItem(JurisdictionId, AgencyA, PicklistTypes.ArrestType, "ONVIEW", "On view", 1));
+            db.PicklistItems.Add(new PicklistItem(JurisdictionId, AgencyA, PicklistTypes.ArrestType, "WARRANT", "Warrant", 2));
+            db.PicklistSettings.Add(new PicklistSetting(JurisdictionId, AgencyA, PicklistTypes.ArrestType, true));
+            var officer = AgencyRole.Create(JurisdictionId, AgencyA, RoleNames.Officer);
+            officer.SetPermissions(RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.IncidentDelete && p != Permissions.CitationWrite).ToList(),
+                RolePermissions.For(RoleNames.Officer));
+            db.AgencyRoles.Add(officer);
+            await db.SaveChangesAsync();
+        }
+        var document = await ExportAsync(new AdminUser());
+        Assert.Contains(ConfigurationSections.Picklists, document.Sections);
+        Assert.Contains(ConfigurationSections.Roles, document.Sections);
+
+        _tenant.AgencyId = AgencyB;
+        await using (var db = CreateContext())
+        {
+            db.PicklistItems.Add(new PicklistItem(JurisdictionId, AgencyB, PicklistTypes.ArrestType, "onview", "On-view", 9));
+            db.PicklistItems.Add(new PicklistItem(JurisdictionId, AgencyB, PicklistTypes.ArrestType, "OLD", "Old type", 3));
+            await db.SaveChangesAsync();
+        }
+        var preview = await PreviewAsync(document, false);
+        Assert.True(preview.CanImport);
+        Assert.Equal(ImportRowKind.Deactivate, preview.Rows.Single(r => r.Key == "ArrestType: OLD").Kind);
+        var result = await ImportAsync(document, preview.BaseFingerprint, false, document.Sections);
+        Assert.Equal(1, result.Deactivated);
+
+        await using var read = CreateContext();
+        var items = await read.PicklistItems.Where(i => i.AgencyId == AgencyB && i.PicklistType == PicklistTypes.ArrestType).ToListAsync();
+        Assert.Equal(3, items.Count); // nothing deleted
+        var onView = Assert.Single(items, i => i.Value == "onview"); // matched without case, value kept
+        Assert.Equal(("On view", 1, true), (onView.Label, onView.SortOrder, onView.IsActive));
+        Assert.True(items.Single(i => i.Value == "WARRANT").IsActive);
+        Assert.False(items.Single(i => i.Value == "OLD").IsActive);
+        Assert.True((await read.PicklistSettings.SingleAsync(s => s.AgencyId == AgencyB && s.PicklistType == PicklistTypes.ArrestType)).IsRequired);
+
+        var role = await read.AgencyRoles.SingleAsync(r => r.AgencyId == AgencyB && r.RoleName == RoleNames.Officer);
+        Assert.DoesNotContain(Permissions.CitationWrite, role.EffectivePermissions(RolePermissions.For(RoleNames.Officer)));
+        Assert.Contains(await read.AuditLogReadModels.IgnoreQueryFilters()
+            .Where(a => a.AgencyId == AgencyB && a.RecordType == "Role").Select(a => a.Message).ToListAsync(),
+            m => m.Contains(RoleNames.Officer));
+
+        // Importing the same file again changes nothing.
+        var again = await PreviewAsync(document, false);
+        Assert.All(again.Rows.Where(r => r.Section != ConfigurationSections.Settings), r => Assert.Equal(ImportRowKind.Unchanged, r.Kind));
+    }
+
     private async Task SetAsync(string key, string value)
     {
         await using var db = CreateContext();
@@ -232,10 +285,10 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
             .Handle(new SetAgencyConfigurationCommand(key, value), CancellationToken.None);
     }
 
-    private async Task<AgencyConfigurationDocument> ExportAsync()
+    private async Task<AgencyConfigurationDocument> ExportAsync(ICurrentUserContext? user = null)
     {
         await using var db = CreateContext();
-        return await new ExportAgencyConfigurationHandler(db, _tenant, new DefaultRoles(), new Names())
+        return await new ExportAgencyConfigurationHandler(db, _tenant, new DefaultRoles(), new Names(), user)
             .Handle(new ExportAgencyConfigurationQuery(), CancellationToken.None);
     }
 
@@ -246,11 +299,12 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
             .Handle(new PreviewAgencyConfigurationImportQuery(document, changeStateAndTimeZone), CancellationToken.None);
     }
 
-    private async Task<ConfigurationImportResult> ImportAsync(AgencyConfigurationDocument document, string fingerprint, bool changeStateAndTimeZone)
+    private async Task<ConfigurationImportResult> ImportAsync(
+        AgencyConfigurationDocument document, string fingerprint, bool changeStateAndTimeZone, IReadOnlyList<string>? sections = null)
     {
         await using var db = CreateContext();
         return await new ImportAgencyConfigurationHandler(db, _tenant, new DefaultRoles(), new AdminUser())
-            .Handle(new ImportAgencyConfigurationCommand(document, [ConfigurationSections.Settings], fingerprint, changeStateAndTimeZone), CancellationToken.None);
+            .Handle(new ImportAgencyConfigurationCommand(document, sections ?? document.Sections, fingerprint, changeStateAndTimeZone), CancellationToken.None);
     }
 
     private async Task<AgencySettings> ReadAsync(Guid agencyId)
