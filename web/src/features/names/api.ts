@@ -84,9 +84,6 @@ export const nameListQuery = (params: NameListParams, dobFrom: string | undefine
     placeholderData: keepPreviousData,
   });
 
-// TEMPORARY: GET /api/v1/names/{id} declares no response schema in the OpenAPI document yet, so openapi-fetch cannot
-// type it; the answer is a NameDto (NameApiEndpoints.GetAsync). Remove the cast once the route has
-// .Produces<NameDto>() (Documents/specs/web-names.md, gap 10).
 export const nameQuery = (id: string) =>
   queryOptions({
     queryKey: nameKeys.detail(id),
@@ -121,6 +118,21 @@ export const picklistQuery = (type: string) =>
     queryKey: ['picklists', type],
     queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/picklists/{type}', { signal, params: { path: { type } } })),
     staleTime: 10 * 60_000,
+  });
+
+/**
+ * The labels of stored picklist values, by id, inactive items and other agencies' items in the jurisdiction included
+ * (GET /api/v1/picklist-items, as the Blazor page reads them). Ids that are not a picklist item are left out.
+ */
+export const picklistLabelsQuery = (ids: string[]) =>
+  queryOptions({
+    queryKey: ['picklists', 'labels', ids],
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/picklist-items', { signal, params: { query: { ids } } })) as Promise<
+        Record<string, string>
+      >,
+    staleTime: 10 * 60_000,
+    enabled: ids.length > 0,
   });
 
 export const locationQuery = (id: string) =>

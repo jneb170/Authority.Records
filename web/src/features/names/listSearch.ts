@@ -47,17 +47,20 @@ export const nameListSearch = z.object({
     .catch(undefined),
 });
 
+export type NameListSearch = z.infer<typeof nameListSearch>;
+
 /** The list's defaults: newest record first, 50 a page (ListPaging.DefaultPageSize), as on the classic list. */
 export function withDefaults(s: z.infer<typeof nameListSearch>): NameListParams {
   return { ...s, sort: s.sort ?? NameSort.recordNumber, desc: s.desc ?? true, page: s.page ?? 1, size: s.size ?? 50 };
 }
 
 /**
- * The last name search shown, so the profile's breadcrumb returns to it. Kept in memory only (never browser storage),
- * and only what the URL already held.
+ * The last name search the signed-in user was shown, so the profile's breadcrumb returns to it. Kept in memory only
+ * (never browser storage), only what the URL already held, and only for the user who made it: after a sign-out or a
+ * change of user on a shared terminal, the next user's breadcrumb opens a bare search.
  */
-let lastSearch: z.infer<typeof nameListSearch> = {};
-export const rememberNameSearch = (search: z.infer<typeof nameListSearch>) => {
-  lastSearch = search;
+let lastSearch: { userId: string; search: z.infer<typeof nameListSearch> } | undefined;
+export const rememberNameSearch = (userId: string, search: z.infer<typeof nameListSearch>) => {
+  lastSearch = { userId, search };
 };
-export const lastNameSearch = () => lastSearch;
+export const lastNameSearch = (userId: string) => (lastSearch?.userId === userId ? lastSearch.search : {});

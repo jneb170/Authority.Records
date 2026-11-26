@@ -24,6 +24,13 @@ describe('ageOn', () => {
     expect(ageOn(undefined, '2026-11-26')).toBeUndefined();
     expect(ageOn('2030-01-01', '2026-11-26')).toBeUndefined();
   });
+
+  it('counts a 29 February birthday on 28 February in a year without one, as .NET AddYears', () => {
+    expect(ageOn('2000-02-29', '2023-02-28')).toBe(23);
+    expect(ageOn('2000-02-29', '2023-02-27')).toBe(22);
+    expect(ageOn('2000-02-29', '2024-02-28')).toBe(23);
+    expect(ageOn('2000-02-29', '2024-02-29')).toBe(24);
+  });
 });
 
 describe('dateOfBirthRange', () => {

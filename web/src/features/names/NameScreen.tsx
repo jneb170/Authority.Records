@@ -36,6 +36,7 @@ export function NameScreen({ id }: { id: string }) {
 }
 
 function NameNotFound() {
+  const user = useCurrentUser();
   useEffect(() => {
     document.title = 'Name not found — Authority Records';
   }, []);
@@ -46,7 +47,7 @@ function NameNotFound() {
         title="Name not found"
         meta="There is no name at this address that you can open. It may have been deleted."
       />
-      <Link to="/names" search={lastNameSearch()}>
+      <Link to="/names" search={lastNameSearch(user.userId)}>
         Search the names
       </Link>
     </>
@@ -86,7 +87,7 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
       <nav aria-label="Breadcrumb" className={styles.breadcrumb}>
         <ol>
           <li>
-            <Link to="/names" search={lastNameSearch()}>
+            <Link to="/names" search={lastNameSearch(user.userId)}>
               Names
             </Link>
           </li>
@@ -240,19 +241,23 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
                   The full record
                 </a>
               </li>
-              <li>
-                <a href={`${classic}/relationships`}>
-                  <ExternalLink aria-hidden="true" />
-                  Relationships
-                </a>
-              </li>
+              {/* The relationships query needs records.read (GetRecordRelationshipsQuery). */}
+              {hasPermission(user, Permissions.recordsRead) && (
+                <li>
+                  <a href={`${classic}/relationships`}>
+                    <ExternalLink aria-hidden="true" />
+                    Relationships
+                  </a>
+                </li>
+              )}
               <li>
                 <a href={`${classic}/print`}>
                   <ExternalLink aria-hidden="true" />
                   Print
                 </a>
               </li>
-              {canMerge && !name.mergedIntoNameId && (
+              {/* As the Blazor page: not while someone else holds the record's lock. */}
+              {canMerge && !name.mergedIntoNameId && !(name.isLocked && name.lockedByUserId !== user.userId) && (
                 <li>
                   <a href={`/names/merge?first=${name.recordNumber}`}>
                     <ExternalLink aria-hidden="true" />

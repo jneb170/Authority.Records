@@ -16,7 +16,7 @@ const settings = {
   narrativeLockTimeoutSeconds: 600,
   hotkeys: {},
 };
-const user = { userId: 'me', permissions: ['name.read', 'name.write', 'name.merge'] };
+const user = { userId: 'me', permissions: ['name.read', 'name.write', 'name.merge', 'records.read'] };
 let record: Name;
 
 vi.mock('@tanstack/react-router', () => ({
@@ -36,6 +36,7 @@ vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   nameQuery: (id: string) => ({ queryKey: ['names', 'detail', id], queryFn: () => Promise.resolve(record) }),
   picklistQuery: (type: string) => ({ queryKey: ['picklists', type], queryFn: () => Promise.resolve([]) }),
+  picklistLabelsQuery: (ids: string[]) => ({ queryKey: ['labels', ids], queryFn: () => Promise.resolve({}) }),
 }));
 
 const { NameScreen } = await import('./NameScreen');
@@ -91,6 +92,15 @@ describe('NameScreen', () => {
       'href',
       '/app/names/22222222-2222-4222-8222-222222222222',
     );
+    expect(screen.queryByRole('link', { name: /Merge with another name/ })).toBeNull();
+  });
+
+  it('offers Merge, but not while another user holds the lock', async () => {
+    const { unmount } = show(base);
+    expect(await screen.findByRole('link', { name: /Merge with another name/ })).toBeInTheDocument();
+    unmount();
+    show({ ...base, isLocked: true, lockedByUserId: 'someone-else' } as Name);
+    await screen.findByRole('heading', { level: 1, name: 'Carter, Marcus' });
     expect(screen.queryByRole('link', { name: /Merge with another name/ })).toBeNull();
   });
 

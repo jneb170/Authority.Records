@@ -47,10 +47,10 @@ export function addDay(date: string): string {
 /** Whole years from a date of birth to today; undefined without a date of birth or for one in the future. */
 export function ageOn(dateOfBirth: string | undefined, today: string): number | undefined {
   if (!dateOfBirth) return undefined;
-  const b = parse(dateOfBirth);
-  const t = parse(today);
-  let age = t.y - b.y;
-  if (t.m < b.m || (t.m === b.m && t.d < b.d)) age -= 1;
+  // As the Blazor pages (NameDetails.razor, NameList.razor): `if (dob.AddYears(age) > today) age--`, with .NET's
+  // AddYears, so someone born on 29 February turns a year older on 28 February in a year without one.
+  let age = parse(today).y - parse(dateOfBirth).y;
+  if (addYears(dateOfBirth, age) > today) age -= 1;
   return age >= 0 ? age : undefined;
 }
 

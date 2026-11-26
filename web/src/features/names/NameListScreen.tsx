@@ -16,6 +16,7 @@ import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { SelectField, TextField } from '../../components/fields';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
+import { rememberNameSearch, type NameListSearch } from './listSearch';
 import { nameListQuery, NamePicklists, NameSort, type Name, type NameListParams } from './api';
 import {
   ageOn,
@@ -32,7 +33,7 @@ import styles from './names.module.css';
 /** The classic create page, until the React create form lands (spec, PR 4). */
 const classicCreate = '/names/create';
 
-export function NameListScreen({ params }: { params: NameListParams }) {
+export function NameListScreen({ params, search }: { params: NameListParams; search: NameListSearch }) {
   const navigate = useNavigate({ from: '/names' });
   const user = useCurrentUser();
   const { data: settings, error: settingsError } = useAgencySettings();
@@ -46,7 +47,8 @@ export function NameListScreen({ params }: { params: NameListParams }) {
     isFetching,
   } = useQuery({
     ...nameListQuery(params, range.from, range.to),
-    enabled: !usesAge || today !== undefined,
+    // An identifier in a bookmarked or pasted address is not searched for, so it never becomes a query key either.
+    enabled: (!usesAge || today !== undefined) && !looksLikeIdentifier(params.q ?? ''),
   });
   // The search waits for the agency's date; without it the list must not say that nothing matched.
   const waitingForToday = usesAge && today === undefined;
@@ -56,6 +58,9 @@ export function NameListScreen({ params }: { params: NameListParams }) {
   useEffect(() => {
     document.title = 'Names — Authority Records';
   }, []);
+
+  // The profile's breadcrumb comes back to this search (listSearch.ts).
+  useEffect(() => rememberNameSearch(user.userId, search), [user.userId, search]);
 
   const update = (change: Partial<NameListParams>) => void navigate({ search: (prev) => ({ ...prev, ...change }) });
 
@@ -339,6 +344,13 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
       ['hMaxIn', hMaxIn, 11],
     ] as const)
       if (value.trim() && !inRange(value, 0, max)) found[key] = `A whole number from 0 to ${max}.`;
+    // A height is 1 to 120 inches, as the validators.
+    for (const [key, total] of [
+      ['hMinFt', toInches(hMinFt, hMinIn)],
+      ['hMaxFt', toInches(hMaxFt, hMaxIn)],
+    ] as const)
+      if (!found[key] && total !== undefined && (total < 1 || total > 120))
+        found[key] = 'A height from 1 to 120 inches.';
     setErrors(found);
     if (Object.keys(found).length > 0) {
       if (Object.keys(found).some((k) => k !== 'q')) setRefineOpen(true);

@@ -15,12 +15,8 @@ Keep this list current. A restarted session picks up from the first unchecked li
 
 - [x] **PR 1. This specification** (#251, merged 2026-11-26). Attacked by a fresh agent
   on 2026-11-26; its 12 findings are folded in.
-- [ ] **PR 2. Search and profile (read)**. Built before #241 merged: the profile read is
-  cast to the generated `NameDto` until the route declares it (gap 10), and stored picklist
-  values are labelled from the agency's list until `GET /picklist-items` is on `master`. `web/src/features/names/`: the search-first list
-  (`/app/names`) and the read-only profile (`/app/names/$nameId`); picklist labels; the
-  navigation entry moves to `to: '/names'`; `nameWrite` and `nameDelete` in
-  `web/src/auth/permissions.ts`; Vitest, Playwright, the axe crawl.
+- [ ] **PR 2. Search and profile (read)** (#260). On `master` after #241: the name routes are
+  typed, and stored picklist values are labelled through `GET /picklist-items`.
 - [ ] **PR 3. Edit under the lock** (built; follows PR 2). Modify, Save and Release on the profile; the SSN
   "replace" field; Person/Business switch; the possible-duplicate review on save
   (409 `name.possible-duplicate` and `name.duplicate-blocked`); delete once
@@ -122,10 +118,12 @@ Search-first (issue #211): the page opens on the search form, with the results b
 
 Everything the Blazor details page shows that `/api/v1` returns, read-only in PR 2:
 
-- **Header:** breadcrumb to the search (with the last search shown, kept in memory only),
-  the name ("Last, First Middle Suffix", or the business name), the type, age (from date
-  of birth, today in the agency zone) and "Deceased" with the date, as the Blazor page, the primary mugshot, the
-  record number, the lock badge, "Open in the classic view" (`/names/{recordNumber}`).
+- **Header:** breadcrumb to the search (with the last search shown, kept in memory only
+  and only for the user who made it), the name ("Last, First Middle Suffix", or the
+  business name), the type, age (from date of birth, today in the agency zone, as .NET
+  counts a 29 February birthday) and "Deceased" with the date, as the Blazor page, and
+  "Open in the classic view" (`/names/{recordNumber}`). The side card holds the record
+  number, the created and updated times and the primary mugshot.
 - **Merged-away banner:** a name with `mergedIntoNameId` says "Merged into name
   No. {mergedIntoRecordNumber}" (or "another name" when the number is missing, as the
   Blazor page) with a link to that name in this app, and offers no edit.
@@ -135,27 +133,28 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
   date, US citizen, unidentified); Phones (primary, work or "secondary" for a business,
   other, with extensions); Physical description (sex, race, ethnicity, height as ft and in,
   weight, hair, eye, skin tone); Identification (SSN exactly as the API returns it, FBI
-  number, local number, fingerprint classification); Driver's licence (number and state);
+  number, local number, fingerprint classification, driver's licence number and state);
   Modus operandi; Addresses (primary and secondary location lines from
   `GET /locations/{id}`, each linking to the location: the React location screen once the
   Locations track has it, else the classic page; a 403 or 404 there affects that card only,
   saying "You cannot open this address" or "Address not found"); Record (created and updated, in the
   agency zone and clock). A business shows no person-only section.
-- **Picklist values** are shown by label. Names are shared by every agency in the
-  jurisdiction, and `GET /picklists/{type}` lists only the caller's agency's active items,
-  so a stored value may not be in it. Until `GET /picklist-items?ids=` (#241) is on
-  `master`, such a value shows "Not in your agency's list" (never blank, never hidden);
-  then labels are read by id, inactive and other agencies' items included, as the Blazor
-  page reads them (`GetPicklistItemsByIdsQuery`). The swap is local to
-  `web/src/features/names/picklists.ts`.
+- **Picklist values** are shown by label, read by id through `GET /picklist-items?ids=`,
+  which covers the whole jurisdiction and inactive items, as the Blazor page reads them
+  (`GetPicklistItemsByIdsQuery`). Names are shared by every agency in the jurisdiction,
+  and `GET /picklists/{type}` lists only the caller's agency's active items, so it gives a
+  select's options, never a stored value's label. An id with no label shows "Unknown
+  value", and labels that could not be read show "Could not load this value": never blank,
+  never hidden (`labelFor` in `picklists.ts`).
 - **Not yet in the API** (gaps 2 to 9): aliases, other dates of birth, identifiers, scars
   and tattoos, address history, emails, employers, description history, the mugshot
   gallery, proposed updates, merge history, linked records, relationships, print. One card
   "More in the classic view" lists them with a link to `/names/{recordNumber}` (and
   `/names/{recordNumber}/relationships`, `/names/{recordNumber}/print`), shown only to
   users the classic page would show each to (merge history and links: `name.merge`).
-- **Merge** ("Merge with another name", `name.merge`) is a link to the classic
-  `/names/merge?first={recordNumber}` (gap 7).
+- **Merge** ("Merge with another name", `name.merge`, not while another user holds the
+  lock, as the Blazor page) is a link to the classic `/names/merge?first={recordNumber}`
+  (gap 7). Relationships shows with `records.read`, which its query needs.
 
 ### Edit under the lock (PR 3)
 
