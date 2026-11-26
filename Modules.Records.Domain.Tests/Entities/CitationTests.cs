@@ -73,6 +73,54 @@ public sealed class CitationTests
         Assert.Equal(RecordStatus.Closed, evt.NewStatus);
     }
 
+    [Fact]
+    public void RecordCourtAppearanceChange_RaisesBothOldAndNewValues()
+    {
+        var citation = CreateCitation();
+        citation.ClearDomainEvents();
+        var was = new DateTime(2026, 12, 1, 9, 0, 0);
+        var now = new DateTime(2026, 12, 8, 9, 0, 0);
+
+        citation.RecordCourtAppearanceChange(was, now, previousDemandedEarlierHearing: false, demandedEarlierHearing: true);
+
+        var evt = Assert.Single(citation.DomainEvents.OfType<CitationCourtAppearanceChangedDomainEvent>());
+        Assert.Equal(citation.Id, evt.CitationId);
+        Assert.Equal(citation.Id, evt.AggregateId);
+        Assert.Equal(was, evt.PreviousAppearance);
+        Assert.Equal(now, evt.Appearance);
+        Assert.False(evt.PreviousDemandedEarlierHearing);
+        Assert.True(evt.DemandedEarlierHearing);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RecordCourtAppearanceChange_RaisesNothing_WhenNeitherChanged(bool demanded)
+    {
+        var citation = CreateCitation();
+        citation.ClearDomainEvents();
+        var appearance = new DateTime(2026, 12, 1, 9, 0, 0);
+
+        citation.RecordCourtAppearanceChange(appearance, appearance, demanded, demanded);
+        citation.RecordCourtAppearanceChange(null, null, demanded, demanded);
+
+        Assert.Empty(citation.DomainEvents);
+    }
+
+    [Fact]
+    public void RecordCourtAppearanceChange_RaisesForTheDemandAlone()
+    {
+        var citation = CreateCitation();
+        citation.ClearDomainEvents();
+        var appearance = new DateTime(2026, 12, 1, 9, 0, 0);
+
+        citation.RecordCourtAppearanceChange(appearance, appearance, previousDemandedEarlierHearing: true, demandedEarlierHearing: false);
+
+        var evt = Assert.Single(citation.DomainEvents.OfType<CitationCourtAppearanceChangedDomainEvent>());
+        Assert.Equal(appearance, evt.Appearance);
+        Assert.False(evt.DemandedEarlierHearing);
+    }
+
     private static Citation CreateCitation() =>
         new(TestJurisdictionId, TestAgencyId, "Speeding", DateTime.UtcNow.AddDays(-1), "CT-100");
 }

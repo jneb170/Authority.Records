@@ -201,6 +201,14 @@ internal static class AuditLogEntryFactory
                 $"Incident voided (was {voided.PreviousStatus}). Reason: {voided.Reason}");
         }
 
+        // The court appearance and the earlier-hearing demand live on the offense details, which raise no events of
+        // their own (#219): the message names both values, so the log alone shows what the defendant was told.
+        if (domainEvent is CitationCourtAppearanceChangedDomainEvent appearance)
+        {
+            return new AuditLogMetadata("Information", "Citation", "CourtAppearanceChanged",
+                Truncate(DescribeCourtAppearanceChange(appearance), AuditMessageMaxLength));
+        }
+
         // Settings changes name the key and both values, e.g. TimeZoneId (#125).
         if (domainEvent is AgencyConfigurationSetDomainEvent set)
         {
@@ -420,6 +428,39 @@ internal static class AuditLogEntryFactory
             eventName,
             eventName);
     }
+
+    /// <summary>
+    /// "Court appearance changed from 2026-12-01 09:00 to 2026-12-08 09:00." and, when the demand changed,
+    /// "Defendant demanded an earlier hearing (minimum days to appearance waived)." or its withdrawal. The times are
+    /// the agency's wall-clock times as entered, so they are written as stored, never converted.
+    /// </summary>
+    internal static string DescribeCourtAppearanceChange(CitationCourtAppearanceChangedDomainEvent change)
+    {
+        var parts = new List<string>(2);
+
+        if (change.PreviousAppearance != change.Appearance)
+        {
+            parts.Add((change.PreviousAppearance, change.Appearance) switch
+            {
+                (null, { } set) => $"Court appearance set to {FormatAppearance(set)}.",
+                ({ } was, null) => $"Court appearance removed (was {FormatAppearance(was)}).",
+                ({ } was, { } now) => $"Court appearance changed from {FormatAppearance(was)} to {FormatAppearance(now)}.",
+                _ => "Court appearance changed.",
+            });
+        }
+
+        if (change.PreviousDemandedEarlierHearing != change.DemandedEarlierHearing)
+        {
+            parts.Add(change.DemandedEarlierHearing
+                ? "Defendant demanded an earlier hearing (minimum days to appearance waived)."
+                : "Defendant's demand for an earlier hearing withdrawn (minimum days to appearance apply).");
+        }
+
+        return parts.Count == 0 ? "Court appearance unchanged." : string.Join(" ", parts);
+    }
+
+    private static string FormatAppearance(DateTime wallClock) =>
+        wallClock.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
 
     private static object? ReadProperty(object target, string propertyName) =>
         target.GetType().GetProperty(propertyName)?.GetValue(target);

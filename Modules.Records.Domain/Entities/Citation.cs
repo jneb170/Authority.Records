@@ -288,6 +288,25 @@ namespace Modules.Records.Domain.Entities
             AddDomainEvent(new NameLinkMovedDomainEvent(NameLinkRecordTypes.Citation, Id, fromNameId, toNameId, mergeId, reason, userId));
         }
 
+        /// <summary>
+        /// Records, for the audit trail, that the court appearance time or the defendant's demand for an earlier
+        /// hearing changed in this save (#219). Both are kept on <see cref="CitationOffenseDetails"/>, which is saved
+        /// beside the citation and raises no events, so the change would otherwise leave no trace of what it was.
+        /// Raises nothing when neither changed. Times are the agency's wall-clock times as entered, compared as stored.
+        /// </summary>
+        public void RecordCourtAppearanceChange(
+            DateTime? previousAppearance,
+            DateTime? appearance,
+            bool previousDemandedEarlierHearing,
+            bool demandedEarlierHearing)
+        {
+            if (previousAppearance == appearance && previousDemandedEarlierHearing == demandedEarlierHearing)
+                return;
+
+            AddDomainEvent(new CitationCourtAppearanceChangedDomainEvent(
+                Id, previousAppearance, appearance, previousDemandedEarlierHearing, demandedEarlierHearing));
+        }
+
         /// <summary>Sets or clears the linked Master Location Index record for this citation.</summary>
         public void SetLocation(Guid? locationId, IModificationContext context)
         {
