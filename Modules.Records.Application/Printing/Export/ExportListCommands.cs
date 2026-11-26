@@ -199,6 +199,8 @@ internal static class ExportShapes
 /// (incidents). A deleted name or incident counts too, since more known dates only ever make the test stricter;
 /// the arrests are the caller's own rows, so the arrest read keeps every filter.
 /// </remarks>
+// TODO(1.3): ReadToDecide. The Permissions track's #284 adds that helper for decision-only reads; switch these three
+// reads to it once #284 is on master, so they are found and widened in one place (record restrictions, 1.3 PR 4).
 internal sealed class LinkedRecordFacts(IApplicationDbContext db)
 {
     private Dictionary<Guid, DateTime?> _births = [];
