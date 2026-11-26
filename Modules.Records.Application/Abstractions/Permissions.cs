@@ -124,6 +124,8 @@ public static class Permissions
     public const string AdminAgencies = "admin.agencies";
     /// <summary>Change which permissions each of the agency's roles holds.</summary>
     public const string AdminRoles = "admin.roles";
+    /// <summary>Manage the agency's units, shifts and personnel assignments (roadmap 1.3).</summary>
+    public const string AdminOrg = "admin.org";
 
     public const string AuditRead = "audit.read";
 
@@ -150,7 +152,7 @@ public static class Permissions
         RecordsRead, RecordsWrite, RecordsDelete, RecordsPrint, RecordsExport,
         CaseRead, CaseWork, CaseSupervise,
         ChargeRead, ChargeSeed, PicklistRead, ConfigRead,
-        AdminCharges, AdminPicklists, AdminCodeTables, AdminConfig, AdminNameIndex, AdminMaintenance, AdminUsers, AdminAgencies, AdminRoles,
+        AdminCharges, AdminPicklists, AdminCodeTables, AdminConfig, AdminNameIndex, AdminMaintenance, AdminUsers, AdminAgencies, AdminRoles, AdminOrg,
         AuditRead,
         DemoTestData,
         SuperAuditRead, SuperJurisdictions,

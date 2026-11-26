@@ -77,11 +77,14 @@ public sealed partial class CaseManagementFlowTests
         var caseId = await CaseIdAsync(incident.Id);
 
         ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
-        await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.InvestigativeUnit));
         await using (var db = CreateDb())
         {
-            var unit = await db.PicklistItems.IgnoreQueryFilters()
-                .FirstAsync(p => p.AgencyId == AgencyA && p.PicklistType == PicklistTypes.InvestigativeUnit);
+            // Cases are routed to the agency's units (roadmap 1.3).
+            var unit = Modules.Records.Domain.Entities.Organization.OrgUnit.Create(
+                JurisdictionId, AgencyA, "Property Crimes", "PropertyCrimes",
+                Modules.Records.Domain.Entities.Organization.OrgUnitKind.Unit, null, parent: null);
+            db.OrgUnits.Add(unit);
+            await db.SaveChangesAsync();
             await Send(new ScreenInCaseCommand(caseId, unit.Id, InvestigatorUserId: null));
 
             var row = Assert.Single(await Send(new GetCasesQuery(CaseQueue.Unassigned)));

@@ -6,8 +6,18 @@ public static class PicklistTypes
     public const string ArrestType = "ArrestType";
     public const string Court      = "Court";
 
-    /// <summary>Investigative unit a case is routed to: burglary, crimes against persons, juvenile and so on.</summary>
-    public const string InvestigativeUnit = "InvestigativeUnit";
+    /// <summary>
+    /// Picklist types that no longer exist, kept only so migrations and old audit rows can name them. They are not in
+    /// <see cref="All"/> and are not picklist type constants of this class.
+    /// </summary>
+    public static class Retired
+    {
+        /// <summary>
+        /// Retired (roadmap 1.3): cases are routed to the agency's units (<c>OrgUnit</c>), which took over these items
+        /// with their ids. No longer an editable picklist.
+        /// </summary>
+        public const string InvestigativeUnit = "InvestigativeUnit";
+    }
 
     /// <summary>Kind of work logged on a case: victim contact, canvass, lab submission and so on.</summary>
     public const string CaseActivityType = "CaseActivityType";
@@ -120,7 +130,6 @@ public static class PicklistTypes
         IncidentSeverity,
         AreaType,
         HighwayType,
-        InvestigativeUnit,
         CaseActivityType,
         ProsecutorOffice,
         FilingChecklistItem,

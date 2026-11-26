@@ -73,7 +73,7 @@ every check for the user's active agency from a cache that the command clears; t
 cannot be given to an agency role, `Super` is not editable, and `Admin` always keeps `admin.users` and
 `admin.roles` (`RolePermissions.LockedFor`). Each change is audited with what was added and removed.
 Not yet: creating, renaming or retiring roles, per-agency or dated role assignments (a user's roles are
-still Identity roles, the same in every agency they belong to), units and scope.
+still Identity roles, the same in every agency they belong to) and scope.
 
 **Modules (1.3, the first build slice).** `ModuleCatalog` (`Modules.Records.Application/Abstractions`) groups the
 permissions into modules by area: incidents, arrests, citations and cases can be switched off per agency; names,
@@ -84,14 +84,33 @@ a module switched off, or one its module depends on (cases needs incidents), tak
 the agency, and every guard (requests, page policies, nav links, the sign-in response's permission list) agrees. Rows
 for a core or unknown module are ignored. `Demo:DisabledModules` (comma-separated keys) switches modules off for the
 demo agency on each start, and a bad key stops the start. A new permission area must join a module:
-`ModuleCatalogTests` fails otherwise, and `RequestRolesBaseline.tsv` records each request's module. Not yet: modules
-limited to units (needs the organisation structure).
+`ModuleCatalogTests` fails otherwise, and `RequestRolesBaseline.tsv` records each request's module. A module can also
+be limited to units (`SetAgencyModuleUnitsCommand`, `PUT /api/v1/modules/{key}/units`, `admin.roles`): only members of a
+listed unit, or of a unit beneath one, hold its permissions, so `IsGranted` names the user.
+
+**Agency structure (1.3).** Units form a tree per agency (`OrgUnit`, kinds `Division` and `Unit`, a materialised
+`Path`), with shifts (`Shift`) and dated assignments (`Personnel` with owned `UnitAssignment`: member or supervisor,
+primary or temporary, start and inclusive end dates in the agency's calendar, at most one primary on any day, ended
+or cancelled but never rewritten). Units are deactivated, never deleted. Commands and queries live in
+`Modules.Records.Application/Organization` (`admin.org`, Admin only by default; reading units and shifts needs
+`config.read`), with endpoints under `/api/v1/units`, `/shifts`, `/personnel` and `/assignments`; every change is
+audited. `IUserOrganization` answers, for a user on a date, their units, supervised units, the unit and division
+subtrees and the primary unit, from a cache the commands clear. A new incident, arrest or citation is stamped with its
+author's primary unit that day (`IUnitOwned.OwningUnitId`, copied to the read models); `SetRecordOwningUnitCommand`
+(`PUT /api/v1/records/{type}/{id}/owning-unit`) moves it, refused while someone else has it open. Cases are routed to
+units: the `InvestigativeUnit` picklist is retired, its items became top-level units with the same ids, and
+`SeedDefaultOrgUnitsCommand` creates the six defaults for an agency with none. The `OrganizationScope` setting
+(`AgencyWide` default, or `Units`) is stored now and read by scopes (1.3 PR 5). Shared master-index records (names,
+locations, property) stay jurisdiction-wide; only their links to agency records are filtered (spec D29).
 
 **What a user may see in queries (1.3).** `IApplicationDbContext.Access` is a `RecordAccess` snapshot: the active
 agency, the user, and which record types the user can read (a case needs `case.read` and `incident.read`). Every query
 over incidents, arrests, citations, cases and involvements applies it with `WhereVisibleTo`
 (`Common/Extensions/AgencyScopeExtensions.cs`), writes included (a write that links another record needs its read
-permission); `WhereAgencyScoped` is gone. Names and locations shown on another record's page (relationships,
+permission); `WhereAgencyScoped` is gone. A protective check that decides from a record the caller may not read (an
+export's juvenile withholding, a print's JUVENILE marking) reads through `ReadToDecide(access)` in the same file
+instead: the active agency (the jurisdiction for names), whatever the caller's read permissions and module switches,
+deleted rows included, its values used only to decide, never shown, and failing closed when it cannot decide (spec D36). Names and locations shown on another record's page (relationships,
 involvements) are limited by `name.read` and `location.read`. So a record type the user cannot read is absent from
 lists, counts, relationships, the name profile, name links and merge preview, report persons, the dashboard, map and
 activity feed, and the case queues. `AgencyRecordAccess.CanAccessOwnerAsync` asks the owner's read permission too, so
@@ -99,16 +118,30 @@ narratives, mugshots, involvements and charge links follow their owner; a narrat
 only to its author, a photo linked to no record only to its agency. Writes follow the same rule: linking people,
 uploading photos, linking an arrest or citation to an incident and relinking a name's records need the owner's read
 permission, so `records.write` (a core permission) never reaches a switched-off module's records. The Blazor record
-pages and the dashboard only load and show the record types the user can read. Record restrictions and scopes extend
+pages and the dashboard only load and show the record types the user can read. **A count, section, list or link for a
+record type the user cannot read is withheld, never shown as zero or none** (QA on 1.3): `IncidentDto.ArrestCount`
+and `CitationCount` and the dashboard counts are null for such a reader; the incident list drops its Arrests column
+(on screen and in the export); the incident page leaves out its Arrests or Citations section, an arrest or citation
+page its Linked Incidents section (and an arrest its Primary Incident field); `GetIncidentsByArrestQuery` and
+`GetIncidentsByCitationQuery` refuse a reader who cannot read incidents (403 on `/api/v1/arrests/{id}/incidents`);
+the name links panel and the relationships page name only the types the user can read when they find none; and a
+record print leaves out and names the section (`NotIncluded`) rather than print "none". Record restrictions and scopes extend
 `RecordAccess` in later slices.
 
 **Page guards.** `Pages/_Imports.razor` applies `[Authorize]` to every page, so any
 signed-in user can reach any page that does not narrow it. Pages narrow with
 `[Authorize(Policy = Permissions.X)]`; `PermissionPolicyProvider` makes every permission name a policy,
 and a name of several joined by `|` (`PermissionPolicyProvider.AnyOf`) is met by any of them (the
-Charges page and the nav menu's sections). The dashboard and the incident, arrest, citation, name and
-location pages do not narrow: any signed-in user can open them, and their queries refuse a user without
-the area's read permission, so a Super or role-less user sees errors rather than records.
+Charges page and the nav menu's sections). The incident, arrest and citation list, detail and relationships pages
+narrow to their read permission, as the case pages do. A signed-in user a page refuses is told why
+(`Authorization/PageRefusal`): a page of a module the agency switched off, or of one that depends on a
+switched-off module (cases on incidents), answers "{Module} is switched off for this agency", never the role message
+and never the page's own heading or filters; a page of a record type the user's role cannot read at all is a plain
+not-found page; anything else keeps the role message. The interactive router renders `Components/PageNotAuthorized`;
+a full page load gets the same answer from `PageRefusalResultHandler` (a redirect to
+`/account/access-denied?module=…`, which checks the key against the agency's modules, or a 404). The dashboard and
+the name and location pages do not narrow: any signed-in user can open them, and their queries refuse a user
+without the area's read permission.
 `NavMenu.razor` guards each link with the permission of the page it opens, or for those record pages
 with the area's read permission. `NavMenuAuthorizationTests` checks both ways: every role that sees a
 link can open its page, and every role a narrowed page admits sees its link.

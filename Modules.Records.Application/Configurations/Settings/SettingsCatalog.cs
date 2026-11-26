@@ -495,6 +495,21 @@ public static class SettingsCatalog
         },
         new()
         {
+            Key = ConfigurationKeys.OrganizationScope,
+            Area = SettingAreas.AgencyAndState,
+            Title = "What unit and division scope cover",
+            Description = "AgencyWide: a permission given at unit or division scope covers the whole agency, for an agency with no " +
+                          "structure yet. Units: it covers the records owned by the user's units (or division), once people are " +
+                          "assigned to units (roadmap 1.3).",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((OrganizationScopes.AgencyWide, "The whole agency"),
+                                    (OrganizationScopes.Units, "The user's units")),
+            DefaultFor = _ => OrganizationScopes.AgencyWide,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.OrganizationScope, OrganizationScopes.All),
+        },
+        new()
+        {
             Key = ConfigurationKeys.CaseClosureApproval,
             Area = SettingAreas.Cases,
             Title = "Who approves suspending or closing a case",

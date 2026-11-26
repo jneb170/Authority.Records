@@ -316,6 +316,14 @@ public static class ConfigurationKeys
     public const int DefaultCaseSolvabilityThreshold = 0;
 
     /// <summary>
+    /// Whether unit and division scopes follow the agency's structure (roadmap 1.3). One of
+    /// <see cref="OrganizationScopes"/>: "AgencyWide" (default) means unit and division scope behave as agency scope,
+    /// so an agency with no structure works as before; "Units" means they cover the records owned by the user's
+    /// units, once the agency has built its structure and assigned its people. Modules limited to units apply either way.
+    /// </summary>
+    public const string OrganizationScope = "OrganizationScope";
+
+    /// <summary>
     /// Who approves suspending or closing a case. One of <see cref="CaseClosureApprovalModes"/>:
     /// "Supervisor" (default) means the investigator asks and a supervisor who is not working the
     /// case approves or returns the request; "SelfApproval" lets the investigator suspend or close
