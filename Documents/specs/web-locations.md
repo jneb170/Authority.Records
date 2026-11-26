@@ -22,14 +22,16 @@ Keep this list current. A restarted session picks up from the first unchecked li
       API cannot do yet) and `/app/locations/new` (the possible-match check, "Save and
       new"); the navigation entry moves to `to`; the router line; Vitest, Playwright and the
       axe crawl entries. The planned PR 3 (new location) was folded into this PR.
-- [ ] **PR 3: what #241 and #262 unblocked, and the map.** Users' names for the lock holder
+- [x] **PR 3: what #241 and #262 unblocked, and the map** (#274). Users' names for the lock holder
       and for created and updated by (`GET /users/display-names`, `records.read`); labels for
       picklist items outside the agency's list (`GET /picklist-items`); Delete on the record
       for `location.delete` (not while another user holds the lock) and Undo on the list,
       which restores it; the map (`GET /locations/map-settings`, `location.read`). The
       planned PR 4 (the map) is folded into this PR.
-- [ ] **Item finished**: `ARCHITECTURE.md`, the conventions skill if a pattern changed,
-      report to the conductor.
+- [x] **Item finished** (#274): `ARCHITECTURE.md`, the conventions skill (the lock holder's
+      name), report to the conductor. Left for later: the relationships view, lock takeover
+      in the shared banner, open by record number, and the possible-duplicate check on save
+      (waits for roadmap 1.12); the map is untested against a real key (the demo has none).
 
 ## Who it is for
 

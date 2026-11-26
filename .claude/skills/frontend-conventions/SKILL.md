@@ -127,8 +127,9 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   the agency's (`settings.lockTimeoutSeconds`).
 - Pass `onLockChanged` that invalidates the record's queries, so `isLocked` and `lockedByUserId` are re-read after
   Modify, Save and Release.
-- A 409 lock conflict keeps the user's edits on screen; the banner names the holder when the 409 does (the record
-  itself carries only the holder's id, so on load it says "another user").
+- A 409 lock conflict keeps the user's edits on screen; the banner names the holder when the 409 does. The record
+  itself carries only the holder's id: for `records.read` holders, resolve it with `GET /users/display-names` and pass
+  the name as `holder` (`displayNamesQuery` in `features/locations/api.ts`); without it, say "another user".
   Lock takeover is on the Blazor page until the API has it (`classicHref`).
 - The record decides who may edit: `canEdit` is the permission (`hasPermission`) and the lifecycle state, and the
   server still refuses what it must.
