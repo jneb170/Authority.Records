@@ -181,6 +181,8 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
 
         try
         {
+            // A merge moves report links to the surviving record; allowed while a report waits for review (1.1).
+            _db.ExemptNextSaveFromReviewFreeze(ReviewFreezeExemptions.NameMerge);
             await _db.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateConcurrencyException ex)
