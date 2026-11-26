@@ -212,6 +212,47 @@ describe('NarrativesSection lock take-over', () => {
     await waitFor(() => expect(text).not.toHaveAttribute('readonly'));
     expect(text).toHaveValue('Saved by Officer Two.');
     await waitFor(() => expect(within(editor).getByRole('textbox', { name: /^Title/ })).toHaveFocus());
+
+    // A save starts from the version read after the take-over, so it is not refused as stale.
+    await userEvent.type(text, ' And mine.');
+    await userEvent.click(within(editor).getByRole('button', { name: /^Save$/ }));
+    await waitFor(() =>
+      expect(mock.save).toHaveBeenCalledWith('n1', {
+        title: 'Initial report',
+        content: 'Saved by Officer Two. And mine.',
+        expectedVersion: 'v2',
+      }),
+    );
+  });
+
+  async function openTakeOver() {
+    mock.acquire.mockRejectedValueOnce(held(true)).mockRejectedValueOnce(held(true)).mockResolvedValue(undefined);
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: /Edit/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Take over the lock' }));
+    const dialog = await screen.findByRole('dialog', { name: /Take over Officer Two’s lock/ });
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /^Reason/ }), 'Shift change');
+    return dialog;
+  }
+
+  it('puts the focus on the message that says why when the take-over is refused', async () => {
+    const dialog = await openTakeOver();
+    mock.takeOver.mockRejectedValue(
+      new ApiProblem(403, { title: 'Forbidden', status: 403, detail: 'Your role cannot take over locks.' }),
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Take over and edit' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const message = await screen.findByText('Your role cannot take over locks.');
+    // The message's own focusable wrapper, not the page (which also contains it).
+    await waitFor(() => expect(message.closest('[tabindex="-1"]')).toHaveFocus());
+  });
+
+  it('says the lock was let go again when the newest version cannot be read after the take-over', async () => {
+    const dialog = await openTakeOver();
+    mock.list.mockRejectedValue(new ApiProblem(500, { title: 'Server error', status: 500 }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Take over and edit' }));
+    expect(await within(dialog).findByText('Could not edit after the take-over')).toBeInTheDocument();
+    expect(mock.release).toHaveBeenCalled();
   });
 });
 

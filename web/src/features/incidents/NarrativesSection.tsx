@@ -24,7 +24,7 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { TextField, type TextFieldProps } from '../../components/fields';
 import { serverFieldKey } from '../../components/form';
 import { matchesBinding } from '../../layout/shortcuts';
-import { TakeOverDialog } from '../../locks/TakeOverDialog';
+import { NewestReadNotSeen, TakeOverDialog } from '../../locks/TakeOverDialog';
 import { useRecordLock } from '../../locks/useRecordLock';
 import { focusAfterDialog } from './focusAfterDialog';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
@@ -457,7 +457,11 @@ function NarrativeEditor({
   };
   // After a take-over, the text starts from the newest version: the previous holder may have saved just before.
   const startFromNewest = async () => {
-    const fresh = await readNewest();
+    // The take-over went through, but without the newest version there is nothing safe to edit: the hook lets the lock
+    // go again, and the dialog says so (not that the take-over was refused).
+    const fresh = await readNewest().catch(() => {
+      throw new NewestReadNotSeen();
+    });
     typed.current = false;
     setValues({ title: fresh.title, content: fresh.content });
     setSaved({ title: fresh.title, content: fresh.content });
@@ -467,6 +471,7 @@ function NarrativeEditor({
   // Take-over (#265), offered as the server's refusal allows it (`canTakeOver`, from the agency's LockTakeoverRoles),
   // and only from a refused Edit, before anything was typed: the take-over then edits from the newest version.
   const [takeOverFrom, setTakeOverFrom] = useState<LockHolder>();
+  const lockMessageRef = useRef<HTMLDivElement>(null);
 
   const begin = async () => {
     if (!(await lock.startEditing())) return;
@@ -595,22 +600,25 @@ function NarrativeEditor({
           </StatusMessage>
         )}
         {lostLock && (
-          <StatusMessage
-            kind="warning"
-            title="You are not holding this narrative's lock"
-            // After a take-over, editing again starts only from the newest version: Cancel, then Edit.
-            actions={
-              lock.takenOver ? undefined : (
-                <>
-                  <Button onPress={() => void begin()}>Try to edit again</Button>
-                  {offerFrom && <Button onPress={() => setTakeOverFrom(offerFrom)}>Take over the lock</Button>}
-                </>
-              )
-            }
-          >
-            {lock.problem?.problem.detail ??
-              'The lock lapsed or another user holds it. Your text is still here; save it once you hold the lock again.'}
-          </StatusMessage>
+          // Focusable, so a refused take-over can put the focus on the message that says why.
+          <div ref={lockMessageRef} tabIndex={-1} className={styles.anchorTarget}>
+            <StatusMessage
+              kind="warning"
+              title="You are not holding this narrative's lock"
+              // After a take-over, editing again starts only from the newest version: Cancel, then Edit.
+              actions={
+                lock.takenOver ? undefined : (
+                  <>
+                    <Button onPress={() => void begin()}>Try to edit again</Button>
+                    {offerFrom && <Button onPress={() => setTakeOverFrom(offerFrom)}>Take over the lock</Button>}
+                  </>
+                )
+              }
+            >
+              {lock.problem?.problem.detail ??
+                'The lock lapsed or another user holds it. Your text is still here; save it once you hold the lock again.'}
+            </StatusMessage>
+          </div>
         )}
         {editing && lock.expiring && (
           <StatusMessage kind="warning" actions={<Button onPress={() => void lock.keepEditing()}>Keep editing</Button>}>
@@ -674,7 +682,11 @@ function NarrativeEditor({
             setTakeOverFrom(undefined);
             focusAfterDialog(() => document.getElementById(titleFieldId));
           }}
-          onRefused={() => setTakeOverFrom(undefined)}
+          onRefused={() => {
+            // The offer goes with the refusal: the focus goes to the message that says why, as in LockBanner.
+            setTakeOverFrom(undefined);
+            focusAfterDialog(() => lockMessageRef.current);
+          }}
         />
       )}
     </>

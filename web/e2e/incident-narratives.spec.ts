@@ -131,6 +131,11 @@ test('a narrative another user is editing can be taken over with a reason, then 
   await taker.getByRole('button', { name: /^Modify/ }).click();
   await expect(taker.getByText('You are editing')).toBeVisible();
   await taker.getByRole('article', { name: 'Held narrative' }).getByRole('button', { name: /Edit/ }).click();
+  // The holder saves once more after the taker's page loaded: the take-over must start from that newest version.
+  await held.getByRole('textbox', { name: /^Narrative/ }).fill('Written by the holder, then updated.');
+  await held.getByRole('button', { name: 'Save and keep editing' }).click();
+  await expect(held.getByText('Saved. You are still editing.')).toBeVisible();
+
   await taker.getByRole('button', { name: 'Take over the lock' }).click();
   const dialog = taker.getByRole('dialog', { name: /Take over/ });
   await dialog.getByRole('textbox', { name: /^Reason/ }).fill('Holder off shift');
@@ -139,7 +144,7 @@ test('a narrative another user is editing can be taken over with a reason, then 
   const editor = taker.getByRole('form', { name: /Edit the narrative/ });
   const text = editor.getByRole('textbox', { name: /^Narrative/ });
   await expect(text).not.toHaveAttribute('readonly', '');
-  await expect(text).toHaveValue('Written by the holder.');
+  await expect(text).toHaveValue('Written by the holder, then updated.');
   await expect(editor.getByRole('textbox', { name: /^Title/ })).toBeFocused();
   takerErrors();
 });
