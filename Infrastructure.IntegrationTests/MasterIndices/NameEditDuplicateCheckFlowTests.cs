@@ -1,3 +1,4 @@
+using Authority.Records.Testing;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Names.Commands.AcquireNameLock;
 using Modules.Records.Application.Names.Commands.CreateName;
@@ -86,7 +87,7 @@ public sealed class NameEditDuplicateCheckFlowTests : MasterIndexHarness
         var audit = await db.AuditLogReadModels.SingleAsync(a => a.EventType == NameDuplicateEditOverrideAudit.EventType);
         Assert.Equal(edited, audit.AggregateId);
         Assert.Contains("SSN on the old card was miskeyed by the issuer", audit.Payload);
-        Assert.DoesNotContain("6789", audit.Payload); // codes only, never the matched value
+        IdentifierLeakAssert.NotInJson(audit.Payload, IdentifierLeakAssert.SsnFragments("123-45-6789")); // codes only, never the matched value
     }
 
     [Fact]

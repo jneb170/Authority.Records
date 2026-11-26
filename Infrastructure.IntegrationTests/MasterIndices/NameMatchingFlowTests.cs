@@ -1,4 +1,6 @@
+using System.Text.Json.Nodes;
 using System.Text.Json;
+using Authority.Records.Testing;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Names.Commands.AcquireNameLock;
@@ -8,6 +10,7 @@ using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Application.Names.Queries.FindNameMatches;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Matching;
+using Xunit.Sdk;
 
 namespace Infrastructure.IntegrationTests.MasterIndices;
 
@@ -73,16 +76,48 @@ public sealed class NameMatchingFlowTests : MasterIndexHarness
         Assert.Equal(MatchStrength.Strong, match.Strength);
         Assert.Equal("SSN", Assert.Single(match.Evidence).Code);
 
-        var json = JsonSerializer.Serialize(matches);
-        Assert.DoesNotContain("1234", json);
-        Assert.DoesNotContain("212", json.Replace(nameId.ToString(), string.Empty));
+        // Not the number, its digits, its last four or its area number, in any field: every value is
+        // checked except those that are wholly a GUID or a timestamp, which can hold these digits by
+        // chance (IdentifierLeakAssert; the negative control is the next test).
+        var ssnFragments = IdentifierLeakAssert.SsnFragments(ssn);
+        IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(matches), ssnFragments);
 
         // Nothing about the search is written: no audit row, no outbox message, no stored key with the SSN.
         await using var db = CreateDb();
-        Assert.DoesNotContain(await db.AuditLogReadModels.Select(a => a.Payload).ToListAsync(), p => p.Contains("1234"));
-        Assert.DoesNotContain(await db.OutboxMessages.Select(o => o.Content).ToListAsync(), c => c.Contains("1234"));
-        var keyJson = JsonSerializer.Serialize(await db.NameMatchKeyReadModels.ToListAsync());
-        Assert.DoesNotContain("1234", keyJson);
+        IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(await db.AuditLogReadModels.ToListAsync()), ssnFragments);
+        IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(await db.OutboxMessages.Select(o => o.Content).ToListAsync()), ssnFragments);
+        IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(await db.NameMatchKeyReadModels.ToListAsync()), ssnFragments);
+    }
+
+    [Fact]
+    public async Task SsnMatch_TheCheckAbove_CatchesTheSsnPlantedAnywhereInTheResult()
+    {
+        const string ssn = "212-55-1234";
+        var nameId = await CreateNameAsync("Carter", "Marcus", ssn: ssn);
+        var json = JsonSerializer.Serialize(
+            await Find(new FindNameMatchesQuery(NameTypes.Person, "Different", "Person", SocialSecurityNumber: "212551234")));
+        var ssnFragments = IdentifierLeakAssert.SsnFragments(ssn);
+
+        IdentifierLeakAssert.NotInJson(json, ssnFragments); // the real result passes, ids and all
+
+        var plants = new (string Where, Action<JsonNode> Plant)[]
+        {
+            ("the number in a field the result has", r => r[0]!["MiddleName"] = ssn),
+            ("its digits in the evidence", r => r[0]!["Evidence"]![0]!["Description"] = "Same SSN 212551234"),
+            ("its last four in a field added later", r => r[0]!["SsnLastFour"] = "1234"),
+            ("its last four as a number", r => r[0]!["SsnLastFour"] = 1234),
+            ("its area number as a number", r => r[0]!["SsnArea"] = 212),
+            ("its last four beside the candidate's id", r => r[0]!["Note"] = $"{nameId} 1234"),
+            ("inside JSON held in a string", r => r[0]!["Payload"] = "{\"Ssn\":\"212-55-1234\"}"),
+            ("as a property name", r => r[0]!["ByNumber"] = new JsonObject { ["212551234"] = true }),
+        };
+
+        Assert.All(plants, p =>
+        {
+            var result = JsonNode.Parse(json)!;
+            p.Plant(result);
+            Assert.ThrowsAny<XunitException>(() => IdentifierLeakAssert.NotInJson(result.ToJsonString(), ssnFragments));
+        });
     }
 
     [Fact]

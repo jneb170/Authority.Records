@@ -1,0 +1,65 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+
+namespace Modules.Records.UI.Tests.Api;
+
+/// <summary>Records made through the API for a test, the way a client makes them, and the JSON a response carries.</summary>
+public static class ApiRecords
+{
+    public static async Task<JsonElement> JsonAsync(HttpResponseMessage response, HttpStatusCode expected = HttpStatusCode.OK)
+    {
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.True(expected == response.StatusCode, $"Expected {(int)expected}, got {(int)response.StatusCode}: {text}");
+        return JsonDocument.Parse(text).RootElement;
+    }
+
+    /// <summary>A draft incident; its id.</summary>
+    public static async Task<Guid> CreateIncidentAsync(ApiClient client, string description = "Created by a test", string? cfsNum = null)
+    {
+        var incident = await JsonAsync(await client.PostAsync("/api/v1/incidents", new { description, cfsNum }), HttpStatusCode.Created);
+        return incident.GetProperty("id").GetGuid();
+    }
+
+    /// <summary>A location in the jurisdiction's index; its id.</summary>
+    public static async Task<Guid> CreateLocationAsync(ApiClient client, string? street = null)
+    {
+        var location = await JsonAsync(await client.PostAsync("/api/v1/locations",
+            new { streetAddress = street ?? $"Test {Guid.NewGuid():N}", city = "Plano" }), HttpStatusCode.Created);
+        return location.GetProperty("id").GetGuid();
+    }
+
+    /// <summary>A person in the name index, unique per call; its id.</summary>
+    public static async Task<Guid> CreatePersonAsync(ApiClient client, string? lastName = null)
+    {
+        var created = await JsonAsync(await client.PostAsync("/api/v1/names",
+            new { nameType = "Person", lastOrBusinessName = lastName ?? $"Test{Guid.NewGuid():N}", firstName = "Pat" }), HttpStatusCode.Created);
+        return created.GetProperty("name").GetProperty("id").GetGuid();
+    }
+
+    /// <summary>
+    /// A draft incident with what the agency's default <c>IncidentRequiredFields</c> asks for before it is opened or
+    /// closed (when it occurred, a location and a narrative), saved under the lock and released; its id.
+    /// </summary>
+    public static async Task<Guid> CreateCompleteIncidentAsync(ApiClient client, string description = "Complete report", string? cfsNum = null)
+    {
+        var id = await CreateIncidentAsync(client, description, cfsNum);
+        var locationId = await CreateLocationAsync(client);
+
+        var incidentNum = (await JsonAsync(await client.GetAsync($"/api/v1/incidents/{id}"))).GetProperty("details").GetProperty("incidentNum").GetString();
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
+        await JsonAsync(await client.PutAsync($"/api/v1/incidents/{id}", new
+        {
+            incidentNum,
+            description,
+            cfsNum,
+            locationId,
+            occurredOn = new DateTimeOffset(2026, 11, 20, 14, 30, 0, TimeSpan.FromHours(-6)),
+        }));
+        await JsonAsync(await client.PostAsync($"/api/v1/incidents/{id}/narratives", new { title = "Initial", content = "Officer arrived." }),
+            HttpStatusCode.Created);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
+        return id;
+    }
+}

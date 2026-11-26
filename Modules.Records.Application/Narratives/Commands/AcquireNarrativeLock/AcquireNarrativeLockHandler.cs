@@ -11,16 +11,19 @@ public sealed class AcquireNarrativeLockHandler : IRequestHandler<AcquireNarrati
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
     private readonly IModificationContext _modificationContext;
 
     public AcquireNarrativeLockHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
-        IModificationContext modificationContext)
+        IModificationContext modificationContext,
+        ICurrentUserContext currentUser)
     {
         _dbContext           = dbContext;
         _tenantProvider      = tenantProvider;
         _modificationContext = modificationContext;
+        _currentUser         = currentUser;
     }
 
     public async Task Handle(AcquireNarrativeLockCommand request, CancellationToken cancellationToken)
@@ -33,7 +36,8 @@ public sealed class AcquireNarrativeLockHandler : IRequestHandler<AcquireNarrati
             ?? throw new InvalidOperationException("Narrative record not found.");
 
         await AgencyRecordAccess.EnsureCanAccessNarrativeAsync(_dbContext, narrative.Id, cancellationToken);
-        await IncidentNarrativeGuard.EnsureCanChangeAsync(_dbContext, narrative.Id, cancellationToken);
+        await IncidentNarrativeGuard.EnsureCanChangeAsync(
+            _dbContext, _currentUser, _tenantProvider.GetUserId(), narrative.Id, narrative.CreatedBy, NarrativeChange.Edit, cancellationToken);
 
         var lockingAgencyId = _tenantProvider.GetAgencyId();
         // Narratives use a deliberately long timeout so a long-form composer isn't timed out.

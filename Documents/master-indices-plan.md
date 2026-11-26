@@ -606,8 +606,9 @@ time; injuries wait for the NIBRS victim work, where they are tied to offenses.
 
 ### Phase 5: Property index (new module)
 
-Status: specified 2026-11-26 as roadmap 1.10 in `Documents/specs/1.10-property-index.md`,
-which refines the list below (owner and drug fields on the involvement, codes rather than
+Status: specified 2026-11-26 as roadmap 1.10 in `Documents/specs/1.10-property-index.md`; the
+item index is built (PR 2), property on reports and the API follow. The spec
+refines the list below (owner and drug fields on the involvement, codes rather than
 picklist ids on the shared item, a local role picklist mapped to NIBRS loss types).
 
 - `PropertyItem` aggregate, one row per identifiable item: NIBRS property description
