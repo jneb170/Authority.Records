@@ -311,6 +311,60 @@ public static class SettingsCatalog
                 $"IncidentDuplicateWindowMinutes must be a whole number of minutes between 0 (CFS number only) and {ConfigurationKeys.MaxIncidentDuplicateWindowMinutes}."),
         },
 
+        // Report review and approval (roadmap 1.1, Documents/specs/1.1-report-approval.md).
+        new()
+        {
+            Key = ConfigurationKeys.ReportApprovalRequired,
+            Area = SettingAreas.Incidents,
+            Title = "Reports that need approval",
+            Description = "Which reports a reviewer must approve before they become part of the record. Where incident reports need " +
+                          "approval, a report leaves Draft only when a reviewer approves it, and a reopened report is approved again " +
+                          "before it closes. None turns review off. Supplements and arrest reports follow in later releases.",
+            Kind = SettingKind.ChoiceList,
+            AllowedValues = Choices((ReportApprovalTypes.Incident, "Incident reports"),
+                                    (ReportApprovalTypes.Supplement, "Supplements"),
+                                    (ReportApprovalTypes.Arrest, "Arrest reports")),
+            DefaultFor = _ => ReportApprovalTypes.Default,
+            ToCanonical = v => string.Equals(v.Trim(), ReportApprovalTypes.None, StringComparison.OrdinalIgnoreCase)
+                ? ReportApprovalTypes.None
+                : ReportApprovalTypes.Parse(v) is { } types ? JoinOrNone(ReportApprovalTypes.All.Where(types.Contains), ReportApprovalTypes.None) : v,
+            Check = v => v == ReportApprovalTypes.None || ReportApprovalTypes.Parse(v) is not null
+                ? null
+                : $"ReportApprovalRequired must be \"{ReportApprovalTypes.None}\" or a comma-separated list of: {string.Join(", ", ReportApprovalTypes.All)}.",
+            // ReportApprovalTypes.FromConfigValue: the parsed list, None, or the default when unset or invalid.
+            ResolveWith = (stored, _state) =>
+                JoinOrNone(ReportApprovalTypes.All.Where(ReportApprovalTypes.FromConfigValue(stored).Contains), ReportApprovalTypes.None),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.ReportApprovalMode,
+            Area = SettingAreas.Incidents,
+            Title = "Who approves a report",
+            Description = "Supervisor: someone who did not write or change the report approves or returns it. SelfApproval: a reviewer " +
+                          "may approve a report they wrote, recorded as a self-approval, for an agency with nobody else to approve. " +
+                          "Who may review at all is the incident.approve permission, set per role on the Roles page.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((ReportApprovalModes.Supervisor, "Someone who did not write the report"),
+                                    (ReportApprovalModes.SelfApproval, "The author may approve their own report")),
+            DefaultFor = _ => ReportApprovalModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.ReportApprovalMode, ReportApprovalModes.All),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.ReportApprovalNibrsErrors,
+            Area = SettingAreas.Incidents,
+            Title = "NIBRS errors at approval",
+            Description = "Warn: the reviewer sees the NIBRS errors the incident check finds and they are recorded with the approval. " +
+                          "Block: the report can't be approved until they are fixed. They never stop a submission.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((ReportApprovalNibrsModes.Warn, "Show them to the reviewer"),
+                                    (ReportApprovalNibrsModes.Block, "Refuse the approval")),
+            DefaultFor = _ => ReportApprovalNibrsModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.ReportApprovalNibrsErrors, ReportApprovalNibrsModes.All),
+        },
+
         // ---- Names ----
         new()
         {

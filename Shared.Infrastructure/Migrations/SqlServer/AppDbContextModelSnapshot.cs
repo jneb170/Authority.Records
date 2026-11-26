@@ -565,6 +565,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<Guid?>("ReopenedByUserId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("ReviewStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("NotRequired");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -3215,6 +3222,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<Guid>("AgencyId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("ApprovalWasSelf")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("ApprovedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("ApprovedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("CFSNum")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -3296,6 +3312,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<Guid?>("ReopenedByUserId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("ReviewStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("NotRequired");
+
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
                         .IsRequired()
@@ -3325,6 +3348,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
 
                     b.HasIndex("RecordNumber")
                         .IsUnique();
+
+                    b.HasIndex("AgencyId", "ReviewStatus");
 
                     b.HasIndex("JurisdictionId", "AgencyId", "IncidentNum")
                         .IsUnique()
@@ -3502,6 +3527,36 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .IsUnique();
 
                     b.ToTable("IncidentCitationLinks");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.IncidentContributor", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("IncidentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("LastChangedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IncidentId", "UserId")
+                        .IsUnique();
+
+                    b.HasIndex("JurisdictionId", "AgencyId");
+
+                    b.ToTable("IncidentContributors", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Location", b =>
@@ -6067,6 +6122,56 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                                 .HasForeignKey("IncidentId");
                         });
 
+                    b.OwnsMany("Modules.Records.Domain.Entities.IncidentReview", "Reviews", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("Comments")
+                                .HasMaxLength(2000)
+                                .HasColumnType("nvarchar(2000)");
+
+                            b1.Property<DateTime?>("DecidedAtUtc")
+                                .HasColumnType("datetime2");
+
+                            b1.Property<Guid?>("DecidedByUserId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<Guid>("IncidentId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<bool>("IsSelfApproval")
+                                .HasColumnType("bit");
+
+                            b1.Property<int>("NibrsErrorCount")
+                                .HasColumnType("int");
+
+                            b1.Property<int>("NibrsWarningCount")
+                                .HasColumnType("int");
+
+                            b1.Property<string>("Outcome")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("nvarchar(20)");
+
+                            b1.Property<DateTime>("SubmittedAtUtc")
+                                .HasColumnType("datetime2");
+
+                            b1.Property<Guid>("SubmittedByUserId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("IncidentId", "SubmittedAtUtc");
+
+                            b1.HasIndex("Outcome", "SubmittedAtUtc");
+
+                            b1.ToTable("IncidentReviews", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("IncidentId");
+                        });
+
                     b.OwnsMany("Modules.Records.Domain.Entities.IncidentVictim", "Victims", b1 =>
                         {
                             b1.Property<Guid>("Id")
@@ -6165,7 +6270,18 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
 
                     b.Navigation("Offenses");
 
+                    b.Navigation("Reviews");
+
                     b.Navigation("Victims");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.IncidentContributor", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Incident", null)
+                        .WithMany()
+                        .HasForeignKey("IncidentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.LocationInvolvement", b =>

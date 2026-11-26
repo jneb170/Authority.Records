@@ -119,6 +119,8 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.CaseClosureApproval)]
     [InlineData(ConfigurationKeys.CaseFilingChecklistMode)]
     [InlineData(ConfigurationKeys.PropertyDuplicateMatch)]
+    [InlineData(ConfigurationKeys.ReportApprovalMode)]
+    [InlineData(ConfigurationKeys.ReportApprovalNibrsErrors)]
     public void A_choice_offers_exactly_its_modes(string key)
     {
         IReadOnlyList<string> modes = key switch
@@ -131,6 +133,8 @@ public sealed class SettingsCatalogTests
             ConfigurationKeys.CaseIntakeMode => CaseIntakeModes.All,
             ConfigurationKeys.CaseClosureApproval => CaseClosureApprovalModes.All,
             ConfigurationKeys.PropertyDuplicateMatch => PropertyDuplicateMatchModes.All,
+            ConfigurationKeys.ReportApprovalMode => ReportApprovalModes.All,
+            ConfigurationKeys.ReportApprovalNibrsErrors => ReportApprovalNibrsModes.All,
             _ => CaseFilingChecklistModes.All,
         };
         var definition = SettingsCatalog.Get(key);
@@ -210,6 +214,10 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.ArrestPrintSections, null }, { ConfigurationKeys.ArrestPrintSections, "photo" },
         { ConfigurationKeys.CasePrintSections, null }, { ConfigurationKeys.CasePrintSections, "tasks,screening" },
         { ConfigurationKeys.ExportMaxRows, null }, { ConfigurationKeys.ExportMaxRows, "2500" }, { ConfigurationKeys.ExportMaxRows, "99" },
+        { ConfigurationKeys.ReportApprovalRequired, null }, { ConfigurationKeys.ReportApprovalRequired, "supplement; INCIDENT" }, { ConfigurationKeys.ReportApprovalRequired, "none" },
+        { ConfigurationKeys.ReportApprovalRequired, "Arrest" }, { ConfigurationKeys.ReportApprovalRequired, "Citation" }, { ConfigurationKeys.ReportApprovalRequired, " " },
+        { ConfigurationKeys.ReportApprovalMode, null }, { ConfigurationKeys.ReportApprovalMode, " SelfApproval " }, { ConfigurationKeys.ReportApprovalMode, "selfapproval" }, { ConfigurationKeys.ReportApprovalMode, "Anyone" },
+        { ConfigurationKeys.ReportApprovalNibrsErrors, null }, { ConfigurationKeys.ReportApprovalNibrsErrors, "Block" }, { ConfigurationKeys.ReportApprovalNibrsErrors, "Ignore" },
         { ConfigurationKeys.AgencyOri, null }, { ConfigurationKeys.AgencyOri, " tx0000000 " }, { ConfigurationKeys.AgencyOri, "TX-12345" },
         { ConfigurationKeys.NibrsReportsCargoTheft, null }, { ConfigurationKeys.NibrsReportsCargoTheft, "no" }, { ConfigurationKeys.NibrsReportsCargoTheft, "Maybe" },
         { ConfigurationKeys.NibrsArrestTypeMap, null }, { ConfigurationKeys.NibrsArrestTypeMap, " OnView = o , Custodial=T " }, { ConfigurationKeys.NibrsArrestTypeMap, "OnView=Q" },
@@ -325,6 +333,18 @@ public sealed class SettingsCatalogTests
                 return List((await Modules.Records.Application.Printing.PrintSettings.ReadAsync(db, new NoNameDirectory(), agencyId, ct)).CaseSections, PrintSections.None);
             case ConfigurationKeys.ExportMaxRows:
                 return (await Modules.Records.Application.Printing.PrintSettings.ReadAsync(db, new NoNameDirectory(), agencyId, ct)).ExportMaxRows.ToString();
+            case ConfigurationKeys.ReportApprovalRequired:
+            {
+                var required = new List<string>();
+                foreach (var type in ReportApprovalTypes.All)
+                    if ((await Modules.Records.Application.Incidents.Review.IncidentReviewSupport.GetPolicyAsync(db, agencyId, type, ct)).ApprovalRequired)
+                        required.Add(type);
+                return List(required, ReportApprovalTypes.None);
+            }
+            case ConfigurationKeys.ReportApprovalMode:
+                return (await Modules.Records.Application.Incidents.Review.IncidentReviewSupport.GetPolicyAsync(db, agencyId, ReportApprovalTypes.Incident, ct)).Mode;
+            case ConfigurationKeys.ReportApprovalNibrsErrors:
+                return (await Modules.Records.Application.Incidents.Review.IncidentReviewSupport.GetPolicyAsync(db, agencyId, ReportApprovalTypes.Incident, ct)).NibrsMode;
             case FilingCustodyDays: return (await Modules.Records.Application.Cases.Filing.CaseFilingSupport.GetSettingsAsync(db, agencyId, ct)).InCustodyDays.ToString();
             case ConfigurationKeys.AgencyOri: return (await AgencyNibrsSettings.GetAsync(db, agencyId, ct)).Ori;
             case ConfigurationKeys.NibrsArrestTypeMap:
