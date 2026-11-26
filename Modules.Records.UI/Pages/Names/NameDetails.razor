@@ -1466,7 +1466,9 @@ else if (_name is not null)
                 _editNameType == NameTypes.Person ? _editFingerprintClassification : null,
                 _editNameType == NameTypes.Person ? _editModusOperandi : null,
                 reviewedMatchNameIds,
-                notDuplicateReason);
+                notDuplicateReason,
+                // 1.25 PR 5: refused if someone saved the name after this page loaded it.
+                _name?.Version);
             _duplicate = null;
 
             // The record is saved and its lock still held, so a proposal copied into the form

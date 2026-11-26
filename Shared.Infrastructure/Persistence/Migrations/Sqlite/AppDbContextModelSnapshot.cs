@@ -1573,6 +1573,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<DateTime?>("ArrestedAtUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid>("ContentVersion")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
 
@@ -2568,6 +2571,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .HasMaxLength(50)
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid>("ContentVersion")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("CourtAppearanceTimeZoneId")
                         .HasMaxLength(64)
                         .HasColumnType("TEXT");
@@ -3154,6 +3160,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT")
                         .HasDefaultValue("");
 
+                    b.Property<Guid>("ContentVersion")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
 
@@ -3447,6 +3456,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
 
                     b.Property<string>("CommonPlaceName")
                         .HasMaxLength(250)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ContentVersion")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Coordinates")
@@ -3772,6 +3784,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT");
 
                     b.Property<Guid>("AgencyId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ContentVersion")
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime>("CreatedAt")
@@ -4834,6 +4849,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid>("ContentVersion")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
 
@@ -5105,6 +5123,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
 
                     b.Property<string>("Color")
                         .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ContentVersion")
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime>("CreatedAt")

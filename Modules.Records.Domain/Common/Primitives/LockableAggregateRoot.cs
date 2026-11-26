@@ -21,6 +21,31 @@ public abstract class LockableAggregateRoot<TAggregate>
 
     public Guid? LockedByUserId { get; protected set; }
     public DateTime? LockedAtUtc { get; protected set; }
+
+    /// <summary>
+    /// The version of the record's content (1.25 PR 5, optimistic concurrency): a new value whenever a change to the
+    /// record itself is saved, never for its lock (acquire, renew, release, takeover) and never for a read-model
+    /// rebuild or replay, which touch only the read models. A client sends back the version it read with its save;
+    /// a save over a newer one is refused (<see cref="RecordVersionConflictException"/>). Set by the persistence
+    /// layer when one of the record's own columns changes, and by <see cref="MarkContentChanged"/> where a save
+    /// changes what belongs to the record in other tables (an incident's charges, an arrest's links and snapshot).
+    /// Records saved before versions existed hold <see cref="Guid.Empty"/> until their next change.
+    /// </summary>
+    public Guid ContentVersion { get; private set; }
+
+    /// <summary>Gives the record a new <see cref="ContentVersion"/>.</summary>
+    public void MarkContentChanged() => ContentVersion = Guid.NewGuid();
+
+    /// <summary>
+    /// Refuses a save that was made against an older version of the record: <paramref name="expected"/> is the
+    /// version the client read; null (a caller that sends none) is not checked.
+    /// </summary>
+    /// <param name="what">The record, as the message names it ("incident").</param>
+    public void EnsureVersion(Guid? expected, string what)
+    {
+        if (expected is { } version && version != ContentVersion)
+            throw new RecordVersionConflictException(what);
+    }
     /// <summary>
     /// True while lock columns are set. This is the stored state only: a lock past its timeout
     /// stays set until its owner releases it, someone acquires over it, or the cleanup sweep

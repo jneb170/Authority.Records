@@ -49,6 +49,13 @@ public sealed record NameDto(
     DateTime? MergedAtUtc = null,
     long? MergedIntoRecordNumber = null)
 {
+    /// <summary>
+    /// The record's content version (1.25 PR 5), to send back as <c>expectedVersion</c> with a save; a save over a
+    /// newer one is refused. Read from the record itself by <c>RecordVersionBehavior</c>, so every answer that carries
+    /// the record has it.
+    /// </summary>
+    public Guid Version { get; init; }
+
     /// <summary>True when this record was merged into another and is kept read only.</summary>
     public bool IsRetired => MergedIntoNameId.HasValue;
 }

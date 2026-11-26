@@ -74,8 +74,10 @@ public sealed class IncidentService : IIncidentService
         DateTime? occurredOn = null,
         IReadOnlyCollection<Guid>? chargeIdsToAdd = null,
         IReadOnlyCollection<Guid>? chargeIdsToRemove = null,
-        string? occurredOnTimeZoneId = null) =>
-        _sender.Send(new SaveIncidentPageCommand(id, details, locationId, occurredOn, chargeIdsToAdd, chargeIdsToRemove, occurredOnTimeZoneId));
+        string? occurredOnTimeZoneId = null,
+        // 1.25 PR 5: the version the page loaded the record with; a save over a newer one is refused.
+        Guid? expectedVersion = null) =>
+        _sender.Send(new SaveIncidentPageCommand(id, details, locationId, occurredOn, chargeIdsToAdd, chargeIdsToRemove, occurredOnTimeZoneId, expectedVersion));
 
     public Task AcquireLockAsync(Guid id) =>
         _sender.Send(new AcquireIncidentLockCommand(id));

@@ -91,6 +91,9 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             entryZone,
             entered);
 
+        // 1.25 PR 5: a save made against an older version is refused, once the lock has been checked.
+        arrest.EnsureVersion(request.ExpectedVersion, "arrest");
+
         // What the page's pickers limit, checked once the lock is (a user who lost it is told that first). A value
         // left as it was is kept even if its choice has since been deactivated.
         await NameProfileRules.EnsurePicklistItemAsync(
@@ -222,6 +225,12 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
                     new ArrestChargeLink(jurisdictionId, request.ArrestId, chargeId, userId));
             }
         }
+
+        // The snapshot and the incident and charge links are saved with the arrest, in their own tables: changing
+        // them is a change to the arrest (a link-only save changes no column of the arrest's row).
+        if (request.AtTimeOfName is not null || nameChanged || incidentIdsToAdd.Count > 0 || incidentIdsToRemove.Count > 0
+            || chargeIdsToAdd.Count > 0 || chargeIdsToRemove.Count > 0)
+            arrest.MarkContentChanged();
 
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

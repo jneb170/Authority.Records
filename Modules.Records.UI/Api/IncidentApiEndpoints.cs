@@ -175,7 +175,8 @@ public static class IncidentApiEndpoints
             request.OccurredOn?.UtcDateTime,
             request.ChargeIdsToAdd,
             request.ChargeIdsToRemove,
-            request.OccurredOnTimeZoneId), id, sender, users, user, ct);
+            request.OccurredOnTimeZoneId,
+            request.ExpectedVersion), id, sender, users, user, ct);
 
     private static Task<IResult> OpenAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ChangeAsync(new OpenIncidentCommand(id), id, sender, users, user, ct);

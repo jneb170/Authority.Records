@@ -183,6 +183,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// written to the database.</returns>
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
+        UpdateContentVersions();
         UpdateRowVersions();
         AssignSqliteRecordNumbers();
         Guid? tenantId = null;
@@ -408,6 +409,39 @@ public class AppDbContext : DbContext, IApplicationDbContext
 
         foreach (var entry in added)
             entry.Property("RecordNumber").CurrentValue = ++max;
+    }
+
+    /// <summary>
+    /// Columns of a lockable record that are not its content: the lock, the audit stamps, the concurrency tokens and the
+    /// event counter. A change to any other column of the record's own row gives it a new content version.
+    /// </summary>
+    internal static readonly IReadOnlySet<string> NonContentColumns = new HashSet<string>(
+        global::Shared.Infrastructure.Audit.AuditInterceptor.LockColumns
+            .Concat(global::Shared.Infrastructure.Audit.AuditInterceptor.ConcurrencyColumns)
+            .Concat(["CreatedAt", "CreatedBy", "ModifiedAt", "ModifiedBy"]),
+        StringComparer.Ordinal);
+
+    /// <summary>
+    /// 1.25 PR 5: a lockable record gets a new content version when it is added or one of its own content columns
+    /// changes. Lock steps change only the lock columns, and a read-model rebuild or replay writes read models, not
+    /// records, so neither moves it. What a save keeps in other tables (owned NIBRS segments, links, snapshots,
+    /// profile items) does not move it here; a save handler that changes such a thing with the record calls
+    /// <c>MarkContentChanged</c> itself.
+    /// </summary>
+    private void UpdateContentVersions()
+    {
+        foreach (var entry in ChangeTracker.Entries())
+        {
+            if (entry.Metadata.FindProperty("ContentVersion") is null || entry.Metadata.IsOwned())
+                continue;
+
+            var changed = entry.State == EntityState.Added
+                ? Equals(entry.Property("ContentVersion").CurrentValue, Guid.Empty)
+                : entry.State == EntityState.Modified
+                  && entry.Properties.Any(p => p.IsModified && !NonContentColumns.Contains(p.Metadata.Name));
+            if (changed)
+                entry.Property("ContentVersion").CurrentValue = Guid.NewGuid();
+        }
     }
 
     private void UpdateRowVersions()

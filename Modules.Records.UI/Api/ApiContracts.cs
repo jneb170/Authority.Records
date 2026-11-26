@@ -91,7 +91,8 @@ public sealed record UpdateIncidentRequest(
     DateTimeOffset? OccurredOn = null,
     string? OccurredOnTimeZoneId = null,
     IReadOnlyList<Guid>? ChargeIdsToAdd = null,
-    IReadOnlyList<Guid>? ChargeIdsToRemove = null)
+    IReadOnlyList<Guid>? ChargeIdsToRemove = null,
+    Guid? ExpectedVersion = null)
 {
     public IncidentDetails ToDetails() => new CreateIncidentRequest(IncidentNum, LocalNum, Description, CfsNum).ToDetails();
 }
@@ -207,7 +208,8 @@ public sealed record UpdateNameRequest(
     string? FingerprintClassification = null,
     string? ModusOperandi = null,
     IReadOnlyList<Guid>? ReviewedMatchNameIds = null,
-    string? NotDuplicateReason = null)
+    string? NotDuplicateReason = null,
+    Guid? ExpectedVersion = null)
 {
     public UpdateNameDetailsCommand ToCommand(Guid id) => new(
         id, NameType ?? string.Empty, LastOrBusinessName ?? string.Empty, FirstName, MiddleName,
@@ -219,7 +221,7 @@ public sealed record UpdateNameRequest(
         PrimaryLocationId, SecondaryLocationId,
         PrimaryPhone, PrimaryPhoneExtension, WorkPhone, WorkPhoneExtension, OtherPhone, OtherPhoneExtension,
         EthnicityId, SkinToneId, IsUnidentified, FingerprintClassification, ModusOperandi,
-        ReviewedMatchNameIds, NotDuplicateReason);
+        ReviewedMatchNameIds, NotDuplicateReason, ExpectedVersion);
 
     /// <summary>Never prints the SSN, licence or FBI number, so the request is safe in a log or exception message.</summary>
     public override string ToString() => $"{nameof(UpdateNameRequest)} {{ NameType = {NameType} }}";
@@ -273,6 +275,8 @@ public sealed record FindNameMatchesRequest(
 /// </summary>
 /// <param name="Address">The full address as one line, when it was captured that way.</param>
 /// <param name="Coordinates">"latitude, longitude".</param>
+/// <param name="ExpectedVersion">A save only (a create ignores it): the <c>version</c> the location was read with. A save
+/// over a newer version is a 409 <c>concurrency</c>; left out, the save is not checked.</param>
 public sealed record LocationRequest(
     string? StreetAddress,
     string? City,
@@ -287,7 +291,8 @@ public sealed record LocationRequest(
     string? Coordinates = null,
     string? CommonPlaceName = null,
     string? Comments = null,
-    string? Address = null)
+    string? Address = null,
+    Guid? ExpectedVersion = null)
 {
     public CreateLocationCommand ToCommand() => new(
         StreetAddress ?? string.Empty, City ?? string.Empty, StreetNumber,
@@ -299,7 +304,7 @@ public sealed record LocationRequest(
         id, StreetAddress ?? string.Empty, City ?? string.Empty, StreetNumber,
         PreDirectionId, StreetTypeId, PostDirectionId,
         StateId, CountryId, Zip, AptSuite,
-        Coordinates, CommonPlaceName, Comments, Address);
+        Coordinates, CommonPlaceName, Comments, Address, ExpectedVersion);
 }
 
 /// <summary>
@@ -334,7 +339,9 @@ public sealed record PossibleDuplicateIncidentsRequest(
 /// A save of a narrative's title and text, sent while holding its lock. Like the page's Save it replaces both: the
 /// title is required, and text left out is cleared.
 /// </summary>
-public sealed record UpdateNarrativeRequest(string? Title, string? Content);
+/// <param name="ExpectedVersion">The <c>version</c> the narrative was read with. A save over a newer version is a 409
+/// <c>concurrency</c>; left out, the save is not checked.</param>
+public sealed record UpdateNarrativeRequest(string? Title, string? Content, Guid? ExpectedVersion = null);
 
 /// <summary>Whether a picklist must be filled in on the record pages that use it. A picklist with no setting is not required.</summary>
 public sealed record PicklistSettingResponse(string PicklistType, bool IsRequired);
@@ -449,12 +456,13 @@ public sealed record UpdateArrestRequest(
     IReadOnlyList<Guid>? ChargeIdsToRemove = null,
     NameSnapshotRequest? AtTimeOfName = null,
     string? EntryTimeZoneId = null,
-    Modules.Records.Domain.Common.AmbiguousTimeChoice? ArrestedAtChoice = null)
+    Modules.Records.Domain.Common.AmbiguousTimeChoice? ArrestedAtChoice = null,
+    Guid? ExpectedVersion = null)
 {
     public Modules.Records.Application.Arrests.Commands.SaveArrestPage.SaveArrestPageCommand ToCommand(Guid arrestId, string? socialSecurityNumber) => new(
         arrestId, NameId, ArrestedAt, ArrestTypeId, ArrestNum ?? string.Empty, LocationId, PrimaryIncidentId,
         IncidentIdsToAdd, IncidentIdsToRemove, ChargeIdsToAdd, ChargeIdsToRemove,
-        AtTimeOfName?.ToInput(socialSecurityNumber), EntryTimeZoneId, ArrestedAtChoice);
+        AtTimeOfName?.ToInput(socialSecurityNumber), EntryTimeZoneId, ArrestedAtChoice, ExpectedVersion);
 }
 
 /// <summary>

@@ -96,6 +96,9 @@ public sealed class UpdateNameDetailsHandler : IRequestHandler<UpdateNameDetails
             request.ReviewedMatchNameIds, request.NotDuplicateReason, cancellationToken);
         duplicates.AddOverrideAudit(jurisdictionId, agencyId, name.Id, name.Version, overridden, request.NotDuplicateReason);
 
+        // 1.25 PR 5: a save made against an older version is refused, once the lock has been checked.
+        name.EnsureVersion(request.ExpectedVersion, "name");
+
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
 

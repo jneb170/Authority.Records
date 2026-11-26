@@ -180,6 +180,38 @@ tighten or loosen that.
   release; the 409 then carries `takenOver` (who, `takenAt` in UTC, the reason they gave)
   from `GetLockTakeoverNoticeQuery`, which answers only the user the lock was taken from.
 
+## Record versions (optimistic concurrency)
+
+The lock keeps two users apart while both hold it; a version catches what it cannot: a
+save from a client whose lock lapsed and was taken again, after someone else saved in
+between (1.25 PR 5).
+
+- **Every record answer carries `version`** (incidents, arrests, names, locations,
+  narratives; citations from slice C): a list item, a read, a create, a save, a
+  transition. It is opaque (a GUID today). `RecordVersionBehavior` reads it from the record
+  itself (`LockableAggregateRoot.ContentVersion`), not from its read model, so a projection
+  or a rebuild can never hand a client a version that refuses its own save. Add a new
+  record DTO's shapes (alone, a list, a page) to that behavior.
+- **Every record save takes `expectedVersion`** in its body (not `If-Match`: a list item
+  carries its version too, and no header could): the `version` the client read. The
+  command checks it once the lock is checked (`EnsureVersion`), and a save over a newer
+  one is the 409 `concurrency` (`RecordVersionConflictException`), the answer a conflict
+  the database reports gets. Left out it is not checked: optional until every client
+  sends it, then required (a final step of 1.25).
+- **What moves it.** `AppDbContext` gives a record a new version when it is added or a
+  column of its own row changes, except the lock columns, the audit stamps and the
+  concurrency tokens (`AuditInterceptor.LockColumns`, `.ConcurrencyColumns`). A save
+  handler that changes what the record keeps in other tables calls `MarkContentChanged`
+  (an incident's charges; an arrest's incident links, charges and snapshot). Lock steps
+  (acquire, renew, release, take over), read-model rebuilds and event replays never move
+  it; `RecordVersionApiTests` proves each.
+- **What does not.** Items a screen saves by their own commands, not with the record (a
+  name's profile items, an incident's NIBRS segments), do not move the record's version,
+  so a screen that saves one mid-edit does not collide with itself; they have no version
+  of their own yet.
+- **Blazor pages** pass the version they loaded with each save and reload after every
+  change they make, so their own actions never make their next save stale.
+
 ## Record lifecycle, deletes and lookups by number
 
 - **Transitions are `POST /{id}/{transition}`** (`open`, `close`, `archive`, `void`,

@@ -817,7 +817,9 @@ else if (_location is not null)
                 _editVm.Coordinates,
                 _editVm.CommonPlaceName,
                 _editVm.Comments,
-                _editVm.Address);
+                _editVm.Address,
+                // 1.25 PR 5: refused if someone saved the location after this page loaded it.
+                _location?.Version);
 
             await LoadAsync();
             _editSnapshot = ComputeEditSnapshot();

@@ -1,0 +1,74 @@
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
+using Modules.Records.Domain.Common.Primitives;
+
+namespace Modules.Records.Application.Common.Behaviors;
+
+/// <summary>
+/// Gives every record in an answer its current content version (1.25 PR 5): an incident, arrest, name, location or
+/// narrative, alone, in a list or in a page. The version is read from the record itself, not from its read model, so it
+/// is always the one a save is checked against: a read model a projection left behind, or rebuilt, cannot hand a
+/// client a version that would refuse its own save. One query per record type in the answer.
+/// </summary>
+public sealed class RecordVersionBehavior<TRequest, TResponse>(IApplicationDbContext db)
+    : IPipelineBehavior<TRequest, TResponse>
+    where TRequest : notnull
+{
+    public async Task<TResponse> Handle(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken)
+    {
+        var response = await next();
+        object? stamped = response switch
+        {
+            IncidentDto one => (await StampAsync(db.Incidents, [one], i => i.Id, (i, v) => i with { Version = v }, cancellationToken))[0],
+            IReadOnlyList<IncidentDto> many => await StampAsync(db.Incidents, many, i => i.Id, (i, v) => i with { Version = v }, cancellationToken),
+            PagedResult<IncidentDto> page => page with { Items = await StampAsync(db.Incidents, page.Items, i => i.Id, (i, v) => i with { Version = v }, cancellationToken) },
+            IncidentsPage incidents => incidents with
+            {
+                Page = incidents.Page with { Items = await StampAsync(db.Incidents, incidents.Page.Items, i => i.Id, (i, v) => i with { Version = v }, cancellationToken) },
+            },
+
+            ArrestDto one => (await StampAsync(db.Arrests, [one], a => a.Id, (a, v) => a with { Version = v }, cancellationToken))[0],
+            IReadOnlyList<ArrestDto> many => await StampAsync(db.Arrests, many, a => a.Id, (a, v) => a with { Version = v }, cancellationToken),
+            PagedResult<ArrestDto> page => page with { Items = await StampAsync(db.Arrests, page.Items, a => a.Id, (a, v) => a with { Version = v }, cancellationToken) },
+
+            NameDto one => (await StampAsync(db.Names, [one], n => n.Id, (n, v) => n with { Version = v }, cancellationToken))[0],
+            IReadOnlyList<NameDto> many => await StampAsync(db.Names, many, n => n.Id, (n, v) => n with { Version = v }, cancellationToken),
+            PagedResult<NameDto> page => page with { Items = await StampAsync(db.Names, page.Items, n => n.Id, (n, v) => n with { Version = v }, cancellationToken) },
+
+            LocationDto one => (await StampAsync(db.Locations, [one], l => l.Id, (l, v) => l with { Version = v }, cancellationToken))[0],
+            IReadOnlyList<LocationDto> many => await StampAsync(db.Locations, many, l => l.Id, (l, v) => l with { Version = v }, cancellationToken),
+            PagedResult<LocationDto> page => page with { Items = await StampAsync(db.Locations, page.Items, l => l.Id, (l, v) => l with { Version = v }, cancellationToken) },
+
+            NarrativeDto one => (await StampAsync(db.Narratives, [one], n => n.Id, (n, v) => n with { Version = v }, cancellationToken))[0],
+            IReadOnlyList<NarrativeDto> many => await StampAsync(db.Narratives, many, n => n.Id, (n, v) => n with { Version = v }, cancellationToken),
+
+            _ => null,
+        };
+
+        return stamped is null ? response : (TResponse)stamped;
+    }
+
+    /// <summary>The records' versions, read with the tenant filters (a deleted incident still reads, so deleted records count).</summary>
+    private static async Task<IReadOnlyList<TDto>> StampAsync<TRecord, TDto>(
+        IQueryable<TRecord> records, IReadOnlyList<TDto> items, Func<TDto, Guid> id, Func<TDto, Guid, TDto> stamp,
+        CancellationToken cancellationToken)
+        where TRecord : LockableAggregateRoot<TRecord>
+    {
+        if (items.Count == 0)
+            return items;
+
+        var ids = items.Select(id).Distinct().ToList();
+        var versions = await records
+            .AsNoTracking()
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(r => ids.Contains(r.Id))
+            .Select(r => new { r.Id, r.ContentVersion })
+            .ToDictionaryAsync(r => r.Id, r => r.ContentVersion, cancellationToken);
+
+        return items.Select(item => stamp(item, versions.GetValueOrDefault(id(item)))).ToList();
+    }
+}
