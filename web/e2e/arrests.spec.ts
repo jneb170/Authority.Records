@@ -227,3 +227,53 @@ test('links an incident and changes the arrestee in Modify, saved together and r
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Reyes');
   noErrors();
 });
+
+test('adds a charge and sets the location in Modify, saved together and read back', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const arrest = await createArrest(page);
+  // Taken from the API, so the test does not depend on which charges and locations were seeded.
+  const charges = (await (await page.request.get('/api/v1/charges?q=theft&effectiveOn=2026-11-20')).json()) as {
+    id: string;
+    offenseName: string;
+  }[];
+  const charge = charges[0];
+  expect(charge, 'a charge matching "theft" in effect on the arrest date').toBeDefined();
+  const locations = (await (await page.request.get('/api/v1/locations?Page=1&PageSize=1')).json()) as {
+    items: { id: string; recordNumber: number; streetLine?: string | null }[];
+  };
+  const location = locations.items[0];
+  expect(location?.streetLine, 'a seeded location with a street line').toBeTruthy();
+
+  await page.goto(`/app/arrests/${arrest.id}`);
+  await page.getByRole('button', { name: /^Modify/ }).click();
+  await expect(page.getByText('You are editing')).toBeVisible();
+
+  const locationSearch = page.getByRole('combobox', { name: 'Location' });
+  await locationSearch.scrollIntoViewIfNeeded();
+  await locationSearch.focus();
+  // The house number: the address search matches one part of the address, and the option is told by its ID.
+  await page.keyboard.type((location?.streetLine ?? '').split(' ')[0] ?? '');
+  await page
+    .getByRole('option')
+    .filter({ hasText: `ID ${location?.recordNumber}` })
+    .click();
+
+  const chargeSearch = page.getByRole('combobox', { name: 'Add a charge' });
+  await chargeSearch.scrollIntoViewIfNeeded();
+  await chargeSearch.focus();
+  await page.keyboard.type(charge?.offenseName ?? '');
+  await page
+    .getByRole('option', { name: new RegExp(charge?.offenseName ?? '') })
+    .first()
+    .click();
+  await expect(page.getByText('To be added on save')).toBeVisible();
+
+  await page.getByRole('button', { name: /^Save/ }).first().click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await page.reload();
+  const list = page.getByRole('list', { name: 'Charges on this arrest' });
+  await expect(list.getByText(charge?.offenseName ?? '', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: location?.streetLine ?? '' })).toBeVisible();
+  noErrors();
+});

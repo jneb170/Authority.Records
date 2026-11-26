@@ -16,6 +16,7 @@ const settings = {
   timeDisplayFormat: '24h',
   ambiguousLocalTime: 'Ask',
   nonexistentLocalTime: 'Reject',
+  state: 'TX',
   lockTimeoutSeconds: 600,
   narrativeLockTimeoutSeconds: 600,
   hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Alt+S', release: 'Escape' },
@@ -141,6 +142,44 @@ vi.mock('./api', async (original) => ({
   displayNamesQuery: (ids: string[]) => ({
     queryKey: ['users', ids],
     queryFn: () => Promise.resolve({ other: 'Officer Diaz' }),
+  }),
+}));
+
+const locA = 'dddddddd-dddd-4ddd-8ddd-dddddddddd01';
+const locB = 'dddddddd-dddd-4ddd-8ddd-dddddddddd02';
+const place = (id: string, street: string, recordNumber: number) => ({
+  id,
+  recordNumber,
+  streetLine: street,
+  city: 'Plano',
+  zip: '75074',
+});
+vi.mock('../../api/lookups', async (original) => ({
+  ...(await original<typeof import('../../api/lookups')>()),
+  chargeSearchQuery: (q: string, effectiveOn: string | undefined) => ({
+    queryKey: ['charges', 'search', q, effectiveOn ?? null],
+    queryFn: () =>
+      Promise.resolve([
+        {
+          id: 'c2',
+          offenseName: 'Theft',
+          levelLabel: 'Misdemeanor A',
+          statuteCitation: 'PC 31.03',
+          isActive: true,
+          isCitationEligible: false,
+          // Repealed before the arrest date: offered by the search mock to show the warning.
+          effectiveFrom: '2020-01-01',
+          effectiveTo: '2026-01-01',
+        },
+      ]),
+  }),
+  locationSearchQuery: (text: string) => ({
+    queryKey: ['locations', 'search', text],
+    queryFn: () => Promise.resolve({ items: [place(locB, '200 Elm St', 20002)] }),
+  }),
+  locationQuery: (lid: string) => ({
+    queryKey: ['locations', 'detail', lid],
+    queryFn: () => Promise.resolve(lid === locA ? place(locA, '100 Main St', 20001) : place(locB, '200 Elm St', 20002)),
   }),
 }));
 
@@ -728,5 +767,70 @@ describe('the arrest record', () => {
     await waitFor(() => expect(screen.queryByText(/You are editing/)).toBeNull());
     expect(screen.queryByText(/Replaces the arrestee on save/)).toBeNull();
     expect(screen.queryByText(/Will be copied from/)).toBeNull();
+  });
+
+  it('adds a charge and removes one, with undo, and sends both with the save', async () => {
+    saved.length = 0;
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove Robbery' }));
+    expect(screen.getByText('To be removed on save')).toBeInTheDocument();
+    await waitFor(() => expect(document.getElementById('arrest-charge-c1')).toHaveFocus());
+    expect(screen.getByText('Robbery will be removed on save.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Undo removal of Robbery' }));
+    await waitFor(() => expect(document.getElementById('arrest-charge-c1')).toHaveFocus());
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Robbery' }));
+    await userEvent.type(screen.getByRole('combobox', { name: 'Add a charge' }), 'theft');
+    await screen.findByRole('option', { name: /Theft/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    expect(await screen.findByText('To be added on save')).toBeInTheDocument();
+    // The search gave its dates: repealed before the arrest date, so it is marked, not refused.
+    expect(screen.getByText(/Not in effect on Nov 20, 2026/)).toBeInTheDocument();
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ chargeIdsToAdd: ['c2'], chargeIdsToRemove: ['c1'] });
+  });
+
+  it('without charge.read there is no Charges section and the save sends no charge changes', async () => {
+    saved.length = 0;
+    user = { ...user, permissions: user.permissions.filter((p) => p !== 'charge.read') };
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    expect(screen.queryByRole('heading', { name: 'Charges' })).toBeNull();
+    const number = screen.getByRole('textbox', { name: 'Arrest number' });
+    await userEvent.type(number, '-2');
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ chargeIdsToAdd: [], chargeIdsToRemove: [] });
+  });
+
+  it('changes the location in Modify, and otherwise sends it as the newest read has it', async () => {
+    saved.length = 0;
+    record = { ...base, locationId: locA };
+    user = { ...user, permissions: [...user.permissions, 'location.read'] };
+    mount();
+    expect(await screen.findByRole('link', { name: '100 Main St' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    await userEvent.type(screen.getByRole('combobox', { name: 'Change the location' }), 'Elm');
+    await screen.findByRole('option', { name: /200 Elm St/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ locationId: locB });
+  });
+
+  it('keeps a location another user set meanwhile when this user did not change it', async () => {
+    saved.length = 0;
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    await userEvent.type(screen.getByRole('textbox', { name: 'Arrest number' }), '-2');
+    record = { ...base, locationId: locA };
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ locationId: locA, arrestNum: 'AR-1-2' });
   });
 });

@@ -308,6 +308,8 @@ describe('the save body', () => {
       primaryIncidentId: 'inc-2',
       incidentIdsToAdd: ['inc-2'],
       incidentIdsToRemove: ['inc-1'],
+      chargeIdsToAdd: [],
+      chargeIdsToRemove: [],
       primaryConflicts: [],
     };
     const r = toUpdateRequest({ ...values, sFirstName: 'Jon' }, arrest(), nameId, dirty('sFirstName'), ctx, links);
@@ -326,6 +328,8 @@ describe('the save body', () => {
       primaryIncidentId: null,
       incidentIdsToAdd: [],
       incidentIdsToRemove: [],
+      chargeIdsToAdd: [],
+      chargeIdsToRemove: [],
       primaryConflicts: [],
     };
     const r = toUpdateRequest(values, arrest({ nameId: null }), null, dirty(), ctx, links);

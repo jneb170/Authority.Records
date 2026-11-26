@@ -15,6 +15,7 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Button } from '../../components/Button';
 import { ErrorSummary, Form, FormTextField, applyServerErrors, fieldId, serverFieldKey } from '../../components/form';
+import { LocationPicker } from '../../components/LocationPicker';
 import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -28,6 +29,7 @@ import { formatInstant, resolveLocal, utcInstant } from '../../time/zonedTime';
 import {
   ArrestPicklists,
   arrestByNumberQuery,
+  arrestChargesQuery,
   arrestIncidentsQuery,
   arrestKeys,
   arrestLockRoutes,
@@ -53,9 +55,11 @@ import { PicklistField } from './PicklistField';
 import { ArresteePicker } from './ArresteePicker';
 import { IncidentLinks } from './IncidentLinks';
 import { hasLinkChanges, noLinks, reconcileLinks, type StagedLinks } from './links';
-import { ChargesSection, NarrativesSection } from './RelatedSections';
+import { ArrestCharges } from './ArrestCharges';
+import { ArrestLocation } from './ArrestLocation';
+import { NarrativesSection } from './RelatedSections';
 import { SnapshotSection } from './SnapshotSection';
-import { formatWallClock, formatWallDate } from './wallClock';
+import { formatWallClock, formatWallDate, wallClockParts } from './wallClock';
 import styles from './arrests.module.css';
 
 const formId = 'arrest';
@@ -140,6 +144,11 @@ function ArrestEditor({
     ...arrestIncidentsQuery(arrest.id),
     enabled: hasPermission(user, Permissions.incidentRead),
   });
+  // The linked charges as last read, so a staged change someone else already made no longer counts as unsaved.
+  const linkedCharges = useQuery({
+    ...arrestChargesQuery(arrest.id),
+    enabled: hasPermission(user, Permissions.chargeRead),
+  });
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
   const [blocked, setBlocked] = useState<'arrestee-changed' | 'version-conflict' | undefined>();
@@ -182,6 +191,7 @@ function ArrestEditor({
     defaultValues: defaults,
   });
   const { control, handleSubmit, reset: resetForm, formState, watch } = form;
+  const { field: location } = useController({ name: 'locationId', control });
   const reset = useCallback(
     (values: ArrestFormValues, version: string | null) => {
       resetForm(values);
@@ -380,6 +390,7 @@ function ArrestEditor({
       links,
       linkedIncidents.data?.map((l) => l.incidentId),
       arrest,
+      linkedCharges.data?.map((c) => c.chargeId),
     );
   const release = async () => {
     if (dirty) {
@@ -697,25 +708,32 @@ function ArrestEditor({
                     </dd>
                   </>
                 )}
-                {can.locations && (
+                {can.locations && !changeable && (
                   <>
                     <dt>Location</dt>
                     <dd>
-                      {arrest.locationId ? (
-                        <Link to="/locations/$locationId" params={{ locationId: arrest.locationId }}>
-                          The arrest location
-                        </Link>
-                      ) : (
-                        'None'
-                      )}
+                      <ArrestLocation id={location.value || null} />
                     </dd>
                   </>
                 )}
               </dl>
-              <p className={styles.asideNote}>
-                To change the location for now, use <a href={classic}>the classic view</a>. The arrestee and the
-                incidents are changed here in Modify, and saved with the arrest.
-              </p>
+              {can.locations && changeable && (
+                <LocationPicker
+                  id={fieldId(formId, 'locationId')}
+                  value={location.value || null}
+                  onChange={(id) => location.onChange(id ?? '')}
+                  canRead={can.locations}
+                  canCreate={hasPermission(user, Permissions.locationWrite) && can.locations}
+                  canReadPicklists={hasPermission(user, Permissions.picklistRead)}
+                  agencyState={settings.state}
+                  error={formState.errors.locationId?.message}
+                />
+              )}
+              {changeable && (
+                <p className={styles.asideNote}>
+                  The arrestee, the location, the incidents and the charges are changed here, and saved with the arrest.
+                </p>
+              )}
             </section>
 
             <SnapshotSection
@@ -732,7 +750,17 @@ function ArrestEditor({
               canReadLocations={can.locations}
             />
           </Form>
-          {can.charges && <ChargesSection arrest={arrest} classicHref={classic} time={time} />}
+          {can.charges && (
+            <ArrestCharges
+              arrest={arrest}
+              time={time}
+              editing={changeable}
+              staged={links}
+              onStage={stageLinks}
+              arrestedOn={wallClockParts(typed && resolveLocal(typed, zone) ? typed : arrest.arrestedAt)?.date}
+              onActivity={lock.noteActivity}
+            />
+          )}
           {can.incidents && (
             <IncidentLinks
               arrest={arrest}
