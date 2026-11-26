@@ -39,6 +39,8 @@ public sealed class ApiProblemsTests
     [InlineData("record.closed.lock", StatusCodes.Status422UnprocessableEntity)]
     [InlineData("record.lock.takeover.reason", StatusCodes.Status422UnprocessableEntity)]
     [InlineData("record.lock.takeover.denied", StatusCodes.Status422UnprocessableEntity)]
+    [InlineData("record.lock.takeover.free", StatusCodes.Status422UnprocessableEntity)]
+    [InlineData("record.lock.takeover.conflict", StatusCodes.Status409Conflict)]
     public void DomainRefusal_IsLockConflictOrUnprocessable(string code, int status)
     {
         var problem = Assert.IsType<ProblemHttpResult>(ApiProblems.ForException(new DomainException(code, "Refused.")));
@@ -46,6 +48,17 @@ public sealed class ApiProblemsTests
         Assert.Equal(status, problem.StatusCode);
         Assert.Equal(code, problem.ProblemDetails.Extensions["code"]);
         Assert.Equal("Refused.", problem.ProblemDetails.Detail);
+    }
+
+    [Fact]
+    public void TakeoverRaceCode_IsTheOneTheTakeoverHandlersThrow()
+    {
+        // LockTakeover is internal to the application layer; the API keeps its own copy of the code.
+        var lockTakeover = typeof(Modules.Records.Application.Abstractions.Permissions).Assembly
+            .GetType("Modules.Records.Application.Common.Locks.LockTakeover", throwOnError: true)!;
+        var code = lockTakeover.GetField("ConflictCode")!.GetValue(null);
+
+        Assert.Equal(ApiProblems.LockTakeoverConflictCode, code);
     }
 
     [Fact]
