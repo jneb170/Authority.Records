@@ -125,7 +125,9 @@ function IncidentEditor({
   const [saved, setSaved] = useState(false);
   const [failedSubmits, setFailedSubmits] = useState(0);
   const [staged, setStaged] = useState<StagedCharges>(noStagedCharges);
-  const charges = useQuery(incidentChargesQuery(incident.id));
+  // The linked charges need charge.read (GetChargesByIncidentQuery); a role without it is told, not shown an error.
+  const canReadCharges = hasPermission(user, Permissions.chargeRead);
+  const charges = useQuery({ ...incidentChargesQuery(incident.id), enabled: canReadCharges });
 
   const defaults = useMemo(() => valuesOf(incident, zone), [incident, zone]);
   const form = useForm<IncidentFormValues>({
@@ -404,7 +406,11 @@ function IncidentEditor({
                   id={fieldId(formId, 'locationId')}
                   value={location.value}
                   onChange={location.onChange}
-                  canCreate={hasPermission(user, Permissions.locationWrite)}
+                  canRead={hasPermission(user, Permissions.locationRead)}
+                  canCreate={
+                    hasPermission(user, Permissions.locationWrite) && hasPermission(user, Permissions.locationRead)
+                  }
+                  canReadPicklists={hasPermission(user, Permissions.picklistRead)}
                   agencyState={settings.state}
                   error={formState.errors.locationId?.message}
                 />
@@ -418,11 +424,14 @@ function IncidentEditor({
             <h2 id="sec-offenses" className={styles.cardTitle}>
               Offenses
             </h2>
+            {!canReadCharges && (
+              <p className={styles.muted}>Your role cannot read charges, so the offenses are not shown here.</p>
+            )}
             {charges.error && <ProblemMessage error={charges.error} action="Could not load the offenses" />}
             {/* Staged charges (from a handover too) stay visible when the linked ones could not be read: the save sends them. */}
-            {(!charges.error || hasStagedCharges(staged)) && (
+            {((canReadCharges && !charges.error) || hasStagedCharges(staged)) && (
               <OffensesSection
-                linked={charges.error ? [] : charges.data}
+                linked={charges.error || !canReadCharges ? [] : charges.data}
                 staged={staged}
                 onAdd={(c) => stage((s) => stageAdd(s, c, charges.data ?? []))}
                 onRemove={(chargeId) => stage((s) => stageRemove(s, chargeId))}
@@ -497,7 +506,9 @@ function IncidentEditor({
 }
 
 function Location({ id }: { id: string | null | undefined }) {
-  const { data } = useQuery({ ...locationQuery(id ?? ''), enabled: Boolean(id) });
+  const user = useCurrentUser();
+  const canRead = hasPermission(user, Permissions.locationRead);
+  const { data } = useQuery({ ...locationQuery(id ?? ''), enabled: Boolean(id) && canRead });
   return (
     <div>
       <p className={styles.fakeLabel}>Location</p>
@@ -506,7 +517,13 @@ function Location({ id }: { id: string | null | undefined }) {
         <div>
           {id ? (
             <>
-              <p className={styles.locationLine}>{data ? locationLine(data) : 'Loading…'}</p>
+              <p className={styles.locationLine}>
+                {!canRead
+                  ? 'A location is recorded; your role cannot read locations.'
+                  : data
+                    ? locationLine(data)
+                    : 'Loading…'}
+              </p>
               {data && <p className={styles.locationSub}>{locationSub(data)}</p>}
             </>
           ) : (

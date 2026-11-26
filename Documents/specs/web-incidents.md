@@ -161,9 +161,9 @@ has it (`HasDpsOffenseCodeList`, `DpsListAvailability`), so another state's char
 hint names no state's code list. The screen checks no state.
 
 **Effective dates.** The `PUT` checks only that a charge is active and of the agency's state, not its effective
-dates. When occurred-on changes, the screen warns beside each staged or linked charge whose `effectiveFrom` or
-`effectiveTo` excludes the new date ("Not in effect on that date"); it does not block. A server rule is asked for
-(below).
+dates. When occurred-on changes, the screen warns beside each staged charge whose `effectiveFrom` or `effectiveTo`
+excludes the new date ("Not in effect on that date"); it does not block. A linked charge (`RecordChargeDto`) carries
+no effective dates, so it is not checked. A server rule is asked for (below).
 
 ### Lifecycle (PR 3)
 

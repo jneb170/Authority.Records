@@ -50,13 +50,21 @@ export function splitTyped(typed: string): { streetNumber: string; streetAddress
 export interface NewLocationDialogProps {
   typed: string;
   agencyState: string;
+  /** picklist.read: without it the State list is not offered and the state is left blank. */
+  canReadPicklists: boolean;
   onCancel: () => void;
   onChosen: (location: Location) => void;
 }
 
-export function NewLocationDialog({ typed, agencyState, onCancel, onChosen }: NewLocationDialogProps) {
+export function NewLocationDialog({
+  typed,
+  agencyState,
+  canReadPicklists,
+  onCancel,
+  onChosen,
+}: NewLocationDialogProps) {
   const queryClient = useQueryClient();
-  const states = useQuery(picklistQuery('State'));
+  const states = useQuery({ ...picklistQuery('State'), enabled: canReadPicklists });
   const [values, setValues] = useState<Record<Field, string>>(() => ({
     ...splitTyped(typed),
     aptSuite: '',

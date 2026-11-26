@@ -12,6 +12,7 @@ export const Permissions = {
   locationRead: 'location.read',
   locationWrite: 'location.write',
   chargeRead: 'charge.read',
+  picklistRead: 'picklist.read',
   adminPicklists: 'admin.picklists',
   adminCharges: 'admin.charges',
   chargeSeed: 'charge.seed',

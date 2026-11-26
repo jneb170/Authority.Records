@@ -20,7 +20,7 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { SelectField } from '../../components/fields';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { formatInstant, resolveLocal, utcInstant } from '../../time/zonedTime';
-import { createIncident, incidentKeys, incidentListQuery, saveIncident, type Charge } from './api';
+import { createIncident, fetchIncidentList, incidentKeys, saveIncident, type Charge } from './api';
 import { startReport, type StartReportOutcome } from './createIncident';
 import { handOver } from './handover';
 import { incidentFormSchema, incidentLimits, occurredOnChoices, type IncidentFormValues } from './incidentForm';
@@ -151,8 +151,9 @@ function StartReportForm({ settings }: { settings: AgencySettings }) {
   const inFlight = useRef(false);
   const submit = handleSubmit(
     async (values) => {
-      if (inFlight.current || busy || uncertain || noId !== undefined) return;
+      if (inFlight.current || busy || uncertain || noId !== undefined || leaving || destination) return;
       inFlight.current = true;
+      let created = false;
       setBusy(true);
       setProblem(undefined);
       setUnplaced([]);
@@ -163,6 +164,8 @@ function StartReportForm({ settings }: { settings: AgencySettings }) {
         });
         if (outcome.kind !== 'no-id') setDestination(outcome.incident.id);
         finish(outcome);
+        // The report exists: the guard stays set until the editor opens, so no second press creates another.
+        created = true;
       } catch (e) {
         const { handled, unplaced: rest } = applyServerErrors(e, form, (name) => serverFields[serverFieldKey(name)]);
         if (handled) {
@@ -174,7 +177,7 @@ function StartReportForm({ settings }: { settings: AgencySettings }) {
           if (!(e instanceof ApiProblem) || e.status >= 500 || e.code === ProblemCodes.serverError) setUncertain(true);
         }
       } finally {
-        inFlight.current = false;
+        if (!created) inFlight.current = false;
         setBusy(false);
       }
     },
@@ -182,7 +185,7 @@ function StartReportForm({ settings }: { settings: AgencySettings }) {
   );
 
   const bindings = useShortcuts({
-    save: !busy && !uncertain && noId === undefined ? () => void submit() : undefined,
+    save: !busy && !uncertain && noId === undefined && !leaving && !destination ? () => void submit() : undefined,
   });
 
   return (
@@ -300,7 +303,11 @@ function StartReportForm({ settings }: { settings: AgencySettings }) {
               id={fieldId(formId, 'locationId')}
               value={location.value}
               onChange={location.onChange}
-              canCreate={hasPermission(user, Permissions.locationWrite)}
+              canRead={hasPermission(user, Permissions.locationRead)}
+              canCreate={
+                hasPermission(user, Permissions.locationWrite) && hasPermission(user, Permissions.locationRead)
+              }
+              canReadPicklists={hasPermission(user, Permissions.picklistRead)}
               agencyState={settings.state}
               error={formState.errors.locationId?.message}
             />
@@ -335,7 +342,11 @@ function StartReportForm({ settings }: { settings: AgencySettings }) {
         </section>
 
         <div className={styles.formActions}>
-          <Button type="submit" variant="primary" isDisabled={busy || uncertain || noId !== undefined}>
+          <Button
+            type="submit"
+            variant="primary"
+            isDisabled={busy || uncertain || noId !== undefined || leaving || Boolean(destination)}
+          >
             <FilePlus2 aria-hidden="true" />
             {busy ? 'Creating…' : 'Create report'}
             {bindings?.save && <kbd aria-hidden="true">{showBinding(bindings.save)}</kbd>}
@@ -372,12 +383,21 @@ function RecentDrafts({
   userId: string;
   onCheckedThem: () => void;
 }) {
-  // Read afresh every time: a list cached by an earlier uncertain attempt would not show a draft created since.
-  const { data, error } = useQuery({
-    ...incidentListQuery({ status: 'Draft', sort: 'created', desc: true, page: 1, size: 25 }),
+  // Read afresh every time, under a key of its own, and shown only once that read has landed: a list cached earlier
+  // (the list filtered to drafts, an earlier uncertain attempt) would not show a draft created since.
+  const {
+    data: fresh,
+    error,
+    isFetching,
+  } = useQuery({
+    queryKey: ['incidents', 'recent-drafts', userId] as const,
+    queryFn: ({ signal }) =>
+      fetchIncidentList({ status: 'Draft', sort: 'created', desc: true, page: 1, size: 25 }, signal),
     staleTime: 0,
+    gcTime: 0,
     refetchOnMount: 'always',
   });
+  const data = isFetching ? undefined : fresh;
   const mine = (data?.page.items ?? []).filter((i) => i.createdBy === userId).slice(0, 5);
   return (
     <StatusMessage
