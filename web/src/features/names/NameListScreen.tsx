@@ -1,7 +1,7 @@
 // The name search: search-first (issue #211), with the newest names shown until a search is made. Filters, sort and
 // page live in the URL (routes.tsx); the server filters, sorts and pages (GET /api/v1/names, as the Blazor NameList).
 // The URL never carries an identifier: the list has no SSN, licence or FBI number filter (Documents/specs/web-names.md).
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { ExternalLink, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
@@ -14,6 +14,7 @@ import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { StatusMessage } from '../../components/StatusMessage';
 import { SelectField, TextField } from '../../components/fields';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { rememberNameSearch, type NameListSearch } from './listSearch';
@@ -53,6 +54,17 @@ export function NameListScreen({ params, search }: { params: NameListParams; sea
   // The search waits for the agency's date; without it the list must not say that nothing matched.
   const waitingForToday = usesAge && today === undefined;
   const canCreate = hasPermission(user, Permissions.nameWrite);
+  // A bookmarked or pasted address may still carry an identifier: it is not searched, and the screen says so rather
+  // than showing an earlier page or "no match" for a search that never ran.
+  const identifierInAddress = looksLikeIdentifier(params.q ?? '');
+
+  const filtersJson = JSON.stringify(filterValues(params));
+  const applied = useRef<string | null>(null);
+  const [formKey, setFormKey] = useState(filtersJson);
+  useEffect(() => {
+    if (filtersJson !== applied.current) setFormKey(filtersJson);
+    applied.current = null;
+  }, [filtersJson]);
   const searched = hasFilters(params);
 
   useEffect(() => {
@@ -149,13 +161,22 @@ export function NameListScreen({ params, search }: { params: NameListParams; sea
       {settingsError !== undefined && settingsError !== null && (
         <ProblemMessage error={settingsError} action="Could not load your agency's settings" />
       )}
-      {/* Keyed on the URL's filters, so Back and Forward show the filters of the search they restore. */}
+      {/* Remounted only when the URL's filters change from outside the form (Back, Forward, a link), so it shows the
+          filters of the search they restore; the form's own Search keeps it, its focus and its open Refine. */}
       <SearchForm
-        key={JSON.stringify(filterValues(params))}
+        key={formKey}
         params={params}
-        onApply={(f) => update({ ...f, page: 1 })}
+        onApply={(f) => {
+          applied.current = JSON.stringify(filterValues({ ...params, ...f }));
+          update({ ...f, page: 1 });
+        }}
       />
-      {error ? (
+      {identifierInAddress ? (
+        <StatusMessage kind="warning" title="Not searched">
+          The address holds what looks like an SSN or a license number, not a name. To find someone by one, use the
+          classic view.
+        </StatusMessage>
+      ) : error ? (
         <ProblemMessage error={error} action="Could not search the names" />
       ) : (
         <section className={styles.listCard} aria-labelledby="names-results">

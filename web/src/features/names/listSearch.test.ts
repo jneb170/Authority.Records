@@ -26,8 +26,17 @@ describe('the name search in the URL', () => {
 
 describe('looksLikeIdentifier', () => {
   it('lets names with digits through and stops identifier shapes', () => {
-    for (const name of ['7-Eleven', 'Route 66 Diner', 'A1 Towing', 'Studio 54', "O'Brien"])
+    for (const name of [
+      '7-Eleven',
+      'Route 66 Diner',
+      'A1 Towing',
+      'Studio 54',
+      'Studio 54 100',
+      'Unit 5 Apt 1234 Towing',
+      "O'Brien",
+    ])
       expect(looksLikeIdentifier(name)).toBe(false);
-    for (const id of ['123-45-6789', '123456789', 'D1234567', '12 345 678']) expect(looksLikeIdentifier(id)).toBe(true);
+    for (const id of ['123-45-6789', '123 45 6789', '123456789', 'D1234567'])
+      expect(looksLikeIdentifier(id)).toBe(true);
   });
 });
