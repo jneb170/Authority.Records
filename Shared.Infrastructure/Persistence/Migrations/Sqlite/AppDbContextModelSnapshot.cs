@@ -271,11 +271,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
 
                     b.HasIndex("RecordType", "RecordNumber");
 
-                    b.HasIndex("UserId", "OccurredOnUtc");
-
                     b.HasIndex("JurisdictionId", "AgencyId", "OccurredOnUtc");
-
-                    b.HasIndex("JurisdictionId", "AgencyId", "Category", "OccurredOnUtc");
 
                     b.ToTable("AuditTrailEntries", (string)null);
                 });

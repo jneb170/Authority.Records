@@ -42,8 +42,7 @@ public sealed class AuditLogReadModelConfiguration : IEntityTypeConfiguration<Au
         // "Rows about record X" (2.3): the row's own subject by id or by number, or one of its listed subjects.
         builder.HasIndex(x => x.AggregateId);
         builder.HasIndex(x => new { x.RecordType, x.RecordNumber });
-        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.Category, x.OccurredOnUtc });
-        builder.HasIndex(x => new { x.UserId, x.OccurredOnUtc });
+        // Everything one session did, and everything one request wrote (its change rows with its access row).
         builder.HasIndex(x => x.SessionId);
         builder.HasIndex(x => x.CorrelationId);
 

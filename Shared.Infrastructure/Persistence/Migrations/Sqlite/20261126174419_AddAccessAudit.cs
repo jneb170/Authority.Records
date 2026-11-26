@@ -120,11 +120,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                 column: "CorrelationId");
 
             migrationBuilder.CreateIndex(
-                name: "IX_AuditTrailEntries_JurisdictionId_AgencyId_Category_OccurredOnUtc",
-                table: "AuditTrailEntries",
-                columns: new[] { "JurisdictionId", "AgencyId", "Category", "OccurredOnUtc" });
-
-            migrationBuilder.CreateIndex(
                 name: "IX_AuditTrailEntries_RecordType_RecordNumber",
                 table: "AuditTrailEntries",
                 columns: new[] { "RecordType", "RecordNumber" });
@@ -133,11 +128,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                 name: "IX_AuditTrailEntries_SessionId",
                 table: "AuditTrailEntries",
                 column: "SessionId");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_AuditTrailEntries_UserId_OccurredOnUtc",
-                table: "AuditTrailEntries",
-                columns: new[] { "UserId", "OccurredOnUtc" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_AuditEntrySubjects_AuditEntryId",
@@ -170,19 +160,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                 table: "AuditTrailEntries");
 
             migrationBuilder.DropIndex(
-                name: "IX_AuditTrailEntries_JurisdictionId_AgencyId_Category_OccurredOnUtc",
-                table: "AuditTrailEntries");
-
-            migrationBuilder.DropIndex(
                 name: "IX_AuditTrailEntries_RecordType_RecordNumber",
                 table: "AuditTrailEntries");
 
             migrationBuilder.DropIndex(
                 name: "IX_AuditTrailEntries_SessionId",
-                table: "AuditTrailEntries");
-
-            migrationBuilder.DropIndex(
-                name: "IX_AuditTrailEntries_UserId_OccurredOnUtc",
                 table: "AuditTrailEntries");
 
             migrationBuilder.DropColumn(
