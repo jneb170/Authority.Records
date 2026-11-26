@@ -175,10 +175,22 @@ public sealed class NarrativeApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         var id = await AddNarrativeAsync(officer, incidentId);
         Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/incidents/{incidentId}")).StatusCode);
 
+        // Roadmap 1.3, D30: for a user without incident.delete the deleted incident is not found, nor is its narrative.
         foreach (var response in new[]
         {
+            await officer.GetAsync($"/api/v1/narratives/{id}"),
             await officer.PostAsync($"/api/v1/narratives/{id}/lock"),
             await officer.PutAsync($"/api/v1/narratives/{id}", new { title = "Statement", content = "Rewritten after the delete" }),
+        })
+        {
+            Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.NotFound)));
+        }
+
+        // Whoever may see and restore it is told why the narrative can't be changed.
+        foreach (var response in new[]
+        {
+            await supervisor.PostAsync($"/api/v1/narratives/{id}/lock"),
+            await supervisor.PutAsync($"/api/v1/narratives/{id}", new { title = "Statement", content = "Rewritten after the delete" }),
         })
         {
             Assert.Equal("incident.narrative.deleted", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.UnprocessableEntity)));

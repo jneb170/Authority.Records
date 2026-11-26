@@ -121,7 +121,7 @@ public sealed class PrintIncidentReportHandler(
                 var s = x.Snapshot;
                 return (IReadOnlyList<string?>)[
                     $"{x.RoleLabel ?? "Person"} {x.SequenceNumber}",
-                    (s?.DisplayName ?? $"Name No. {x.NameRecordNumber}") + (isJuvenile ? " (JUVENILE)" : ""),
+                    (s?.DisplayName ?? (x.NameRecordNumber is { } n ? $"Name No. {n}" : "Deleted name record")) + (isJuvenile ? " (JUVENILE)" : ""),
                     ReportPrinter.Date(s?.DateOfBirth), AgeText(x), s?.Sex, s?.Race, s?.Address,
                     s?.Phone is null ? null : s.Phone + (s.PhoneExtension is null ? "" : " x" + s.PhoneExtension)];
             }).ToList();

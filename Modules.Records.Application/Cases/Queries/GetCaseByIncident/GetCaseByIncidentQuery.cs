@@ -26,9 +26,10 @@ public sealed class GetCaseByIncidentHandler(
         if (row is null)
             return null;
 
-        // History lives on the aggregate (append-only child tables); the agency filter applies here too.
+        // History lives on the aggregate (append-only child tables); the agency filter applies here too. A case on a
+        // deleted incident follows it (roadmap 1.3, D30).
         var source = await db.Cases.AsNoTracking().FirstOrDefaultAsync(c => c.Id == row.Id, cancellationToken);
-        if (source is null)
+        if (source is null || await CaseVisibility.IsHiddenAsDeletedAsync(db, source.IncidentId, cancellationToken))
             return null;
 
         var activities = await db.CaseActivities.AsNoTracking()

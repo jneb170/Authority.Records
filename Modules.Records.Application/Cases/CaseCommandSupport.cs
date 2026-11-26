@@ -10,11 +10,16 @@ internal static class CaseCommandSupport
 {
     /// <summary>
     /// Loads a case for change. The Agency and Jurisdiction query filters hide another agency's
-    /// cases, so "not found" also covers "not yours".
+    /// cases, so "not found" also covers "not yours"; so does a case on a deleted incident, for a user who may not see
+    /// deleted incidents (roadmap 1.3, D30).
     /// </summary>
     public static async Task<Case> LoadAsync(IApplicationDbContext db, Guid caseId, CancellationToken cancellationToken)
-        => await db.Cases.FirstOrDefaultAsync(c => c.Id == caseId, cancellationToken)
-           ?? throw new InvalidOperationException("Case not found.");
+    {
+        var caseRecord = await db.Cases.FirstOrDefaultAsync(c => c.Id == caseId, cancellationToken);
+        if (caseRecord is null || await CaseVisibility.IsHiddenAsDeletedAsync(db, caseRecord.IncidentId, cancellationToken))
+            throw new InvalidOperationException("Case not found.");
+        return caseRecord;
+    }
 
     /// <summary>
     /// Working a case (logging activity) is for its primary investigator, or a supervisor or

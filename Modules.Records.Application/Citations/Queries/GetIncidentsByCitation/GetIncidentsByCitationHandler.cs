@@ -1,3 +1,5 @@
+using Modules.Records.Domain.Common;
+using Modules.Records.Application.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -23,6 +25,10 @@ public sealed class GetIncidentsByCitationHandler
         GetIncidentsByCitationQuery request,
         CancellationToken cancellationToken)
     {
+        // Only for a reader who can see the citation (another agency's, or a deleted one, roadmap 1.3 D30, is not found).
+        if (!await AgencyRecordAccess.CanAccessOwnerAsync(_dbContext, InvolvementOwnerTypes.Citation, request.CitationId, cancellationToken))
+            return [];
+
         var results = await _dbContext.IncidentCitationLinkReadModels
             .AsNoTracking()
             .Where(l => l.CitationId == request.CitationId)

@@ -1,0 +1,320 @@
+using System.Collections;
+using System.Reflection;
+using System.Text.Json;
+using FluentValidation;
+using Infrastructure.IntegrationTests.MasterIndices;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application;
+using Modules.Records.Application.Cases.Commands.LogCaseActivity;
+using Modules.Records.Application.Cases.Commands.OpenCase;
+using Modules.Records.Application.Charges.Commands.LinkChargeToArrest;
+using Modules.Records.Application.Charges.Commands.LinkChargeToCitation;
+using Modules.Records.Application.Charges.Commands.LinkChargeToIncident;
+using Modules.Records.Application.Incidents.Nibrs.Commands;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Common.Policies;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
+using Modules.Records.Domain.ValueObjects;
+
+namespace Infrastructure.IntegrationTests.AgencyIsolation;
+
+/// <summary>
+/// Every query that takes a parent record's id (a <see cref="Guid"/> named like <c>IncidentId</c>, <c>ArrestId</c>,
+/// <c>CitationId</c>, <c>OwnerId</c>, <c>CaseId</c> or <c>FilingId</c>), sent by a user of agency A with agency B's ids,
+/// returns nothing: null, an empty list, a result with nothing in it, or a not-found or unauthorized refusal (roadmap
+/// 1.3, D5 and issue #118). The queries are found by reflection, so a new parent-id query is covered as soon as it
+/// exists. Agency B's records carry children (charges, people, narratives, photos, NIBRS segments, a case and its
+/// log) so a query that forgot to check its parent would hand them over; agency A holds nothing, so anything that
+/// comes back is agency B's.
+/// </summary>
+public sealed class ParentIdQueryGuardTests : MasterIndexHarness
+{
+    private static readonly string[] ParentIdSuffixes = ["IncidentId", "ArrestId", "CitationId", "OwnerId", "CaseId", "FilingId"];
+
+    /// <summary>The agency-owned owner types an <c>OwnerType</c> parameter is tried with.</summary>
+    private static readonly string[] AgencyOwnerTypes = [InvolvementOwnerTypes.Incident, InvolvementOwnerTypes.Arrest, InvolvementOwnerTypes.Citation];
+
+    /// <summary>
+    /// Shared master-index records (names, locations, property items) are jurisdiction-wide by design (D29): anyone
+    /// with the index's read permission in any agency of the jurisdiction sees the record itself, so an
+    /// <c>OwnerType</c> of the index is not tried here, and a query that reads only the shared index by a parent id
+    /// would be listed below. Only an index record's links to agency records are filtered, which the agency owner
+    /// types above exercise.
+    /// </summary>
+    private static readonly HashSet<string> SharedIndexQueries = new(StringComparer.Ordinal)
+    {
+        // None take a parent id today: GetNameByIdQuery, GetLocationByIdQuery, GetNameLinksQuery, GetPropertyItemByIdQuery
+        // and the like name their record as Id, NameId, LocationId or ItemId, which are not parent ids.
+    };
+
+    /// <summary>Text every seeded record of agency B carries, so a leak shows in a result's JSON.</summary>
+    private const string Marker = "BRAVO";
+
+    private sealed record AgencyBRecords(Guid IncidentId, Guid ArrestId, Guid CitationId, Guid CaseId, string CfsNumber);
+
+    [Fact]
+    public async Task Every_parent_id_query_sent_with_another_agencys_ids_returns_nothing()
+    {
+        var b = await SeedAgencyBAsync();
+        var queries = ParentIdQueryTypes();
+
+        // The seed is rich enough to show a leak: agency B's own user gets data from these.
+        ActAs(UserB, AgencyB);
+        var seenByB = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (type, request) in queries.SelectMany(t => Variants(t, b)))
+        {
+            var outcome = await TrySendAsync(request);
+            if (outcome.Result is { } r && !IsEmpty(r))
+                seenByB.Add(type.Name);
+        }
+        Assert.Superset(new HashSet<string>(StringComparer.Ordinal)
+        {
+            "GetIncidentByIdQuery", "GetArrestByIdQuery", "GetCitationByIdQuery", "GetArrestsByIncidentQuery",
+            "GetCitationsByIncidentQuery", "GetIncidentsByArrestQuery", "GetIncidentsByCitationQuery",
+            "GetChargesByIncidentQuery", "GetChargesByArrestQuery", "GetChargesByCitationQuery",
+            "GetNarrativesByOwnerQuery", "GetInvolvementsByOwnerQuery", "GetReportPersonsQuery",
+            "GetMugshotsByOwnerQuery", "GetIncidentNibrsQuery", "GetCaseFilingsQuery",
+        }, seenByB);
+
+        ActAs(UserA, AgencyA);
+        var problems = new List<string>();
+        foreach (var type in queries)
+        {
+            var exercised = false;
+            foreach (var request in Variants(type, b).Select(v => v.Request))
+            {
+                var outcome = await TrySendAsync(request);
+                if (outcome.Invalid)
+                    continue; // e.g. an owner type the query does not take
+                exercised = true;
+
+                if (outcome.Error is { } error)
+                {
+                    if (!IsRefusal(error))
+                        problems.Add($"{Describe(request)} threw {error.GetType().Name}: {error.Message}");
+                    continue;
+                }
+
+                var json = JsonSerializer.Serialize(outcome.Result);
+                if (!IsEmpty(outcome.Result) || json.Contains(Marker, StringComparison.OrdinalIgnoreCase))
+                    problems.Add($"{Describe(request)} returned agency B's data: {json}");
+            }
+
+            if (!exercised)
+                problems.Add($"{type.Name} was refused as invalid for every value tried, so it was not checked.");
+        }
+
+        Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
+    }
+
+    [Fact]
+    public void The_queries_with_a_parent_id_are_found()
+    {
+        var names = ParentIdQueryTypes().Select(t => t.Name).ToHashSet();
+        Assert.Superset(new HashSet<string>
+        {
+            "GetIncidentByIdQuery", "GetArrestsByIncidentQuery", "GetChargesByIncidentQuery", "GetNarrativesByOwnerQuery",
+            "GetReportPersonsQuery", "GetIncidentNibrsQuery", "GetCaseFilingsQuery", "GetIncidentsByArrestQuery",
+        }, names);
+    }
+
+    /// <summary>Every query request type of the application with a parent id, minus the shared-index ones.</summary>
+    private static List<Type> ParentIdQueryTypes() =>
+        typeof(DependencyInjection).Assembly.GetTypes()
+            .Where(t => t is { IsClass: true, IsAbstract: false } && t.Name.EndsWith("Query", StringComparison.Ordinal))
+            .Where(t => typeof(IBaseRequest).IsAssignableFrom(t))
+            .Where(t => !SharedIndexQueries.Contains(t.Name))
+            .Where(t => t.GetProperties().Any(IsParentId))
+            .OrderBy(t => t.Name, StringComparer.Ordinal)
+            .ToList();
+
+    private static bool IsParentId(PropertyInfo p) =>
+        (p.PropertyType == typeof(Guid) || p.PropertyType == typeof(Guid?))
+        && ParentIdSuffixes.Any(s => p.Name.EndsWith(s, StringComparison.Ordinal));
+
+    /// <summary>The request built with agency B's ids, once for each owner type when it takes one.</summary>
+    private static IEnumerable<(Type Type, object Request)> Variants(Type type, AgencyBRecords b)
+    {
+        var constructor = type.GetConstructors().OrderByDescending(c => c.GetParameters().Length).First();
+        var parameters = constructor.GetParameters();
+        var ownerTypes = parameters.Any(p => p.Name == "OwnerType") ? AgencyOwnerTypes : [null];
+
+        foreach (var ownerType in ownerTypes)
+        {
+            var args = parameters.Select(p => ValueFor(p, ownerType, b)).ToArray();
+            yield return (type, constructor.Invoke(args));
+        }
+    }
+
+    private static object? ValueFor(ParameterInfo p, string? ownerType, AgencyBRecords b)
+    {
+        var name = p.Name!;
+        if (p.ParameterType == typeof(Guid) || p.ParameterType == typeof(Guid?))
+        {
+            if (name.EndsWith("OwnerId", StringComparison.Ordinal))
+                return ownerType switch
+                {
+                    InvolvementOwnerTypes.Arrest => b.ArrestId,
+                    InvolvementOwnerTypes.Citation => b.CitationId,
+                    _ => b.IncidentId,
+                };
+            if (name.EndsWith("IncidentId", StringComparison.Ordinal)) return b.IncidentId;
+            if (name.EndsWith("ArrestId", StringComparison.Ordinal)) return b.ArrestId;
+            if (name.EndsWith("CitationId", StringComparison.Ordinal)) return b.CitationId;
+            if (name.EndsWith("CaseId", StringComparison.Ordinal)) return b.CaseId;
+            if (name.EndsWith("FilingId", StringComparison.Ordinal)) return Guid.NewGuid(); // agency B has no filing
+        }
+
+        if (name == "OwnerType") return ownerType;
+        if (name.Contains("Cfs", StringComparison.OrdinalIgnoreCase)) return b.CfsNumber;
+        if (p.HasDefaultValue) return p.DefaultValue;
+        if (p.ParameterType == typeof(string)) return "x";
+        if (p.ParameterType == typeof(DateTime)) return DateTime.UtcNow;
+        if (p.ParameterType == typeof(Guid)) return Guid.NewGuid();
+        return p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null;
+    }
+
+    private sealed record Outcome(object? Result, Exception? Error, bool Invalid);
+
+    private async Task<Outcome> TrySendAsync(object request)
+    {
+        try
+        {
+            using var scope = Provider.CreateScope();
+            return new Outcome(await scope.ServiceProvider.GetRequiredService<ISender>().Send(request), null, false);
+        }
+        catch (ValidationException)
+        {
+            return new Outcome(null, null, true);
+        }
+        catch (Exception ex)
+        {
+            return new Outcome(null, ex, false);
+        }
+    }
+
+    /// <summary>A not-found or unauthorized refusal, as a handler gives for an id it cannot see.</summary>
+    private static bool IsRefusal(Exception error) => error switch
+    {
+        UnauthorizedAccessException => true,
+        KeyNotFoundException => true,
+        InvalidOperationException e => e.Message.Contains("not found", StringComparison.OrdinalIgnoreCase),
+        DomainException e => e.Code.Contains("not-found", StringComparison.Ordinal)
+                             || e.Message.Contains("not found", StringComparison.OrdinalIgnoreCase),
+        _ => false,
+    };
+
+    /// <summary>Null, an empty list, or an object whose every property is empty or its default.</summary>
+    private static bool IsEmpty(object? value)
+    {
+        switch (value)
+        {
+            case null:
+                return true;
+            case string s:
+                return s.Length == 0;
+            case IEnumerable items:
+                return !items.Cast<object?>().Any();
+        }
+
+        var type = value.GetType();
+        if (type.IsPrimitive || type.IsEnum || value is Guid or DateTime or DateOnly or decimal)
+            return value.Equals(Activator.CreateInstance(type));
+
+        return type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Where(p => p.GetIndexParameters().Length == 0 && p.Name != "EqualityContract")
+            .All(p => IsEmpty(p.GetValue(value)));
+    }
+
+    private static string Describe(object request) => request.ToString() ?? request.GetType().Name;
+
+    /// <summary>
+    /// Agency B's report with everything that hangs off it: a NIBRS offense, offender and victim, a narrative, a person,
+    /// a charge, then opened with a case and a log entry; an arrest and a citation linked to it, each with a charge and
+    /// a narrative, and a photo on the arrest.
+    /// </summary>
+    private async Task<AgencyBRecords> SeedAgencyBAsync()
+    {
+        ActAs(UserB, AgencyB);
+        const string cfs = "BRAVO-CFS-0001";
+
+        var incident = new IncidentFactory().Create(new CreateIncidentRequest
+        {
+            JurisdictionId = JurisdictionId,
+            AgencyId = AgencyB,
+            Details = new IncidentDetails { IncidentNum = "26-BRAVO1", Description = "BRAVO incident secret", LocalNum = "BRAVO-L1", CFSNum = cfs },
+        });
+        await using (var db = CreateDb())
+        {
+            db.Incidents.Add(incident);
+            await db.SaveChangesAsync();
+        }
+
+        await Send(new SaveIncidentOffenseCommand(incident.Id, null, "120", new IncidentOffenseDetails
+        {
+            AttemptedCompleted = "C", OffenderSuspectedOfUsing = ["N"], BiasMotivations = ["88"], LocationType = "13",
+            Weapons = [new NibrsWeapon("12")],
+        }));
+        await Send(new SaveIncidentOffenderCommand(incident.Id, null, new IncidentOffenderDetails { Age = "30", Sex = "M", Race = "W" }));
+        await Send(new SaveIncidentVictimCommand(incident.Id, null, new IncidentVictimDetails
+        {
+            VictimType = "I", OffenseCodes = ["120"], Age = "40", Sex = "F", Race = "W", Injuries = ["N"],
+            Relationships = [new NibrsRelationship(1, "ST")],
+        }));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "BRAVO report", "BRAVO narrative secret"));
+
+        var personId = await CreateNameAsync("BRAVOPERSON", "BRAVO", new DateTime(1981, 2, 3));
+        var suspect = await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect");
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident.Id, personId, suspect));
+
+        Guid arrestId, citationId, chargeId;
+        await using (var db = CreateDb())
+        {
+            var charge = new Charge(JurisdictionId, AgencyB, UsStates.Texas, "BRAVO ROBBERY", "Robbery", "A", "Property", "120",
+                OffenseLevel.ClassCMisdemeanor, isCitationEligible: true, "PC", "29.02");
+            var arrest = new Arrest(JurisdictionId, AgencyB, personId,
+                DateTime.SpecifyKind(DateTime.UtcNow.AddDays(-1), DateTimeKind.Unspecified), "BRAVO-AR-1", incident.Id);
+            var citation = new Citation(JurisdictionId, AgencyB, "BRAVO citation", DateTime.UtcNow.AddDays(-1), "BRAVO-CT-1");
+            db.Charges.Add(charge);
+            db.Arrests.Add(arrest);
+            db.Citations.Add(citation);
+            db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, incident.Id, arrest.Id, UserB));
+            db.IncidentCitationLinks.Add(new IncidentCitationLink(JurisdictionId, incident.Id, citation.Id, UserB));
+
+            var photoId = Guid.NewGuid();
+            db.Mugshots.Add(new Mugshot(photoId, JurisdictionId, AgencyB, "bravo.jpg", "image/jpeg", 3,
+                $"{JurisdictionId:N}/{photoId:N}.jpg", $"/mugshots/{photoId:N}", DateTime.UtcNow));
+            db.MugshotLinks.Add(new MugshotLink(JurisdictionId, photoId, MugshotOwnerTypes.Arrest, arrest.Id, UserB, true, 0));
+            await db.SaveChangesAsync();
+            (arrestId, citationId, chargeId) = (arrest.Id, citation.Id, charge.Id);
+        }
+
+        await Send(new LinkChargeToIncidentCommand(incident.Id, chargeId));
+        await Send(new LinkChargeToArrestCommand(arrestId, chargeId));
+        await Send(new LinkChargeToCitationCommand(citationId, chargeId));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrestId, "BRAVO arrest", "BRAVO arrest narrative"));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Citation, citationId, "BRAVO citation", "BRAVO citation narrative"));
+
+        await using (var db = CreateDb())
+        {
+            var tracked = await db.Incidents.SingleAsync(i => i.Id == incident.Id);
+            tracked.Open(new UserModificationContext(UserB), new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>()));
+            await db.SaveChangesAsync();
+        }
+
+        var caseId = await Send(new OpenCaseCommand(incident.Id));
+        await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.CaseActivityType));
+        await Send(new LogCaseActivityCommand(caseId, "WitnessInterview", DateTime.UtcNow.AddHours(-1), "BRAVO interview", null));
+
+        return new AgencyBRecords(incident.Id, arrestId, citationId, caseId, cfs);
+    }
+}

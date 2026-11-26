@@ -1,3 +1,5 @@
+using Modules.Records.Domain.Common;
+using Modules.Records.Application.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -23,6 +25,10 @@ public sealed class GetIncidentsByArrestHandler
         GetIncidentsByArrestQuery request,
         CancellationToken cancellationToken)
     {
+        // Only for a reader who can see the arrest (another agency's, or a deleted one, roadmap 1.3 D30, is not found).
+        if (!await AgencyRecordAccess.CanAccessOwnerAsync(_dbContext, InvolvementOwnerTypes.Arrest, request.ArrestId, cancellationToken))
+            return [];
+
         var results = await _dbContext.IncidentArrestLinkReadModels
             .AsNoTracking()
             .Where(l => l.ArrestId == request.ArrestId)
