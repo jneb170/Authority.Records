@@ -17,7 +17,8 @@ Keep this list current. A restarted session picks up from the first unchecked li
   on 2026-11-26; its 12 findings are folded in.
 - [ ] **PR 2. Search and profile (read)** (#260). On `master` after #241: the name routes are
   typed, and stored picklist values are labelled through `GET /picklist-items`.
-- [ ] **PR 3. Edit under the lock** (built; follows PR 2). Modify, Save and Release on the profile; the SSN
+- [ ] **PR 3. Edit under the lock**, with delete, the lock holder's name (#262) and untouched
+  fields sent as the newest read has them (the Locations screen's rule). Modify, Save and Release on the profile; the SSN
   "replace" field; Person/Business switch; the possible-duplicate review on save
   (409 `name.possible-duplicate` and `name.duplicate-blocked`); delete once
   `DELETE /api/v1/names/{id}` is on `master` (API slice A, #241).
@@ -169,10 +170,8 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
   lengths from `Name`'s constants and the validators; height 1 to 120 inches and weight 1
   to 1000 lb as the validators; fingerprint classification letters and digits only,
   upper-cased, at most `Name.FingerprintClassificationMaxLength`; modus operandi at most
-  `Name.ModusOperandiMaxLength`; deceased not before birth. "Date of birth not after
-  today" is only the Blazor field's `max` (`NameCreate.razor`, `NameDetails.razor`), not a
-  server rule: the screen keeps it, citing the Blazor page, and gap 14 asks for a
-  validator rule. Height is entered as feet and inches and sent as inches. Last, first,
+  `Name.ModusOperandiMaxLength`; deceased not before birth; date of birth not after
+  today in the agency's zone (`NameDetailsRules`, since #262). Height is entered as feet and inches and sent as inches. Last, first,
   middle and place of birth are put in name case on leaving the field, as the Blazor
   pages do (`NameCaseConverter`; mirrored in TypeScript with its tests' cases). Anything
   else is the server's 400, put on its field by `serverFields`.
@@ -272,30 +271,27 @@ classic page for each until the endpoint is on `master`.
 7. **Merge, unmerge, merge history, linked records, relink, the duplicates queue**
    (slice E).
 8. **Relationships** (slice F). **Print** (Data track, 1.7).
-9. **Who holds the lock, who created and last changed the name**: the list and the
-   record carry user ids only (`lockedByUserId`, `createdBy`, `modifiedBy`); there is no
-   user display-name lookup. The screens say "Locked" (or "Locked by you"), and the
-   profile shows the times only. A refused Modify's 409 names the holder, as for incidents.
-10. **The name routes have no response schemas** in the OpenAPI document: `GET
-    /names/{id}`, `GET /names/by-number/{n}` (#241), `PUT /names/{id}` and `POST /names`
-    answer "OK" with no body type, so the generated types cannot type them (compare
-    `IncidentApiEndpoints.cs`, `.Produces<IncidentDto>()`). Needs `.Produces<NameDto>()`,
-    `.Produces(204)` on the PUT and `.Produces<CreateNameResponse>(201)` and `(200)` on the
-    POST: documentation only, with a snapshot regeneration. Asked of the conductor on
-    2026-11-26 (add it to #241, or this item's PR 2 adds it after #241 merges, under the
-    snapshot rule; one of the two, never both). The 409 duplicate body
+9. **Who holds the lock, who created and last changed the name**: done by #262,
+   `GET /users/display-names` (needs `records.read`). The list and the profile name the
+   holder and the profile the author and last editor; without `records.read` they say
+   "Locked" and show the times only.
+10. **Response schemas for the name routes**: done by #241, which added them to the
+    OpenAPI document, so the generated types now cover `GET /names/{id}`, `PUT /names/{id}`
+    and `POST /names`. The 409 duplicate body
     (`matches`, `blocked`, `reasonRequired`, `reasonMissing`) is typed in
-    `web/src/api/problems.ts` from `ApiProblems.PossibleDuplicate`, as the lock fields are.
-11. **Lock takeover, by record number, delete, restore, inactive picklist labels**: slice
-    A (#241), in review.
+    `web/src/features/names/DuplicateReview.tsx` from `ApiProblems.PossibleDuplicate`, as the
+    lock fields are in `web/src/api/problems.ts`.
+11. **Lock takeover, by record number, delete, restore, inactive picklist labels**: in the
+    API since slice A (#241). Delete and inactive labels are used here; takeover waits on
+    the shared `LockBanner` (another session), and restore has no button (see Decisions).
 12. **Choosing a primary or secondary address**: a location picker over `GET /locations`
     is possible today but belongs with the Locations track's React screens; until then the
     two ids are kept as loaded and changed in the classic view.
 13. **A search by full name or alias**: the server matches the whole term inside each
     name field and does not search aliases (`NameSearchCriteria`); splitting "John Smith"
     into words and searching aliases belong in the query (with 3.2's indexed search).
-14. **"Date of birth not after today"** is not a server rule for the primary date of
-    birth (only for additional ones, `name.dob.future`); it belongs in the validators.
+14. **"Date of birth not after today"**: done by #262 (`NameDetailsRules`); the screen
+    keeps the same check before sending.
 
 ## Accessibility and keyboard
 

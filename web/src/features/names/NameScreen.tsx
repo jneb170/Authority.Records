@@ -1,22 +1,51 @@
-// One name: everything the Blazor name page shows that /api/v1 returns, read-only (Documents/specs/web-names.md,
-// PR 2). Editing under the lock comes next; until then Modify, the profile items, mugshots, merge history, links,
-// relationships and print are in the classic view, linked from here. The SSN is shown exactly as the API returns it
-// (masked); nothing here can show more.
-import { useEffect, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
-import { ExternalLink, MapPin } from 'lucide-react';
+// One name: read, and edited under its lock (Documents/specs/web-names.md, PR 2 and PR 3). The cards show what the
+// Blazor name page shows that /api/v1 returns; Modify turns them into fields in place, as the incident editor does.
+// The profile items, mugshots, merge history, links, relationships and print are in the classic view, linked from
+// here. The SSN is shown exactly as the API returns it (masked); nothing here can show more.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
+import { ExternalLink, Trash2 } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { isProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
+import { Button } from '../../components/Button';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { ErrorSummary, Form, applyServerErrors, serverFieldKey } from '../../components/form';
 import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
+import { showBinding, useShortcuts } from '../../layout/shortcuts';
+import { LockBanner } from '../../locks/LockBanner';
+import { useRecordLock } from '../../locks/useRecordLock';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
-import { locationQuery, nameQuery, NamePicklists, type Name } from './api';
+import {
+  deleteName,
+  displayNamesQuery,
+  nameKeys,
+  nameLockRoutes,
+  nameQuery,
+  NamePicklists,
+  saveName,
+  type Name,
+} from './api';
+import './notice';
+import { DuplicateReviewPanel, duplicateProblem, type DuplicateProblem } from './DuplicateReview';
 import { ageOn, calendarDate, displayName, formatDate, formatHeight, todayIn } from './nameDisplay';
+import { Addresses, Card, Fact, Facts, NameFields, phone, type LabelOf } from './nameCards';
+import { formId } from './nameFields';
+import {
+  nameFormLabels,
+  nameFormResolver,
+  serverFields,
+  toUpdateRequest,
+  valuesOf,
+  type DuplicateReview,
+  type NameFormValues,
+} from './nameForm';
 import { lastNameSearch } from './listSearch';
 import { usePicklistLabels } from './picklists';
 import styles from './names.module.css';
@@ -26,7 +55,8 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function NameScreen({ id }: { id: string }) {
   const valid = uuid.test(id);
   const { data: name, error } = useQuery({ ...nameQuery(id), refetchOnWindowFocus: true, enabled: valid });
-  // The agency's settings decide "today" (for ages) and the zone and clock of the record's times: never guessed.
+  // The agency's settings decide "today" (for ages), the zone and clock of the record's times and the lock timeout:
+  // never guessed.
   const { data: settings, error: settingsError } = useAgencySettings();
   if (!valid || isProblem(error, ProblemCodes.notFound)) return <NameNotFound />;
   if (error) return <ProblemMessage error={error} action="Could not load the name" />;
@@ -56,12 +86,161 @@ function NameNotFound() {
 
 function NameProfile({ name, settings }: { name: Name; settings: AgencySettings }) {
   const user = useCurrentUser();
-  const isPerson = name.nameType !== 'Business';
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const today = todayIn(settings.timeZoneId);
-  const dob = calendarDate(name.dateOfBirth);
-  const deceased = calendarDate(name.deceasedDate);
-  // As the Blazor page: the age from the date of birth, and Deceased beside it.
-  const age = ageOn(dob, today);
+  // Set once the name is deleted: the lock ending then must not read the deleted record again (a 404).
+  const deleted = useRef(false);
+  const lock = useRecordLock(`name:${name.id}`, settings.lockTimeoutSeconds, nameLockRoutes(name.id), () => {
+    if (!deleted.current) void queryClient.invalidateQueries({ queryKey: nameKeys.all });
+  });
+  const editing = lock.mode === 'editing';
+
+  const defaults = useMemo(() => valuesOf(name), [name]);
+  const form = useForm<NameFormValues>({
+    resolver: nameFormResolver(today),
+    // Focus goes to the error summary, which links to each field, not straight to the first field.
+    shouldFocusError: false,
+    defaultValues: defaults,
+  });
+  const { control, handleSubmit, reset, formState, watch } = form;
+
+  // A fresh read of the record (after a save, on focus) replaces the values unless the user has unsaved edits.
+  useEffect(() => {
+    if (!formState.isDirty) reset(defaults);
+  }, [defaults, formState.isDirty, reset]);
+
+  // Renew the lock on input, as the Blazor page does on activity.
+  useEffect(() => {
+    const subscription = watch(() => lock.noteActivity());
+    return () => subscription.unsubscribe();
+  }, [watch, lock]);
+
+  const [saveError, setSaveError] = useState<unknown>();
+  const [unplaced, setUnplaced] = useState<string[]>([]);
+  const [saved, setSaved] = useState(false);
+  const [failedSubmits, setFailedSubmits] = useState(0);
+  const [duplicate, setDuplicate] = useState<DuplicateProblem>();
+  const [confirmBusiness, setConfirmBusiness] = useState(false);
+  const [confirmRelease, setConfirmRelease] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteError, setDeleteError] = useState<unknown>();
+  const canDelete = hasPermission(user, Permissions.nameDelete);
+
+  // A new editing session starts clean: no "Saved." from the last one, no review of a save it did not send.
+  const [wasEditing, setWasEditing] = useState(editing);
+  if (editing !== wasEditing) {
+    setWasEditing(editing);
+    if (editing) {
+      setSaved(false);
+      setDuplicate(undefined);
+    }
+  }
+
+  // Delete, as on the Blazor page: offered while editing, confirmed first. The server refuses it under another user's
+  // live lock (409), which shows as the error.
+  const remove = async () => {
+    setConfirmDelete(false);
+    setDeleteError(undefined);
+    try {
+      await deleteName(name.id);
+      // The delete released the lock on the server: end it here without a release call or a read of the deleted
+      // record, leave, then drop the record from the cache.
+      deleted.current = true;
+      lock.markReleased();
+      reset(defaults);
+      await navigate({ to: '/names', search: lastNameSearch(user.userId), state: { nameDeleted: name.recordNumber } });
+      queryClient.removeQueries({ queryKey: nameKeys.detail(name.id) });
+      await queryClient.invalidateQueries({ queryKey: nameKeys.all });
+    } catch (e) {
+      setDeleteError(e);
+    }
+  };
+
+  const merged = Boolean(name.mergedIntoNameId) || name.isRetired;
+  const canEdit = hasPermission(user, Permissions.nameWrite) && !merged;
+  const heldByOther = name.isLocked && name.lockedByUserId !== user.userId;
+  // Who holds the lock, created and last changed the name, by name, where the user may read display names
+  // (records.read). Without it, the screen says "Locked" and shows the times only.
+  const canReadNames = hasPermission(user, Permissions.recordsRead);
+  const peopleIds = canReadNames
+    ? [
+        ...new Set(
+          [heldByOther ? name.lockedByUserId : undefined, name.createdBy, name.modifiedBy].filter((id): id is string =>
+            Boolean(id),
+          ),
+        ),
+      ].sort()
+    : [];
+  const { data: holderNames } = useQuery(displayNamesQuery(peopleIds));
+  const holderName = name.lockedByUserId ? holderNames?.[name.lockedByUserId] : undefined;
+  const holder = name.isLocked
+    ? { isYou: name.lockedByUserId === user.userId, name: lock.problem?.problem.lockedBy?.displayName ?? holderName }
+    : undefined;
+
+  const send = async (values: NameFormValues, review?: DuplicateReview) => {
+    setSaveError(undefined);
+    setUnplaced([]);
+    setSaved(false);
+    try {
+      const updated = await saveName(
+        name.id,
+        toUpdateRequest(values, name, review, (f) => Boolean(formState.dirtyFields[f])),
+      );
+      setDuplicate(undefined);
+      if (updated) queryClient.setQueryData(nameKeys.detail(name.id), updated);
+      await queryClient.invalidateQueries({ queryKey: nameKeys.all });
+      // The form takes the record as now read, never what was typed: a replaced SSN does not stay in it.
+      const fresh = updated ?? queryClient.getQueryData<Name>(nameKeys.detail(name.id));
+      reset(fresh ? valuesOf(fresh) : { ...values, ssn: '', ssnReplace: false });
+      setSaved(true);
+      // The save is done; a failed release only leaves the lock to lapse, and is not a failed save.
+      await lock.stopEditing().catch(() => undefined);
+    } catch (e) {
+      const dup = duplicateProblem(e);
+      if (dup) {
+        setDuplicate(dup);
+        return;
+      }
+      const { handled, unplaced: rest } = applyServerErrors(e, form, (n) => serverFields[serverFieldKey(n)]);
+      if (handled) {
+        setUnplaced(rest);
+        setFailedSubmits((n) => n + 1);
+      } else {
+        setSaveError(e);
+      }
+    }
+  };
+  const submit = handleSubmit(
+    (values) => send(values),
+    () => setFailedSubmits((n) => n + 1),
+  );
+
+  // A failed release call only leaves the lock to lapse on the server; the screen has stopped editing either way.
+  const release = async () => {
+    if (formState.isDirty) setConfirmRelease(true);
+    else await lock.stopEditing().catch(() => undefined);
+  };
+
+  const bindings = useShortcuts({
+    modify: canEdit && !editing && !heldByOther ? () => void lock.startEditing() : undefined,
+    save: editing && !formState.isSubmitting ? () => void submit() : undefined,
+    release: editing ? () => void release() : undefined,
+  });
+
+  // Unsaved edits stay on screen and leaving asks first, whatever happened to the lock: lapsed, lost, or not got back
+  // (Modify again failed). Not once the name is deleted.
+  const unsaved = formState.isDirty;
+  const blocker = useBlocker({
+    shouldBlockFn: () => unsaved && !deleted.current,
+    enableBeforeUnload: () => unsaved && !deleted.current,
+    withResolver: true,
+  });
+
+  // The form shows while editing, and read only while there are changes still to save.
+  const showForm = editing || unsaved;
+  const formType = watch('nameType');
+  const isPerson = (showForm ? formType : name.nameType) !== 'Business';
   const label = usePicklistLabels([
     { type: NamePicklists.suffix, id: name.suffixId },
     { type: NamePicklists.sex, id: name.sexId },
@@ -75,7 +254,10 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   const suffix = label(NamePicklists.suffix, name.suffixId);
   const title = displayName(name, suffix && suffix !== '…' ? suffix : undefined);
   const classic = `/names/${name.recordNumber}`;
-  const canMerge = hasPermission(user, Permissions.nameMerge);
+  const dob = calendarDate(name.dateOfBirth);
+  const deceased = calendarDate(name.deceasedDate);
+  // As the Blazor page: the age from the date of birth, and Deceased beside it.
+  const age = ageOn(dob, today);
   const when = (utc: string) => formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat);
 
   useEffect(() => {
@@ -95,7 +277,7 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
         </ol>
       </nav>
       <PageHeader
-        eyebrow={`${isPerson ? 'Person' : 'Business'} · Name No. ${name.recordNumber}`}
+        eyebrow={`${name.nameType === 'Business' ? 'Business' : 'Person'} · Name No. ${name.recordNumber}`}
         title={title}
         meta={
           <span className={styles.headerMeta}>
@@ -103,7 +285,8 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
             {age !== undefined && <span>Age {age}</span>}
             {deceased && <span>Deceased {formatDate(deceased)}</span>}
             {name.isUnidentified && <span>Unidentified person</span>}
-            {name.isLocked && <LockBadge isYou={name.lockedByUserId === user.userId} />}
+            {/* A merged name has no lock banner; its lock still shows here. */}
+            {merged && name.isLocked && <LockBadge isYou={name.lockedByUserId === user.userId} holder={holderName} />}
           </span>
         }
         actions={
@@ -114,100 +297,122 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
         }
       />
 
-      {name.mergedIntoNameId && (
+      {merged && (
         <StatusMessage kind="warning" title="This record was merged away">
           It was merged into{' '}
-          <Link to="/names/$nameId" params={{ nameId: name.mergedIntoNameId }}>
-            {name.mergedIntoRecordNumber ? `name No. ${name.mergedIntoRecordNumber}` : 'another name'}
-          </Link>
+          {name.mergedIntoNameId ? (
+            <Link to="/names/$nameId" params={{ nameId: name.mergedIntoNameId }}>
+              {name.mergedIntoRecordNumber ? `name No. ${name.mergedIntoRecordNumber}` : 'another name'}
+            </Link>
+          ) : (
+            'another name'
+          )}
           {name.mergedAtUtc && ` on ${when(name.mergedAtUtc)}`}. It is kept so old paperwork still finds it, and it
           cannot be changed.
         </StatusMessage>
       )}
+      {saved && !editing && (
+        <StatusMessage kind="success" dismissible>
+          Saved.
+        </StatusMessage>
+      )}
+      {saveError !== undefined && (
+        <ProblemMessage error={saveError} action="Could not save the name" onDismiss={() => setSaveError(undefined)} />
+      )}
+      {deleteError !== undefined && (
+        <ProblemMessage
+          error={deleteError}
+          action="Could not delete the name"
+          onDismiss={() => setDeleteError(undefined)}
+        />
+      )}
+      {!canEdit && !merged && !name.isLocked && (
+        <StatusMessage kind="info">You can read this name but not change it.</StatusMessage>
+      )}
+
+      {/* Modify again failed (someone else took the lock): the lock banner says why; the changes stay until discarded. */}
+      {unsaved && !editing && lock.mode !== 'lapsed' && lock.mode !== 'lost' && (
+        <StatusMessage
+          kind="warning"
+          title="Your changes are not saved"
+          actions={<Button onPress={() => reset(defaults)}>Discard changes</Button>}
+        >
+          They stay on screen, read only, until you take the lock again and save them, or discard them.
+        </StatusMessage>
+      )}
+
+      {!merged && (
+        <LockBanner
+          form={formId}
+          lock={lock}
+          holder={holder}
+          canEdit={canEdit}
+          isSaving={formState.isSubmitting}
+          classicHref={heldByOther ? classic : undefined}
+          onRelease={() => void release()}
+          shortcuts={{
+            modify: showBinding(bindings?.modify),
+            save: showBinding(bindings?.save),
+            release: showBinding(bindings?.release),
+          }}
+        />
+      )}
+
+      <ErrorSummary
+        formId={formId}
+        errors={formState.errors}
+        labels={nameFormLabels}
+        other={unplaced}
+        submitCount={failedSubmits}
+      />
+
+      {/* Only while editing: after a release, lapse or lost lock, "Save anyway" would send without the lock. */}
+      {duplicate && editing && (
+        <DuplicateReviewPanel
+          problem={duplicate}
+          mode="save"
+          isSending={formState.isSubmitting}
+          onOpen={(nameId) => void navigate({ to: '/names/$nameId', params: { nameId } })}
+          onConfirm={(review) => void handleSubmit((values) => send(values, review))()}
+        />
+      )}
 
       <div className={styles.layout}>
-        <div className={styles.column}>
-          <Card id="name-identity" title={isPerson ? 'Identity' : 'Business'}>
-            <Facts>
-              <Fact label={isPerson ? 'Last name' : 'Business name'}>{name.lastOrBusinessName}</Fact>
-              {isPerson && (
-                <>
-                  <Fact label="First name">{name.firstName}</Fact>
-                  <Fact label="Middle name">{name.middleName}</Fact>
-                  <Fact label="Suffix">{suffix}</Fact>
-                  <Fact label="Date of birth">{formatDate(dob)}</Fact>
-                  <Fact label="Place of birth">{name.placeOfBirth}</Fact>
-                  <Fact label="Deceased">{formatDate(deceased)}</Fact>
-                  <Fact label="US citizen">{name.isCitizen ? 'Yes' : 'No'}</Fact>
-                  <Fact label="Unidentified">{name.isUnidentified ? 'Yes (John or Jane Doe)' : 'No'}</Fact>
-                </>
-              )}
-            </Facts>
-          </Card>
-
-          <Card id="name-phones" title="Phone numbers">
-            <Facts>
-              <Fact label="Primary">{phone(name.primaryPhone, name.primaryPhoneExtension)}</Fact>
-              <Fact label={isPerson ? 'Work' : 'Secondary'}>{phone(name.workPhone, name.workPhoneExtension)}</Fact>
-              <Fact label="Other">{phone(name.otherPhone, name.otherPhoneExtension)}</Fact>
-            </Facts>
-          </Card>
-
-          {isPerson && (
-            <>
-              <Card id="name-description" title="Physical description">
-                <Facts>
-                  <Fact label="Sex">{label(NamePicklists.sex, name.sexId)}</Fact>
-                  <Fact label="Race">{label(NamePicklists.race, name.raceId)}</Fact>
-                  <Fact label="Ethnicity">{label(NamePicklists.ethnicity, name.ethnicityId)}</Fact>
-                  <Fact label="Height">{formatHeight(name.heightInches)}</Fact>
-                  <Fact label="Weight">{name.weightLbs ? `${name.weightLbs} lb` : undefined}</Fact>
-                  <Fact label="Hair">{label(NamePicklists.hairColor, name.hairColorId)}</Fact>
-                  <Fact label="Eyes">{label(NamePicklists.eyeColor, name.eyeColorId)}</Fact>
-                  <Fact label="Skin tone">{label(NamePicklists.skinTone, name.skinToneId)}</Fact>
-                </Facts>
-              </Card>
-
-              <Card id="name-identification" title="Identification">
-                <Facts>
-                  <Fact label="SSN" mono>
-                    {name.socialSecurityNumber}
-                  </Fact>
-                  <Fact label="FBI number" mono>
-                    {name.fbiNumber}
-                  </Fact>
-                  <Fact label="Local number" mono>
-                    {name.localNumber}
-                  </Fact>
-                  <Fact label="Fingerprint class" mono>
-                    {name.fingerprintClassification}
-                  </Fact>
-                  <Fact label="Driver’s license" mono>
-                    {name.driversLicenseNumber}
-                  </Fact>
-                  <Fact label="License state">{label(NamePicklists.state, name.driversLicenseStateId)}</Fact>
-                </Facts>
-              </Card>
-
-              <Card id="name-mo" title="Modus operandi">
-                {name.modusOperandi ? (
-                  <p className={styles.prewrap}>{name.modusOperandi}</p>
-                ) : (
-                  <p className={styles.empty}>None recorded.</p>
-                )}
-              </Card>
-            </>
-          )}
-
-          <Card id="name-addresses" title="Addresses">
-            <Facts>
-              <Fact label="Primary address">{name.primaryLocationId && <Address id={name.primaryLocationId} />}</Fact>
-              <Fact label="Secondary address">
-                {name.secondaryLocationId && <Address id={name.secondaryLocationId} />}
-              </Fact>
-            </Facts>
-          </Card>
-        </div>
+        {showForm ? (
+          <Form
+            id={formId}
+            label="Name details"
+            // Read only (the lock lapsed, was lost or not got back), Enter in a field must not send without the lock.
+            onSubmit={(e) => {
+              if (editing) void submit(e);
+              else e.preventDefault();
+            }}
+            className={styles.column}
+          >
+            <NameFields
+              control={control}
+              isReadOnly={!editing}
+              isPerson={isPerson}
+              name={name}
+              labelOf={label}
+              nameType={formType}
+              onNameType={(t: string) => {
+                if (t === 'Business' && formType === 'Person') setConfirmBusiness(true);
+                else form.setValue('nameType', t === 'Business' ? 'Business' : 'Person', { shouldDirty: true });
+              }}
+            />
+            {editing && canDelete && (
+              <div className={styles.formActions}>
+                <Button variant="danger" onPress={() => setConfirmDelete(true)}>
+                  <Trash2 aria-hidden="true" />
+                  Delete name
+                </Button>
+              </div>
+            )}
+          </Form>
+        ) : (
+          <ReadView name={name} isPerson={isPerson} label={label} dob={dob} deceased={deceased} suffix={suffix} />
+        )}
 
         <aside className={styles.side} aria-label="About this record">
           <section className={styles.card} aria-labelledby="name-record">
@@ -221,107 +426,221 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
               <Fact label="Record number" mono>
                 {String(name.recordNumber)}
               </Fact>
-              <Fact label="Created">{when(name.createdAtUtc)}</Fact>
-              <Fact label="Updated">{when(name.updatedAtUtc)}</Fact>
+              <Fact label="Created">
+                {when(name.createdAtUtc)}
+                {holderNames?.[name.createdBy] && ` by ${holderNames[name.createdBy]}`}
+              </Fact>
+              <Fact label="Updated">
+                {when(name.updatedAtUtc)}
+                {name.modifiedBy && holderNames?.[name.modifiedBy] && ` by ${holderNames[name.modifiedBy]}`}
+              </Fact>
             </dl>
           </section>
-
-          <section className={styles.card} aria-labelledby="name-classic">
-            <h2 id="name-classic" className={styles.cardTitle}>
-              More in the classic view
-            </h2>
-            <p className={styles.muted}>
-              Not in the new interface yet: changing the record, aliases, other dates of birth, identifiers, scars and
-              tattoos, address history, emails, employers, description history, photos and proposed updates.
-            </p>
-            <ul className={styles.linkList}>
-              <li>
-                <a href={classic}>
-                  <ExternalLink aria-hidden="true" />
-                  The full record
-                </a>
-              </li>
-              {/* The relationships query needs records.read (GetRecordRelationshipsQuery). */}
-              {hasPermission(user, Permissions.recordsRead) && (
-                <li>
-                  <a href={`${classic}/relationships`}>
-                    <ExternalLink aria-hidden="true" />
-                    Relationships
-                  </a>
-                </li>
-              )}
-              <li>
-                <a href={`${classic}/print`}>
-                  <ExternalLink aria-hidden="true" />
-                  Print
-                </a>
-              </li>
-              {/* As the Blazor page: not while someone else holds the record's lock. */}
-              {canMerge && !name.mergedIntoNameId && !(name.isLocked && name.lockedByUserId !== user.userId) && (
-                <li>
-                  <a href={`/names/merge?first=${name.recordNumber}`}>
-                    <ExternalLink aria-hidden="true" />
-                    Merge with another name
-                  </a>
-                </li>
-              )}
-            </ul>
-          </section>
+          <ClassicLinks
+            classic={classic}
+            recordNumber={name.recordNumber}
+            // As the Blazor page: no merge while someone else holds the record's lock.
+            canMerge={hasPermission(user, Permissions.nameMerge) && !merged && !heldByOther}
+            canSeeRelationships={hasPermission(user, Permissions.recordsRead)}
+          />
         </aside>
       </div>
+
+      <ConfirmDialog
+        isOpen={confirmBusiness}
+        title="Change this name to a business?"
+        confirmLabel="Change to a business"
+        onCancel={() => setConfirmBusiness(false)}
+        onConfirm={() => {
+          setConfirmBusiness(false);
+          form.setValue('nameType', 'Business', { shouldDirty: true });
+        }}
+      >
+        Saving it as a business clears the person-only details: names other than the business name, date and place of
+        birth, the physical description, identification and modus operandi.
+      </ConfirmDialog>
+      <ConfirmDialog
+        isOpen={confirmDelete}
+        title={`Delete name No. ${name.recordNumber}?`}
+        confirmLabel="Delete"
+        onCancel={() => setConfirmDelete(false)}
+        onConfirm={() => void remove()}
+      >
+        The name leaves the index and every search. The record itself is kept, so it can be restored, but no screen does
+        that yet.
+      </ConfirmDialog>
+      <ConfirmDialog
+        isOpen={confirmRelease}
+        title="Discard your changes?"
+        confirmLabel="Discard and release"
+        onCancel={() => setConfirmRelease(false)}
+        onConfirm={() => {
+          setConfirmRelease(false);
+          reset(defaults);
+          setDuplicate(undefined);
+          void lock.stopEditing().catch(() => undefined);
+        }}
+      >
+        Releasing the lock without saving loses the changes you made.
+      </ConfirmDialog>
+      <ConfirmDialog
+        isOpen={blocker.status === 'blocked'}
+        title="Leave without saving?"
+        confirmLabel="Leave"
+        onCancel={() => blocker.reset?.()}
+        onConfirm={() => blocker.proceed?.()}
+      >
+        You have unsaved changes to this name. Leaving discards them and releases the lock.
+      </ConfirmDialog>
     </>
   );
 }
 
-function Card({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+function ReadView({
+  name,
+  isPerson,
+  label,
+  dob,
+  deceased,
+  suffix,
+}: {
+  name: Name;
+  isPerson: boolean;
+  label: LabelOf;
+  dob: string | undefined;
+  deceased: string | undefined;
+  suffix: string | undefined;
+}) {
   return (
-    <section className={styles.card} aria-labelledby={id}>
-      <h2 id={id} className={styles.cardTitle}>
-        {title}
-      </h2>
-      {children}
-    </section>
-  );
-}
+    <div className={styles.column}>
+      <Card id="name-identity" title={isPerson ? 'Identity' : 'Business'}>
+        <Facts>
+          <Fact label={isPerson ? 'Last name' : 'Business name'}>{name.lastOrBusinessName}</Fact>
+          {isPerson && (
+            <>
+              <Fact label="First name">{name.firstName}</Fact>
+              <Fact label="Middle name">{name.middleName}</Fact>
+              <Fact label="Suffix">{suffix}</Fact>
+              <Fact label="Date of birth">{formatDate(dob)}</Fact>
+              <Fact label="Place of birth">{name.placeOfBirth}</Fact>
+              <Fact label="Deceased">{formatDate(deceased)}</Fact>
+              <Fact label="US citizen">{name.isCitizen ? 'Yes' : 'No'}</Fact>
+              <Fact label="Unidentified">{name.isUnidentified ? 'Yes (John or Jane Doe)' : 'No'}</Fact>
+            </>
+          )}
+        </Facts>
+      </Card>
 
-function Facts({ children }: { children: ReactNode }) {
-  return <dl className={styles.facts}>{children}</dl>;
-}
+      <Card id="name-phones" title="Phone numbers">
+        <Facts>
+          <Fact label="Primary">{phone(name.primaryPhone, name.primaryPhoneExtension)}</Fact>
+          <Fact label={isPerson ? 'Work' : 'Secondary'}>{phone(name.workPhone, name.workPhoneExtension)}</Fact>
+          <Fact label="Other">{phone(name.otherPhone, name.otherPhoneExtension)}</Fact>
+        </Facts>
+      </Card>
 
-/** A labelled value; an empty one says "None" in muted text rather than leaving a gap. */
-function Fact({ label, mono, children }: { label: string; mono?: boolean; children?: ReactNode }) {
-  const empty = children === undefined || children === null || children === '';
-  return (
-    <div className={styles.fact}>
-      <dt>{label}</dt>
-      <dd className={empty ? styles.empty : mono ? styles.mono : undefined}>{empty ? 'None' : children}</dd>
+      {isPerson && (
+        <>
+          <Card id="name-description" title="Physical description">
+            <Facts>
+              <Fact label="Sex">{label(NamePicklists.sex, name.sexId)}</Fact>
+              <Fact label="Race">{label(NamePicklists.race, name.raceId)}</Fact>
+              <Fact label="Ethnicity">{label(NamePicklists.ethnicity, name.ethnicityId)}</Fact>
+              <Fact label="Height">{formatHeight(name.heightInches)}</Fact>
+              <Fact label="Weight">{name.weightLbs ? `${name.weightLbs} lb` : undefined}</Fact>
+              <Fact label="Hair">{label(NamePicklists.hairColor, name.hairColorId)}</Fact>
+              <Fact label="Eyes">{label(NamePicklists.eyeColor, name.eyeColorId)}</Fact>
+              <Fact label="Skin tone">{label(NamePicklists.skinTone, name.skinToneId)}</Fact>
+            </Facts>
+          </Card>
+
+          <Card id="name-identification" title="Identification">
+            <Facts>
+              <Fact label="SSN" mono>
+                {name.socialSecurityNumber}
+              </Fact>
+              <Fact label="FBI number" mono>
+                {name.fbiNumber}
+              </Fact>
+              <Fact label="Local number" mono>
+                {name.localNumber}
+              </Fact>
+              <Fact label="Fingerprint class" mono>
+                {name.fingerprintClassification}
+              </Fact>
+              <Fact label="Driver’s license" mono>
+                {name.driversLicenseNumber}
+              </Fact>
+              <Fact label="License state">{label(NamePicklists.state, name.driversLicenseStateId)}</Fact>
+            </Facts>
+          </Card>
+
+          <Card id="name-mo" title="Modus operandi">
+            {name.modusOperandi ? (
+              <p className={styles.prewrap}>{name.modusOperandi}</p>
+            ) : (
+              <p className={styles.empty}>None recorded.</p>
+            )}
+          </Card>
+        </>
+      )}
+
+      <Addresses name={name} />
     </div>
   );
 }
 
-function phone(number: string | null | undefined, extension: string | null | undefined) {
-  if (!number) return undefined;
-  return extension ? `${number} ext. ${extension}` : number;
-}
-
-/** One address line. A failure to read it (no location.read, or the location is gone) affects this field only. */
-function Address({ id }: { id: string }) {
-  const { data, error } = useQuery(locationQuery(id));
-  if (error)
-    return (
-      <span className={styles.empty}>
-        {isProblem(error, ProblemCodes.notFound) ? 'Address not found' : 'You cannot open this address'}
-      </span>
-    );
-  if (!data) return <span aria-busy="true">Loading…</span>;
+function ClassicLinks({
+  classic,
+  recordNumber,
+  canMerge,
+  canSeeRelationships,
+}: {
+  classic: string;
+  recordNumber: number;
+  canMerge: boolean;
+  /** The relationships query needs records.read (GetRecordRelationshipsQuery). */
+  canSeeRelationships: boolean;
+}) {
   return (
-    <span className={styles.address}>
-      <span>
-        <MapPin aria-hidden="true" width="0.9em" height="0.9em" />{' '}
-        {data.streetLine || data.streetAddress || data.address}
-      </span>
-      <span className={styles.muted}>{[data.city, data.zip].filter(Boolean).join(' ')}</span>
-      <a href={`/locations/${data.recordNumber}`}>Open the location</a>
-    </span>
+    <section className={styles.card} aria-labelledby="name-classic">
+      <h2 id="name-classic" className={styles.cardTitle}>
+        More in the classic view
+      </h2>
+      <p className={styles.muted}>
+        Not in the new interface yet: aliases, other dates of birth, identifiers, scars and tattoos, address history,
+        emails, employers, description history, photos and proposed updates.
+      </p>
+      <ul className={styles.linkList}>
+        <li>
+          <a href={classic}>
+            <ExternalLink aria-hidden="true" />
+            The full record
+          </a>
+        </li>
+        {canSeeRelationships && (
+          <li>
+            <a href={`${classic}/relationships`}>
+              <ExternalLink aria-hidden="true" />
+              Relationships
+            </a>
+          </li>
+        )}
+        <li>
+          <a href={`${classic}/print`}>
+            <ExternalLink aria-hidden="true" />
+            Print
+          </a>
+        </li>
+        {canMerge && (
+          <li>
+            <a href={`/names/merge?first=${recordNumber}`}>
+              <ExternalLink aria-hidden="true" />
+              Merge with another name
+            </a>
+          </li>
+        )}
+      </ul>
+    </section>
   );
 }
