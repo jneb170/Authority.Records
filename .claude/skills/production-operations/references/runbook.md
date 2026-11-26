@@ -44,14 +44,18 @@ and `deploy/aws/deploy.sh` to the host, and runs `deploy.sh deploy` there: check
 PostgreSQL credential files parse, pull (a failed pull stops here and puts `.env` back),
 create `postgres.env` and `postgres-init.env` if they are missing, start the `db` container
 and wait for it, set up the role `authority` (a database that does not become ready stops
-the deploy here and puts back the compose file of the last deploy that came up, so `db` and
-the running app come back as they were), record the running image as the rollback target,
-stop the app, snapshot both kinds of storage
+the deploy here), stop the app, snapshot both kinds of storage
 (the SQLite files to `/data/db/predeploy`; each PostgreSQL database that exists to
 `<name>_predeploy`, one that does not recorded as absent in `predeploy-postgres`), start
 the new image, and wait up to about three minutes for `/health` (from inside the compose
 network) to report the new commit. If it does not, the script prints the app's logs and
-rolls back by itself. At the end it prints `free -m` and `docker stats --no-stream`.
+rolls back by itself. At the end it prints `free -m` and `docker stats --no-stream`. A
+deploy that stops before it stops the app (credential files, pull, database) puts `.env`,
+the compose file and the Caddyfile back to the ones the running app was started with, so a
+later reset never starts files that were never deployed; the rollback target is recorded
+only once the snapshot has been taken. The workflow runs `deploy.sh deploy` detached
+(`deploy-deploy.log` on the host), so a cancelled run cannot stop it, or its own rollback,
+half way.
 Which storage an image uses is read from the image's `DefaultDatabaseProvider`
 (`docker image inspect`); the snapshot covers both whatever the image being replaced uses. Once the app is healthy, if the Caddyfile
 changed, it applies it with `caddy reload` (or, if Caddy is not running or still sees the old
@@ -110,7 +114,12 @@ A failed deploy rolls back by itself (see "Deploy"). By hand, three ways
   starting it. It also puts back the compose file from before the deploy
   (`docker-compose.rollback.yml`, kept like `Caddyfile.rollback`) before it touches the
   database, so `db` runs with its earlier settings. The `db` image is pinned by digest in the
-  compose file, so a new build never arrives with a deploy unannounced. It refuses to restore a snapshot taken for another deploy, and does nothing when
+  compose file, so a new build never arrives with a deploy unannounced. A snapshot names what
+  it was taken on: the PostgreSQL cluster's system identifier in `predeploy-postgres`, and the
+  deploy in `/data/db/predeploy/for-image` on the volume itself. A restore that finds another
+  cluster, or another deploy's files, leaves the databases or files alone with a warning, so a
+  deploy whose compose file moved `db`'s data directory or the app's volume cannot make a
+  rollback drop or overwrite the live data. It refuses to restore a snapshot taken for another deploy, and does nothing when
   the previous image is already running. The workflow runs it detached
   (`run-detached.sh`; log in `deploy-rollback.log`).
 - Re-run an earlier successful workflow run (**Actions, the run, Re-run all jobs**). This

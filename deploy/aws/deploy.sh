@@ -405,8 +405,20 @@ ensure_app_role() {
 # tables: the public schema belongs to whoever owns the database. Database-level grants and
 # settings (GRANT CONNECT, ALTER DATABASE ... SET) are not copied by CREATE DATABASE ...
 # TEMPLATE; nothing sets any today. Whoever adds one must reapply it after a restore.
+# The cluster the snapshot was taken on (PostgreSQL's system identifier, fixed at initdb), so a
+# restore never acts on another one: a compose change that points db at another data directory
+# would otherwise make every database look "absent" and the restore drop the live ones.
+pg_cluster_id() {
+  local out
+  out="$(printf 'SELECT system_identifier FROM pg_control_system();\n' | pg_exec)" || return 1
+  [[ "$out" =~ ^[0-9]+$ ]] || return 1
+  printf '%s' "$out"
+}
+
 snapshot_postgres() {
-  local db have owner record=""
+  local db have owner cluster record=""
+  cluster="$(pg_cluster_id)" || { log "Could not read the PostgreSQL cluster's identifier."; return 1; }
+  record="cluster $cluster"$'\n'
   for db in $PG_DATABASES; do
     have="$(pg_exists "$db")" || { log "Could not ask PostgreSQL whether $db exists."; return 1; }
     if [ "$have" = yes ]; then
@@ -441,14 +453,21 @@ snapshot_databases() {
       if [ -e \"\$f\" ]; then cp -p \"\$f\" /data/db/predeploy/; fi
     done
     n=\$(ls /data/db/predeploy | wc -l)
+    printf '%s\\n' '$for_image' > /data/db/predeploy/for-image
     echo \"Copied \$n SQLite file(s) to /data/db/predeploy.\"" || return 1
   snapshot_postgres || return 1
   printf '%s\n' "$for_image" > predeploy-for
 }
 
+# Only a snapshot on this volume that names <failed image>: a compose change that moved the
+# app's /data/db mount would otherwise restore an older deploy's files over the live ones.
 restore_sqlite() {
+  local failed_image="$1"
   in_app_volumes "set -e
     if [ ! -d /data/db/predeploy ]; then echo 'No SQLite snapshot; the files are left as they are.'; exit 0; fi
+    if [ \"\$(cat /data/db/predeploy/for-image 2>/dev/null)\" != '$failed_image' ]; then
+      echo 'The SQLite snapshot on this volume was taken for another deploy; the files are left as they are.'; exit 0
+    fi
     rm -f /data/db/*.db /data/db/*.db-wal /data/db/*.db-shm
     for f in /data/db/predeploy/*.db*; do
       if [ -e \"\$f\" ]; then cp -p \"\$f\" /data/db/; fi
@@ -463,8 +482,16 @@ restore_postgres() {
     return 1
   fi
   prepare_db || return 1
+  local recorded current
+  recorded="$(sed -n 's/^cluster //p' predeploy-postgres)"
+  current="$(pg_cluster_id)" || { log "Could not read the PostgreSQL cluster's identifier."; return 1; }
+  if [ "$recorded" != "$current" ]; then
+    echo "::warning::The PostgreSQL snapshot was taken on another cluster (the deploy's compose file pointed db at another data directory). The cluster db runs now was not used by that deploy, so its databases are left as they are."
+    return 0
+  fi
   while read -r db state; do
     [ -n "$db" ] || continue
+    [ "$db" = cluster ] && continue
     case " $PG_DATABASES " in
       *" $db "*) ;;
       *) log "predeploy-postgres names a database this script does not manage; nothing restored."; return 1 ;;
@@ -487,7 +514,7 @@ restore_snapshot_for() {
   log "Restoring the databases from the snapshot taken before $failed_image."
   case "$kind" in
     sqlite)
-      restore_sqlite || status=1
+      restore_sqlite "$failed_image" || status=1
       # The SQLite image does not need these, so a failure is a warning, not a failed rollback.
       if ! restore_postgres; then
         echo "::warning::The PostgreSQL databases could not be returned to their state before the deploy. The app does not use them; the next deploy of a PostgreSQL image may find them as the failed deploy left them."
@@ -495,7 +522,7 @@ restore_snapshot_for() {
     postgres)
       restore_postgres || status=1 ;;
     *)
-      restore_sqlite || status=1
+      restore_sqlite "$failed_image" || status=1
       restore_postgres || status=1 ;;
   esac
   return "$status"
@@ -681,26 +708,39 @@ finish_rollback() {
   return 1
 }
 
+# A deploy that stops before it stops the app: .env, the compose file and the Caddyfile go back
+# to what the running app was started with (the workflow wrote the new ones in place), so a
+# later reset or rollback never acts on files that were never started. The rollback copies of
+# the last deploy that came up are left as they are.
+abandon_deploy() {
+  local prev="$1"
+  if [ -n "$prev" ]; then set_env_image "$prev"; fi
+  if [ -f docker-compose.applied.yml ] && ! cmp -s docker-compose.applied.yml docker-compose.yml; then
+    log "Putting back the compose file of the last deploy that came up."
+    cat docker-compose.applied.yml > docker-compose.yml
+  fi
+  if [ -f Caddyfile.applied ] && ! cmp -s Caddyfile.applied Caddyfile; then
+    cat Caddyfile.applied > Caddyfile   # written over, not replaced: see the bind mount above
+  fi
+}
+
 do_deploy() {
   local new_image prev revision
   new_image="$(env_image)"
   [ -n "$new_image" ] || { log "APP_IMAGE is not set in .env."; exit 1; }
   revision="${new_image##*:}"
-  # A Caddyfile.rollback from an earlier deploy must not be restored by this one's rollback.
-  rm -f Caddyfile.rollback
-  note_compose_file
 
   prev="$(running_image)"
 
   if ! check_postgres_env; then
-    if [ -n "$prev" ]; then set_env_image "$prev"; fi
+    abandon_deploy "$prev"
     exit 1
   fi
 
   log "Pulling $new_image."
   if ! docker compose pull; then
     # .env must keep naming the image that runs: a later reset or rollback acts on it.
-    if [ -n "$prev" ]; then set_env_image "$prev"; fi
+    abandon_deploy "$prev"
     log "The pull failed, so the deploy stops here; nothing was changed${prev:+ and $prev keeps running}."
     exit 1
   fi
@@ -709,33 +749,36 @@ do_deploy() {
   # The database comes up before the app is stopped: if it cannot, the running app is left
   # alone. Needed whatever the new image uses, because the snapshot asks it what exists.
   if ! prepare_db; then
-    if [ -n "$prev" ]; then set_env_image "$prev"; fi
     log "The database is not ready, so the deploy stops here."
     # This deploy's compose file may have recreated db; put the earlier one back and bring db
     # and the running app back with it (from the cutover the app's records are in db).
-    if restore_compose_file; then
-      prepare_db || echo "::warning::The database did not come back with the earlier compose file either."
-      [ -z "$prev" ] || start_app || true
-    fi
+    abandon_deploy "$prev"
+    prepare_db || echo "::warning::The database did not come back with the earlier compose file either."
+    [ -z "$prev" ] || start_app || true
     report_memory
     exit 1
   fi
 
-  # Written only now, once nothing can stop the deploy before the app is: a deploy that stops
-  # earlier leaves the rollback target of the last deploy that ran. Re-running a deploy of the
-  # same image keeps the real rollback target.
-  if [ -n "$prev" ] && [ "$prev" != "$new_image" ]; then
-    printf '%s\n' "$prev" > previous-image
-  fi
+  # From here on the deploy goes through, or rolls back. Rollback copies of the compose file and
+  # the Caddyfile from an earlier deploy must not be restored by this one's rollback.
+  rm -f Caddyfile.rollback
+  note_compose_file
 
   if [ -n "$prev" ]; then
     docker compose stop app
     if ! snapshot_databases "$new_image"; then
       log "The snapshot failed, so the deploy stops here. Restarting $prev."
-      set_env_image "$prev"
+      abandon_deploy "$prev"
+      prepare_db || echo "::warning::The database did not come back with the earlier compose file."
       start_app || true
       exit 1
     fi
+  fi
+
+  # Written only now: a deploy that stopped earlier (above) leaves the rollback target of the
+  # last deploy that ran. Re-running a deploy of the same image keeps the real rollback target.
+  if [ -n "$prev" ] && [ "$prev" != "$new_image" ]; then
+    printf '%s\n' "$prev" > previous-image
   fi
 
   # Guarded: under set -e a failed `up` would exit with the app stopped and no rollback. A

@@ -202,6 +202,37 @@ notes() { psql_su "SELECT string_agg(text, '|' ORDER BY ctid) FROM note" "$1"; }
 owner() { psql_su "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = '$1'"; }
 stub_tables() { psql_su "SELECT coalesce(string_agg(tablename, ' ' ORDER BY tablename), '') FROM pg_tables WHERE tablename LIKE 'schema_%'" "$1"; }
 
+# ── 0. The upgrade from the script before this one ──────────────────────────────────────────
+
+say "0. The first deploy of this script over a host the previous one set up"
+mkdir -p "$work/new"
+cp "$src/deploy/aws/deploy.sh" "$src/deploy/aws/docker-compose.yml" "$work/new/"
+cp "$here/test/upgrade-from/deploy.sh" "$here/test/upgrade-from/docker-compose.yml" "$src/deploy/aws/"
+cat > "$host/docker-compose.test-v0.yml" <<'YAML'
+services:
+  caddy:
+    image: ${TEST_CADDY_IMAGE}
+    ports: !reset []
+YAML
+export COMPOSE_FILE="docker-compose.yml:docker-compose.test-v0.yml"
+deploy s1 || fail "deploy with the old script"
+workflow_reset || fail "reset with the old script"
+check "$(revision)" s1 "the old script runs s1"
+cp "$work/new/deploy.sh" "$work/new/docker-compose.yml" "$src/deploy/aws/"
+export COMPOSE_FILE="docker-compose.yml:docker-compose.test.yml"
+deploy s2 || fail "the first deploy of this script"
+check "$(revision)" s2 "s2 answers"
+check "$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$(dc ps -q app)" | tr ' ' '\n' | grep -c _data)" 1 "the app is on the data network"
+check "$(cat "$host/predeploy-for")" "$app_repo:s2" "the snapshot was taken"
+check "$(databases)" "" "no PostgreSQL database"
+if workflow_undo_reset; then fail "an undo-reset acted on the old script's reset"; fi
+pass "an undo-reset leaves the old script's reset alone"
+workflow_rollback || fail "rollback to the image the old script started"
+check "$(revision)" s1 "back on s1"
+# A clean host for the scenarios below.
+dc down -v --remove-orphans >/dev/null 2>&1
+find "$host" -mindepth 1 -maxdepth 1 ! -name docker-compose.test.yml -exec rm -rf {} +
+
 # ── 1. First deploy on an empty host ────────────────────────────────────────────────────────
 
 say "1. First deploy, no databases anywhere (SQLite image)"
@@ -231,7 +262,7 @@ deploy s2 || fail "deploy s2"
 check "$(revision)" s2 "s2 answers"
 check "$(cat "$host/previous-image")" "$app_repo:s1" "rollback target"
 check "$(cat "$host/predeploy-for")" "$app_repo:s2" "snapshot taken for s2"
-check "$(cat "$host/predeploy-postgres" | tr '\n' '|')" "authority_app absent|authority_auth absent|" "both databases recorded as absent"
+check "$(grep -v "^cluster " "$host/predeploy-postgres" | tr '\n' '|')" "authority_app absent|authority_auth absent|" "both databases recorded as absent"
 before="$(app_db)"
 
 say "2a. A snapshot that fails stops the deploy and starts the running app again"
@@ -341,7 +372,7 @@ deploy p1 || fail "cutover"
 psql_su "INSERT INTO note VALUES ('visitor account')" authority_auth >/dev/null
 deploy p1 || fail "re-run of the cutover"
 check "$(cat "$host/previous-image")" "$app_repo:s2" "a re-run keeps the SQLite image as the rollback target"
-check "$(cat "$host/predeploy-postgres" | tr '\n' '|')" "authority_app present|authority_auth present|" "the re-run snapshot holds the databases"
+check "$(grep -v "^cluster " "$host/predeploy-postgres" | tr '\n' '|')" "authority_app present|authority_auth present|" "the re-run snapshot holds the databases"
 workflow_rollback || fail "rollback of the re-run"
 check "$(revision)" s2 "back on s2"
 check "$(app_db)" "$sqlite_before_cutover" "SQLite files as before"
@@ -353,7 +384,7 @@ deploy p1 || fail "cutover"
 psql_su "INSERT INTO note VALUES ('record from p1')" authority_app >/dev/null
 deploy s1 || fail "deploy of a SQLite image while PostgreSQL holds data"
 check "$(revision)" s1 "s1 answers"
-check "$(cat "$host/predeploy-postgres" | tr '\n' '|')" "authority_app present|authority_auth present|" "the databases were snapshotted anyway"
+check "$(grep -v "^cluster " "$host/predeploy-postgres" | tr '\n' '|')" "authority_app present|authority_auth present|" "the databases were snapshotted anyway"
 deploy p2 || fail "forward to p2"
 check "$(revision)" p2 "p2 answers"
 check_has "$(notes authority_app)" "record from p1" "the PostgreSQL records survived the round trip"
@@ -372,6 +403,17 @@ check "$(stub_tables authority_app)" "schema_p1 schema_p2" "the failed image's s
 check "$(owner authority_app) $(owner authority_auth)" "authority authority" "the restored databases belong to the app's role"
 check "$(databases)" "authority_app authority_auth" "no _predeploy or _replaced database left"
 check "$(env_image)" "$app_repo:p2" ".env names p2"
+
+say "10a. A rollback after a deploy that pointed db at another data directory leaves the live databases alone"
+psql_su "INSERT INTO note VALUES ('live before the move')" authority_app >/dev/null
+cp "$src/deploy/aws/docker-compose.yml" "$work/compose.before-move"
+sed -i '/POSTGRES_INITDB_ARGS/a\      PGDATA: /var/lib/postgresql/elsewhere' "$src/deploy/aws/docker-compose.yml"
+if deploy p3bad; then fail "the failing deploy reported success"; fi
+check "$(revision)" p2 "p2 answers again"
+check_has "$(notes authority_app)" "live before the move" "the live records are still there"
+grep -qF "::warning::The PostgreSQL snapshot was taken on another cluster" "$log_file" || fail "the rollback says why it left them"
+pass "the rollback says why it left them"
+cp "$work/compose.before-move" "$src/deploy/aws/docker-compose.yml"
 
 say "11. A rollback that stopped half way can be run again"
 deploy p1 || fail "deploy p1"
@@ -433,7 +475,7 @@ check "$(reset_leftovers)" "authority_app authority_auth" "nothing left over"
 [ ! -e "$host/reset-undo-failed" ] || fail "the undo succeeded"
 pass "the undo succeeded"
 
-say "14. The reset refuses when .env does not name the running image, then puts .env right"
+say "14. The reset resets the running image when .env names another, and puts .env right"
 set_env() { sed -i "s|^APP_IMAGE=.*|APP_IMAGE=$1|" "$host/.env"; }
 deploy p2 || fail "deploy p2"
 set_env "$app_repo:s1"
@@ -458,6 +500,15 @@ workflow_rollback || fail "rollback"
 check "$(revision)" p2 "back on p2"
 check "$(cmp -s "$host/docker-compose.yml" "$work/compose.good" && echo same)" same "the earlier compose file is back"
 check "$(psql_su 'SHOW max_connections')" 40 "and the database runs with it"
+cp "$work/compose.good" "$src/deploy/aws/docker-compose.yml"
+
+say "14c. A deploy that stops at the pull puts its compose file back, so the next reset does not start it"
+sed -i 's/"max_connections=40"/"no_such_setting=1"/' "$src/deploy/aws/docker-compose.yml"
+if deploy missing; then fail "the deploy of a missing image reported success"; fi
+check "$(cmp -s "$host/docker-compose.yml" "$work/compose.good" && echo same)" same "the compose file of the running app is back"
+workflow_reset || fail "the reset after the stopped deploy"
+check "$(psql_su 'SELECT 1')" 1 "the database answers"
+check "$(revision)" p2 "p2 answers"
 cp "$work/compose.good" "$src/deploy/aws/docker-compose.yml"
 
 # ── 7. The credential files ─────────────────────────────────────────────────────────────────

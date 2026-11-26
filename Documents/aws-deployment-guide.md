@@ -232,7 +232,7 @@ in `/opt/authority-records`.
 | App logs (live) | `docker compose logs -f app` |
 | Proxy / TLS logs | `docker compose logs -f caddy` |
 | Restart | `docker compose restart app` |
-| Apply `app.env` changes | `docker compose up -d` |
+| Apply `app.env` changes | `docker compose up -d --no-deps app` (a changed `postgres.env` needs a deploy or a reset instead, which also set the database role's password) |
 | Health | `curl -s https://authorityrecords.dev/health` (`{"status":"Healthy","revision":"<commit>"}`) |
 | Roll back the last deploy | `bash deploy.sh rollback` (previous image and the pre-deploy database snapshot) |
 | Reset the demo data now | **Actions → Demo reset → Run workflow**, or `bash deploy.sh reset` on the host |

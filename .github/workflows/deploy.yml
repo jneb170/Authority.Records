@@ -240,7 +240,15 @@ jobs:
           cat incoming/Caddyfile > Caddyfile && rm -f incoming/Caddyfile
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
           trap 'docker logout ghcr.io >/dev/null' EXIT
-          DEPLOY_LOCK_HELD=1 bash ./deploy.sh deploy
+          # Detached from the SSH session, as run-detached.sh does for the reset and the rollback:
+          # a cancelled run or a dropped connection cannot stop the deploy, or the rollback it
+          # starts by itself, half way. It inherits the lock on fd 9, so the lock is held until it
+          # ends. Its log is streamed here and kept in deploy-deploy.log.
+          : > deploy-deploy.log
+          DEPLOY_LOCK_HELD=1 setsid nohup bash ./deploy.sh deploy > deploy-deploy.log 2>&1 < /dev/null &
+          pid=$!
+          tail -n +1 -f --pid="$pid" deploy-deploy.log
+          wait "$pid"
           REMOTE
 
       - name: Public URL
