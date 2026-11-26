@@ -487,3 +487,30 @@ what other decisions are needed: none block the sprint (theme pick, required che
 - 21:10 #280 merged (Arrests in React: list, record, edit under the lock); not in the
   21:18 deploy. `/app/arrests/by-number/{n}` live, relayed to Incidents (web). Two
   declined threads left for the owner on #280: owner's list is now 22 across ten PRs.
+
+### 21:26 hourly check
+
+- `master` green on every push run through #276 (16b6083). Checkpoint deploy done at
+  21:18 (6b5ec701). No session stalled; idle ones are waiting on CI.
+- Merged since 20:26: #268, #248, #272, #279, #280, #276 (charge row 38.02(b-1), 21:20;
+  two declined threads for the owner: list is 24 across eleven PRs).
+- Open: #263 Audit, #267 Indices, #271 Config, #277 Data, #278 API, #283 QA docs, #285
+  Incidents (needs-approval flags) ready; #265, #274, #275, #281 (1.6D PR 5), #282, #284
+  in review.
+- **New sessions (21:28):** 1.9 vehicle index `session_01NCKqUfqBzvdNLxyV27Kd7U`
+  (`claude/sprint-vehicle-19`, Opus 5.5 `xhigh`: existing `CitationVehicle` data and a
+  legal document); 1.18 protection orders `session_01NCKqUhVNTDCtkWSiFDj1g1`
+  (`claude/sprint-protection-orders-118`, Opus 5.5 `xhigh`). Both spec-first; both build
+  their own `/api/v1` paths and React screens. Charge row session
+  `session_01NCKqUiBm4tnEnMZEnD1Zab` finished.
+- Follow-ups from #276 routed: effective dates on seed and agency charges (NIBRS, small PR
+  after #275); empty "DPS code" cell on prints (Data); `SearchChargesHandler` LIKE escape
+  (QA, small PR, and check the other LIKE searches).
+- Still to start as capacity allows: 1.19 (Data, after its 1.7 report), 1.16 warrants and
+  1.17 field interviews (better after 1.9's first slices), 1.13 organization index, 1.11
+  evidence custody (`xhigh`), injectable clock (backlog; touches many files, hold until
+  fewer branches are open).
+- Waiting for answers: Permissions (decision-only read method and rule sentence; #284
+  about two hours from 20:53); Incidents (web) (shell file for the "switched off" page and
+  landing rule; file names when #282 merges); Audit (#263 merge, then the `[Audited]`
+  marker rule to broadcast, Data and the two new sessions included).
