@@ -309,6 +309,24 @@ public sealed class SignInAuditTests : IDisposable
     }
 
     [Fact]
+    public async Task A_session_the_server_ends_is_not_recorded_as_the_users_sign_out()
+    {
+        await CreateUserAsync("officer@example.com");
+        await PasswordSignInAsync("officer@example.com", Password);
+        var signedIn = _auth.Principal(IdentityConstants.ApplicationScheme)!;
+
+        // What Pages/Account/Mfa does for a session that never presented the account's second factor.
+        using (var scope = CreateRequestScope(signedIn))
+        using (AuditingSignInManager.EndingSession("the account's second factor was not presented in this session"))
+            await scope.ServiceProvider.GetRequiredService<SignInManager<ApplicationUser>>().SignOutAsync();
+
+        var row = _audit.Entries[^1];
+        Assert.Equal(AuthenticationActions.SessionRevoked, row.ActionType);
+        Assert.Equal("Session ended by the server: the account's second factor was not presented in this session.", row.Message);
+        Assert.Equal(SessionOf(signedIn), row.SessionId);
+    }
+
+    [Fact]
     public async Task A_session_whose_security_stamp_changed_is_recorded_as_revoked()
     {
         var user = await CreateUserAsync("officer@example.com");

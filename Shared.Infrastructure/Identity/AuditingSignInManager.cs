@@ -67,12 +67,26 @@ public sealed class AuditingSignInManager(
     /// </summary>
     public static bool IsSigningIn => CredentialStep.Value is not null;
 
+    /// <summary>Why the server, not the user, is ending the current session, while it signs it out.</summary>
+    private static readonly AsyncLocal<string?> EndedBecause = new();
+
     /// <summary>Marks the sign-out <paramref name="principal"/>'s rejected security-stamp check is about to make.</summary>
     internal static IDisposable RevokingSession(ClaimsPrincipal? principal)
     {
         var previous = Revoking.Value;
         Revoking.Value = principal;
         return new Restore(() => Revoking.Value = previous);
+    }
+
+    /// <summary>
+    /// Marks the sign-out the caller is about to make as the server ending the session, for <paramref name="reason"/>
+    /// ("the second factor was not presented in this session"), so its row is not read as the user signing out.
+    /// </summary>
+    public static IDisposable EndingSession(string reason)
+    {
+        var previous = EndedBecause.Value;
+        EndedBecause.Value = reason;
+        return new Restore(() => EndedBecause.Value = previous);
     }
 
     public override async Task<SignInResult> PasswordSignInAsync(
@@ -206,7 +220,9 @@ public sealed class AuditingSignInManager(
         var principal = revoked ?? Context.User;
         if (principal.Identity?.IsAuthenticated == true)
         {
-            if (revoked is null)
+            if (revoked is null && EndedBecause.Value is { } reason)
+                await audit.RecordAsync(AuthenticationActions.SessionRevoked, "SignOut", principal, $"Session ended by the server: {reason}.");
+            else if (revoked is null)
                 await audit.RecordAsync(AuthenticationActions.SignOut, "SignOut", principal, "Signed out.");
             else if (FirstRevocation(principal))
                 await audit.RecordAsync(AuthenticationActions.SessionRevoked, "SecurityStampValidation", principal,
