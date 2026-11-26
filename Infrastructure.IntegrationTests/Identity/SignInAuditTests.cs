@@ -93,6 +93,8 @@ public sealed class SignInAuditTests : IDisposable
     [Fact]
     public async Task A_user_name_no_account_has_is_recorded_without_an_account_or_agency_or_the_name()
     {
+        await CreateUserAsync("officer@example.com");
+
         Assert.False((await PasswordSignInAsync("nobody@Example.com", Password)).Succeeded);
 
         var row = Assert.Single(_audit.Entries);
@@ -108,6 +110,19 @@ public sealed class SignInAuditTests : IDisposable
         var payload = JsonDocument.Parse(row.Payload).RootElement;
         Assert.Equal(Modules.Records.Application.Common.Audit.AuditCriteria.Provided, payload.GetProperty("attemptedUserName").GetString());
         Assert.Equal("example.com", payload.GetProperty("attemptedDomain").GetString());
+    }
+
+    [Fact]
+    public async Task A_domain_no_account_uses_is_not_kept_either()
+    {
+        await CreateUserAsync("officer@example.com");
+
+        // A password with an @ in it, typed in the wrong box, reads as an address at a domain nobody here uses.
+        Assert.False((await PasswordSignInAsync("Tr0ub4dor@Horse.Staple", Password)).Succeeded);
+
+        var row = Assert.Single(_audit.Entries);
+        Assert.DoesNotContain("horse", row.Payload, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(JsonValueKind.Null, JsonDocument.Parse(row.Payload).RootElement.GetProperty("attemptedDomain").ValueKind);
     }
 
     [Theory]

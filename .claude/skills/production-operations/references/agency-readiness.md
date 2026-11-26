@@ -79,6 +79,7 @@ attempt, second step, sign-out and revoked session. Account changes are not reco
 Additional operations-side audit gaps:
 
 - Account changes (users, roles, memberships) are not written to the audit trail yet (1.4 PR 4b).
+- The web sign-in pages have no rate limit (the API's sign-in has one), so a flood of attempts writes one audit row each (roadmap 1.5).
 - Audit rows live in the same database file as the data they describe, with no
   tamper-evidence and no alert if audit writing fails.
 - No stated audit retention. Do not let outbox or log cleanup jobs touch audit tables.

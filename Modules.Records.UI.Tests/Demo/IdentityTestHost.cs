@@ -23,8 +23,6 @@ internal sealed class IdentityTestHost : IDisposable
 
     public ServiceProvider Provider { get; }
 
-    /// <summary>The audit rows written outside MediatR (sign-ins), as the writer was given them.</summary>
-    public CapturedAuditRows AuditRows { get; } = new();
     public IConfiguration Configuration { get; }
 
     public IdentityTestHost(Dictionary<string, string?>? settings = null, Action<IServiceCollection>? configure = null)
@@ -40,8 +38,8 @@ internal sealed class IdentityTestHost : IDisposable
         services.AddSingleton(Configuration);
         services.AddDbContext<AuthDbContext>(o => o.UseSqlite(_connection));
         services.AddRecordsIdentity();
-        // Sign-ins are audit rows (roadmap 1.4); kept here for tests that look at them.
-        services.AddSingleton<IAuditWriter>(AuditRows);
+        // Sign-ins are audit rows (roadmap 1.4); the sign-in manager needs a writer. SignInPageAuditTests checks the rows.
+        services.AddSingleton<IAuditWriter>(new CapturedAuditRows());
         configure?.Invoke(services);
 
         Provider = services.BuildServiceProvider();

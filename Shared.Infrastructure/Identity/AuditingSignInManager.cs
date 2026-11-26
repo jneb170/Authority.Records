@@ -149,7 +149,15 @@ public sealed class AuditingSignInManager(
         {
             // Identity redeems the code before it issues the session, and no session was issued: give the code back, or
             // a user on their last code could not sign in until an administrator reset their authenticator.
-            await RestoreRecoveryCodeAsync(user, recoveryCode);
+            try
+            {
+                await RestoreRecoveryCodeAsync(user, recoveryCode);
+            }
+            catch (Exception exception)
+            {
+                // The sign-in is still refused for its audit row (503 on the API), not for this.
+                Logger.LogError(exception, "A recovery code could not be given back after its sign-in was refused.");
+            }
             throw;
         }
     }
@@ -163,7 +171,9 @@ public sealed class AuditingSignInManager(
         if (list.Contains(recoveryCode, StringComparer.Ordinal))
             return;
         list.Add(recoveryCode);
-        await UserManager.SetAuthenticationTokenAsync(user, store, codes, string.Join(';', list));
+        var result = await UserManager.SetAuthenticationTokenAsync(user, store, codes, string.Join(';', list));
+        if (!result.Succeeded)
+            throw new InvalidOperationException(string.Join("; ", result.Errors.Select(e => e.Code)));
     }
 
     public override async Task<SignInResult> TwoFactorSignInAsync(string provider, string code, bool isPersistent, bool rememberClient)
@@ -245,10 +255,11 @@ public sealed class AuditingSignInManager(
                 RevokedSessions.TryRemove(old, out _);
         }
 
-        if (RevokedSessions.TryGetValue(key, out var at) && now - at <= RevokedSessionMemory)
-            return false;
-        RevokedSessions[key] = now;
-        return true;
+        // Atomic: of two requests with the same stale cookie at once, only one writes the row.
+        if (RevokedSessions.TryAdd(key, now))
+            return true;
+        return RevokedSessions.TryGetValue(key, out var at) && now - at > RevokedSessionMemory
+            && RevokedSessions.TryUpdate(key, now, at);
     }
 
     private async Task<SignInResult> SecondStepAsync(string step, string wrong, Func<Task<SignInResult>> signIn)

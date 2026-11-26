@@ -77,15 +77,18 @@ public sealed class ApiAuditTests(ApiTestHost host) : IClassFixture<ApiTestHost>
     {
         var domain = $"d{Guid.NewGuid():N}.example.com";
         var attempted = $"nobody@{domain}";
+        var before = (await host.AuthenticationRowsAsync()).Count;
         using var client = host.NewClient();
         await client.RefreshAntiforgeryTokenAsync();
 
         Assert.Equal(HttpStatusCode.Unauthorized,
             (await client.PostAsync("/api/v1/auth/sign-in", new { email = attempted, password = "whatever1A" })).StatusCode);
 
-        // Only the domain of a name no account has is kept as it is (the name may be a password typed in the wrong box).
-        var row = Assert.Single(await host.AuthenticationRowsAsync(), r => r.Payload.Contains(domain));
+        // Neither the name nor, since no account uses it, its domain is kept (it may be a password typed in the wrong box).
+        var row = Assert.Single((await host.AuthenticationRowsAsync()).Skip(before),
+            r => r.EventType == "ApiSignIn" && r.Message == "Sign-in refused: no account has that user name.");
         Assert.DoesNotContain("nobody", row.Payload);
+        Assert.DoesNotContain(domain, row.Payload);
         Assert.Equal(AuthenticationActions.SignInFailed, row.ActionType);
         Assert.Equal("ApiSignIn", row.EventType);
         Assert.Equal(AuditSources.Api, row.Source);

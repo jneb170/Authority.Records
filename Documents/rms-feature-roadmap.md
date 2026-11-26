@@ -517,6 +517,11 @@ the user acknowledges, and a breached-password check on set and change. See the 
 minutes), and every item in the authentication section of the readiness gap list is met or
 recorded as the agency's responsibility.
 
+- From 1.4 PR 4a: the web sign-in pages have no rate limit of their own (the API's sign-in has
+  one), so a flood of attempts writes an audit row each; and a session replaced by a new sign-in,
+  or one that expires, gets no end row in the audit trail. See "Not in PR 4a" in
+  `Documents/specs/1.4-complete-audit.md`.
+
 ### 1.6D PostgreSQL for production and the demo
 
 Effort M · Value 5 · Status: in progress, see the Progress checklist in `Documents/specs/1.6D-postgresql.md`. Done: the Npgsql provider can be selected (`DefaultDatabaseProvider=Postgres`), the model builds for PostgreSQL, and `Build & Test` runs it on a real server. Still to do: the host does not start on PostgreSQL yet; SQLite in the demo; SQL Server supported; two SQLite-only branches in `AppDbContext` and `SqliteRecordNumberRepair` · Depends on: builds on decision D2

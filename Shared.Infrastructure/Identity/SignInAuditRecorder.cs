@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
@@ -65,21 +66,45 @@ public sealed partial class SignInAuditRecorder(
     /// typed is never kept as it is, because it is often a password typed in the wrong box: only its keyed token (D11;
     /// "provided" until the identifier key exists) and, when it reads as an e-mail address, its domain.
     /// </summary>
-    public Task RecordAnonymousAsync(string action, string step, string message, string? attemptedName = null)
+    public async Task RecordAnonymousAsync(string action, string step, string message, string? attemptedName = null)
     {
         var payload = "{}";
         if (!string.IsNullOrWhiteSpace(attemptedName))
         {
             var name = Truncate(attemptedName.Trim(), MaxAttemptedNameLength);
-            var at = name.LastIndexOf('@');
-            var domain = at > 0 && EmailDomain().IsMatch(name[(at + 1)..]) ? name[(at + 1)..].ToLowerInvariant() : null;
             payload = JsonSerializer.Serialize(new
             {
                 attemptedUserName = tokenizer.Tokenize(AuditIdentifier.UserName, name.ToLowerInvariant()) ?? AuditCriteria.Provided,
-                attemptedDomain = domain,
+                attemptedDomain = await KnownDomainAsync(name),
             });
         }
-        return WriteAsync(Entry(action, step, message, userId: null, attribution: null, sessionId: null) with { Payload = payload }, issuesSession: false);
+        await WriteAsync(Entry(action, step, message, userId: null, attribution: null, sessionId: null) with { Payload = payload }, issuesSession: false);
+    }
+
+    /// <summary>
+    /// The typed name's e-mail domain, only when an account's e-mail address uses it: then it says which agency's staff
+    /// were tried. "Tr0ub4dor@Horse.Staple" reads as an address, but no account is at horse.staple, so nothing is kept.
+    /// </summary>
+    private async Task<string?> KnownDomainAsync(string name)
+    {
+        var at = name.LastIndexOf('@');
+        if (at <= 0 || !EmailDomain().IsMatch(name[(at + 1)..]))
+            return null;
+
+        var domain = name[(at + 1)..];
+        var suffix = "@" + domain.ToUpperInvariant();
+        try
+        {
+            return await users.Users.AnyAsync(u => u.NormalizedEmail != null && u.NormalizedEmail.EndsWith(suffix))
+                ? domain.ToLowerInvariant()
+                : null;
+        }
+        catch (Exception exception)
+        {
+            // The domain is a convenience; the row is written without it.
+            logger.LogWarning(exception, "Could not check a sign-in attempt's domain.");
+            return null;
+        }
     }
 
     /// <summary>A host name of at least two labels, as an e-mail domain is; "P@ssw0rd!" has none.</summary>
