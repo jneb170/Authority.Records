@@ -274,4 +274,16 @@ describe('the arrest record', () => {
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toMatchObject({ arrestNum: 'AR-9', arrestTypeId: 'type-set-by-another-user' });
   });
+
+  it('moves focus to the SSN field when the masked number is replaced or kept', async () => {
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    await userEvent.click(screen.getByRole('button', { name: 'Replace SSN' }));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'SSN' })).toHaveFocus());
+    expect(screen.getByRole('textbox', { name: 'SSN' })).toHaveValue('');
+    await userEvent.click(screen.getByRole('button', { name: 'Keep current SSN' }));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'SSN' })).toHaveFocus());
+    expect(screen.getByRole('textbox', { name: 'SSN' })).toHaveValue('***-**-1234');
+  });
 });

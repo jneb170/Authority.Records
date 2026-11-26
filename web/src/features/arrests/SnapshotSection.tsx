@@ -312,6 +312,9 @@ function SsnField({ formId, control, isReadOnly, storedMask }: Common & { stored
   const mode = useController({ name: 'sSsnMode', control });
   const ssn = useController({ name: 'sSsn', control });
   const id = fieldId(formId, 'sSsn');
+  // Each button replaces itself with the other branch, so focus moves to the SSN field that takes its place rather
+  // than falling to the page.
+  const focusField = () => requestAnimationFrame(() => document.getElementById(id)?.focus());
   if (isReadOnly || mode.field.value === 'keep')
     return (
       <div className={styles.ssn}>
@@ -329,6 +332,7 @@ function SsnField({ formId, control, isReadOnly, storedMask }: Common & { stored
             onPress={() => {
               mode.field.onChange('replace');
               ssn.field.onChange('');
+              focusField();
             }}
           >
             Replace SSN
@@ -362,6 +366,7 @@ function SsnField({ formId, control, isReadOnly, storedMask }: Common & { stored
           onPress={() => {
             mode.field.onChange('keep');
             ssn.field.onChange(storedMask);
+            focusField();
           }}
         >
           Keep current SSN

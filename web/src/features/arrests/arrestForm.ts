@@ -87,8 +87,6 @@ export interface FormContext {
   /** The agency's zone, in which a changed time is entered. */
   zone: string;
   modes: TimeModes;
-  /** Today in the agency's zone ("yyyy-mm-dd"), read when the form is checked, for "Date of birth cannot be in the future". */
-  today: () => string;
   /** Whether the agency requires an arrest type (GET /picklists/ArrestType/setting). */
   arrestTypeRequired: boolean;
   /** The arrest as loaded: its time was entered as a date only. */
@@ -122,7 +120,7 @@ export const arrestFormSchema = (ctx: FormContext) =>
       // The snapshot's rules, when it is going to be sent (an edited field): SaveArrestPageCommandValidator's.
       const snapshotEdited =
         ctx.loadedSnapshot === undefined || snapshotFields.some((f) => v[f] !== ctx.loadedSnapshot?.[f]);
-      if (snapshotEdited) snapshotRules(v, ctx.today(), ctx2);
+      if (snapshotEdited) snapshotRules(v, ctx2);
 
       // An untouched time is sent back as read and kept by the server, in whatever zone it was entered in.
       const timeUntouched =
@@ -161,7 +159,7 @@ export const arrestFormSchema = (ctx: FormContext) =>
 
 export type ArrestFormValues = z.infer<ReturnType<typeof arrestFormSchema>>;
 
-function snapshotRules(v: ArrestFormValues, today: string, ctx: z.RefinementCtx) {
+function snapshotRules(v: ArrestFormValues, ctx: z.RefinementCtx) {
   const issue = (field: SnapshotField, message: string) => ctx.addIssue({ code: 'custom', path: [field], message });
   // "At Time Of last or business name is required".
   if (!v.sLastOrBusinessName.trim()) issue('sLastOrBusinessName', 'Enter the last or business name.');
@@ -178,8 +176,9 @@ function snapshotRules(v: ArrestFormValues, today: string, ctx: z.RefinementCtx)
   const isDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
   if (v.sDateOfBirth && !isDate(v.sDateOfBirth)) issue('sDateOfBirth', 'Enter a date.');
   if (v.sDeceasedDate && !isDate(v.sDeceasedDate)) issue('sDeceasedDate', 'Enter a date.');
-  // AddBirthNotInFutureRule (the agency's today) and AddDeceasedAfterBirthRule.
-  if (v.sDateOfBirth && v.sDateOfBirth > today) issue('sDateOfBirth', 'Date of birth cannot be in the future.');
+  // AddBirthNotInFutureRule is left to the server: "today" is the agency clock's, and a browser whose clock or day
+  // differs would refuse a date the server accepts. Its error reaches this field (arrestServerFields).
+  // AddDeceasedAfterBirthRule compares two typed dates, so it is safe to mirror.
   if (v.sDateOfBirth && v.sDeceasedDate && v.sDeceasedDate < v.sDateOfBirth)
     issue('sDeceasedDate', 'Date of death must not be before the date of birth.');
   // ValidSocialSecurityNumber, by shape only: the server also applies the SSA's numbering rules.
@@ -352,7 +351,13 @@ export function toUpdateRequest(
   const snapshotEdited = snapshotFields.some((f) => changed(f));
   if (snapshotEdited && latest.nameId !== loadedNameId) return { kind: 'arrestee-changed' };
 
-  const timeChanged = (changed('arrestedAt') && values.arrestedAt !== '') || changed('arrestedAtChoice');
+  // A changed choice alone re-sends the time on screen only while it is still the newest read's: answered for a time
+  // another user has since replaced, it would put the old time back.
+  const timeChanged =
+    (changed('arrestedAt') && values.arrestedAt !== '') ||
+    (changed('arrestedAtChoice') &&
+      !latest.arrestedAtTimeUnknown &&
+      toWallInput(latest.arrestedAt) === values.arrestedAt);
   let arrestedAt = latest.arrestedAt;
   let arrestedAtChoice: number | null = null;
   if (timeChanged && values.arrestedAt) {
@@ -454,9 +459,4 @@ function toSnapshotRequest(
     primaryAddress: address('sPrimaryAddress', stored?.primaryAddress),
     secondaryAddress: address('sSecondaryAddress', stored?.secondaryAddress),
   } satisfies Required<NameSnapshotRequest>;
-}
-
-/** Today's date in a zone ("yyyy-mm-dd"). */
-export function todayIn(zone: string, now = Date.now()): string {
-  return toLocalInput(now, zone).slice(0, 10);
 }

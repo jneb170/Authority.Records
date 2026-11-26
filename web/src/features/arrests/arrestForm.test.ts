@@ -14,7 +14,6 @@ const zone = 'America/Chicago';
 const ctx: FormContext = {
   zone,
   modes: { ambiguousLocalTime: 'Ask', nonexistentLocalTime: 'Reject' },
-  today: () => '2026-11-26',
   arrestTypeRequired: false,
   timeUnknown: false,
 };
@@ -102,7 +101,7 @@ describe('the arrest form', () => {
       sLastOrBusinessName: ' ',
       sHeightInches: '121',
       sWeightLbs: '0',
-      sDateOfBirth: '2026-11-27',
+      sDateOfBirth: 'not-a-date',
       sDeceasedDate: '2026-01-01',
       sSsnMode: 'replace',
       sSsn: '12-345',
@@ -165,16 +164,16 @@ describe('the arrest form', () => {
     expect(arrestFormSchema({ ...ctx, loadedSnapshot: snap(blank) }).safeParse(typed).error?.issues[0]?.path).toEqual([
       'sLastOrBusinessName',
     ]);
-    // A stored value the server would refuse (a birth after today) does not stop a save that leaves it alone.
+    // A stored value the server would refuse (a height out of range) does not stop a save that leaves it alone.
     const stored = arrestValues(
       arrest({
-        atTimeOfName: { ...(arrest().atTimeOfName as NonNullable<Arrest['atTimeOfName']>), dateOfBirth: '2030-01-01' },
+        atTimeOfName: { ...(arrest().atTimeOfName as NonNullable<Arrest['atTimeOfName']>), heightInches: 500 },
       }),
       zone,
     );
     const schema = arrestFormSchema({ ...ctx, loadedSnapshot: snap(stored) });
     expect(schema.safeParse({ ...stored, arrestNum: 'A-5' }).success).toBe(true);
-    expect(schema.safeParse({ ...stored, sFirstName: 'Jon' }).error?.issues[0]?.path).toEqual(['sDateOfBirth']);
+    expect(schema.safeParse({ ...stored, sFirstName: 'Jon' }).error?.issues[0]?.path).toEqual(['sHeightInches']);
   });
 });
 
@@ -228,6 +227,22 @@ describe('the save body', () => {
       dirty('arrestedAt'),
     );
     expect(daylight.arrestedAtChoice).toBe(1);
+  });
+
+  it('never re-sends a stale time because only its repeated-hour choice was answered', () => {
+    const loaded = arrestValues(arrest({ arrestedAt: '2026-11-01T01:30:00', arrestedAtZone: 'CDT' }), zone);
+    // Another user moved the arrest to 15:00 meanwhile; this user only re-answered the choice for 01:30.
+    const latest = arrest({ arrestedAt: '2026-11-01T15:00:00', arrestedAtZone: 'CST' });
+    const body = build({ ...loaded, arrestedAtChoice: 'later' }, latest, dirty('arrestedAtChoice'));
+    expect(body.arrestedAt).toBe('2026-11-01T15:00:00');
+    expect(body.arrestedAtChoice).toBeNull();
+    // Still the newest read's time: the re-answered choice goes.
+    const same = build(
+      { ...loaded, arrestedAtChoice: 'later' },
+      arrest({ arrestedAt: '2026-11-01T01:30:00' }),
+      dirty('arrestedAtChoice'),
+    );
+    expect(same.arrestedAtChoice).toBe(0);
   });
 
   it('keeps a date-only arrest as read while its time field is left empty', () => {

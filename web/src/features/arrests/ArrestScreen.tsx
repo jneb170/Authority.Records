@@ -2,7 +2,7 @@
 // This slice edits the arrest's own fields and the arrestee snapshot; the arrestee, incident, location and charge
 // pickers, the lifecycle and the narratives' edits come in later slices, and until then the screen links to the
 // classic page for them, only for users who hold the permission the server checks.
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useController, useForm, type Control } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -43,7 +43,6 @@ import {
   arrestValues,
   arrestedAtChoices,
   snapshotFields,
-  todayIn,
   toUpdateRequest,
   type ArrestFormValues,
   type SnapshotField,
@@ -135,21 +134,24 @@ function ArrestEditor({
   const defaults = useMemo(() => arrestValues(arrest, zone), [arrest, zone]);
   // The arrestee the user started from: a snapshot edited for one person never lands on another.
   const [startedNameId, setStartedNameId] = useState(arrest.nameId);
+  // The values the form was last reset to: React Hook Form's baseline, against which its dirty fields are counted.
+  // While the user edits, a newer read changes `defaults` but not this, so the checks below compare what the user
+  // typed with what they started from, as the save does.
+  const [baseline, setBaseline] = useState(defaults);
   const schema = useMemo(
     () =>
       arrestFormSchema({
         zone,
         modes,
-        today: () => todayIn(zone),
         arrestTypeRequired,
         timeUnknown: arrest.arrestedAtTimeUnknown,
-        loadedSnapshot: Object.fromEntries(snapshotFields.map((f) => [f, defaults[f]])) as Record<
+        loadedSnapshot: Object.fromEntries(snapshotFields.map((f) => [f, baseline[f]])) as Record<
           SnapshotField,
           string
         >,
-        loaded: { arrestedAt: defaults.arrestedAt, arrestedAtChoice: defaults.arrestedAtChoice },
+        loaded: { arrestedAt: baseline.arrestedAt, arrestedAtChoice: baseline.arrestedAtChoice },
       }),
-    [zone, modes, arrestTypeRequired, arrest.arrestedAtTimeUnknown, defaults],
+    [zone, modes, arrestTypeRequired, arrest.arrestedAtTimeUnknown, baseline],
   );
   const form = useForm<ArrestFormValues>({
     resolver: zodResolver(schema),
@@ -157,7 +159,14 @@ function ArrestEditor({
     shouldFocusError: false,
     defaultValues: defaults,
   });
-  const { control, handleSubmit, reset, formState, watch } = form;
+  const { control, handleSubmit, reset: resetForm, formState, watch } = form;
+  const reset = useCallback(
+    (values: ArrestFormValues) => {
+      resetForm(values);
+      setBaseline(values);
+    },
+    [resetForm],
+  );
 
   // A fresh read (after a save, on focus) replaces the values unless the user has unsaved edits.
   useEffect(() => {
@@ -304,7 +313,7 @@ function ArrestEditor({
     editing &&
     repeated &&
     (settings.ambiguousLocalTime ?? 'Ask') === 'Ask' &&
-    (typed !== defaults.arrestedAt || defaults.arrestedAtChoice !== undefined);
+    (typed !== baseline.arrestedAt || baseline.arrestedAtChoice !== undefined);
   const canReadCharges = hasPermission(user, Permissions.chargeRead);
   const canReadNarratives = hasPermission(user, Permissions.recordsRead);
   const time = { zone, clock };
@@ -473,7 +482,7 @@ function ArrestEditor({
                   label="Arrest type"
                   picklist={ArrestPicklists.arrestType}
                   isReadOnly={!editing}
-                  loadedId={defaults.arrestTypeId}
+                  loadedId={baseline.arrestTypeId}
                   isRequired={arrestTypeRequired}
                 />
               </div>
@@ -519,7 +528,7 @@ function ArrestEditor({
               formId={formId}
               control={control}
               isReadOnly={!editing}
-              loaded={defaults}
+              loaded={baseline}
               snapshot={snapshot}
               arrestedOn={typed && resolveLocal(typed, zone) ? typed : arrest.arrestedAt}
               name={{ id: arrest.nameId, recordNumber: arrest.nameRecordNumber }}
