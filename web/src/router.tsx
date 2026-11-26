@@ -4,6 +4,7 @@
 import { QueryClient } from '@tanstack/react-query';
 import { createRoute, createRouter, redirect } from '@tanstack/react-router';
 import { incidentRoutes } from './features/incidents/routes';
+import { locationRoutes } from './features/locations/routes';
 import { nameRoutes } from './features/names/routes';
 import { rootRoute, signInRoute, signedInRoute } from './routes/base';
 
@@ -20,6 +21,7 @@ const routeTree = rootRoute.addChildren([
   signedInRoute.addChildren([
     homeRoute,
     ...incidentRoutes,
+    ...locationRoutes,
     ...nameRoutes,
     // Each area's routes go here, one line each.
   ]),

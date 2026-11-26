@@ -249,12 +249,12 @@ describe('LockBanner take-over', () => {
 
   it('links to the classic page only for a record type the API cannot take a lock over on', () => {
     const view = renderBanner({
-      routes: routes({ releaseUrl: '/api/v1/arrests/1/lock', takeOver: undefined }),
+      routes: routes({ releaseUrl: '/api/v1/citations/1/lock', takeOver: undefined }),
       holder: { isYou: false },
       canEdit: true,
-      classicHref: '/arrests/10000',
+      classicHref: '/citations/10000',
     });
-    expect(screen.getByRole('link', { name: /classic view to take over/ })).toHaveAttribute('href', '/arrests/10000');
+    expect(screen.getByRole('link', { name: /classic view to take over/ })).toHaveAttribute('href', '/citations/10000');
     view.unmount();
 
     renderBanner({ routes: routes(), holder: { isYou: false }, canEdit: true, classicHref: '/incidents/10000' });

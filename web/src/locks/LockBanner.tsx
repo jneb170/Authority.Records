@@ -27,7 +27,7 @@ export interface LockBannerProps {
   isSaving?: boolean;
   /**
    * The same record in the classic interface, linked for taking over a lock where the API has no take-over route
-   * for this record type. Where it has one (incidents, names, locations, narratives) the banner takes over itself
+   * for this record type. Where it has one (incidents, arrests, names, locations, narratives) the banner takes over itself
    * and the link is not shown.
    */
   classicHref?: string;

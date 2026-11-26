@@ -126,7 +126,7 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   a save's `catch` leaves them to it (`e instanceof ApiProblem && e.isLockConflict`, `IncidentScreen.tsx`) rather
   than show the same refusal twice.
 - **Lock take-over** (issue #127) is the banner's, for every record type the API can take a lock over on
-  (incidents, names, locations, narratives: `web/src/locks/takeOverRoutes.ts`, found from the area's `releaseUrl`).
+  (incidents, arrests, names, locations, narratives: `web/src/locks/takeOverRoutes.ts`, found from the area's `releaseUrl`).
   A screen gets it by passing what it already passes; nothing else:
   - The banner offers **Modify** also while someone else holds the lock. The server's refusal names the holder and
     says whether this user's roles may take over (`canTakeOver`, the agency's `LockTakeoverRoles`); only then, and
@@ -158,7 +158,7 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
     from a clean view, so a take-over never starts with stale values and nothing typed is dropped without the user
     choosing.
   - `classicHref` (the classic page, for take-over) is shown only for a record type the API cannot take over yet
-    (arrests, citations); a screen may keep passing it.
+    (citations); a screen may keep passing it.
 - The record decides who may edit: `canEdit` is the permission (`hasPermission`) and the lifecycle state, and the
   server still refuses what it must.
 
