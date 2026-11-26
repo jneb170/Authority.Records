@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
@@ -47,8 +48,7 @@ internal sealed class AppDbContextAuditWriter(
             try
             {
                 await using var lease = contexts.Create();
-                if (lease.Context is DbContext context)
-                    context.Database.SetCommandTimeout(AttemptTimeout);
+                BoundOnSqlite(lease.Context);
                 lease.Context.AuditLogReadModels.Add(AuditLogReadModel.CreateAccess(entry, displayName));
                 await lease.Context.SaveChangesAsync(cancellationToken);
                 return;
@@ -60,14 +60,27 @@ internal sealed class AppDbContextAuditWriter(
         }
     }
 
-    /// <summary>SQLite's "database is locked" or "busy", or a SQL Server deadlock or timeout: worth one more try.</summary>
+    /// <summary>
+    /// On SQLite, every wait of the attempt: its commands' (the insert) and its connection's (the <c>BEGIN</c> of the
+    /// transaction a row with several subjects is saved in). SQL Server honours the token, so it keeps its own timeouts.
+    /// </summary>
+    private static void BoundOnSqlite(IApplicationDbContext db)
+    {
+        if (db is not DbContext context || context.Database.GetDbConnection() is not SqliteConnection connection)
+            return;
+
+        context.Database.SetCommandTimeout(AttemptTimeout);
+        connection.DefaultTimeout = (int)AttemptTimeout.TotalSeconds;
+    }
+
+    /// <summary>SQLite's "database is locked" or "busy", or a SQL Server deadlock: worth one more try.</summary>
     private static bool IsBusy(Exception exception)
     {
         for (var e = exception; e is not null; e = e.InnerException)
         {
-            if (e is Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 5 or 6 })
+            if (e is SqliteException { SqliteErrorCode: 5 or 6 })
                 return true;
-            if (e is Microsoft.Data.SqlClient.SqlException { Number: 1205 or -2 })
+            if (e is Microsoft.Data.SqlClient.SqlException { Number: 1205 })
                 return true;
         }
         return false;

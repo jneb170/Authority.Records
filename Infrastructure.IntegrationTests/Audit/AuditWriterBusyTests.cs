@@ -25,14 +25,17 @@ public sealed class AuditWriterBusyTests : IDisposable
 
     private string ConnectionString => $"Data Source={Path.Combine(_directory, "app.db")};Cache=Shared;Foreign Keys=True";
 
-    [Fact]
-    public async Task A_locked_database_fails_the_write_after_two_bounded_attempts()
+    [Theory]
+    [InlineData(0)]
+    // A row with several subjects is saved in a transaction, whose BEGIN waits on the connection's own timeout.
+    [InlineData(3)]
+    public async Task A_locked_database_fails_the_write_after_two_bounded_attempts(int subjects)
     {
         await using var provider = await BuildAsync();
         await using var holder = await HoldWriteLockAsync();
 
         var watch = Stopwatch.StartNew();
-        await Assert.ThrowsAnyAsync<Exception>(() => WriteAsync(provider));
+        await Assert.ThrowsAnyAsync<Exception>(() => WriteAsync(provider, subjects));
         watch.Stop();
 
         // Two attempts of AttemptTimeout and the delay between them, inside the behavior's 5 s, not the default 30 s.
@@ -46,15 +49,17 @@ public sealed class AuditWriterBusyTests : IDisposable
         await using var provider = await BuildAsync();
         var holder = await HoldWriteLockAsync();
 
-        // Released after the first attempt has given up, while the retry is still waiting.
-        var release = Task.Run(async () =>
+        // Released after the first attempt has given up, while the retry is still waiting. A thread of its own, so a
+        // busy thread pool (the suite runs test classes in parallel) cannot hold the release back past the retry.
+        var release = new Thread(() =>
         {
-            await Task.Delay(AppDbContextAuditWriter.AttemptTimeout + TimeSpan.FromMilliseconds(800));
-            await holder.DisposeAsync();
-        });
+            Thread.Sleep(AppDbContextAuditWriter.AttemptTimeout + TimeSpan.FromMilliseconds(400));
+            holder.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }) { IsBackground = true };
+        release.Start();
 
         await WriteAsync(provider);
-        await release;
+        release.Join();
 
         using var scope = provider.CreateScope();
         Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<AppDbContext>().AuditLogReadModels.CountAsync());
@@ -95,7 +100,7 @@ public sealed class AuditWriterBusyTests : IDisposable
         return new SqliteTransactionHolder(connection, transaction);
     }
 
-    private static async Task WriteAsync(IServiceProvider provider)
+    private static async Task WriteAsync(IServiceProvider provider, int subjects = 0)
     {
         using var scope = provider.CreateScope();
         // The behavior's own token: what AuditBehavior passes.
@@ -110,6 +115,7 @@ public sealed class AuditWriterBusyTests : IDisposable
             OccurredOnUtc = DateTime.UtcNow,
             Source = AuditSources.Web,
             Message = "Viewed a thing.",
+            Subjects = Enumerable.Range(1, subjects).Select(n => AuditSubject.ByNumber(AuditSubjects.Name, n)).ToList(),
         }, timeout.Token);
     }
 
