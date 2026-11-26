@@ -1,0 +1,49 @@
+// The Arrests screens' routes. Filters, sort and page are search parameters, so a list view can be bookmarked,
+// shared and restored with Back. /arrests/by-number/{n} serves links that know the record number (Blazor pages,
+// other records) and replaces itself with the id route.
+import { createRoute } from '@tanstack/react-router';
+import { z } from 'zod';
+import { signedInRoute } from '../../routes/base';
+import { ArrestByNumberScreen, ArrestScreen } from './ArrestScreen';
+import { ArrestListScreen } from './ArrestListScreen';
+import { arrestListSearch, withDefaults } from './listSearch';
+
+const list = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/arrests',
+  validateSearch: arrestListSearch,
+  component: function ArrestListRoute() {
+    return <ArrestListScreen params={withDefaults(list.useSearch())} />;
+  },
+});
+
+// A static segment: the router ranks it before $arrestId.
+const byNumber = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/arrests/by-number/$recordNumber',
+  component: function ArrestByNumberRoute() {
+    const { recordNumber } = byNumber.useParams();
+    return <ArrestByNumberScreen recordNumber={recordNumber} />;
+  },
+});
+
+// ?modify=1 starts editing once the arrest is read (the create screen's hand-over, as the classic ?autoModify=true).
+const detailSearch = z.object({
+  modify: z
+    .union([z.literal(1), z.literal('1')])
+    .optional()
+    .catch(undefined),
+});
+
+const detail = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/arrests/$arrestId',
+  validateSearch: detailSearch,
+  component: function ArrestRoute() {
+    const { arrestId } = detail.useParams();
+    const { modify } = detail.useSearch();
+    return <ArrestScreen id={arrestId} modify={modify !== undefined} />;
+  },
+});
+
+export const arrestRoutes = [list, byNumber, detail] as const;
