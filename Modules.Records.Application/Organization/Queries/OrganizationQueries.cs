@@ -1,4 +1,5 @@
 using MediatR;
+using Modules.Records.Application.Abstractions.Audit;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
@@ -58,22 +59,27 @@ public sealed record UnitMemberDto(Guid UserId, string DisplayName, UnitAssignme
 
 /// <summary>The active agency's units as a tree, parents before children, siblings by name (roadmap 1.3).</summary>
 [RequiresPermission(Permissions.ConfigRead)]
+[Audited(AuditKind.Reference)]
 public sealed record GetOrgUnitsQuery(bool IncludeInactive = false) : IRequest<IReadOnlyList<OrgUnitDto>>;
 
 /// <summary>The active agency's shifts, by start time.</summary>
 [RequiresPermission(Permissions.ConfigRead)]
+[Audited(AuditKind.Reference)]
 public sealed record GetShiftsQuery(bool IncludeInactive = false) : IRequest<IReadOnlyList<ShiftDto>>;
 
 /// <summary>The agency's users, assigned or not, with their primary unit today (roadmap 1.3), for the unit setup screen.</summary>
 [RequiresPermission(Permissions.AdminOrg)]
+[Audited(AuditKind.Admin)]
 public sealed record GetPersonnelQuery : IRequest<IReadOnlyList<PersonnelDto>>;
 
 /// <summary>Every assignment of one user in the active agency, cancelled ones included, newest first.</summary>
 [RequiresPermission(Permissions.AdminOrg)]
+[Audited(AuditKind.Admin)]
 public sealed record GetUserAssignmentsQuery(Guid UserId) : IRequest<IReadOnlyList<UnitAssignmentDto>>;
 
 /// <summary>Who is assigned to a unit on <paramref name="On"/> (today when null), with units beneath it when asked.</summary>
 [RequiresPermission(Permissions.AdminOrg)]
+[Audited(AuditKind.Admin)]
 public sealed record GetUnitMembersQuery(Guid UnitId, DateOnly? On = null, bool IncludeUnitsBeneath = false) : IRequest<IReadOnlyList<UnitMemberDto>>;
 
 public sealed class GetOrgUnitsHandler(IApplicationDbContext db, ITenantProvider tenant) : IRequestHandler<GetOrgUnitsQuery, IReadOnlyList<OrgUnitDto>>

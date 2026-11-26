@@ -1,4 +1,5 @@
 using FluentValidation;
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -11,6 +12,7 @@ namespace Modules.Records.Application.Organization.Commands;
 
 /// <summary>Adds a unit to the active agency's structure, under <paramref name="ParentId"/> or at the top (roadmap 1.3). Returns its id.</summary>
 [RequiresPermission(Permissions.AdminOrg)]
+[Audited(AuditKind.Admin)]
 public sealed record CreateOrgUnitCommand(string Name, string? Code, OrgUnitKind Kind, string? TypeLabel, Guid? ParentId) : IRequest<Guid>;
 
 /// <summary>
@@ -18,15 +20,18 @@ public sealed record CreateOrgUnitCommand(string Name, string? Code, OrgUnitKind
 /// version the editor loaded; returns the new one.
 /// </summary>
 [RequiresPermission(Permissions.AdminOrg)]
+[Audited(AuditKind.Admin)]
 public sealed record UpdateOrgUnitCommand(
     Guid UnitId, string Name, string? Code, OrgUnitKind Kind, string? TypeLabel, Guid? ParentId, long ExpectedVersion) : IRequest<long>;
 
 /// <summary>Deactivates a unit; refused while a unit beneath it is active or someone is, or will be, assigned to it.</summary>
 [RequiresPermission(Permissions.AdminOrg)]
+[Audited(AuditKind.Admin)]
 public sealed record DeactivateOrgUnitCommand(Guid UnitId) : IRequest;
 
 /// <summary>Reactivates a unit; refused while the unit above it is inactive.</summary>
 [RequiresPermission(Permissions.AdminOrg)]
+[Audited(AuditKind.Admin)]
 public sealed record ReactivateOrgUnitCommand(Guid UnitId) : IRequest;
 
 /// <summary>
@@ -35,6 +40,7 @@ public sealed record ReactivateOrgUnitCommand(Guid UnitId) : IRequest;
 /// Returns how many it created: none for an agency that already has units.
 /// </summary>
 [RequiresPermission(Permissions.AdminOrg)]
+[Audited(AuditKind.Admin)]
 public sealed record SeedDefaultOrgUnitsCommand : IRequest<int>;
 
 public sealed class CreateOrgUnitValidator : AbstractValidator<CreateOrgUnitCommand>
