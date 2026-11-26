@@ -375,3 +375,6 @@ deploy/aws/app.env
 
 # Claude Code agent worktrees (temporary checkouts, e.g. the /ship independent review)
 .claude/worktrees/
+
+# The React app, built from web/ by `npm run build` (Documents/specs/frontend-shell.md).
+Modules.Records.UI/wwwroot/app/
