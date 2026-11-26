@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -11,6 +12,7 @@ namespace Modules.Records.Application.Cases.Commands.ReturnCaseClosure;
 /// be done. The case stays open and in their list. Supervisors and admins only.
 /// </summary>
 [RequiresPermission(Permissions.CaseSupervise)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId))]
 public sealed record ReturnCaseClosureCommand(Guid CaseId, string Note) : IRequest;
 
 public sealed class ReturnCaseClosureValidator : AbstractValidator<ReturnCaseClosureCommand>

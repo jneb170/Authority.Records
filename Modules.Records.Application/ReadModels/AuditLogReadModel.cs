@@ -1,3 +1,5 @@
+using Modules.Records.Application.Abstractions.Audit;
+
 namespace Modules.Records.Application.ReadModels;
 
 public sealed class AuditLogReadModel
@@ -32,7 +34,118 @@ public sealed class AuditLogReadModel
     public string Message { get; private set; } = string.Empty;
     public string Payload { get; private set; } = string.Empty;
 
+    // Roadmap 1.4 (Documents/specs/1.4-complete-audit.md): access rows beside the change rows.
+
+    /// <summary>
+    /// <c>Change</c> for a row written from a domain event; an access kind (<c>View</c>, <c>Search</c>, ...),
+    /// <c>Authentication</c> or <c>Account</c> otherwise. Rows written before 1.4 are <c>Change</c>.
+    /// </summary>
+    public string Category { get; private set; } = AuditCategories.Change;
+
+    /// <summary>How the attempt ended: <c>Succeeded</c>, <c>Denied</c>, <c>Rejected</c>, <c>NotFound</c>, ... (CJIS AU-3).</summary>
+    public string Outcome { get; private set; } = AuditOutcomes.Succeeded;
+
+    /// <summary><c>Web</c>, <c>Api</c> or <c>System</c>.</summary>
+    public string Source { get; private set; } = AuditSources.System;
+
+    /// <summary>The client's IP address (CJIS AU-3(1)). Null for system work and rows written before 1.4.</summary>
+    public string? ClientAddress { get; private set; }
+
+    /// <summary>The session's <c>sid</c> claim, joining a sign-in to what followed it.</summary>
+    public string? SessionId { get; private set; }
+
+    /// <summary>One per outermost request: links an access row to the change rows its save wrote.</summary>
+    public Guid? CorrelationId { get; private set; }
+
+    /// <summary>The MediatR request's type name, for an access row.</summary>
+    public string? RequestName { get; private set; }
+
+    public int? DurationMs { get; private set; }
+
+    /// <summary>The size of the file a print or export returned.</summary>
+    public long? ResponseBytes { get; private set; }
+
+    /// <summary>The subject's record number when the request named it by number; <see cref="AggregateId"/> holds an id.</summary>
+    public long? RecordNumber { get; private set; }
+
+    /// <summary>How many records a search or list returned, or an export contained.</summary>
+    public int? SubjectCount { get; private set; }
+
+    private readonly List<AuditEntrySubjectReadModel> _subjects = [];
+
+    /// <summary>
+    /// The records a search returned or an export contained, or every record of a request about several. The first is
+    /// also on the row (<see cref="RecordType"/>, <see cref="AggregateId"/>, <see cref="RecordNumber"/>), so "rows about
+    /// record X" (2.3) is the row's subject or one of these.
+    /// </summary>
+    public IReadOnlyCollection<AuditEntrySubjectReadModel> Subjects => _subjects;
+
     private AuditLogReadModel() { }
+
+    /// <summary>An access row (roadmap 1.4): what <see cref="IAuditWriter"/> writes for an audited attempt.</summary>
+    public static AuditLogReadModel CreateAccess(AuditAccessEntry entry, string? userDisplayName) =>
+        CreateAccess(entry, userDisplayName, includeSubjects: true);
+
+    /// <param name="includeSubjects">
+    /// False when the writer inserts the listed subjects itself, set-based (<c>AppDbContextAuditWriter</c>): a search or
+    /// export can name tens of thousands of records, which one tracked entity each would take seconds to save.
+    /// </param>
+    public static AuditLogReadModel CreateAccess(AuditAccessEntry entry, string? userDisplayName, bool includeSubjects)
+    {
+        var first = entry.Subjects.Count > 0 ? entry.Subjects[0] : (AuditSubject?)null;
+        var row = new AuditLogReadModel
+        {
+            Id = entry.Id,
+            EventId = entry.Id,
+            EventType = Truncate(entry.EventType, 256),
+            Severity = entry.Severity,
+            OccurredOnUtc = entry.OccurredOnUtc,
+            JurisdictionId = entry.JurisdictionId,
+            AgencyId = entry.AgencyId,
+            AggregateId = first?.RecordId ?? Guid.Empty,
+            AggregateVersion = 0,
+            RecordType = Truncate(first?.RecordType ?? string.Empty, 64),
+            RecordNumber = first?.RecordNumber,
+            ActionType = Truncate(entry.ActionType, 64),
+            UserId = entry.UserId,
+            UserDisplayName = userDisplayName is null ? null : Truncate(userDisplayName, 256),
+            Message = Truncate(entry.Message, 512),
+            Payload = entry.Payload,
+            Category = Truncate(entry.Category, 32),
+            Outcome = entry.Outcome,
+            Source = entry.Source,
+            ClientAddress = entry.ClientAddress is null ? null : Truncate(entry.ClientAddress, 64),
+            SessionId = entry.SessionId is null ? null : Truncate(entry.SessionId, 64),
+            CorrelationId = entry.CorrelationId,
+            RequestName = entry.RequestName is null ? null : Truncate(entry.RequestName, 128),
+            DurationMs = entry.DurationMs,
+            ResponseBytes = entry.ResponseBytes,
+            SubjectCount = entry.ResultCount ?? (entry.Subjects.Count > 1 ? entry.Subjects.Count : null),
+        };
+
+        // One subject lives on the row; several are listed in full.
+        if (includeSubjects && entry.Subjects.Count > 1)
+        {
+            for (var i = 0; i < entry.Subjects.Count; i++)
+                row._subjects.Add(AuditEntrySubjectReadModel.Create(row.Id, i, entry.Subjects[i]));
+        }
+
+        return row;
+    }
+
+    /// <summary>
+    /// Stamps a change row with the request it was written in (roadmap 1.4): the correlation id that links it to the
+    /// request's access row, and where the request came from. Background saves have no request and stay <c>System</c>.
+    /// </summary>
+    public void StampOrigin(Guid correlationId, string source, string? clientAddress, string? sessionId)
+    {
+        CorrelationId ??= correlationId;
+        Source = source;
+        ClientAddress ??= clientAddress is null ? null : Truncate(clientAddress, 64);
+        SessionId ??= sessionId is null ? null : Truncate(sessionId, 64);
+    }
+
+    private static string Truncate(string value, int max) => value.Length <= max ? value : value[..(max - 1)] + "…";
 
     public static AuditLogReadModel Create(
         Guid id,

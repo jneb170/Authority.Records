@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -12,6 +13,7 @@ namespace Modules.Records.Application.Incidents.Queries.FindPossibleDuplicateInc
 /// as written in error. <see cref="ExcludeIncidentId"/> leaves out the incident being edited.
 /// </summary>
 [RequiresPermission(Permissions.IncidentRead)]
+[Audited(AuditKind.Search)]
 public sealed record FindPossibleDuplicateIncidentsQuery(
     string? CfsNumber,
     Guid? LocationId = null,
@@ -37,4 +39,8 @@ public sealed record PossibleDuplicateIncidentDto(
     string? Location,
     bool SameCfsNumber,
     bool SameLocationNearTime,
-    int? MinutesApart);
+    int? MinutesApart) : IAuditSubject
+{
+    /// <summary>The possible duplicate, for the audit row of the check that returned it (roadmap 1.4).</summary>
+    public AuditSubject GetAuditSubject() => new(AuditSubjects.Incident, IncidentId, RecordNumber);
+}
