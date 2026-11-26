@@ -10,8 +10,8 @@ using Modules.Records.Domain.Common.Primitives;
 namespace Modules.Records.Application.Common.Behaviors;
 
 /// <summary>
-/// Gives every record in an answer its current content version (1.25 PR 5): an incident, arrest, name, location or
-/// narrative, alone, in a list or in a page. The version is read from the record itself, not from its read model, so it
+/// Gives every record in an answer its current content version (1.25 PR 5): an incident, arrest, citation, name,
+/// location or narrative, alone, in a list or in a page. The version is read from the record itself, not from its read model, so it
 /// is always the one a save is checked against: a read model a projection left behind, or rebuilt, cannot hand a
 /// client a version that would refuse its own save. One query per record type in the answer.
 /// </summary>
@@ -23,6 +23,7 @@ public sealed class RecordVersionBehavior<TRequest, TResponse>(IServiceProvider 
     [
         typeof(IncidentDto), typeof(IReadOnlyList<IncidentDto>), typeof(PagedResult<IncidentDto>), typeof(IncidentsPage),
         typeof(ArrestDto), typeof(IReadOnlyList<ArrestDto>), typeof(PagedResult<ArrestDto>),
+        typeof(CitationDto), typeof(IReadOnlyList<CitationDto>), typeof(PagedResult<CitationDto>),
         typeof(NameDto), typeof(IReadOnlyList<NameDto>), typeof(PagedResult<NameDto>),
         typeof(LocationDto), typeof(IReadOnlyList<LocationDto>), typeof(PagedResult<LocationDto>),
         typeof(NarrativeDto), typeof(IReadOnlyList<NarrativeDto>),
@@ -57,6 +58,10 @@ public sealed class RecordVersionBehavior<TRequest, TResponse>(IServiceProvider 
             ArrestDto one => (await StampAsync(db.Arrests, [one], a => a.Id, (a, v) => a with { Version = v }, cancellationToken))[0],
             IReadOnlyList<ArrestDto> many => await StampAsync(db.Arrests, many, a => a.Id, (a, v) => a with { Version = v }, cancellationToken),
             PagedResult<ArrestDto> page => page with { Items = await StampAsync(db.Arrests, page.Items, a => a.Id, (a, v) => a with { Version = v }, cancellationToken) },
+
+            CitationDto one => (await StampAsync(db.Citations, [one], c => c.Id, (c, v) => c with { Version = v }, cancellationToken))[0],
+            IReadOnlyList<CitationDto> many => await StampAsync(db.Citations, many, c => c.Id, (c, v) => c with { Version = v }, cancellationToken),
+            PagedResult<CitationDto> page => page with { Items = await StampAsync(db.Citations, page.Items, c => c.Id, (c, v) => c with { Version = v }, cancellationToken) },
 
             NameDto one => (await StampAsync(db.Names, [one], n => n.Id, (n, v) => n with { Version = v }, cancellationToken))[0],
             IReadOnlyList<NameDto> many => await StampAsync(db.Names, many, n => n.Id, (n, v) => n with { Version = v }, cancellationToken),

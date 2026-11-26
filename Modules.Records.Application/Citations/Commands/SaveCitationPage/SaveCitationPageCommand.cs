@@ -32,4 +32,6 @@ public sealed record SaveCitationPageCommand(
     // page was open. Null: the agency's current zone.
     string? EntryTimeZoneId = null,
     // #134 step 4: the user's answer when the entered issue time happened twice as the clocks went back.
-    AmbiguousTimeChoice? IssueDateChoice = null) : IRequest;
+    AmbiguousTimeChoice? IssueDateChoice = null,
+    // 1.25 slice C: the version of the citation the screen read; a save over a newer one is refused. Null: not checked.
+    Guid? ExpectedVersion = null) : IRequest;

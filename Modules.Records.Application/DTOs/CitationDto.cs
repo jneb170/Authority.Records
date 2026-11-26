@@ -31,4 +31,12 @@ public sealed record CitationDto(
     // appearance's zone at its wall-clock time.
     string? IssuedAtZone = null,
     bool IssuedAtTimeUnknown = false,
-    string? CourtAppearanceZone = null);
+    string? CourtAppearanceZone = null)
+{
+    /// <summary>
+    /// The record's content version (1.25 PR 5), to send back as <c>expectedVersion</c> with a save; a save over a
+    /// newer one is refused. Read from the record itself by <c>RecordVersionBehavior</c>, so every answer that carries
+    /// the record has it.
+    /// </summary>
+    public Guid Version { get; init; }
+}

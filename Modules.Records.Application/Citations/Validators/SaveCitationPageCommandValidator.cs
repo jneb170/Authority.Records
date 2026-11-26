@@ -3,6 +3,8 @@ using FluentValidation;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Citations.Commands.SaveCitationPage;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Names.Validators;
+using Microsoft.EntityFrameworkCore;
 
 namespace Modules.Records.Application.Citations.Validators;
 
@@ -15,6 +17,17 @@ public sealed class SaveCitationPageCommandValidator : AbstractValidator<SaveCit
 
         RuleFor(x => x.Description)
             .MaximumLength(500).WithMessage("Description must not exceed 500 characters.");
+
+        // The citation number's column, which the page's input bounds (1.25 slice C).
+        RuleFor(x => x.CitationNum)
+            .MaximumLength(50).WithMessage("Citation number must not exceed 50 characters.");
+
+        // The citation page marks the court required when the agency's Court picklist setting says so (1.25 slice C:
+        // the page's rule, held here so every client meets it, as for the arrest type).
+        RuleFor(x => x.CourtId)
+            .MustAsync(async (cmd, courtId, cancellationToken) =>
+                courtId is not null || dbFactory is null || !await CourtRequiredAsync(dbFactory, cmd.CitationId, cancellationToken))
+            .WithMessage("Court is required.");
 
         RuleFor(x => x.IssueDate)
             .NotEmpty().WithMessage("Issue date is required.")
@@ -43,14 +56,11 @@ public sealed class SaveCitationPageCommandValidator : AbstractValidator<SaveCit
             .Must(ids => ids is null || ids.All(id => id != Guid.Empty))
             .WithMessage("Charge remove operations must reference valid charges.");
 
-        When(x => x.AtTimeOfName is not null, () =>
-        {
-            RuleFor(x => x.AtTimeOfName!.NameType)
-                .NotEmpty().WithMessage("At Time Of name type is required.");
-
-            RuleFor(x => x.AtTimeOfName!.LastOrBusinessName)
-                .NotEmpty().WithMessage("At Time Of last or business name is required.");
-        });
+        // The defendant as they were holds what a name holds, under the name's rules (1.25 slice C: the page's inputs
+        // bounded these; a client is not behind them).
+        RuleFor(x => x.AtTimeOfName!)
+            .SetValidator(new NameSnapshotInputValidator(agencyClock))
+            .When(x => x.AtTimeOfName is not null);
 
         When(x => x.OfficerProfile is not null, () =>
         {
@@ -132,5 +142,18 @@ public sealed class SaveCitationPageCommandValidator : AbstractValidator<SaveCit
         RuleFor(x => x.EntryTimeZoneId)
             .Must(EntryTimeZone.IsValid)
             .WithMessage(EntryTimeZone.InvalidMessage);
+    }
+
+    /// <summary>Whether the agency the citation belongs to requires a court (its <see cref="PicklistTypes.Court"/> setting).</summary>
+    private static async Task<bool> CourtRequiredAsync(IApplicationDbContextFactory dbFactory, Guid citationId, CancellationToken cancellationToken)
+    {
+        await using var lease = dbFactory.Create();
+        var db = lease.Context;
+        return await (
+            from citation in db.Citations
+            where citation.Id == citationId
+            join setting in db.PicklistSettings on citation.AgencyId equals setting.AgencyId
+            where setting.PicklistType == PicklistTypes.Court && setting.IsRequired
+            select setting.Id).AnyAsync(cancellationToken);
     }
 }

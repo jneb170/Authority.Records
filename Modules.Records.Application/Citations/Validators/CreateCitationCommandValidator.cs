@@ -12,6 +12,9 @@ public sealed class CreateCitationCommandValidator : AbstractValidator<CreateCit
         RuleFor(x => x.Description)
             .MaximumLength(500).WithMessage("Description must not exceed 500 characters.");
 
+        RuleFor(x => x.CitationNum)
+            .MaximumLength(50).WithMessage("Citation number must not exceed 50 characters.");
+
         RuleFor(x => x.IssueDate)
             .NotEmpty().WithMessage("Issue date is required.")
             // Read in the zone the screen showed, under the agency's policy, and compared as an instant (#134).

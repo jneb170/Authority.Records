@@ -1,5 +1,7 @@
 using Modules.Records.Domain.Common;
 using Modules.Records.Application.Names.Merging;
+using Modules.Records.Application.Names.Profile;
+using Modules.Records.Application.DTOs;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -48,6 +50,8 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
         var citation = await _dbContext.Citations
             .FirstOrDefaultAsync(c => c.Id == request.CitationId && c.JurisdictionId == jurisdictionId, cancellationToken)
             ?? throw new InvalidOperationException("Citation not found.");
+        var storedCourtId = citation.CourtId;
+        var storedLocationId = citation.LocationId;
 
         // A reader who cannot read incidents (roadmap 1.3) is shown none on the citation, so asking to change its
         // incident links is refused.
@@ -65,11 +69,12 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
         // #134: whether this save enters or changes the court appearance time, which then takes the zone the
         // screen showed it in. Read before UpdateDetails so the details-updated event carries the court zone it
         // ends with.
-        var storedCourtAppearance = await _dbContext.CitationOffenseDetails
+        var storedOffense = await _dbContext.CitationOffenseDetails
             .AsNoTracking()
             .Where(d => d.CitationId == citation.Id)
-            .Select(d => d.CourtAppearanceDateTime)
+            .Select(d => new { d.CourtAppearanceDateTime, d.CourtAppearanceLocationId, d.ViolationSourceTypeId, d.ViolationGroupId, d.SpeedBandId })
             .FirstOrDefaultAsync(cancellationToken);
+        var storedCourtAppearance = storedOffense?.CourtAppearanceDateTime;
         var enteredCourtAppearance = request.OffenseDetails?.CourtAppearanceDateTime;
         var courtAppearanceTimeEntered = enteredCourtAppearance is not null && enteredCourtAppearance != storedCourtAppearance;
         // The zone the stored appearance is read in, before UpdateDetails may move it to this save's entry zone, so the
@@ -95,11 +100,25 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
             courtAppearanceTimeEntered,
             entered);
 
+        // 1.25 slice C: a save made against an older version is refused, once the lock has been checked.
+        citation.EnsureVersion(request.ExpectedVersion, "citation");
+
+        // What the page's pickers limit, checked once the lock is (a user who lost it is told that first). A value
+        // left as it was is kept even if its choice has since been deactivated.
+        await EnsureChoicesAsync(request, citation, storedCourtId, storedLocationId,
+            storedOffense?.ViolationSourceTypeId, storedOffense?.ViolationGroupId, storedOffense?.SpeedBandId, storedOffense?.CourtAppearanceLocationId,
+            jurisdictionId, cancellationToken);
+
         var snapshot = await _dbContext.CitationNameSnapshots
             .FirstOrDefaultAsync(s => s.CitationId == citation.Id && s.JurisdictionId == jurisdictionId, cancellationToken);
 
+        // What the save keeps beside the citation, in other tables: a change to any of it is a change to the citation.
+        var besideChanged = false;
+
         if (request.AtTimeOfName is not null)
         {
+            await EnsureSnapshotChoicesAsync(request.AtTimeOfName, snapshot, jurisdictionId, cancellationToken);
+
             if (snapshot is null)
             {
                 _dbContext.CitationNameSnapshots.Add(
@@ -109,14 +128,18 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
                         name?.RecordNumber,
                         request.AtTimeOfName,
                         userId));
+                besideChanged = true;
             }
             else
             {
+                var before = Unstamped(CitationNameSnapshotBuilder.ToDto(snapshot));
                 CitationNameSnapshotBuilder.UpdateFromInput(snapshot, name?.Id, name?.RecordNumber, request.AtTimeOfName, userId);
+                besideChanged |= Unstamped(CitationNameSnapshotBuilder.ToDto(snapshot)) != before;
             }
         }
         else if (name is not null && (nameChanged || snapshot is null))
         {
+            besideChanged = true;
             var snapshotLocations = await CitationNameSnapshotBuilder.LoadSnapshotLocationsAsync(_dbContext, name, cancellationToken);
             if (snapshot is null)
             {
@@ -139,32 +162,32 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
             }
         }
 
-        await CitationSupplementalDataWriter.ApplyOfficerProfileAsync(
+        besideChanged |= await CitationSupplementalDataWriter.ApplyOfficerProfileAsync(
             _dbContext,
             citation,
             request.OfficerProfile,
             cancellationToken);
 
-        await CitationSupplementalDataWriter.ApplyTexasDetailsAsync(
+        besideChanged |= await CitationSupplementalDataWriter.ApplyTexasDetailsAsync(
             _dbContext,
             citation,
             request.TexasDetails,
             cancellationToken);
 
-        await CitationSupplementalDataWriter.ApplyOffenseDetailsAsync(
+        besideChanged |= await CitationSupplementalDataWriter.ApplyOffenseDetailsAsync(
             _dbContext,
             citation,
             request.OffenseDetails,
             previousCourtAppearanceZone,
             cancellationToken);
 
-        await CitationSupplementalDataWriter.ApplyViolationFlagsAsync(
+        besideChanged |= await CitationSupplementalDataWriter.ApplyViolationFlagsAsync(
             _dbContext,
             citation,
             request.ViolationFlags,
             cancellationToken);
 
-        await CitationSupplementalDataWriter.ApplyVehicleAsync(
+        besideChanged |= await CitationSupplementalDataWriter.ApplyVehicleAsync(
             _dbContext,
             citation,
             request.Vehicle,
@@ -182,6 +205,7 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
             }
 
             _dbContext.IncidentCitationLinks.RemoveRange(linksToRemove);
+            besideChanged |= linksToRemove.Count > 0;
         }
 
         if (incidentIdsToAdd.Count > 0)
@@ -206,6 +230,7 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
             {
                 _dbContext.IncidentCitationLinks.Add(
                     new IncidentCitationLink(jurisdictionId, incidentId, request.CitationId, userId));
+                besideChanged = true;
             }
         }
 
@@ -221,6 +246,7 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
             }
 
             _dbContext.CitationChargeLinks.RemoveRange(linksToRemove);
+            besideChanged |= linksToRemove.Count > 0;
         }
 
         if (chargeIdsToAdd.Count > 0)
@@ -252,11 +278,107 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
             {
                 _dbContext.CitationChargeLinks.Add(
                     new CitationChargeLink(jurisdictionId, request.CitationId, chargeId, userId));
+                besideChanged = true;
             }
         }
 
+        // The snapshot, the officer, vehicle, offense and Texas details, the violation flags and the incident and
+        // charge links are saved with the citation, in their own tables: a change to them is a change to the citation
+        // (it changes no column of the citation's row). A save that changes none of them, or nothing at all, leaves
+        // the version as it was.
+        if (besideChanged)
+            citation.MarkContentChanged();
+
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
+
+    /// <summary>
+    /// The citation's own choices are what the page's pickers offer (1.25 slice C): the court and the offense's
+    /// violation source, group and speed band are the agency's active picklist items, the vehicle's plate state too,
+    /// the place and the court appearance's place are locations in the jurisdiction, and the officer's name record is
+    /// a name in the jurisdiction with the record number given. A value left as it was is kept as it is.
+    /// </summary>
+    private async Task EnsureChoicesAsync(
+        SaveCitationPageCommand request, Citation citation, Guid? storedCourtId, Guid? storedLocationId,
+        Guid? storedViolationSourceTypeId, Guid? storedViolationGroupId, Guid? storedSpeedBandId, Guid? storedCourtAppearanceLocationId,
+        Guid jurisdictionId, CancellationToken cancellationToken)
+    {
+        await NameProfileRules.EnsurePicklistItemAsync(
+            _dbContext, _tenantProvider, PicklistTypes.Court, request.CourtId, storedCourtId, "court", cancellationToken);
+        if (request.LocationId is { } locationId && locationId != storedLocationId)
+            await EnsureLocationAsync(locationId, null, jurisdictionId, "Linked location not found.", cancellationToken);
+
+        if (request.OffenseDetails is { } offense)
+        {
+            await NameProfileRules.EnsurePicklistItemAsync(_dbContext, _tenantProvider, PicklistTypes.ViolationSourceType,
+                offense.ViolationSourceTypeId, storedViolationSourceTypeId, "violation source", cancellationToken);
+            await NameProfileRules.EnsurePicklistItemAsync(_dbContext, _tenantProvider, PicklistTypes.ViolationGroup,
+                offense.ViolationGroupId, storedViolationGroupId, "violation group", cancellationToken);
+            await NameProfileRules.EnsurePicklistItemAsync(_dbContext, _tenantProvider, PicklistTypes.SpeedBand,
+                offense.SpeedBandId, storedSpeedBandId, "speed band", cancellationToken);
+            if (offense.CourtAppearanceLocationId is { } appearanceAt && appearanceAt != storedCourtAppearanceLocationId)
+                await EnsureLocationAsync(appearanceAt, null, jurisdictionId, "The court appearance location was not found.", cancellationToken);
+        }
+
+        if (request.Vehicle is { } vehicle)
+        {
+            var storedPlateStateId = await _dbContext.CitationVehicles.AsNoTracking()
+                .Where(v => v.CitationId == citation.Id).Select(v => v.PlateStateId).FirstOrDefaultAsync(cancellationToken);
+            await NameProfileRules.EnsurePicklistItemAsync(_dbContext, _tenantProvider, PicklistTypes.State,
+                vehicle.PlateStateId, storedPlateStateId, "plate state", cancellationToken);
+        }
+
+        if (request.OfficerProfile is { SourceNameId: { } officerNameId } officer)
+        {
+            var stored = await _dbContext.CitationOfficerProfiles.AsNoTracking()
+                .Where(p => p.CitationId == citation.Id).Select(p => new { p.SourceNameId, p.SourceNameRecordNumber }).FirstOrDefaultAsync(cancellationToken);
+            if (stored is null || stored.SourceNameId != officerNameId || stored.SourceNameRecordNumber != officer.SourceNameRecordNumber)
+            {
+                var recordNumber = officer.SourceNameRecordNumber;
+                if (!await _dbContext.Names.AsNoTracking().AnyAsync(
+                        n => n.Id == officerNameId && n.JurisdictionId == jurisdictionId && (recordNumber == null || n.RecordNumber == recordNumber),
+                        cancellationToken))
+                    throw new InvalidOperationException("The officer's name record was not found.");
+            }
+        }
+    }
+
+    /// <summary>
+    /// The defendant snapshot's picklist values are the agency's active choices, and its addresses are locations in
+    /// the jurisdiction with their own record numbers, as the page's pickers fill them. A value the snapshot already
+    /// holds is kept as it is.
+    /// </summary>
+    private async Task EnsureSnapshotChoicesAsync(NameSnapshotInput input, CitationNameSnapshot? stored, Guid jurisdictionId, CancellationToken cancellationToken)
+    {
+        foreach (var (type, value, kept, field) in new (string, Guid?, Guid?, string)[]
+        {
+            (PicklistTypes.Sex, input.SexId, stored?.SexId, "sex"),
+            (PicklistTypes.Race, input.RaceId, stored?.RaceId, "race"),
+            (PicklistTypes.HairColor, input.HairColorId, stored?.HairColorId, "hair color"),
+            (PicklistTypes.EyeColor, input.EyeColorId, stored?.EyeColorId, "eye color"),
+            (PicklistTypes.Suffix, input.SuffixId, stored?.SuffixId, "suffix"),
+            (PicklistTypes.State, input.DriversLicenseStateId, stored?.DriversLicenseStateId, "driver's license state"),
+        })
+            await NameProfileRules.EnsurePicklistItemAsync(_dbContext, _tenantProvider, type, value, kept, field, cancellationToken);
+
+        if (input.PrimaryAddress?.LocationId is { } primary && primary != stored?.PrimaryLocationId)
+            await EnsureLocationAsync(primary, input.PrimaryAddress.LocationRecordNumber, jurisdictionId, "The primary address's location was not found.", cancellationToken);
+        if (input.SecondaryAddress?.LocationId is { } secondary && secondary != stored?.SecondaryLocationId)
+            await EnsureLocationAsync(secondary, input.SecondaryAddress.LocationRecordNumber, jurisdictionId, "The secondary address's location was not found.", cancellationToken);
+    }
+
+    /// <summary>A location in the jurisdiction, with <paramref name="recordNumber"/> when one is given.</summary>
+    private async Task EnsureLocationAsync(Guid locationId, long? recordNumber, Guid jurisdictionId, string message, CancellationToken cancellationToken)
+    {
+        if (!await _dbContext.Locations.AsNoTracking().AnyAsync(
+                l => l.Id == locationId && l.JurisdictionId == jurisdictionId && (recordNumber == null || l.RecordNumber == recordNumber),
+                cancellationToken))
+            throw new InvalidOperationException(message);
+    }
+
+    /// <summary>The snapshot as the defendant was, without when and by whom it was last copied (a save always restamps that).</summary>
+    private static NameSnapshotDto Unstamped(NameSnapshotDto snapshot) =>
+        snapshot with { LastCopiedAtUtc = default, LastCopiedByUserId = default };
 
     private static HashSet<Guid> NormalizeAdds(
         IReadOnlyCollection<Guid>? idsToAdd,

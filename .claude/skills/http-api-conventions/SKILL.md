@@ -121,7 +121,7 @@ in the remarks on `ApiProblems`:
 | 409 | `record.lock.takeover.conflict` | A lock takeover that lost a race with another takeover or a save |
 | 409 | `concurrency` | `DbUpdateConcurrencyException` |
 | 409 | `name.possible-duplicate`, `name.duplicate-blocked` | The name duplicate check (issue #128), with `matches`, `blocked`, `reasonRequired`, `reasonMissing` |
-| 422 | the domain's code, or `refused` | Any other `DomainException`; an `InvalidOperationException` a handler wrote for the user |
+| 422 | the domain's code, or `refused` | Any other `DomainException`; an `InvalidOperationException` a handler wrote for the user. A citation not ready to issue is `citation.issue.incomplete` with the `problems` that block it |
 | 429 | `demo-limit`, `rate-limited` | The demo quota; the sign-in limit |
 | 500 | `server-error` | Anything else, logged with the trace id |
 
@@ -225,7 +225,7 @@ between (1.25 PR 5).
 ## Record lifecycle, deletes and lookups by number
 
 - **Transitions are `POST /{id}/{transition}`** (`open`, `close`, `archive`, `void`,
-  `reopen`, `finalize`, `restore`), with a `ReasonRequest` body where the command takes a reason. They
+  `reopen`, `finalize`, `issue`, `restore`), with a `ReasonRequest` body where the command takes a reason. They
   go through `ApiRecordWrites.ChangeAsync`: 200 with the record read back, 204 for a role
   that may make the change but not read the record. The aggregate decides whether the
   transition is allowed (422 with its code) and whether it needs the lock (409). Where the
@@ -275,7 +275,8 @@ between (1.25 PR 5).
 - **Links between records change where the page changes them.** An arrest's incidents are
   added and removed by the arrest save (lists to add and remove), under its lock; a
   command no page sends that skips the lock or the lifecycle (`LinkArrestToIncidentCommand`)
-  is not exposed.
+  is not exposed. A citation's incidents are the same: through its save, never
+  `LinkCitationToIncidentCommand`.
 - **A save replaces every field it carries**, like the page's Save; a field left out is
   cleared. Say so in the request record's summary and the route's description.
 - **Date-only fields** (date of birth, deceased date) use `CalendarDateJsonConverter`:
@@ -290,6 +291,7 @@ between (1.25 PR 5).
   (`2026-11-20T14:30:00`, or a date alone; an offset or `Z` is a 400, never moved into the
   server's zone), beside `entryTimeZoneId`, the choice for a time that happened twice and
   the time-unknown flag. The schema transformer gives it a pattern and no `date-time` format.
+  An optional one (a citation's court appearance) uses `NullableWallClockDateTimeJsonConverter`.
 - **Name snapshots** (an arrest's arrestee as they were) are bound through
   `NameSnapshotRequest` (calendar dates) and answered masked through `ApiSnapshots`: a read
   carries `***-**-1234`, and a save that sends that mask back with the same arrestee keeps
@@ -297,7 +299,8 @@ between (1.25 PR 5).
   SSN (400 on `AtTimeOfName.SocialSecurityNumber`), as for names. The save validator holds
   the snapshot to the name's rules (type, lengths, SSN, height, weight, dates) and the
   handler its picklist values and address locations to what the pickers offer.
-- **Wall-clock response fields** (`ArrestDto.arrestedAt`) are listed in
+- **Wall-clock response fields** (`ArrestDto.arrestedAt`, `CitationDto.issueDate`,
+  `CitationOffenseDetailsDto.courtAppearanceDateTime`) are listed in
   `RecordsApi.WallClockResponseFields`, so the document gives them the same pattern and no
   `date-time` format: a client must not read them as an instant in its own zone.
 - **Enums** serialize as numbers today (System.Text.Json's default, for example
@@ -306,7 +309,8 @@ between (1.25 PR 5).
   client, not in passing. An enum that first reaches the API in a new route may be a
   string from the start, with `[JsonConverter(typeof(JsonStringEnumConverter<T>))]` on
   the enum: the settings view's `SettingKind` and `SettingStatus`
-  (`/api/v1/configuration/settings`) are.
+  (`/api/v1/configuration/settings`) are, and a citation's `ViolationFlagKey` and
+  `ViolationFlagSource`, whose numbers are not stable (the key is stored by name).
 - **Paging.** Lists answer `PagedResult<T>` (or `IncidentsPage`) from the list page's own
   query, with `page` (1-based; past the last returns the last), `pageSize` (default
   `ListPaging.DefaultPageSize`, over `ListPaging.MaxPageSize` is a 400 from the query's

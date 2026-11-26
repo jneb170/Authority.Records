@@ -1,0 +1,612 @@
+using System.Net;
+using System.Text.Json;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
+using static Modules.Records.UI.Tests.Api.ApiRecords;
+
+namespace Modules.Records.UI.Tests.Api;
+
+/// <summary>
+/// Citations through the HTTP API (roadmap 1.25 slice C): the routes send the requests the citation pages send, so the
+/// lock, the issue rule, the agency's settings and the permissions are the server's. A citation is a legal document:
+/// issuing is refused, with what blocks it, until it carries every element the law and the agency require. Times are
+/// the time on the clock in a named zone (#134 step 4); the defendant snapshot's SSN never leaves the server in full.
+/// </summary>
+public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
+{
+    /// <summary>The agency choices a complete citation names: a court, a violation source and a place.</summary>
+    private sealed record Choices(Guid Court, Guid Source, Guid Location, long LocationNumber);
+
+    private async Task<Choices> ChoicesAsync(ApiClient client, Guid agency)
+    {
+        var court = await host.AddPicklistItemAsync(agency, PicklistTypes.Court, $"MC{Guid.NewGuid():N}"[..8], "Municipal Court");
+        var source = await host.AddPicklistItemAsync(agency, PicklistTypes.ViolationSourceType, $"ST{Guid.NewGuid():N}"[..8], "State Statute");
+        var location = await CreateLocationAsync(client);
+        var number = (await JsonAsync(await client.GetAsync($"/api/v1/locations/{location}"))).GetProperty("recordNumber").GetInt64();
+        return new Choices(court, source, location, number);
+    }
+
+    /// <summary>A save that gives the citation every element the law and the agency's default settings require.</summary>
+    private static Dictionary<string, object?> Complete(Choices c, string citationNum, Guid? nameId = null, object? extra = null)
+    {
+        var body = new Dictionary<string, object?>
+        {
+            ["defendantNameId"] = nameId,
+            ["description"] = "Speeding, 45 in a 30",
+            ["issueDate"] = "2026-11-20T14:30:00",
+            ["courtId"] = c.Court,
+            ["citationNum"] = citationNum,
+            ["locationId"] = c.Location,
+            ["atTimeOfName"] = new
+            {
+                nameType = "Person", lastOrBusinessName = "Okafor", firstName = "Ada",
+                primaryAddress = new { locationId = c.Location, locationRecordNumber = c.LocationNumber, address = "1 Main St, Plano" },
+            },
+            ["officerProfile"] = new { sourceNameId = (Guid?)null, sourceNameRecordNumber = (long?)null, officerName = "Ofc. Diaz", badgeOrIdentifier = "4471" },
+            ["offenseDetails"] = new
+            {
+                violationSourceTypeId = c.Source, violationSection = "TRC 545.351",
+                courtAppearanceDateTime = "2026-12-15T09:00:00", courtAppearanceLocationId = c.Location,
+            },
+        };
+        if (extra is not null)
+            foreach (var property in JsonSerializer.SerializeToElement(extra, ApiClient.Json).EnumerateObject())
+                body[property.Name] = property.Value;
+        return body;
+    }
+
+    [Fact]
+    public async Task ACitation_IsCreatedEditedUnderItsLock_AndIssued()
+    {
+        var agency = Guid.NewGuid();
+        await host.SetAgencySettingAsync(agency, ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.None);
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var choices = await ChoicesAsync(officer, agency);
+        var incidentId = await CreateIncidentAsync(officer);
+        var incidentNumber = (await JsonAsync(await officer.GetAsync($"/api/v1/incidents/{incidentId}"))).GetProperty("recordNumber").GetInt64();
+
+        var created = await officer.PostAsync("/api/v1/citations", new
+        {
+            description = "Speeding",
+            issueDate = "2026-11-20T14:30:00",
+            entryTimeZoneId = "America/Chicago",
+            incidentRecordNumbers = new[] { incidentNumber },
+        });
+        var citation = await JsonAsync(created, HttpStatusCode.Created);
+        var id = citation.GetProperty("id").GetGuid();
+        Assert.Equal($"/api/v1/citations/{id}", created.Headers.Location?.OriginalString);
+        Assert.False(citation.GetProperty("isIssued").GetBoolean());
+        Assert.Equal("2026-11-20T14:30:00", citation.GetProperty("issueDate").GetString());
+        Assert.Equal("CST", citation.GetProperty("issuedAtZone").GetString());
+        var citationNum = citation.GetProperty("citationNum").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(citationNum)); // the agency's format gave one
+
+        var recordNumber = citation.GetProperty("recordNumber").GetInt64();
+        Assert.Equal(id, (await JsonAsync(await officer.GetAsync($"/api/v1/citations/by-number/{recordNumber}"))).GetProperty("id").GetGuid());
+
+        // Both ends of the incident link.
+        Assert.Contains((await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}/incidents"))).EnumerateArray(),
+            link => link.GetProperty("incidentId").GetGuid() == incidentId);
+        Assert.Contains((await JsonAsync(await officer.GetAsync($"/api/v1/incidents/{incidentId}/citations"))).EnumerateArray(),
+            c => c.GetProperty("id").GetGuid() == id);
+
+        // Not ready yet: issue-check says what is missing.
+        var check = await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}/issue-check"));
+        Assert.Contains(check.GetProperty("problems").EnumerateArray(), p => p.GetProperty("code").GetString() == "Court");
+
+        // The save fills it in, links another incident and ticks a violation box, by name.
+        var second = await CreateIncidentAsync(officer);
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/citations/{id}/lock")).StatusCode);
+        var saved = await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Complete(choices, citationNum!, extra: new
+        {
+            incidentIdsToAdd = new[] { second },
+            violationFlags = new[] { "UnreasonableForConditions" },
+            entryTimeZoneId = "America/Chicago",
+        })));
+        Assert.Equal(choices.Court, saved.GetProperty("courtId").GetGuid());
+        Assert.Equal("2026-12-15T09:00:00", saved.GetProperty("offenseDetails").GetProperty("courtAppearanceDateTime").GetString());
+        Assert.Equal("UnreasonableForConditions", saved.GetProperty("violationFlags")[0].GetProperty("key").GetString());
+        Assert.Equal("Manual", saved.GetProperty("violationFlags")[0].GetProperty("source").GetString());
+        Assert.Contains((await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}/incidents"))).EnumerateArray(),
+            link => link.GetProperty("incidentId").GetGuid() == second);
+
+        check = await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}/issue-check"));
+        Assert.Empty(check.GetProperty("problems").EnumerateArray());
+        Assert.Empty(check.GetProperty("warnings").EnumerateArray());
+
+        var issued = await JsonAsync(await officer.PostAsync($"/api/v1/citations/{id}/issue"));
+        Assert.True(issued.GetProperty("isIssued").GetBoolean());
+        Assert.NotEqual(saved.GetProperty("version").GetGuid(), issued.GetProperty("version").GetGuid());
+
+        // An issued citation cannot be issued again.
+        Assert.Equal("citation.issue.already_issued", Problem.Code(await Problem.ReadAsync(
+            await officer.PostAsync($"/api/v1/citations/{id}/issue"), HttpStatusCode.UnprocessableEntity)));
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.DeleteAsync($"/api/v1/citations/{id}/lock")).StatusCode);
+
+        // The list filters on issued.
+        var page = await JsonAsync(await officer.GetAsync("/api/v1/citations?isIssued=true&pageSize=200"));
+        Assert.Contains(page.GetProperty("items").EnumerateArray(), c => c.GetProperty("id").GetGuid() == id);
+        page = await JsonAsync(await officer.GetAsync("/api/v1/citations?isIssued=false&pageSize=200"));
+        Assert.DoesNotContain(page.GetProperty("items").EnumerateArray(), c => c.GetProperty("id").GetGuid() == id);
+    }
+
+    [Fact]
+    public async Task IssuingAnIncompleteCitation_IsRefused_WithWhatBlocksIt()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var id = await CreateCitationAsync(officer);
+
+        var refused = await Problem.ReadAsync(await officer.PostAsync($"/api/v1/citations/{id}/issue"), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("citation.issue.incomplete", Problem.Code(refused));
+        var codes = refused.GetProperty("problems").EnumerateArray().Select(p => p.GetProperty("code").GetString()).ToList();
+        foreach (var code in new[] { "DefendantName", "DefendantAddress", "OffenseLocation", "Officer", "Court", "CourtAddress", "AppearanceDateTime" })
+            Assert.Contains(code, codes);
+        Assert.All(refused.GetProperty("problems").EnumerateArray(), p => Assert.False(string.IsNullOrWhiteSpace(p.GetProperty("message").GetString())));
+
+        // Issue-check lists the same, and the citation stays unissued.
+        var check = await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}/issue-check"));
+        Assert.Equal(codes, check.GetProperty("problems").EnumerateArray().Select(p => p.GetProperty("code").GetString()).ToList());
+        Assert.False((await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}"))).GetProperty("isIssued").GetBoolean());
+    }
+
+    [Fact]
+    public async Task TheTimes_AreTheTimeOnTheClock_AndAnOffsetIsRefused()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+
+        foreach (var instant in new[] { "2026-11-20T14:30:00-06:00", "2026-11-20T20:30:00Z", "2026-11-20 14:30:00" })
+            Assert.Equal("bad-request", Problem.Code(await Problem.ReadAsync(
+                await officer.PostAsync("/api/v1/citations", new { description = "Speeding", issueDate = instant }), HttpStatusCode.BadRequest)));
+
+        var future = await Problem.ReadAsync(await officer.PostAsync("/api/v1/citations",
+            new { description = "Speeding", issueDate = DateTime.UtcNow.AddDays(3).ToString("yyyy-MM-dd'T'HH:mm:ss") }), HttpStatusCode.BadRequest);
+        Assert.True(future.GetProperty("errors").TryGetProperty("IssueDate", out _), future.GetRawText());
+
+        // 01:30 on 1 Nov 2026 happened twice in Chicago: the client says which.
+        var twice = await Problem.ReadAsync(await officer.PostAsync("/api/v1/citations",
+            new { description = "Speeding", issueDate = "2026-11-01T01:30:00", entryTimeZoneId = "America/Chicago" }), HttpStatusCode.BadRequest);
+        Assert.True(twice.GetProperty("errors").TryGetProperty("IssueDate", out _), twice.GetRawText());
+        var daylight = await JsonAsync(await officer.PostAsync("/api/v1/citations", new
+        {
+            description = "Speeding", issueDate = "2026-11-01T01:30:00", entryTimeZoneId = "America/Chicago", issueDateChoice = (int)AmbiguousTimeChoice.Daylight,
+        }), HttpStatusCode.Created);
+        Assert.Equal("CDT", daylight.GetProperty("issuedAtZone").GetString());
+
+        // A date alone, with the time of day unknown.
+        var dateOnly = await JsonAsync(await officer.PostAsync("/api/v1/citations",
+            new { description = "Speeding", issueDate = "2026-11-19", issueTimeUnknown = true }), HttpStatusCode.Created);
+        Assert.True(dateOnly.GetProperty("issuedAtTimeUnknown").GetBoolean());
+
+        // The court appearance is a time on the clock too.
+        var id = dateOnly.GetProperty("id").GetGuid();
+        var citationNum = dateOnly.GetProperty("citationNum").GetString();
+        Assert.Equal("bad-request", Problem.Code(await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}", new
+        {
+            description = "Speeding", issueDate = "2026-11-19T00:00:00", citationNum,
+            offenseDetails = new { courtAppearanceDateTime = "2026-12-15T09:00:00Z" },
+        }), HttpStatusCode.BadRequest)));
+        var saved = await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", new
+        {
+            description = "Speeding", issueDate = dateOnly.GetProperty("issueDate").GetString(), citationNum,
+            offenseDetails = new { courtAppearanceDateTime = "2026-12-15T09:00:00", affidavitSignedDate = "2026-11-19" },
+        }));
+        Assert.Equal("2026-12-15T09:00:00", saved.GetProperty("offenseDetails").GetProperty("courtAppearanceDateTime").GetString());
+        Assert.Equal("2026-11-19T00:00:00", saved.GetProperty("offenseDetails").GetProperty("affidavitSignedDate").GetString());
+        Assert.True(saved.GetProperty("issuedAtTimeUnknown").GetBoolean());
+    }
+
+    [Fact]
+    public async Task TheDefendantSnapshotsSsn_IsMasked_AndItsMaskKeepsTheStoredNumber()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var nameId = await CreatePersonAsync(officer);
+        var incidentId = await CreateIncidentAsync(officer);
+        var incidentNumber = (await JsonAsync(await officer.GetAsync($"/api/v1/incidents/{incidentId}"))).GetProperty("recordNumber").GetInt64();
+        var id = await CreateCitationAsync(officer, incidentRecordNumbers: [incidentNumber]);
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/citations/{id}/lock")).StatusCode);
+
+        object Save(string? ssn, Guid? defendant = null) => new
+        {
+            defendantNameId = defendant ?? nameId,
+            description = "Speeding",
+            issueDate = "2026-11-20T14:30:00",
+            atTimeOfName = new { nameType = "Person", lastOrBusinessName = "Okafor", firstName = "Ada", dateOfBirth = "1988-04-12", socialSecurityNumber = ssn },
+        };
+
+        var saved = await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save("512-66-7393")));
+        Assert.Equal("***-**-7393", saved.GetProperty("atTimeOfName").GetProperty("socialSecurityNumber").GetString());
+        Assert.Equal("1988-04-12T00:00:00", saved.GetProperty("atTimeOfName").GetProperty("dateOfBirth").GetString());
+
+        // Every answer that carries the citation masks it: a read, by number, the incident's citations, the list.
+        foreach (var body in new[]
+        {
+            await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}")),
+            await JsonAsync(await officer.GetAsync($"/api/v1/citations/by-number/{saved.GetProperty("recordNumber").GetInt64()}")),
+            await JsonAsync(await officer.GetAsync($"/api/v1/incidents/{incidentId}/citations")),
+            await JsonAsync(await officer.GetAsync("/api/v1/citations?pageSize=200")),
+        })
+            Assert.DoesNotContain("512-66-7393", body.GetRawText());
+
+        // The mask sent back keeps the stored number; a mask of another number is refused, never stored.
+        await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save("***-**-7393")));
+        Assert.Equal("512-66-7393", await host.StoredCitationSnapshotSsnAsync(id));
+        var wrongMask = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save("***-**-0000")), HttpStatusCode.BadRequest);
+        Assert.True(wrongMask.GetProperty("errors").TryGetProperty("AtTimeOfName.SocialSecurityNumber", out _), wrongMask.GetRawText());
+        Assert.Equal("512-66-7393", await host.StoredCitationSnapshotSsnAsync(id));
+
+        // The mask stands for the defendant it was read with: sent with another person, it keeps nothing.
+        var switched = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}",
+            Save("***-**-7393", await CreatePersonAsync(officer))), HttpStatusCode.BadRequest);
+        Assert.True(switched.GetProperty("errors").TryGetProperty("AtTimeOfName.SocialSecurityNumber", out _), switched.GetRawText());
+        Assert.Equal("512-66-7393", await host.StoredCitationSnapshotSsnAsync(id));
+
+        // The issue (a change answered with the record) masks it too.
+        var issue = await Problem.ReadAsync(await officer.PostAsync($"/api/v1/citations/{id}/issue"), HttpStatusCode.UnprocessableEntity);
+        Assert.DoesNotContain("512-66-7393", issue.GetRawText());
+    }
+
+    [Fact]
+    public async Task ARoleThatMaySaveButNotRead_GetsNoContent_AndCannotSendTheMaskBack()
+    {
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.CitationRead).ToArray());
+        using var writer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var created = await JsonAsync(await writer.PostAsync("/api/v1/citations", new { description = "Speeding", issueDate = "2026-11-20T14:30:00" }),
+            HttpStatusCode.Created);
+        Assert.False(created.TryGetProperty("id", out _)); // may create, not read: only the record number
+        var id = await host.CitationIdAsync(created.GetProperty("recordNumber").GetInt64());
+
+        object Save(string ssn) => new
+        {
+            description = "Speeding", issueDate = "2026-11-20T14:30:00",
+            atTimeOfName = new { nameType = "Person", lastOrBusinessName = "Okafor", socialSecurityNumber = ssn },
+        };
+        Assert.Equal(HttpStatusCode.NoContent, (await writer.PutAsync($"/api/v1/citations/{id}", Save("512-66-7393"))).StatusCode);
+        var masked = await Problem.ReadAsync(await writer.PutAsync($"/api/v1/citations/{id}", Save("***-**-7393")), HttpStatusCode.BadRequest);
+        Assert.True(masked.GetProperty("errors").TryGetProperty("AtTimeOfName.SocialSecurityNumber", out _), masked.GetRawText());
+        Assert.Equal("512-66-7393", await host.StoredCitationSnapshotSsnAsync(id));
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await writer.GetAsync($"/api/v1/citations/{id}"), HttpStatusCode.Forbidden)));
+    }
+
+    [Fact]
+    public async Task TheSnapshotAndThePickerFields_AreCheckedAsThePageLimitsThem()
+    {
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var choices = await ChoicesAsync(officer, agency);
+        var id = await CreateCitationAsync(officer);
+        var citationNum = (await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}"))).GetProperty("citationNum").GetString()!;
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/citations/{id}/lock")).StatusCode);
+
+        object Save(object fields) => Complete(choices, citationNum, extra: fields);
+
+        // The name's rules and the columns' widths: 400 with the field.
+        foreach (var (fields, field) in new (object, string)[]
+        {
+            (new { atTimeOfName = new { nameType = "Robot", lastOrBusinessName = "Okafor" } }, "AtTimeOfName.NameType"),
+            (new { atTimeOfName = new { nameType = "Person", lastOrBusinessName = "Okafor", heightInches = -5 } }, "AtTimeOfName.HeightInches"),
+            (new { atTimeOfName = new { nameType = "Person", lastOrBusinessName = new string('a', 251) } }, "AtTimeOfName.LastOrBusinessName"),
+            (new { atTimeOfName = new { nameType = "Person", lastOrBusinessName = "Okafor", dateOfBirth = DateTime.UtcNow.AddDays(3).ToString("yyyy-MM-dd") } }, "AtTimeOfName.DateOfBirth"),
+            (new { citationNum = new string('9', 51) }, "CitationNum"),
+            (new { violationFlags = new[] { "NotAFlag" } }, ""),
+        })
+        {
+            var problem = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(fields)), HttpStatusCode.BadRequest);
+            if (field.Length > 0)
+                Assert.True(problem.GetProperty("errors").TryGetProperty(field, out _), problem.GetRawText());
+        }
+
+        // What the pickers offer: the agency's active choices and the jurisdiction's records. 422, nothing saved.
+        var otherAgencysCourt = await host.AddPicklistItemAsync(ApiTestHost.AgencyB, PicklistTypes.Court, "OC", "Other court");
+        foreach (var fields in new object[]
+        {
+            new { courtId = otherAgencysCourt },
+            new { locationId = Guid.NewGuid() },
+            new { atTimeOfName = new { nameType = "Person", lastOrBusinessName = "Okafor", sexId = Guid.NewGuid() } },
+            new { atTimeOfName = new { nameType = "Person", lastOrBusinessName = "Okafor", primaryAddress = new { locationId = Guid.NewGuid(), address = "1 Main St" } } },
+            new { atTimeOfName = new { nameType = "Person", lastOrBusinessName = "Okafor",
+                primaryAddress = new { locationId = choices.Location, locationRecordNumber = choices.LocationNumber + 1, address = "1 Main St" } } },
+            new { vehicle = new { plateNumber = "ABC123", plateStateId = Guid.NewGuid() } },
+            new { offenseDetails = new { violationSourceTypeId = Guid.NewGuid() } },
+            new { offenseDetails = new { speedBandId = Guid.NewGuid() } },
+            new { offenseDetails = new { courtAppearanceLocationId = Guid.NewGuid() } },
+            new { officerProfile = new { sourceNameId = Guid.NewGuid(), sourceNameRecordNumber = (long?)null, officerName = "Ofc. Diaz" } },
+        })
+            await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(fields)), HttpStatusCode.UnprocessableEntity);
+        Assert.Null((await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}"))).GetProperty("courtId").GetString());
+
+        // The real choices save.
+        var officerName = await CreatePersonAsync(officer);
+        var officerNumber = (await JsonAsync(await officer.GetAsync($"/api/v1/names/{officerName}"))).GetProperty("recordNumber").GetInt64();
+        var plateState = await host.AddPicklistItemAsync(agency, PicklistTypes.State, "TX", "Texas");
+        var saved = await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(new
+        {
+            vehicle = new { plateNumber = "ABC123", plateStateId = plateState, make = "Ford" },
+            officerProfile = new { sourceNameId = officerName, sourceNameRecordNumber = officerNumber, officerName = "Ofc. Diaz" },
+        })));
+        Assert.Equal(plateState, saved.GetProperty("vehicle").GetProperty("plateStateId").GetGuid());
+        Assert.Equal(officerName, saved.GetProperty("officerProfile").GetProperty("sourceNameId").GetGuid());
+
+        // A block left out is cleared, as on the page.
+        var cleared = await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Complete(choices, citationNum)));
+        Assert.Equal(JsonValueKind.Null, cleared.GetProperty("vehicle").ValueKind);
+    }
+
+    [Fact]
+    public async Task TheCourt_IsRequiredWhereTheAgencySaysSo()
+    {
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var court = await host.AddPicklistItemAsync(agency, PicklistTypes.Court, "MC", "Municipal Court");
+        var id = await CreateCitationAsync(officer);
+        object Save(Guid? courtId) => new { description = "Speeding", issueDate = "2026-11-20T14:30:00", courtId };
+
+        await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(null)));
+
+        await host.SetPicklistRequiredAsync(agency, PicklistTypes.Court);
+        var missing = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(null)), HttpStatusCode.BadRequest);
+        Assert.Equal("Court is required.", missing.GetProperty("errors").GetProperty("CourtId")[0].GetString());
+        Assert.Equal(court, (await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(court)))).GetProperty("courtId").GetGuid());
+    }
+
+    [Fact]
+    public async Task TheTexasDetailsAndNotices_AreTexas_AndAnotherStatesAgencyNeverGetsThem()
+    {
+        var texas = Guid.NewGuid();
+        using var texasOfficer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, texas));
+        var texasCitation = await CreateCitationAsync(texasOfficer);
+        var kept = await JsonAsync(await texasOfficer.PutAsync($"/api/v1/citations/{texasCitation}", new
+        {
+            description = "Speeding", issueDate = "2026-11-20T14:30:00", texasDetails = new { docketNumber = "D-1", pageNumber = "4" },
+        }));
+        Assert.Equal("D-1", kept.GetProperty("texasDetails").GetProperty("docketNumber").GetString());
+        var texasNotices = await JsonAsync(await texasOfficer.GetAsync("/api/v1/citations/print-notices"));
+        Assert.False(string.IsNullOrWhiteSpace(texasNotices.GetProperty("fineAlternatives").GetString()));
+        Assert.False(string.IsNullOrWhiteSpace(texasNotices.GetProperty("firearmAdmonishment").GetString()));
+
+        var oklahoma = Guid.NewGuid();
+        await host.SetAgencySettingAsync(oklahoma, ConfigurationKeys.AgencyState, "OK");
+        using var oklahomaOfficer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, oklahoma));
+        var id = await CreateCitationAsync(oklahomaOfficer);
+        var saved = await JsonAsync(await oklahomaOfficer.PutAsync($"/api/v1/citations/{id}", new
+        {
+            description = "Speeding", issueDate = "2026-11-20T14:30:00", texasDetails = new { docketNumber = "D-2", pageNumber = "5" },
+            offenseDetails = new { defendantDemandedEarlierHearing = true },
+        }));
+        Assert.Null(await host.StoredCitationDocketNumberAsync(id));
+        Assert.Equal(JsonValueKind.Null, saved.GetProperty("texasDetails").ValueKind);
+        Assert.False(saved.GetProperty("offenseDetails").GetProperty("defendantDemandedEarlierHearing").GetBoolean());
+
+        var notices = await JsonAsync(await oklahomaOfficer.GetAsync("/api/v1/citations/print-notices"));
+        Assert.Equal(JsonValueKind.Null, notices.GetProperty("fineAlternatives").ValueKind);
+        Assert.Equal(JsonValueKind.Null, notices.GetProperty("firearmAdmonishment").ValueKind);
+    }
+
+    [Fact]
+    public async Task TheChargesAndTheirStatute_AreRead_AndAChargeNotForCitationsIsRefused()
+    {
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var id = await CreateCitationAsync(officer);
+        object Save(params Guid[] chargeIdsToAdd) => new { description = "Speeding", issueDate = "2026-11-20T14:30:00", chargeIdsToAdd };
+
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.GetAsync($"/api/v1/citations/{id}/charge-statute")).StatusCode);
+
+        var notForCitations = await host.AddChargeAsync(agency);
+        await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(notForCitations)), HttpStatusCode.UnprocessableEntity);
+
+        var speeding = await host.AddCitationChargeAsync(agency, "TRC", "545.351", "Speeding");
+        await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(speeding)));
+        Assert.Contains((await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}/charges"))).EnumerateArray(),
+            c => c.GetProperty("chargeId").GetGuid() == speeding);
+        var statute = await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}/charge-statute"));
+        Assert.Contains("545.351", statute.GetProperty("text").GetString());
+    }
+
+    [Fact]
+    public async Task AnotherUsersLock_StopsTheSave_TheIssue_AndTheDelete()
+    {
+        var holderAccount = await host.CreateUserAsync(RoleNames.Officer);
+        using var holder = await host.SignedInAsync(holderAccount);
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor));
+        var id = await CreateCitationAsync(holder);
+        Assert.Equal(HttpStatusCode.NoContent, (await holder.PostAsync($"/api/v1/citations/{id}/lock")).StatusCode);
+
+        var save = await Problem.ReadAsync(await supervisor.PutAsync($"/api/v1/citations/{id}",
+            new { description = "Changed", issueDate = "2026-11-20T14:30:00" }), HttpStatusCode.Conflict);
+        Assert.Equal(holderAccount.UserId, save.GetProperty("lockedBy").GetProperty("userId").GetGuid());
+        Assert.True(save.GetProperty("canTakeOver").GetBoolean());
+
+        foreach (var refused in new[]
+        {
+            await supervisor.PostAsync($"/api/v1/citations/{id}/issue"),
+            await supervisor.DeleteAsync($"/api/v1/citations/{id}"),
+        })
+        {
+            var problem = await Problem.ReadAsync(refused, HttpStatusCode.Conflict);
+            Assert.StartsWith("record.lock", Problem.Code(problem));
+            Assert.Equal(holderAccount.UserId, problem.GetProperty("lockedBy").GetProperty("userId").GetGuid());
+        }
+        Assert.Equal("Speeding", (await JsonAsync(await holder.GetAsync($"/api/v1/citations/{id}"))).GetProperty("description").GetString());
+
+        // A takeover, with the reason; the former holder's next save is told who and why.
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PostAsync($"/api/v1/citations/{id}/lock/take-over",
+            new { reason = "Officer off shift" })).StatusCode);
+        var lost = await Problem.ReadAsync(await holder.PutAsync($"/api/v1/citations/{id}",
+            new { description = "Mine", issueDate = "2026-11-20T14:30:00" }), HttpStatusCode.Conflict);
+        Assert.Equal("Officer off shift", lost.GetProperty("takenOver").GetProperty("reason").GetString());
+
+        // The new holder deletes it.
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/citations/{id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task AStaleSave_IsRefused_AndOnlyAChangeMovesTheVersion()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var id = await CreateCitationAsync(officer);
+        var read = await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}"));
+        var version = read.GetProperty("version").GetGuid();
+        Assert.NotEqual(Guid.Empty, version);
+        var citationNum = read.GetProperty("citationNum").GetString();
+
+        // Lock steps are not changes.
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/citations/{id}/lock")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/citations/{id}/lock/renew")).StatusCode);
+        Assert.Equal(version, (await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}"))).GetProperty("version").GetGuid());
+
+        object Save(Guid? expectedVersion, object? vehicle = null) => new
+        {
+            description = "Speeding", issueDate = "2026-11-20T14:30:00", citationNum, expectedVersion, vehicle,
+        };
+
+        // A save that changes nothing keeps the version; one that changes only the vehicle moves it.
+        Assert.Equal(version, (await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(version)))).GetProperty("version").GetGuid());
+        var moved = (await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(version, new { plateNumber = "ABC123" }))))
+            .GetProperty("version").GetGuid();
+        Assert.NotEqual(version, moved);
+        Assert.Equal(moved, (await JsonAsync(await officer.GetAsync("/api/v1/citations?pageSize=200"))).GetProperty("items").EnumerateArray()
+            .Single(c => c.GetProperty("id").GetGuid() == id).GetProperty("version").GetGuid());
+
+        // The old version again is stale: refused, nothing changed.
+        var stale = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(version)), HttpStatusCode.Conflict);
+        Assert.Equal("concurrency", Problem.Code(stale));
+        Assert.Equal("ABC123", (await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}"))).GetProperty("vehicle").GetProperty("plateNumber").GetString());
+
+        // Without a version the save is not checked.
+        await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(null)));
+    }
+
+    [Fact]
+    public async Task ADeletedCitation_IsGoneFromEveryRouteButRestore()
+    {
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor));
+        var id = await CreateCitationAsync(supervisor);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/citations/{id}")).StatusCode);
+        foreach (var route in new[]
+        {
+            $"/api/v1/citations/{id}", $"/api/v1/citations/{id}/charges", $"/api/v1/citations/{id}/incidents",
+            $"/api/v1/citations/{id}/narratives", $"/api/v1/citations/{id}/issue-check", $"/api/v1/citations/{id}/charge-statute",
+        })
+            Assert.Equal(HttpStatusCode.NotFound, (await supervisor.GetAsync(route)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await supervisor.PostAsync($"/api/v1/citations/{id}/issue")).StatusCode);
+
+        var restored = await JsonAsync(await supervisor.PostAsync($"/api/v1/citations/{id}/restore"));
+        Assert.Equal(id, restored.GetProperty("id").GetGuid());
+    }
+
+    [Fact]
+    public async Task ACitationsNarratives_AreAddedAndListed()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var id = await CreateCitationAsync(officer);
+
+        var created = await officer.PostAsync($"/api/v1/citations/{id}/narratives", new { title = "Stop", content = "Clocked at 45 in a 30." });
+        var narrative = await JsonAsync(created, HttpStatusCode.Created);
+        Assert.Equal($"/api/v1/narratives/{narrative.GetProperty("id").GetGuid()}", created.Headers.Location?.OriginalString);
+        Assert.Single((await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}/narratives"))).EnumerateArray());
+    }
+
+    [Fact]
+    public async Task AnotherAgencysCitation_IsNotFound_WithNothingOfItInTheAnswer()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        using var otherAgency = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, ApiTestHost.AgencyB));
+        var id = await CreateCitationAsync(officer);
+        var recordNumber = (await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}"))).GetProperty("recordNumber").GetInt64();
+        var save = new { description = "x", issueDate = "2026-11-20T14:30:00" };
+
+        foreach (var response in new[]
+        {
+            await otherAgency.GetAsync($"/api/v1/citations/{id}"),
+            await otherAgency.GetAsync($"/api/v1/citations/by-number/{recordNumber}"),
+            await otherAgency.GetAsync($"/api/v1/citations/{id}/charges"),
+            await otherAgency.GetAsync($"/api/v1/citations/{id}/incidents"),
+            await otherAgency.GetAsync($"/api/v1/citations/{id}/narratives"),
+            await otherAgency.GetAsync($"/api/v1/citations/{id}/issue-check"),
+            await otherAgency.GetAsync($"/api/v1/citations/{id}/charge-statute"),
+            await otherAgency.PutAsync($"/api/v1/citations/{id}", save),
+            await otherAgency.PostAsync($"/api/v1/citations/{id}/lock"),
+            await otherAgency.PostAsync($"/api/v1/citations/{id}/lock/renew"),
+            await otherAgency.DeleteAsync($"/api/v1/citations/{id}/lock"),
+            await otherAgency.PostAsync($"/api/v1/citations/{id}/lock/take-over", new { reason = "Records review" }),
+            await otherAgency.PostAsync($"/api/v1/citations/{id}/issue"),
+            await otherAgency.DeleteAsync($"/api/v1/citations/{id}"),
+            await otherAgency.PostAsync($"/api/v1/citations/{id}/restore"),
+            await otherAgency.PostAsync($"/api/v1/citations/{id}/narratives", new { title = "x", content = "y" }),
+        })
+        {
+            var text = await response.Content.ReadAsStringAsync();
+            Assert.True(response.StatusCode == HttpStatusCode.NotFound, $"{response.RequestMessage?.Method} {response.RequestMessage?.RequestUri}: {(int)response.StatusCode}: {text}");
+            Assert.DoesNotContain(id.ToString(), text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(recordNumber.ToString(), text);
+        }
+
+        Assert.DoesNotContain(id.ToString(), await (await otherAgency.GetAsync("/api/v1/citations?pageSize=200")).Content.ReadAsStringAsync(),
+            StringComparison.OrdinalIgnoreCase);
+
+        // Another agency's incident is not linked, by id or by record number, and its citations are not listed.
+        var theirIncident = await CreateIncidentAsync(otherAgency);
+        var theirNumber = (await JsonAsync(await otherAgency.GetAsync($"/api/v1/incidents/{theirIncident}"))).GetProperty("recordNumber").GetInt64();
+        Assert.Equal(HttpStatusCode.NotFound, (await officer.GetAsync($"/api/v1/incidents/{theirIncident}/citations")).StatusCode);
+        await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}",
+            new { description = "x", issueDate = "2026-11-20T14:30:00", incidentIdsToAdd = new[] { theirIncident } }), HttpStatusCode.UnprocessableEntity);
+        var linkedByNumber = await CreateCitationAsync(officer, incidentRecordNumbers: [theirNumber]);
+        Assert.Empty((await JsonAsync(await officer.GetAsync($"/api/v1/citations/{linkedByNumber}/incidents"))).EnumerateArray());
+    }
+
+    [Fact]
+    public async Task ARoleWithoutTheCitationPermissions_IsRefused()
+    {
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p is not (Permissions.CitationWrite or Permissions.CitationRead)).ToArray());
+        using var limited = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await limited.PostAsync("/api/v1/citations",
+            new { description = "Speeding", issueDate = "2026-11-20T14:30:00" }), HttpStatusCode.Forbidden)));
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await limited.GetAsync("/api/v1/citations"), HttpStatusCode.Forbidden)));
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await limited.GetAsync("/api/v1/citations/print-notices"), HttpStatusCode.Forbidden)));
+
+        // An officer may not delete a citation by default (Admin and Supervisor may).
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var id = await CreateCitationAsync(officer);
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await officer.DeleteAsync($"/api/v1/citations/{id}"), HttpStatusCode.Forbidden)));
+        Assert.Equal(HttpStatusCode.OK, (await officer.GetAsync($"/api/v1/citations/{id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task OpenApiDocument_DescribesTheCitationRoutes_TheTimeOnTheClock_AndTheFlagsByName()
+    {
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var document = await JsonAsync(await client.GetAsync("/api/v1/openapi.json"));
+        var paths = document.GetProperty("paths");
+
+        foreach (var path in new[]
+        {
+            "/api/v1/citations", "/api/v1/citations/{id}", "/api/v1/citations/by-number/{recordNumber}", "/api/v1/citations/{id}/restore",
+            "/api/v1/citations/{id}/issue", "/api/v1/citations/{id}/issue-check", "/api/v1/citations/{id}/charge-statute",
+            "/api/v1/citations/print-notices", "/api/v1/citations/{id}/lock", "/api/v1/citations/{id}/lock/renew",
+            "/api/v1/citations/{id}/lock/take-over", "/api/v1/citations/{id}/charges", "/api/v1/citations/{id}/incidents",
+            "/api/v1/citations/{id}/narratives", "/api/v1/incidents/{id}/citations",
+        })
+            Assert.True(paths.TryGetProperty(path, out _), path);
+
+        var schemas = document.GetProperty("components").GetProperty("schemas");
+        foreach (var (schema, property) in new[]
+        {
+            ("CreateCitationRequest", "issueDate"), ("UpdateCitationRequest", "issueDate"),
+            ("CitationOffenseDetailsRequest", "courtAppearanceDateTime"), ("CitationDto", "issueDate"),
+        })
+        {
+            var field = schemas.GetProperty(schema).GetProperty("properties").GetProperty(property);
+            Assert.False(field.TryGetProperty("format", out _), $"{schema}.{property}: {field.GetRawText()}");
+            Assert.True(field.TryGetProperty("pattern", out _), $"{schema}.{property}: {field.GetRawText()}");
+        }
+
+        Assert.Contains(schemas.GetProperty("ViolationFlagKey").GetProperty("enum").EnumerateArray(),
+            value => value.GetString() == "UnreasonableForConditions");
+    }
+}

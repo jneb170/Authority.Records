@@ -557,3 +557,156 @@ public sealed record NameSnapshotRequest(
 
 /// <summary>A narrative to add to an arrest or a citation (they have no supplements).</summary>
 public sealed record CreateRecordNarrativeRequest(string? Title, string? Content);
+
+/// <summary>
+/// <see cref="WallClockDateTimeJsonConverter"/> for a field that may be left out or null: a court appearance not yet
+/// set. A value is the time on the clock with no offset or <c>Z</c>, as there.
+/// </summary>
+public sealed class NullableWallClockDateTimeJsonConverter : JsonConverter<DateTime?>
+{
+    private static readonly WallClockDateTimeJsonConverter Inner = new();
+
+    public override DateTime? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        reader.TokenType == JsonTokenType.Null ? null : Inner.Read(ref reader, typeof(DateTime), options);
+
+    public override void Write(Utf8JsonWriter writer, DateTime? value, JsonSerializerOptions options)
+    {
+        if (value is { } time)
+            Inner.Write(writer, time, options);
+        else
+            writer.WriteNullValue();
+    }
+}
+
+/// <summary>
+/// A new citation, as the Citation create page sends it. <c>issueDate</c> is the time on the clock in
+/// <c>entryTimeZoneId</c> (an IANA id such as <c>America/Chicago</c>; left out, the agency's zone).
+/// </summary>
+/// <param name="IncidentRecordNumbers">The incidents the citation is linked to, by record number (every incident read
+/// carries it). One the caller cannot read is left unlinked.</param>
+/// <param name="CitationNum">The citation number; left out or blank, the agency's citation number format gives one.</param>
+/// <param name="IssueDateChoice">For a time that happened twice as the clocks went back: 0 the second (standard time), 1 the first (daylight time). Left out, such a time is a 400.</param>
+/// <param name="IssueTimeUnknown">Only the date is known; the time of day is not.</param>
+public sealed record CreateCitationRequest(
+    [property: JsonConverter(typeof(WallClockDateTimeJsonConverter))] DateTime IssueDate,
+    string? Description = null,
+    IReadOnlyList<long>? IncidentRecordNumbers = null,
+    string? CitationNum = null,
+    string? EntryTimeZoneId = null,
+    Modules.Records.Domain.Common.AmbiguousTimeChoice? IssueDateChoice = null,
+    bool IssueTimeUnknown = false)
+{
+    public Modules.Records.Application.Citations.Commands.CreateCitation.CreateCitationCommand ToCommand() => new(
+        Description ?? string.Empty, IssueDate, IncidentRecordNumbers ?? [], CitationNum ?? string.Empty,
+        EntryTimeZoneId, IssueDateChoice, IssueTimeUnknown);
+}
+
+/// <summary>
+/// A save of the citation page, sent while holding the citation's lock (a draft no one holds may be saved without it).
+/// Like the page's Save it replaces every field it carries: a field or block left out is cleared, except
+/// <c>violationFlags</c>, which left out keeps the flags as they are (an empty list clears them). Incidents and charges
+/// are linked and unlinked by the lists to add and remove. <c>issueDate</c> and the court appearance are the time on
+/// the clock in <c>entryTimeZoneId</c>; sent back as a read returned them, the citation keeps its times and zones.
+/// </summary>
+/// <param name="DefendantNameId">The defendant's name record. Changed, and with no <c>atTimeOfName</c>, the snapshot is copied from it.</param>
+/// <param name="AtTimeOfName">The defendant as they were at the citation. Left out, it is copied from the linked name
+/// when the name changes or the citation has none yet, and otherwise kept.</param>
+/// <param name="TexasDetails">The Texas citation form's docket and page number. Ignored, and kept as stored, for an agency
+/// outside Texas.</param>
+/// <param name="Vehicle">The vehicle as the citation records it. Left out, it is removed.</param>
+/// <param name="ViolationFlags">The officer-ticked violation boxes, by name, replacing the ticked set. Left out, unchanged.</param>
+/// <param name="IssueDateChoice">For a time that happened twice as the clocks went back: 0 the second (standard time), 1 the first (daylight time).</param>
+/// <param name="ExpectedVersion">The <c>version</c> the citation was read with. A save over a newer version is a 409
+/// <c>concurrency</c>; left out, the save is not checked.</param>
+public sealed record UpdateCitationRequest(
+    [property: JsonConverter(typeof(WallClockDateTimeJsonConverter))] DateTime IssueDate,
+    string? Description = null,
+    Guid? DefendantNameId = null,
+    Guid? CourtId = null,
+    string? CitationNum = null,
+    Guid? LocationId = null,
+    NameSnapshotRequest? AtTimeOfName = null,
+    CitationOfficerProfileInput? OfficerProfile = null,
+    CitationTexasDetailsInput? TexasDetails = null,
+    CitationVehicleRequest? Vehicle = null,
+    CitationOffenseDetailsRequest? OffenseDetails = null,
+    IReadOnlyList<Modules.Records.Domain.Common.Violations.ViolationFlagKey>? ViolationFlags = null,
+    IReadOnlyList<Guid>? IncidentIdsToAdd = null,
+    IReadOnlyList<Guid>? IncidentIdsToRemove = null,
+    IReadOnlyList<Guid>? ChargeIdsToAdd = null,
+    IReadOnlyList<Guid>? ChargeIdsToRemove = null,
+    string? EntryTimeZoneId = null,
+    Modules.Records.Domain.Common.AmbiguousTimeChoice? IssueDateChoice = null,
+    Guid? ExpectedVersion = null)
+{
+    /// <param name="socialSecurityNumber">The snapshot's number to store: the one sent, or the stored one its mask stood for.</param>
+    public Modules.Records.Application.Citations.Commands.SaveCitationPage.SaveCitationPageCommand ToCommand(Guid citationId, string? socialSecurityNumber) => new(
+        citationId, DefendantNameId, Description ?? string.Empty, IssueDate, CourtId, CitationNum ?? string.Empty, LocationId,
+        AtTimeOfName?.ToInput(socialSecurityNumber), OfficerProfile, TexasDetails, Vehicle?.ToInput(), OffenseDetails?.ToInput(),
+        ViolationFlags, IncidentIdsToAdd, IncidentIdsToRemove, ChargeIdsToAdd, ChargeIdsToRemove,
+        EntryTimeZoneId, IssueDateChoice, ExpectedVersion);
+}
+
+/// <summary>
+/// The vehicle as a citation records it, the same fields a read returns in <c>vehicle</c>. Roadmap 1.9 links it to the
+/// vehicle index; a field it adds will be optional, so a body without it stays valid.
+/// </summary>
+/// <param name="PlateStateId">An active item of the agency's State picklist.</param>
+public sealed record CitationVehicleRequest(
+    string? PlateNumber = null,
+    Guid? PlateStateId = null,
+    int? PlateYear = null,
+    int? ModelYear = null,
+    string? Make = null,
+    string? Style = null,
+    string? Color = null,
+    bool IsCommercial = false,
+    bool CarriesHazardousMaterial = false)
+{
+    public CitationVehicleInput ToInput() => new(
+        PlateNumber, PlateStateId, PlateYear, ModelYear, Make, Style, Color, IsCommercial, CarriesHazardousMaterial);
+}
+
+/// <summary>
+/// The offense on a citation: the violation, the court appearance and the signatures. The picklist fields are active
+/// items of the agency's ViolationSourceType, ViolationGroup and SpeedBand picklists; the appearance's place is a
+/// location in the jurisdiction.
+/// </summary>
+/// <param name="CourtAppearanceDateTime">The time on the clock in the save's <c>entryTimeZoneId</c> (else the agency's
+/// zone), with no offset. Sent back as a read returned it, the appearance keeps its own zone.</param>
+/// <param name="AffidavitSignedDate">A calendar date (<c>2026-11-20</c>).</param>
+/// <param name="DefendantDemandedEarlierHearing">Kept only where the agency's state lets the demand lift the minimum days to
+/// the appearance (Texas); elsewhere it is stored as false.</param>
+public sealed record CitationOffenseDetailsRequest(
+    Guid? ViolationSourceTypeId = null,
+    string? ViolationSection = null,
+    Guid? ViolationGroupId = null,
+    string? PrimaryViolationDescription = null,
+    int? SpeedMph = null,
+    int? ZoneMph = null,
+    Guid? SpeedBandId = null,
+    string? NarrativeOtherViolations = null,
+    string? OccurredAtText = null,
+    [property: JsonConverter(typeof(NullableWallClockDateTimeJsonConverter))] DateTime? CourtAppearanceDateTime = null,
+    Guid? CourtAppearanceLocationId = null,
+    [property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? AffidavitSignedDate = null,
+    string? ComplainantSignatureText = null,
+    string? DefendantSignatureText = null,
+    string? AcceptedBondNotes = null,
+    string? ReceiptNumber = null,
+    bool DefendantDemandedEarlierHearing = false)
+{
+    public CitationOffenseDetailsInput ToInput() => new(
+        ViolationSourceTypeId, ViolationSection, ViolationGroupId, PrimaryViolationDescription, SpeedMph, ZoneMph, SpeedBandId,
+        NarrativeOtherViolations, OccurredAtText, CourtAppearanceDateTime, CourtAppearanceLocationId, AffidavitSignedDate,
+        ComplainantSignatureText, DefendantSignatureText, AcceptedBondNotes, ReceiptNumber, DefendantDemandedEarlierHearing);
+}
+
+/// <summary>
+/// What the issue rule says of a citation now: <c>problems</c> keep it from being issued (for an issued citation, what
+/// the law requires that it lacks today, which prints it as not valid); <c>warnings</c> do not (an issued citation's
+/// appearance sooner than the state's floor). Each has a stable <c>code</c> and a message for the user.
+/// </summary>
+public sealed record CitationIssueCheckResponse(
+    IReadOnlyList<Modules.Records.Domain.Common.CitationIssueProblem> Problems,
+    IReadOnlyList<Modules.Records.Domain.Common.CitationIssueProblem> Warnings);

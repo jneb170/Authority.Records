@@ -32,7 +32,9 @@ namespace Modules.Records.UI.Api;
 /// (<c>concurrency</c>), or a name create or edit stopped by the duplicate check (<c>name.possible-duplicate</c>,
 /// or <c>name.duplicate-blocked</c> when the existing record has to be used), with the <c>matches</c>.</description></item>
 /// <item><term>422</term><description>Any other domain rule refusal (the domain's code, e.g.
-/// <c>incident.narrative.closed</c>), or a refusal the application layer raised with a message for the user.</description></item>
+/// <c>incident.narrative.closed</c>), or a refusal the application layer raised with a message for the user. A citation
+/// that cannot be issued yet is <c>citation.issue.incomplete</c>, with the <c>problems</c> that block it (each a
+/// <c>code</c> and a <c>message</c>).</description></item>
 /// <item><term>429</term><description>The per-visitor demo quota (<c>demo-limit</c>) or the sign-in rate limit
 /// (<c>rate-limited</c>).</description></item>
 /// <item><term>500</term><description>Anything else (<c>server-error</c>), logged with the trace id.</description></item>
@@ -137,6 +139,11 @@ public static class ApiProblems
         // (A takeover the agency's LockTakeoverRoles does not allow is an UnauthorizedAccessException: a 403.)
         DomainException { Code: LockTakeoverConflictCode } lost =>
             Problem(StatusCodes.Status409Conflict, lost.Code, "Record lock", lost.Message),
+
+        // What keeps a citation from being issued, as the page lists it (spec decision 11).
+        CitationNotReadyToIssueException incomplete => Problem(StatusCodes.Status422UnprocessableEntity, incomplete.Code,
+            "Citation not ready to issue", incomplete.Message,
+            new Dictionary<string, object?> { ["problems"] = incomplete.Problems }),
 
         AggregateDomainException many => Problem(StatusCodes.Status422UnprocessableEntity, many.Code, "Refused",
             string.Join(" ", many.Errors.Select(e => e.Message))),
