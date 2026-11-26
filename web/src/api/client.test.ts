@@ -1,0 +1,54 @@
+import { api, forgetAntiforgeryToken, unwrap } from './client';
+import { ApiProblem } from './problems';
+import { sessionEvents } from '../auth/sessionEvents';
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': status >= 400 ? 'application/problem+json' : 'application/json' },
+  });
+
+describe('unwrap', () => {
+  let me: string;
+  let antiforgeryFailures: number;
+  const sent: Request[] = [];
+
+  beforeEach(() => {
+    me = 'user-1';
+    antiforgeryFailures = 1;
+    sent.length = 0;
+    forgetAntiforgeryToken();
+    sessionEvents.setUser('user-1');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const request = input instanceof Request ? input : new Request(new URL(String(input), 'http://localhost'));
+        const path = new URL(request.url, 'http://localhost').pathname;
+        if (path === '/api/v1/auth/antiforgery')
+          return json(200, { headerName: 'RequestVerificationToken', requestToken: `t-${sent.length}` });
+        if (path === '/api/v1/auth/me') return json(200, { userId: me });
+        sent.push(request);
+        if (antiforgeryFailures-- > 0) return json(400, { code: 'antiforgery', status: 400 });
+        return new Response(null, { status: 204 });
+      }),
+    );
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('sends the antiforgery token on unsafe methods and retries once after an antiforgery refusal for the same user', async () => {
+    await unwrap(() => api.POST('/api/v1/incidents/{id}/lock', { params: { path: { id: 'a' } } }));
+    expect(sent).toHaveLength(2);
+    expect(sent[0]?.headers.get('RequestVerificationToken')).toBeTruthy();
+  });
+
+  it('never replays the request when another user signed in meanwhile', async () => {
+    me = 'user-2';
+    const onSignedOut = vi.fn();
+    sessionEvents.connect({ onSignedOut, onSignedInElsewhere: () => {} });
+    await expect(
+      unwrap(() => api.POST('/api/v1/incidents/{id}/lock', { params: { path: { id: 'a' } } })),
+    ).rejects.toBeInstanceOf(ApiProblem);
+    expect(sent).toHaveLength(1);
+    expect(onSignedOut).toHaveBeenCalled();
+  });
+});

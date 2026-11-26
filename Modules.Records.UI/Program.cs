@@ -189,6 +189,7 @@ app.MapRazorPages();
 app.MapMugshotEndpoints();
 app.MapRecordsApi();
 app.MapRecordsHealthChecks();
+app.MapWebApp();
 app.MapRazorComponents<Modules.Records.UI.App>()
     .AddInteractiveServerRenderMode();
 

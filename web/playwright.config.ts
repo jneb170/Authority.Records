@@ -1,0 +1,23 @@
+// End-to-end tests of the React app against the real, published host (scripts/run-local-demo.sh): the same
+// production-equivalent instance the demo checks use. Start it first, then `npm run e2e` (E2E_BASE overrides
+// http://127.0.0.1:8080). See .claude/skills/frontend-conventions/SKILL.md, "Testing a screen".
+import { defineConfig, devices } from '@playwright/test';
+
+export default defineConfig({
+  testDir: './e2e',
+  timeout: 60_000,
+  expect: { timeout: 10_000 },
+  fullyParallel: false,
+  workers: 1,
+  retries: process.env.CI ? 1 : 0,
+  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
+  use: {
+    baseURL: process.env.E2E_BASE ?? 'http://127.0.0.1:8080',
+    trace: 'off',
+    screenshot: 'only-on-failure',
+  },
+  projects: [
+    { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } } },
+    { name: 'phone', use: { ...devices['Pixel 7'] }, testMatch: /layout\.spec\.ts/ },
+  ],
+});

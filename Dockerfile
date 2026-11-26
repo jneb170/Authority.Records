@@ -4,6 +4,17 @@
 # Built and pushed to GHCR by .github/workflows/deploy.yml and run on the AWS
 # Lightsail instance via deploy/aws/docker-compose.yml.
 
+# ── Front end ────────────────────────────────────────────────────────────────
+# The React app in web/ (Documents/specs/frontend-shell.md), built into the UI project's wwwroot/app/ and served at
+# /app/ by the .NET host. Node is pinned to a minor version, like the SDK image below.
+FROM node:22.23-bookworm-slim AS web
+WORKDIR /src/web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/ ./
+RUN mkdir -p ../Modules.Records.UI/wwwroot && npm run build \
+ && test -f ../Modules.Records.UI/wwwroot/app/index.html
+
 # ── Build ────────────────────────────────────────────────────────────────────
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
@@ -21,6 +32,8 @@ COPY Modules.Records.Domain/      Modules.Records.Domain/
 COPY Modules.Records.Application/ Modules.Records.Application/
 COPY Shared.Infrastructure/       Shared.Infrastructure/
 COPY Modules.Records.UI/          Modules.Records.UI/
+# The built React app, before publish, so it ships as ordinary static web assets.
+COPY --from=web /src/Modules.Records.UI/wwwroot/app/ Modules.Records.UI/wwwroot/app/
 # Charge catalog files the UI project links into its output (SeedData/) for the demo
 # seeder and the Test Data page: the per-state charge seeds and the Texas DPS offense code list.
 COPY Documents/charges.*.json     Documents/
@@ -31,6 +44,9 @@ RUN dotnet publish Modules.Records.UI/Modules.Records.UI.csproj \
 # button, form or map works (see RequiresAspNetWebAssets in Modules.Records.UI.csproj).
 RUN test -f /app/publish/wwwroot/_framework/blazor.server.js \
  || { echo "ERROR: wwwroot/_framework/blazor.server.js missing from publish output" >&2; exit 1; }
+# Fail the build if the React app is missing: /app/ would be a 404.
+RUN test -f /app/publish/wwwroot/app/index.html \
+ || { echo "ERROR: wwwroot/app/index.html (the React app) missing from publish output" >&2; exit 1; }
 
 # ── Runtime ──────────────────────────────────────────────────────────────────
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime

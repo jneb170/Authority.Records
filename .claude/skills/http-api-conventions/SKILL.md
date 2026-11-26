@@ -1,6 +1,6 @@
 ---
 name: http-api-conventions
-description: How the Authority.Records HTTP API (/api/v1, roadmap 1.25) is built - authentication with the web app's cookie and second factor, antiforgery on unsafe methods, the permission checks it reuses from the MediatR requests (and where an endpoint must not add its own), tenant and agency taken from the signed-in principal outside a Blazor circuit, problem-details errors and their codes, the validation error shape, record locks over HTTP, paging, versioning, the OpenAPI document and future TypeScript types, and how an endpoint is tested against the real host. Use whenever a task adds, changes, removes or reviews an endpoint under Modules.Records.UI/Api, a request or response contract in ApiContracts.cs, an error code in ApiProblems, the OpenAPI document, or a test in Modules.Records.UI.Tests/Api; when a MediatR request is about to be exposed over HTTP; or when someone asks how a client, field app, CAD interface or the planned React front end talks to the server.
+description: How the Authority.Records HTTP API (/api/v1, roadmap 1.25) is built - authentication with the web app's cookie and second factor, antiforgery on unsafe methods, the permission checks it reuses from the MediatR requests (and where an endpoint must not add its own), tenant and agency taken from the signed-in principal outside a Blazor circuit, problem-details errors and their codes, the validation error shape, record locks over HTTP, paging, versioning, the OpenAPI document and the TypeScript types generated from its committed snapshot, and how an endpoint is tested against the real host. Use whenever a task adds, changes, removes or reviews an endpoint under Modules.Records.UI/Api, a request or response contract in ApiContracts.cs, an error code in ApiProblems, the OpenAPI document, or a test in Modules.Records.UI.Tests/Api; when a MediatR request is about to be exposed over HTTP; or when someone asks how a client, field app, CAD interface or the planned React front end talks to the server.
 ---
 
 # HTTP API conventions
@@ -46,7 +46,7 @@ Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, 
   API request from a session without one, except the routes in
   `AuthApiEndpoints.SecondFactorExemptPaths`.
 - **Signed in by default.** `MapRecordsApi` puts `.RequireAuthorization()` on the whole
-  group. Only the sign-in routes (`antiforgery`, `sign-in`, `sign-in/mfa`, `sign-out`) are
+  group. Only the sign-in routes (`antiforgery`, `options`, `sign-in`, `sign-in/mfa`, `sign-out`) are
   `.AllowAnonymous()`; a new anonymous route needs a reason that holds up in a CJIS review.
 - **Never a redirect.** Under `/api` the cookie answers 401 or 403 instead of sending the
   sign-in page (`ConfigureCookieForApi`), and `ApiErrorMiddleware` gives the body.
@@ -215,10 +215,19 @@ treat as an unknown 4xx is not breaking.
 - Signed-in users only, unless `Api:OpenApiAnonymous` is set (`ApiOptions.cs`; on in the
   committed Development settings for local tooling, never on the demo or an agency's
   server).
-- **TypeScript types are not generated yet.** When the front-end shell (decision D0)
-  starts, generate them from this document in the front-end build, so a renamed C#
-  record breaks that build rather than production. Update this section with the tool and
-  the command when that exists.
+- **TypeScript types come from a committed snapshot.** `web/openapi/v1.json` is the document, normalised (keys
+  sorted, no `servers`); `OpenApiSnapshotTests` fails when the live document differs. **Every PR that changes a
+  route, a parameter or a contract regenerates it** with
+  `UPDATE_OPENAPI_SNAPSHOT=1 dotnet test ./Modules.Records.UI.Tests/Modules.Records.UI.Tests.csproj -c Release --filter "FullyQualifiedName~OpenApiSnapshotTests"`
+  and commits it, and regenerates it again after merging `master` (never hand-merge it). The React build turns it
+  into `web/src/api/schema.gen.ts` (`npm run gen:api`), so `npm run typecheck` in `web/` shows every screen the
+  change affects (`.claude/skills/frontend-conventions/SKILL.md`).
+- **Declare what a route returns.** A handler that returns `IResult` has no response schema unless the route says
+  `.Produces<T>()` (`AuthApiEndpoints`, `IncidentApiEndpoints` get and save); without it the client's type is
+  `never`. Numbers are described as numbers only (the schema transformer in `RecordsApi.AddRecordsApi`), although
+  the server still reads a number sent as a string.
+- **Client settings.** A setting a screen needs (a timeout, a format, a required-field list) is added to
+  `GetClientSettingsQuery`, read by `GET /api/v1/agency/settings`, with its code default, not given its own route.
 
 ## Testing
 

@@ -1,0 +1,84 @@
+// Wall-clock times in an IANA zone, for entering and showing instants as the record's zone sees them (#134). The API
+// takes an instant with its offset plus the zone id (UpdateIncidentRequest.OccurredOn, OccurredOnTimeZoneId). Times
+// in the hour a clock change repeats or skips are handled by the agency's settings (AmbiguousLocalTime,
+// NonexistentLocalTime; LocalTimeEntryModes.cs), never by a hard-coded rule.
+
+/** The zone's offset from UTC, in minutes, at an instant. */
+export function offsetMinutes(timeZone: string, instant: number): number {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'longOffset' }).formatToParts(instant);
+  const name = parts.find((p) => p.type === 'timeZoneName')?.value ?? 'GMT';
+  const match = /GMT([+-])(\d{2}):?(\d{2})?/.exec(name);
+  if (!match) return 0;
+  const minutes = Number(match[2]) * 60 + Number(match[3] ?? 0);
+  return match[1] === '-' ? -minutes : minutes;
+}
+
+/** "2026-11-26T13:40" (as a datetime-local input gives it) for an instant in a zone. */
+export function toLocalInput(instant: number, timeZone: string): string {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(instant)
+      .map((p) => [p.type, p.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+}
+
+export type LocalTimeResult =
+  | { kind: 'exact'; instant: number; offset: number }
+  | { kind: 'ambiguous'; earlier: { instant: number; offset: number }; later: { instant: number; offset: number } }
+  | { kind: 'nonexistent'; shifted: { instant: number; offset: number } };
+
+/** Every instant at which the zone's clock reads `local` ("YYYY-MM-DDTHH:mm"). */
+export function resolveLocal(local: string, timeZone: string): LocalTimeResult | undefined {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(local);
+  if (!match) return undefined;
+  const [, y, mo, d, h, mi] = match.map(Number) as [number, number, number, number, number, number];
+  const wall = Date.UTC(y, mo - 1, d, h, mi);
+  // The two offsets in force within a day either side cover any clock change.
+  const candidates = new Set([offsetMinutes(timeZone, wall - 86_400_000), offsetMinutes(timeZone, wall + 86_400_000)]);
+  const hits = [...candidates]
+    .map((offset) => ({ instant: wall - offset * 60_000, offset }))
+    .filter((c) => offsetMinutes(timeZone, c.instant) === c.offset)
+    .sort((a, b) => a.instant - b.instant);
+  if (hits.length === 1) return { kind: 'exact', ...(hits[0] as { instant: number; offset: number }) };
+  if (hits.length === 2)
+    return {
+      kind: 'ambiguous',
+      earlier: hits[0] as { instant: number; offset: number },
+      later: hits[1] as { instant: number; offset: number },
+    };
+  // In the skipped hour: the same wall time read with the offset before the gap lands after it.
+  const before = offsetMinutes(timeZone, wall - 86_400_000);
+  const instant = wall - before * 60_000;
+  return { kind: 'nonexistent', shifted: { instant, offset: offsetMinutes(timeZone, instant) } };
+}
+
+/** An instant as ISO 8601 with the given offset: "2026-11-26T13:40:00-06:00". */
+export function toOffsetIso(instant: number, offset: number): string {
+  const local = new Date(instant + offset * 60_000).toISOString().slice(0, 19);
+  const sign = offset < 0 ? '-' : '+';
+  const abs = Math.abs(offset);
+  return `${local}${sign}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`;
+}
+
+/** An instant for display in a zone, with the agency's 12- or 24-hour clock and the zone's abbreviation. */
+export function formatInstant(instant: number, timeZone: string, timeDisplayFormat: string): string {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: timeDisplayFormat === '12h' ? 'h12' : 'h23',
+    timeZoneName: 'short',
+  }).format(instant);
+}

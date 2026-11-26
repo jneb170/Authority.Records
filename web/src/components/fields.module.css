@@ -116,3 +116,10 @@
 .option[data-selected] {
   font-weight: 600;
 }
+
+/* Read mode: the value stays selectable and in the tab order, but looks like text on a quiet ground. */
+.control[readonly] {
+  border-color: var(--color-border);
+  background: var(--color-surface-sunken);
+  box-shadow: none;
+}

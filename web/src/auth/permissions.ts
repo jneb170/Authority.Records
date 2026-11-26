@@ -1,0 +1,25 @@
+// Permission names as the server declares them (Modules.Records.Application/Abstractions/Permissions.cs).
+// The UI uses them only to hide what the server would refuse; the server still decides (a 403 is handled anyway).
+export const Permissions = {
+  recordsRead: 'records.read',
+  incidentRead: 'incident.read',
+  incidentWrite: 'incident.write',
+  caseRead: 'case.read',
+  arrestRead: 'arrest.read',
+  citationRead: 'citation.read',
+  nameRead: 'name.read',
+  nameMerge: 'name.merge',
+  locationRead: 'location.read',
+  adminPicklists: 'admin.picklists',
+  adminCharges: 'admin.charges',
+  chargeSeed: 'charge.seed',
+  adminConfig: 'admin.config',
+  adminMaintenance: 'admin.maintenance',
+  adminAgencies: 'admin.agencies',
+  adminUsers: 'admin.users',
+  adminRoles: 'admin.roles',
+  adminNameIndex: 'admin.name-index',
+  auditRead: 'audit.read',
+  superJurisdictions: 'super.jurisdictions',
+  superAuditRead: 'super.audit-read',
+} as const;
