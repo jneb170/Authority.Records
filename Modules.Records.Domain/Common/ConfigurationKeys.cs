@@ -68,6 +68,11 @@ public static class ConfigurationKeys
     public const string MapStartCoordinates = "MapStartCoordinates";
 
     /// <summary>
+    /// Fallback for <see cref="MapStartCoordinates"/>: the geographic center of the contiguous United States.
+    /// </summary>
+    public const string DefaultMapStartCoordinates = "39.8283,-98.5795";
+
+    /// <summary>
     /// How long (in whole seconds) a pessimistic record lock is held before it is
     /// considered expired. Governs both lock acquisition (whether another user may
     /// take over a stale lock) and the background lock-cleanup sweep. Stored as a
@@ -169,11 +174,33 @@ public static class ConfigurationKeys
     public const string DefaultAgencyState = UsStates.Texas;
 
     /// <summary>
+    /// The agency's Originating Agency Identifier (ORI), NIBRS data element 1: nine characters,
+    /// capital letters and digits, the first two the state's code (FBI error 059). Every NIBRS
+    /// segment carries it. No default: until it is set, the NIBRS check reports error 101 on
+    /// every incident. Stored in capitals (see <see cref="NibrsSettings.NormalizeOri"/>).
+    /// </summary>
+    public const string AgencyOri = "AgencyOri";
+
+    /// <summary>
+    /// Whether the agency reports NIBRS data element 2A, Cargo Theft: "Yes" (default) or "No".
+    /// The element is optional for an agency, but once it reports it, every Administrative Segment
+    /// carries it (segment length 88 rather than 87), so the incident screen asks the question for
+    /// the offenses it applies to (FBI errors 119 and 122). Switching it off after reports were
+    /// accepted with it changes the segment length the state program expects: agree it with the
+    /// state program first.
+    /// </summary>
+    public const string NibrsReportsCargoTheft = "NibrsReportsCargoTheft";
+
+    public const string DefaultNibrsReportsCargoTheft = NibrsSettings.Yes;
+
+    /// <summary>
     /// Age from which a person is prosecuted as an adult: anyone younger on the offense date is a
     /// juvenile, and documents carrying their information say so. A whole number from
-    /// <see cref="MinAdultCriminalAge"/> to <see cref="MaxAdultCriminalAge"/>; defaults to the
-    /// state's age (<see cref="StateProfile.DefaultAdultCriminalAge"/>: 17 in Texas, otherwise 18)
-    /// when unset or invalid. Set it when the state's law differs or changes.
+    /// <see cref="MinAdultCriminalAge"/> to <see cref="MaxAdultCriminalAge"/>, never under the state's legal age
+    /// where <see cref="StateProfile.LegalAdultCriminalAge"/> knows it (17 in Texas): the set command refuses a lower
+    /// value, and a lower value stored earlier is read as the state's age. Defaults to the state's age
+    /// (<see cref="StateProfile.DefaultAdultCriminalAge"/>: 17 in Texas, otherwise 18) when unset or invalid. Set it
+    /// when the state's law differs or changes.
     /// </summary>
     public const string AdultCriminalAge = "AdultCriminalAge";
 
@@ -277,6 +304,9 @@ public static class ConfigurationKeys
     /// </summary>
     public const string CaseSolvabilityThreshold = "CaseSolvabilityThreshold";
 
+    /// <summary>Fallback for <see cref="CaseSolvabilityThreshold"/>: 0, which turns the threshold off.</summary>
+    public const int DefaultCaseSolvabilityThreshold = 0;
+
     /// <summary>
     /// Who approves suspending or closing a case. One of <see cref="CaseClosureApprovalModes"/>:
     /// "Supervisor" (default) means the investigator asks and a supervisor who is not working the
@@ -300,6 +330,9 @@ public static class ConfigurationKeys
     /// receiving office's own rule, not the statutory release periods, so the agency sets it.
     /// </summary>
     public const string CaseFilingInCustodyDays = "CaseFilingInCustodyDays";
+
+    /// <summary>Fallback for <see cref="CaseFilingInCustodyDays"/>: 0, which shows the days in custody without flagging any.</summary>
+    public const int DefaultCaseFilingInCustodyDays = 0;
 
     /// <summary>
     /// Which citation elements, beyond the ones the law requires, must be filled in before a citation
@@ -357,6 +390,29 @@ public static class ConfigurationKeys
     /// when unset or invalid.
     /// </summary>
     public const string IncidentRequiredFields = "IncidentRequiredFields";
+
+    /// <summary>
+    /// Which report types need a supervisor's approval before they become part of the record (roadmap 1.1): a
+    /// comma-separated list of <see cref="ReportApprovalTypes"/> (Incident, Supplement, Arrest), or "None". Unset
+    /// or holding an unknown type means <see cref="ReportApprovalTypes.Default"/>, every incident report and its
+    /// supplements. Where incidents need approval a report leaves Draft only when a reviewer approves it.
+    /// </summary>
+    public const string ReportApprovalRequired = "ReportApprovalRequired";
+
+    /// <summary>
+    /// Whether a reviewer may approve a report they wrote or changed. One of <see cref="ReportApprovalModes"/>:
+    /// "Supervisor" (default) means someone who did not write or change the report approves it; "SelfApproval"
+    /// lets an author who holds the approve permission approve it, recorded as a self-approval. Who may approve
+    /// at all is the <c>incident.approve</c> permission, set per role on the Roles page.
+    /// </summary>
+    public const string ReportApprovalMode = "ReportApprovalMode";
+
+    /// <summary>
+    /// What NIBRS errors found by the incident check do to an approval. One of
+    /// <see cref="ReportApprovalNibrsModes"/>: "Warn" (default) shows and records them; "Block" refuses the
+    /// approval until they are fixed. Findings never stop a submission.
+    /// </summary>
+    public const string ReportApprovalNibrsErrors = "ReportApprovalNibrsErrors";
 
     // ---- Prints and exports (1.7) ----
 

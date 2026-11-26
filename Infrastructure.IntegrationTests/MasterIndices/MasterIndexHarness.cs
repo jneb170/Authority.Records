@@ -40,6 +40,9 @@ public abstract class MasterIndexHarness : IDisposable
     /// <summary>Display names the user lookup returns, by user id; empty unless a test fills it.</summary>
     protected readonly Dictionary<Guid, string> UserNames = new();
 
+    /// <summary>Files the mugshot storage holds (photos, the print logo), by storage key.</summary>
+    protected readonly MemoryFileStorage StoredFiles = new();
+
     private readonly SqliteConnection _connection;
     private readonly Actor _actor = new();
     protected readonly ServiceProvider Provider;
@@ -68,11 +71,15 @@ public abstract class MasterIndexHarness : IDisposable
         services.AddScoped<ArrestFactory>(); // CreateArrestHandler needs it; AddApplication() doesn't register domain factories
         services.AddSingleton<IUserLookupService>(new TestUserNames(UserNames));
         services.AddSingleton<ICaseAssigneeDirectory>(new NoCaseAssignees()); // OpenCaseCommand needs one
+        services.AddSingleton<IMugshotStorageService>(StoredFiles); // the record prints read the agency's logo
 
         Provider = services.BuildServiceProvider();
 
         using var scope = Provider.CreateScope();
-        scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreated();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.Database.EnsureCreated();
+        // Reports here open directly, as before report review (roadmap 1.1).
+        TestReportApproval.OpenReportsWithoutReview(db, JurisdictionId, AgencyA, AgencyB);
     }
 
     protected void ActAs(Guid userId, Guid agencyId)
@@ -259,6 +266,28 @@ public abstract class MasterIndexHarness : IDisposable
             Task.FromResult<IReadOnlyList<CaseAssigneeDto>>([]);
         public Task<bool> CanHoldCasesAsync(Guid userId, Guid agencyId, CancellationToken cancellationToken = default) =>
             Task.FromResult(false);
+    }
+
+    protected sealed class MemoryFileStorage : IMugshotStorageService
+    {
+        public Dictionary<string, byte[]> Files { get; } = [];
+
+        public Task<MugshotStorageSaveResult> SaveAsync(Guid jurisdictionId, Guid mugshotId, byte[] content, string fileName,
+            string contentType, CancellationToken cancellationToken)
+        {
+            var key = $"{jurisdictionId:N}/{mugshotId:N}{Path.GetExtension(fileName)}";
+            Files[key] = content;
+            return Task.FromResult(new MugshotStorageSaveResult(key, content.LongLength));
+        }
+
+        public Task<Stream?> OpenReadAsync(string storagePath, CancellationToken cancellationToken) =>
+            Task.FromResult<Stream?>(Files.TryGetValue(storagePath, out var bytes) ? new MemoryStream(bytes) : null);
+
+        public Task DeleteAsync(string storagePath, CancellationToken cancellationToken)
+        {
+            Files.Remove(storagePath);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class PermissionSetUser(IReadOnlySet<string> held) : ICurrentUserContext

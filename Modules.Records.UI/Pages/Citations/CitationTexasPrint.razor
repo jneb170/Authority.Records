@@ -35,7 +35,11 @@ else
         <span class="pdf-hint">The Print dialog lists your available printers and a “Save as PDF” option.</span>
     </div>
 
-    <iframe class="pdf-frame" src="@ViewUrl" title="Citation #@RecordNumber PDF"></iframe>
+    @* Loaded only once interactive: each load of the PDF is a logged print (1.7), and the prerendered page would load it twice. *@
+    @if (RendererInfo.IsInteractive)
+    {
+        <iframe class="pdf-frame" src="@ViewUrl" title="Citation #@RecordNumber PDF"></iframe>
+    }
 </div>
 }
 

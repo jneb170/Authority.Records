@@ -83,6 +83,11 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
             if (!await roles.RoleExistsAsync(role))
                 await roles.CreateAsync(new IdentityRole(role));
         }
+
+        // The test agencies open incident reports without review (roadmap 1.1); see SetAgencySettingAsync.
+        foreach (var agency in new[] { AgencyA, AgencyB })
+            await SetAgencySettingAsync(agency, Modules.Records.Domain.Common.ConfigurationKeys.ReportApprovalRequired,
+                Modules.Records.Domain.Common.ReportApprovalTypes.None);
     }
 
     /// <summary>
@@ -171,7 +176,11 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         await db.SaveChangesAsync();
     }
 
-    /// <summary>Test arrangement only: sets one of an agency's configuration values.</summary>
+    /// <summary>
+    /// Test arrangement only: sets an agency setting, as the settings page would. The two test agencies start with
+    /// <c>ReportApprovalRequired</c> = <c>None</c> (roadmap 1.1), so tests that open incident reports through the API
+    /// do so directly, as before review existed; a review test sets it back to <c>Incident,Supplement</c> here.
+    /// </summary>
     public async Task SetAgencySettingAsync(Guid agencyId, string key, string value)
     {
         await using var connection = new SqliteConnection(AppConnection);
@@ -181,7 +190,12 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
                 .UseSqlite(connection).Options,
             new FixedTenant(JurisdictionId, agencyId),
             new NoDispatch());
-        db.AgencyConfigurations.Add(new Modules.Records.Domain.Entities.AgencyConfiguration(JurisdictionId, agencyId, key, value));
+        var existing = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.FirstOrDefaultAsync(
+            db.AgencyConfigurations, c => c.AgencyId == agencyId && c.Key == key);
+        if (existing is null)
+            db.AgencyConfigurations.Add(new Modules.Records.Domain.Entities.AgencyConfiguration(JurisdictionId, agencyId, key, value));
+        else
+            existing.Update(value);
         await db.SaveChangesAsync();
     }
 
@@ -226,6 +240,71 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         user.FirstName = string.Empty;
         user.LastName = string.Empty;
         Check(await users.UpdateAsync(user));
+    }
+
+    /// <summary>Test arrangement only: adds an active value to one of an agency's picklists; its id.</summary>
+    public async Task<Guid> AddPicklistItemAsync(Guid agencyId, string picklistType, string value, string label)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                .UseSqlite(connection).Options,
+            new FixedTenant(JurisdictionId, agencyId),
+            new NoDispatch());
+        var item = new Modules.Records.Domain.Entities.PicklistItem(JurisdictionId, agencyId, picklistType, value, label, sortOrder: 1);
+        db.PicklistItems.Add(item);
+        await db.SaveChangesAsync();
+        return item.Id;
+    }
+
+    /// <summary>Test arrangement only: makes one of an agency's picklists required on the record pages, as its admin page does.</summary>
+    public async Task SetPicklistRequiredAsync(Guid agencyId, string picklistType)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                .UseSqlite(connection).Options,
+            new FixedTenant(JurisdictionId, agencyId),
+            new NoDispatch());
+        db.PicklistSettings.Add(new Modules.Records.Domain.Entities.PicklistSetting(JurisdictionId, agencyId, picklistType, isRequired: true));
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>An arrest's id by its record number, read from the table: for a role that may create but not read.</summary>
+    public async Task<Guid> ArrestIdAsync(long recordNumber)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Id FROM Arrests WHERE RecordNumber = $n";
+        command.Parameters.AddWithValue("$n", recordNumber);
+        return Guid.Parse((string)(await command.ExecuteScalarAsync())!);
+    }
+
+    /// <summary>The SSN an arrest's arrestee snapshot stores, read from the table: what the API never answers in full.</summary>
+    public async Task<string?> StoredArrestSnapshotSsnAsync(Guid arrestId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT SocialSecurityNumber FROM ArrestNameSnapshots WHERE upper(ArrestId) = upper($id)";
+        command.Parameters.AddWithValue("$id", arrestId.ToString());
+        return await command.ExecuteScalarAsync() as string;
+    }
+
+    /// <summary>The output log rows (1.7) an agency holds, of one output type.</summary>
+    public async Task<long> RecordOutputCountAsync(Guid agencyId, string outputType, string outcome = "Completed")
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM RecordOutputs WHERE upper(AgencyId) = upper($agency) AND OutputType = $type AND Outcome = $outcome";
+        command.Parameters.AddWithValue("$agency", agencyId.ToString());
+        command.Parameters.AddWithValue("$type", outputType);
+        command.Parameters.AddWithValue("$outcome", outcome);
+        return (long)(await command.ExecuteScalarAsync())!;
     }
 
     /// <summary>Test arrangement only: soft-deletes a location in the table, as the delete command would.</summary>

@@ -90,7 +90,7 @@ internal static class CaseCommandSupport
             ? d
             : ConfigurationKeys.DefaultCaseSupplementIntervalDays;
 
-        var custody = int.TryParse(Value(ConfigurationKeys.CaseFilingInCustodyDays), out var c) && c is >= 0 and <= 30 ? c : 0;
+        var custody = int.TryParse(Value(ConfigurationKeys.CaseFilingInCustodyDays), out var c) && c is >= 0 and <= 30 ? c : ConfigurationKeys.DefaultCaseFilingInCustodyDays;
 
         return new CaseClock(nowUtc, AgencyTimeZone.FromConfigValue(Value(ConfigurationKeys.TimeZoneId)), stalled, supplement, custody);
     }
@@ -184,7 +184,7 @@ internal static class CaseCommandSupport
             .ToListAsync(cancellationToken);
         string? Value(string key) => values.FirstOrDefault(v => v.Key == key)?.Value?.Trim();
 
-        var threshold = int.TryParse(Value(ConfigurationKeys.CaseSolvabilityThreshold), out var t) && t is >= 0 and <= 1000 ? t : 0;
+        var threshold = int.TryParse(Value(ConfigurationKeys.CaseSolvabilityThreshold), out var t) && t is >= 0 and <= 1000 ? t : ConfigurationKeys.DefaultCaseSolvabilityThreshold;
         return new CaseScreeningSettings(SolvabilityWeights.FromConfigValue(Value(ConfigurationKeys.CaseSolvabilityWeights)), threshold);
     }
 

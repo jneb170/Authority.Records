@@ -1,0 +1,137 @@
+using Infrastructure.IntegrationTests.Common;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Shared.Infrastructure;
+using Shared.Infrastructure.Persistence;
+
+namespace Infrastructure.IntegrationTests.Postgres;
+
+/// <summary>
+/// How the PostgreSQL provider is selected and wired (roadmap 1.6D). No server needed.
+/// </summary>
+public sealed class PostgresProviderWiringTests
+{
+    private static IConfiguration Configuration(params (string Key, string? Value)[] settings) =>
+        new ConfigurationBuilder()
+            .AddInMemoryCollection(settings.ToDictionary(s => s.Key, s => s.Value))
+            .Build();
+
+    [Theory]
+    [InlineData("Postgres", DatabaseProvider.Postgres)]
+    [InlineData("postgres", DatabaseProvider.Postgres)]
+    [InlineData("PostgreSQL", DatabaseProvider.Postgres)]
+    [InlineData("Npgsql", DatabaseProvider.Postgres)]
+    [InlineData("", DatabaseProvider.SqlServer)]
+    [InlineData("Oracle", DatabaseProvider.SqlServer)]
+    [InlineData("Sqlite", DatabaseProvider.Sqlite)]
+    [InlineData("SqlServer", DatabaseProvider.SqlServer)]
+    [InlineData(null, DatabaseProvider.SqlServer)]
+    public void TheProvider_ComesFromDefaultDatabaseProvider(string? value, DatabaseProvider expected) =>
+        Assert.Equal(expected, DatabaseProviderResolver.Resolve(Configuration(("DefaultDatabaseProvider", value))));
+
+    [Fact]
+    public void EachContext_HasItsOwnConnectionString()
+    {
+        var configuration = Configuration(
+            ("ConnectionStrings:PostgresAppConnection", "Host=db;Database=authority_app"),
+            ("ConnectionStrings:PostgresAuthConnection", "Host=db;Database=authority_auth"));
+
+        Assert.Equal(
+            "Host=db;Database=authority_app",
+            DatabaseProviderResolver.GetConnectionString(configuration, DatabaseProvider.Postgres, isAuth: false));
+        Assert.Equal(
+            "Host=db;Database=authority_auth",
+            DatabaseProviderResolver.GetConnectionString(configuration, DatabaseProvider.Postgres, isAuth: true));
+    }
+
+    [Fact]
+    public void AConnectionString_IsUsedAsWritten()
+    {
+        // The SQLite strings expand %VARIABLES%. A PostgreSQL string carries a password, which may
+        // contain a percent sign and must not be touched.
+        Environment.SetEnvironmentVariable("AUTHORITY_TEST_EXPANSION", "expanded");
+        try
+        {
+            var configuration = Configuration(
+                ("ConnectionStrings:PostgresAppConnection", "Host=db;Password=a%AUTHORITY_TEST_EXPANSION%b"));
+
+            Assert.Equal(
+                "Host=db;Password=a%AUTHORITY_TEST_EXPANSION%b",
+                DatabaseProviderResolver.GetConnectionString(configuration, DatabaseProvider.Postgres, isAuth: false));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("AUTHORITY_TEST_EXPANSION", null);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, "PostgresAppConnection")]
+    [InlineData(true, "PostgresAuthConnection")]
+    public void AMissingConnectionString_IsNamedInTheError(bool isAuth, string name)
+    {
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            DatabaseProviderResolver.GetConnectionString(Configuration(), DatabaseProvider.Postgres, isAuth));
+
+        Assert.Contains(name, error.Message);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void ABlankConnectionString_IsMissingToo(string blank)
+    {
+        // An env file can carry the key with nothing after it. Npgsql would accept that and fail on the
+        // first connection without naming the setting.
+        var configuration = Configuration(("ConnectionStrings:PostgresAppConnection", blank));
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            DatabaseProviderResolver.GetConnectionString(configuration, DatabaseProvider.Postgres, isAuth: false));
+
+        Assert.Contains("PostgresAppConnection", error.Message);
+    }
+
+    [Fact]
+    public void ThePostgresContexts_UseNpgsql_AndSeeNoMigrationsFromTheOtherSets()
+    {
+        var configuration = Configuration(
+            ("ConnectionStrings:PostgresAppConnection", "Host=127.0.0.1;Port=1;Database=none"),
+            ("ConnectionStrings:PostgresAuthConnection", "Host=127.0.0.1;Port=1;Database=none"));
+
+        var appOptions = new DbContextOptionsBuilder<AppDbContext>();
+        DependencyInjection.ConfigureProvider(appOptions, DatabaseProvider.Postgres, isAuth: false, configuration);
+        var authOptions = new DbContextOptionsBuilder<AuthDbContext>();
+        DependencyInjection.ConfigureProvider(authOptions, DatabaseProvider.Postgres, isAuth: true, configuration);
+
+        using var app = new AppDbContext(
+            appOptions.Options, new TestTenantProvider(Guid.NewGuid(), Guid.NewGuid()), new TestDomainEventDispatcher());
+        using var auth = new AuthDbContext(authOptions.Options);
+
+        Assert.True(app.Database.IsNpgsql());
+        Assert.True(auth.Database.IsNpgsql());
+
+        // The SQLite and SQL Server migrations are compiled into the same assembly. A PostgreSQL
+        // context must not see them: MigrateAsync() would run SQLite DDL against PostgreSQL. The
+        // PostgreSQL set is empty until the cutover.
+        Assert.Empty(app.Database.GetMigrations());
+        Assert.Empty(auth.Database.GetMigrations());
+    }
+
+    [Fact]
+    public void TheOtherProviders_StillSeeTheirOwnMigrations()
+    {
+        var configuration = Configuration(
+            ("ConnectionStrings:SqliteAppConnection", "Data Source=:memory:"),
+            ("ConnectionStrings:SqliteAuthConnection", "Data Source=:memory:"));
+
+        var appOptions = new DbContextOptionsBuilder<AppDbContext>();
+        DependencyInjection.ConfigureProvider(appOptions, DatabaseProvider.Sqlite, isAuth: false, configuration);
+
+        using var app = new AppDbContext(
+            appOptions.Options, new TestTenantProvider(Guid.NewGuid(), Guid.NewGuid()), new TestDomainEventDispatcher());
+
+        Assert.True(app.Database.IsSqlite());
+        Assert.NotEmpty(app.Database.GetMigrations());
+        Assert.False(app.Database.HasPendingModelChanges(), "The SQLite migration set no longer matches the model.");
+    }
+}

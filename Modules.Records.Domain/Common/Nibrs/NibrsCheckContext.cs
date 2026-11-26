@@ -1,0 +1,34 @@
+namespace Modules.Records.Domain.Common.Nibrs;
+
+/// <summary>
+/// What the NIBRS check needs to know beyond the incident itself: the agency's state and ORI,
+/// whether it reports cargo theft, and the dates the date rules compare, all agency-local. The
+/// application layer builds it (<c>IncidentNibrsContext.BuildAsync</c>) so the check stays a pure
+/// function of its inputs.
+/// </summary>
+/// <param name="State">The agency's state (<see cref="ConfigurationKeys.AgencyState"/>).</param>
+/// <param name="Ori">The agency's ORI (<see cref="ConfigurationKeys.AgencyOri"/>), or null when it is not set.</param>
+/// <param name="ReportsCargoTheft">The agency reports DE 2A (<see cref="ConfigurationKeys.NibrsReportsCargoTheft"/>).</param>
+/// <param name="IncidentDate">
+/// DE 3: the incident's date in its own zone, or, when the occurrence date is unknown, the date the
+/// report was taken (reported with Report Date Indicator R). Null only in tests that leave the date
+/// rules out.
+/// </param>
+/// <param name="Today">The agency's date today, for the "not after today" rules.</param>
+public sealed record NibrsCheckContext(
+    StateProfile State,
+    string? Ori,
+    bool ReportsCargoTheft,
+    DateOnly? IncidentDate,
+    DateOnly Today)
+{
+    /// <summary>The earliest DE 3 the FBI accepts (error 172): it began accepting NIBRS data on 1 January 1991.</summary>
+    public static readonly DateOnly EarliestIncidentDate = new(1991, 1, 1);
+
+    /// <summary>
+    /// A context for tests and tools: Texas, a valid Texas ORI, cargo theft reported, and the given
+    /// dates. Tests that exercise the administrative rules pass their own values.
+    /// </summary>
+    public static NibrsCheckContext ForTests(DateOnly? incidentDate = null, DateOnly? today = null, StateProfile? state = null, string? ori = "TX0000000", bool reportsCargoTheft = true) =>
+        new(state ?? StateProfile.Texas, ori, reportsCargoTheft, incidentDate, today ?? new DateOnly(2026, 11, 26));
+}

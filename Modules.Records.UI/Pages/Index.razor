@@ -385,21 +385,11 @@
 
     private async Task InitMapAsync()
     {
-        double defaultLat = 39.5, defaultLng = -98.35;
+        var (defaultLat, defaultLng) = MapCoordinates.FromConfigValue(null);
         try
         {
-            var startCoords = await AgencyConfigService.GetAsync("MapStartCoordinates");
-            if (startCoords is not null)
-            {
-                var parts = startCoords.Value?.Split(',', 2);
-                if (parts?.Length == 2
-                    && double.TryParse(parts[0].Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lat)
-                    && double.TryParse(parts[1].Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lng))
-                {
-                    defaultLat = lat;
-                    defaultLng = lng;
-                }
-            }
+            var startCoords = await AgencyConfigService.GetAsync(ConfigurationKeys.MapStartCoordinates);
+            (defaultLat, defaultLng) = MapCoordinates.FromConfigValue(startCoords?.Value);
 
             await GoogleMapsInterop.LoadApiAsync(_mapsApiKey!);
 

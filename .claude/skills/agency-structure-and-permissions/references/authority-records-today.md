@@ -39,7 +39,8 @@ gives it the merge, release or sealing duties the permission model assigns to it
 
 **Permissions (fixed catalogue; which role holds each is per-agency data).** `Permissions`
 (`Modules.Records.Application/Abstractions/Permissions.cs`) is the catalogue, named `area.action`:
-`incident.read`/`write`/`delete`/`reopen`/`archive`/`void`, the same read, write and delete for
+`incident.read`/`write`/`delete`/`reopen`/`archive`/`void`/`approve`/`clear` (`approve`: approve or return a report
+submitted for review, roadmap 1.1; `clear`: the NIBRS exceptional clearance, roadmap 1.2), the same read, write and delete for
 arrests, citations, names and locations, `name.merge`, `records.read`/`write`/`delete` for what hangs off
 any record (narratives, people on reports, mugshots, related records, dashboard and map),
 `records.print` and `records.export` for printing a record and exporting a list (1.7; each one is also
@@ -53,7 +54,11 @@ exactly the access the old role lists gave (migration step 2); `Command` (the re
 goes to Admin, Command, Supervisor, Records and Analyst. The 1.7 migration `AddRecordOutputLog` added
 `records.print` to every role an agency had already edited that held `incident.read`, `arrest.read`,
 `case.read` or `name.read` (`RecordsPrintGrant`): a migration may grant a new permission to stored roles only
-where it keeps what they could already do. `records.export` was not added to edited roles. `RequestPermissionBaselineTests` checks every request against
+where it keeps what they could already do. `records.export` was not added to edited roles. From 1.7 PR 4 the
+name print page (`/names/{n}/print`) needs `records.print` as well as `name.read`; the citation form prints
+with `citation.read` alone (printing it is part of issuing it), and is logged all the same. A record print
+checks the record's read permission in its handler and each section's own permission, leaving out and naming a
+section the viewer may not see. `RequestPermissionBaselineTests` checks every request against
 `RequestRolesBaseline.tsv`, the roles each request admits by default, so changing who may send a request
 is a visible edit to that file.
 
@@ -127,7 +132,7 @@ log viewers. It records changes. It does not record views, searches, prints or e
 | No scope: no "own", no unit | A supervisor is a supervisor of the whole agency |
 | No organisation structure | No routing of approvals, no unit queues |
 | No record-level restriction | Juvenile, sensitive and internal records are visible to every user in the agency |
-| No separation of duties | Nothing stops approving one's own work once approval exists |
+| Separation of duties only where approval exists | Cases bar the investigator and the requester from approving a suspension or closure, and the case's own investigator from changing the incident's exceptional clearance directly (roadmap 1.2), each relaxed only by the agency's self-approval setting, which the audit trail marks. Report review (1.1) and other approvals have none yet |
 | Closed-record amendment is unreachable | A closed record can only be reopened, not corrected in place (lock takeover now exists, #127) |
 | No view, search or export auditing | Misuse cannot be investigated; falls short of the CJIS audit events in `ncic-cjis` |
 | `Admin` doubles as "sees everything" | Privileged administration is not separated from record access |
@@ -223,7 +228,12 @@ and audit them.
 - Restriction tests per surface in "Where a restricted record can leak"
   (`permission-model.md`): list, count, search, involvement list, read model after
   rebuild, export, audit viewer.
-- Separation of duties: author cannot approve; relaxed only when the agency setting is on.
+- Separation of duties: author cannot approve; relaxed only when the agency setting is on. Today:
+  case closure approval, the direct exceptional clearance by the case's own investigator
+  (`CaseExceptionalClearanceFlowTests`), and incident reports (roadmap 1.1): `incident.approve`
+  (Supervisor, Admin), authors are the creator, submitter and anyone who changed the report since
+  its last approval, and `ReportApprovalMode` = `SelfApproval` is the agency setting. Scope is
+  agency-wide through `IReportReviewerScope` until units exist; 1.3 replaces that registration.
 - Deactivated user and changed role take effect on a live circuit within the validation
   interval.
 - Demo account: can do what the demo script needs and is refused `admin.*`.
