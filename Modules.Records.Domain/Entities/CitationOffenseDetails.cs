@@ -35,10 +35,11 @@ public sealed class CitationOffenseDetails : IMultiTenant
     public string? ReceiptNumber { get; private set; }
 
     /// <summary>
-    /// The defendant demanded a hearing sooner than the minimum days to the court appearance (issue #124). The law
-    /// that sets the minimum allows an earlier appearance on the defendant's demand (Texas: Transportation Code
-    /// sec. 543.006(a)), so with this set the appearance is not held to the minimum days, on issue or afterwards.
-    /// It must still be after the citation is issued.
+    /// The defendant demanded a hearing sooner than the minimum days to the court appearance (issue #124). Where the
+    /// state's law allows an earlier appearance on the defendant's demand (Texas: Transportation Code sec. 543.006(a);
+    /// <see cref="Common.StateProfile.CitationMinimumWaivedOnEarlierHearingDemand"/>), the appearance is then not held
+    /// to the minimum days, on issue or afterwards; elsewhere the flag is not kept. The appearance must still be after
+    /// the citation is issued.
     /// </summary>
     public bool DefendantDemandedEarlierHearing { get; private set; }
 

@@ -190,6 +190,10 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
         var ex = await Assert.ThrowsAsync<CitationNotReadyToIssueException>(() => Send(new IssueCitationCommand(citationId)));
         Assert.Equal(CitationIssueRequirements.AppearanceTooSoon, Assert.Single(ex.Problems).Code);
         Assert.False(await IsIssuedAsync(citationId));
+
+        // The server does not keep a demand its state's law gives no effect, so a later change of state cannot revive it.
+        var stored = await Send(new GetCitationByIdQuery(citationId));
+        Assert.False(stored!.OffenseDetails!.DefendantDemandedEarlierHearing);
     }
 
     [Fact]
