@@ -159,7 +159,8 @@ does records entry.
 
 ## Migration sequence
 
-`master` must stay demo-ready throughout.
+`master` must stay demo-ready throughout (suspended during the sprint in
+`Documents/sprint-2026-11.md`, and back in force when it ends).
 
 1. **Build the API (1.25)** over the MediatR requests while Blazor keeps running. Publish
    the OpenAPI document and generate the TypeScript types.
@@ -191,5 +192,6 @@ does records entry.
 - **Router and test tools.** For example TanStack Router or React Router; Vitest and
   Testing Library for components, Playwright for end-to-end.
 - **Where the new app lives.** A `web/` folder in this repository is the simplest choice.
-- **Whether to rewrite at all, and when.** This document records the stack to use *if* the
-  rewrite goes ahead. The roadmap asks for the choice before phase 2.
+- ~~Whether to rewrite at all, and when.~~ **Decided 2026-11-26: the rewrite goes ahead
+  now.** It starts in the sprint described in `Documents/sprint-2026-11.md`, following the
+  migration sequence above. From that date new modules get React screens only.

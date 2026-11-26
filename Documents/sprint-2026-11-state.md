@@ -1,0 +1,68 @@
+# Sprint state (conductor's working file)
+
+Kept by the conductor session on the branch `claude/brave-mendel-9hx8v7`, which holds the
+current copy. The copy on `master` is only as recent as that branch's last merged PR. After a context compaction, the conductor re-reads this file and
+`Documents/sprint-2026-11.md`, then lists its child sessions (`list_sessions` with
+`children: true`) to refresh the Sessions table.
+
+## Conductor's hourly check
+
+1. Read notifications and messages from track sessions; update the tables below.
+2. `list_sessions` with `children: true`. For each track: working, idle with work left
+   (send it a message to continue), finished (start the track's next item in a fresh
+   session, archive the old one), or stopped (resolve or log for the owner).
+3. `Build & Test` on `master`: if red, tell every track to hold merges and get it fixed
+   first.
+4. At a checkpoint time (21:30, 03:30, 09:30, 15:30 UTC): run `deploy.yml` on `master` by
+   hand, confirm the visitor check passed, add "what's new and where to click" to the
+   status page.
+5. Update the status page and push this file.
+6. After 2026-11-28 17:30 UTC start no new items. At 23:30 begin the close-down in the
+   rule book.
+
+## Sessions
+
+| Track | Item | Session | Branch | Model, effort | State |
+|---|---|---|---|---|---|
+
+## Queue (next item per track)
+
+| Track | Next items |
+|---|---|
+| Permissions | 1.3 remaining → 1.3R |
+| Audit and sessions | 1.4 → 2.3 → 1.5 |
+| Configuration | 1.26 → 0.1 feature switches → 4.11 |
+| Persistence | 1.6D → #134 step 5 → 1.6I |
+| Incidents | 1.1 → 2.6 → 2.4 → 2.2 |
+| NIBRS | 1.2 → 1.15 → 1.10N → 1.21 |
+| Indices | 1.10 → 1.12 → 1.9 → 1.13 → 1.14 |
+| Data and records unit | 1.7 → 1.19 → 1.20 → 3.1 |
+| API and front end | 1.25 remaining → theme prototypes → shell → name search → new-module screens |
+| QA | continuous, from the second wave |
+| Extra | 1.17, 1.18, 1.16, 1.11 |
+
+Screens waiting for the React shell: none yet.
+
+## Merged PRs
+
+| PR | Track | What it added | Where to click |
+|---|---|---|---|
+| #224 | (before the sprint) | Roadmap tier 0 table brought up to date | – |
+
+## Checkpoints
+
+| Time (UTC) | Deployed commit | Result |
+|---|---|---|
+
+## Decisions taken on the owner's behalf
+
+| When | Track | Decision | How to change it |
+|---|---|---|---|
+
+## For the owner
+
+- Open from before the sprint: the PC 38.02(a) Class C row (#210); whether to deactivate the
+  retired "Fraud" row in existing databases; making "Accessibility crawl" a required check;
+  the flaky licence-scan test (QA track will look at it).
+- Branch protection: if "require conversation resolution" is on, declined threads will
+  block sprint merges.

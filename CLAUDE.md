@@ -2,6 +2,14 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Sprint in progress until 2026-11-29 03:30 UTC
+
+A 60-hour multi-session sprint is running. **Read `Documents/sprint-2026-11.md` before any
+work, and again after a context compaction.** Until it ends, that file overrides this one
+and the `ship` skill where they differ: `master` need not be demo-ready, a push to `master`
+does not deploy, sprint PRs merge themselves once clean, and new modules get React screens
+only. Remove this section when the sprint ends.
+
 ## Build and test commands
 
 Use the solution root as the working directory.
