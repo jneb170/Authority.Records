@@ -286,3 +286,16 @@ what other decisions are needed: none block the sprint (theme pick, required che
 - `master`: last push run green at #241; check #255's run at the next check.
 - State pushes are batched to hourly checks, because each push re-runs CI on the
   conductor's open PR.
+- 18:35 Permissions answered (all its points are now in the rule book on this branch):
+  the edited-roles rule stands; shared master-index records are jurisdiction-wide; the
+  `WhereVisibleTo` and `ModuleCatalog` rule applies when #248 merges (broadcast it then).
+  #248 fixes three of the four API-found access gaps; the fourth (a deleted incident stays
+  readable, read-only, by incident readers) is its spec's default for an open question the
+  owner can overrule: list it for the owner. React navigation already follows
+  `GET /api/v1/auth/me`, so a switched-off module disappears from `/app` once #248 merges.
+- Ready and waiting for a turn: #245, #242, #244 (trial-merged the four model PRs: its
+  PostgreSQL checks pass), #261 (two declined threads for the owner), #239, #259, #248
+  (when CI on 4cc6e57 is green). Queue order: #258 (in turn since 18:28), #259, #239,
+  #248, #242, #245, #244, then #262 when ready, #261, #257.
+- Audit's pipeline PR is #263 (in review). When it merges: tell Data (1.7) to mark its
+  print commands; Audit itself marks the six export commands.
