@@ -18,6 +18,7 @@ using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Application.Names.Queries.FindNameMatches;
 using Modules.Records.Application.PropertyItems.Commands.UpdatePropertyItemDetails;
 using Modules.Records.Application.PropertyItems.Queries.SearchPropertyBySerial;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.ValueObjects;
 
@@ -632,16 +633,75 @@ public sealed record ImportConfigurationRequest(
 
 /// <summary>
 /// A save of a property item (roadmap 1.10), sent while holding its lock when someone else may hold it. Like every
-/// save it replaces every field of <see cref="Details"/>: a field left out is cleared (<c>isIdentifiable</c> left out
-/// is true, <c>serialNumberState</c> left out is <c>Unknown</c>). Errors are keyed <c>Details.SerialNumber</c>, as the
-/// body nests them.
+/// save it replaces every field of <see cref="Details"/>: a field left out is cleared (<c>serialNumberState</c> left
+/// out is <c>Unknown</c>). <c>isIdentifiable</c> is required: left out it would make an item only its agency sees
+/// (cash, loose drugs) one every agency in the jurisdiction sees. Errors are keyed <c>Details.SerialNumber</c>, as
+/// the body nests them.
 /// </summary>
-public sealed record UpdatePropertyItemRequest(PropertyItemDetails? Details)
+public sealed record UpdatePropertyItemRequest(PropertyItemDetailsRequest? Details)
 {
-    public UpdatePropertyItemDetailsCommand ToCommand(Guid propertyItemId) => new(propertyItemId, Details ?? new PropertyItemDetails());
+    public UpdatePropertyItemDetailsCommand ToCommand(Guid propertyItemId)
+    {
+        if (Details is { IsIdentifiable: null })
+            throw new FluentValidation.ValidationException([new FluentValidation.Results.ValidationFailure(
+                "Details.IsIdentifiable", "Say whether the item can be told apart from others like it.")]);
+        // Details left out: the command's validator answers it, keyed Details.
+        return new(propertyItemId, Details?.ToDetails()!);
+    }
 
     // The serial and owner-applied numbers stay out of logs.
     public override string ToString() => nameof(UpdatePropertyItemRequest);
+}
+
+/// <summary>
+/// The fields of a property item as a save sends them: <see cref="PropertyItemDetails"/>, with
+/// <see cref="IsIdentifiable"/> required. Codes, not picklist ids (the item is shared by the jurisdiction's agencies).
+/// </summary>
+/// <param name="PropertyDescriptionCode">NIBRS DE 15 code. Required.</param>
+/// <param name="IsIdentifiable">Whether the item can be told apart from others like it. Required.</param>
+/// <param name="SerialNumberState">Known, None or Unknown (the default). The serial is kept only when Known.</param>
+public sealed record PropertyItemDetailsRequest(
+    string? PropertyDescriptionCode = null,
+    bool? IsIdentifiable = null,
+    string? ArticleTypeCode = null,
+    string? Make = null,
+    string? Model = null,
+    string? SerialNumberState = null,
+    string? SerialNumber = null,
+    string? OwnerAppliedNumber = null,
+    string? Color = null,
+    string? Size = null,
+    string? Description = null,
+    string? GunTypeCode = null,
+    string? GunMakeCode = null,
+    string? Caliber = null,
+    decimal? BarrelLength = null,
+    string? Finish = null,
+    string? Importer = null)
+{
+    public PropertyItemDetails ToDetails() => new()
+    {
+        PropertyDescriptionCode = PropertyDescriptionCode ?? string.Empty,
+        IsIdentifiable = IsIdentifiable ?? true,
+        ArticleTypeCode = ArticleTypeCode,
+        Make = Make,
+        Model = Model,
+        SerialNumberState = SerialNumberState ?? PropertySerialStates.Unknown,
+        SerialNumber = SerialNumber,
+        OwnerAppliedNumber = OwnerAppliedNumber,
+        Color = Color,
+        Size = Size,
+        Description = Description,
+        GunTypeCode = GunTypeCode,
+        GunMakeCode = GunMakeCode,
+        Caliber = Caliber,
+        BarrelLength = BarrelLength,
+        Finish = Finish,
+        Importer = Importer,
+    };
+
+    // The serial and owner-applied numbers stay out of logs.
+    public override string ToString() => nameof(PropertyItemDetailsRequest);
 }
 
 /// <summary>
@@ -679,11 +739,13 @@ public sealed record LinkPropertyRequest(
 /// <summary>
 /// A save of what a report says about a property item: quantity, total value or unknown, whose estimate, where, the
 /// owner, remarks and drug lines. Like every save it replaces all of <see cref="Facts"/>, drug lines included: a fact
-/// left out is cleared. Errors are keyed <c>Facts.Value</c>, as the body nests them.
+/// left out is cleared. <see cref="Facts"/> itself is required (a 400 keyed <c>Facts</c>), so a body that sends the
+/// facts flat clears nothing. Errors are keyed <c>Facts.Value</c>, as the body nests them.
 /// </summary>
 public sealed record UpdateReportPropertyRequest(ReportPropertyFactsInput? Facts)
 {
-    public UpdatePropertyInvolvementCommand ToCommand(Guid involvementId) => new(involvementId, Facts ?? new ReportPropertyFactsInput());
+    // Facts left out: the command's validator answers it, keyed Facts.
+    public UpdatePropertyInvolvementCommand ToCommand(Guid involvementId) => new(involvementId, Facts!);
 
     // The remarks and value stay out of logs.
     public override string ToString() => nameof(UpdateReportPropertyRequest);
@@ -706,3 +768,10 @@ public sealed record ChangeInvolvementRoleRequest(
 /// entry in the new role (a change of the date alone keeps the id).
 /// </summary>
 public sealed record InvolvementIdResponse(Guid InvolvementId);
+
+/// <summary>
+/// The entry a link ended on. <see cref="LinkedToExisting"/> is true (and the answer a 200, not a 201) when the item
+/// was already on the report in that role: the existing entry is answered unchanged, and the facts sent were not
+/// applied. Save them with <c>PUT .../property/{involvementId}</c>.
+/// </summary>
+public sealed record LinkPropertyResponse(Guid InvolvementId, bool LinkedToExisting);

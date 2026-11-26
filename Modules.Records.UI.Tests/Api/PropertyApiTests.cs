@@ -135,7 +135,7 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var id = await CreateItemAsync(client, Unique("Dell"), Serial());
         var save = await Problem.ReadAsync(await client.PutAsync($"/api/v1/property/{id}", new
         {
-            details = new { propertyDescriptionCode = "99", make = new string('x', 51) },
+            details = new { propertyDescriptionCode = "99", isIdentifiable = true, make = new string('x', 51) },
         }), HttpStatusCode.BadRequest);
         Assert.True(save.GetProperty("errors").TryGetProperty("Details.PropertyDescriptionCode", out _), save.GetRawText());
         Assert.True(save.GetProperty("errors").TryGetProperty("Details.Make", out _), save.GetRawText());
@@ -321,10 +321,13 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         }), HttpStatusCode.Created);
         var involvement = linked.GetProperty("involvementId").GetGuid();
 
-        // The same item in the same role again answers the same entry.
-        var again = await JsonAsync(await client.PostAsync($"/api/v1/incidents/{incident}/property", new { propertyItemId = item, roleId = stolen }),
-            HttpStatusCode.Created);
+        Assert.False(linked.GetProperty("linkedToExisting").GetBoolean());
+
+        // The same item in the same role again is a 200 naming the same entry, its facts unchanged.
+        var again = await JsonAsync(await client.PostAsync($"/api/v1/incidents/{incident}/property",
+            new { propertyItemId = item, roleId = stolen, facts = new { value = 5 } }));
         Assert.Equal(involvement, again.GetProperty("involvementId").GetGuid());
+        Assert.True(again.GetProperty("linkedToExisting").GetBoolean());
 
         var entry = Assert.Single((await JsonAsync(await client.GetAsync($"/api/v1/incidents/{incident}/property"))).EnumerateArray());
         Assert.Equal(involvement, entry.GetProperty("involvementId").GetGuid());
@@ -464,6 +467,75 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         }
 
         Assert.True(paths.GetProperty("/api/v1/property").GetProperty("post").GetProperty("responses").TryGetProperty("201", out _));
+    }
+
+    [Fact]
+    public async Task ABodyThatWouldClearOrLoosenSilently_IsRefused_AndABadIdInTheBody_Is422NotTheRoutes404()
+    {
+        var agency = Guid.NewGuid();
+        var stolen = await host.AddPicklistItemAsync(agency, PicklistTypes.PropertyInvolvementRole, "7", "Stolen");
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var incident = await CreateIncidentAsync(client);
+        var item = await CreateItemAsync(client, Unique("Bose"), Serial());
+        var involvement = (await JsonAsync(await client.PostAsync($"/api/v1/incidents/{incident}/property",
+            new { propertyItemId = item, roleId = stolen, facts = new { value = 300 } }), HttpStatusCode.Created)).GetProperty("involvementId").GetGuid();
+
+        // Facts sent flat (or not at all) are a 400, not a save that clears every fact.
+        var flat = await Problem.ReadAsync(await client.PutAsync($"/api/v1/incidents/{incident}/property/{involvement}",
+            new { value = 900 }), HttpStatusCode.BadRequest);
+        Assert.True(flat.GetProperty("errors").TryGetProperty("Facts", out _), flat.GetRawText());
+        var entry = Assert.Single((await JsonAsync(await client.GetAsync($"/api/v1/incidents/{incident}/property"))).EnumerateArray());
+        Assert.Equal(300, entry.GetProperty("value").GetInt64());
+
+        // An id in the body that is not there is the body's fault: a 422, while the incident and the entry stand.
+        foreach (var response in new[]
+        {
+            await client.PutAsync($"/api/v1/incidents/{incident}/property/{involvement}", new { facts = new { locationId = Guid.NewGuid() } }),
+            await client.PutAsync($"/api/v1/incidents/{incident}/property/{involvement}", new { facts = new { ownerNameId = Guid.NewGuid() } }),
+            await client.PostAsync($"/api/v1/incidents/{incident}/property", new { propertyItemId = Guid.NewGuid(), roleId = stolen }),
+        })
+        {
+            Assert.Equal("refused", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.UnprocessableEntity)));
+        }
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(await client.PostAsync(
+            $"/api/v1/incidents/{Guid.NewGuid()}/property", new { propertyItemId = item, roleId = stolen }), HttpStatusCode.NotFound)));
+
+        // A save that leaves out isIdentifiable would share an item only its agency sees: required.
+        var unsaid = await Problem.ReadAsync(await client.PutAsync($"/api/v1/property/{item}",
+            new { details = new { propertyDescriptionCode = "07", make = "Bose" } }), HttpStatusCode.BadRequest);
+        Assert.True(unsaid.GetProperty("errors").TryGetProperty("Details.IsIdentifiable", out _), unsaid.GetRawText());
+    }
+
+    [Fact]
+    public async Task ARoleThatMayWriteButNotReadProperty_GetsNoIndexDataBack()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var serial = Serial();
+        var existing = await CreateItemAsync(officer, Unique("Garmin"), serial);
+
+        var noRead = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(noRead, RoleNames.Supervisor,
+            RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.PropertyRead).ToArray());
+        using var writer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, noRead));
+
+        // A match is still a 409, with the candidates' ids only.
+        var duplicate = await Problem.ReadAsync(await writer.PostAsync("/api/v1/property", Item("Garmin", serial)), HttpStatusCode.Conflict);
+        Assert.Equal("property.possible-duplicate", Problem.Code(duplicate));
+        var match = Assert.Single(duplicate.GetProperty("matches").EnumerateArray());
+        Assert.Equal(existing, match.GetProperty("propertyItemId").GetGuid());
+        Assert.False(match.TryGetProperty("recordNumber", out _), duplicate.GetRawText());
+        Assert.False(match.TryGetProperty("evidence", out _), duplicate.GetRawText());
+
+        var create = await writer.PostAsync("/api/v1/property", Item(Unique("Sony"), Serial()));
+        var created = await JsonAsync(create, HttpStatusCode.Created);
+        Assert.Null(create.Headers.Location);
+        Assert.True(created.GetProperty("recordNumber").GetInt64() > 0);
+        Assert.False(created.TryGetProperty("crossReferences", out _), created.GetRawText());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await writer.PutAsync($"/api/v1/property/{existing}", Item("Garmin", serial, model: "Edge"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await writer.DeleteAsync($"/api/v1/property/{existing}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await writer.PostAsync($"/api/v1/property/{existing}/restore")).StatusCode);
+        Assert.Equal("Edge", (await JsonAsync(await officer.GetAsync($"/api/v1/property/{existing}"))).GetProperty("model").GetString());
     }
 
     private static string Unique(string text) => $"{text} {Guid.NewGuid():N}"[..(text.Length + 9)];

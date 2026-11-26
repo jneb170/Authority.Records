@@ -72,17 +72,20 @@ public static class PropertyApiEndpoints
             .WithSummary("Add an item to the property index (201 with its id, record number and cross-references)")
             .WithDescription("A strong match with an existing item is a 409 (property.possible-duplicate) listing the candidates, under the "
                 + "agency's PropertyDuplicateMatch setting; send again naming every candidate in reviewedMatchItemIds, and with "
-                + "notDuplicateReason when reasonRequired.");
+                + "notDuplicateReason when reasonRequired. A role that may add property but not read the index gets the record number "
+                + "only, and in a 409 the candidates' ids only.");
         property.MapPut("/{id:guid}", SaveAsync).Produces<UpdatePropertyItemDetailsResult>()
             .WithSummary("Save the item's details (requires the lock while someone else may hold it); 200 with the fields that changed and the cross-references")
             .WithDescription("Replaces every field in details; a field left out is cleared. A match never refuses a save: when the serial, "
-                + "owner-applied number, make or description changed, the item's candidates come back as crossReferences.");
+                + "owner-applied number, make or description changed, the item's candidates come back as crossReferences. isIdentifiable "
+                + "is required. A role that may edit property but not read the index gets a 204.");
         property.MapDelete("/{id:guid}", DeleteAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Delete the item (it can be restored)")
             .WithDescription("Refused while the item is on any agency's report.");
         property.MapPost("/{id:guid}/restore", RestoreAsync).Produces<IReadOnlyList<PropertyMatchCandidateDto>>()
             .WithSummary("Restore a deleted item; 200 with its cross-references")
-            .WithDescription("While it was deleted the same item may have been entered again; the candidates say so.");
+            .WithDescription("While it was deleted the same item may have been entered again; the candidates say so. A role that may "
+                + "delete property but not read the index gets a 204.");
 
         property.MapPost("/{id:guid}/lock", AcquireLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Acquire the item's edit lock");
@@ -98,15 +101,16 @@ public static class PropertyApiEndpoints
 
         incidents.MapGet("/", ListOnIncidentAsync).Produces<IReadOnlyList<ReportPropertyDto>>()
             .WithSummary("The property on the incident, by item number then role: the report's copy of each item and what the report says about it");
-        incidents.MapPost("/", LinkToIncidentAsync).Produces<InvolvementIdResponse>(StatusCodes.Status201Created)
+        incidents.MapPost("/", LinkToIncidentAsync).Produces<LinkPropertyResponse>(StatusCodes.Status201Created).Produces<LinkPropertyResponse>()
             .WithSummary("Put a property item on the incident in a role, with the report's facts; 201 with the entry's id")
             .WithDescription("roleId is an item of the agency's PropertyInvolvementRole picklist. The same item in the same role again "
-                + "answers the existing entry's id, unchanged. A stolen item later recovered is a second entry, in the Recovered role, with "
+                + "is a 200 with the existing entry's id and linkedToExisting, the entry unchanged and the facts sent not applied. "
+                + "An id in the body that is not there (the item, facts.locationId, facts.ownerNameId) is a 422. A stolen item later recovered is a second entry, in the Recovered role, with "
                 + "the date recovered. Refused on a voided incident; on an archived one only a recovery can be added.");
         incidents.MapPut("/{involvementId:guid}", UpdateOnIncidentAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Save what the incident says about the item: quantity, value, value source, place, owner, remarks, drug lines")
-            .WithDescription("Replaces every fact in facts, drug lines included; a fact left out is cleared. The role and date change through "
-                + "PUT .../role.");
+            .WithDescription("Replaces every fact in facts, drug lines included; a fact left out is cleared, and facts itself is required. "
+                + "An id in facts that is not there is a 422. The role and date change through PUT .../role.");
         incidents.MapPut("/{involvementId:guid}/role", ChangeRoleOnIncidentAsync).Produces<InvolvementIdResponse>()
             .WithSummary("Change the item's role or date on the incident; 200 with the id of the entry that now holds it")
             .WithDescription("A role change moves the entry, with its facts and item number, to a new entry in the new role (a new id); a "
@@ -163,18 +167,54 @@ public static class PropertyApiEndpoints
 
     private static async Task<IResult> CreateAsync(CreatePropertyItemCommand command, ISender sender, LinkGenerator links, HttpContext http, CancellationToken ct)
     {
-        var result = await sender.Send(command, ct);
-        return TypedResults.Created(links.GetPathByName(http, GetRouteName, new { id = result.Id }), result);
+        CreatePropertyItemResult result;
+        try
+        {
+            result = await sender.Send(command, ct);
+        }
+        catch (PossibleDuplicatePropertyException duplicate)
+        {
+            return ApiProblems.PossibleDuplicate(duplicate, idsOnly: !await CanReadAsync(sender, ct));
+        }
+
+        // A role that may add property but not read the index gets the new record number only, as the other areas
+        // answer: the cross-references are the index's.
+        return await CanReadAsync(sender, ct)
+            ? TypedResults.Created(links.GetPathByName(http, GetRouteName, new { id = result.Id }), result)
+            : TypedResults.Created((string?)null, new CreatedRecordResponse(result.RecordNumber));
     }
 
-    private static Task<IResult> SaveAsync(Guid id, UpdatePropertyItemRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        ApiRecordWrites.SendAsync(request.ToCommand(id), Locked(id, sender), sender, users, user, ct);
+    private static async Task<IResult> SaveAsync(Guid id, UpdatePropertyItemRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        WithoutBodyUnlessReadable(await ApiRecordWrites.SendAsync(request.ToCommand(id), Locked(id, sender), sender, users, user, ct),
+            await CanReadAsync(sender, ct));
 
     private static Task<IResult> DeleteAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ApiRecordWrites.SendAsync(new SoftDeletePropertyItemCommand(id), Locked(id, sender), sender, users, user, ct);
 
-    private static Task<IResult> RestoreAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        ApiRecordWrites.SendAsync(new RestorePropertyItemCommand(id), Locked(id, sender), sender, users, user, ct);
+    private static async Task<IResult> RestoreAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        WithoutBodyUnlessReadable(await ApiRecordWrites.SendAsync(new RestorePropertyItemCommand(id), Locked(id, sender), sender, users, user, ct),
+            await CanReadAsync(sender, ct));
+
+    /// <summary>
+    /// Whether the caller's roles may read the property index (agencies edit their roles, so one may write or delete
+    /// property without reading it). The probe is the item read itself, for an id no item has.
+    /// </summary>
+    private static async Task<bool> CanReadAsync(ISender sender, CancellationToken ct)
+    {
+        try
+        {
+            await sender.Send(new GetPropertyItemByIdQuery(Guid.Empty), ct);
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>A save's or restore's 200 carries the index's cross-references: a 204 for a caller who may not read them.</summary>
+    private static IResult WithoutBodyUnlessReadable(IResult result, bool canRead) =>
+        !canRead && result is IStatusCodeHttpResult { StatusCode: StatusCodes.Status200OK } ? TypedResults.NoContent() : result;
 
     private static Task<IResult> AcquireLockAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ApiRecordWrites.SendAsync(new AcquirePropertyItemLockCommand(id), Locked(id, sender), sender, users, user, ct);
@@ -200,8 +240,20 @@ public static class PropertyApiEndpoints
 
     private static async Task<IResult> LinkToIncidentAsync(Guid id, LinkPropertyRequest request, ISender sender, CancellationToken ct)
     {
-        var involvementId = await sender.Send(request.ToCommand(InvolvementOwnerTypes.Incident, id), ct);
-        return TypedResults.Created($"{ApiRoutes.V1}/incidents/{id}/property", new InvolvementIdResponse(involvementId));
+        // Read first, so that a missing incident is the route's 404 and an item already there in that role is told
+        // apart from a new entry (the command answers the existing entry's id without applying the facts).
+        var property = await sender.Send(new GetReportPropertyQuery(InvolvementOwnerTypes.Incident, id), ct);
+        if (property is null)
+            return ApiProblems.NotFound("incident");
+        if (property.FirstOrDefault(p => p.PropertyItemId == request.PropertyItemId && p.RoleId == request.RoleId) is { } existing)
+            return TypedResults.Ok(new LinkPropertyResponse(existing.InvolvementId, LinkedToExisting: true));
+
+        return await ReferencingAsync(async () =>
+        {
+            var involvementId = await sender.Send(request.ToCommand(InvolvementOwnerTypes.Incident, id), ct);
+            // No route reads one entry: the entry is on the incident's property list, which has no Location to give.
+            return TypedResults.Created((string?)null, new LinkPropertyResponse(involvementId, LinkedToExisting: false));
+        });
     }
 
     private static async Task<IResult> UpdateOnIncidentAsync(Guid id, Guid involvementId, UpdateReportPropertyRequest request, ISender sender, CancellationToken ct)
@@ -209,8 +261,28 @@ public static class PropertyApiEndpoints
         if (await NotOnIncidentAsync(id, involvementId, sender, ct) is { } missing)
             return missing;
 
-        await sender.Send(request.ToCommand(involvementId), ct);
-        return TypedResults.NoContent();
+        return await ReferencingAsync(async () =>
+        {
+            await sender.Send(request.ToCommand(involvementId), ct);
+            return TypedResults.NoContent();
+        });
+    }
+
+    /// <summary>
+    /// Sends a command whose route's record is known to be there: a "not found" it throws is about an id the body
+    /// names (a place, an owner, the item to link, or an item no longer in reach at refresh), a 422 rather than the
+    /// route's 404.
+    /// </summary>
+    private static async Task<IResult> ReferencingAsync(Func<Task<IResult>> send)
+    {
+        try
+        {
+            return await send();
+        }
+        catch (Exception ex) when (ApiProblems.ForReferencedRecord(ex) is not null)
+        {
+            return ApiProblems.ForReferencedRecord(ex)!;
+        }
     }
 
     private static async Task<IResult> ChangeRoleOnIncidentAsync(Guid id, Guid involvementId, ChangeInvolvementRoleRequest request, ISender sender, CancellationToken ct)
@@ -226,8 +298,11 @@ public static class PropertyApiEndpoints
         if (await NotOnIncidentAsync(id, involvementId, sender, ct) is { } missing)
             return missing;
 
-        await sender.Send(new RefreshReportPropertyCommand(involvementId), ct);
-        return TypedResults.NoContent();
+        return await ReferencingAsync(async () =>
+        {
+            await sender.Send(new RefreshReportPropertyCommand(involvementId), ct);
+            return TypedResults.NoContent();
+        });
     }
 
     private static async Task<IResult> UnlinkFromIncidentAsync(Guid id, Guid involvementId, ISender sender, CancellationToken ct)

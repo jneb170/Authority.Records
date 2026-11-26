@@ -263,7 +263,9 @@ between (1.25 PR 5).
   instead (an entry of the property on an incident,
   `/incidents/{id}/property/{involvementId}`), the endpoint reads the parent's list first and
   answers 404 for a child that is not on the parent the route names
-  (`PropertyApiEndpoints.NotOnIncidentAsync`), so the parent id is never ignored.
+  (`PropertyApiEndpoints.NotOnIncidentAsync`), so the parent id is never ignored. Once the
+  route's records are known to be there, a handler's "Location record not found." is about an
+  id in the body, not the route: `ApiProblems.ForReferencedRecord` answers it as a 422.
 
 ## Contracts
 

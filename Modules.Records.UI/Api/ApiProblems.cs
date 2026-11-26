@@ -218,12 +218,18 @@ public static class ApiProblems
     /// create again naming every candidate in <c>reviewedMatchItemIds</c>, and with <c>notDuplicateReason</c> when
     /// <c>reasonRequired</c> (<c>reasonMissing</c>: every candidate was reviewed, the reason was not given). Nothing was saved.
     /// </summary>
-    private static IResult PossibleDuplicate(PossibleDuplicatePropertyException duplicate) =>
+    /// <param name="idsOnly">For a caller whose roles may add property but not read the index: the candidates' ids
+    /// only (to name in <c>reviewedMatchItemIds</c>), without their numbers, descriptions or evidence.</param>
+    public static IResult PossibleDuplicate(PossibleDuplicatePropertyException duplicate, bool idsOnly = false) =>
         Problem(StatusCodes.Status409Conflict, PropertyPossibleDuplicateCode, "Possible duplicate property item",
-            duplicate.Message,
+            idsOnly
+                ? "This item may already be in the property index. Your roles may not read the index: ask someone who can to check the matches."
+                : duplicate.Message,
             new Dictionary<string, object?>
             {
-                ["matches"] = duplicate.Matches,
+                ["matches"] = idsOnly
+                    ? duplicate.Matches.Select(m => new { m.PropertyItemId }).ToList()
+                    : duplicate.Matches,
                 ["reasonRequired"] = duplicate.ReasonRequired,
                 ["reasonMissing"] = duplicate.ReasonMissing,
             });
@@ -235,6 +241,17 @@ public static class ApiProblems
     /// Handlers throw <see cref="InvalidOperationException"/> with a message written for the user (the UI shows it).
     /// Only those are passed on: one thrown by the framework (EF Core, the container) may name internals.
     /// </summary>
+    /// <summary>
+    /// A handler's "Location record not found." about a record the body names (a place or owner on a report's
+    /// property, the item to link), once the endpoint has made sure the route's own record is there: a 422, so a
+    /// client does not take the record the route addresses for gone. Null for any other exception.
+    /// </summary>
+    public static IResult? ForReferencedRecord(Exception exception) =>
+        exception is InvalidOperationException && IsOurs(exception) && IsNotFound(exception)
+            ? Problem(StatusCodes.Status422UnprocessableEntity, "refused", "Refused",
+                $"{exception.Message} Check the ids in the request body.")
+            : null;
+
     private static bool IsOurs(Exception exception) => RequestExceptionClassifier.IsOurs(exception);
 
     /// <summary>
