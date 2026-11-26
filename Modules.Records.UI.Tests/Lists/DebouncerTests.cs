@@ -23,6 +23,7 @@ public sealed class DebouncerTests
         var first = debouncer.RunAsync(() => { runs.Add(1); return Task.CompletedTask; });
         var second = debouncer.RunAsync(() => { runs.Add(2); return Task.CompletedTask; });
         var third = debouncer.RunAsync(() => { runs.Add(3); return Task.CompletedTask; });
+        Assert.Equal(1, clock.ScheduledTimerCount); // the replaced calls let go of their timers
 
         clock.Advance(Pause);
 
@@ -82,6 +83,7 @@ public sealed class DebouncerTests
         var waiting = debouncer.RunAsync(() => { ran = true; return Task.CompletedTask; });
         Assert.True(debouncer.IsPending);
         debouncer.Cancel();
+        Assert.Equal(0, clock.ScheduledTimerCount);
         clock.Advance(Pause);
 
         Assert.False(await waiting);
@@ -98,6 +100,7 @@ public sealed class DebouncerTests
 
         var waiting = debouncer.RunAsync(() => { ran = true; return Task.CompletedTask; });
         debouncer.Dispose();
+        Assert.Equal(0, clock.ScheduledTimerCount);
         clock.Advance(Pause);
 
         Assert.False(await waiting);

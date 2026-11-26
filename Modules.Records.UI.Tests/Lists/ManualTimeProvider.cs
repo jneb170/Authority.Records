@@ -3,7 +3,8 @@ namespace Modules.Records.UI.Tests.Lists;
 /// <summary>
 /// A clock that only moves when a test calls <see cref="Advance"/>, so a test of a delay never
 /// depends on how fast the machine runs. One-shot timers (what <c>Task.Delay</c> creates) fire
-/// on the thread that advances the clock, in due order.
+/// on the thread that advances the clock, in due order. A timer due at once still waits for the
+/// next <see cref="Advance"/> (which may be by zero). Timestamps follow the same clock.
 /// </summary>
 internal sealed class ManualTimeProvider : TimeProvider
 {
@@ -15,6 +16,20 @@ internal sealed class ManualTimeProvider : TimeProvider
     {
         lock (_gate)
             return _now;
+    }
+
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+    public override long GetTimestamp() => GetUtcNow().UtcTicks;
+
+    /// <summary>Timers waiting to fire, so a test can see that a cancelled wait let go of its timer.</summary>
+    public int ScheduledTimerCount
+    {
+        get
+        {
+            lock (_gate)
+                return _scheduled.Count;
+        }
     }
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
