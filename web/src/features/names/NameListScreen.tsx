@@ -17,7 +17,7 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { SelectField, TextField } from '../../components/fields';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
-import { rememberNameSearch, type NameListSearch } from './listSearch';
+import { rememberNameSearch, seedLastName, type NameListSearch } from './listSearch';
 import { displayNamesQuery, nameListQuery, NamePicklists, NameSort, type Name, type NameListParams } from './api';
 import {
   ageOn,
@@ -96,7 +96,7 @@ export function NameListScreen({ params, search }: { params: NameListParams; sea
 
   // A new name starts from what was searched for, so it is not typed twice (never an identifier: there is none here).
   const seed = {
-    last: params.q && !looksLikeIdentifier(params.q) ? params.q : undefined,
+    last: params.q && !looksLikeIdentifier(params.q) ? seedLastName(params.q, params.type) : undefined,
     type: params.type,
     sex: params.sex,
     race: params.race,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nameListSearch, newNameSearch, withDefaults } from './listSearch';
+import { nameListSearch, newNameSearch, seedLastName, withDefaults } from './listSearch';
 import { looksLikeIdentifier } from './nameDisplay';
 
 describe('the name search in the URL', () => {
@@ -34,6 +34,15 @@ describe('the new-name seed in the URL', () => {
     expect(newNameSearch.parse({ last: '123-45-6789' }).last).toBeUndefined();
     expect(newNameSearch.parse({ last: 'D1234567' }).last).toBeUndefined();
     expect((newNameSearch.parse({ ssn: '123456789' }) as Record<string, unknown>).ssn).toBeUndefined();
+  });
+});
+
+describe('seedLastName', () => {
+  it('takes the last name from "Last, First" for a person, and keeps a business name whole', () => {
+    expect(seedLastName('Smith, John', undefined)).toBe('Smith');
+    expect(seedLastName('  Carter ', 'Person')).toBe('Carter');
+    expect(seedLastName('Quick Stop, LLC', 'Business')).toBe('Quick Stop, LLC');
+    expect(seedLastName(', John', undefined)).toBeUndefined();
   });
 });
 

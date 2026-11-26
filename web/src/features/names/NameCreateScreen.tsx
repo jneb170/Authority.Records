@@ -88,7 +88,7 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
   const [failedSubmits, setFailedSubmits] = useState(0);
   const [duplicate, setDuplicate] = useState<DuplicateProblem>();
   const [confirmBusiness, setConfirmBusiness] = useState(false);
-  const [createdNumber, setCreatedNumber] = useState<number>();
+  const [created, setCreated] = useState<{ recordNumber: number; linked: boolean }>();
   // Set once the name exists, so leaving for it is not blocked as "unsaved".
   const done = useRef(false);
 
@@ -99,7 +99,7 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
   const send = async (v: NameFormValues, review?: DuplicateReview) => {
     setSaveError(undefined);
     setUnplaced([]);
-    setCreatedNumber(undefined);
+    setCreated(undefined);
     try {
       const result = await createName(toCreateRequest(v, review));
       setDuplicate(undefined);
@@ -107,7 +107,7 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
       if (!result.name) {
         // A role that may create names but not read them: there is nothing to open.
         reset(emptyValues());
-        setCreatedNumber(result.recordNumber);
+        setCreated({ recordNumber: result.recordNumber, linked: result.linkedToExisting });
         return;
       }
       done.current = true;
@@ -173,9 +173,11 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
         }
       />
 
-      {createdNumber !== undefined && (
-        <StatusMessage kind="success" dismissible onDismiss={() => setCreatedNumber(undefined)}>
-          Name No. {createdNumber} created.
+      {created !== undefined && (
+        <StatusMessage kind="success" dismissible onDismiss={() => setCreated(undefined)}>
+          {created.linked
+            ? `Name No. ${created.recordNumber} was already in the index and was used instead of a new one.`
+            : `Name No. ${created.recordNumber} created.`}
         </StatusMessage>
       )}
       {saveError !== undefined && (
@@ -198,7 +200,12 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
           mode="create"
           isSending={formState.isSubmitting}
           onOpen={open}
-          onConfirm={(review) => void handleSubmit((v) => send(v, review))()}
+          onConfirm={(review) =>
+            void handleSubmit(
+              (v) => send(v, review),
+              () => setFailedSubmits((n) => n + 1),
+            )()
+          }
         />
       )}
 

@@ -162,6 +162,26 @@ describe('the new-name form', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  it('for that role, says so when automatic linking used an existing record instead', async () => {
+    createName.mockResolvedValue({ recordNumber: 10000, linkedToExisting: true, detailsProposed: [], name: null });
+    const u = userEvent.setup();
+    show({ last: 'Carter' });
+    await u.click(screen.getByRole('button', { name: /Create name/ }));
+    expect(
+      await screen.findByText('Name No. 10000 was already in the index and was used instead of a new one.'),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the possible matches only for what is typed now', async () => {
+    findMatches.mockResolvedValueOnce([candidate]).mockReturnValue(new Promise(() => {}));
+    const u = userEvent.setup();
+    show();
+    await u.type(lastName(), 'Carter');
+    expect(await screen.findByRole('button', { name: 'Use this record' })).toBeInTheDocument();
+    await u.type(lastName(), 's');
+    expect(screen.queryByRole('button', { name: 'Use this record' })).toBeNull();
+  });
+
   it('puts a server validation error on its field', async () => {
     createName.mockRejectedValueOnce(
       new ApiProblem(400, { code: 'validation', errors: { FirstName: ['First name is too long.'] } } as never),

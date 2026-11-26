@@ -42,7 +42,12 @@ export function matchRequest(v: NameFormValues): FindNameMatchesRequest | undefi
   };
 }
 
-type State = { kind: 'idle' } | { kind: 'loaded'; matches: MatchCandidate[] } | { kind: 'failed' };
+// Each result carries the values it answers, so matches for what was typed before are never shown (or used) for
+// what is typed now while the new check waits.
+type State =
+  | { kind: 'idle' }
+  | { kind: 'loaded'; signature: string; matches: MatchCandidate[] }
+  | { kind: 'failed'; signature: string };
 
 export function LiveMatches({ values, onUse }: { values: NameFormValues; onUse: (nameId: string) => void }) {
   const request = matchRequest(values);
@@ -54,12 +59,12 @@ export function LiveMatches({ values, onUse }: { values: NameFormValues; onUse: 
     const controller = new AbortController();
     const timer = setTimeout(() => {
       findMatches(JSON.parse(signature) as FindNameMatchesRequest, controller.signal).then(
-        (matches) => setState({ kind: 'loaded', matches }),
+        (matches) => setState({ kind: 'loaded', signature, matches }),
         (e: unknown) => {
           if (controller.signal.aborted) return;
           // A 400 means the values are not checkable yet (the Blazor panel shows nothing then).
           const invalid = e instanceof ApiProblem && e.code === ProblemCodes.validation;
-          setState(invalid ? { kind: 'idle' } : { kind: 'failed' });
+          setState(invalid ? { kind: 'idle' } : { kind: 'failed', signature });
         },
       );
     }, delayMs);
@@ -69,7 +74,8 @@ export function LiveMatches({ values, onUse }: { values: NameFormValues; onUse: 
     };
   }, [signature]);
 
-  const matches = signature && state.kind === 'loaded' ? state.matches : [];
+  const current: State = state.kind !== 'idle' && state.signature === signature ? state : { kind: 'idle' };
+  const matches = signature && current.kind === 'loaded' ? current.matches : [];
   return (
     <section className={styles.card} aria-labelledby="live-matches-title">
       <h2 id="live-matches-title" className={styles.cardTitle}>
@@ -78,13 +84,13 @@ export function LiveMatches({ values, onUse }: { values: NameFormValues; onUse: 
       <p className={styles.muted} role="status">
         {!signature
           ? 'Type at least two letters of the name to check the index.'
-          : state.kind === 'loaded'
+          : current.kind === 'loaded'
             ? matches.length === 0
               ? 'No possible matches.'
               : `${matches.length} possible ${matches.length === 1 ? 'match' : 'matches'}, best first.`
             : ''}
       </p>
-      {signature && state.kind === 'failed' && (
+      {signature && current.kind === 'failed' && (
         <StatusMessage kind="warning">
           Possible matches could not be loaded; you can still create the name.
         </StatusMessage>

@@ -80,3 +80,11 @@ export const rememberNameSearch = (userId: string, search: z.infer<typeof nameLi
   lastSearch = { userId, search };
 };
 export const lastNameSearch = (userId: string) => (lastSearch?.userId === userId ? lastSearch.search : {});
+
+/**
+ * The last name a person search carries into a new name: "Smith, John" seeds "Smith", the part a person's last name
+ * holds. A business name keeps its comma ("Quick Stop, LLC").
+ */
+export function seedLastName(q: string, type: string | undefined) {
+  return type === 'Business' ? q.trim() : (q.split(',')[0] ?? '').trim() || undefined;
+}

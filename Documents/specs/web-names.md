@@ -15,19 +15,20 @@ Keep this list current. A restarted session picks up from the first unchecked li
 
 - [x] **PR 1. This specification** (#251, merged 2026-11-26). Attacked by a fresh agent
   on 2026-11-26; its 12 findings are folded in.
-- [ ] **PR 2. Search and profile (read)** (#260). On `master` after #241: the name routes are
+- [x] **PR 2. Search and profile (read)** (#260, merged 2026-11-26). The name routes are
   typed, and stored picklist values are labelled through `GET /picklist-items`.
-- [ ] **PR 3. Edit under the lock**, with delete, the lock holder's name (#262) and untouched
-  fields sent as the newest read has them (the Locations screen's rule). Modify, Save and Release on the profile; the SSN
-  "replace" field; Person/Business switch; the possible-duplicate review on save
-  (409 `name.possible-duplicate` and `name.duplicate-blocked`); delete once
-  `DELETE /api/v1/names/{id}` is on `master` (API slice A, #241).
-- [ ] **PR 4. Create with search before create** (built; waits for
-  `CreateNameResponse` in the OpenAPI document, gap 10). `/app/names/new`: the live
-  possible-matches panel (`POST /api/v1/names/matches`), the duplicate review on submit,
-  the "linked to an existing record" answer; "New name" from a search carries the search
-  into the form. Needs `CreateNameResponse` in the OpenAPI document (see
-  [API gaps](#what-the-api-cannot-do-yet)).
+- [x] **PR 3. Edit under the lock** (#272, merged 2026-11-26), with delete, the lock
+  holder's name (#262) and untouched fields sent as the newest read has them (the Locations
+  screen's rule). Modify, Save and Release on the profile; the SSN "replace" field;
+  Person/Business switch; the possible-duplicate review on save (409
+  `name.possible-duplicate` and `name.duplicate-blocked`); unsaved changes kept and guarded
+  through a lapsed, lost or failed re-lock.
+- [ ] **PR 4. Create with search before create**. `/app/names/new`: the live
+  possible-matches panel (`POST /api/v1/names/matches`, results shown only for what is
+  typed now), the duplicate review on submit, the "linked to an existing record" answer
+  (also for a role that may create but not read names); "New name" from a search carries
+  the search into the form (a "Last, First" search seeds the last name; never an
+  identifier). The profile's created or linked notice is said once.
 - [ ] **Item finished**: `ARCHITECTURE.md`, the conventions skill if a pattern changed,
   the roadmap's status line, report to the conductor.
 
