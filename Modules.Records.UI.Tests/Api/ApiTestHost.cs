@@ -83,6 +83,11 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
             if (!await roles.RoleExistsAsync(role))
                 await roles.CreateAsync(new IdentityRole(role));
         }
+
+        // The test agencies open incident reports without review (roadmap 1.1); see SetAgencySettingAsync.
+        foreach (var agency in new[] { AgencyA, AgencyB })
+            await SetAgencySettingAsync(agency, Modules.Records.Domain.Common.ConfigurationKeys.ReportApprovalRequired,
+                Modules.Records.Domain.Common.ReportApprovalTypes.None);
     }
 
     /// <summary>
@@ -171,7 +176,11 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         await db.SaveChangesAsync();
     }
 
-    /// <summary>Test arrangement only: sets one of an agency's configuration values.</summary>
+    /// <summary>
+    /// Test arrangement only: sets an agency setting, as the settings page would. The two test agencies start with
+    /// <c>ReportApprovalRequired</c> = <c>None</c> (roadmap 1.1), so tests that open incident reports through the API
+    /// do so directly, as before review existed; a review test sets it back to <c>Incident,Supplement</c> here.
+    /// </summary>
     public async Task SetAgencySettingAsync(Guid agencyId, string key, string value)
     {
         await using var connection = new SqliteConnection(AppConnection);
@@ -181,7 +190,12 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
                 .UseSqlite(connection).Options,
             new FixedTenant(JurisdictionId, agencyId),
             new NoDispatch());
-        db.AgencyConfigurations.Add(new Modules.Records.Domain.Entities.AgencyConfiguration(JurisdictionId, agencyId, key, value));
+        var existing = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.FirstOrDefaultAsync(
+            db.AgencyConfigurations, c => c.AgencyId == agencyId && c.Key == key);
+        if (existing is null)
+            db.AgencyConfigurations.Add(new Modules.Records.Domain.Entities.AgencyConfiguration(JurisdictionId, agencyId, key, value));
+        else
+            existing.Update(value);
         await db.SaveChangesAsync();
     }
 
@@ -278,6 +292,19 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         command.CommandText = "SELECT SocialSecurityNumber FROM ArrestNameSnapshots WHERE upper(ArrestId) = upper($id)";
         command.Parameters.AddWithValue("$id", arrestId.ToString());
         return await command.ExecuteScalarAsync() as string;
+    }
+
+    /// <summary>The output log rows (1.7) an agency holds, of one output type.</summary>
+    public async Task<long> RecordOutputCountAsync(Guid agencyId, string outputType, string outcome = "Completed")
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM RecordOutputs WHERE upper(AgencyId) = upper($agency) AND OutputType = $type AND Outcome = $outcome";
+        command.Parameters.AddWithValue("$agency", agencyId.ToString());
+        command.Parameters.AddWithValue("$type", outputType);
+        command.Parameters.AddWithValue("$outcome", outcome);
+        return (long)(await command.ExecuteScalarAsync())!;
     }
 
     /// <summary>Test arrangement only: soft-deletes a location in the table, as the delete command would.</summary>
