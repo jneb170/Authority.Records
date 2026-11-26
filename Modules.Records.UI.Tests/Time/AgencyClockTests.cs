@@ -184,6 +184,61 @@ public sealed class AgencyClockTests : IDisposable
         Assert.Null(clock.EntryChoice(new DateTime(2026, 11, 1, 1, 30, 0), choice: null));
     }
 
+    // The case screen's "Done on" for an activity or a finished task (#134): its commands take a UTC instant, so the
+    // screen reads the typed time under the agency's settings before converting, as the incident screen does.
+    [Fact]
+    public async Task TryReadEntry_HoldsARepeatedFallBackTime_UntilTheUserChooses_WhenTheAgencyAsks()
+    {
+        var clock = await CreateClockAsync("America/Chicago");
+        var repeated = new DateTime(2026, 11, 1, 1, 30, 0);
+
+        Assert.False(DateTimeLocalInputHelper.TryReadEntry(repeated, choice: null, clock, out _, out var problem));
+        Assert.Contains("happened twice", problem);
+        Assert.Equal("CDT", DateTimeLocalInputHelper.EntryZoneLabel(repeated, AmbiguousTimeChoice.Daylight, clock));
+        Assert.Equal("CST", DateTimeLocalInputHelper.EntryZoneLabel(repeated, AmbiguousTimeChoice.Standard, clock));
+
+        Assert.True(DateTimeLocalInputHelper.TryReadEntry(repeated, AmbiguousTimeChoice.Daylight, clock, out var first, out _));
+        Assert.True(DateTimeLocalInputHelper.TryReadEntry(repeated, AmbiguousTimeChoice.Standard, clock, out var second, out var none));
+        Assert.Equal(new DateTime(2026, 11, 1, 6, 30, 0, DateTimeKind.Utc), first);
+        Assert.Equal(new DateTime(2026, 11, 1, 7, 30, 0, DateTimeKind.Utc), second);
+        Assert.Equal(DateTimeKind.Utc, second.Kind);
+        Assert.Null(none);
+    }
+
+    [Fact]
+    public async Task TryReadEntry_RefusesATimeSkippedBySpringForward_ByDefault()
+    {
+        var clock = await CreateClockAsync("America/Chicago");
+
+        Assert.False(DateTimeLocalInputHelper.TryReadEntry(new DateTime(2026, 3, 8, 2, 30, 0), null, clock, out _, out var problem));
+        Assert.Contains("does not exist", problem);
+    }
+
+    [Fact]
+    public async Task TryReadEntry_FollowsTheAgencysSettings_WhenItAssumesOrShifts()
+    {
+        var clock = await CreateClockAsync("America/Chicago", settings: new()
+        {
+            [ConfigurationKeys.AmbiguousLocalTime] = AmbiguousLocalTimeModes.AssumeStandard,
+            [ConfigurationKeys.NonexistentLocalTime] = NonexistentLocalTimeModes.ShiftForward,
+        });
+
+        Assert.True(DateTimeLocalInputHelper.TryReadEntry(new DateTime(2026, 11, 1, 1, 30, 0), null, clock, out var repeated, out _));
+        Assert.Equal(new DateTime(2026, 11, 1, 7, 30, 0, DateTimeKind.Utc), repeated);
+        Assert.True(DateTimeLocalInputHelper.TryReadEntry(new DateTime(2026, 3, 8, 2, 30, 0), null, clock, out var skipped, out _));
+        Assert.Equal(new DateTime(2026, 3, 8, 8, 30, 0, DateTimeKind.Utc), skipped);
+    }
+
+    [Fact]
+    public async Task TryReadEntry_ReadsAnOrdinaryTime_InTheAgencyZone()
+    {
+        var clock = await CreateClockAsync("America/Chicago");
+
+        Assert.True(DateTimeLocalInputHelper.TryReadEntry(new DateTime(2026, 11, 1, 21, 6, 0), null, clock, out var utc, out _));
+        Assert.Equal(EveningUtc, utc);
+        Assert.Equal("CST", DateTimeLocalInputHelper.EntryZoneLabel(new DateTime(2026, 11, 1, 21, 6, 0), null, clock));
+    }
+
     private static async Task<AgencyClock> CreateClockAsync(string? timeZoneId, DateTime? now = null, Dictionary<string, string>? settings = null)
     {
         var values = settings ?? new Dictionary<string, string>();

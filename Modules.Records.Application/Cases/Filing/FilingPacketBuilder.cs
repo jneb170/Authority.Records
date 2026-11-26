@@ -17,6 +17,17 @@ namespace Modules.Records.Application.Cases.Filing;
 public static class FilingPacketBuilder
 {
     /// <summary>
+    /// The packet's "Times shown in" line: the zone by a name that holds all year ("Central Time (America/Chicago)"),
+    /// since each time carries its own CST or CDT (#134). The standard-time name alone was wrong for summer times.
+    /// </summary>
+    private static string ZoneName(TimeZoneInfo zone)
+    {
+        var name = zone.StandardName.Replace(" Standard Time", " Time", StringComparison.Ordinal);
+        var iana = AgencyTimeZone.IanaId(zone);
+        return string.Equals(name, iana, StringComparison.Ordinal) ? name : $"{name} ({iana})";
+    }
+
+    /// <summary>
     /// A record's time as printed on the packet: its own wall-clock time and zone label (#134), on the agency's
     /// 24- or 12-hour clock (<paramref name="dateTimePattern"/>).
     /// </summary>
@@ -51,8 +62,13 @@ public static class FilingPacketBuilder
             .Select(c => c.Value)
             .FirstOrDefaultAsync(cancellationToken);
         var dateTimePattern = TimeDisplayFormats.DateTimePattern(timeDisplay);
-        string Local(DateTime utc, string? format = null)
-            => TimeZoneInfo.ConvertTimeFromUtc(CaseCommandSupport.AsUtc(utc), zone).ToString(format ?? dateTimePattern, CultureInfo.InvariantCulture);
+        // Every printed time carries the abbreviation in force at that instant (#134), so a packet whose times span a
+        // daylight-saving change shows CST and CDT where each applies; "Times shown in" alone cannot say which.
+        string Local(DateTime utc)
+        {
+            var instant = CaseCommandSupport.AsUtc(utc);
+            return $"{TimeZoneInfo.ConvertTimeFromUtc(instant, zone).ToString(dateTimePattern, CultureInfo.InvariantCulture)} {AgencyTimeZone.Abbreviation(zone, instant)}";
+        }
 
         var incident = await db.Incidents.AsNoTracking()
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
@@ -252,7 +268,7 @@ public static class FilingPacketBuilder
             IsPreview: disclosure is null,
             IsSupplemental: disclosure?.IsSupplemental == true,
             Local(nowUtc),
-            zone.StandardName,
+            ZoneName(zone),
             office,
             filing.ProsecutorCaseNumber,
             filing.FiledAtUtc is { } filedAt ? Local(filedAt) : null,

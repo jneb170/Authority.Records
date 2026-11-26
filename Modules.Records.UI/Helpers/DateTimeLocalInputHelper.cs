@@ -1,4 +1,5 @@
 using System.Globalization;
+using Modules.Records.Domain.Common;
 using Modules.Records.UI.Services;
 
 namespace Modules.Records.UI.Helpers;
@@ -60,4 +61,37 @@ public static class DateTimeLocalInputHelper
         agencyLocal.HasValue
             ? DateTime.SpecifyKind(clock.ToUtc(agencyLocal.Value), DateTimeKind.Utc)
             : null;
+
+    /// <summary>
+    /// Reads a time typed into a datetime-local input, in the agency's zone, into the UTC instant a command takes
+    /// (#134), under the agency's AmbiguousLocalTime and NonexistentLocalTime settings (<see cref="IAgencyClock.ReadEntry"/>).
+    /// For a screen whose command takes a UTC instant rather than the typed time (case activity and task completion;
+    /// the incident screen does the same through <see cref="IAgencyClock.ReadEntry"/> directly), so the screen, not the
+    /// server, must resolve a repeated or skipped hour before converting. Returns
+    /// false with the message to show while the time needs an answer (<c>EnteredTimePrompt</c>).
+    /// </summary>
+    public static bool TryReadEntry(DateTime agencyLocal, AmbiguousTimeChoice? choice, IAgencyClock clock, out DateTime utc, out string? problem)
+    {
+        var read = clock.ReadEntry(agencyLocal, choice);
+        if (!read.IsResolved)
+        {
+            utc = default;
+            problem = read.Message;
+            return false;
+        }
+
+        utc = DateTime.SpecifyKind(read.Time!.Value.Utc, DateTimeKind.Utc);
+        problem = null;
+        return true;
+    }
+
+    /// <summary>
+    /// The zone label for a time typed into an entry field (#134): the abbreviation at the instant it will be saved
+    /// as, once it can be read (so the user's answer for a repeated hour shows CDT or CST); until then the zone's
+    /// label for that wall-clock time.
+    /// </summary>
+    public static string EntryZoneLabel(DateTime agencyLocal, AmbiguousTimeChoice? choice, IAgencyClock clock)
+        => clock.ReadEntry(agencyLocal, choice) is { IsResolved: true } read
+            ? AgencyTimeZone.Abbreviation(clock.TimeZone, read.Time!.Value.Utc)
+            : clock.ZoneLabel(agencyLocal);
 }

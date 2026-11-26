@@ -25,7 +25,7 @@ public class FilingPacketPdfDocumentTests
         preview,
         supplemental,
         "11/22/2026 09:15",
-        "Central Standard Time",
+        "Central Time (America/Chicago)",
         "District Attorney",
         "CR-26-0412",
         preview ? null : "11/21/2026 16:40",

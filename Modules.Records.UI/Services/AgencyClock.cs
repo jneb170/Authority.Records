@@ -67,7 +67,9 @@ public interface IAgencyClock
 
     /// <summary>
     /// Reads a wall-clock time typed on a screen labelled with <see cref="TimeZone"/>, under <see cref="EntryPolicy"/>,
-    /// as the save will read it on the server (#134). A screen prompts when the result is not resolved.
+    /// as the save will read it on the server where the command takes the typed time (#134); where a command takes a
+    /// UTC instant (incidents, case activity and tasks), the screen's reading is the only one. A screen prompts when the
+    /// result is not resolved.
     /// </summary>
     LocalTimeEntryResult ReadEntry(DateTime agencyLocal, AmbiguousTimeChoice? choice);
 

@@ -258,12 +258,15 @@ in `Persistence/Migrations/Sqlite` and `…/SqlServer`.
    time with the codes `time.ambiguous` and `time.nonexistent`, and the screens prompt with
    the same rule first (`EnteredTimePrompt`). A save that carries the stored time unchanged is
    not checked again and keeps the record's zone. Incidents send a UTC instant, so their
-   screen resolves the prompt before converting. Readers go through `RecordTimes`, which reads
+   screen resolves the prompt before converting; so does the case screen's "Done on" for a
+   logged activity and a finished task (`DateTimeLocalInputHelper.TryReadEntry`). Readers go through `RecordTimes`, which reads
    a row the backfill has not reached in the agency's zone, the one fallback left until step
    5. The "not in the future" checks, the filing clock, the map cut-off and the list sorts
    compare UTC instants; the list date filters stay on each record's own calendar. Each
    screen labels a stored time with its own zone, and the filing packet prints the arrest and
-   offense times with theirs. The create screens take a date and time (default now) or "time
+   offense times with theirs and every other time (generated, filed, narratives, activities,
+   the disclosure statement) with the abbreviation in force at that instant. Packets already
+   stored when this changed keep the text they were filed with. The create screens take a date and time (default now) or "time
    unknown", which is now set only explicitly; the Texas citation prints a blank time for it.
    Deleted: `CaseClock.ArrestTimeToUtc` and `AgencyLocalToUtc`, the map's
    `SinceAgencyLocal`, `IAgencyWallClock.NowIn`, `DateTimeLocalInputHelper.TryParseUtcFromLocal`.

@@ -1,6 +1,8 @@
 @* #134 step 4: asks about an entered time that happened twice when the clocks went back, or that did not exist when they
-   went forward, under the agency's AmbiguousLocalTime and NonexistentLocalTime settings. The save reads the time the
-   same way on the server (LocalTimeEntry), so what this shows is what the save will accept. *@
+   went forward, under the agency's AmbiguousLocalTime and NonexistentLocalTime settings. Where the command takes the
+   typed time (arrests, citations), the server reads it the same way (LocalTimeEntry), so what this shows is what the
+   save will accept; where it takes a UTC instant (incidents, case activity and tasks), the screen resolves the time
+   before saving and this prompt is the only check. *@
 @inject IAgencyClock Clock
 
 @if (Local is { } local)

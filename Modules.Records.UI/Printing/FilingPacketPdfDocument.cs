@@ -239,7 +239,7 @@ public sealed class FilingPacketPdfDocument : IDocument
         {
             t.ColumnsDefinition(cd =>
             {
-                cd.ConstantColumn(80);
+                cd.ConstantColumn(118); // "07/15/2026 12:00 CDT", or "11/20/2026 10:07 PM CST", on one line (#134)
                 cd.RelativeColumn(1.4f);
                 cd.RelativeColumn(1.4f);
                 cd.RelativeColumn(4);
