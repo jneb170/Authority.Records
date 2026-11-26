@@ -32,7 +32,13 @@ import {
   saveIncident,
   type Incident,
 } from './api';
+import { incidentEditability } from './editability';
 import { takeHandover } from './handover';
+import { LifecycleBar } from './LifecycleBar';
+import { lifecycleActions } from './lifecycle';
+import { ReadinessPanel } from './ReadinessPanel';
+import { ReviewSlot } from './review/ReviewSlot';
+import { StateBanners } from './StateBanners';
 import { LocationPicker, locationLine, locationSub } from './LocationPicker';
 import { OffensesSection } from './OffensesSection';
 import {
@@ -57,7 +63,6 @@ import {
 import styles from './incidents.module.css';
 
 const formId = 'incident';
-const editable = new Set(['Draft', 'Open']);
 
 const labels: Record<keyof IncidentFormValues, string> = {
   incidentNum: 'Incident number',
@@ -123,6 +128,7 @@ function IncidentEditor({
   const [saveError, setSaveError] = useState<unknown>();
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
+  const [lifecycleDone, setLifecycleDone] = useState<string>();
   const [failedSubmits, setFailedSubmits] = useState(0);
   const [staged, setStaged] = useState<StagedCharges>(noStagedCharges);
   const charges = useQuery(incidentChargesQuery(incident.id));
@@ -151,8 +157,8 @@ function IncidentEditor({
     return () => subscription.unsubscribe();
   }, [watch, lock]);
 
-  const canEdit =
-    hasPermission(user, Permissions.incidentWrite) && editable.has(incident.status) && !incident.isDeleted;
+  const editability = incidentEditability(incident, user);
+  const canEdit = editability.canModify;
   const heldByOther = incident.isLocked && incident.lockedByUserId !== user.userId;
 
   // Arriving from "Create report" (?edit=1): the values it could not save, as unsaved changes, and the lock taken
@@ -197,37 +203,60 @@ function IncidentEditor({
       }
     : undefined;
 
-  const submit = handleSubmit(
-    async (values) => {
-      setSaveError(undefined);
-      setUnplaced([]);
-      setSaved(false);
-      try {
-        // Untouched fields go back as the newest read has them, not as this screen first loaded them.
-        const sent = withLatest(values, defaults, formState.dirtyFields);
-        const updated = await saveIncident(
-          incident.id,
-          toUpdateRequest(sent, incident, zone, settings, defaults, toChargeChanges(staged)),
-        );
-        if (updated) queryClient.setQueryData(incidentKeys.detail(incident.id), updated);
-        await queryClient.invalidateQueries({ queryKey: incidentKeys.all });
-        reset(updated ? valuesOf(updated, zone) : values);
-        setStaged(noStagedCharges);
-        setSaved(true);
-        // The save is done; a failed release only leaves the lock to lapse, and is not a failed save.
-        await lock.stopEditing().catch(() => undefined);
-      } catch (e) {
-        const { handled, unplaced: rest } = applyServerErrors(e, form, (name) => serverFields[serverFieldKey(name)]);
-        if (handled) {
-          setUnplaced(rest);
-          setFailedSubmits((n) => n + 1);
-        } else {
-          setSaveError(e);
-        }
+  /** Saves the form; true when the server took it. Releases the lock afterwards unless `keepLock`. */
+  const save = async (values: IncidentFormValues, keepLock = false): Promise<boolean> => {
+    setSaveError(undefined);
+    setUnplaced([]);
+    setSaved(false);
+    setLifecycleDone(undefined);
+    try {
+      // Untouched fields go back as the newest read has them, not as this screen first loaded them.
+      const sent = withLatest(values, defaults, formState.dirtyFields);
+      const updated = await saveIncident(
+        incident.id,
+        toUpdateRequest(sent, incident, zone, settings, defaults, toChargeChanges(staged)),
+      );
+      if (updated) queryClient.setQueryData(incidentKeys.detail(incident.id), updated);
+      await queryClient.invalidateQueries({ queryKey: incidentKeys.all });
+      reset(updated ? valuesOf(updated, zone) : values);
+      setStaged(noStagedCharges);
+      setSaved(true);
+      // The save is done; a failed release only leaves the lock to lapse, and is not a failed save.
+      if (!keepLock) await lock.stopEditing().catch(() => undefined);
+      return true;
+    } catch (e) {
+      const { handled, unplaced: rest } = applyServerErrors(e, form, (name) => serverFields[serverFieldKey(name)]);
+      if (handled) {
+        setUnplaced(rest);
+        setFailedSubmits((n) => n + 1);
+      } else {
+        setSaveError(e);
       }
-    },
+      return false;
+    }
+  };
+  const submit = handleSubmit(
+    (values) => save(values).then(() => undefined),
     () => setFailedSubmits((n) => n + 1),
   );
+  /** "Save and open": the form's checks, then the save, keeping the lock for the transition that follows. */
+  const saveForTransition = () =>
+    new Promise<boolean>((resolve) => {
+      void handleSubmit(
+        async (values) => resolve(await save(values, true)),
+        () => {
+          setFailedSubmits((n) => n + 1);
+          resolve(false);
+        },
+      )();
+    });
+
+  const actions = lifecycleActions(incident, user, editing);
+  const readinessRef = useRef<HTMLDivElement>(null);
+  const doneRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (lifecycleDone) doneRef.current?.focus();
+  }, [lifecycleDone]);
 
   const bindings = useShortcuts({
     // New starts a report on the React screen; leaving with unsaved changes asks first (the blocker below).
@@ -300,13 +329,19 @@ function IncidentEditor({
           onDismiss={() => setSaveError(undefined)}
         />
       )}
-      {!canEdit && !incident.isLocked && (
-        <StatusMessage kind="info">
-          {hasPermission(user, Permissions.incidentWrite)
-            ? `A report in ${incident.status} status cannot be edited.`
-            : 'You can read this report but not edit it.'}
-        </StatusMessage>
+      {lifecycleDone && (
+        <div ref={doneRef} tabIndex={-1}>
+          <StatusMessage kind="success" dismissible onDismiss={() => setLifecycleDone(undefined)}>
+            {lifecycleDone}
+          </StatusMessage>
+        </div>
       )}
+      <StateBanners incident={incident} zone={zone} clock={clock} />
+      {!canEdit && !incident.isLocked && !incident.isDeleted && !incident.isVoided && editability.reason && (
+        <StatusMessage kind="info">{editability.reason}</StatusMessage>
+      )}
+
+      <ReviewSlot incident={incident} />
 
       <LockBanner
         form={formId}
@@ -322,6 +357,40 @@ function IncidentEditor({
           release: showBinding(bindings?.release),
         }}
       />
+
+      <LifecycleBar
+        incident={incident}
+        actions={actions}
+        pending={pending}
+        save={saveForTransition}
+        onEditingEnded={async (a) => {
+          // Close leaves edit mode and lets the lock go; void and delete release it on the server.
+          if (a.id === 'close') await lock.stopEditing().catch(() => undefined);
+          else lock.markReleased();
+          reset(defaults);
+          setStaged(noStagedCharges);
+        }}
+        onDone={(a) => {
+          setSaved(false);
+          setLifecycleDone(a.done);
+        }}
+        showReadiness={() => readinessRef.current?.focus()}
+      />
+      {canEdit && (incident.status === 'Draft' || incident.status === 'Open') && (
+        <ReadinessPanel
+          ref={readinessRef}
+          incidentId={incident.id}
+          next={incident.status === 'Draft' ? 'open' : 'close'}
+          narrativeHref={`/incidents/${incident.recordNumber}`}
+          targets={{
+            OccurredOn: [fieldId(formId, 'occurredOn')],
+            Location: [fieldId(formId, 'locationId'), 'incident-location'],
+            Description: [fieldId(formId, 'description')],
+            Charge: [fieldId(formId, 'charge'), 'sec-offenses'],
+            Narrative: [],
+          }}
+        />
+      )}
 
       <ErrorSummary
         formId={formId}
@@ -415,7 +484,7 @@ function IncidentEditor({
           </section>
 
           <section className={styles.card} aria-labelledby="sec-offenses">
-            <h2 id="sec-offenses" className={styles.cardTitle}>
+            <h2 id="sec-offenses" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
               Offenses
             </h2>
             {charges.error && <ProblemMessage error={charges.error} action="Could not load the offenses" />}
@@ -501,7 +570,7 @@ function Location({ id }: { id: string | null | undefined }) {
   return (
     <div>
       <p className={styles.fakeLabel}>Location</p>
-      <div className={styles.locationValue}>
+      <div id="incident-location" tabIndex={-1} className={`${styles.locationValue} ${styles.anchorTarget}`}>
         <MapPin aria-hidden="true" />
         <div>
           {id ? (

@@ -43,7 +43,13 @@ export const incidentKeys = {
   list: (params: IncidentListParams) => ['incidents', 'list', params] as const,
   detail: (id: string) => ['incidents', 'detail', id] as const,
   charges: (id: string) => ['incidents', 'detail', id, 'charges'] as const,
+  readiness: (id: string) => ['incidents', 'detail', id, 'readiness'] as const,
+  deleted: (params: IncidentListParams) => ['incidents', 'deleted', params] as const,
 };
+
+export type IncidentReadiness = components['schemas']['IncidentReadinessDto'];
+export type PossibleDuplicate = components['schemas']['PossibleDuplicateIncidentDto'];
+export type PossibleDuplicatesRequest = components['schemas']['PossibleDuplicateIncidentsRequest'];
 
 export const incidentListQuery = (params: IncidentListParams) =>
   queryOptions({
@@ -74,6 +80,83 @@ export const incidentQuery = (id: string) =>
     queryKey: incidentKeys.detail(id),
     queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/incidents/{id}', { signal, params: { path: { id } } })),
   });
+
+/** What the agency requires before the report is opened or closed, and what is missing (GetIncidentReadinessQuery). */
+export const incidentReadinessQuery = (id: string) =>
+  queryOptions({
+    queryKey: incidentKeys.readiness(id),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/incidents/{id}/readiness', { signal, params: { path: { id } } })),
+  });
+
+/** The deleted list (incident.delete), with the list's filters, sort and page. */
+export const deletedIncidentListQuery = (params: IncidentListParams) =>
+  queryOptions({
+    queryKey: incidentKeys.deleted(params),
+    queryFn: ({ signal }) =>
+      unwrap(() =>
+        api.GET('/api/v1/incidents/deleted', {
+          signal,
+          params: {
+            query: {
+              IncidentNum: params.q || undefined,
+              Status: params.status || undefined,
+              CreatedFrom: params.from || undefined,
+              CreatedTo: params.to || undefined,
+              Sort: params.sort,
+              Descending: params.desc,
+              Page: params.page,
+              PageSize: params.size,
+            },
+          },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+  });
+
+/** An incident by its record number, as the classic pages address it. */
+export const incidentByNumberQuery = (recordNumber: number) =>
+  queryOptions({
+    queryKey: ['incidents', 'by-number', recordNumber],
+    queryFn: ({ signal }) =>
+      unwrap(() =>
+        api.GET('/api/v1/incidents/by-number/{recordNumber}', { signal, params: { path: { recordNumber } } }),
+      ),
+  });
+
+/** Other reports that may be of the same call: a warning only (FindPossibleDuplicateIncidentsQuery). */
+export const possibleDuplicatesQuery = (body: PossibleDuplicatesRequest) =>
+  queryOptions({
+    queryKey: ['incidents', 'possible-duplicates', body],
+    queryFn: ({ signal }) => unwrap(() => api.POST('/api/v1/incidents/possible-duplicates', { signal, body })),
+    staleTime: 30_000,
+  });
+
+/** A lifecycle step: a transition, the delete or the restore. Answers the record read back when there is one. */
+export async function runLifecycle(
+  id: string,
+  request: 'open' | 'close' | 'archive' | 'reopen' | 'void' | 'delete' | 'restore',
+  reason?: string,
+): Promise<Incident | undefined> {
+  const path = { params: { path: { id } } };
+  switch (request) {
+    case 'open':
+      return unwrap(() => api.POST('/api/v1/incidents/{id}/open', path));
+    case 'close':
+      return unwrap(() => api.POST('/api/v1/incidents/{id}/close', path));
+    case 'archive':
+      return unwrap(() => api.POST('/api/v1/incidents/{id}/archive', path));
+    case 'reopen':
+      return unwrap(() => api.POST('/api/v1/incidents/{id}/reopen', { ...path, body: { reason: reason ?? '' } }));
+    case 'void':
+      return unwrap(() => api.POST('/api/v1/incidents/{id}/void', { ...path, body: { reason: reason ?? '' } }));
+    case 'restore':
+      return unwrap(() => api.POST('/api/v1/incidents/{id}/restore', path));
+    case 'delete':
+      await unwrap(() => api.DELETE('/api/v1/incidents/{id}', path));
+      return undefined;
+  }
+}
 
 export const incidentChargesQuery = (id: string) =>
   queryOptions({

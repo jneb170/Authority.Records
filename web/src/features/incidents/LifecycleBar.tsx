@@ -1,0 +1,199 @@
+// The incident's lifecycle actions (lifecycle.ts) and what each asks before it runs. With unsaved edits, Open and
+// Close offer "Save and open" in one step (the classic page refuses and sends the officer back); with the agency's
+// required fields missing they point at the readiness list instead of failing. The server decides: its refusal is
+// shown as it words it.
+import { useState } from 'react';
+import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import { useQueryClient } from '@tanstack/react-query';
+import { Button } from '../../components/Button';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { ProblemMessage } from '../../components/ProblemMessage';
+import { TextField } from '../../components/fields';
+import dialogStyles from '../../components/ConfirmDialog.module.css';
+import { incidentKeys, incidentReadinessQuery, runLifecycle, type Incident } from './api';
+import { reasonMax, type LifecycleAction } from './lifecycle';
+import styles from './incidents.module.css';
+
+export interface LifecycleBarProps {
+  incident: Incident;
+  actions: LifecycleAction[];
+  /** Unsaved edits on screen. */
+  pending: boolean;
+  /** Saves the form; resolves true when saved. Its own errors are shown by the form. */
+  save: () => Promise<boolean>;
+  /** After an action that ends editing on the server (close, void, delete). */
+  onEditingEnded: (action: LifecycleAction) => Promise<void> | void;
+  /** After any action that succeeded. */
+  onDone: (action: LifecycleAction) => void;
+  /** Moves the focus to the readiness list, when an action needs fields that are missing. */
+  showReadiness: () => void;
+}
+
+export function LifecycleBar({
+  incident,
+  actions,
+  pending,
+  save,
+  onEditingEnded,
+  onDone,
+  showReadiness,
+}: LifecycleBarProps) {
+  const queryClient = useQueryClient();
+  const [asking, setAsking] = useState<LifecycleAction>();
+  const [problem, setProblem] = useState<{ action: LifecycleAction; error: unknown }>();
+  const [busy, setBusy] = useState(false);
+
+  if (actions.length === 0) return null;
+
+  const run = async (action: LifecycleAction, reason?: string) => {
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      if (pending && action.needsReadiness) {
+        if (!(await save())) {
+          setAsking(undefined);
+          return;
+        }
+      }
+      if (action.needsReadiness) {
+        const readiness = await queryClient.fetchQuery({ ...incidentReadinessQuery(incident.id), staleTime: 0 });
+        if (!readiness.isComplete) {
+          setAsking(undefined);
+          showReadiness();
+          return;
+        }
+      }
+      const updated = await runLifecycle(incident.id, action.request, reason);
+      if (updated) queryClient.setQueryData(incidentKeys.detail(incident.id), updated);
+      if (['close', 'void', 'delete'].includes(action.id)) await onEditingEnded(action);
+      await queryClient.invalidateQueries({ queryKey: incidentKeys.all });
+      setAsking(undefined);
+      onDone(action);
+    } catch (error) {
+      setAsking(undefined);
+      setProblem({ action, error });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const press = (action: LifecycleAction) => {
+    if (action.skipConfirm) void run(action);
+    else setAsking(action);
+  };
+
+  const confirmLabel = (a: LifecycleAction) =>
+    pending && a.needsReadiness ? `Save and ${a.label.toLowerCase().replace(' report', '')}` : a.confirmLabel;
+
+  return (
+    <div className={styles.lifecycle}>
+      <div role="group" aria-label="Report status actions" className={styles.lifecycleActions}>
+        {actions.map((a) => (
+          <Button
+            key={a.id}
+            variant={a.destructive ? 'danger' : 'secondary'}
+            isDisabled={busy}
+            onPress={() => press(a)}
+          >
+            {a.label}
+          </Button>
+        ))}
+      </div>
+      {problem && (
+        <ProblemMessage
+          error={problem.error}
+          action={`Could not ${problem.action.label.toLowerCase()}`}
+          onDismiss={() => setProblem(undefined)}
+        />
+      )}
+
+      {asking && !asking.needsReason && (
+        <ConfirmDialog
+          isOpen
+          title={asking.confirmTitle}
+          confirmLabel={busy ? 'Working…' : confirmLabel(asking)}
+          onCancel={() => !busy && setAsking(undefined)}
+          onConfirm={() => !busy && void run(asking)}
+        >
+          {asking.confirmBody}
+          {pending && asking.needsReadiness && <p>Your changes are saved first.</p>}
+        </ConfirmDialog>
+      )}
+      {asking?.needsReason && (
+        <ReasonDialog
+          action={asking}
+          busy={busy}
+          onCancel={() => setAsking(undefined)}
+          onConfirm={(reason) => void run(asking, reason)}
+        />
+      )}
+    </div>
+  );
+}
+
+/** A confirmation that needs a reason (void, reopen): required, at most the domain's length. */
+function ReasonDialog({
+  action,
+  busy,
+  onCancel,
+  onConfirm,
+}: {
+  action: LifecycleAction;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: (reason: string) => void;
+}) {
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string>();
+  const submit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const trimmed = reason.trim();
+    if (!trimmed) setError('Enter the reason.');
+    else if (trimmed.length > reasonMax) setError(`Must be ${reasonMax} characters or fewer.`);
+    else onConfirm(trimmed);
+  };
+  return (
+    <ModalOverlay
+      isOpen
+      onOpenChange={(open) => !open && !busy && onCancel()}
+      isDismissable
+      className={dialogStyles.overlay}
+    >
+      <Modal className={dialogStyles.modal}>
+        <Dialog role="alertdialog" className={dialogStyles.dialog}>
+          <Heading slot="title" className={dialogStyles.title}>
+            {action.confirmTitle}
+          </Heading>
+          <form onSubmit={submit} noValidate aria-label={action.confirmTitle}>
+            <p className={dialogStyles.body}>{action.confirmBody}</p>
+            <TextField
+              id={`reason-${action.id}`}
+              label="Reason"
+              isRequired
+              multiline
+              rows={3}
+              value={reason}
+              onChange={(v) => {
+                setReason(v);
+                setError(undefined);
+              }}
+              error={error}
+              maxLength={reasonMax}
+            />
+            <div className={dialogStyles.actions}>
+              {/* The safe choice takes the focus, as in ConfirmDialog. */}
+              {/* eslint-disable-next-line jsx-a11y/no-autofocus */}
+              <Button autoFocus onPress={onCancel} isDisabled={busy}>
+                Cancel
+              </Button>
+              <Button type="submit" variant={action.destructive ? 'danger' : 'primary'} isDisabled={busy}>
+                {busy ? 'Working…' : action.confirmLabel}
+              </Button>
+            </div>
+          </form>
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
+  );
+}
