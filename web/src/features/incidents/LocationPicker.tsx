@@ -49,7 +49,8 @@ function LocationSearch({ id, value, onChange, canCreate, canReadPicklists, agen
   const term = useDebounced(text.trim());
   const search = useQuery({ ...locationSearchQuery(term), enabled: term.length >= 2 });
   // Only results for what is typed now: an earlier term's answer is never listed, so Enter cannot choose it.
-  const results = term.length >= 2 && term === text.trim() && !search.isPlaceholderData ? (search.data?.items ?? []) : [];
+  const results =
+    term.length >= 2 && term === text.trim() && !search.isPlaceholderData ? (search.data?.items ?? []) : [];
 
   return (
     <div className={styles.picker}>
