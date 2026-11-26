@@ -2,6 +2,7 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Nibrs;
@@ -107,7 +108,7 @@ public sealed class SetArrestLinkReportingHandler(
         var link = await db.IncidentArrestLinks.FirstOrDefaultAsync(
                        l => l.ArrestId == arrest.Id && l.IncidentId == request.IncidentId && l.JurisdictionId == jurisdictionId, cancellationToken)
                    ?? throw new InvalidOperationException("The arrest is not linked to that incident.");
-        if (!await db.Incidents.AsNoTracking().AnyAsync(i => i.Id == link.IncidentId, cancellationToken))
+        if (!await db.Incidents.AsNoTracking().WhereVisibleTo(db.Access).AnyAsync(i => i.Id == link.IncidentId, cancellationToken))
             throw new InvalidOperationException("The arrest is not linked to that incident.");
 
         link.SetReportAsArrestee(request.ReportAsArrestee, context.UserId);
@@ -143,7 +144,7 @@ public sealed class SetCitationLinkReportingHandler(
         var link = await db.IncidentCitationLinks.FirstOrDefaultAsync(
                        l => l.CitationId == citation.Id && l.IncidentId == request.IncidentId && l.JurisdictionId == jurisdictionId, cancellationToken)
                    ?? throw new InvalidOperationException("The citation is not linked to that incident.");
-        if (!await db.Incidents.AsNoTracking().AnyAsync(i => i.Id == link.IncidentId, cancellationToken))
+        if (!await db.Incidents.AsNoTracking().WhereVisibleTo(db.Access).AnyAsync(i => i.Id == link.IncidentId, cancellationToken))
             throw new InvalidOperationException("The citation is not linked to that incident.");
 
         link.SetReportAsArrestee(request.ReportAsArrestee, context.UserId);

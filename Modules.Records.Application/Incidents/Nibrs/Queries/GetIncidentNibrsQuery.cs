@@ -2,6 +2,7 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Names.Merging;
 using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Domain.Abstractions;
@@ -100,6 +101,7 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
     public async Task<IncidentNibrsDto> Handle(GetIncidentNibrsQuery request, CancellationToken cancellationToken)
     {
         var incident = await db.Incidents.AsNoTracking()
+                           .WhereVisibleTo(db.Access)
                            .FirstOrDefaultAsync(i => i.Id == request.IncidentId && i.JurisdictionId == tenant.GetJurisdictionId(), cancellationToken)
                        ?? throw new InvalidOperationException("Incident not found.");
 

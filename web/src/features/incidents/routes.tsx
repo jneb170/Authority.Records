@@ -4,6 +4,7 @@ import { createRoute } from '@tanstack/react-router';
 import { pageSizes } from '../../components/Pager';
 import { signedInRoute } from '../../routes/base';
 import { z } from 'zod';
+import { IncidentCreateScreen } from './IncidentCreateScreen';
 import { IncidentListScreen } from './IncidentListScreen';
 import { IncidentScreen } from './IncidentScreen';
 import { IncidentSort, type IncidentListParams } from './api';
@@ -50,13 +51,30 @@ const list = createRoute({
   },
 });
 
+const create = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/incidents/new',
+  component: IncidentCreateScreen,
+});
+
+// ?edit=1 (or true) opens the editor editing: it takes the lock on arrival, as the classic page's ?autoModify=true.
+const detailSearch = z.object({
+  edit: z
+    .union([z.boolean(), z.literal(1), z.literal('1')])
+    .transform(Boolean)
+    .optional()
+    .catch(undefined),
+});
+
 const detail = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/incidents/$incidentId',
+  validateSearch: detailSearch,
   component: function IncidentRoute() {
     const { incidentId } = detail.useParams();
-    return <IncidentScreen id={incidentId} />;
+    const { edit } = detail.useSearch();
+    return <IncidentScreen id={incidentId} startEditing={edit === true} />;
   },
 });
 
-export const incidentRoutes = [list, detail] as const;
+export const incidentRoutes = [list, create, detail] as const;

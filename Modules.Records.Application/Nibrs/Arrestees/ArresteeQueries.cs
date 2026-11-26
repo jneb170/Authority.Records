@@ -2,6 +2,7 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Nibrs;
@@ -27,10 +28,11 @@ public sealed class GetArrestNibrsHandler(IApplicationDbContext db, ITenantProvi
     public async Task<NibrsArrestReportDto> Handle(GetArrestNibrsQuery request, CancellationToken cancellationToken)
     {
         var jurisdictionId = tenant.GetJurisdictionId();
-        var arrest = await db.Arrests.AsNoTracking().FirstOrDefaultAsync(a => a.Id == request.ArrestId && a.JurisdictionId == jurisdictionId, cancellationToken)
+        var arrest = await db.Arrests.AsNoTracking().WhereVisibleTo(db.Access)
+                         .FirstOrDefaultAsync(a => a.Id == request.ArrestId && a.JurisdictionId == jurisdictionId, cancellationToken)
                      ?? throw new InvalidOperationException("Arrest not found.");
         var settings = await AgencyNibrsSettings.GetAsync(db, arrest.AgencyId, cancellationToken);
-        var suggestions = await NibrsArresteeSources.ForArrestAsync(db, arrest, settings, cancellationToken);
+        var suggestions = NibrsArrestReports.ForReader(await NibrsArresteeSources.ForArrestAsync(db, arrest, settings, cancellationToken), db.Access);
         return await NibrsArrestReports.BuildAsync(db, jurisdictionId, NibrsArrestSourceKind.Arrest, arrest.Id, arrest.NibrsArrestee, suggestions,
             settings, reader, cancellationToken);
     }
@@ -51,10 +53,11 @@ public sealed class GetCitationNibrsHandler(IApplicationDbContext db, ITenantPro
     public async Task<NibrsArrestReportDto> Handle(GetCitationNibrsQuery request, CancellationToken cancellationToken)
     {
         var jurisdictionId = tenant.GetJurisdictionId();
-        var citation = await db.Citations.AsNoTracking().FirstOrDefaultAsync(c => c.Id == request.CitationId && c.JurisdictionId == jurisdictionId, cancellationToken)
+        var citation = await db.Citations.AsNoTracking().WhereVisibleTo(db.Access)
+                           .FirstOrDefaultAsync(c => c.Id == request.CitationId && c.JurisdictionId == jurisdictionId, cancellationToken)
                        ?? throw new InvalidOperationException("Citation not found.");
         var settings = await AgencyNibrsSettings.GetAsync(db, citation.AgencyId, cancellationToken);
-        var suggestions = await NibrsArresteeSources.ForCitationAsync(db, citation, settings, cancellationToken);
+        var suggestions = NibrsArrestReports.ForReader(await NibrsArresteeSources.ForCitationAsync(db, citation, settings, cancellationToken), db.Access);
         return await NibrsArrestReports.BuildAsync(db, jurisdictionId, NibrsArrestSourceKind.Citation, citation.Id, citation.NibrsArrestee, suggestions,
             settings, reader, cancellationToken);
     }
@@ -63,6 +66,13 @@ public sealed class GetCitationNibrsHandler(IApplicationDbContext db, ITenantPro
 /// <summary>Builds <see cref="NibrsArrestReportDto"/> for an arrest or a citation.</summary>
 internal static class NibrsArrestReports
 {
+    /// <summary>
+    /// The suggestions this reader may see: the person's descriptors (DE 47 to 50) come partly or wholly
+    /// from the name record, so a reader who cannot read names (roadmap 1.3) is shown none of them.
+    /// </summary>
+    public static NibrsArresteeSource ForReader(NibrsArresteeSource suggestions, RecordAccess access) =>
+        access.CanReadNames ? suggestions : suggestions with { Age = null, Sex = null, Race = null, Ethnicity = null };
+
     public static async Task<NibrsArrestReportDto> BuildAsync(
         IApplicationDbContext db,
         Guid jurisdictionId,

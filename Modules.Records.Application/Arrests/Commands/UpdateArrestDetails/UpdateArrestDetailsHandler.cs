@@ -5,6 +5,7 @@ using Modules.Records.Application.Names.Merging;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Arrests;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
@@ -52,11 +53,15 @@ public sealed class UpdateArrestDetailsHandler : IRequestHandler<UpdateArrestDet
         var name = await ActiveNames.FindAsync(_dbContext, request.NameId, jurisdictionId, cancellationToken)
             ?? throw new InvalidOperationException("Linked name not found.");
 
-        if (request.PrimaryIncidentId.HasValue)
+        // A new primary incident must be one the user can read (roadmap 1.3); an unchanged one is kept, and a reader who
+        // cannot read incidents (shown none on the arrest) keeps the one the arrest has.
+        var primaryIncidentId = _dbContext.Access.CanReadIncidents ? request.PrimaryIncidentId : arrest.PrimaryIncidentId;
+        if (primaryIncidentId.HasValue && primaryIncidentId != arrest.PrimaryIncidentId)
         {
             var incidentExists = await _dbContext.Incidents
                 .AsNoTracking()
-                .AnyAsync(i => i.Id == request.PrimaryIncidentId.Value && i.JurisdictionId == jurisdictionId, cancellationToken);
+                .WhereVisibleTo(_dbContext.Access)
+                .AnyAsync(i => i.Id == primaryIncidentId.Value && i.JurisdictionId == jurisdictionId, cancellationToken);
 
             if (!incidentExists)
                 throw new InvalidOperationException("Primary incident not found.");
@@ -68,7 +73,7 @@ public sealed class UpdateArrestDetailsHandler : IRequestHandler<UpdateArrestDet
         var entered = !RecordTimeZone.IsSameWallClock(request.ArrestedAt, arrest.ArrestedAt, arrest.ArrestedAtUtc, arrest.ArrestedAtOffsetMinutes) || request.ArrestedAtChoice is not null
             ? EnteredRecordTime.Read(request.ArrestedAt, entryZone, request.ArrestedAtChoice, _entryPolicies, arrest.AgencyId, nameof(request.ArrestedAt))
             : null;
-        arrest.UpdateDetails(name.Id, request.ArrestedAt, request.ArrestTypeId, request.ArrestNum, request.PrimaryIncidentId, _modificationContext,
+        arrest.UpdateDetails(name.Id, request.ArrestedAt, request.ArrestTypeId, request.ArrestNum, primaryIncidentId, _modificationContext,
             entryZone, entered);
 
         var snapshot = await _dbContext.ArrestNameSnapshots

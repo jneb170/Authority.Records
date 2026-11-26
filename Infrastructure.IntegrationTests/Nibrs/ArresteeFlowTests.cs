@@ -1,5 +1,6 @@
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Modules.Records.Application.Citations.Commands.AcquireCitationLock;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
@@ -324,6 +325,42 @@ public sealed class ArresteeFlowTests : MasterIndexHarness
         await Send(new UnlinkCitationFromIncidentCommand(citationId, incidentId));
         await using var db = CreateDb();
         Assert.Empty(await db.IncidentCitationLinks.Where(l => l.CitationId == citationId).ToListAsync());
+    }
+
+    private static HashSet<string> Holding(params string[] permissions) => [.. permissions];
+
+    [Fact]
+    public async Task A_reader_who_cannot_read_incidents_or_names_sees_neither_on_the_arrests_view()
+    {
+        // Roadmap 1.3: a record type the reader cannot read (a role without it, or its module off) is absent.
+        var incidentId = await RobberyAsync();
+        var arrestId = await ArrestAsync(await CreateNameAsync("Diaz", "Rosa", Dob), "AR-26-001", open: false, incidentId);
+
+        var full = await Send(new GetArrestNibrsQuery(arrestId));
+        Assert.Single(full.Incidents);
+        Assert.Equal("36", full.Suggestions.Age);
+
+        ActWith(Holding(Permissions.ArrestRead));
+        var narrowed = await Send(new GetArrestNibrsQuery(arrestId));
+        Assert.Empty(narrowed.Incidents);
+        Assert.Equal((null, null, null, null), (narrowed.Suggestions.Age, narrowed.Suggestions.Sex, narrowed.Suggestions.Race, narrowed.Suggestions.Ethnicity));
+        ActWith(null);
+    }
+
+    [Fact]
+    public async Task Changing_the_link_flag_or_unlinking_needs_the_incident_to_be_readable()
+    {
+        var incidentId = await RobberyAsync();
+        var arrestId = await ArrestAsync(await CreateNameAsync("Diaz", "Rosa", Dob), "AR-26-001", open: false, incidentId);
+
+        ActWith(Holding(Permissions.ArrestRead, Permissions.ArrestWrite));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SetArrestLinkReportingCommand(arrestId, incidentId, false)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new UnlinkArrestFromIncidentCommand(arrestId, incidentId)));
+        ActWith(null);
+
+        await using var db = CreateDb();
+        var link = await db.IncidentArrestLinks.SingleAsync(l => l.ArrestId == arrestId);
+        Assert.True(link.ReportAsArrestee);
     }
 
     /// <summary>An issued citation of a person, linked to the incidents given, with the charges given.</summary>

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common.Extensions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -33,7 +34,10 @@ public sealed class LinkArrestToIncidentHandler : IRequestHandler<LinkArrestToIn
         // SetArrestLinkReportingCommand do: free on a draft, the editor's lock afterwards.
         arrest.EnsureCanChangeNibrs(_modificationContext);
 
+        // An incident the user cannot read (its module switched off, or a role without incident.read) is not one
+        // to link to (roadmap 1.3).
         var incident = await _dbContext.Incidents
+            .WhereVisibleTo(_dbContext.Access)
             .FirstOrDefaultAsync(i => i.Id == request.IncidentId, cancellationToken)
             ?? throw new InvalidOperationException("Incident not found.");
 

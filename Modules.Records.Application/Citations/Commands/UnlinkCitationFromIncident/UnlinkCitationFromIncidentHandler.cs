@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common.Extensions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -28,6 +29,10 @@ public sealed class UnlinkCitationFromIncidentHandler : IRequestHandler<UnlinkCi
         var citation = await _dbContext.Citations
             .FirstOrDefaultAsync(c => c.Id == request.CitationId, cancellationToken)
             ?? throw new InvalidOperationException("Citation not found.");
+
+        // Unlinking touches the incident, so it must be one the user can read (roadmap 1.3), as for linking.
+        if (!await _dbContext.Incidents.AsNoTracking().WhereVisibleTo(_dbContext.Access).AnyAsync(i => i.Id == request.IncidentId, cancellationToken))
+            throw new InvalidOperationException("Incident not found.");
 
         var link = await _dbContext.IncidentCitationLinks
             .FirstOrDefaultAsync(l => l.CitationId == citation.Id && l.IncidentId == request.IncidentId, cancellationToken);

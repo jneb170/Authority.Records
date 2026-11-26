@@ -6,6 +6,7 @@ using MediatR;
 using Modules.Records.Application.DTOs;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Charges;
 using Modules.Records.Application.Arrests;
 using Modules.Records.Application.Common;
@@ -47,19 +48,26 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
         var chargeIdsToAdd = NormalizeAdds(request.ChargeIdsToAdd, request.ChargeIdsToRemove);
         var chargeIdsToRemove = NormalizeRemoves(request.ChargeIdsToAdd, request.ChargeIdsToRemove);
 
-        // Ensure the primary incident is always linked: force it into the add-set
-        // and prevent it from being removed, regardless of what the caller submitted.
-        if (request.PrimaryIncidentId.HasValue)
-        {
-            incidentIdsToAdd.Add(request.PrimaryIncidentId.Value);
-            incidentIdsToRemove.Remove(request.PrimaryIncidentId.Value);
-        }
-
         var arrest = await _dbContext.Arrests
             .FirstOrDefaultAsync(a => a.Id == request.ArrestId && a.JurisdictionId == jurisdictionId, cancellationToken)
             ?? throw new InvalidOperationException("Arrest not found.");
         var storedArrestTypeId = arrest.ArrestTypeId;
         var storedLocationId = arrest.LocationId;
+
+        // A reader who cannot read incidents (roadmap 1.3) is shown none on the arrest, so the arrest keeps the primary
+        // incident and the links it has, whatever the page sends, and asking to change the links is refused.
+        var canReadIncidents = _dbContext.Access.CanReadIncidents;
+        if (!canReadIncidents && (incidentIdsToAdd.Count > 0 || incidentIdsToRemove.Count > 0))
+            throw new InvalidOperationException("One or more linked incidents were not found.");
+        var primaryIncidentId = canReadIncidents ? request.PrimaryIncidentId : arrest.PrimaryIncidentId;
+
+        // Ensure the primary incident is always linked: force it into the add-set
+        // and prevent it from being removed, regardless of what the caller submitted.
+        if (canReadIncidents && primaryIncidentId.HasValue)
+        {
+            incidentIdsToAdd.Add(primaryIncidentId.Value);
+            incidentIdsToRemove.Remove(primaryIncidentId.Value);
+        }
 
         // Roadmap 1.2: the NIBRS arrestee fields follow this save's person, type and charges.
         var nibrsRefill = await NibrsArresteeRefill.CaptureAsync(_dbContext, arrest, cancellationToken);
@@ -68,11 +76,13 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
         var name = await ActiveNames.FindAsync(_dbContext, request.NameId, jurisdictionId, cancellationToken)
             ?? throw new InvalidOperationException("Linked name not found.");
 
-        if (request.PrimaryIncidentId.HasValue)
+        // A new primary incident must be one the user can read (roadmap 1.3); an unchanged one is kept.
+        if (primaryIncidentId.HasValue && primaryIncidentId != arrest.PrimaryIncidentId)
         {
             var primaryIncidentExists = await _dbContext.Incidents
                 .AsNoTracking()
-                .AnyAsync(i => i.Id == request.PrimaryIncidentId.Value && i.JurisdictionId == jurisdictionId, cancellationToken);
+                .WhereVisibleTo(_dbContext.Access)
+                .AnyAsync(i => i.Id == primaryIncidentId.Value && i.JurisdictionId == jurisdictionId, cancellationToken);
 
             if (!primaryIncidentExists)
                 throw new InvalidOperationException("Primary incident not found.");
@@ -90,7 +100,7 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             request.ArrestedAt,
             request.ArrestTypeId,
             request.ArrestNum,
-            request.PrimaryIncidentId,
+            primaryIncidentId,
             _modificationContext,
             entryZone,
             entered);
@@ -164,7 +174,10 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
 
         if (incidentIdsToAdd.Count > 0)
         {
+            // Linking an incident needs its read permission (roadmap 1.3), as LinkArrestToIncident and
+            // LinkCitationToIncident do.
             var incidents = await _dbContext.Incidents
+                .WhereVisibleTo(_dbContext.Access)
                 .Where(i => incidentIdsToAdd.Contains(i.Id))
                 .Select(i => i.Id)
                 .ToListAsync(cancellationToken);

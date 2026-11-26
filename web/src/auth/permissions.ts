@@ -13,6 +13,8 @@ export const Permissions = {
   nameMerge: 'name.merge',
   locationRead: 'location.read',
   locationWrite: 'location.write',
+  chargeRead: 'charge.read',
+  picklistRead: 'picklist.read',
   locationDelete: 'location.delete',
   adminPicklists: 'admin.picklists',
   adminCharges: 'admin.charges',

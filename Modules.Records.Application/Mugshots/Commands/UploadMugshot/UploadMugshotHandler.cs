@@ -92,7 +92,8 @@ public sealed class UploadMugshotHandler : IRequestHandler<UploadMugshotCommand,
 
     private async Task EnsureOwnerExistsAsync(string ownerType, Guid ownerId, CancellationToken cancellationToken)
     {
-        var exists = ownerType switch
+        // The owner's read permission too (roadmap 1.3): no photos on a record the user cannot read.
+        var exists = _dbContext.Access.CanReadOwner(ownerType) && ownerType switch
         {
             MugshotOwnerTypes.Name => await _dbContext.Names.AnyAsync(n => n.Id == ownerId && n.MergedIntoNameId == null, cancellationToken),
             MugshotOwnerTypes.Arrest => await _dbContext.Arrests.AnyAsync(a => a.Id == ownerId, cancellationToken),

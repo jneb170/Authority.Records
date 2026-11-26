@@ -168,7 +168,9 @@ public static class NibrsArresteeViews
         NibrsArrestSet set, NibrsClassifiedApprehension classified, NibrsArrestSourceKind kind, Guid recordId, ICurrentUserContext reader,
         IReadOnlyDictionary<Guid, string> sequenceOf)
     {
-        var mayRead = reader.HasPermission(Permissions.IncidentRead);
+        // An incident the reader cannot read (no incident.read, or the module switched off) is absent (roadmap 1.3).
+        if (!reader.HasPermission(Permissions.IncidentRead))
+            return [];
         var report = classified.Report.OnceReported ?? classified.Report;
         return set.Links
             .Where(l => l.Kind == kind && l.RecordId == recordId)
@@ -183,7 +185,7 @@ public static class NibrsArresteeViews
                     sequence = sequenceOf.GetValueOrDefault(l.IncidentId);
                 }
 
-                var canOpen = mayRead && incident is not null;
+                var canOpen = incident is not null;
                 return new NibrsLinkedIncidentDto(canOpen, canOpen ? l.IncidentId : null, canOpen ? incident!.IncidentNum : null,
                     l.ReportAsArrestee, incident?.ReportsGroupA ?? false, sequence, indicator);
             })
