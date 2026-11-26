@@ -115,7 +115,12 @@
                         @if (_formFilingId != f.Id && _form != FormKind.Start)
                         {
                             <div class="d-flex flex-wrap gap-2 case-task-actions">
-                                @if (f.IsDraft)
+                                @if (f.IsDraft && f.NamesHiddenArrest)
+                                {
+                                    @* The server refuses these for a reader who cannot read arrests (roadmap 1.3). *@
+                                    <span class="small text-body-secondary">This filing names an arrest you cannot read. Someone who can read arrests must edit, file or discard it.</span>
+                                }
+                                else if (f.IsDraft)
                                 {
                                     @* A packet is an audited export: ExportFilingPacketCommand needs case.work. *@
                                     <AuthorizeView Policy="@Permissions.CaseWork" Context="previewPacketAuth">
@@ -141,7 +146,7 @@
                                 {
                                     <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => StartCaseNumber(f)">Prosecutor's no.</button>
                                 }
-                                @if (f.CanRefile && CanWork && _data.CanStartFiling)
+                                @if (f.CanRefile && CanWork && _data.CanStartFiling && !f.NamesHiddenArrest)
                                 {
                                     <button type="button" class="btn btn-sm btn-primary" @onclick="() => StartRefile(f)">Refile</button>
                                 }
@@ -201,7 +206,7 @@
                                     </li>
                                 }
                             </ul>
-                            @if (CanWork && _formFilingId != f.Id)
+                            @if (CanWork && _formFilingId != f.Id && !f.NamesHiddenArrest)
                             {
                                 <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => Open(FormKind.Disclose, f.Id)">Disclose to prosecutor</button>
                             }

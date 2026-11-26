@@ -22,9 +22,9 @@ public sealed class GetIncidentByIdHandler : IRequestHandler<GetIncidentByIdQuer
     {
         var rm = await _dbContext.IncidentReadModels
             .AsNoTracking()
-            .WhereAgencyScoped(_tenantProvider.GetAgencyId())
+            .WhereVisibleTo(_dbContext.Access)
             .FirstOrDefaultAsync(i => i.Id == request.IncidentId, cancellationToken);
 
-        return rm?.ToDto();
+        return rm?.ToDto(_dbContext.Access);
     }
 }

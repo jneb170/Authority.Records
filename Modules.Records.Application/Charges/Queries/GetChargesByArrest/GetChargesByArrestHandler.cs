@@ -1,3 +1,5 @@
+using Modules.Records.Domain.Common;
+using Modules.Records.Application.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -16,6 +18,11 @@ public sealed class GetChargesByArrestHandler : IRequestHandler<GetChargesByArre
 
     public async Task<IReadOnlyList<RecordChargeDto>> Handle(GetChargesByArrestQuery request, CancellationToken cancellationToken)
     {
+        // A charge link is part of its arrest: the user must be able to read that arrest (roadmap 1.3), which
+        // also keeps another agency's out.
+        if (!await AgencyRecordAccess.CanAccessOwnerAsync(_dbContext, NarrativeOwnerTypes.Arrest, request.ArrestId, cancellationToken))
+            return [];
+
         return await (
             from link in _dbContext.ArrestChargeLinks.AsNoTracking()
             join charge in _dbContext.Charges.AsNoTracking() on link.ChargeId equals charge.Id
