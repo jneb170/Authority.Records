@@ -16,6 +16,7 @@ using Modules.Records.Application.Locations.Commands.UpdateLocationDetails;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Application.Names.Queries.FindNameMatches;
+using Modules.Records.Application.PropertyItems;
 using Modules.Records.Application.PropertyItems.Commands.UpdatePropertyItemDetails;
 using Modules.Records.Application.PropertyItems.Queries.SearchPropertyBySerial;
 using Modules.Records.Domain.Common;
@@ -654,7 +655,7 @@ public sealed record UpdatePropertyItemRequest(PropertyItemDetailsRequest? Detai
 }
 
 /// <summary>
-/// The fields of a property item as a save sends them: <see cref="PropertyItemDetails"/>, with
+/// The fields of a property item as a save sends them: <see cref="PropertyItemDetailsInput"/>, with
 /// <see cref="IsIdentifiable"/> required. Codes, not picklist ids (the item is shared by the jurisdiction's agencies).
 /// </summary>
 /// <param name="PropertyDescriptionCode">NIBRS DE 15 code. Required.</param>
@@ -679,7 +680,7 @@ public sealed record PropertyItemDetailsRequest(
     string? Finish = null,
     string? Importer = null)
 {
-    public PropertyItemDetails ToDetails() => new()
+    public PropertyItemDetailsInput ToDetails() => new()
     {
         PropertyDescriptionCode = PropertyDescriptionCode ?? string.Empty,
         IsIdentifiable = IsIdentifiable ?? true,
