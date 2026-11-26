@@ -239,6 +239,7 @@ public sealed class GetAuditLogsHandlerTests
         public DbSet<IncidentArrestLinkReadModel> IncidentArrestLinkReadModels => throw new NotImplementedException();
         public DbSet<IncidentCitationLinkReadModel> IncidentCitationLinkReadModels => throw new NotImplementedException();
         public DbSet<AgencyConfiguration> AgencyConfigurations => throw new NotImplementedException();
+        public DbSet<AgencyRole> AgencyRoles => throw new NotImplementedException();
         public DbSet<AgencySequenceCounter> AgencySequenceCounters => throw new NotImplementedException();
         public DbSet<PicklistItem> PicklistItems => throw new NotImplementedException();
         public DbSet<PicklistSetting> PicklistSettings => throw new NotImplementedException();

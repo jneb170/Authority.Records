@@ -15,10 +15,16 @@ public static class LockTakeoverRoles
     public const string None = "None";
 
     /// <summary>
-    /// Roles the setting may name: the ones that edit records (they hold <see cref="Permissions.RecordsWrite"/>).
-    /// A takeover puts the record in modify mode, so a read-only role cannot hold it.
+    /// Roles the setting may name: the agency's roles. A takeover puts the record in modify mode, so a role that
+    /// does not edit records in the agency (does not hold <see cref="Permissions.RecordsWrite"/> there) is refused
+    /// when the setting is saved (<see cref="NotEditingRecords"/>), since each agency decides what its roles hold.
     /// </summary>
-    public static readonly IReadOnlyList<string> Eligible = RolePermissions.RolesWith(Permissions.RecordsWrite);
+    public static readonly IReadOnlyList<string> Eligible = RoleNames.Agency;
+
+    /// <summary>The roles among <paramref name="roles"/> that do not edit records in the agency.</summary>
+    public static IReadOnlyList<string> NotEditingRecords(
+        IEnumerable<string> roles, IAgencyRolePermissions agencyRoles, Guid agencyId)
+        => roles.Where(r => !agencyRoles.For(agencyId, r).Contains(Permissions.RecordsWrite)).ToList();
 
     /// <summary>Who may take over when the agency has not chosen: supervisors and administrators.</summary>
     public static readonly IReadOnlyList<string> Default = [RoleNames.Supervisor, RoleNames.Admin];
@@ -51,7 +57,7 @@ public static class LockTakeoverRoles
             var role = Eligible.FirstOrDefault(r => string.Equals(r, part, StringComparison.OrdinalIgnoreCase));
             if (role is null)
             {
-                error = $"\"{part}\" is not a role that edits records. Use {string.Join(", ", Eligible)}, or {None}.";
+                error = $"\"{part}\" is not one of the agency's roles. Use {string.Join(", ", Eligible)}, or {None}.";
                 return false;
             }
 

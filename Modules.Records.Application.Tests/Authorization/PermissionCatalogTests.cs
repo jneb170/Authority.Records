@@ -1,0 +1,52 @@
+using Modules.Records.Application.Abstractions;
+
+namespace Modules.Records.Application.Tests.Authorization;
+
+/// <summary>The Roles page describes every permission an agency can give and every role it can tailor (roadmap 1.3).</summary>
+public sealed class PermissionCatalogTests
+{
+    [Fact]
+    public void Every_agency_permission_is_described_once_in_catalogue_order()
+    {
+        Assert.Equal(Permissions.Agency, PermissionCatalog.AgencyPermissions.Select(p => p.Permission));
+        Assert.All(PermissionCatalog.AgencyPermissions, p =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(p.Area));
+            Assert.False(string.IsNullOrWhiteSpace(p.Description));
+        });
+    }
+
+    [Fact]
+    public void Every_agency_role_is_described()
+    {
+        Assert.All(RoleNames.Agency, r => Assert.NotEqual(string.Empty, PermissionCatalog.DescribeRole(r)));
+    }
+
+    [Fact]
+    public void Super_powers_are_outside_the_agency_and_Super_is_not_an_agency_role()
+    {
+        Assert.DoesNotContain(RoleNames.Super, RoleNames.Agency);
+        Assert.All(Permissions.Agency, p => Assert.False(Permissions.IsJurisdictionLevel(p)));
+        Assert.Equal([Permissions.SuperAuditRead, Permissions.SuperJurisdictions], Permissions.All.Except(Permissions.Agency));
+    }
+
+    [Fact]
+    public void Locked_permissions_are_part_of_the_default()
+    {
+        foreach (var role in RoleNames.Agency)
+            Assert.Subset(new HashSet<string>(RolePermissions.For(role)), new HashSet<string>(RolePermissions.LockedFor(role)));
+        Assert.Equal(
+            [Permissions.AdminRoles, Permissions.AdminUsers],
+            RolePermissions.LockedFor(RoleNames.Admin).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void The_new_default_roles_only_read()
+    {
+        // Command staff and analysts view agency-wide and change nothing (roadmap 1.3's default roles).
+        Assert.All(RolePermissions.For(RoleNames.Analyst), p => Assert.EndsWith(".read", p));
+        Assert.All(RolePermissions.For(RoleNames.Command), p => Assert.EndsWith(".read", p));
+        Assert.Contains(Permissions.AuditRead, RolePermissions.For(RoleNames.Command));
+        Assert.DoesNotContain(Permissions.AuditRead, RolePermissions.For(RoleNames.Analyst));
+    }
+}

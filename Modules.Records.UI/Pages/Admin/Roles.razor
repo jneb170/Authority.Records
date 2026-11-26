@@ -1,0 +1,240 @@
+@page "/admin/roles"
+@attribute [Authorize(Policy = Permissions.AdminRoles)]
+@inject IMediator Mediator
+@inject IActiveAgencyContext AgencyContext
+@using MediatR
+@using Microsoft.AspNetCore.Authorization
+@using Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions
+@using Modules.Records.Application.Roles.Queries.GetAgencyRoles
+
+<AppPageTitle Title="Roles" />
+
+<div class="page-header">
+    <div>
+        <h2 class="page-header-title"><i class="bi bi-shield-lock-fill"></i> Roles</h2>
+        <div class="page-header-sub">
+            What each role can see and do@(AgencyContext.ActiveAgencyName is { } agency ? $" in {agency}" : "").
+            A change applies at once to everyone in the role and is written to the audit log. Assign roles to people on the Users page.
+        </div>
+    </div>
+</div>
+
+<StatusMessage Kind="error" Message="@_error" OnDismiss="() => _error = null" />
+<StatusMessage Kind="success" Message="@_success" OnDismiss="() => _success = null" />
+
+@if (_loading)
+{
+    <LoadingSpinner />
+}
+else if (_roles.Count > 0 && Selected is { } role)
+{
+    <div class="row g-3">
+        <div class="col-12 col-lg-4">
+            <div class="list-group" role="tablist" aria-label="Roles">
+                @foreach (var r in _roles)
+                {
+                    var active = r.Name == role.Name;
+                    <button type="button" role="tab" aria-selected="@(active ? "true" : "false")"
+                            class="list-group-item list-group-item-action d-flex justify-content-between align-items-start gap-2 @(active ? "active" : "")"
+                            @onclick="() => Select(r.Name)">
+                        <span>
+                            <strong>@r.Name</strong>
+                            <span class="d-block small @(active ? "" : "text-muted")">@r.Description</span>
+                        </span>
+                        <span class="d-flex flex-column align-items-end gap-1 flex-shrink-0">
+                            @if (IsDirty(r))
+                            {
+                                <span class="badge text-bg-warning">Unsaved</span>
+                            }
+                            @if (r.IsCustomized)
+                            {
+                                <span class="badge text-bg-info">Changed</span>
+                            }
+                        </span>
+                    </button>
+                }
+            </div>
+        </div>
+
+        <div class="col-12 col-lg-8">
+            <div class="card">
+                <div class="card-header">
+                    <strong>@role.Name</strong>
+                    <span class="d-block small text-muted">@DefaultSummary(role)</span>
+                </div>
+                <div class="card-body">
+                    @foreach (var group in PermissionCatalog.AgencyPermissions.GroupBy(p => p.Area))
+                    {
+                        <fieldset class="mb-3">
+                            <legend class="fs-6 fw-semibold mb-2">@group.Key</legend>
+                            @foreach (var permission in group)
+                            {
+                                var id = "perm-" + permission.Permission.Replace('.', '-');
+                                var locked = role.LockedPermissions.Contains(permission.Permission);
+                                var isChecked = Pending(role).Contains(permission.Permission);
+                                var isDefault = role.DefaultPermissions.Contains(permission.Permission);
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="@id"
+                                           checked="@isChecked" disabled="@(locked || _saving)"
+                                           @onchange="e => Toggle(role, permission.Permission, (bool)(e.Value ?? false))" />
+                                    <label class="form-check-label" for="@id">
+                                        @permission.Description
+                                        <code class="small text-muted ms-1">@permission.Permission</code>
+                                        @if (locked)
+                                        {
+                                            <span class="badge text-bg-secondary ms-1">Always kept</span>
+                                        }
+                                        else if (isChecked && !isDefault)
+                                        {
+                                            <span class="badge text-bg-info ms-1">Not in the default</span>
+                                        }
+                                        else if (!isChecked && isDefault)
+                                        {
+                                            <span class="badge text-bg-warning ms-1">Removed from the default</span>
+                                        }
+                                    </label>
+                                </div>
+                            }
+                        </fieldset>
+                    }
+                    @if (role.LockedPermissions.Count > 0)
+                    {
+                        <p class="small text-muted mb-0">
+                            Permissions marked "Always kept" cannot be removed from this role, so someone in the agency can always manage users and roles.
+                        </p>
+                    }
+                </div>
+                <div class="card-footer d-flex flex-wrap gap-2 justify-content-end">
+                    <button class="btn btn-outline-secondary btn-sm" @onclick="() => UseDefault(role)"
+                            disabled="@(_saving || Pending(role).SetEquals(role.DefaultPermissions))"
+                            title="Choose the default permissions for this role. Save to apply them.">
+                        <i class="bi bi-arrow-repeat me-1" aria-hidden="true"></i>Use the Default
+                    </button>
+                    <button class="btn btn-outline-secondary btn-sm" @onclick="() => Discard(role)" disabled="@(!IsDirty(role) || _saving)">
+                        <i class="bi bi-arrow-counterclockwise me-1" aria-hidden="true"></i>Discard Changes
+                    </button>
+                    <button class="btn btn-primary btn-sm" @onclick="() => SaveAsync(role)" disabled="@(!IsDirty(role) || _saving)">
+                        @if (_saving)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                        }
+                        else
+                        {
+                            <i class="bi bi-floppy-fill me-1" aria-hidden="true"></i>
+                        }
+                        Save Changes
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private bool _loading = true;
+    private bool _saving;
+    private string? _error;
+    private string? _success;
+
+    private IReadOnlyList<AgencyRoleDto> _roles = [];
+    private string? _selected;
+
+    // Edits per role, kept while switching between roles until saved or discarded.
+    private readonly Dictionary<string, HashSet<string>> _pending = new(StringComparer.Ordinal);
+
+    private AgencyRoleDto? Selected => _roles.FirstOrDefault(r => r.Name == _selected) ?? _roles.FirstOrDefault();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await AgencyContext.EnsureLoadedAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _roles = await Mediator.Send(new GetAgencyRolesQuery());
+            _selected ??= _roles.FirstOrDefault()?.Name;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void Select(string role) => _selected = role;
+
+    private HashSet<string> Pending(AgencyRoleDto role)
+    {
+        if (!_pending.TryGetValue(role.Name, out var set))
+            _pending[role.Name] = set = new HashSet<string>(role.Permissions, StringComparer.Ordinal);
+        return set;
+    }
+
+    private bool IsDirty(AgencyRoleDto role) => _pending.TryGetValue(role.Name, out var set) && !set.SetEquals(role.Permissions);
+
+    private void Toggle(AgencyRoleDto role, string permission, bool on)
+    {
+        if (on) Pending(role).Add(permission);
+        else Pending(role).Remove(permission);
+    }
+
+    private void UseDefault(AgencyRoleDto role)
+        => _pending[role.Name] = new HashSet<string>(role.DefaultPermissions.Concat(role.LockedPermissions), StringComparer.Ordinal);
+
+    private void Discard(AgencyRoleDto role) => _pending.Remove(role.Name);
+
+    private static string DefaultSummary(AgencyRoleDto role)
+    {
+        if (!role.IsCustomized)
+            return "Follows the default role, including permissions later added to it.";
+
+        var added = role.Permissions.Count(p => !role.DefaultPermissions.Contains(p));
+        var removed = role.DefaultPermissions.Count(p => !role.Permissions.Contains(p));
+        return $"Changed from the default: {added} added, {removed} removed.";
+    }
+
+    private async Task SaveAsync(AgencyRoleDto role)
+    {
+        _saving = true;
+        _error = null;
+        _success = null;
+        try
+        {
+            var chosen = Permissions.Agency.Where(Pending(role).Contains).ToList();
+            await Mediator.Send(new SetAgencyRolePermissionsCommand(role.Name, chosen, role.Version));
+            _pending.Remove(role.Name);
+            _roles = await Mediator.Send(new GetAgencyRolesQuery());
+            var saved = _roles.First(r => r.Name == role.Name);
+            _success = saved.IsCustomized
+                ? $"Saved. Everyone in the {role.Name} role now has these permissions."
+                : $"Saved. The {role.Name} role follows the default again.";
+        }
+        catch (FluentValidation.ValidationException ex)
+        {
+            _error = string.Join(" ", ex.Errors.Select(e => e.ErrorMessage).Distinct());
+        }
+        catch (Exception ex)
+        {
+            // Most often someone else saved this role meanwhile: show their version, and drop these edits, which were
+            // made against the old one, so a second Save cannot quietly overwrite theirs.
+            _error = ex.Message;
+            try
+            {
+                _roles = await Mediator.Send(new GetAgencyRolesQuery());
+                _pending.Remove(role.Name);
+            }
+            catch { /* keep what is shown */ }
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

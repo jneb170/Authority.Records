@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
-using Modules.Records.UI.Helpers;
 
 namespace Modules.Records.UI.Authorization;
 
@@ -41,7 +40,7 @@ public sealed class PermissionPolicyProvider(IOptions<AuthorizationOptions> opti
 
         var policy = new AuthorizationPolicyBuilder()
             .RequireAuthenticatedUser()
-            .RequireAssertion(context => permissions.Any(context.User.HasPermission))
+            .AddRequirements(new PermissionRequirement(permissions))
             .Build();
         return _built.GetOrAdd(policyName, Task.FromResult<AuthorizationPolicy?>(policy));
     }

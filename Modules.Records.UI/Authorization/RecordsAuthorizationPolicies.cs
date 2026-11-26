@@ -6,8 +6,9 @@ namespace Modules.Records.UI.Authorization;
 
 /// <summary>
 /// Registers authorization for the UI host. Every policy is a permission name, resolved by
-/// <see cref="PermissionPolicyProvider"/> against the same map the MediatR requests are checked with
-/// (roadmap 1.3), so a guarded page admits exactly the users the server will serve.
+/// <see cref="PermissionPolicyProvider"/> and decided by <see cref="PermissionAuthorizationHandler"/> against the
+/// active agency's roles, as the MediatR requests are (roadmap 1.3), so a guarded page admits exactly the users the
+/// server will serve.
 /// </summary>
 public static class RecordsAuthorizationPolicies
 {
@@ -15,5 +16,6 @@ public static class RecordsAuthorizationPolicies
     {
         services.AddAuthorization();
         services.Replace(ServiceDescriptor.Singleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>());
+        services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
     }
 }

@@ -50,7 +50,7 @@ public sealed class PagePermissionBaselineTests
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        RecordsAuthorizationPolicies.RegisterPolicies(services);
+        services.AddPagePolicies();
         await using var provider = services.BuildServiceProvider();
         var policies = provider.GetRequiredService<IAuthorizationPolicyProvider>();
         var authorization = provider.GetRequiredService<IAuthorizationService>();

@@ -29,26 +29,40 @@ The user's jurisdiction and primary agency are claims added by
 `ActiveAgencyContext` holds the one in use. `BlazorTenantProvider` supplies tenant ids
 inside circuits where `HttpContext` is unavailable.
 
-**Roles (coarse).** Six ASP.NET Identity roles, constants in
-`Modules.Records.Application/Abstractions/RoleNames.cs`: `Super`, `Admin`, `Supervisor`,
-`Officer`, `Dispatcher`, `Records`. Ensured on every start by `SuperUserBootstrapper`
+**Roles (flat, editable per agency).** Nine ASP.NET Identity roles, constants in
+`Modules.Records.Application/Abstractions/RoleNames.cs`: `Super`, `Admin`, `Command`, `Supervisor`,
+`Officer`, `Investigator`, `Dispatcher`, `Records`, `Analyst` (`RoleNames.Agency` is all but `Super`). Ensured on every start by `SuperUserBootstrapper`
 (and by the development seeding in `Modules.Records.UI/Program.cs`). Users get them
 through `UserManagementService` and the Admin Users page. `Records` was added for records
 unit staff; today it can reach exactly what `Officer` and `Dispatcher` can, and nothing
 gives it the merge, release or sealing duties the permission model assigns to it.
 
-**Permissions (fixed catalogue, mapped from roles in code).** `Permissions`
+**Permissions (fixed catalogue; which role holds each is per-agency data).** `Permissions`
 (`Modules.Records.Application/Abstractions/Permissions.cs`) is the catalogue, named `area.action`:
 `incident.read`/`write`/`delete`/`reopen`/`archive`/`void`, the same read, write and delete for
 arrests, citations, names and locations, `name.merge`, `records.read`/`write`/`delete` for what hangs off
 any record (narratives, people on reports, mugshots, related records, dashboard and map), `case.read`,
 `case.work` and `case.supervise`, `charge.read`, `charge.seed`, `picklist.read`, `config.read`, the
-`admin.*` set (charges, picklists, code tables, config, name index, maintenance, users, agencies),
+`admin.*` set (charges, picklists, code tables, config, name index, maintenance, users, agencies, roles),
 `audit.read`, `demo.test-data`, and `super.audit-read` and `super.jurisdictions` for the Super role.
-`RolePermissions` says which of today's roles holds each one. It reproduces exactly the access the old
-role lists gave (migration step 2): `RequestPermissionBaselineTests` checks every request against
-`RequestRolesBaseline.tsv`, the roles each request admitted before, so changing who may send a request
+`RolePermissions` is the default role set. For the six roles that predate permissions it reproduces
+exactly the access the old role lists gave (migration step 2); `Command` (the reads and `audit.read`) and
+`Analyst` (the reads) were added with step 4. `RequestPermissionBaselineTests` checks every request against
+`RequestRolesBaseline.tsv`, the roles each request admits by default, so changing who may send a request
 is a visible edit to that file.
+
+**Per-agency roles (migration step 4).** Each agency can change which permissions any of its roles
+holds on Administration > Roles (`Pages/Admin/Roles.razor`, `admin.roles`, Admin by default). A changed
+role is one `AgencyRole` row in `app.db` (`GetAgencyRolesQuery`, `SetAgencyRolePermissionsCommand`);
+a role never changed has no row, and a row whose `Permissions` is null (the agency chose the default
+again) follows the default, including permissions later added to it. `IAgencyRolePermissions` answers
+every check for the user's active agency from a cache that the command clears; the UI's
+`BlazorCurrentUserContext`, `HttpCurrentUserContext` and the page policies'
+`PermissionAuthorizationHandler` all ask it, so the screens and the server agree. Safeguards: `super.*`
+cannot be given to an agency role, `Super` is not editable, and `Admin` always keeps `admin.users` and
+`admin.roles` (`RolePermissions.LockedFor`). Each change is audited with what was added and removed.
+Not yet: creating, renaming or retiring roles, per-agency or dated role assignments (a user's roles are
+still Identity roles, the same in every agency they belong to), units and scope.
 
 **Page guards.** `Pages/_Imports.razor` applies `[Authorize]` to every page, so any
 signed-in user can reach any page that does not narrow it. Pages narrow with
@@ -71,14 +85,17 @@ does not, names an unknown permission, or admits `Super` to agency records.
 
 `Dispatcher` holds only the reads. `Super` and users with no role are refused every command and
 every records query. The record pages hide what the server would refuse, asking the same permission:
-`<AuthorizeView Policy="@Permissions.X">` in markup, and `HasPermissionAsync` from
-`Modules.Records.UI/Helpers/PermissionExtensions.cs` in code paths (shortcuts, `?autoModify`, the list
-actions column). Hiding is a convenience; `AuthorizationBehavior` remains the guard. Never branch on a
+`<AuthorizeView Policy="@Permissions.X">` in markup, and `ICurrentUserContext.HasPermission` (injected as
+`CurrentUser`) in code paths (shortcuts, `?autoModify`, the list actions column). Never ask the
+`ClaimsPrincipal` or `RolePermissions` directly in the UI: only the agency's roles give the right answer. Hiding is a convenience; `AuthorizationBehavior` remains the guard. Never branch on a
 role name in a component or handler: case handlers ask `HasPermission(Permissions.CaseSupervise)`.
 
 Role names remain where a role, not a permission, is the subject: assigning users, the
 `LockTakeoverRoles` setting, `RoleNames.CaseHolders` (who can be made primary investigator), and the
-Super checks that choose the tenant context.
+Super checks that choose the tenant context. Each is still bounded by the agency's roles: the takeover
+setting can only be saved with roles that hold `records.write` in the agency and the "Take over lock"
+button also needs the record's write permission; a case holder role offers its members as assignees
+only while it holds `case.work` in the agency.
 
 **Aggregate policies (lifecycle, not identity).** `DefaultAuthorizationPolicy<T>` and its
 per-aggregate subclasses check lock ownership and record status. `IModificationContext`
@@ -100,7 +117,7 @@ log viewers. It records changes. It does not record views, searches, prints or e
 
 | Gap | Consequence |
 |---|---|
-| Role-to-permission bundles are fixed in code (`RolePermissions`) | Any agency user can read every record in the agency, and an agency cannot tailor access without a code change |
+| Roles cannot be created, renamed or retired, and role assignments are not per agency or dated | An agency can retune the default roles but not add a "Reserve officer"; a multi-agency user has the same roles everywhere |
 | No scope: no "own", no unit | A supervisor is a supervisor of the whole agency |
 | No organisation structure | No routing of approvals, no unit queues |
 | No record-level restriction | Juvenile, sensitive and internal records are visible to every user in the agency |
@@ -108,7 +125,7 @@ log viewers. It records changes. It does not record views, searches, prints or e
 | Closed-record amendment is unreachable | A closed record can only be reopened, not corrected in place (lock takeover now exists, #127) |
 | No view, search or export auditing | Misuse cannot be investigated; falls short of the CJIS audit events in `ncic-cjis` |
 | `Admin` doubles as "sees everything" | Privileged administration is not separated from record access |
-| No records, investigator, evidence or analyst role | Personas in `Documents/personas.md` borrow `Admin` or `Supervisor` |
+| No evidence custodian role | Waits for the evidence module (1.11) and its permissions |
 
 The demo signs visitors in as `Supervisor`. Any change here must keep the public demo
 usable: seed the demo role bundle with enough permissions to explore, and none of the
@@ -135,7 +152,7 @@ Each step leaves the app working and the demo unchanged in behaviour.
 3. **Wire the override flags.** Build `UserModificationContext` from the current user's
    permissions (`lock.override`, `incident.amend`) and require a reason on the commands
    that use them.
-4. **Make role-to-permission mapping data.** Tables for roles and their permissions per
+4. **Make role-to-permission mapping data.** *(Done for the bundles: `AgencyRole`, `IAgencyRolePermissions`, the Roles page, and the `Command` and `Analyst` defaults; `Records` and `Investigator` already existed. Evidence custodian waits for 1.11.)* Tables for roles and their permissions per
    agency, seeded from the code defaults, with an admin page. Add the `Records`,
    `Investigator`, `Evidence custodian`, `Analyst` and `Command` defaults.
 5. **Add the organisation structure** (`organization-structure.md`) and stamp

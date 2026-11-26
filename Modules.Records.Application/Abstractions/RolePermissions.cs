@@ -1,10 +1,11 @@
 namespace Modules.Records.Application.Abstractions;
 
 /// <summary>
-/// Which permissions each of today's roles holds (roadmap 1.3, migration step 2). This reproduces exactly the
-/// access the role lists on each request gave before permissions existed; <c>RequestPermissionBaselineTests</c>
-/// proves it against a recorded baseline. A later step stores these bundles per agency as editable data
-/// seeded from this map, so this is also the default role set.
+/// The default role set: which permissions each role holds until an agency changes it (roadmap 1.3). The six
+/// roles that existed before permissions keep exactly the access their role lists gave (migration step 2;
+/// <c>RequestPermissionBaselineTests</c> proves it against a recorded baseline). Each agency may then change
+/// any role but <see cref="RoleNames.Super"/> (migration step 4): its changes are stored per agency and applied by
+/// <see cref="IAgencyRolePermissions"/>, and a role it never changed, or reset, follows this map.
 /// </summary>
 public static class RolePermissions
 {
@@ -33,7 +34,8 @@ public static class RolePermissions
     private static readonly string[] Administration =
     [
         Permissions.AdminCharges, Permissions.AdminCodeTables, Permissions.AdminConfig, Permissions.AdminNameIndex,
-        Permissions.AdminMaintenance, Permissions.AdminUsers, Permissions.AdminAgencies, Permissions.AuditRead,
+        Permissions.AdminMaintenance, Permissions.AdminUsers, Permissions.AdminAgencies, Permissions.AdminRoles,
+        Permissions.AuditRead,
     ];
 
     private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> ByRole =
@@ -41,22 +43,38 @@ public static class RolePermissions
         {
             [RoleNames.Super] = Set(Permissions.SuperAuditRead, Permissions.SuperJurisdictions),
             [RoleNames.Admin] = Set([.. Reads, .. Writes, .. Supervision, .. Administration, Permissions.NameMerge, Permissions.CaseWork]),
+            [RoleNames.Command] = Set([.. Reads, Permissions.AuditRead]),
             [RoleNames.Supervisor] = Set([.. Reads, .. Writes, .. Supervision, Permissions.NameMerge, Permissions.CaseWork]),
             [RoleNames.Officer] = Set([.. Reads, .. Writes, Permissions.CaseWork]),
             [RoleNames.Investigator] = Set([.. Reads, .. Writes, Permissions.CaseWork]),
             [RoleNames.Records] = Set([.. Reads, .. Writes, Permissions.NameMerge]),
             [RoleNames.Dispatcher] = Set(Reads),
+            [RoleNames.Analyst] = Set(Reads),
         };
 
-    /// <summary>The permissions <paramref name="role"/> holds; none for an unknown role.</summary>
+    /// <summary>
+    /// Permissions a role keeps whatever the agency chooses, so the agency can always manage its users and roles:
+    /// the agency administrator always holds <see cref="Permissions.AdminUsers"/> and <see cref="Permissions.AdminRoles"/>.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> LockedByRole =
+        new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
+        {
+            [RoleNames.Admin] = Set(Permissions.AdminUsers, Permissions.AdminRoles),
+        };
+
+    /// <summary>The permissions <paramref name="role"/> holds by default; none for an unknown role.</summary>
     public static IReadOnlySet<string> For(string role)
         => ByRole.TryGetValue(role, out var permissions) ? permissions : EmptySet;
 
-    /// <summary>True when any role the user is in (asked through <paramref name="isInRole"/>) holds <paramref name="permission"/>.</summary>
+    /// <summary>The permissions an agency cannot take away from <paramref name="role"/>.</summary>
+    public static IReadOnlySet<string> LockedFor(string role)
+        => LockedByRole.TryGetValue(role, out var permissions) ? permissions : EmptySet;
+
+    /// <summary>True when any role the user is in (asked through <paramref name="isInRole"/>) holds <paramref name="permission"/> by default.</summary>
     public static bool IsGranted(string permission, Func<string, bool> isInRole)
         => ByRole.Any(r => r.Value.Contains(permission) && isInRole(r.Key));
 
-    /// <summary>The roles that hold <paramref name="permission"/>, in <see cref="RoleNames.All"/> order.</summary>
+    /// <summary>The roles that hold <paramref name="permission"/> by default, in <see cref="RoleNames.All"/> order.</summary>
     public static IReadOnlyList<string> RolesWith(string permission)
         => RoleNames.All.Where(r => For(r).Contains(permission)).ToArray();
 

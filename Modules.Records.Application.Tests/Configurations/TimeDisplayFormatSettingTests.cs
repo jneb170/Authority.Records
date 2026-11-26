@@ -38,7 +38,7 @@ public sealed class TimeDisplayFormatSettingTests
     {
         await using var db = RecordPageSaveTestDbContextFactory.Create();
         var agencyId = Guid.NewGuid();
-        var handler = new SetAgencyConfigurationHandler(db, new TestTenantProvider(Guid.NewGuid(), agencyId, Guid.NewGuid()));
+        var handler = new SetAgencyConfigurationHandler(db, new TestTenantProvider(Guid.NewGuid(), agencyId, Guid.NewGuid()), new Infrastructure.DefaultAgencyRoles());
 
         await handler.Handle(new SetAgencyConfigurationCommand(ConfigurationKeys.TimeDisplayFormat, " 12h "), CancellationToken.None);
 

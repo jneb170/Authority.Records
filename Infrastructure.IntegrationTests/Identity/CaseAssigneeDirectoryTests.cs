@@ -19,6 +19,7 @@ public sealed class CaseAssigneeDirectoryTests : IDisposable
 
     private readonly SqliteConnection _connection;
     private readonly ServiceProvider _provider;
+    private readonly OfficersWithoutCaseWork _roles = new();
 
     public CaseAssigneeDirectoryTests()
     {
@@ -30,6 +31,7 @@ public sealed class CaseAssigneeDirectoryTests : IDisposable
         services.AddHttpContextAccessor();
         services.AddDbContext<AuthDbContext>(o => o.UseSqlite(_connection));
         services.AddRecordsIdentity();
+        services.AddSingleton<IAgencyRolePermissions>(_roles);
         services.AddScoped<ICaseAssigneeDirectory, CaseAssigneeDirectory>();
         _provider = services.BuildServiceProvider();
 
@@ -106,6 +108,35 @@ public sealed class CaseAssigneeDirectoryTests : IDisposable
         var directory = s.ServiceProvider.GetRequiredService<ICaseAssigneeDirectory>();
         Assert.True(await directory.CanHoldCasesAsync(visitor, AgencyA));
         Assert.DoesNotContain(await directory.GetAssigneesAsync(AgencyA), a => a.UserId == visitor);
+    }
+
+    [Fact]
+    public async Task A_role_the_agency_took_case_work_from_is_not_offered()
+    {
+        var officer = await CreateUserAsync("Alex", "Moreno", AgencyA, RoleNames.Officer);
+        var detective = await CreateUserAsync("Dana", "Whitfield", AgencyA, RoleNames.Investigator);
+        _roles.Agency = AgencyA;
+
+        using var scope = _provider.CreateScope();
+        var directory = scope.ServiceProvider.GetRequiredService<ICaseAssigneeDirectory>();
+        Assert.Equal([detective], (await directory.GetAssigneesAsync(AgencyA)).Select(a => a.UserId));
+        Assert.False(await directory.CanHoldCasesAsync(officer, AgencyA));
+    }
+
+    /// <summary>Default roles, except that officers in <see cref="Agency"/> may not work cases.</summary>
+    private sealed class OfficersWithoutCaseWork : IAgencyRolePermissions
+    {
+        public Guid Agency { get; set; }
+
+        public IReadOnlySet<string> For(Guid agencyId, string role) =>
+            agencyId == Agency && role == RoleNames.Officer
+                ? RolePermissions.For(role).Where(p => p != Permissions.CaseWork).ToHashSet()
+                : RolePermissions.For(role);
+
+        public bool IsGranted(Guid agencyId, string permission, Func<string, bool> isInRole) =>
+            RoleNames.All.Any(r => isInRole(r) && For(agencyId, r).Contains(permission));
+
+        public void Invalidate(Guid agencyId) { }
     }
 
     private async Task<Guid> CreateUserAsync(string first, string last, Guid agencyId, string role, bool isActive = true)

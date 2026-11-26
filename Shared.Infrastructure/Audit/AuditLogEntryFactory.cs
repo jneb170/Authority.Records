@@ -209,6 +209,18 @@ internal static class AuditLogEntryFactory
                 : new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} changed from \"{set.PreviousValue}\" to \"{set.Value}\".");
         }
 
+        // A role change names what was added and removed, so the log alone shows who gave which powers (1.3).
+        if (domainEvent is AgencyRolePermissionsChangedDomainEvent role)
+        {
+            var parts = new List<string>();
+            if (role.Added.Length > 0) parts.Add("added " + string.Join(", ", role.Added));
+            if (role.Removed.Length > 0) parts.Add("removed " + string.Join(", ", role.Removed));
+            var change = parts.Count > 0 ? string.Join("; ", parts) : "no permissions changed";
+            var reset = role.FollowsDefault ? " It now follows the default." : "";
+            return new AuditLogMetadata("Warning", "Role", "PermissionsChanged",
+                Truncate($"Role {role.RoleName} changed: {change}.{reset}", AuditMessageMaxLength));
+        }
+
         if (domainEvent is PicklistCodeTableImportedDomainEvent imported)
         {
             return new AuditLogMetadata("Information", "Picklist", "Imported",

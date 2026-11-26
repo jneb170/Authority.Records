@@ -1,0 +1,79 @@
+namespace Modules.Records.Application.Abstractions;
+
+/// <summary>One permission as the Roles page shows it: the area it belongs to and what it lets someone do.</summary>
+public sealed record PermissionInfo(string Permission, string Area, string Description);
+
+/// <summary>
+/// Plain-language descriptions of the agency permissions and of the default roles, for the Roles page
+/// (roadmap 1.3R: "a preview shows, in plain language, what someone with the role can see and do").
+/// <c>PermissionCatalogTests</c> fails when a permission or role has no description.
+/// </summary>
+public static class PermissionCatalog
+{
+    public static readonly IReadOnlyList<PermissionInfo> AgencyPermissions =
+    [
+        new(Permissions.IncidentRead, "Incidents", "View incident reports"),
+        new(Permissions.IncidentWrite, "Incidents", "Create and edit incident reports"),
+        new(Permissions.IncidentDelete, "Incidents", "Delete draft reports, restore deleted ones and list them"),
+        new(Permissions.IncidentReopen, "Incidents", "Reopen a closed report"),
+        new(Permissions.IncidentArchive, "Incidents", "Archive a closed report"),
+        new(Permissions.IncidentVoid, "Incidents", "Void a report that should never have existed"),
+
+        new(Permissions.ArrestRead, "Arrests", "View arrests"),
+        new(Permissions.ArrestWrite, "Arrests", "Create and edit arrests"),
+        new(Permissions.ArrestDelete, "Arrests", "Delete and restore arrests"),
+
+        new(Permissions.CitationRead, "Citations", "View citations"),
+        new(Permissions.CitationWrite, "Citations", "Create, edit and issue citations"),
+        new(Permissions.CitationDelete, "Citations", "Delete and restore citations"),
+
+        new(Permissions.NameRead, "Names", "View the master name index"),
+        new(Permissions.NameWrite, "Names", "Add and edit names"),
+        new(Permissions.NameDelete, "Names", "Delete and restore names"),
+        new(Permissions.NameMerge, "Names", "Review possible duplicates and merge, unmerge or relink names"),
+
+        new(Permissions.LocationRead, "Locations", "View the location index"),
+        new(Permissions.LocationWrite, "Locations", "Add and edit locations"),
+        new(Permissions.LocationDelete, "Locations", "Delete and restore locations"),
+
+        new(Permissions.RecordsRead, "On every record", "View narratives, people on reports, mugshots, related records, the dashboard and map"),
+        new(Permissions.RecordsWrite, "On every record", "Add and edit narratives, people on reports, mugshots and related records"),
+        new(Permissions.RecordsDelete, "On every record", "Delete and restore narratives"),
+
+        new(Permissions.CaseRead, "Cases", "View cases"),
+        new(Permissions.CaseWork, "Cases", "Work a case: activity, tasks, closure and suspension requests, prosecutor filings"),
+        new(Permissions.CaseSupervise, "Cases", "Open, screen and assign cases, approve closure and suspension, see the caseload"),
+
+        new(Permissions.ChargeRead, "Reference data", "Look up charges"),
+        new(Permissions.ChargeSeed, "Reference data", "Load the state's charge catalog into the agency"),
+        new(Permissions.PicklistRead, "Reference data", "Read picklists"),
+        new(Permissions.ConfigRead, "Reference data", "Read the agency's settings"),
+
+        new(Permissions.AdminCharges, "Administration", "Manage the charge catalog"),
+        new(Permissions.AdminPicklists, "Administration", "Manage picklist items and picklist settings"),
+        new(Permissions.AdminCodeTables, "Administration", "Load NCIC code tables and convert legacy descriptor codes"),
+        new(Permissions.AdminConfig, "Administration", "Change the agency's settings"),
+        new(Permissions.AdminNameIndex, "Administration", "Manage nicknames and name auto-linking"),
+        new(Permissions.AdminMaintenance, "Administration", "Rebuild the read models"),
+        new(Permissions.AdminUsers, "Administration", "Manage users and their roles"),
+        new(Permissions.AdminAgencies, "Administration", "Manage agencies"),
+        new(Permissions.AdminRoles, "Administration", "Change which permissions each role holds"),
+        new(Permissions.AuditRead, "Administration", "Read the audit log"),
+        new(Permissions.DemoTestData, "Administration", "Generate test records (demo only)"),
+    ];
+
+    private static readonly IReadOnlyDictionary<string, string> RoleDescriptions = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [RoleNames.Admin] = "Agency administrator: users, roles, settings and reference data, and full record access.",
+        [RoleNames.Command] = "Command staff: view agency-wide and read the audit log.",
+        [RoleNames.Supervisor] = "Patrol supervisor: everything an officer does, plus supervisory acts on records and cases.",
+        [RoleNames.Officer] = "Patrol officer: create and edit reports, arrests and citations, and work assigned cases.",
+        [RoleNames.Investigator] = "Investigator: works the cases assigned to them, with an officer's record access.",
+        [RoleNames.Dispatcher] = "Dispatcher: view only.",
+        [RoleNames.Records] = "Records clerk: maintain records and the name index, including merges.",
+        [RoleNames.Analyst] = "Crime analyst: view agency-wide, no changes.",
+    };
+
+    /// <summary>What a default role is for; empty for a role without one.</summary>
+    public static string DescribeRole(string role) => RoleDescriptions.GetValueOrDefault(role, string.Empty);
+}

@@ -328,8 +328,9 @@ Until permissions replace roles (see `agency-structure-and-permissions`):
 | Create and mark filings | own cases | own cases | yes | yes |
 | Open a restricted case | only if named on it | only if named on it | only if named or holding the restricted-case permission | no, unless granted |
 
-The `Investigator` role exists (`RoleNames.Investigator`). What a role may do is its bundle in
-`RolePermissions` (roadmap 1.3): giving it a new power means adding a permission to its bundle, not
+The `Investigator` role exists (`RoleNames.Investigator`). What a role may do is its bundle:
+the default in `RolePermissions`, which each agency can change on the Roles page (roadmap 1.3). Giving it a new
+power by default means adding a permission to its default bundle, not
 editing request or page attributes, which name permissions rather than roles.
 
 ## Build order

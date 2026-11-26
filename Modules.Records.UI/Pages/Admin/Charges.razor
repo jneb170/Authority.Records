@@ -1,5 +1,6 @@
 @page "/admin/charges"
 @attribute [Authorize(Policy = Permissions.ChargeSeed + PermissionPolicyProvider.AnySeparator + Permissions.AdminCharges)]
+@inject ICurrentUserContext CurrentUser
 @inject IChargeService ChargeService
 @inject IAgencyStateService AgencyState
 @using Microsoft.AspNetCore.Authorization
@@ -354,7 +355,6 @@
 </div>
 
 @code {
-    [CascadingParameter] private Task<AuthenticationState>? AuthenticationStateTask { get; set; }
 
     /// <summary>Supervisors can browse the catalog; only Admins can change it (issue #97).</summary>
     private bool _canManage;
@@ -416,11 +416,7 @@
     {
         _state = (await AgencyState.GetAsync()).State;
         _hasDpsList = _state.HasDpsOffenseCodeList;
-        if (AuthenticationStateTask is not null)
-        {
-            var user = (await AuthenticationStateTask).User;
-            _canManage = user.HasPermission(Permissions.AdminCharges);
-        }
+        _canManage = CurrentUser.HasPermission(Permissions.AdminCharges);
 
         await LoadAsync();
     }

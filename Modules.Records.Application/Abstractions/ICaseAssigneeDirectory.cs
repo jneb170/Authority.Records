@@ -1,7 +1,8 @@
 namespace Modules.Records.Application.Abstractions;
 
 /// <summary>
-/// Who can hold a case: active users of an agency in one of <see cref="RoleNames.CaseHolders"/>.
+/// Who can hold a case: active users of an agency in one of <see cref="RoleNames.CaseHolders"/> that holds
+/// <see cref="Permissions.CaseWork"/> in the agency.
 /// Implemented in infrastructure over Identity, so the application layer stays free of it.
 /// </summary>
 public interface ICaseAssigneeDirectory

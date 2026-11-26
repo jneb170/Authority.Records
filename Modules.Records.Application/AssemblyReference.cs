@@ -45,6 +45,10 @@ namespace Modules.Records.Application
             // this with one that creates and disposes its own context.
             services.TryAddScoped<IApplicationDbContextFactory, ContainerApplicationDbContextFactory>();
 
+            // Each agency's roles (roadmap 1.3): read once per agency and shared by every user until they change.
+            services.TryAddSingleton<Roles.AgencyRoleCache>();
+            services.TryAddScoped<IAgencyRolePermissions, Roles.AgencyRolePermissions>();
+
             // Agency wall-clock "now" for the arrest and citation future-date rules (#134).
             services.TryAddScoped<Domain.Abstractions.IAgencyTimeZoneProvider, AgencyTimeZoneProvider>();
             services.TryAddScoped<Domain.Abstractions.ILocalTimeEntryPolicyProvider, LocalTimeEntryPolicyProvider>();

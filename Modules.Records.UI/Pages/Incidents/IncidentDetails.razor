@@ -1,4 +1,5 @@
 @page "/incidents/{RecordNumber:long}"
+@inject ICurrentUserContext CurrentUser
 @inject IAgencyClock Clock
 @inject IRecordLockService RecordLocks
 @implements IAsyncDisposable
@@ -612,7 +613,6 @@ else if (_incident is not null)
     [SupplyParameterFromQuery(Name = "autoModify")]
     public bool AutoModify { get; set; }
 
-    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
 
     // Mirrors [RequiresPermission] (the record's write permission) on Acquire*Lock, so the Modify shortcut and
     // ?autoModify don't send a command the server will refuse. The buttons use <AuthorizeView>.
@@ -628,15 +628,15 @@ else if (_incident is not null)
 
         await ActiveAgencyContext.EnsureLoadedAsync();
         _currentUserId = TenantProvider.GetUserId();
-        _canDelete = await AuthState.HasPermissionAsync(Permissions.IncidentDelete);
-        _canReopen = await AuthState.HasPermissionAsync(Permissions.IncidentReopen);
-        _canArchive = await AuthState.HasPermissionAsync(Permissions.IncidentArchive);
-        _canVoid = await AuthState.HasPermissionAsync(Permissions.IncidentVoid);
+        _canDelete = CurrentUser.HasPermission(Permissions.IncidentDelete);
+        _canReopen = CurrentUser.HasPermission(Permissions.IncidentReopen);
+        _canArchive = CurrentUser.HasPermission(Permissions.IncidentArchive);
+        _canVoid = CurrentUser.HasPermission(Permissions.IncidentVoid);
         await LoadAsync();
         await LoadLockTimeoutAsync();
-        _canWrite = await AuthState.HasPermissionAsync(Permissions.IncidentWrite);
-        _canAddArrest = await AuthState.HasPermissionAsync(Permissions.ArrestWrite);
-        _canAddCitation = await AuthState.HasPermissionAsync(Permissions.CitationWrite);
+        _canWrite = CurrentUser.HasPermission(Permissions.IncidentWrite);
+        _canAddArrest = CurrentUser.HasPermission(Permissions.ArrestWrite);
+        _canAddCitation = CurrentUser.HasPermission(Permissions.CitationWrite);
 
         if (AutoModify && _canWrite)
             await EnterModifyModeAsync();

@@ -15,9 +15,10 @@ public sealed class LockTakeoverRolesTests
     [InlineData(" supervisor ; ADMIN ; Supervisor ", new[] { RoleNames.Supervisor, RoleNames.Admin })]
     [InlineData("Officer", new[] { RoleNames.Officer })]
     [InlineData("Records,Investigator", new[] { RoleNames.Records, RoleNames.Investigator })]
+    [InlineData("Dispatcher", new[] { RoleNames.Dispatcher })] // refused on save unless the agency lets it edit records
     [InlineData("None", new string[0])]
     [InlineData("none", new string[0])]
-    public void TryParse_AcceptsRolesThatEditRecords_OrNone(string value, string[] expected)
+    public void TryParse_AcceptsAgencyRoles_OrNone(string value, string[] expected)
     {
         Assert.True(LockTakeoverRoles.TryParse(value, out var roles, out var error));
         Assert.Null(error);
@@ -28,10 +29,9 @@ public sealed class LockTakeoverRolesTests
     [InlineData("")]
     [InlineData("   ")]
     [InlineData(",,")]
-    [InlineData("Dispatcher")]
     [InlineData("Super")]
     [InlineData("Supervisor,Sergeant")]
-    public void TryParse_RefusesReadOnlyOrUnknownRoles_AndEmptyLists(string value)
+    public void TryParse_RefusesSuperOrUnknownRoles_AndEmptyLists(string value)
     {
         Assert.False(LockTakeoverRoles.TryParse(value, out _, out var error));
         Assert.False(string.IsNullOrWhiteSpace(error));
@@ -46,17 +46,18 @@ public sealed class LockTakeoverRolesTests
     }
 
     [Fact]
-    public void EligibleRoles_AreTheRecordWriters()
+    public void EligibleRoles_AreTheAgencyRoles_AndTheDefaultReadOnlyOnesDoNotEditRecords()
     {
+        Assert.Equal(RoleNames.Agency, LockTakeoverRoles.Eligible);
         Assert.Equal(
-            [RoleNames.Admin, RoleNames.Supervisor, RoleNames.Officer, RoleNames.Investigator, RoleNames.Records],
-            LockTakeoverRoles.Eligible);
+            [RoleNames.Command, RoleNames.Dispatcher, RoleNames.Analyst],
+            LockTakeoverRoles.NotEditingRecords(RoleNames.Agency, new Infrastructure.DefaultAgencyRoles(), Guid.NewGuid()));
     }
 
     [Theory]
     [InlineData("Supervisor", true)]
     [InlineData("None", true)]
-    [InlineData("Dispatcher", false)]
+    [InlineData("Super", false)]
     [InlineData("", false)]
     public void ConfigurationValidator_ChecksTheSetting(string value, bool valid)
     {
