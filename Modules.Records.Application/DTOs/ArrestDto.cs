@@ -30,7 +30,11 @@ public sealed record ArrestDto(
     bool ArrestedAtTimeUnknown = false,
     // Whether the arrest is marked final, which closing its incidents requires. Read from the arrest (the read model
     // has no column for it: Finalize raises no event).
-    bool IsFinalized = false)
+    bool IsFinalized = false,
+    // 1.25 PR 8: the instant ArrestedAt names, and the IANA zone it was entered in (the label alone is ArrestedAtZone);
+    // null on a row the startup backfill has not reached.
+    DateTime? ArrestedAtUtc = null,
+    string? ArrestedAtTimeZoneId = null)
 {
     /// <summary>
     /// The record's content version (1.25 PR 5), to send back as <c>expectedVersion</c> with a save; a save over a

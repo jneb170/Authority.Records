@@ -88,18 +88,23 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
         var nameChanged = arrest.NameId != name.Id;
         // #134: a time typed in this save is read in the zone the screen showed, under the agency's policy.
         var entryZone = EntryTimeZone.Resolve(request.EntryTimeZoneId, () => _agencyTimeZones?.GetTimeZone(arrest.AgencyId));
-        var entered = !RecordTimeZone.IsSameWallClock(request.ArrestedAt, arrest.ArrestedAt, arrest.ArrestedAtUtc, arrest.ArrestedAtOffsetMinutes) || request.ArrestedAtChoice is not null
-            ? EnteredRecordTime.Read(request.ArrestedAt, entryZone, request.ArrestedAtChoice, _entryPolicies, arrest.AgencyId, nameof(request.ArrestedAt))
+        // 1.25 PR 8: a date with no time of day is midnight in the zone, as on create.
+        var timeUnknown = request.ArrestedAtTimeUnknown;
+        var arrestedAt = timeUnknown == true ? request.ArrestedAt.Date : request.ArrestedAt;
+        var choice = timeUnknown == true ? null : request.ArrestedAtChoice;
+        var entered = !RecordTimeZone.IsSameWallClock(arrestedAt, arrest.ArrestedAt, arrest.ArrestedAtUtc, arrest.ArrestedAtOffsetMinutes) || choice is not null
+            ? EnteredRecordTime.Read(arrestedAt, entryZone, choice, _entryPolicies, arrest.AgencyId, nameof(request.ArrestedAt))
             : null;
         arrest.UpdateDetails(
             name.Id,
-            request.ArrestedAt,
+            arrestedAt,
             request.ArrestTypeId,
             request.ArrestNum,
             primaryIncidentId,
             _modificationContext,
             entryZone,
-            entered);
+            entered,
+            timeUnknown);
 
         // 1.25 PR 5: a save made against an older version is refused, once the lock has been checked.
         arrest.EnsureVersion(request.ExpectedVersion, "arrest");
@@ -139,9 +144,11 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
                 besideChanged |= Unstamped(ArrestNameSnapshotBuilder.ToDto(snapshot)) != before;
             }
         }
-        else if (nameChanged || snapshot is null)
+        else if (nameChanged || snapshot is null || request.RefreshAtTimeOfName)
         {
-            besideChanged = true;
+            // A new name, no snapshot yet, or "Copy current Name" (1.25 PR 8): copied afresh from the linked name.
+            // Copying the same name again changes the arrest only when the name has changed since.
+            var before = snapshot is null ? null : Unstamped(ArrestNameSnapshotBuilder.ToDto(snapshot));
             var snapshotLocations = await ArrestNameSnapshotBuilder.LoadSnapshotLocationsAsync(_dbContext, name, cancellationToken);
             if (snapshot is null)
             {
@@ -162,6 +169,8 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
                     snapshotLocations.SecondaryLocation,
                     userId);
             }
+
+            besideChanged |= snapshot is null || Unstamped(ArrestNameSnapshotBuilder.ToDto(snapshot)) != before;
         }
 
         if (incidentIdsToRemove.Count > 0)

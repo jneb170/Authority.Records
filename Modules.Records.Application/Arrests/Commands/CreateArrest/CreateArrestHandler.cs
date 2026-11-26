@@ -1,5 +1,7 @@
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Names.Merging;
+using Modules.Records.Application.Names.Profile;
+using Modules.Records.Application.Charges;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -97,6 +99,27 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
 
         arrest.SetLocation(request.LocationId, _modificationContext);
 
+        // 1.25 PR 8: the type and charges with the create, under the save's rules.
+        if (request.ArrestTypeId is { } arrestTypeId)
+        {
+            await NameProfileRules.EnsurePicklistItemAsync(
+                _dbContext, _tenantProvider, PicklistTypes.ArrestType, arrestTypeId, null, "arrest type", cancellationToken);
+            arrest.SetArrestTypeOnCreate(arrestTypeId);
+        }
+
+        var chargeIds = request.ChargeIds?.Where(id => id != Guid.Empty).Distinct().ToList() ?? [];
+        if (chargeIds.Count > 0)
+        {
+            var charges = await _dbContext.Charges
+                .Where(c => chargeIds.Contains(c.Id))
+                .ToListAsync(cancellationToken);
+            if (charges.Count != chargeIds.Count)
+                throw new InvalidOperationException("One or more charges were not found.");
+            if (charges.Any(c => !c.IsActive))
+                throw new InvalidOperationException("Only active charges can be linked.");
+            await ChargeAvailability.EnsureOfferedAsync(_dbContext, agencyId, charges, cancellationToken);
+        }
+
         _dbContext.Arrests.Add(arrest);
 
         var snapshotLocations = await ArrestNameSnapshotBuilder.LoadSnapshotLocationsAsync(_dbContext, name, cancellationToken);
@@ -133,6 +156,9 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
         {
             _dbContext.IncidentArrestLinks.Add(new IncidentArrestLink(jurisdictionId, incidentId, arrest.Id, userId));
         }
+
+        foreach (var chargeId in chargeIds)
+            _dbContext.ArrestChargeLinks.Add(new ArrestChargeLink(jurisdictionId, arrest.Id, chargeId, userId));
 
         await _dbContext.SaveChangesAsync(cancellationToken);
 

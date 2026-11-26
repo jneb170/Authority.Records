@@ -157,7 +157,12 @@ namespace Modules.Records.Domain.Entities
         /// replaces <paramref name="arrestedAt"/> and becomes the arrest's instant, offset and zone, and the arrest's
         /// time is then known. Null when the time was not entered: the arrest keeps its own.
         /// </param>
-        public void UpdateDetails(Guid? nameId, DateTime arrestedAt, Guid? arrestTypeId, string arrestNum, Guid? primaryIncidentId, IModificationContext context, TimeZoneInfo? agencyTimeZone = null, AgencyLocalTime? enteredTime = null)
+        /// <param name="timeUnknown">
+        /// Whether only a date is known (1.25 PR 8), as on create: true keeps the arrest date-only when its date is
+        /// corrected, false records the time of day as known. Null, for a caller that does not say, keeps the rules of
+        /// <see cref="RecordArrestTime"/>: a time just entered is known, an unchanged one keeps its flag.
+        /// </param>
+        public void UpdateDetails(Guid? nameId, DateTime arrestedAt, Guid? arrestTypeId, string arrestNum, Guid? primaryIncidentId, IModificationContext context, TimeZoneInfo? agencyTimeZone = null, AgencyLocalTime? enteredTime = null, bool? timeUnknown = null)
         {
             // As for incidents and citations: past Draft, only the lock holder saves. Without this a
             // user whose lock was taken over (#127) would silently overwrite the new holder's work.
@@ -175,7 +180,7 @@ namespace Modules.Records.Domain.Entities
             ArrestTypeId = arrestTypeId;
             ArrestNum    = arrestNum;
             PrimaryIncidentId = primaryIncidentId;
-            RecordArrestTime(agencyTimeZone, timeEntered, enteredTime, timeUnknown: enteredTime is null ? null : false);
+            RecordArrestTime(agencyTimeZone, timeEntered, enteredTime, timeUnknown: enteredTime is null ? timeUnknown : timeUnknown ?? false);
 
             AddDomainEvent(new ArrestDetailsUpdatedDomainEvent(
                 Id,
@@ -262,6 +267,17 @@ namespace Modules.Records.Domain.Entities
         public void SetLocation(Guid? locationId, IModificationContext context)
         {
             LocationId = locationId;
+        }
+
+        /// <summary>
+        /// The arrest type of a new arrest, given with the create (1.25 PR 8), so a create is one save. Only on a draft
+        /// no one has saved yet: afterwards the type changes with the arrest's details (<see cref="UpdateDetails"/>).
+        /// </summary>
+        public void SetArrestTypeOnCreate(Guid? arrestTypeId)
+        {
+            if (Status != RecordStatus.Draft || DomainEvents.OfType<ArrestCreatedDomainEvent>().Count() != 1)
+                throw new InvalidOperationException("An arrest's type is set this way only as it is created.");
+            ArrestTypeId = arrestTypeId;
         }
 
         // -------------------------------------------------------

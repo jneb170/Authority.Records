@@ -17,4 +17,8 @@ public sealed record CreateArrestCommand(
     // time happened twice as the clocks went back, and whether the officer entered a date with no time of day.
     string? EntryTimeZoneId = null,
     AmbiguousTimeChoice? ArrestedAtChoice = null,
-    bool ArrestedAtTimeUnknown = false) : IRequest<long>, IRateLimitedCommand;
+    bool ArrestedAtTimeUnknown = false,
+    // 1.25 PR 8: the arrest type and the charges, so a create is one call and cannot half-succeed. The same checks as
+    // the save: one of the agency's active arrest types; active charges offered to the agency.
+    Guid? ArrestTypeId = null,
+    IReadOnlyList<Guid>? ChargeIds = null) : IRequest<long>, IRateLimitedCommand;

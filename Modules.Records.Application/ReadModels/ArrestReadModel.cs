@@ -86,7 +86,8 @@ public sealed class ArrestReadModel
         NameId, suspectName, nameRecordNumber, RecordTimeZone.StoredWallClock(ArrestedAt, ArrestedAtUtc, ArrestedAtOffsetMinutes), Status, IsLocked, LockedByUserId,
         CreatedBy, ModifiedBy, CreatedAtUtc, UpdatedAtUtc, ArrestTypeId, ArrestNum, LocationId,
         PrimaryIncidentId, primaryIncidentRecordNumber, primaryIncidentNum, PrimaryMugshotUrl, atTimeOfName,
-        RecordTimes.ZoneLabel(ArrestedAtUtc, ArrestedAtOffsetMinutes, TimeZoneId), ArrestedAtTimeUnknown);
+        RecordTimes.ZoneLabel(ArrestedAtUtc, ArrestedAtOffsetMinutes, TimeZoneId), ArrestedAtTimeUnknown,
+        ArrestedAtUtc: ArrestedAtUtc, ArrestedAtTimeZoneId: TimeZoneId);
 
     public void ApplyDetailsChanged(Guid? nameId, DateTime arrestedAt, Guid? arrestTypeId, string arrestNum, Guid? primaryIncidentId)
     {
@@ -99,6 +100,9 @@ public sealed class ArrestReadModel
     }
 
     public void ApplyLocationChanged(Guid? locationId) { LocationId = locationId; UpdatedAtUtc = DateTime.UtcNow; }
+
+    /// <summary>The type a new arrest was created with (1.25 PR 8); later changes come with the details.</summary>
+    public void ApplyArrestType(Guid? arrestTypeId) => ArrestTypeId = arrestTypeId;
 
     /// <summary>The #134 columns, copied from the arrest. Not a user edit, so <see cref="UpdatedAtUtc"/> stays.</summary>
     public void ApplyRecordedTime(DateTime? arrestedAtUtc, short? arrestedAtOffsetMinutes, string? timeZoneId, bool arrestedAtTimeUnknown)

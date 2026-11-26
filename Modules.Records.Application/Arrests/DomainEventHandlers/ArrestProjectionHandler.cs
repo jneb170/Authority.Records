@@ -48,6 +48,7 @@ public sealed class ArrestProjectionHandler :
             primaryIncidentId: notification.PrimaryIncidentId);
 
         readModel.ApplyLocationChanged(arrest?.LocationId);
+        readModel.ApplyArrestType(arrest?.ArrestTypeId);
         // #134: a payload written before step 2 carries no zone; take the columns from the arrest then.
         if (notification.TimeZoneId is not null)
             readModel.ApplyRecordedTime(notification.ArrestedAtUtc, notification.ArrestedAtOffsetMinutes, notification.TimeZoneId, notification.ArrestedAtTimeUnknown);
