@@ -203,6 +203,22 @@ tighten or loosen that.
   but only while the user who took it still holds it: once that user lets it go, an old
   takeover explains nothing.
 
+## Arrests: what a screen sends and reads (1.25 PR 8)
+
+- **A create is one save:** `POST /arrests` takes `arrestTypeId` and `chargeIds` with the
+  rest, under the save's rules (one of the agency's active arrest types; active charges
+  offered to the agency), so a refused type or charge creates nothing.
+- **Date only:** a save's `arrestedAtTimeUnknown` (true, false, or left out to keep what the
+  arrest says) keeps a date-only arrest date-only when its date is corrected, as the create's
+  does.
+- **"Copy current Name"** is `refreshAtTimeOfName: true` on the save, which copies the
+  arrestee afresh from the linked name; with `atTimeOfName` as well it is a 400.
+- **Times:** an arrest answers `arrestedAt` (the time on the clock), `arrestedAtZone` (its
+  label), `arrestedAtTimeZoneId` (the IANA zone it was entered in) and `arrestedAtUtc` (the
+  instant, with a Z).
+- **The lock's expiry:** `lockExpiresAtUtc` says when a live lock lapses unless renewed, by
+  the reader's agency timeout; null when no live lock is held.
+
 ## Record versions (optimistic concurrency)
 
 The lock keeps two users apart while both hold it; a version catches what it cannot: a
