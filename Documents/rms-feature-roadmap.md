@@ -392,7 +392,7 @@ it for resubmission.
 
 ### 1.3 Permissions model
 
-Effort L · Value 5 · Status: a fixed permission catalogue checked on every request and on the pages and links that narrow access, held through flat roles whose permissions each agency can change (migration steps 2 and 4), with the Command and Analyst defaults added; units, scope, modules and restrictions not built · Depends on: builds on decision D5; later stage with 1.12
+Effort L · Value 5 · Status: a fixed permission catalogue checked on every request and on the pages and links that narrow access, held through flat roles whose permissions each agency can change (migration steps 2 and 4), with the Command and Analyst defaults added; units, scope, modules and restrictions not built (being built in the 2026-11 sprint: `Documents/specs/1.3-permissions-remaining.md`) · Depends on: builds on decision D5; later stage with 1.12
 
 **Why.** The CJIS Security Policy requires least privilege, and any agency larger than a
 handful of officers needs to keep juvenile, sealed, sensitive and internal affairs records
