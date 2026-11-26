@@ -90,6 +90,15 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                 await InvolvementRules.SaveAsync(_db, cancellationToken);
                 break;
 
+            case NameLinkRecordTypes.PropertyOwner:
+                var property = await _db.PropertyInvolvements.FirstOrDefaultAsync(i => i.Id == request.RecordId, cancellationToken)
+                    ?? throw NotFound();
+                // Refuses a voided incident, as any change to its involvements is refused.
+                await InvolvementRules.ResolveWritableOwnerAgencyAsync(_db, property.OwnerType, property.OwnerId, cancellationToken);
+                property.MoveOwnerLink(request.FromNameId, target.Id, null, reason, userId);
+                await InvolvementRules.SaveAsync(_db, cancellationToken);
+                break;
+
             case NameLinkRecordTypes.IncidentVictim:
                 var victimIncident = await _db.Incidents
                     .FirstOrDefaultAsync(i => i.Victims.Any(v => v.Id == request.RecordId), cancellationToken)

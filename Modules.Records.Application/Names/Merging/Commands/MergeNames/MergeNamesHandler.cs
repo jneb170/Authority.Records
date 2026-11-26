@@ -109,6 +109,19 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
             reportLinks++;
         }
 
+        // Owners recorded on property involvements (D11), current ones only, in every agency, as
+        // for the person involvements above. An owner is not a role, so nothing can be listed twice.
+        var owned = await _db.PropertyInvolvements
+            .IgnoreQueryFilters([QueryFilterNames.Agency])
+            .Where(i => i.JurisdictionId == jurisdictionId && i.OwnerNameId == retiredId)
+            .ToListAsync(cancellationToken);
+        foreach (var involvement in owned)
+        {
+            involvement.MoveOwnerLink(retiredId, survivorId, merge.Id, null, userId);
+            merge.Record(NameMergeEntryKinds.PropertyOwner, involvement.Id);
+            reportLinks++;
+        }
+
         // NIBRS victims and offenders. A segment stays when the incident already lists the survivor
         // as a victim, or as an offender, since NIBRS reports a person once in each.
         var incidents = await _db.Incidents

@@ -22,6 +22,10 @@ namespace Modules.Records.Application.PropertyItems.Queries.GetPropertyItemsPage
 /// <param name="Make">Contains on the make.</param>
 /// <param name="Model">Contains on the model.</param>
 /// <param name="DescriptionContains">Contains on the description.</param>
+/// <param name="OwnerNameId">
+/// Items whose involvements on the caller's agency's reports name this owner (D11). Another
+/// agency's reports never answer: the owner is what each report recorded.
+/// </param>
 [RequiresPermission(Permissions.PropertyRead)]
 public sealed record GetPropertyItemsPageQuery(
     string? PropertyDescriptionCode = null,
@@ -33,7 +37,8 @@ public sealed record GetPropertyItemsPageQuery(
     string SortField = PropertyListSortFields.RecordNumber,
     bool SortDescending = true,
     int PageNumber = 1,
-    int PageSize = ListPaging.DefaultPageSize) : IRequest<PagedResult<PropertyItemListItemDto>>;
+    int PageSize = ListPaging.DefaultPageSize,
+    Guid? OwnerNameId = null) : IRequest<PagedResult<PropertyItemListItemDto>>;
 
 /// <summary>The columns the property list sorts by.</summary>
 public static class PropertyListSortFields
@@ -93,6 +98,14 @@ public sealed class GetPropertyItemsPageHandler
             query = query.Where(r => r.Model != null && r.Model.ToLower().Contains(model));
         if (Lower(request.DescriptionContains) is { } text)
             query = query.Where(r => r.Description != null && r.Description.ToLower().Contains(text));
+        if (request.OwnerNameId is { } owner)
+        {
+            // Through the agency filter: only the caller's agency's reports say who owns what.
+            var owned = _dbContext.PropertyInvolvements.AsNoTracking()
+                .Where(x => x.OwnerNameId == owner)
+                .Select(x => x.PropertyItemId);
+            query = query.Where(r => owned.Contains(r.Id));
+        }
 
         var (rows, totalCount, page) = await Sort(query, request.SortField, request.SortDescending)
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);

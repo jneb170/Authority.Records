@@ -105,6 +105,30 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
                 $"/{OwnerPath(i.OwnerType)}/{i.OwnerRecordNumber}",
                 i.InvolvedOn ?? i.LinkedAtUtc)));
 
+        // Owners recorded on property involvements (D11). The agency filter limits them to the
+        // reader's agency; the involvement read model gives the report's number and path.
+        var ownedIds = await _db.PropertyInvolvements
+            .AsNoTracking()
+            .Where(p => p.OwnerNameId == request.NameId)
+            .Select(p => p.Id)
+            .ToListAsync(cancellationToken);
+        if (ownedIds.Count > 0)
+        {
+            var ownedRows = await _db.InvolvementReadModels
+                .AsNoTracking()
+                .Where(i => ownedIds.Contains(i.Id))
+                .WhereAgencyScoped(agencyId)
+                .ToListAsync(cancellationToken);
+            var owned = await InvolvementDtoMapper.ToDtosAsync(_db, ownedRows, agencyId, cancellationToken);
+            links.AddRange(owned
+                .Where(i => i.OwnerRecordNumber is not null)
+                .Select(i => new NameLinkDto(
+                    NameLinkRecordTypes.PropertyOwner, i.Id,
+                    $"Owner of property ({i.RoleLabel ?? "involved"}) on {OwnerLabel(i.OwnerType)} {i.OwnerNumber}",
+                    $"/{OwnerPath(i.OwnerType)}/{i.OwnerRecordNumber}",
+                    i.InvolvedOn ?? i.LinkedAtUtc)));
+        }
+
         return links.OrderByDescending(l => l.Date).ThenBy(l => l.Description).ToList();
     }
 

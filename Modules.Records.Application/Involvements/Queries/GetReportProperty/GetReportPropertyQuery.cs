@@ -45,6 +45,7 @@ public sealed record ReportPropertyDto(
     bool IsValueUnknown,
     Guid? ValueSourceId,
     Guid? LocationId,
+    Guid? OwnerNameId,
     string? Remarks,
     IReadOnlyList<ReportPropertyDrugLineDto> DrugLines,
     DateTime? CopiedAtUtc);
@@ -90,7 +91,7 @@ public sealed class GetReportPropertyHandler : IRequestHandler<GetReportProperty
                     copy?.ArticleTypeCode, copy?.Make, copy?.Model, copy?.SerialNumberState ?? PropertySerialStates.Unknown,
                     copy?.SerialNumberAsMarked, copy?.OwnerAppliedNumberAsMarked, copy?.Color, copy?.Description,
                     copy?.GunMakeCode, copy?.Caliber,
-                    x.Quantity, x.Value, x.IsValueUnknown, x.ValueSourceId, x.LocationId, x.Remarks,
+                    x.Quantity, x.Value, x.IsValueUnknown, x.ValueSourceId, x.LocationId, x.OwnerNameId, x.Remarks,
                     x.DrugLines.OrderBy(d => d.LineNumber)
                         .Select(d => new ReportPropertyDrugLineDto(d.DrugTypeId, d.DrugTypeCode, d.Quantity, d.MeasurementId, d.MeasurementCode))
                         .ToList(),
