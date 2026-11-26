@@ -146,6 +146,12 @@ test('an arrest another user is editing is read only and says so', async ({ brow
   await b.goto(`/app/arrests/${arrest.id}`);
   await expect(b.getByText(/Read only while/)).toBeVisible();
   await expect(b.getByRole('textbox', { name: 'Arrest number' })).toHaveAttribute('readonly', '');
+  // Modify stays offered (#265): the server refuses it, the refusal names the holder, and the form stays read only.
+  await b.getByRole('button', { name: /^Modify/ }).click();
+  await expect(b.getByText('Could not lock the record')).toBeVisible();
+  await expect(b.getByText(/is editing this arrest/)).toBeVisible();
+  await expect(b.getByRole('textbox', { name: 'Arrest number' })).toHaveAttribute('readonly', '');
+  await expect(b.getByRole('button', { name: /^Save/ })).toHaveCount(0);
   await a.getByRole('button', { name: /^Release/ }).click();
 });
 

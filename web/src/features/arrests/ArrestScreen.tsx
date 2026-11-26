@@ -122,7 +122,8 @@ function ArrestEditor({
     `arrest:${arrest.id}`,
     settings.lockTimeoutSeconds,
     arrestLockRoutes(arrest.id),
-    () => void queryClient.invalidateQueries({ queryKey: arrestKeys.all }),
+    // Returned so the lock flow can wait for the newest read before it shows the values (frontend-conventions).
+    () => queryClient.invalidateQueries({ queryKey: arrestKeys.all }),
   );
   const editing = lock.mode === 'editing';
 
