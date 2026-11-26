@@ -193,4 +193,50 @@ describe('the new-name form', () => {
       /First name is too long\./,
     );
   });
+
+  it('Create anyway with a form that is no longer valid shows the error summary', async () => {
+    createName.mockRejectedValueOnce(
+      new ApiProblem(409, { code: 'name.possible-duplicate', matches: [{ candidate, action: 1 }] } as never),
+    );
+    const u = userEvent.setup();
+    show({ last: 'Carter' });
+    await u.click(screen.getByRole('button', { name: /Create name/ }));
+    await screen.findByRole('heading', { name: /Possible duplicate/ });
+    await u.click(screen.getByText(/I have checked these records/));
+    // The weight is not one of the values the review was for, so the review stays.
+    await u.type(screen.getByRole('textbox', { name: /Weight/ }), '5000');
+    await u.click(screen.getByRole('button', { name: 'Create new record anyway' }));
+    expect(await screen.findByRole('link', { name: /Weight/ })).toBeInTheDocument();
+    expect(createName).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops the review once the values it was for change', async () => {
+    createName.mockRejectedValueOnce(
+      new ApiProblem(409, { code: 'name.possible-duplicate', matches: [{ candidate, action: 1 }] } as never),
+    );
+    const u = userEvent.setup();
+    show({ last: 'Carter' });
+    await u.click(screen.getByRole('button', { name: /Create name/ }));
+    await screen.findByRole('heading', { name: /Possible duplicate/ });
+    await u.type(screen.getByRole('textbox', { name: /First name/ }), 'Dana');
+    expect(screen.queryByRole('heading', { name: /Possible duplicate/ })).toBeNull();
+  });
+
+  it('offers no "Open this record" to a role that cannot read names, and focuses its created message', async () => {
+    user.permissions = ['name.write'];
+    createName
+      .mockRejectedValueOnce(
+        new ApiProblem(409, { code: 'name.possible-duplicate', matches: [{ candidate, action: 1 }] } as never),
+      )
+      .mockResolvedValueOnce({ recordNumber: 10053, linkedToExisting: false, detailsProposed: [], name: null });
+    const u = userEvent.setup();
+    show({ last: 'Carter' });
+    await u.click(screen.getByRole('button', { name: /Create name/ }));
+    await screen.findByRole('heading', { name: /Possible duplicate/ });
+    expect(screen.queryByRole('button', { name: 'Open this record' })).toBeNull();
+    await u.click(screen.getByText(/I have checked these records/));
+    await u.click(screen.getByRole('button', { name: 'Create new record anyway' }));
+    const message = await screen.findByText('Name No. 10053 created.');
+    await waitFor(() => expect(message.closest('[tabindex="-1"]')).toHaveFocus());
+  });
 });

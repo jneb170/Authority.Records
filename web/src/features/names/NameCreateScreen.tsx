@@ -18,7 +18,7 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { createName, nameKeys } from './api';
 import { DuplicateReviewPanel, duplicateProblem, type DuplicateProblem } from './DuplicateReview';
-import { LiveMatches } from './LiveMatches';
+import { LiveMatches, matchRequest } from './LiveMatches';
 import { NameFields } from './nameCards';
 import { formId } from './nameFields';
 import { todayIn } from './nameDisplay';
@@ -87,6 +87,9 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [failedSubmits, setFailedSubmits] = useState(0);
   const [duplicate, setDuplicate] = useState<DuplicateProblem>();
+  // The values the review was for: once the user changes them, the review no longer applies and goes (the server
+  // checks again on the next create).
+  const [reviewedFor, setReviewedFor] = useState<string>();
   const [confirmBusiness, setConfirmBusiness] = useState(false);
   const [created, setCreated] = useState<{ recordNumber: number; linked: boolean }>();
   // Set once the name exists, so leaving for it is not blocked as "unsaved".
@@ -95,6 +98,16 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
   const values = watch();
   const isPerson = values.nameType !== 'Business';
   const canSearch = hasPermission(user, Permissions.nameRead);
+  const checked = JSON.stringify(matchRequest(values) ?? null);
+  if (duplicate && reviewedFor !== undefined && reviewedFor !== checked) {
+    setDuplicate(undefined);
+    setReviewedFor(undefined);
+  }
+  // The create-only role stays here: the message takes focus so it is read out.
+  const createdRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (created) createdRef.current?.focus();
+  }, [created]);
 
   const send = async (v: NameFormValues, review?: DuplicateReview) => {
     setSaveError(undefined);
@@ -119,6 +132,7 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
       const dup = duplicateProblem(e);
       if (dup) {
         setDuplicate(dup);
+        setReviewedFor(JSON.stringify(matchRequest(v) ?? null));
         return;
       }
       const { handled, unplaced: rest } = applyServerErrors(e, form, (n) => serverFields[serverFieldKey(n)]);
@@ -173,13 +187,15 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
         }
       />
 
-      {created !== undefined && (
-        <StatusMessage kind="success" dismissible onDismiss={() => setCreated(undefined)}>
-          {created.linked
-            ? `Name No. ${created.recordNumber} was already in the index and was used instead of a new one.`
-            : `Name No. ${created.recordNumber} created.`}
-        </StatusMessage>
-      )}
+      <div ref={createdRef} tabIndex={-1}>
+        {created !== undefined && (
+          <StatusMessage kind="success" dismissible onDismiss={() => setCreated(undefined)}>
+            {created.linked
+              ? `Name No. ${created.recordNumber} was already in the index and was used instead of a new one.`
+              : `Name No. ${created.recordNumber} created.`}
+          </StatusMessage>
+        )}
+      </div>
       {saveError !== undefined && (
         <ProblemMessage
           error={saveError}
@@ -199,7 +215,7 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
           problem={duplicate}
           mode="create"
           isSending={formState.isSubmitting}
-          onOpen={open}
+          onOpen={canSearch ? open : undefined}
           onConfirm={(review) =>
             void handleSubmit(
               (v) => send(v, review),
@@ -272,6 +288,29 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
 
 function hasPersonDetails(v: NameFormValues) {
   return Boolean(
-    v.firstName || v.middleName || v.dateOfBirth || v.sexId || v.raceId || v.ssn || v.driversLicenseNumber,
+    v.firstName ||
+    v.middleName ||
+    v.suffixId ||
+    v.placeOfBirth ||
+    v.dateOfBirth ||
+    v.deceasedDate ||
+    v.isCitizen ||
+    v.isUnidentified ||
+    v.sexId ||
+    v.raceId ||
+    v.ethnicityId ||
+    v.heightFeet ||
+    v.heightInches ||
+    v.weightLbs ||
+    v.hairColorId ||
+    v.eyeColorId ||
+    v.skinToneId ||
+    v.ssn ||
+    v.fbiNumber ||
+    v.localNumber ||
+    v.fingerprintClassification ||
+    v.driversLicenseNumber ||
+    v.driversLicenseStateId ||
+    v.modusOperandi,
   );
 }

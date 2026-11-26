@@ -78,9 +78,13 @@ export function NameListScreen({ params, search }: { params: NameListParams; sea
   // Shown once: the history entry's state is cleared, so Back or a reload does not say it again.
   const deletedInState = useRouterState({ select: (s) => s.location.state.nameDeleted });
   const [deleted, setDeleted] = useState(deletedInState);
+  // It takes focus once shown (after the heading has), so a screen reader reads it rather than passing it by.
+  const deletedRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (deletedInState !== undefined)
-      void navigate({ search: (prev: NameListSearch) => prev, state: {}, replace: true });
+      void navigate({ search: (prev: NameListSearch) => prev, state: {}, replace: true }).then(() =>
+        deletedRef.current?.focus(),
+      );
   }, [deletedInState, navigate]);
   const searched = hasFilters(params);
 
@@ -187,11 +191,13 @@ export function NameListScreen({ params, search }: { params: NameListParams; sea
           )
         }
       />
-      {deleted !== undefined && (
-        <StatusMessage kind="success" dismissible onDismiss={() => setDeleted(undefined)}>
-          Name No. {deleted} deleted.
-        </StatusMessage>
-      )}
+      <div ref={deletedRef} tabIndex={-1}>
+        {deleted !== undefined && (
+          <StatusMessage kind="success" dismissible onDismiss={() => setDeleted(undefined)}>
+            Name No. {deleted} deleted.
+          </StatusMessage>
+        )}
+      </div>
       {settingsError !== undefined && settingsError !== null && (
         <ProblemMessage error={settingsError} action="Could not load your agency's settings" />
       )}

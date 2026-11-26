@@ -62,7 +62,8 @@ export function NameScreen({ id }: { id: string }) {
   if (error) return <ProblemMessage error={error} action="Could not load the name" />;
   if (settingsError) return <ProblemMessage error={settingsError} action="Could not load your agency's settings" />;
   if (!name || !settings) return <p aria-busy="true">Loading the name…</p>;
-  return <NameProfile name={name} settings={settings} />;
+  // Keyed on the record, so nothing of one name's screen (its notice, its form) carries over to another.
+  return <NameProfile key={name.id} name={name} settings={settings} />;
 }
 
 function NameNotFound() {
@@ -128,9 +129,13 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   // history entry's state is cleared, so Back or a reload does not say it again.
   const noticeInState = useRouterState({ select: (s) => s.location.state.nameNotice });
   const [notice, setNotice] = useState(noticeInState);
+  // It takes focus once shown (after the heading has), so a screen reader reads it rather than passing it by.
+  const noticeRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (noticeInState !== undefined)
-      void navigate({ to: '/names/$nameId', params: { nameId: name.id }, state: {}, replace: true });
+      void navigate({ to: '/names/$nameId', params: { nameId: name.id }, state: {}, replace: true }).then(() =>
+        noticeRef.current?.focus(),
+      );
   }, [noticeInState, navigate, name.id]);
   const [deleteError, setDeleteError] = useState<unknown>();
   const canDelete = hasPermission(user, Permissions.nameDelete);
@@ -319,24 +324,26 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
           cannot be changed.
         </StatusMessage>
       )}
-      {notice?.kind === 'created' && !saved && (
-        <StatusMessage kind="success" dismissible onDismiss={() => setNotice(undefined)}>
-          Created.
-        </StatusMessage>
-      )}
-      {notice?.kind === 'linked' && (
-        <StatusMessage
-          kind="info"
-          title="This one was already in the index"
-          dismissible
-          onDismiss={() => setNotice(undefined)}
-        >
-          Your agency links a new entry to an existing record when they clearly match, so this record was used instead
-          of a new one.
-          {notice.detailsProposed.length > 0 &&
-            ` The details you entered that differ were proposed as updates to it: ${notice.detailsProposed.join(', ')}. Review them in the classic view.`}
-        </StatusMessage>
-      )}
+      <div ref={noticeRef} tabIndex={-1}>
+        {notice?.kind === 'created' && !saved && (
+          <StatusMessage kind="success" dismissible onDismiss={() => setNotice(undefined)}>
+            Created.
+          </StatusMessage>
+        )}
+        {notice?.kind === 'linked' && (
+          <StatusMessage
+            kind="info"
+            title="This one was already in the index"
+            dismissible
+            onDismiss={() => setNotice(undefined)}
+          >
+            Your agency links a new entry to an existing record when they clearly match, so this record was used instead
+            of a new one.
+            {notice.detailsProposed.length > 0 &&
+              ` The details you entered that differ were proposed as updates to it: ${notice.detailsProposed.join(', ')}. Review them in the classic view.`}
+          </StatusMessage>
+        )}
+      </div>
       {saved && !editing && (
         <StatusMessage kind="success" dismissible>
           Saved.

@@ -167,17 +167,17 @@ test('creating a look-alike asks for the review, and Create anyway creates it', 
   await page.getByRole('textbox', { name: 'First name' }).fill('Marcus');
   await page.getByLabel('Date of birth').fill('1994-03-12');
   await page.getByRole('button', { name: /Create name/ }).click();
-  await expect(
-    page.getByRole('heading', { name: /^Possible duplicate|^This one is already in the index/ }),
-  ).toBeFocused();
-  const anyway = page.getByRole('button', { name: 'Create new record anyway' });
-  if (await anyway.isVisible()) {
-    await page.getByText('I have checked these records').click();
-    await page.getByRole('textbox', { name: /Why it is a different one/ }).fill('Different person: checked the ID.');
-    await anyway.click();
-    await expect(page.getByText(/Created\.|already in the index/).first()).toBeVisible();
-    await expect(page.getByRole('heading', { level: 1, name: /^Carter, Marcus/ })).toBeVisible();
-  }
+  // The seeded Marcus Carter matches on name and date of birth (no identifier), so the review offers the override.
+  await expect(page.getByRole('heading', { name: 'Possible duplicate: check before creating' })).toBeFocused();
+  // Unticked, it says why and goes to the box.
+  await page.getByRole('button', { name: 'Create new record anyway' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Tick the box' })).toBeVisible();
+  await page.getByText('I have checked these records').click();
+  await page.getByRole('textbox', { name: /Why it is a different one/ }).fill('Different person: checked the ID.');
+  await page.getByRole('button', { name: 'Create new record anyway' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: /^Carter, Marcus/ })).toBeVisible();
+  // The notice takes focus once the page is there, so it is read out.
+  await expect(page.getByRole('status').filter({ hasText: /Created\.|already in the index/ })).toBeVisible();
 });
 
 test('leaving a new name with something typed asks first', async ({ page }) => {
