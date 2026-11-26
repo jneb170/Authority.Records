@@ -1,6 +1,7 @@
 @page "/citations/create"
 @page "/incidents/{IncidentRecordNumber:long}/citations/create"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Modules.Records.Application.Abstractions.Permissions.CitationWrite)]
+@inject ICurrentUserContext CurrentUser
 @inject IAgencyClock Clock
 @implements IAsyncDisposable
 @inject ICitationService CitationService
@@ -209,7 +210,8 @@
     {
         _agencySelectionLock ??= ActiveAgencyContext.AcquireSelectionLock();
         await ActiveAgencyContext.EnsureLoadedAsync();
-        _incidents = await IncidentService.GetByJurisdictionAsync();
+        // The incident picker lists incidents, so a user who cannot read them gets none (roadmap 1.3).
+        _incidents = CurrentUser.HasPermission(Permissions.IncidentRead) ? await IncidentService.GetByJurisdictionAsync() : [];
 
         if (IncidentRecordNumber.HasValue)
         {

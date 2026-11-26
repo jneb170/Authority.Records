@@ -30,7 +30,7 @@ public sealed class GetCitationsByJurisdictionHandler
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var results = await _dbContext.CitationReadModels
             .AsNoTracking()
-            .WhereAgencyScoped(_tenantProvider.GetAgencyId())
+            .WhereVisibleTo(_dbContext.Access)
             .Where(c => c.JurisdictionId == jurisdictionId)
             .ToListAsync(cancellationToken);
 

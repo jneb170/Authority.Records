@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Tests.Infrastructure;
@@ -16,6 +17,7 @@ public sealed class CreateCitationHandlerTests
 
         var jurisdictionId = Guid.NewGuid();
         var agencyId = Guid.NewGuid();
+        db.Access = RecordAccess.AllOf(agencyId);
         var userId = Guid.NewGuid();
 
         var tenantProvider = new TestTenantProvider(jurisdictionId, agencyId, userId);
