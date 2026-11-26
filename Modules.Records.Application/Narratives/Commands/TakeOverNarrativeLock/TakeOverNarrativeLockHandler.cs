@@ -37,7 +37,8 @@ public sealed class TakeOverNarrativeLockHandler : IRequestHandler<TakeOverNarra
             ?? throw new InvalidOperationException("Narrative record not found.");
 
         await AgencyRecordAccess.EnsureCanAccessNarrativeAsync(_dbContext, narrative.Id, cancellationToken);
-        await IncidentNarrativeGuard.EnsureCanChangeAsync(_dbContext, narrative.Id, cancellationToken);
+        await IncidentNarrativeGuard.EnsureCanChangeAsync(
+            _dbContext, _currentUser, _tenantProvider.GetUserId(), narrative.Id, narrative.CreatedBy, NarrativeChange.Edit, cancellationToken);
 
         var agencyId = _tenantProvider.GetAgencyId();
         var context = await LockTakeover.AuthorizeAsync(

@@ -57,7 +57,8 @@ public sealed class GetCasesHandler(
     ITenantProvider tenantProvider,
     IUserLookupService users) : IRequestHandler<GetCasesQuery, IReadOnlyList<CaseListItemDto>>
 {
-    private const int MaxRows = 500;
+    /// <summary>The most rows a queue returns; the cases export says so when it reaches it.</summary>
+    internal const int MaxRows = 500;
 
     public async Task<IReadOnlyList<CaseListItemDto>> Handle(GetCasesQuery request, CancellationToken cancellationToken)
     {
