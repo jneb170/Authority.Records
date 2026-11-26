@@ -30,6 +30,13 @@ public sealed record LocationDto(
     public AuditSubject GetAuditSubject() => new(AuditSubjects.Location, Id, RecordNumber);
 
     /// <summary>
+    /// The record's content version (1.25 PR 5), to send back as <c>expectedVersion</c> with a save; a save over a
+    /// newer one is refused. Read from the record itself by <c>RecordVersionBehavior</c>, so every answer that carries
+    /// the record has it.
+    /// </summary>
+    public Guid Version { get; init; }
+
+    /// <summary>
     /// "4521 N Maple Ave": number, directions, street name and street type, with the picklist ids resolved
     /// (issue #135). Filled in by the location queries; format with
     /// <see cref="Locations.LocationAddressFormatter"/> rather than reading it directly.

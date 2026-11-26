@@ -71,6 +71,17 @@ public sealed class ApiProblemsTests
     }
 
     [Fact]
+    public void AStaleVersion_IsTheSameConflictAsTheDatabasesOne_AndSaysWhichRecord()
+    {
+        var problem = Assert.IsType<ProblemHttpResult>(ApiProblems.ForException(
+            new Modules.Records.Domain.Common.Exceptions.RecordVersionConflictException("arrest")));
+
+        Assert.Equal(StatusCodes.Status409Conflict, problem.StatusCode);
+        Assert.Equal(ApiProblems.ConcurrencyCode, problem.ProblemDetails.Extensions["code"]);
+        Assert.Contains("arrest was changed", problem.ProblemDetails.Detail);
+    }
+
+    [Fact]
     public void ConcurrencyConflict_DoesNotPassOnTheFrameworkMessage()
     {
         var problem = Assert.IsType<ProblemHttpResult>(ApiProblems.ForException(new DbUpdateConcurrencyException("Entity 'Incident' row version 0x00AF")));
