@@ -26,6 +26,8 @@ namespace Modules.Records.Application
                 cfg.AddOpenBehavior(typeof(ValidationBehavior<,>));
                 // Innermost: record queries report a timed-out lock as free (issue #127).
                 cfg.AddOpenBehavior(typeof(LockExpiryBehavior<,>));
+                // Every record in an answer carries its current content version (1.25 PR 5).
+                cfg.AddOpenBehavior(typeof(RecordVersionBehavior<,>));
             });
 
             services.AddTransient<Common.Locks.RecordLockStateResolver>();

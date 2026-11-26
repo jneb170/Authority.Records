@@ -78,12 +78,14 @@ public sealed class LocationService : ILocationService
         string? coordinates     = null,
         string? commonPlaceName = null,
         string? comments        = null,
-        string? address         = null) =>
+        string? address         = null,
+        // 1.25 PR 5: the version the page loaded the record with; a save over a newer one is refused.
+        Guid? expectedVersion = null) =>
         _sender.Send(new UpdateLocationDetailsCommand(
             locationId, streetAddress, city, streetNumber,
             preDirectionId, streetTypeId, postDirectionId,
             stateId, countryId, zip, aptSuite,
-            coordinates, commonPlaceName, comments, address));
+            coordinates, commonPlaceName, comments, address, expectedVersion));
 
     public Task AcquireLockAsync(Guid id) =>
         _sender.Send(new AcquireLocationLockCommand(id));

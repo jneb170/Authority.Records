@@ -771,6 +771,9 @@ else if (_arrest is not null)
 
     private Guid _arrestId;
     private ArrestDto? _arrest;
+    // 1.25 PR 5: the version the form was filled from, sent with Save. Taken when the form is filled and after this
+    // page's own changes, never after a refused save, so a retry is refused too until the user reloads.
+    private Guid? _editVersion;
     private IReadOnlyList<IncidentArrestLinkDto>? _linkedIncidents;
     private IReadOnlyList<RecordChargeDto>? _charges;
     private IReadOnlyList<IncidentDto>? _allIncidents;
@@ -915,6 +918,7 @@ else if (_arrest is not null)
         {
             EnsureAgencySelectionLock();
             _modifyMode = true;
+            _editVersion = _arrest?.Version;
             _editNameId                   = _arrest.NameId;
             _editNameDisplay              = _arrest.SuspectName;
             _editNameRecordNumber         = _arrest.NameRecordNumber;
@@ -1015,6 +1019,7 @@ else if (_arrest is not null)
         {
             await action();
             await LoadAsync();
+            _editVersion = _arrest?.Version;
             _saveSuccessMessage = successMessage;
         }
         catch (Exception ex)
@@ -1054,6 +1059,7 @@ else if (_arrest is not null)
             await LoadAsync();
             EnsureAgencySelectionLock();
             _modifyMode = true;
+            _editVersion = _arrest?.Version;
             _editNameId                    = _arrest?.NameId;
             _editNameDisplay               = _arrest?.SuspectName;
             _editNameRecordNumber          = _arrest?.NameRecordNumber;
@@ -1280,8 +1286,11 @@ else if (_arrest is not null)
                 // #134: the zone the arrest time input is labelled with, which this circuit's clock may still hold
                 // after an admin changes the agency's zone; a time entered is read in it.
                 AgencyTimeZone.IanaId(Clock.TimeZone),
-                ArrestedAtEntered is { } enteredTime ? Clock.EntryChoice(enteredTime, _arrestedAtChoice) : null);
+                ArrestedAtEntered is { } enteredTime ? Clock.EntryChoice(enteredTime, _arrestedAtChoice) : null,
+                // 1.25 PR 5: refused if someone saved the arrest after this page loaded it.
+                _editVersion);
             await LoadAsync();
+            _editVersion = _arrest?.Version;
             _editSnapshot = ComputeEditSnapshot();
             ClearPendingChanges();
             _saveSuccessMessage = "Record saved successfully.";

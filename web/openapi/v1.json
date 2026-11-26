@@ -422,6 +422,10 @@
           "updatedAtUtc": {
             "format": "date-time",
             "type": "string"
+          },
+          "version": {
+            "format": "uuid",
+            "type": "string"
           }
         },
         "required": [
@@ -1909,6 +1913,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "version": {
+            "format": "uuid",
+            "type": "string"
+          },
           "voidReason": {
             "type": [
               "null",
@@ -2378,6 +2386,10 @@
           },
           "updatedAtUtc": {
             "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "format": "uuid",
             "type": "string"
           },
           "zip": {
@@ -2883,6 +2895,10 @@
           },
           "updatedAtUtc": {
             "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "format": "uuid",
             "type": "string"
           },
           "weightLbs": {
@@ -3586,6 +3602,10 @@
           },
           "updatedAtUtc": {
             "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "format": "uuid",
             "type": "string"
           }
         },
@@ -4855,6 +4875,13 @@
               "string"
             ]
           },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "incidentIdsToAdd": {
             "items": {
               "format": "uuid",
@@ -4934,6 +4961,13 @@
               "string"
             ]
           },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "incidentNum": {
             "type": [
               "null",
@@ -4975,6 +5009,111 @@
         ],
         "type": "object"
       },
+      "UpdateLocationRequest": {
+        "properties": {
+          "address": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "aptSuite": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "city": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "comments": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "commonPlaceName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "coordinates": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "countryId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "postDirectionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "preDirectionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stateId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "streetAddress": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "streetNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "streetTypeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "zip": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "streetAddress",
+          "city"
+        ],
+        "type": "object"
+      },
       "UpdateNameRequest": {
         "properties": {
           "dateOfBirth": {
@@ -5005,6 +5144,13 @@
             ]
           },
           "ethnicityId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedVersion": {
             "format": "uuid",
             "type": [
               "null",
@@ -5211,6 +5357,13 @@
       "UpdateNarrativeRequest": {
         "properties": {
           "content": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedVersion": {
+            "format": "uuid",
             "type": [
               "null",
               "string"
@@ -8319,7 +8472,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/LocationRequest"
+                "$ref": "#/components/schemas/UpdateLocationRequest"
               }
             }
           },
