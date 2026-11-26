@@ -11,8 +11,10 @@ describe('the name search in the URL', () => {
     expect(s).toEqual({});
   });
 
-  it('keeps a numeric search as text', () => {
-    expect(nameListSearch.parse({ q: 1234 }).q).toBe('1234');
+  it('keeps a name and drops anything with digits, which would be an identifier', () => {
+    expect(nameListSearch.parse({ q: "O'Brien" }).q).toBe("O'Brien");
+    expect(nameListSearch.parse({ q: 1234 }).q).toBeUndefined();
+    expect(nameListSearch.parse({ q: '123-45-6789' }).q).toBeUndefined();
   });
 
   it('has no identifier parameter: an SSN or licence in the URL is dropped', () => {

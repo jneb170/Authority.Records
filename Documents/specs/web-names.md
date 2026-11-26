@@ -75,6 +75,10 @@ Search-first (issue #211): the page opens on the search form, with the results b
   (`NameSearchCriteria`), so "Smith, John" finds nothing: the field's description says to
   type one name, and the screen does not split terms the server does not split (gap 13).
   Aliases are not searched, as on the Blazor list (gap 13).
+- **No digits in the name box.** A name has none, and whatever has them (an SSN, a
+  licence or FBI number typed into the wrong box) would go into the address: the screen
+  refuses it with "A name has no digits…" and points to the classic view, and the URL
+  schema drops a `q` with digits.
 - **Refine** (a disclosure under the search box, "Refine", open by itself whenever a
   refine filter is set, so the page stays search-first at every width): type (All, Person,
   Business), sex, race, hair, eye, date of birth from and to, **age from and to** (0 to

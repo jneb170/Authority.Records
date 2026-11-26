@@ -40,6 +40,8 @@ export function NameListScreen({ params }: { params: NameListParams }) {
     ...nameListQuery(params, range.from, range.to),
     enabled: !usesAge || today !== undefined,
   });
+  // The search waits for the agency's date; without it the list must not say that nothing matched.
+  const waitingForToday = usesAge && today === undefined;
   const canCreate = hasPermission(user, Permissions.nameWrite);
   const searched = hasFilters(params);
 
@@ -163,8 +165,14 @@ export function NameListScreen({ params }: { params: NameListParams }) {
             rowHref={(n) => `/app/names/${n.id}`}
             sort={{ key: params.sort, descending: params.desc }}
             onSortChange={(s) => update({ sort: s.key, desc: s.descending, page: 1 })}
-            isLoading={isFetching}
-            empty={searched ? 'No names match your search.' : 'No names yet.'}
+            isLoading={isFetching || (waitingForToday && !settingsError)}
+            empty={
+              waitingForToday
+                ? 'A search by age needs your agency’s settings, which could not be loaded.'
+                : searched
+                  ? 'No names match your search.'
+                  : 'No names yet.'
+            }
           />
           {page && (
             <Pager
@@ -273,11 +281,37 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
     const n = wholeNumber(v);
     return n !== undefined && n <= 120 ? n : undefined;
   };
+  const typedRefine = [
+    type,
+    sex,
+    race,
+    hair,
+    eye,
+    dobFrom,
+    dobTo,
+    ageMin,
+    ageMax,
+    hMinFt,
+    hMinIn,
+    hMaxFt,
+    hMaxIn,
+    wMin,
+    wMax,
+  ].some((v) => v !== '');
+  const picklistFailed = [sexes, races, hairs, eyes].some((p) => p.error);
   const minAge = age(ageMin);
   const maxAge = age(ageMax);
 
+  // A name has no digits. Whatever has them (an SSN, a licence or an FBI number typed here) would go into the
+  // address, which browser history and proxy logs keep: refuse it rather than search (spec, "Name search").
+  const [qError, setQError] = useState<string>();
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (/\d/.test(q)) {
+      setQError('A name has no digits. To find someone by an SSN or a license number, use the classic view.');
+      return;
+    }
+    setQError(undefined);
     onApply({
       q: q.trim() || undefined,
       type: type === 'Person' || type === 'Business' ? type : undefined,
@@ -299,7 +333,10 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
     for (const set of [setQ, setType, setSex, setRace, setHair, setEye, setDobFrom, setDobTo, setAgeMin, setAgeMax])
       set('');
     for (const set of [setHMinFt, setHMinIn, setHMaxFt, setHMaxIn, setWMin, setWMax]) set('');
-    onApply({});
+    // Every key set to undefined: the route merges the change into the current search, so a missing key would keep it.
+    const empty: FilterValues = { q: undefined };
+    for (const k of refineKeys) (empty as Record<string, unknown>)[k] = undefined;
+    onApply(empty);
   };
 
   return (
@@ -311,6 +348,7 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
           type="search"
           value={q}
           onChange={setQ}
+          error={qError}
           maxLength={100}
           autoComplete="off"
         />
@@ -328,7 +366,7 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
             <SlidersHorizontal aria-hidden="true" />
             Refine
           </Button>
-          {(q || refineSet || (params.q ?? '') !== '') && (
+          {(q || refineSet || (params.q ?? '') !== '' || typedRefine) && (
             <Button variant="quiet" onPress={clear}>
               <X aria-hidden="true" />
               Clear
@@ -338,6 +376,11 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
       </div>
       <fieldset id="names-refine" className={styles.refine} hidden={!refineOpen}>
         <legend className={styles.refineTitle}>Refine by what you know</legend>
+        {picklistFailed && (
+          <p className={styles.muted} role="status">
+            Some lists could not be loaded, so they offer only “Any”. Reload the page to try again.
+          </p>
+        )}
         <div className={styles.refineGrid}>
           <SelectField
             label="Type"

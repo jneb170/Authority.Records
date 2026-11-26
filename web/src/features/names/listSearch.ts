@@ -12,12 +12,19 @@ const isoDate = z
 const guid = z.string().uuid().optional().catch(undefined);
 // Ages as on the Blazor list (0 to 120); heights in inches and weights in pounds as the API takes them.
 const age = z.number().int().min(0).max(120).optional().catch(undefined);
-const measure = z.number().int().min(0).max(1500).optional().catch(undefined);
+// Up to four digits, as the search form takes them, so a typed value is never dropped from the URL unseen.
+const measure = z.number().int().min(0).max(9999).optional().catch(undefined);
 
 // Every parameter is optional in the URL (a bare /names is valid); a bad value falls back to its default.
 export const nameListSearch = z.object({
   // A typed or bookmarked ?q=1234 arrives as a number; it is still text to search for.
-  q: z.union([z.string(), z.number()]).transform(String).optional().catch(undefined),
+  // A name has no digits: a value with them (an identifier typed or pasted into the address) is dropped.
+  q: z
+    .union([z.string(), z.number()])
+    .transform(String)
+    .refine((v) => !/\d/.test(v))
+    .optional()
+    .catch(undefined),
   type: z.enum(['Person', 'Business']).optional().catch(undefined),
   sex: guid,
   race: guid,

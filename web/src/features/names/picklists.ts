@@ -20,6 +20,9 @@ export function usePicklistOptions(type: string, anyLabel?: string) {
 /** What a stored value shows when its label cannot be read (it is not in the user's agency's list). */
 export const unlistedLabel = 'Not in your agency’s list';
 
+/** What a stored value shows when its picklist could not be read at all. */
+export const unreadLabel = 'Could not load this value';
+
 /**
  * Labels for the stored picklist values of one record, by type. A value that is not among the user's agency's
  * items shows `unlistedLabel`, never an empty field, so a value is never hidden.
@@ -28,9 +31,12 @@ export function usePicklistLabels(values: { type: string; id: string | null | un
   const types = [...new Set(values.filter((v) => v.id).map((v) => v.type))];
   const results = useQueries({ queries: types.map((t) => picklistQuery(t)) });
   const byType = new Map<string, PicklistItem[] | undefined>(types.map((t, i) => [t, results[i]?.data]));
+  const failed = new Set(types.filter((_, i) => results[i]?.isError));
   const isLoading = results.some((r) => r.isPending);
   return (type: string, id: string | null | undefined): string | undefined => {
     if (!id) return undefined;
+    // A list that could not be read says so, rather than claiming the value is not in it.
+    if (failed.has(type)) return unreadLabel;
     const items = byType.get(type);
     if (!items) return isLoading ? '…' : unlistedLabel;
     return items.find((i) => i.id === id)?.label ?? unlistedLabel;

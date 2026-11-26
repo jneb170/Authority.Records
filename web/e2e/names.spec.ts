@@ -8,6 +8,12 @@ test('search by part of a name, refine, and open the profile; Back restores the 
   await expect(page.getByRole('heading', { level: 1, name: 'Names' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Recently added' })).toBeVisible();
 
+  // Digits are an identifier, never a name: refused before they reach the address.
+  await page.getByRole('searchbox', { name: /Part of a name/ }).fill('123-45-6789');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('A name has no digits.', { exact: false })).toBeVisible();
+  await expect(page).not.toHaveURL(/q=/);
+
   await page.getByRole('searchbox', { name: /Part of a name/ }).fill('Carter');
   await page.getByRole('button', { name: 'Refine' }).click();
   await expect(page.getByRole('group', { name: 'Refine by what you know' })).toBeVisible();
