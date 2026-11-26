@@ -29,6 +29,8 @@ export interface SnapshotSectionProps {
   canReadNames: boolean;
   /** location.read: likewise for the locations the addresses were copied from. */
   canReadLocations: boolean;
+  /** Another arrestee staged in edit mode: the snapshot will be copied from them on save. */
+  replacedBy?: string | undefined;
 }
 
 export function SnapshotSection({
@@ -42,6 +44,7 @@ export function SnapshotSection({
   lastCopied,
   canReadNames,
   canReadLocations,
+  replacedBy,
 }: SnapshotSectionProps) {
   const common = { formId, control, isReadOnly };
   const nameType = useWatch({ control, name: 'sNameType' });
@@ -58,6 +61,20 @@ export function SnapshotSection({
   const lastNameRequired = Boolean(snapshot) || snapshotFields.some((f) => (all[f] ?? '') !== loaded[f]);
   const age = ageOn(dateOfBirth, arrestedOn);
   const titleId = `${formId}-sec-snapshot`;
+
+  // Another arrestee staged: the details on screen are the previous person's and are not sent (the server copies the
+  // new person's on save), so none of them is shown under the new name, where they would read as theirs.
+  if (replacedBy)
+    return (
+      <section className={styles.card} aria-labelledby={titleId}>
+        <h2 id={titleId} className={styles.cardTitle}>
+          Arrestee at the time of arrest
+        </h2>
+        <p className={styles.cardIntro} role="status">
+          Will be copied from {replacedBy}&rsquo;s name record when you save. Edit it after saving.
+        </p>
+      </section>
+    );
 
   return (
     <section className={styles.card} aria-labelledby={titleId}>
