@@ -288,6 +288,32 @@ namespace Modules.Records.Domain.Entities
             AddDomainEvent(new NameLinkMovedDomainEvent(NameLinkRecordTypes.Citation, Id, fromNameId, toNameId, mergeId, reason, userId));
         }
 
+        /// <summary>
+        /// Records, for the audit trail, that the court appearance time or the defendant's demand for an earlier
+        /// hearing changed in this save (#219). Both are kept on <see cref="CitationOffenseDetails"/>, which is saved
+        /// beside the citation and raises no events, so the change would otherwise leave no trace of what it was.
+        /// Raises nothing when neither changed. Times are wall-clock times as entered, compared as stored. The event
+        /// names the zone each is read in, so the audit entry can show it: the new time in the citation's zone now
+        /// (<see cref="CourtAppearanceTimeZoneId"/>, else <see cref="TimeZoneId"/>), so call this after
+        /// <see cref="UpdateDetails"/>, which may move it; the old time in <paramref name="previousTimeZoneId"/>, the
+        /// zone read before that. A null previous zone (a citation the #134 backfill has not reached) is kept null, so
+        /// the old time is shown without a zone rather than in one it was never in.
+        /// </summary>
+        public void RecordCourtAppearanceChange(
+            DateTime? previousAppearance,
+            DateTime? appearance,
+            bool previousDemandedEarlierHearing,
+            bool demandedEarlierHearing,
+            string? previousTimeZoneId)
+        {
+            if (previousAppearance == appearance && previousDemandedEarlierHearing == demandedEarlierHearing)
+                return;
+
+            AddDomainEvent(new CitationCourtAppearanceChangedDomainEvent(
+                Id, previousAppearance, appearance, previousDemandedEarlierHearing, demandedEarlierHearing,
+                CourtAppearanceTimeZoneId ?? TimeZoneId, previousTimeZoneId));
+        }
+
         /// <summary>Sets or clears the linked Master Location Index record for this citation.</summary>
         public void SetLocation(Guid? locationId, IModificationContext context)
         {
