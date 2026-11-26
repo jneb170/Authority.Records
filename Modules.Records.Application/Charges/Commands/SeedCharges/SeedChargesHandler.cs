@@ -90,6 +90,9 @@ public sealed class SeedChargesHandler : IRequestHandler<SeedChargesCommand, Cha
                     offense.StatuteCode,
                     offense.StatuteCitation,
                     offense.DpsOffenseCode);
+                // A retired entry is still written, inactive, so the catalog is the same however it was seeded.
+                if (!offense.IsActive)
+                    charge.Deactivate();
 
                 _dbContext.Charges.Add(charge);
                 inserted++;
@@ -107,7 +110,10 @@ public sealed class SeedChargesHandler : IRequestHandler<SeedChargesCommand, Cha
                 offense.StatuteCode,
                 offense.StatuteCitation,
                 offense.DpsOffenseCode);
-            existingCharge.Activate();
+            if (offense.IsActive)
+                existingCharge.Activate();
+            else if (existingCharge.IsActive)
+                existingCharge.Deactivate();
             updated++;
         }
 

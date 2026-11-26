@@ -121,6 +121,10 @@
       "stateClass": null,
       "isCitationEligible": false
     },
+    /* Retired (issue #210): the generic "Fraud" row named no statute or class. It stays in the
+       file with "isActive": false so the seed keeps it, inactive, and records already linked to it
+       still load; pickers no longer offer it and it cannot be linked to new records. Use the
+       specific rows below. */
     {
       "offenseName": "Fraud",
       "ucrCategory": "Part II",
@@ -129,7 +133,42 @@
       "ucrCode": "26A",
       "chargeLevel": "Misdemeanor",
       "stateClass": null,
-      "isCitationEligible": false
+      "isCitationEligible": false,
+      "isActive": false
+    },
+    /* Statute, level, DPS code and literal from the DPS offense code list, version 20
+       (Documents/dps/v20offensecodes.xls); NIBRS code from the Texas UCR Offense Code Table
+       (Documents/dps/txucroffensecodetable.xlsx, sheet "TX Code Table 12.2025"), checked 2026-11-26:
+       26050014 CREDIT CARD OR DEBIT CARD ABUSE, PC 32.31, FS, NIBRS 26B;
+       26040042 FRAUD USE/POSS IDENTIFYING INFO # OF ITEMS <5, PC 32.51(c)(1), FS, NIBRS 26A.
+       Each row is the statute's base grade; the facts (number of items, an elderly victim) can raise it. */
+    {
+      "offenseName": "Credit Card or Debit Card Abuse",
+      "ucrCategory": "Part II",
+      "nibrsGroup": "Group A",
+      "crimeAgainst": "Property",
+      "ucrCode": "26B",
+      "chargeLevel": "Felony",
+      "level": "FS",
+      "stateClass": null,
+      "isCitationEligible": false,
+      "statuteCode": "PC",
+      "statuteCitation": "32.31",
+      "dpsOffenseCode": "26050014"
+    },
+    {
+      "offenseName": "Fraudulent Use or Possession of Identifying Information",
+      "ucrCategory": "Part II",
+      "nibrsGroup": "Group A",
+      "crimeAgainst": "Property",
+      "ucrCode": "26A",
+      "chargeLevel": "Felony",
+      "level": "FS",
+      "stateClass": null,
+      "isCitationEligible": false,
+      "statuteCode": "PC",
+      "statuteCitation": "32.51(c)(1)",
+      "dpsOffenseCode": "26040042"
     },
 
     /* (… UCR Part II continues — omitted here for brevity, but included in full in your actual JSON) */

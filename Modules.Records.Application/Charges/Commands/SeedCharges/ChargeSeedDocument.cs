@@ -21,6 +21,11 @@ internal sealed record ChargeSeedDocument(string? State, IReadOnlyList<ChargeSee
         ?? throw new InvalidOperationException("Charge seed file is empty or invalid.");
 }
 
+/// <summary>
+/// One seed catalog entry. <see cref="IsActive"/> false marks a retired entry: the seed keeps the row, inactive,
+/// so records already linked to it still load, but pickers no longer offer it and it cannot be linked again.
+/// A retired entry is never deleted from the file, or a re-seed could no longer find the row it retires.
+/// </summary>
 internal sealed record ChargeSeedItem(
     string OffenseName,
     string UcrCategory,
@@ -33,7 +38,8 @@ internal sealed record ChargeSeedItem(
     string? StatuteCode = null,
     string? StatuteCitation = null,
     string? DpsOffenseCode = null,
-    string? Level = null)
+    string? Level = null,
+    bool IsActive = true)
 {
     /// <summary>
     /// The offense level. <see cref="Level"/>, a DPS level and degree code such as "F2" or "FS",

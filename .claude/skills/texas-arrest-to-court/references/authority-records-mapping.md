@@ -50,8 +50,19 @@ catalog row needs"). Migration approach:
   version, closes rows that disappear in a new version and never edits a closed row.
   Record the file's version and date. The file must be downloaded from DPS by a person
   and committed or uploaded; do not have the build fetch it.
-- **Keep the 29 generic rows for the demo** unless a real DPS file is loaded, and mark
+- **Keep the generic rows for the demo** unless a real DPS file is loaded, and mark
   them agency-defined. The demo seeder depends on names such as "Theft Under $100".
+  A generic row being replaced by specific ones is retired, not deleted: it stays in
+  `Documents/charges.tx.json` with `"isActive": false`, so the seed writes it (or, on a
+  re-seed, turns it) inactive and records linked to it still resolve, while pickers and the
+  link handlers no longer offer it. Since issue #210 the generic "Fraud" row (no statute,
+  NIBRS 26A) is retired this way and replaced by Credit Card or Debit Card Abuse (PC 32.31,
+  DPS 26050014, state jail felony, NIBRS 26B) and Fraudulent Use or Possession of
+  Identifying Information (PC 32.51(c)(1), DPS 26040042, state jail felony, NIBRS 26A),
+  each the statute's base grade, from the DPS list and the Texas UCR Offense Code Table
+  (2026-11-26). The seed now has 31 rows, one of them retired. It runs once on an empty
+  catalog in the demo; an agency seeded earlier gets the change only when the seed is run
+  again (Admin > Test Data).
 - **Pickers search by literal, statute citation and code,** show the level, and hide
   rows not effective on the offense date.
 - `IsCitationEligible` becomes derived from fine-only plus the agency's cite-and-release
