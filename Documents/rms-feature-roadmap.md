@@ -867,7 +867,7 @@ as the Blazor UI.
 
 ### 1.26 Agency configuration and setup
 
-Effort L · Value 5 · Status: in progress (`Documents/specs/1.26-agency-configuration.md`). The settings catalog is built: every setting is declared once with its type, default, range and legal floor, unknown keys are refused, and a setting can be reset to its default. The settings page, export and import, and new-agency setup are next. Editable picklists. · Depends on: nothing to build; later stage with 1.3R (the setup gains the roles and units steps)
+Effort L · Value 5 · Status: in progress (`Documents/specs/1.26-agency-configuration.md`). The settings catalog is built: every setting is declared once with its type, default, range and legal floor, unknown keys are refused, and a setting can be reset to its default. The Agency Settings page lists every setting by area with Default, Changed and reset, and `/api/v1/configuration/settings` serves the same. Export and import, and new-agency setup, are next. Editable picklists. · Depends on: nothing to build; later stage with 1.3R (the setup gains the roles and units steps)
 
 **Why.** Configurability is only useful if an agency can find the settings, see the
 recommended value, and get started without configuring everything first. This item turns

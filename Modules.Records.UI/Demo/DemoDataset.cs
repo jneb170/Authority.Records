@@ -241,11 +241,10 @@ internal static partial class DemoDataset
         (ConfigurationKeys.TimeZoneId, ConfigurationKeys.DefaultTimeZoneId),
         // A Texas agency: the UTC citation print, DPS offense code list and Texas filing statement apply.
         (ConfigurationKeys.AgencyState, UsStates.Texas),
-        (ConfigurationKeys.LockTimeoutSeconds, "600"),
         (ConfigurationKeys.NarrativeLockTimeoutSeconds, "3600"),
-        // The recommended default, written out so it shows on the settings page (#127).
-        (ConfigurationKeys.LockTakeoverRoles, Modules.Records.Application.Common.Locks.LockTakeoverRoles.DefaultValue),
         (ConfigurationKeys.MapStartCoordinates, "33.0200,-96.6990"),
+        // Settings at their recommended default are not written: the settings page lists every setting with its
+        // default (roadmap 1.26), and a stored copy of the default would pin it.
         (ConfigurationKeys.CaseIntakeMode, CaseIntakeModes.Queue),
         // Far shorter than a real agency's month, so the demo dataset (two weeks deep) has a quiet case to show.
         (ConfigurationKeys.CaseStalledAfterDays, "4"),
@@ -256,8 +255,6 @@ internal static partial class DemoDataset
         // The prosecutor's intake deadline for a defendant in custody; unanswered checklist items warn.
         (ConfigurationKeys.CaseFilingInCustodyDays, "3"),
         (ConfigurationKeys.CaseFilingChecklistMode, CaseFilingChecklistModes.Warn),
-        // The recommended default, written out so it shows on the demo agency's settings page.
-        (ConfigurationKeys.IncidentRequiredFields, IncidentReportRequirements.DefaultValue),
     ];
 
     /// <summary>

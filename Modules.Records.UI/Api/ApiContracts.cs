@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Queries.FindPossibleDuplicateIncidents;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
@@ -370,4 +371,10 @@ public sealed class CalendarDateJsonConverter : JsonConverter<DateTime?>
         else
             writer.WriteNullValue();
     }
+}
+
+/// <summary>The new value of the setting named in the route.</summary>
+public sealed record SetSettingRequest(string? Value)
+{
+    public SetAgencyConfigurationCommand ToCommand(string key) => new(key, Value!);
 }

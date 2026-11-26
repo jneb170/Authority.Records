@@ -1,0 +1,151 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.UI.Tests.Api;
+
+/// <summary>
+/// The agency settings through the HTTP API (roadmap 1.26), over the real host: the catalog view, changing and
+/// resetting a setting, and the refusals the Configurations page gets from the same requests.
+/// </summary>
+public sealed class ConfigurationApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
+{
+    private static JsonElement Setting(JsonElement view, string key) =>
+        view.GetProperty("areas").EnumerateArray()
+            .SelectMany(a => a.GetProperty("settings").EnumerateArray())
+            .Single(s => s.GetProperty("key").GetString() == key);
+
+    private static async Task<JsonElement> ReadSettingsAsync(ApiClient client)
+    {
+        var response = await client.GetAsync("/api/v1/configuration/settings");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        return await response.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+    }
+
+    [Fact]
+    public async Task Admin_SeesEverySettingByArea_ChangesOne_AndResetsIt()
+    {
+        var admin = await host.CreateUserAsync(RoleNames.Admin, agencyId: ApiTestHost.AgencyB);
+        using var client = await host.SignedInAsync(admin);
+
+        var view = await ReadSettingsAsync(client);
+        var areas = view.GetProperty("areas").EnumerateArray().Select(a => a.GetProperty("name").GetString()).ToList();
+        Assert.Contains("Time", areas);
+        Assert.Contains("Cases", areas);
+        Assert.DoesNotContain("System", areas);
+
+        var stalled = Setting(view, ConfigurationKeys.CaseStalledAfterDays);
+        Assert.Equal("WholeNumber", stalled.GetProperty("kind").GetString());
+        Assert.Equal(1, stalled.GetProperty("minimum").GetInt32());
+        Assert.Equal(365, stalled.GetProperty("maximum").GetInt32());
+        Assert.True(stalled.GetProperty("canChange").GetBoolean());
+
+        var set = await client.PutAsync($"/api/v1/configuration/settings/{ConfigurationKeys.CaseStalledAfterDays}", new { value = "014" });
+        Assert.Equal(HttpStatusCode.NoContent, set.StatusCode);
+        stalled = Setting(await ReadSettingsAsync(client), ConfigurationKeys.CaseStalledAfterDays);
+        Assert.Equal("Changed", stalled.GetProperty("status").GetString());
+        Assert.Equal("14", stalled.GetProperty("storedValue").GetString());
+        Assert.Equal("14", stalled.GetProperty("effectiveValue").GetString());
+
+        var reset = await client.DeleteAsync($"/api/v1/configuration/settings/{ConfigurationKeys.CaseStalledAfterDays}");
+        Assert.Equal(HttpStatusCode.NoContent, reset.StatusCode);
+        stalled = Setting(await ReadSettingsAsync(client), ConfigurationKeys.CaseStalledAfterDays);
+        Assert.Equal("Default", stalled.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, stalled.GetProperty("storedValue").ValueKind);
+
+        // Set again after the reset: the soft-deleted row is restored rather than refused by the unique index.
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await client.PutAsync($"/api/v1/configuration/settings/{ConfigurationKeys.CaseStalledAfterDays}", new { value = "21" })).StatusCode);
+        Assert.Equal("21", Setting(await ReadSettingsAsync(client), ConfigurationKeys.CaseStalledAfterDays).GetProperty("storedValue").GetString());
+    }
+
+    [Fact]
+    public async Task Refusals_Are400s_WithTheValidatorsFields()
+    {
+        var admin = await host.CreateUserAsync(RoleNames.Admin);
+        using var client = await host.SignedInAsync(admin);
+
+        var outOfRange = await Problem.ReadAsync(
+            await client.PutAsync($"/api/v1/configuration/settings/{ConfigurationKeys.CaseStalledAfterDays}", new { value = "0" }), HttpStatusCode.BadRequest);
+        Assert.Equal("validation", Problem.Code(outOfRange));
+        Assert.Contains("between 1 and 365", outOfRange.GetProperty("errors").GetProperty("Value")[0].GetString());
+
+        // The legal floor: a Texas agency cannot set the adult age under 17.
+        var underFloor = await Problem.ReadAsync(
+            await client.PutAsync($"/api/v1/configuration/settings/{ConfigurationKeys.AdultCriminalAge}", new { value = "16" }), HttpStatusCode.BadRequest);
+        Assert.Contains("at least 17", underFloor.GetProperty("errors").GetProperty("Value")[0].GetString());
+
+        var unknown = await Problem.ReadAsync(
+            await client.PutAsync("/api/v1/configuration/settings/FavouriteColour", new { value = "Blue" }), HttpStatusCode.BadRequest);
+        Assert.True(unknown.GetProperty("errors").TryGetProperty("Key", out _), unknown.GetRawText());
+
+        var missing = await Problem.ReadAsync(
+            await client.PutAsync($"/api/v1/configuration/settings/{ConfigurationKeys.CaseStalledAfterDays}", new { }), HttpStatusCode.BadRequest);
+        Assert.Equal("validation", Problem.Code(missing));
+
+        var required = await Problem.ReadAsync(
+            await client.DeleteAsync($"/api/v1/configuration/settings/{ConfigurationKeys.TimeZoneId}"), HttpStatusCode.BadRequest);
+        Assert.Contains("required setting", required.GetProperty("errors").GetProperty("Key")[0].GetString());
+    }
+
+    [Fact]
+    public async Task AnOfficer_ReadsTheSettings_ButCannotChangeOrResetThem()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = await host.SignedInAsync(officer);
+
+        var view = await ReadSettingsAsync(client);
+        Assert.False(Setting(view, ConfigurationKeys.CaseIntakeMode).GetProperty("canChange").GetBoolean());
+
+        var set = await Problem.ReadAsync(
+            await client.PutAsync($"/api/v1/configuration/settings/{ConfigurationKeys.CaseIntakeMode}", new { value = CaseIntakeModes.Manual }), HttpStatusCode.Forbidden);
+        Assert.Equal("forbidden", Problem.Code(set));
+        await Problem.ReadAsync(await client.DeleteAsync($"/api/v1/configuration/settings/{ConfigurationKeys.CaseIntakeMode}"), HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task AChange_NeedsTheAntiforgeryToken()
+    {
+        var admin = await host.CreateUserAsync(RoleNames.Admin);
+        using var client = await host.SignedInAsync(admin);
+
+        var response = await client.SendAsync(HttpMethod.Put, $"/api/v1/configuration/settings/{ConfigurationKeys.CaseIntakeMode}",
+            new { value = CaseIntakeModes.Manual }, withToken: false);
+        Assert.Equal("antiforgery", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.BadRequest)));
+    }
+
+    [Fact]
+    public async Task OneAgencysChange_IsNotSeenByAnother()
+    {
+        var adminA = await host.CreateUserAsync(RoleNames.Admin, agencyId: ApiTestHost.AgencyA);
+        var adminB = await host.CreateUserAsync(RoleNames.Admin, agencyId: ApiTestHost.AgencyB);
+        using var clientA = await host.SignedInAsync(adminA);
+        using var clientB = await host.SignedInAsync(adminB);
+
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await clientA.PutAsync($"/api/v1/configuration/settings/{ConfigurationKeys.CaseSolvabilityThreshold}", new { value = "7" })).StatusCode);
+
+        Assert.Equal("7", Setting(await ReadSettingsAsync(clientA), ConfigurationKeys.CaseSolvabilityThreshold).GetProperty("effectiveValue").GetString());
+        var inB = Setting(await ReadSettingsAsync(clientB), ConfigurationKeys.CaseSolvabilityThreshold);
+        Assert.Equal("Default", inB.GetProperty("status").GetString());
+        Assert.Equal("0", inB.GetProperty("effectiveValue").GetString());
+    }
+
+    [Fact]
+    public async Task TheRoutes_AreInTheOpenApiDocument()
+    {
+        var admin = await host.CreateUserAsync(RoleNames.Admin);
+        using var client = await host.SignedInAsync(admin);
+
+        var document = await (await client.GetAsync("/api/v1/openapi.json")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        var paths = document.GetProperty("paths");
+        Assert.True(paths.TryGetProperty("/api/v1/configuration/settings", out var list));
+        Assert.True(list.TryGetProperty("get", out _));
+        Assert.True(paths.TryGetProperty("/api/v1/configuration/settings/{key}", out var one));
+        Assert.True(one.TryGetProperty("put", out _));
+        Assert.True(one.TryGetProperty("delete", out _));
+    }
+}

@@ -1,9 +1,11 @@
+using System.Text.Json.Serialization;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Configurations.Settings;
 
-/// <summary>The input a setting takes, which chooses its control on the settings page and its shape in the API.</summary>
+/// <summary>The input a setting takes, which chooses its control on the settings page and its shape in the API (a string there).</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<SettingKind>))]
 public enum SettingKind
 {
     Text,
