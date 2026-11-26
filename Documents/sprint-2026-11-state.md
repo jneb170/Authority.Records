@@ -589,3 +589,18 @@ what other decisions are needed: none block the sprint (theme pick, required che
   `setAgencySetting`). I had wrongly told QA and the owner that CI does not run
   Playwright. QA fixed the helper in one commit, 7769dcd1 (through the settings API), on
   #283; ready PRs cherry-pick it. Hold for server-side PRs extended to 23:00 at the latest.
+- 22:08 QA's full e2e run with the fix: 42 tests, 41 passed, 1 skipped by design.
+- 22:15 Locations (web): #274 adopts take-over; follow-up PR after #278 to send
+  `expectedVersion`. API told to set `expectedVersion: null` in `toLocationRequest` if
+  #274 lands first.
+- **22:21 #263 merged (2c2f2130)**: audit on every MediatR request, with the e2e fix.
+  **Hold lifted 22:22.** Marker rule broadcast to API (both), NIBRS, Data, Permissions,
+  Config, Incidents, Indices, QA, 1.9, 1.18, and written into the rule book. Order asked
+  for among migration PRs: #284 first, then #286 (Indices waits for my word), then #275
+  (NIBRS waits for both); go-ahead regardless at 23:00 and 23:10. #278 first among
+  snapshot PRs. Audit next: PR 4 (sign-ins, accounts, admin, prints and exports; the
+  arrest finalise change row; maybe move the settings export to Export).
+- **22:24 #269 merged (e6311e83)**: the rule book on `master` now has every rule to 21:55.
+  Next rule-book PR opened from this branch with the audit and crawl-check rules.
+- Still to announce: `ReadToDecide` (when #284 merges); the shell file for the "switched
+  off" page (Incidents (web)); API lock additions 1, 3, 4 (API PR 7).
