@@ -402,6 +402,21 @@ public static class SettingsCatalog
             ToCanonical = Trim,
             Check = ChoiceCheck(ConfigurationKeys.PropertyDuplicateMatch, PropertyDuplicateMatchModes.All),
         },
+        new()
+        {
+            Key = ConfigurationKeys.PropertyStolenNotice,
+            Area = SettingAreas.Property,
+            Title = "Tell other agencies about this agency's thefts",
+            Description = "Whether other agencies in the jurisdiction, viewing a shared property item or a match to it, see that this agency " +
+                          "reported it stolen. AgencyName shows this agency's name until it records the recovery; never the report, its " +
+                          "number, date, owner, value or remarks. None tells them nothing.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((PropertyStolenNoticeModes.None, "Tell them nothing"),
+                                    (PropertyStolenNoticeModes.AgencyName, "Show this agency's name on the item")),
+            DefaultFor = _ => PropertyStolenNoticeModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.PropertyStolenNotice, PropertyStolenNoticeModes.All),
+        },
 
         // ---- Cases ----
         new()
