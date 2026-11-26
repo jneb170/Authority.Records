@@ -120,12 +120,17 @@ else if (_arrest is not null)
                 {
                     <button class="btn btn-success btn-sm" @onclick="() => RequestTransition(ArrestTransition.Open)">Open</button>
                 }
-                @if (_arrest.Status == "Open")
+                @* Finalize on an open or closed arrest not yet final; Archive only once it is (1.25 PR 6: an archived
+                   arrest cannot be finalized, and its incidents close only once it is final). *@
+                @if (_arrest.Status is "Open" or "Closed" && !_arrest.IsFinalized)
                 {
                     <button class="btn btn-info btn-sm" @onclick="() => RequestTransition(ArrestTransition.Finalize)">Finalize</button>
+                }
+                @if (_arrest.Status == "Open")
+                {
                     <button class="btn btn-warning btn-sm" @onclick="() => RequestTransition(ArrestTransition.Close)">Close</button>
                 }
-                @if (_arrest.Status is "Closed")
+                @if (_arrest.Status is "Closed" && _arrest.IsFinalized)
                 {
                     <button class="btn btn-secondary btn-sm" @onclick="() => RequestTransition(ArrestTransition.Archive)">Archive</button>
                 }
