@@ -64,7 +64,7 @@ test('editing under the lock: a client error in the summary, then a save that is
   noErrors();
 });
 
-test('a location another user is editing is read only and says so', async ({ browser }) => {
+test('a location another user is editing is read only and says who when Modify is refused', async ({ browser }) => {
   const a = await (await browser.newContext()).newPage();
   const b = await (await browser.newContext()).newPage();
   await signInAsVisitor(a);
@@ -81,7 +81,10 @@ test('a location another user is editing is read only and says so', async ({ bro
   await expect(b.getByText(/Locked · Demo Visitor/).first()).toBeVisible();
   // The server refuses a delete while another user holds the lock, so it is not offered.
   await expect(b.getByRole('button', { name: 'Delete location' })).toHaveCount(0);
-  await expect(b.getByRole('button', { name: /^Modify/ })).toHaveCount(0);
+  await expect(b.getByRole('textbox', { name: 'Comments' })).toHaveAttribute('readonly', '');
+  // Modify asks the server, which refuses and names the holder (take-over: lock-takeover.spec.ts).
+  await b.getByRole('button', { name: /^Modify/ }).click();
+  await expect(b.getByRole('alert').filter({ hasText: /is editing this location/ })).toBeVisible();
   await expect(b.getByRole('textbox', { name: 'Comments' })).toHaveAttribute('readonly', '');
 
   await a.getByRole('button', { name: /^Release/ }).click();

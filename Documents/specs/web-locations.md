@@ -150,8 +150,8 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
 - **Delete** (PR 3): a "Delete location" button for `location.delete`, hidden while another
   user holds the lock (the server refuses then); a confirmation names the record and says
   unsaved changes are lost. The list it returns to says "Location #n deleted." with
-  **Undo**, which restores it and opens it again. **Lock takeover** is the shared lock
-  banner's, built by another session; until then the banner's `classicHref` covers it.
+  **Undo**, which restores it and opens it again. **Lock take-over** is `LockBanner`'s own, over
+  `POST /locations/{id}/lock/take-over` (PR #265); `classicHref` is no longer shown for it.
 
 ### Editing
 
@@ -341,5 +341,5 @@ at desktop and phone width, light and dark.
 ## Not in this item
 
 The location picker on other screens (incident, name), the relationships view in React,
-lock takeover (the shared lock banner's), opening a location by record number, the location
-index upgrade (1.12), removing the Blazor pages.
+opening a location by record number, the location index upgrade (1.12), removing the
+Blazor pages.

@@ -1,7 +1,6 @@
 // One location of the Master Location Index, read and edited under its lock, as LocationDetails.razor does
-// (Documents/specs/web-locations.md). Delete is here, with Undo on the list it returns to. Lock takeover belongs to the
-// shared lock banner (another session's work); until it has it, the banner links to the classic page. The
-// related-records view is not in React yet and links there too, only for users who hold the permission it needs.
+// (Documents/specs/web-locations.md). Delete is here, with Undo on the list it returns to. Lock take-over is the
+// shared lock banner's (LockBanner, over the API's take-over route). The related-records view is not in React yet and links there too, only for users who hold the permission it needs.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -87,7 +86,8 @@ function LocationEditor({
     `location:${location.id}`,
     settings.lockTimeoutSeconds,
     locationLockRoutes(location.id),
-    () => void queryClient.invalidateQueries({ queryKey: locationKeys.all }),
+    // Returned, so that after a lock take-over editing starts from the newest read.
+    () => queryClient.invalidateQueries({ queryKey: locationKeys.all }),
   );
 
   const editing = lock.mode === 'editing';
@@ -123,8 +123,8 @@ function LocationEditor({
   const canEdit = hasPermission(user, Permissions.locationWrite);
   const canDelete = hasPermission(user, Permissions.locationDelete);
   const heldByOther = location.isLocked && location.lockedByUserId !== user.userId;
-  // The record carries the holder's id only; a refused Modify (409) names them, so use that name when there is one.
-  // Names by id (records.read); a refused Modify (409) also names the holder. Without either, "another user".
+  // The record carries the holder's id only. Names by id (records.read); a refused Modify (409) also names the holder.
+  // Without either, "another user".
   const canReadNames = hasPermission(user, Permissions.recordsRead);
   const { data: names } = useQuery({
     ...displayNamesQuery([location.lockedByUserId, location.createdBy, location.modifiedBy]),
@@ -134,7 +134,11 @@ function LocationEditor({
     lock.problem?.problem.lockedBy?.displayName ??
     (location.lockedByUserId ? names?.[location.lockedByUserId] : undefined) ??
     undefined;
-  const holder = location.isLocked ? { isYou: location.lockedByUserId === user.userId, name: holderName } : undefined;
+  // With `userId`, the banner takes a refusal's name, and offers the take-over it allows, only while that refusal names
+  // the holder the record shows.
+  const holder = location.isLocked
+    ? { isYou: location.lockedByUserId === user.userId, name: holderName, userId: location.lockedByUserId }
+    : undefined;
 
   const submit = handleSubmit(
     async (values) => {
@@ -161,7 +165,8 @@ function LocationEditor({
         if (handled) {
           setUnplaced(rest);
           setFailedSubmits((n) => n + 1);
-        } else {
+        } else if (!(e instanceof ApiProblem && e.isLockConflict)) {
+          // A lock refusal is the banner's to show: it says who took the lock, when and why, and keeps the edits.
           setSaveError(e);
         }
       }
@@ -174,21 +179,31 @@ function LocationEditor({
   const [deleteError, setDeleteError] = useState<unknown>();
   const [deleting, setDeleting] = useState(false);
   const leaving = useRef(false);
+  // SoftDeleteLocationCommand leaves a lock in place, and a deleted record cannot be released (it reads as 404), so
+  // this user's own lock is let go first; otherwise an Undo brings the record back locked until the timeout. While
+  // editing, the delete is sent only once the lock has left edit mode (the effect below): until then the lock holds
+  // back every other write about the record, and confirming a released lock would refuse the delete (lockEvents.ts).
+  const deleteOnceReleased = useRef(false);
   const remove = async () => {
     if (deleting) return;
     setDeleting(true);
     setConfirmDelete(false);
     setSaveError(undefined);
     setDeleteError(undefined);
+    if (editing) {
+      deleteOnceReleased.current = true;
+      await lock.stopEditing().catch(() => undefined);
+      return;
+    }
+    // Held by this user in another tab (the record says so): it is still this user's lock to let go.
+    if (location.isLocked && location.lockedByUserId === user.userId)
+      await locationLockRoutes(location.id)
+        .release()
+        .catch(() => undefined);
+    await sendDelete();
+  };
+  const sendDelete = async () => {
     try {
-      // SoftDeleteLocationCommand leaves a lock in place, and a deleted record cannot be released (it reads as 404),
-      // so let this user's own lock go first; otherwise an Undo brings the record back locked until the timeout.
-      // Held here, or by this user in another tab (the record says so): either way it is this user's lock to let go.
-      if (editing) await lock.stopEditing().catch(() => undefined);
-      else if (location.isLocked && location.lockedByUserId === user.userId)
-        await locationLockRoutes(location.id)
-          .release()
-          .catch(() => undefined);
       await deleteLocation(location.id);
       leaving.current = true;
       setDeletedNotice({ id: location.id, recordNumber: location.recordNumber });
@@ -202,8 +217,8 @@ function LocationEditor({
       await queryClient.invalidateQueries({ queryKey: locationKeys.all });
     } catch (e) {
       // Refused (another user took the lock in the meantime, a changed role, already deleted, no connection): say so
-      // as a failed delete, put the record back as the server has it (the user chose to discard the edits) and
-      // re-read it, so its lock and Delete are shown as they now are.
+      // as a failed delete, put the record back as the server has it (the user chose to discard the edits, and the
+      // lock is no longer theirs) and re-read it, so its lock and Delete are shown as they now are.
       setDeleteError(e);
       reset(defaults);
       await queryClient.invalidateQueries({ queryKey: locationKeys.detail(location.id) });
@@ -211,6 +226,16 @@ function LocationEditor({
       setDeleting(false);
     }
   };
+  const sendDeleteRef = useRef(sendDelete);
+  useEffect(() => {
+    sendDeleteRef.current = sendDelete;
+  });
+  // The lock's hold on other writes ends in its own effect's cleanup, which runs before this effect in the same commit.
+  useEffect(() => {
+    if (!deleteOnceReleased.current || lock.mode === 'editing') return;
+    deleteOnceReleased.current = false;
+    void sendDeleteRef.current();
+  }, [lock.mode]);
   const release = async () => {
     if (formState.isDirty) setConfirmRelease(true);
     else await lock.stopEditing();
@@ -218,7 +243,8 @@ function LocationEditor({
 
   const bindings = useShortcuts({
     new: canEdit && !editing ? () => void navigate({ to: '/locations/new' }) : undefined,
-    modify: canEdit && !editing && !heldByOther ? () => void lock.startEditing() : undefined,
+    // Also on a record someone else holds: the refusal names them and says whether this user may take over.
+    modify: canEdit && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
     save: editing && !formState.isSubmitting ? () => void submit() : undefined,
     release: editing ? () => void release() : undefined,
   });
@@ -326,9 +352,8 @@ function LocationEditor({
         holder={holder}
         canEdit={canEdit}
         isSaving={formState.isSubmitting}
-        // Takeover (in the classic view until the shared lock banner offers it) needs location.write and the agency's
-        // takeover roles.
-        classicHref={heldByOther && canEdit ? classic : undefined}
+        // Take-over is the banner's own (POST /locations/{id}/lock/take-over): it offers it after a refused Modify,
+        // when the server says this user's roles may.
         onRelease={() => void release()}
         shortcuts={{
           modify: showBinding(bindings?.modify),
@@ -410,7 +435,7 @@ function LocationEditor({
       <ConfirmDialog
         isOpen={confirmRelease}
         title="Discard your changes?"
-        confirmLabel="Discard and release"
+        confirmLabel={editing ? 'Discard and release' : 'Discard and show the newest version'}
         onCancel={() => setConfirmRelease(false)}
         onConfirm={() => {
           setConfirmRelease(false);
@@ -418,7 +443,9 @@ function LocationEditor({
           void lock.stopEditing();
         }}
       >
-        Releasing the lock without saving loses the changes you made.
+        {editing
+          ? 'Releasing the lock without saving loses the changes you made.'
+          : 'These changes were not saved. Copy anything you need first: the form then shows the newest saved version.'}
       </ConfirmDialog>
       <ConfirmDialog
         isOpen={blocker.status === 'blocked'}
