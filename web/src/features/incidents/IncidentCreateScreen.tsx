@@ -32,7 +32,7 @@ import {
 } from './incidentForm';
 import { DuplicateWarning } from './DuplicateWarning';
 import type { PossibleDuplicate } from './api';
-import { LocationPicker } from './LocationPicker';
+import { LocationPicker } from '../../components/LocationPicker';
 import { OffensesSection } from './OffensesSection';
 import { noStagedCharges, occurredOnDate, stageAdd, stageRemove, type StagedCharges } from './offenses';
 import styles from './incidents.module.css';

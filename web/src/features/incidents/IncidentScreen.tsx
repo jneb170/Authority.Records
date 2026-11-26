@@ -23,12 +23,12 @@ import { useRecordLock } from '../../locks/useRecordLock';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { formatInstant, resolveLocal, utcInstant } from '../../time/zonedTime';
 import { NotFoundScreen } from '../../layout/NotFoundScreen';
+import { locationQuery } from '../../api/lookups';
 import {
   incidentChargesQuery,
   incidentKeys,
   incidentLockRoutes,
   incidentQuery,
-  locationQuery,
   saveIncident,
   type Incident,
 } from './api';
@@ -41,7 +41,7 @@ import { lifecycleActions } from './lifecycle';
 import { ReadinessPanel } from './ReadinessPanel';
 import { ReviewSlot } from './review/ReviewSlot';
 import { StateBanners } from './StateBanners';
-import { LocationPicker, locationLine, locationSub } from './LocationPicker';
+import { LocationPicker, locationLine, locationSub } from '../../components/LocationPicker';
 import { OffensesSection } from './OffensesSection';
 import {
   hasStagedCharges,

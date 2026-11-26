@@ -115,7 +115,7 @@ test('in the editor an offense is added and removed with the save, and Escape in
   // A charge not on the report yet (earlier runs may have left one there).
   await box.clear();
   await page.keyboard.type('theft');
-  await page.getByRole('option').filter({ hasText: /theft/i }).filter({ hasNotText: 'On the report' }).first().click();
+  await page.getByRole('option').filter({ hasText: /theft/i }).filter({ hasNotText: 'Already added' }).first().click();
   await expect(offenses.getByRole('listitem')).toHaveCount(before + 1);
   await page.getByRole('button', { name: /^Save/ }).click();
   await expect(page.getByText('Saved.')).toBeVisible();

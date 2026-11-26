@@ -9,7 +9,7 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { StatusMessage } from '../../components/StatusMessage';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { possibleDuplicatesQuery, type PossibleDuplicate, type PossibleDuplicatesRequest } from './api';
-import { useDebounced } from './useDebounced';
+import { useDebounced } from '../../components/useDebounced';
 import styles from './incidents.module.css';
 
 export interface DuplicateWarningProps {

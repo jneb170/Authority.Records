@@ -8,13 +8,11 @@ export type Incident = components['schemas']['IncidentDto'];
 export type IncidentsPage = components['schemas']['IncidentsPage'];
 export type UpdateIncidentRequest = components['schemas']['UpdateIncidentRequest'];
 export type CreateIncidentRequest = components['schemas']['CreateIncidentRequest'];
-/** A charge as the catalogue search returns it (GET /charges). */
-export type Charge = components['schemas']['ChargeDto'];
+
 /** A charge linked to an incident (GET /incidents/{id}/charges). */
 export type RecordCharge = components['schemas']['RecordChargeDto'];
-export type Location = components['schemas']['LocationDto'];
-export type LocationRequest = components['schemas']['LocationRequest'];
-export type PicklistItem = components['schemas']['PicklistItemDto'];
+// The shared lookups the incident screens use (locations, charges, picklists) live in api/lookups.ts.
+export type { Charge, Location, LocationRequest, PicklistItem } from '../../api/lookups';
 
 /** The list's filters, sort and page, as they appear in the URL (see routes.tsx). */
 export interface IncidentListParams {
@@ -190,43 +188,3 @@ export const incidentLockRoutes = (id: string) => ({
   release: () => unwrap(() => api.DELETE('/api/v1/incidents/{id}/lock', { params: { path: { id } } })),
   releaseUrl: `/api/v1/incidents/${encodeURIComponent(id)}/lock`,
 });
-
-export const locationQuery = (id: string) =>
-  queryOptions({
-    queryKey: ['locations', 'detail', id],
-    queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/locations/{id}', { signal, params: { path: { id } } })),
-    staleTime: 60_000,
-  });
-
-/** The charge catalogue's search, as the charge picker asks it (SearchChargesQuery: active charges only). */
-export const chargeSearchQuery = (q: string, effectiveOn: string | undefined) =>
-  queryOptions({
-    queryKey: ['charges', 'search', q, effectiveOn ?? null],
-    queryFn: ({ signal }) =>
-      unwrap(() => api.GET('/api/v1/charges', { signal, params: { query: { q, effectiveOn } } })),
-    staleTime: 60_000,
-  });
-
-/** Locations whose address or common place name contains the text: the picker's first page. */
-export const locationSearchQuery = (text: string, pageSize = 25) =>
-  queryOptions({
-    queryKey: ['locations', 'search', text, pageSize],
-    queryFn: ({ signal }) =>
-      unwrap(() =>
-        api.GET('/api/v1/locations', {
-          signal,
-          params: { query: { AddressContains: text, Page: 1, PageSize: pageSize } },
-        }),
-      ),
-    staleTime: 30_000,
-  });
-
-export const createLocation = (body: LocationRequest) => unwrap(() => api.POST('/api/v1/locations', { body }));
-
-/** One picklist's active items, in display order. */
-export const picklistQuery = (type: string) =>
-  queryOptions({
-    queryKey: ['picklists', type],
-    queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/picklists/{type}', { signal, params: { path: { type } } })),
-    staleTime: 5 * 60_000,
-  });
