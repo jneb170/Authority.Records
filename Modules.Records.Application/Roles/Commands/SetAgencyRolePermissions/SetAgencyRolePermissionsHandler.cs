@@ -9,7 +9,8 @@ namespace Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions;
 public sealed class SetAgencyRolePermissionsHandler(
     IApplicationDbContext db,
     ITenantProvider tenant,
-    IAgencyRolePermissions roles) : IRequestHandler<SetAgencyRolePermissionsCommand, long>
+    IAgencyRolePermissions roles,
+    ICurrentUserContext currentUser) : IRequestHandler<SetAgencyRolePermissionsCommand, long>
 {
     internal const string ChangedMeanwhile =
         "Someone else changed this role at the same time. Reload the roles and try again.";
@@ -27,6 +28,19 @@ public sealed class SetAgencyRolePermissionsHandler(
             throw new InvalidOperationException(ChangedMeanwhile);
 
         var defaults = RolePermissions.For(request.RoleName).ToArray();
+
+        // Nobody grants what they do not hold (roadmap 1.3, D37): every permission this change adds to the role, a reset
+        // to the default included, must be one the editor holds in this agency. Removing is always allowed. The code's
+        // defaults set an agency up; Super holds no admin.roles.
+        var current = row?.EffectivePermissions(defaults) ?? (IReadOnlySet<string>)defaults.ToHashSet(StringComparer.Ordinal);
+        var unheld = request.Permissions
+            .Where(p => !current.Contains(p) && !currentUser.HasPermission(p))
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+        if (unheld.Count > 0)
+            throw new UnauthorizedAccessException(
+                $"You can only give a role permissions you hold yourself. You don't hold: {string.Join(", ", unheld)}.");
         if (row is null)
         {
             row = AgencyRole.Create(jurisdictionId, agencyId, request.RoleName);
