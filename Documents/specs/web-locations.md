@@ -252,13 +252,14 @@ address: keyboard and screen-reader users type the fields.
   (`StreetParserTests.cs`), which handles post-directions; the state and country match the
   agency's picklist items by value. Filled fields are marked dirty and announced ("Address
   filled from the map") in a polite live region. Coordinates typed into the field move the
-  marker.
+  marker once the typing pauses.
 - **What reaches Google**: while a map is open, its coordinates, what is typed into the
   map's search box, the point picked, and coordinates typed into the form's GPS field (the
-  map pans there). Nothing typed into the form's other fields, and nothing while the map
+  map pans there once the typing pauses). Nothing typed into the form's other fields, and nothing while the map
   is closed. The note above the map says so.
-- **Keyboard**: Escape inside the map's search box and its suggestions is left to them (the
-  Release and Cancel shortcuts ignore it there); the map container has a label; Google's
+- **Keyboard**: Escape inside the map's search box is left to it (the Release and Cancel
+  shortcuts ignore it there); elsewhere in the map section Escape releases or cancels as on
+  the rest of the form; the map container has a label; Google's
   own axe findings, if any, go into the crawl's baseline with a reason.
 - **Built in PR 3** with `GET /locations/map-settings` (`location.read`): the key (the
   section is not shown without one, as on the Blazor page) and the agency's start point.
@@ -267,7 +268,7 @@ address: keyboard and screen-reader users type the fields.
     `Geocoder`, rather than Google's `PlaceAutocompleteElement`. That element draws its own
     input inside Google's markup, where our label, error wiring and keyboard handling cannot
     reach; ours is keyboard-first and passes the axe checks. Enter in it searches, and
-    Escape anywhere in the map stays there. There are no suggestions while typing; Find picks Google's best match.
+    Escape in it stays there. There are no suggestions while typing; Find picks Google's best match.
   - **The pin is `google.maps.Marker`**, not `AdvancedMarkerElement`, which needs a map id
     no setting provides yet. `Marker` is deprecated (a console warning, not an error) but
     supported; moving to `AdvancedMarkerElement` is a follow-up once a map id setting exists.

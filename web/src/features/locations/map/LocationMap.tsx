@@ -52,6 +52,9 @@ export function LocationMapSection(props: LocationMapProps) {
   );
 }
 
+/** How long typing in the coordinates field pauses before the marker moves (ms). */
+const typedCoordinatesPause = 500;
+
 const fromGeocoder = (r: google.maps.GeocoderResult): PickedPlace => ({
   components: r.address_components.map((c): PlaceComponent => ({
     types: c.types,
@@ -90,6 +93,11 @@ function LocationMap({
   const marker = useRef<google.maps.Marker | undefined>(undefined);
   const maps = useRef<typeof google.maps | undefined>(undefined);
   const point = parseCoordinates(coordinates);
+  // The coordinates as they are when the map arrives, which may be later than the opening that asked for it.
+  const pointRef = useRef(point);
+  useEffect(() => {
+    pointRef.current = point;
+  });
   const regionLabel = `Map of ${title}`;
   const searchId = useId();
 
@@ -135,17 +143,17 @@ function LocationMap({
       .then((g) => {
         if (cancelled || !canvas.current) return;
         maps.current = g;
-        const center = point ?? start;
+        const at = pointRef.current;
         map.current = new g.Map(canvas.current, {
-          center,
-          zoom: point ? 17 : 13,
+          center: at ?? start,
+          zoom: at ? 17 : 13,
           mapTypeControl: false,
           streetViewControl: false,
           clickableIcons: false,
         });
         marker.current = new g.Marker({
           map: map.current,
-          position: point ?? undefined,
+          position: at ?? undefined,
           draggable: !isReadOnly,
           title,
         });
@@ -165,7 +173,7 @@ function LocationMap({
         if (cancelled) return;
         setFailure(
           e instanceof MapsKeyChangedError
-            ? { message: 'Reload the page to see the map: it was loaded for another sign-in.', retry: false }
+            ? { message: 'Reload the page to see the map: it was loaded here with another key.', retry: false }
             : { message: 'The map could not be loaded. The address fields work without it.', retry: true },
         );
       });
@@ -180,15 +188,23 @@ function LocationMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, apiKey, isReadOnly, attempt]);
 
-  // Coordinates typed into the form move the marker.
+  // Coordinates typed into the form move the marker once the typing pauses, so the map does not pan to (and Google
+  // does not receive) each half-typed value; cleared coordinates take the marker off the map.
   useEffect(() => {
-    if (!point || !map.current || !marker.current) return;
-    const at = marker.current.getPosition();
-    // The form keeps six decimals (placeFields.formatCoordinates), so a point picked on the map comes back rounded by
-    // up to 5e-7: that is the same point, and the map must not pan under the user's click.
-    if (at && Math.abs(at.lat() - point.lat) < 1e-6 && Math.abs(at.lng() - point.lng) < 1e-6) return;
-    marker.current.setPosition(point);
-    map.current.panTo(point);
+    const timer = window.setTimeout(() => {
+      if (!map.current || !marker.current) return;
+      if (!point) {
+        marker.current.setPosition(null);
+        return;
+      }
+      const at = marker.current.getPosition();
+      // The form keeps six decimals (placeFields.formatCoordinates), so a point picked on the map comes back rounded
+      // by up to 5e-7: that is the same point, and the map must not pan under the user's click.
+      if (at && Math.abs(at.lat() - point.lat) < 1e-6 && Math.abs(at.lng() - point.lng) < 1e-6) return;
+      marker.current.setPosition(point);
+      map.current.panTo(point);
+    }, typedCoordinatesPause);
+    return () => window.clearTimeout(timer);
   }, [point?.lat, point?.lng]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const search = async () => {
@@ -223,27 +239,22 @@ function LocationMap({
     searchRef.current = search;
   });
 
-  // In the search box, Enter searches (and does not submit the location form). Escape anywhere in the map stays
-  // there: it does not reach the Release shortcut, which listens on window.
+  // In the search area, Enter searches (and does not submit the location form). Escape in the search box is left to
+  // the box (it clears it) rather than reaching the Release or Cancel shortcut, which listens on window. Elsewhere in
+  // the map section (Find included) nothing uses Escape, so there it releases or cancels as anywhere on the form.
   useEffect(() => {
     const area = searchArea.current;
-    const whole = block.current;
-    const onEnter = (e: KeyboardEvent) => {
+    const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Enter') {
         e.preventDefault();
         e.stopPropagation();
         void searchRef.current();
+      } else if (e.key === 'Escape' && e.target instanceof HTMLInputElement) {
+        e.stopPropagation();
       }
     };
-    const onEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') e.stopPropagation();
-    };
-    area?.addEventListener('keydown', onEnter);
-    whole?.addEventListener('keydown', onEscape);
-    return () => {
-      area?.removeEventListener('keydown', onEnter);
-      whole?.removeEventListener('keydown', onEscape);
-    };
+    area?.addEventListener('keydown', onKey);
+    return () => area?.removeEventListener('keydown', onKey);
     // The search box is a new element whenever the map reappears (after a failure, or reopened): listen on that one.
   }, [open, failure]);
 

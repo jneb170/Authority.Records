@@ -5,10 +5,17 @@
 
 let loading: Promise<typeof google.maps> | undefined;
 let loadedKey: string | undefined;
+// Google calls window.gm_authFailure once per page when it refuses the key, whether or not a map is open then, so
+// the refusal is kept for the page: a map opened later shows it too, rather than drawing against a refused key.
+let refused = false;
+const refusalListeners = new Set<() => void>();
 
 const callbackName = '__authorityRecordsMapsReady';
 
-/** Raised when the page already holds Google's script for another key (another user signed in in this tab). */
+/**
+ * Raised when the page already holds Google's script for another key (another user signed in in this tab, or the
+ * jurisdiction's key was changed since the page loaded).
+ */
 export class MapsKeyChangedError extends Error {}
 
 export function loadGoogleMaps(apiKey: string): Promise<typeof google.maps> {
@@ -21,6 +28,10 @@ export function loadGoogleMaps(apiKey: string): Promise<typeof google.maps> {
   loading = new Promise((resolve, reject) => {
     const w = window as unknown as Record<string, unknown>;
     w[callbackName] = () => resolve(google.maps);
+    w.gm_authFailure = () => {
+      refused = true;
+      for (const listener of refusalListeners) listener();
+    };
     const script = document.createElement('script');
     const params = new URLSearchParams({
       key: apiKey,
@@ -45,12 +56,13 @@ export function loadGoogleMaps(apiKey: string): Promise<typeof google.maps> {
 
 /**
  * Google calls window.gm_authFailure when the key is refused (wrong, restricted to other sites, billing off) after the
- * script loaded. Returns a function that stops listening.
+ * script loaded. The callback runs at once when the key was already refused in this page, else when Google refuses
+ * it. Returns a function that stops listening.
  */
 export function onMapsAuthFailure(callback: () => void): () => void {
-  const w = window as unknown as { gm_authFailure?: () => void };
-  w.gm_authFailure = callback;
+  if (refused) callback();
+  refusalListeners.add(callback);
   return () => {
-    if (w.gm_authFailure === callback) delete w.gm_authFailure;
+    refusalListeners.delete(callback);
   };
 }

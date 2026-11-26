@@ -40,8 +40,12 @@ const stub = {
     addListener(name: string, fn: (e: unknown) => void) {
       listeners[`marker:${name}`] = fn;
     }
-    setPosition(p: { lat: number | (() => number); lng: number | (() => number) }) {
+    setPosition(p: { lat: number | (() => number); lng: number | (() => number) } | null) {
       calls.positions.push(p);
+      if (!p) {
+        markerAt = undefined;
+        return;
+      }
       const lat = typeof p.lat === 'function' ? p.lat() : p.lat;
       const lng = typeof p.lng === 'function' ? p.lng() : p.lng;
       markerAt = latLng(lat, lng);
@@ -71,8 +75,9 @@ const stub = {
 };
 let loadResult: () => Promise<unknown> = () => Promise.resolve(stub);
 let authFailure: (() => void) | undefined;
+const load = vi.fn(() => loadResult());
 vi.mock('./loadGoogleMaps', () => ({
-  loadGoogleMaps: () => loadResult(),
+  loadGoogleMaps: () => load(),
   onMapsAuthFailure: (fn: () => void) => {
     authFailure = fn;
     return () => undefined;
@@ -87,11 +92,13 @@ function renderMap(props: Partial<LocationMapProps>, key: string | null = 'brows
     startLatitude: 32.7767,
     startLongitude: -96.797,
   });
-  return render(
+  const ui = (p: Partial<LocationMapProps>) => (
     <QueryClientProvider client={client}>
-      <LocationMapSection formId="loc" isReadOnly coordinates="" title="909 E 14th St" {...props} />
-    </QueryClientProvider>,
+      <LocationMapSection formId="loc" isReadOnly coordinates="" title="909 E 14th St" {...p} />
+    </QueryClientProvider>
   );
+  const result = render(ui(props));
+  return { ...result, rerenderWith: (p: Partial<LocationMapProps>) => result.rerender(ui({ ...props, ...p })) };
 }
 
 beforeEach(() => {
@@ -102,6 +109,7 @@ beforeEach(() => {
   markerAt = undefined;
   loadResult = () => Promise.resolve(stub);
   authFailure = undefined;
+  load.mockClear();
 });
 
 describe('the location map', () => {
@@ -114,6 +122,8 @@ describe('the location map', () => {
 
   it('loads only when asked, then shows the coordinates in a labelled region', async () => {
     const { container } = renderMap({ coordinates: '33.0191, -96.6983' });
+    // Nothing is fetched from Google (the key, the user's address) until the map is opened.
+    expect(load).not.toHaveBeenCalled();
     expect(calls.maps).toHaveLength(0);
     expect((await axe(container)).violations).toEqual([]);
     await userEvent.click(screen.getByRole('button', { name: 'Show map' }));
@@ -152,6 +162,47 @@ describe('the location map', () => {
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search for an address' }), 'x{Escape}');
     expect(onWindowKey.mock.calls.some(([e]) => (e as KeyboardEvent).key === 'Escape')).toBe(false);
     window.removeEventListener('keydown', onWindowKey);
+  });
+
+  it('lets Escape elsewhere in the map section reach the record shortcuts', async () => {
+    const onWindowKey = vi.fn();
+    window.addEventListener('keydown', onWindowKey);
+    renderMap({ isReadOnly: false, onPlace: () => undefined });
+    const toggle = screen.getByRole('button', { name: 'Pick from map' });
+    toggle.focus();
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(toggle);
+    screen.getByRole('button', { name: 'Find' }).focus();
+    await userEvent.keyboard('{Escape}');
+    expect(onWindowKey.mock.calls.filter(([e]) => (e as KeyboardEvent).key === 'Escape')).toHaveLength(2);
+    window.removeEventListener('keydown', onWindowKey);
+  });
+
+  it('moves the pin to typed coordinates once the typing pauses, and takes it off when they are cleared', async () => {
+    const { rerenderWith } = renderMap({ isReadOnly: false, onPlace: () => undefined });
+    await userEvent.click(screen.getByRole('button', { name: 'Pick from map' }));
+    await waitFor(() => expect(calls.maps).toHaveLength(1));
+    // Each keystroke that parses is a new point; only the last is sent to the map.
+    rerenderWith({ coordinates: '33.0191, -9' });
+    rerenderWith({ coordinates: '33.0191, -96' });
+    rerenderWith({ coordinates: '33.0191, -96.6983' });
+    await waitFor(() => expect(calls.pans).toHaveLength(1));
+    expect(calls.pans).toEqual([{ lat: 33.0191, lng: -96.6983 }]);
+    rerenderWith({ coordinates: '' });
+    await waitFor(() => expect(calls.positions.at(-1)).toBeNull());
+  });
+
+  it('opens at coordinates typed while the map was still loading', async () => {
+    let arrive: (g: unknown) => void = () => undefined;
+    loadResult = () => new Promise((resolve) => (arrive = resolve));
+    const { rerenderWith } = renderMap({ isReadOnly: false, onPlace: () => undefined });
+    await userEvent.click(screen.getByRole('button', { name: 'Pick from map' }));
+    rerenderWith({ coordinates: '33.0191, -96.6983' });
+    await act(async () => arrive(stub));
+    await waitFor(() =>
+      expect(calls.maps).toEqual([expect.objectContaining({ center: { lat: 33.0191, lng: -96.6983 }, zoom: 17 })]),
+    );
+    expect(calls.positions[0]).toEqual({ lat: 33.0191, lng: -96.6983 });
   });
 
   it('a click on the map moves the pin and fills the form, without panning the map under the click', async () => {
