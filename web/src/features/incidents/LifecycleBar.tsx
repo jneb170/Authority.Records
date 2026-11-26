@@ -67,18 +67,19 @@ export function LifecycleBar({
       }
       const updated = await runLifecycle(incident.id, action.request, reason);
       if (updated) queryClient.setQueryData(incidentKeys.detail(incident.id), updated);
-      // A deleted report has no readiness (the route answers 404): show it deleted at once, so the readiness list
-      // unmounts, and drop that query rather than refetch it.
+      // A deleted report has no readiness or review (the routes answer 404): show it deleted at once, so the readiness
+      // list unmounts, and drop those queries rather than refetch them.
       if (action.id === 'delete') {
         queryClient.setQueryData(incidentKeys.detail(incident.id), (old: Incident | undefined) =>
           old ? { ...old, isDeleted: true } : old,
         );
         queryClient.removeQueries({ queryKey: incidentKeys.readiness(incident.id) });
+        queryClient.removeQueries({ queryKey: incidentKeys.review(incident.id) });
       }
       if (['close', 'void', 'delete'].includes(action.id)) await onEditingEnded(action);
       await queryClient.invalidateQueries({
         queryKey: incidentKeys.all,
-        predicate: (q) => !(action.id === 'delete' && q.queryKey[3] === 'readiness'),
+        predicate: (q) => !(action.id === 'delete' && (q.queryKey[3] === 'readiness' || q.queryKey[3] === 'review')),
       });
       setAsking(undefined);
       onDone(action);
