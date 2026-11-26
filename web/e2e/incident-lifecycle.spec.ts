@@ -1,0 +1,90 @@
+// Lifecycle and readiness on the incident editor (Documents/specs/web-incidents.md, PR 3).
+import { expect, test, type Page } from '@playwright/test';
+import { signInAsVisitor, watchForErrors } from './helpers';
+
+/** Starts a draft with only a description, and lands editing it. */
+async function newDraft(page: Page, description: string) {
+  await page.goto('/app/incidents/new');
+  await page.getByRole('textbox', { name: 'Description' }).fill(description);
+  await page.getByRole('button', { name: /Create report/ }).click();
+  await expect(page.getByText('You are editing')).toBeVisible();
+}
+
+test('the readiness list names what is missing and takes the focus to the field', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await newDraft(page, `Readiness check ${Date.now()}`);
+  const readiness = page.getByRole('region', { name: /Before you open this report/ });
+  await expect(readiness).toBeVisible();
+  await readiness.getByRole('link', { name: 'the occurred date and time' }).click();
+  await expect(page.getByLabel('Occurred on')).toBeFocused();
+
+  // Open with something missing points at the list instead of failing.
+  await page.getByRole('button', { name: 'Open report' }).click();
+  await page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: /^Save and open|^Open report/ })
+    .click();
+  await expect(readiness).toBeFocused();
+  noErrors();
+});
+
+test('a draft is deleted and restored', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await newDraft(page, `Delete and restore ${Date.now()}`);
+  await page.getByRole('button', { name: 'Delete draft' }).click();
+  const dialog = page.getByRole('alertdialog', { name: 'Delete this draft?' });
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await dialog.getByRole('button', { name: 'Delete draft' }).click();
+  // The message that says what happened takes the focus.
+  await expect(page.locator(':focus')).toContainText('Draft deleted.');
+  await expect(page.getByText('Deleted report')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Modify/ })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Restore' }).click();
+  await expect(page.getByText('Report restored.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
+  noErrors();
+});
+
+test('a closed report is reopened and voided, each with a reason', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page
+    .locator('[role="row"][data-href]')
+    .filter({ hasText: 'Not locked' })
+    .filter({ has: page.getByText(/^Closed$/) })
+    .last()
+    .click();
+  await page.getByRole('button', { name: 'Reopen' }).click();
+  const reopen = page.getByRole('alertdialog', { name: 'Reopen this report?' });
+  await reopen.getByRole('button', { name: 'Reopen' }).click();
+  await expect(reopen.getByText('Enter the reason.')).toBeVisible();
+  await reopen.getByRole('textbox', { name: /Reason/ }).fill('A witness statement came in late.');
+  await reopen.getByRole('button', { name: 'Reopen' }).click();
+  await expect(page.getByText('Report reopened.')).toBeVisible();
+  await expect(page.getByText('Reason: A witness statement came in late.')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Void' }).click();
+  const voiding = page.getByRole('alertdialog', { name: 'Void this report?' });
+  await voiding.getByRole('textbox', { name: /Reason/ }).fill('Entered against the wrong call.');
+  await voiding.getByRole('button', { name: 'Void report' }).click();
+  await expect(page.getByText('Report voided.')).toBeVisible();
+  await expect(page.getByText(/Reason: Entered against the wrong call\./)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Void' })).toHaveCount(0);
+  noErrors();
+});
+
+test('the deleted list is in the URL, and a record number opens its report', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.getByRole('link', { name: 'Show deleted reports' }).click();
+  await expect(page).toHaveURL(/deleted=true/);
+  await expect(page.getByRole('link', { name: 'Show current reports' })).toBeVisible();
+
+  await page.goto('/app/incidents/by-number/10000');
+  await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}$/);
+  await expect(page.getByText('ID 10000')).toBeVisible();
+  noErrors();
+});

@@ -33,6 +33,7 @@ import {
   type Incident,
 } from './api';
 import { DuplicateWarning } from './DuplicateWarning';
+import { focusAfterDialog } from './focusAfterDialog';
 import { incidentEditability } from './editability';
 import { takeHandover } from './handover';
 import { LifecycleBar } from './LifecycleBar';
@@ -257,7 +258,7 @@ function IncidentEditor({
   const readinessRef = useRef<HTMLDivElement>(null);
   const doneRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (lifecycleDone) doneRef.current?.focus();
+    if (lifecycleDone) focusAfterDialog(() => doneRef.current);
   }, [lifecycleDone]);
 
   const bindings = useShortcuts({
@@ -376,7 +377,7 @@ function IncidentEditor({
           setSaved(false);
           setLifecycleDone(a.done);
         }}
-        showReadiness={() => readinessRef.current?.focus()}
+        showReadiness={() => focusAfterDialog(() => readinessRef.current)}
       />
       {canEdit && (incident.status === 'Draft' || incident.status === 'Open') && (
         <ReadinessPanel

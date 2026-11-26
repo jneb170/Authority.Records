@@ -41,7 +41,12 @@ test('a report started with its time, place and an offense lands in the editor, 
 
   const description = `Started in the new interface ${Date.now()}`;
   await page.getByRole('textbox', { name: 'Description' }).fill(description);
-  await page.getByLabel('Occurred on').fill('2026-11-20T14:30');
+  // A time no earlier run used: the same place at the same time is a possible duplicate, which asks before creating.
+  const step = Math.floor(Date.now() / 1000);
+  const when = new Date(Date.UTC(2020, 0, 1) + ((step * 7919) % (5 * 365 * 24 * 60)) * 60_000)
+    .toISOString()
+    .slice(0, 16);
+  await page.getByLabel('Occurred on').fill(when);
   await chooseFirst(page, 'Location', 'Ave');
   await expect(page.getByRole('button', { name: 'Clear the location' })).toBeVisible();
   await chooseFirst(page, 'Add an offense', 'theft');
