@@ -1,0 +1,112 @@
+using FluentValidation;
+using FluentValidation.Results;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Common.Exceptions;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.UI.Api;
+
+namespace Modules.Records.UI.Tests.Api;
+
+/// <summary>How each exception the MediatR pipeline throws becomes an HTTP status (see <see cref="ApiProblems"/>).</summary>
+public sealed class ApiProblemsTests
+{
+    [Fact]
+    public void ValidationFailure_Is400_WithErrorsByProperty()
+    {
+        var result = ApiProblems.ForException(new ValidationException(
+        [
+            new ValidationFailure("Details.Description", "Too long."),
+            new ValidationFailure("Details.Description", "Too long."),
+            new ValidationFailure("Details.CFSNum", "Bad."),
+        ]));
+
+        var problem = Assert.IsType<ProblemHttpResult>(result);
+        Assert.Equal(StatusCodes.Status400BadRequest, problem.StatusCode);
+        var details = Assert.IsType<HttpValidationProblemDetails>(problem.ProblemDetails);
+        Assert.Equal(["Too long."], details.Errors["Details.Description"]);
+        Assert.Equal(["Bad."], details.Errors["Details.CFSNum"]);
+        Assert.Equal("validation", details.Extensions["code"]);
+    }
+
+    [Theory]
+    [InlineData("record.locked", StatusCodes.Status409Conflict)]
+    [InlineData("record.lock.required", StatusCodes.Status409Conflict)]
+    [InlineData("record.lock.ownership", StatusCodes.Status409Conflict)]
+    [InlineData("record.lock.release.denied", StatusCodes.Status409Conflict)]
+    [InlineData("incident.incidentnum.empty", StatusCodes.Status422UnprocessableEntity)]
+    [InlineData("record.closed.lock", StatusCodes.Status422UnprocessableEntity)]
+    public void DomainRefusal_IsLockConflictOrUnprocessable(string code, int status)
+    {
+        var problem = Assert.IsType<ProblemHttpResult>(ApiProblems.ForException(new DomainException(code, "Refused.")));
+
+        Assert.Equal(status, problem.StatusCode);
+        Assert.Equal(code, problem.ProblemDetails.Extensions["code"]);
+        Assert.Equal("Refused.", problem.ProblemDetails.Detail);
+    }
+
+    [Fact]
+    public void Status_ForTheOtherKnownExceptions()
+    {
+        Assert.Equal(StatusCodes.Status403Forbidden, StatusOf(new UnauthorizedAccessException("No.")));
+        Assert.Equal(StatusCodes.Status409Conflict, StatusOf(new DbUpdateConcurrencyException("x")));
+        Assert.Equal(StatusCodes.Status429TooManyRequests, StatusOf(new DemoLimitExceededException("Slow down.")));
+        Assert.Equal(StatusCodes.Status400BadRequest, StatusOf(new BadHttpRequestException("bad json")));
+    }
+
+    [Fact]
+    public void ConcurrencyConflict_DoesNotPassOnTheFrameworkMessage()
+    {
+        var problem = Assert.IsType<ProblemHttpResult>(ApiProblems.ForException(new DbUpdateConcurrencyException("Entity 'Incident' row version 0x00AF")));
+
+        Assert.DoesNotContain("row version", problem.ProblemDetails.Detail);
+    }
+
+    [Fact]
+    public void ApplicationRefusal_PassesOnItsMessage_AndNotFoundIs404()
+    {
+        var refused = Assert.IsType<ProblemHttpResult>(ApiProblems.ForException(ThrownByTheApplication("Only active charges can be linked.")));
+        var missing = Assert.IsType<ProblemHttpResult>(ApiProblems.ForException(ThrownByTheApplication("Incident not found.")));
+        var charges = Assert.IsType<ProblemHttpResult>(ApiProblems.ForException(ThrownByTheApplication("One or more charges were not found.")));
+
+        Assert.Equal(StatusCodes.Status422UnprocessableEntity, refused.StatusCode);
+        Assert.Equal("Only active charges can be linked.", refused.ProblemDetails.Detail);
+        Assert.Equal(StatusCodes.Status404NotFound, missing.StatusCode);
+        Assert.Equal(StatusCodes.Status422UnprocessableEntity, charges.StatusCode);
+    }
+
+    [Fact]
+    public void FrameworkInvalidOperation_AndAnythingElse_AreServerErrors()
+    {
+        InvalidOperationException framework;
+        try
+        {
+            _ = new List<int>().First(); // thrown inside System.Linq, not by this application
+            throw new InvalidOperationException("unreachable");
+        }
+        catch (InvalidOperationException ex)
+        {
+            framework = ex;
+        }
+
+        Assert.Null(ApiProblems.ForException(framework));
+        Assert.Null(ApiProblems.ForException(new NullReferenceException()));
+    }
+
+    private static int? StatusOf(Exception exception) =>
+        Assert.IsType<ProblemHttpResult>(ApiProblems.ForException(exception)).StatusCode;
+
+    /// <summary>Thrown from a Modules.Records.* assembly (this one), as a handler throws it.</summary>
+    private static InvalidOperationException ThrownByTheApplication(string message)
+    {
+        try
+        {
+            throw new InvalidOperationException(message);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return ex;
+        }
+    }
+}

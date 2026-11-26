@@ -1,0 +1,193 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Options;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
+using Modules.Records.UI.Pages.Account;
+
+namespace Modules.Records.UI.Api;
+
+/// <summary>
+/// Signing in to the API with the same accounts, password rules, lockout and second factor as the web app. The
+/// session is the web app's Identity cookie (HttpOnly, SameSite=Lax, Secure over HTTPS), so the API and the app
+/// share one sign-in and no token is ever handed to the browser's script.
+/// </summary>
+/// <remarks>
+/// There is no path that skips the second factor: an account with an authenticator gets
+/// <c>second-factor-required</c> and no session until a code is accepted; an account without one, where
+/// <see cref="SignInSecurityOptions.RequireMfa"/> is on, is refused (403 <c>mfa-required</c>) without a session and
+/// enrols in the web app. Demo accounts are exempt, as they are on the sign-in page.
+/// <see cref="Middleware.MfaEnforcementMiddleware"/> refuses a session without a second factor everywhere else in
+/// the API. Every step is rate-limited per client address (<see cref="ApiOptions.SignIn"/>) and needs the
+/// antiforgery token.
+/// </remarks>
+public static class AuthApiEndpoints
+{
+    public const string SignInRateLimitPolicy = "api-sign-in";
+
+    /// <summary>Routes a session that has not passed a second factor may use: signing in, out, and the token for both.</summary>
+    public static readonly string[] SecondFactorExemptPaths =
+    [
+        ApiRoutes.Auth + "/sign-in",
+        ApiRoutes.Auth + "/sign-out",
+        ApiRoutes.Auth + "/antiforgery",
+    ];
+
+    public static RouteGroupBuilder MapAuthApi(this RouteGroupBuilder api)
+    {
+        var auth = api.MapGroup("/auth").WithTags("Sign-in");
+
+        auth.MapGet("/antiforgery", GetAntiforgeryToken).AllowAnonymous()
+            .WithSummary("Get the antiforgery token for unsafe requests")
+            .WithDescription("Sets the antiforgery cookie and returns the request token to send in the header it names. Fetch it again after signing in or out.");
+
+        auth.MapPost("/sign-in", SignInAsync).AllowAnonymous().RequireRateLimiting(SignInRateLimitPolicy)
+            .WithSummary("Sign in with email and password");
+
+        auth.MapPost("/sign-in/mfa", SecondFactorAsync).AllowAnonymous().RequireRateLimiting(SignInRateLimitPolicy)
+            .WithSummary("Complete sign-in with an authenticator or recovery code");
+
+        auth.MapPost("/sign-out", SignOutAsync).AllowAnonymous()
+            .WithSummary("Sign out");
+
+        auth.MapGet("/me", GetCurrentUser)
+            .WithSummary("Who is signed in, their agency, roles and permissions");
+
+        return auth;
+    }
+
+    private static IResult GetAntiforgeryToken(HttpContext http, IAntiforgery antiforgery)
+    {
+        var tokens = antiforgery.GetAndStoreTokens(http);
+        http.Response.Headers.CacheControl = "no-store";
+        return TypedResults.Ok(new AntiforgeryTokenResponse(AntiforgeryHeader.Name, tokens.RequestToken!));
+    }
+
+    private static async Task<IResult> SignInAsync(
+        SignInRequest request,
+        SignInManager<ApplicationUser> signInManager,
+        UserManager<ApplicationUser> userManager,
+        IOptions<SignInSecurityOptions> security,
+        IConfiguration configuration)
+    {
+        if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrEmpty(request.Password))
+            return SignInFailed();
+
+        // An account that has not enrolled a second factor, where one is required, gets no session at all: the
+        // password is checked (and counts toward lockout) only to decide which refusal to give.
+        // One account for every check below. User names are email addresses in this app, but look the account up as
+        // SignInManager would (by name) as well as by email, so the second-factor check can never miss the account
+        // the password is then checked against.
+        var user = await userManager.FindByNameAsync(request.Email) ?? await userManager.FindByEmailAsync(request.Email);
+        if (user is null)
+            return SignInFailed();
+
+        if (security.Value.RequireMfa && !user.TwoFactorEnabled
+            && !DemoUserMatching.IsDemoPrincipal(await signInManager.CreateUserPrincipalAsync(user), DemoEmail(configuration)))
+        {
+            var check = await signInManager.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true);
+            return check.Succeeded
+                ? ApiProblems.Problem(StatusCodes.Status403Forbidden, ApiProblems.MfaRequiredCode, "Two-step sign-in required",
+                    $"This account must set up two-step sign-in before it can use the API. Sign in to the web app to set it up ({Middleware.MfaEnforcementMiddleware.EnrollmentPath}).")
+                : SignInFailed();
+        }
+
+        // lockoutOnFailure: consecutive failures lock the account (CJIS AC-7), as on the sign-in page.
+        var result = await signInManager.PasswordSignInAsync(user, request.Password, isPersistent: false, lockoutOnFailure: true);
+
+        if (result.RequiresTwoFactor)
+            return TypedResults.Ok(new SignInResponse(SignInResponse.SecondFactorRequired));
+
+        if (result.Succeeded)
+            return TypedResults.Ok(new SignInResponse(SignInResponse.SignedIn, await DescribeAsync(user, signInManager, configuration)));
+
+        return SignInFailed();
+    }
+
+    private static async Task<IResult> SecondFactorAsync(
+        SecondFactorRequest request,
+        HttpContext http,
+        SignInManager<ApplicationUser> signInManager,
+        IConfiguration configuration,
+        ILoggerFactory loggers)
+    {
+        var user = await signInManager.GetTwoFactorAuthenticationUserAsync();
+        if (user is null)
+            return ApiProblems.Problem(StatusCodes.Status401Unauthorized, ApiProblems.SignInFailedCode, "Sign in again",
+                "Send your email and password first. The second step must follow within a few minutes.");
+
+        if (string.IsNullOrWhiteSpace(request.Code) || request.Code.Length > 32)
+            return CodeRejected(request.UseRecoveryCode);
+
+        var result = request.UseRecoveryCode
+            ? await signInManager.TwoFactorRecoveryCodeSignInAsync(LoginMfaModel.NormalizeRecoveryCode(request.Code))
+            : await signInManager.TwoFactorAuthenticatorSignInAsync(
+                LoginMfaModel.NormalizeAuthenticatorCode(request.Code), isPersistent: false, rememberClient: false);
+
+        var logger = loggers.CreateLogger(typeof(AuthApiEndpoints));
+        if (result.Succeeded)
+        {
+            if (request.UseRecoveryCode)
+                logger.LogWarning("User {UserId} signed in to the API with a recovery code.", user.Id);
+            return TypedResults.Ok(new SignInResponse(SignInResponse.SignedIn, await DescribeAsync(user, signInManager, configuration)));
+        }
+
+        if (result.IsLockedOut)
+        {
+            logger.LogWarning("User {UserId} locked out after failed second-factor attempts through the API.", user.Id);
+            await http.SignOutAsync(IdentityConstants.TwoFactorUserIdScheme);
+            return SignInFailed();
+        }
+
+        return CodeRejected(request.UseRecoveryCode);
+    }
+
+    private static async Task<IResult> SignOutAsync(SignInManager<ApplicationUser> signInManager)
+    {
+        await signInManager.SignOutAsync();
+        return TypedResults.NoContent();
+    }
+
+    private static IResult GetCurrentUser(ClaimsPrincipal user, ICurrentUserContext currentUser) =>
+        TypedResults.Ok(Describe(user, currentUser));
+
+    /// <summary>The principal the new session cookie carries, described as <c>/me</c> will describe it.</summary>
+    private static async Task<CurrentUserResponse> DescribeAsync(
+        ApplicationUser user, SignInManager<ApplicationUser> signInManager, IConfiguration configuration)
+    {
+        var principal = await signInManager.CreateUserPrincipalAsync(user);
+        var rolePermissions = signInManager.Context.RequestServices.GetRequiredService<IAgencyRolePermissions>();
+        var agencyId = GuidClaim(principal, "agency") ?? Guid.Empty;
+        var permissions = Permissions.All.Where(p => rolePermissions.IsGranted(agencyId, p, principal.IsInRole)).ToArray();
+        return Describe(principal, permissions, DemoUserMatching.IsDemoPrincipal(principal, DemoEmail(configuration)));
+    }
+
+    private static CurrentUserResponse Describe(ClaimsPrincipal user, ICurrentUserContext currentUser) =>
+        Describe(user, Permissions.All.Where(currentUser.HasPermission).ToArray(), currentUser.IsDemoUser);
+
+    private static CurrentUserResponse Describe(ClaimsPrincipal user, IReadOnlyList<string> permissions, bool isDemo) => new(
+        UserId: GuidClaim(user, ClaimTypes.NameIdentifier) ?? Guid.Empty,
+        Email: user.FindFirst(ClaimTypes.Email)?.Value ?? user.FindFirst(ClaimTypes.Name)?.Value,
+        DisplayName: user.FindFirst(RecordsUserClaimsPrincipalFactory.FullNameClaimType)?.Value,
+        AgencyId: GuidClaim(user, "agency"),
+        JurisdictionId: GuidClaim(user, "jurisdiction"),
+        Roles: user.FindAll(ClaimTypes.Role).Select(c => c.Value).Order(StringComparer.Ordinal).ToArray(),
+        Permissions: permissions,
+        IsDemoUser: isDemo);
+
+    private static Guid? GuidClaim(ClaimsPrincipal user, string type) =>
+        Guid.TryParse(user.FindFirst(type)?.Value, out var id) ? id : null;
+
+    private static string DemoEmail(IConfiguration configuration) =>
+        DemoUserMatching.ResolveDemoEmail(configuration[DemoUserMatching.LoginEmailConfigKey]);
+
+    /// <summary>One answer for every failure, as on the sign-in page, so a caller cannot learn which accounts exist or are locked.</summary>
+    private static IResult SignInFailed() =>
+        ApiProblems.Problem(StatusCodes.Status401Unauthorized, ApiProblems.SignInFailedCode, "Sign-in failed", LoginModel.FailedSignInMessage);
+
+    private static IResult CodeRejected(bool recovery) =>
+        ApiProblems.Problem(StatusCodes.Status401Unauthorized, ApiProblems.SignInFailedCode, "Code not accepted",
+            recovery ? "That recovery code is not valid." : "That code is not valid. Codes change every 30 seconds.");
+}

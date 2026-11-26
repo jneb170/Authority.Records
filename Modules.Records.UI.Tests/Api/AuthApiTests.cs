@@ -1,0 +1,172 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Modules.Records.Application.Abstractions;
+
+namespace Modules.Records.UI.Tests.Api;
+
+/// <summary>Signing in to the API: the web app's accounts, lockout and second factor, with no path around the second factor.</summary>
+public sealed class AuthApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
+{
+    [Fact]
+    public async Task PasswordThenAuthenticatorCode_SignsIn_WithASecureHttpOnlySameSiteCookie()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = host.NewClient();
+        await client.RefreshAntiforgeryTokenAsync();
+
+        var password = await client.PostAsync("/api/v1/auth/sign-in", new { email = officer.Email, password = ApiTestHost.Password });
+        Assert.Equal(HttpStatusCode.OK, password.StatusCode);
+        Assert.Equal("second-factor-required", await ApiClient.StatusOfAsync(password));
+        Assert.DoesNotContain(SetCookies(password), c => c.StartsWith(".AspNetCore.Identity.Application=", StringComparison.Ordinal));
+
+        // The password alone is not a session.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
+
+        await client.RefreshAntiforgeryTokenAsync();
+        var code = await client.PostAsync("/api/v1/auth/sign-in/mfa", new { code = Totp.Code(officer.AuthenticatorKey!) });
+        Assert.Equal(HttpStatusCode.OK, code.StatusCode);
+        Assert.Equal("signed-in", await ApiClient.StatusOfAsync(code));
+
+        var session = Assert.Single(SetCookies(code), c => c.StartsWith(".AspNetCore.Identity.Application=", StringComparison.Ordinal)).ToLowerInvariant();
+        Assert.Contains("; secure", session);
+        Assert.Contains("; httponly", session);
+        Assert.Contains("; samesite=lax", session);
+
+        var me = await (await client.GetAsync("/api/v1/auth/me")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.Equal(officer.UserId, me.GetProperty("userId").GetGuid());
+        Assert.Equal(ApiTestHost.AgencyA, me.GetProperty("agencyId").GetGuid());
+        Assert.Contains(me.GetProperty("permissions").EnumerateArray(), p => p.GetString() == Permissions.IncidentWrite);
+    }
+
+    [Fact]
+    public async Task WrongCode_DoesNotSignIn()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = host.NewClient();
+        await client.RefreshAntiforgeryTokenAsync();
+        await client.PostAsync("/api/v1/auth/sign-in", new { email = officer.Email, password = ApiTestHost.Password });
+        await client.RefreshAntiforgeryTokenAsync();
+
+        var response = await client.PostAsync("/api/v1/auth/sign-in/mfa", new { code = "000000" == Totp.Code(officer.AuthenticatorKey!) ? "111111" : "000000" });
+
+        Assert.Equal("sign-in-failed", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.Unauthorized)));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
+    }
+
+    [Fact]
+    public async Task SecondFactorStep_WithoutThePasswordStep_IsRefused()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = host.NewClient();
+        await client.RefreshAntiforgeryTokenAsync();
+
+        var response = await client.PostAsync("/api/v1/auth/sign-in/mfa", new { code = Totp.Code(officer.AuthenticatorKey!) });
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
+    }
+
+    [Fact]
+    public async Task AccountWithoutASecondFactor_IsRefused_AndGetsNoSession()
+    {
+        var unenrolled = await host.CreateUserAsync(RoleNames.Officer, enrolMfa: false);
+        using var client = host.NewClient();
+        await client.RefreshAntiforgeryTokenAsync();
+
+        var response = await client.PostAsync("/api/v1/auth/sign-in", new { email = unenrolled.Email, password = ApiTestHost.Password });
+
+        Assert.Equal("mfa-required", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.Forbidden)));
+        Assert.DoesNotContain(SetCookies(response), c => c.StartsWith(".AspNetCore.Identity.Application=", StringComparison.Ordinal));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/incidents")).StatusCode);
+    }
+
+    [Fact]
+    public async Task WrongPassword_IsOneGenericRefusal()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        var unenrolled = await host.CreateUserAsync(RoleNames.Officer, enrolMfa: false);
+        using var client = host.NewClient();
+        await client.RefreshAntiforgeryTokenAsync();
+
+        var wrong = await client.PostAsync("/api/v1/auth/sign-in", new { email = officer.Email, password = "Wrong-Pass-1!" });
+        var wrongUnenrolled = await client.PostAsync("/api/v1/auth/sign-in", new { email = unenrolled.Email, password = "Wrong-Pass-1!" });
+        var nobody = await client.PostAsync("/api/v1/auth/sign-in", new { email = "nobody@api-tests.example", password = "Wrong-Pass-1!" });
+
+        var details = new List<string?>();
+        foreach (var response in new[] { wrong, wrongUnenrolled, nobody })
+        {
+            var problem = await Problem.ReadAsync(response, HttpStatusCode.Unauthorized);
+            Assert.Equal("sign-in-failed", Problem.Code(problem));
+            details.Add(problem.GetProperty("detail").GetString());
+        }
+        Assert.Single(details.Distinct());
+    }
+
+    [Fact]
+    public async Task SignIn_NeedsTheAntiforgeryToken()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = host.NewClient();
+
+        var response = await client.PostAsync("/api/v1/auth/sign-in", new { email = officer.Email, password = ApiTestHost.Password });
+
+        Assert.Equal("antiforgery", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.BadRequest)));
+    }
+
+    [Fact]
+    public async Task SignOut_EndsTheSession()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = await host.SignedInAsync(officer);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync("/api/v1/auth/sign-out")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
+    }
+
+    [Fact]
+    public async Task DemoVisitor_SignsInWithoutASecondFactor_AsOnTheSignInPage()
+    {
+        var visitor = await host.CreateUserAsync(RoleNames.Supervisor, enrolMfa: false, demoVisitor: true);
+        using var client = host.NewClient();
+
+        var response = await client.SignInAsync(visitor);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var me = await (await client.GetAsync("/api/v1/auth/me")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.True(me.GetProperty("isDemoUser").GetBoolean());
+    }
+
+    private static IEnumerable<string> SetCookies(HttpResponseMessage response) =>
+        response.Headers.TryGetValues("Set-Cookie", out var values) ? values : [];
+}
+
+/// <summary>A host with a low sign-in limit, so the rate limit can be met without slowing the other tests.</summary>
+public sealed class RateLimitedApiTestHost : ApiTestHost
+{
+    public const int Limit = 3;
+    protected override int SignInPermitLimit => Limit;
+}
+
+public sealed class SignInRateLimitTests(RateLimitedApiTestHost host) : IClassFixture<RateLimitedApiTestHost>
+{
+    [Fact]
+    public async Task RepeatedSignInAttempts_From_OneAddress_Get429()
+    {
+        using var client = host.NewClient();
+        await client.RefreshAntiforgeryTokenAsync();
+
+        for (var i = 0; i < RateLimitedApiTestHost.Limit; i++)
+        {
+            var attempt = await client.PostAsync("/api/v1/auth/sign-in", new { email = "nobody@api-tests.example", password = "Wrong-Pass-1!" });
+            Assert.Equal(HttpStatusCode.Unauthorized, attempt.StatusCode);
+        }
+
+        var limited = await client.PostAsync("/api/v1/auth/sign-in", new { email = "nobody@api-tests.example", password = "Wrong-Pass-1!" });
+
+        Assert.Equal("rate-limited", Problem.Code(await Problem.ReadAsync(limited, HttpStatusCode.TooManyRequests)));
+        Assert.True(limited.Headers.RetryAfter is not null);
+    }
+}

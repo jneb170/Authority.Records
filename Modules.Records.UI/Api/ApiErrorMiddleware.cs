@@ -1,0 +1,53 @@
+using Microsoft.AspNetCore.Diagnostics;
+
+namespace Modules.Records.UI.Api;
+
+/// <summary>
+/// Runs for requests under <see cref="ApiRoutes.Root"/> only, outside everything else in the API's part of the
+/// pipeline. It turns what the MediatR pipeline throws into problem details (<see cref="ApiProblems"/>), turns
+/// anything unexpected into a bare 500 that names no exception, and gives every other error status that arrived
+/// without a body (a challenge, a forbid, an unknown route) a problem body too.
+/// </summary>
+/// <remarks>
+/// The app's status code pages re-execute empty error responses to the HTML error and not-found pages, and its
+/// exception handler renders <c>/Error</c>; neither suits an API client, so this switches the first off for the
+/// request and handles exceptions before the second sees them. Development's exception page never shows either.
+/// </remarks>
+public sealed class ApiErrorMiddleware(RequestDelegate next, ILogger<ApiErrorMiddleware> logger)
+{
+    public async Task InvokeAsync(HttpContext context)
+    {
+        if (context.Features.Get<IStatusCodePagesFeature>() is { } statusPages)
+            statusPages.Enabled = false;
+
+        try
+        {
+            await next(context);
+        }
+        catch (Exception exception) when (!context.Response.HasStarted && !IsAbort(exception, context))
+        {
+            var problem = ApiProblems.ForException(exception);
+            if (problem is null)
+            {
+                logger.LogError(exception, "API request {Method} {Path} failed.", context.Request.Method, context.Request.Path);
+                problem = ApiProblems.ServerError();
+            }
+
+            context.Response.Clear();
+            await problem.ExecuteAsync(context);
+            return;
+        }
+
+        if (context.Response.StatusCode >= 400
+            && !context.Response.HasStarted
+            && context.Response.ContentLength is null
+            && string.IsNullOrEmpty(context.Response.ContentType))
+        {
+            await ApiProblems.ForStatus(context.Response.StatusCode).ExecuteAsync(context);
+        }
+    }
+
+    // A client that hung up has nobody to tell; let the server log it as it does any aborted request.
+    private static bool IsAbort(Exception exception, HttpContext context) =>
+        exception is OperationCanceledException && context.RequestAborted.IsCancellationRequested;
+}

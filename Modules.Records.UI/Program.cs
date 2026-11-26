@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.UI.Api;
 using Modules.Records.UI.Authorization;
 using Modules.Records.UI.Demo;
 using Modules.Records.UI.Endpoints;
@@ -91,16 +92,17 @@ builder.Services.AddHostedService<RecordTimeBackfillService>();
 builder.Services.Configure<Modules.Records.Application.Abstractions.DemoModeOptions>(
     o => o.Enabled = builder.Configuration.GetValue("Demo:Enabled", true));
 
-// Override ITenantProvider with Blazor-aware implementation.
-// IHttpContextAccessor.HttpContext is null during Blazor Server SignalR interactions;
-// BlazorTenantProvider falls back to AuthenticationStateProvider for claims.
-builder.Services.AddScoped<ITenantProvider, BlazorTenantProvider>();
+// Override ITenantProvider and ICurrentUserContext with Blazor-aware implementations for pages and circuits.
+// IHttpContextAccessor.HttpContext is null during Blazor Server SignalR interactions; BlazorTenantProvider
+// falls back to AuthenticationStateProvider for claims. Requests to the HTTP API (/api) get the claims-only
+// HttpTenantProvider and HttpCurrentUserContext instead: the tenant comes from the principal alone (roadmap 1.25).
+// AddRecordsApi registers both pairs and chooses per request scope.
+builder.Services.AddRecordsApi();
 
 // Re-checks open circuits so a deactivated user's live session ends without a page reload.
 builder.Services.AddScoped<
     Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider,
     RevalidatingIdentityAuthenticationStateProvider>();
-builder.Services.AddScoped<Modules.Records.Application.Abstractions.ICurrentUserContext, BlazorCurrentUserContext>();
 
 builder.Services.AddScoped<IIncidentService, IncidentService>();
 builder.Services.AddScoped<NameAutoLinkNotice>();
@@ -166,6 +168,9 @@ app.UseStatusCodePagesWithReExecute("/Error/{0}", createScopeForStatusCodePages:
 // 400 from the not-found page's antiforgery check.
 app.UseMiddleware<StatusPageAsGetMiddleware>();
 
+// HTTP API requests (/api) get problem details for every error, never the HTML error pages above (roadmap 1.25).
+app.UseRecordsApiErrors();
+
 app.UseHttpsRedirection();
 
 app.BlockLegacyUploadPaths(); // must precede UseStaticFiles
@@ -176,10 +181,13 @@ app.UseAuthentication();
 app.UseMiddleware<MfaEnforcementMiddleware>();
 app.UseMiddleware<ApplicationMaintenanceMiddleware>();
 app.UseAuthorization();
+// Only endpoints that name a policy (the API's sign-in) are limited.
+app.UseRateLimiter();
 app.UseAntiforgery();
 
 app.MapRazorPages();
 app.MapMugshotEndpoints();
+app.MapRecordsApi();
 app.MapRecordsHealthChecks();
 app.MapRazorComponents<Modules.Records.UI.App>()
     .AddInteractiveServerRenderMode();
@@ -355,3 +363,5 @@ static async Task SeedDevelopmentUsersAsync(IServiceProvider services)
         await userMgr.AddToRoleAsync(existing, RoleNames.Admin);
 }
 
+/// <summary>Public so the API tests can start this host with <c>WebApplicationFactory&lt;Program&gt;</c>.</summary>
+public partial class Program;

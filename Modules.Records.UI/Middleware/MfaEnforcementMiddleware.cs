@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.StaticAssets;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Common;
+using Modules.Records.UI.Api;
 using Shared.Infrastructure.Identity;
 
 namespace Modules.Records.UI.Middleware;
@@ -9,7 +10,9 @@ namespace Modules.Records.UI.Middleware;
 /// Enforces <see cref="SignInSecurityOptions.RequireMfa"/> (CJIS IA-2(1) and IA-2(2)): a signed-in
 /// session that did not pass a second factor can reach only the sign-in, sign-out and MFA enrollment
 /// pages. Page requests are redirected to enrollment; anything else (the Blazor hub, mugshot
-/// uploads, POSTs) gets 403, so an old tab cannot keep working through an existing circuit.
+/// uploads, POSTs) gets 403, so an old tab cannot keep working through an existing circuit. The HTTP
+/// API never redirects: every request under <c>/api</c> except signing in and out gets a 403 problem
+/// (<c>mfa-required</c>), whatever its method.
 /// </summary>
 /// <remarks>
 /// Demo accounts are exempt: their sign-in is public by design, and a second factor on a shared
@@ -36,6 +39,13 @@ public sealed class MfaEnforcementMiddleware(RequestDelegate next, IOptions<Sign
     {
         if (!MustEnroll(context))
             return next(context);
+
+        if (ApiRoutes.IsApiRequest(context))
+        {
+            return ApiProblems.Problem(StatusCodes.Status403Forbidden, ApiProblems.MfaRequiredCode, "Two-step sign-in required",
+                    $"This session has not passed a second factor. Set up two-step sign-in at {EnrollmentPath} and sign in again.")
+                .ExecuteAsync(context);
+        }
 
         if (HttpMethods.IsGet(context.Request.Method) && !context.Request.Path.StartsWithSegments("/_blazor"))
         {
@@ -67,6 +77,7 @@ public sealed class MfaEnforcementMiddleware(RequestDelegate next, IOptions<Sign
             return false;
 
         var path = context.Request.Path;
-        return !AllowedPaths.Any(p => path.StartsWithSegments(p, StringComparison.OrdinalIgnoreCase));
+        return !AllowedPaths.Concat(AuthApiEndpoints.SecondFactorExemptPaths)
+            .Any(p => path.StartsWithSegments(p, StringComparison.OrdinalIgnoreCase));
     }
 }
