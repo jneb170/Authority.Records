@@ -309,6 +309,30 @@ Arrest and citation links to incidents are projected to `IncidentArrestLinkReadM
 
 `IncidentDto`, `ArrestDto`, `CitationDto` — returned from query handlers to the UI layer. Mapped directly from read models.
 
+### Agency settings (`Configurations/Settings/`, roadmap 1.26)
+
+Each agency setting is declared once in `SettingsCatalog`, as a `SettingDefinition`. The definition holds:
+
+- the key (a `ConfigurationKeys` constant whose value is its name);
+- the area, title and description;
+- the kind (whole number, choice, list, number format and so on), with its range or allowed values;
+- the default, which can depend on the agency's state (`StateProfile`);
+- the rules (`Check`, plus `CheckForAgency` for rules that need the state or the agency's roles);
+- the canonical stored form;
+- `Resolve`, which mirrors exactly what the key's reader does with a stored value;
+- whether the setting is required (`AgencyState`, `TimeZoneId`: changed, never unset), a legal basis, the permission needed to change it, and a scope (`Agency`, or `System` for values the application writes).
+
+`SetAgencyConfigurationCommandValidator` refuses keys the catalog does not declare and runs each definition's `Check`. `SetAgencyConfigurationHandler` runs `CheckForAgency`. When the key's row was soft-deleted, the handler restores it (`AgencyConfiguration.RestoreWith`), because the unique index still holds the deleted row.
+
+`ResetAgencySettingCommand` returns an optional setting to its default by soft-deleting the row; a required setting can't be reset. `GetAgencySettingsQuery` lists every setting by area with its default, stored value, effective value and status (`Default`, `Changed`, `SetToDefault` or `Refused`), plus any stored keys the catalog does not know.
+
+New code reads settings through `AgencySettings` (`ReadAsync`, then `Effective(key)`), which throws for an undeclared key. The older read sites still query `AgencyConfigurations` directly. `SettingsCatalogTests` keeps them honest:
+
+- every key is declared;
+- no production code names a key by a string literal;
+- every default is valid in every state;
+- each reader returns what `Resolve` says.
+
 ### Pipeline Behaviors (`Common/Behaviors/`)
 
 `AddApplication()` registers four open behaviors, outermost first: `AuthorizationBehavior` (the permission check, see Authorization), `DemoRateLimitBehavior` (demo abuse limits), `ValidationBehavior` and `LockExpiryBehavior`.

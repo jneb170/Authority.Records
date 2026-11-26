@@ -1,0 +1,554 @@
+using Modules.Records.Application.Common.Locks;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Implementations;
+
+namespace Modules.Records.Application.Configurations.Settings;
+
+/// <summary>
+/// Every agency setting, declared once (roadmap 1.26, <c>Documents/specs/1.26-agency-configuration.md</c>).
+/// <para>
+/// To add a setting: add its key to <see cref="ConfigurationKeys"/> (the constant's value is its name), then add
+/// one <see cref="SettingDefinition"/> here with its area, title, description, kind, default (from
+/// <see cref="StateProfile"/> where states differ) and range or allowed values. <c>SettingsCatalogTests</c> fails
+/// while a key is undeclared. The set command's validation, the settings page, the API, export and new-agency
+/// setup read this list; nothing else needs changing.
+/// </para>
+/// <para>
+/// Each definition's messages are the ones the settings validator gave before the catalog, and its
+/// <see cref="SettingDefinition.ResolveWith"/> mirrors the reader that uses the key, so the settings page shows
+/// what the application actually does.
+/// </para>
+/// </summary>
+public static class SettingsCatalog
+{
+    public static readonly IReadOnlyList<SettingDefinition> All = Build();
+
+    private static readonly Dictionary<string, SettingDefinition> ByKey =
+        All.ToDictionary(d => d.Key, StringComparer.Ordinal);
+
+    /// <summary>The definition of <paramref name="key"/>, or null when the catalog does not declare it.</summary>
+    public static SettingDefinition? Find(string? key) =>
+        key is not null && ByKey.TryGetValue(key, out var definition) ? definition : null;
+
+    /// <summary>The definition of a key the catalog declares; throws for any other, which is a programming error.</summary>
+    public static SettingDefinition Get(string key) =>
+        Find(key) ?? throw new KeyNotFoundException($"\"{key}\" is not declared in {nameof(SettingsCatalog)}. Declare the setting there before reading it.");
+
+    /// <summary>Keys that can be changed but never unset.</summary>
+    public static IReadOnlySet<string> RequiredKeys { get; } =
+        All.Where(d => d.Required).Select(d => d.Key).ToHashSet(StringComparer.Ordinal);
+
+    private static string Trim(string value) => value.Trim();
+
+    private static bool IsWhole(string value, int min, int max, out int number) =>
+        int.TryParse(value.Trim(), out number) && number >= min && number <= max;
+
+    private static Func<string, string?> WholeNumberCheck(int min, int max, string message) =>
+        v => IsWhole(v, min, max, out _) ? null : message;
+
+    private static Func<string, string?> ChoiceCheck(string key, IReadOnlyList<string> all) =>
+        v => all.Contains(v.Trim()) ? null : $"{key} must be one of: {string.Join(", ", all)}.";
+
+    private static IReadOnlyList<SettingChoice> Choices(params (string Code, string Label)[] choices) =>
+        choices.Select(c => new SettingChoice(c.Code, c.Label)).ToList();
+
+    private static Func<string, string?> FormatCheck(string key) =>
+        v => IncidentNumFormatter.Problem(v) is { } problem ? $"{key}: {problem}" : null;
+
+    private static string JoinOrNone(IEnumerable<string> codes, string none)
+    {
+        var list = codes.ToList();
+        return list.Count == 0 ? none : string.Join(",", list);
+    }
+
+    private static List<SettingDefinition> Build() =>
+    [
+        // ---- Agency and state ----
+        new()
+        {
+            Key = ConfigurationKeys.AgencyState,
+            Area = SettingAreas.AgencyAndState,
+            Title = "State",
+            Description = "Two-letter code of the state whose law the agency works under. It turns on that state's forms and code lists, " +
+                          "such as the Texas citation and the DPS offense code list, and supplies the defaults of the state-dependent settings.",
+            Kind = SettingKind.StateCode,
+            Required = true,
+            DefaultFor = _ => ConfigurationKeys.DefaultAgencyState,
+            ToCanonical = v => UsStates.Normalize(v) ?? v,
+            Check = v => UsStates.Normalize(v) is not null ? null : "AgencyState must be a two-letter US state or territory code, for example TX.",
+            ResolveWith = (stored, _state) => StateProfile.FromConfigValue(stored).Code,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.AdultCriminalAge,
+            Area = SettingAreas.AgencyAndState,
+            Title = "Adult criminal age",
+            Description = "Age from which a person is prosecuted as an adult: anyone younger on the offense date is a juvenile, and documents " +
+                          "carrying their information say so. Set it only when the state's law differs or changes. It may be higher than " +
+                          "the state's age, which treats more people as juveniles, but never lower.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = ConfigurationKeys.MinAdultCriminalAge,
+            Maximum = ConfigurationKeys.MaxAdultCriminalAge,
+            StateMinimum = s => s.LegalAdultCriminalAge,
+            DefaultFor = s => s.DefaultAdultCriminalAge.ToString(),
+            ToCanonical = Trim,
+            Check = WholeNumberCheck(ConfigurationKeys.MinAdultCriminalAge, ConfigurationKeys.MaxAdultCriminalAge,
+                $"AdultCriminalAge must be a whole number of years between {ConfigurationKeys.MinAdultCriminalAge} and {ConfigurationKeys.MaxAdultCriminalAge}."),
+            CheckForAgency = (v, ctx) =>
+                ctx.State.LegalAdultCriminalAge is { } floor && int.TryParse(v, out var age) && age < floor
+                    ? $"AdultCriminalAge must be at least {floor} for an agency in {ctx.State.Name}, where a person under {floor} is a juvenile" +
+                      (ctx.State.IsTexas ? " (Family Code 51.02(2))." : ".")
+                    : null,
+            LegalBasisFor = s => s.IsTexas ? "In Texas a person under 17 is a child (Family Code 51.02(2)), so the age cannot be set below 17." : null,
+            // StateProfile.AdultCriminalAge: any whole number in range, raised to the state's floor (a value stored before the floor existed is not used below it).
+            ResolveWith = (stored, s) => s.AdultCriminalAge(stored).ToString(),
+        },
+
+        // ---- Time ----
+        new()
+        {
+            Key = ConfigurationKeys.TimeZoneId,
+            Area = SettingAreas.Time,
+            Title = "Time zone",
+            Description = "IANA time zone new records' times are entered in, for example America/Chicago. A change applies to new records " +
+                          "only: each existing record keeps the zone it was entered in. A Windows id such as Central Standard Time is converted when saved.",
+            Kind = SettingKind.TimeZone,
+            Required = true,
+            DefaultFor = _ => ConfigurationKeys.DefaultTimeZoneId,
+            ToCanonical = v => AgencyTimeZone.TryGetIanaId(v, out var iana) ? iana : v,
+            Check = v => AgencyTimeZone.TryGetIanaId(v, out _) ? null
+                : "TimeZoneId must be an IANA time zone, for example America/Chicago. A Windows id such as Central Standard Time is converted to IANA when saved.",
+            // AgencyTimeZone.FromConfigValue: a zone the host resolves (a Windows id saved before #196 included), otherwise the default.
+            ResolveWith = (stored, _state) => !string.IsNullOrWhiteSpace(stored) && AgencyTimeZone.TryFind(stored.Trim(), out var zone)
+                ? AgencyTimeZone.IanaId(zone)
+                : ConfigurationKeys.DefaultTimeZoneId,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.AmbiguousLocalTime,
+            Area = SettingAreas.Time,
+            Title = "Times repeated when daylight saving ends",
+            Description = "What to do with a time entered in the hour repeated when daylight saving time ends. Ask makes the user choose " +
+                          "the first (daylight) or second (standard) occurrence, the only choice that cannot record the wrong hour.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices(
+                (AmbiguousLocalTimeModes.Ask, "Ask which was meant"),
+                (AmbiguousLocalTimeModes.AssumeDaylight, "Assume the first (daylight) time"),
+                (AmbiguousLocalTimeModes.AssumeStandard, "Assume the second (standard) time")),
+            DefaultFor = _ => AmbiguousLocalTimeModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.AmbiguousLocalTime, AmbiguousLocalTimeModes.All),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.NonexistentLocalTime,
+            Area = SettingAreas.Time,
+            Title = "Times skipped when daylight saving starts",
+            Description = "What to do with a time in the hour skipped when daylight saving time starts. Reject refuses it and suggests " +
+                          "the time after the gap; ShiftForward moves it forward by the length of the gap without asking.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices(
+                (NonexistentLocalTimeModes.Reject, "Refuse it and suggest the time after the gap"),
+                (NonexistentLocalTimeModes.ShiftForward, "Move it forward without asking")),
+            DefaultFor = _ => NonexistentLocalTimeModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.NonexistentLocalTime, NonexistentLocalTimeModes.All),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.TimeDisplayFormat,
+            Area = SettingAreas.Time,
+            Title = "Clock",
+            Description = "Show times on a 24-hour or 12-hour clock, on screens, prints and the filing packet. The Texas citation keeps " +
+                          "its AM and PM boxes, and the date-and-time entry boxes follow the browser's language settings.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((TimeDisplayFormats.Hour24, "24-hour (14:05)"), (TimeDisplayFormats.Hour12, "12-hour (2:05 PM)")),
+            DefaultFor = _ => TimeDisplayFormats.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.TimeDisplayFormat, TimeDisplayFormats.All),
+        },
+
+        // ---- Numbering ----
+        NumberFormat(ConfigurationKeys.IncidentFormat, "Incident number format", ConfigurationKeys.DefaultIncidentFormat),
+        NumberFormat(ConfigurationKeys.ArrestFormat, "Arrest number format", ConfigurationKeys.DefaultArrestFormat),
+        NumberFormat(ConfigurationKeys.CitationFormat, "Citation number format", ConfigurationKeys.DefaultCitationFormat),
+
+        // ---- Record locks ----
+        new()
+        {
+            Key = ConfigurationKeys.LockTimeoutSeconds,
+            Area = SettingAreas.RecordLocks,
+            Title = "Record lock timeout (seconds)",
+            Description = "How long a record stays locked in modify mode before the lock expires and someone else may edit it.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = 60,
+            Maximum = 86_400,
+            DefaultFor = _ => ConfigurationKeys.DefaultLockTimeoutSeconds.ToString(),
+            ToCanonical = Trim,
+            Check = WholeNumberCheck(60, 86_400, "Lock timeouts must be a whole number of seconds between 60 and 86400."),
+            // LockTimeout.FromConfigValue: any positive whole number is used.
+            ResolveWith = (stored, _state) => ((int)LockTimeout.FromConfigValue(stored).TotalSeconds).ToString(),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.NarrativeLockTimeoutSeconds,
+            Area = SettingAreas.RecordLocks,
+            Title = "Narrative lock timeout (seconds)",
+            Description = "How long a narrative stays locked for writing. Much longer than the record lock, so a long narrative is not timed out mid-write.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = 60,
+            Maximum = 86_400,
+            DefaultFor = _ => ConfigurationKeys.DefaultNarrativeLockTimeoutSeconds.ToString(),
+            ToCanonical = Trim,
+            Check = WholeNumberCheck(60, 86_400, "Lock timeouts must be a whole number of seconds between 60 and 86400."),
+            // LockTimeoutResolver.ResolveAsync(..., NarrativeLockTimeoutSeconds, default): any positive whole number is used.
+            ResolveWith = (stored, _state) => int.TryParse(stored, out var seconds) && seconds > 0
+                ? seconds.ToString()
+                : ConfigurationKeys.DefaultNarrativeLockTimeoutSeconds.ToString(),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.LockTakeoverRoles,
+            Area = SettingAreas.RecordLocks,
+            Title = "Roles that may take over a record lock",
+            Description = "Roles that may take over a record another user has locked, with a reason, for example when an officer has gone " +
+                          "off shift with a report still in modify mode. Each takeover is audited. Only roles that edit records in this agency " +
+                          "can be named; None turns takeover off.",
+            Kind = SettingKind.ChoiceList,
+            AllowedValues = LockTakeoverRoles.Eligible.Select(r => new SettingChoice(r, r)).ToList(),
+            DefaultFor = _ => LockTakeoverRoles.DefaultValue,
+            Check = v => LockTakeoverRoles.TryParse(v, out _, out var error) ? null : $"LockTakeoverRoles: {error}",
+            CheckForAgency = (v, ctx) =>
+            {
+                if (!LockTakeoverRoles.TryParse(v, out var roles, out _))
+                    return null;
+                var readOnly = LockTakeoverRoles.NotEditingRecords(roles, ctx.Roles, ctx.AgencyId);
+                return readOnly.Count == 0 ? null
+                    : $"LockTakeoverRoles: {string.Join(", ", readOnly)} cannot edit records in this agency, so cannot take over a record. " +
+                      "Give the role records.write on the Roles page first, or leave it out.";
+            },
+            // LockTakeoverRoles.ResolveAsync: any parsable list, the records.write rule not applied.
+            ResolveWith = (stored, _state) => stored is not null && LockTakeoverRoles.TryParse(stored, out var roles, out _)
+                ? JoinOrNone(roles, LockTakeoverRoles.None)
+                : LockTakeoverRoles.DefaultValue,
+        },
+
+        // ---- Incidents ----
+        new()
+        {
+            Key = ConfigurationKeys.IncidentRequiredFields,
+            Area = SettingAreas.Incidents,
+            Title = "Required to open and close a report",
+            Description = "What an incident report must contain before it can be opened (leave Draft) and again before it can be closed.",
+            Kind = SettingKind.ChoiceList,
+            AllowedValues = IncidentReportRequirements.All.Select(c => new SettingChoice(c, IncidentReportRequirements.Label(c))).ToList(),
+            DefaultFor = _ => IncidentReportRequirements.DefaultValue,
+            Check = v => IncidentReportRequirements.TryParse(v, out _, out var error) ? null : $"IncidentRequiredFields: {error}",
+            ResolveWith = (stored, _state) => JoinOrNone(IncidentReportRequirements.FromSetting(stored), IncidentReportRequirements.None),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.IncidentDuplicateWindowMinutes,
+            Area = SettingAreas.Incidents,
+            Title = "Possible-duplicate window (minutes)",
+            Description = "How many minutes either side of an incident's time an existing incident at the same location counts as a possible " +
+                          "duplicate report of the same call. 0 checks only the CFS number. It only warns; the report can still be created.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = 0,
+            Maximum = ConfigurationKeys.MaxIncidentDuplicateWindowMinutes,
+            DefaultFor = _ => ConfigurationKeys.DefaultIncidentDuplicateWindowMinutes.ToString(),
+            ToCanonical = Trim,
+            Check = WholeNumberCheck(0, ConfigurationKeys.MaxIncidentDuplicateWindowMinutes,
+                $"IncidentDuplicateWindowMinutes must be a whole number of minutes between 0 (CFS number only) and {ConfigurationKeys.MaxIncidentDuplicateWindowMinutes}."),
+        },
+
+        // ---- Names ----
+        new()
+        {
+            Key = ConfigurationKeys.NameDuplicateIdentifierMatch,
+            Area = SettingAreas.Names,
+            Title = "New person with a matching identifier",
+            Description = "What creating a person does when an existing person holds the same FBI number, SID, or driver licence number " +
+                          "and state, and the name matches too. Block refuses and offers the existing record; RequireReason lets the user " +
+                          "create anyway with a reason, which is audited.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((NameDuplicateIdentifierModes.Block, "Refuse and offer the existing record"),
+                                    (NameDuplicateIdentifierModes.RequireReason, "Allow with an audited reason")),
+            DefaultFor = _ => NameDuplicateIdentifierModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.NameDuplicateIdentifierMatch, NameDuplicateIdentifierModes.All),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.NameDuplicateStrongMatch,
+            Area = SettingAreas.Names,
+            Title = "New person who strongly matches an existing one",
+            Description = "What creating a name does when an existing name is a strong match no identifier settles, such as the same " +
+                          "names and date of birth. Confirm creates once the user confirms a different person; RequireReason also asks why. " +
+                          "The confirmation is audited either way.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((NameDuplicateStrongMatchModes.Confirm, "Confirm it is a different person"),
+                                    (NameDuplicateStrongMatchModes.RequireReason, "Confirm and give a reason")),
+            DefaultFor = _ => NameDuplicateStrongMatchModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.NameDuplicateStrongMatch, NameDuplicateStrongMatchModes.All),
+        },
+
+        // ---- Cases ----
+        new()
+        {
+            Key = ConfigurationKeys.CaseIntakeMode,
+            Area = SettingAreas.Cases,
+            Title = "When a report is opened",
+            Description = "Queue opens an unassigned case for a supervisor to screen and assign; ReportingOfficer opens it assigned to the " +
+                          "officer who wrote the report, as a small agency works; Manual opens no case until a supervisor does.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((CaseIntakeModes.Queue, "Unassigned, for screening"),
+                                    (CaseIntakeModes.ReportingOfficer, "Assigned to the reporting officer"),
+                                    (CaseIntakeModes.Manual, "No case until a supervisor opens one")),
+            DefaultFor = _ => CaseIntakeModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.CaseIntakeMode, CaseIntakeModes.All),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.CaseStalledAfterDays,
+            Area = SettingAreas.Cases,
+            Title = "No recent activity after (days)",
+            Description = "Days without logged activity or a new supplement after which an assigned, open case shows in the \"No recent activity\" queue.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = 1,
+            Maximum = 365,
+            DefaultFor = _ => ConfigurationKeys.DefaultCaseStalledAfterDays.ToString(),
+            ToCanonical = Trim,
+            Check = WholeNumberCheck(1, 365, "CaseStalledAfterDays must be a whole number of days between 1 and 365."),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.CaseSupplementIntervalDays,
+            Area = SettingAreas.Cases,
+            Title = "Progress supplement every (days)",
+            Description = "Days an active case may go without a new supplement before its progress supplement is overdue. Pending " +
+                          "statuses (lab, warrant, prosecution) stop the clock. 0 turns the requirement off.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = 0,
+            Maximum = 365,
+            DefaultFor = _ => ConfigurationKeys.DefaultCaseSupplementIntervalDays.ToString(),
+            ToCanonical = Trim,
+            Check = WholeNumberCheck(0, 365, "CaseSupplementIntervalDays must be a whole number of days between 0 (off) and 365."),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.CaseSolvabilityWeights,
+            Area = SettingAreas.Cases,
+            Title = "Solvability weights",
+            Description = "Optional weights for the solvability score that sorts the screening queue, as FactorCode=weight pairs separated " +
+                          "by commas. Unset, every factor present counts one.",
+            Kind = SettingKind.Structured,
+            AllowedValues = SolvabilityFactors.All.Select(f => new SettingChoice(f.Code, f.Label)).ToList(),
+            DefaultFor = _ => null,
+            ToCanonical = Trim,
+            Check = v => SolvabilityWeights.TryParse(v, out _, out var error) ? null : $"CaseSolvabilityWeights: {error}",
+        },
+        new()
+        {
+            Key = ConfigurationKeys.CaseSolvabilityThreshold,
+            Area = SettingAreas.Cases,
+            Title = "Solvability threshold",
+            Description = "Score under which the screening queue marks a case as below the agency's threshold. Advice for the screener; it " +
+                          "never closes a case. 0 turns it off.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = 0,
+            Maximum = 1000,
+            DefaultFor = _ => ConfigurationKeys.DefaultCaseSolvabilityThreshold.ToString(),
+            ToCanonical = Trim,
+            Check = WholeNumberCheck(0, 1000, "CaseSolvabilityThreshold must be a whole number between 0 (off) and 1000."),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.CaseClosureApproval,
+            Area = SettingAreas.Cases,
+            Title = "Who approves suspending or closing a case",
+            Description = "Supervisor: the investigator asks and a supervisor who is not working the case approves or returns the request. " +
+                          "SelfApproval: the investigator suspends or closes their own case, for an agency with nobody else to approve.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((CaseClosureApprovalModes.Supervisor, "A supervisor approves"),
+                                    (CaseClosureApprovalModes.SelfApproval, "The investigator decides")),
+            DefaultFor = _ => CaseClosureApprovalModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.CaseClosureApproval, CaseClosureApprovalModes.All),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.CaseFilingChecklistMode,
+            Area = SettingAreas.Cases,
+            Title = "Unanswered filing checklist items",
+            Description = "When a case is filed with the prosecutor, Warn files anyway and lists an unanswered checklist item as not " +
+                          "answered; Block refuses until every item is included, pending or not applicable.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((CaseFilingChecklistModes.Warn, "File and list it as not answered"),
+                                    (CaseFilingChecklistModes.Block, "Refuse until answered")),
+            DefaultFor = _ => CaseFilingChecklistModes.Warn,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.CaseFilingChecklistMode, CaseFilingChecklistModes.All),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.CaseFilingInCustodyDays,
+            Area = SettingAreas.Cases,
+            Title = "In-custody filing deadline (days)",
+            Description = "The prosecutor's intake deadline for a defendant in custody, in days from the arrest: a case still not filed " +
+                          "after this many days is flagged. The receiving office's own rule, not the statutory release periods. 0 flags none.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = 0,
+            Maximum = 30,
+            DefaultFor = _ => ConfigurationKeys.DefaultCaseFilingInCustodyDays.ToString(),
+            ToCanonical = Trim,
+            Check = WholeNumberCheck(0, 30, "CaseFilingInCustodyDays must be a whole number of days between 0 (off) and 30."),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.CaseFilingDisclosureLaw,
+            Area = SettingAreas.Cases,
+            Title = "Disclosure law cited when filing",
+            Description = "The law the prosecutor-filing statement cites as the agency's disclosure duty, worded to follow \"required to " +
+                          "be disclosed to the defendant under\". Unset, the state's law where one is known; otherwise none.",
+            Kind = SettingKind.Text,
+            DefaultFor = s => s.DefaultDisclosureLaw,
+            ToCanonical = Trim,
+            Check = v => !string.IsNullOrWhiteSpace(v) && v.Trim().Length <= 200 ? null
+                : "CaseFilingDisclosureLaw must name the law, in at most 200 characters, for example \"Article 39.14, Code of Criminal Procedure\".",
+            // StateProfile.DisclosureLaw: any non-blank value, trimmed.
+            ResolveWith = (stored, s) => s.DisclosureLaw(stored),
+        },
+
+        // ---- Citations ----
+        new()
+        {
+            Key = ConfigurationKeys.CitationIssueRequiredFields,
+            Area = SettingAreas.Citations,
+            Title = "Required to issue a citation",
+            Description = "What a citation must carry before it can be issued, beyond the legal minimum (defendant name and address, " +
+                          "offense with its date, time and place, officer, court and court address, and the appearance date and time), " +
+                          "which is always required and is not part of this setting. None requires nothing more.",
+            Kind = SettingKind.ChoiceList,
+            AllowedValues = CitationIssueRequirements.Optional.Select(o => new SettingChoice(o.Code, o.Label)).ToList(),
+            DefaultFor = _ => string.Join(",", CitationIssueRequirements.RecommendedOptional),
+            Check = v => string.IsNullOrWhiteSpace(v)
+                ? $"CitationIssueRequiredFields must list citation elements, or {CitationIssueRequirements.None}."
+                : CitationIssueRequirements.TryParseOptional(v, out _, out var error) ? null : $"CitationIssueRequiredFields: {error}",
+            // CitationIssueReadiness.LoadPolicyAsync: the parsed set, or the recommended set when unset or unparsable.
+            ResolveWith = (stored, _state) =>
+            {
+                CitationIssueRequirements.TryParseOptional(stored?.Trim(), out var codes, out _);
+                return JoinOrNone(CitationIssueRequirements.Optional.Select(o => o.Code).Where(codes.Contains), CitationIssueRequirements.None);
+            },
+        },
+        new()
+        {
+            Key = ConfigurationKeys.CitationMinimumDaysToAppearance,
+            Area = SettingAreas.Citations,
+            Title = "Minimum days to the court appearance",
+            Description = "The fewest days between a citation's issue date and the court appearance it sets. An agency may set a longer " +
+                          "minimum than its state's, never a shorter one.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = 0,
+            Maximum = 60,
+            StateMinimum = s => s.MinimumCitationDaysToAppearance > 0 ? s.MinimumCitationDaysToAppearance : null,
+            DefaultFor = s => Math.Max(ConfigurationKeys.DefaultCitationMinimumDaysToAppearance, s.MinimumCitationDaysToAppearance).ToString(),
+            ToCanonical = Trim,
+            Check = WholeNumberCheck(0, 60, "CitationMinimumDaysToAppearance must be a whole number of days between 0 and 60."),
+            CheckForAgency = (v, ctx) =>
+            {
+                var floor = ctx.State.MinimumCitationDaysToAppearance;
+                return int.TryParse(v.Trim(), out var days) && days < floor
+                    ? $"CitationMinimumDaysToAppearance must be at least {floor} days for an agency in {ctx.State.Name}. " +
+                      (ctx.State.IsTexas
+                          ? $"Texas sets {floor} days as the minimum for a traffic notice to appear (Transportation Code sec. 543.006(a))."
+                          : $"{ctx.State.Name} law sets that minimum.")
+                    : null;
+            },
+            LegalBasisFor = s => s.IsTexas
+                ? $"Texas sets {s.MinimumCitationDaysToAppearance} days for a traffic notice to appear ({s.MinimumCitationDaysToAppearanceAuthority}). The product applies the floor to every " +
+                  "Texas citation, which is stricter than the law for non-traffic ones."
+                : null,
+            // CitationIssueReadiness.LoadPolicyAsync: never below the state's floor, even for a value stored before the floor existed.
+            ResolveWith = (stored, s) =>
+            {
+                var floor = s.MinimumCitationDaysToAppearance;
+                return (int.TryParse(stored?.Trim(), out var d) && d is >= 0 and <= 60
+                    ? Math.Max(d, floor)
+                    : Math.Max(ConfigurationKeys.DefaultCitationMinimumDaysToAppearance, floor)).ToString();
+            },
+        },
+        new()
+        {
+            Key = ConfigurationKeys.CitationFineAlternativesNotice,
+            Area = SettingAreas.Citations,
+            Title = "Notice of alternatives to paying the fine",
+            Description = "The agency's wording of the notice a citation carries about alternatives to paying the full fine and costs for " +
+                          "a person unable to pay. Unset, the state's wording. The notice is required, so a set value cannot be blank.",
+            Kind = SettingKind.Text,
+            DefaultFor = s => s.DefaultCitationFineAlternativesNotice,
+            ToCanonical = Trim,
+            Check = v => !string.IsNullOrWhiteSpace(v) && v.Trim().Length <= ConfigurationKeys.MaxCitationFineAlternativesNoticeLength ? null
+                : "CitationFineAlternativesNotice is the notice printed on a citation about alternatives to paying the full fine and costs. " +
+                  $"It is required by law, so it cannot be blank; delete the setting to use the default. At most {ConfigurationKeys.MaxCitationFineAlternativesNoticeLength} characters.",
+            LegalBasisFor = s => s.IsTexas ? "A Texas citation must carry this notice (Code of Criminal Procedure art. 14.06(b)(4))." : null,
+            // StateProfile.CitationFineAlternativesNotice: printed only where the state has the notice.
+            ResolveWith = (stored, s) => s.CitationFineAlternativesNotice(stored),
+        },
+
+        // ---- Maps ----
+        new()
+        {
+            Key = ConfigurationKeys.MapStartCoordinates,
+            Area = SettingAreas.Maps,
+            Title = "Map starting point",
+            Description = "Latitude and longitude, in decimal degrees, the location map opens on, for example 30.2672,-97.7431.",
+            Kind = SettingKind.Coordinates,
+            DefaultFor = _ => ConfigurationKeys.DefaultMapStartCoordinates,
+            ToCanonical = Trim,
+            Check = v => MapCoordinates.IsValid(v) ? null
+                : "MapStartCoordinates must be latitude,longitude in decimal degrees, latitude -90 to 90 and longitude -180 to 180, for example 30.2672,-97.7431.",
+            // The map pages use any two numbers that parse.
+            ResolveWith = (stored, _state) => MapCoordinates.TryParse(stored, out _, out _) ? stored!.Trim() : ConfigurationKeys.DefaultMapStartCoordinates,
+        },
+
+        // ---- System: written by the application, never by an administrator ----
+        new()
+        {
+            Key = ConfigurationKeys.ReadModelRebuildSchedule,
+            Area = SettingAreas.System,
+            Title = "Read model rebuild schedule",
+            Description = "Declared but not read by anything yet; hidden until a follow-up wires it up or removes it.",
+            Kind = SettingKind.Text,
+            Scope = SettingScope.System,
+            DefaultFor = _ => "Off",
+        },
+        new()
+        {
+            Key = ConfigurationKeys.ReadModelRebuildLastRunUtc,
+            Area = SettingAreas.System,
+            Title = "Last read model rebuild",
+            Description = "Declared but not written by anything yet.",
+            Kind = SettingKind.Text,
+            Scope = SettingScope.System,
+            DefaultFor = _ => null,
+        },
+    ];
+
+    private static SettingDefinition NumberFormat(string key, string title, string defaultFormat) => new()
+    {
+        Key = key,
+        Area = SettingAreas.Numbering,
+        Title = title,
+        Description = "How new numbers are written: yyyy or yy is the year, mm the month, dd the day, and one run of x the sequence, " +
+                      "zero-padded to its length. The year is required because the sequence restarts every year. Existing numbers never change.",
+        Kind = SettingKind.NumberFormat,
+        DefaultFor = _ => defaultFormat,
+        Check = FormatCheck(key),
+        // The number generators use the stored format as it is.
+        ResolveWith = (stored, _state) => stored ?? defaultFormat,
+    };
+}

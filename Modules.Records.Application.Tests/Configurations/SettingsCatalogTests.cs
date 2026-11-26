@@ -1,0 +1,421 @@
+using System.Reflection;
+using System.Text.RegularExpressions;
+using Modules.Records.Application.Cases;
+using Modules.Records.Application.Citations;
+using Modules.Records.Application.Common;
+using Modules.Records.Application.Common.Locks;
+using Modules.Records.Application.Configurations;
+using Modules.Records.Application.Configurations.Commands.ResetAgencySetting;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Configurations.Validators;
+using Modules.Records.Application.Incidents;
+using Modules.Records.Application.Tests.Infrastructure;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Tests.Configurations;
+
+/// <summary>
+/// The guard tests of the settings catalog (roadmap 1.26, <c>Documents/specs/1.26-agency-configuration.md</c>): every
+/// key is declared, no key is read by a string literal, every default is valid, and the catalog says what each key's
+/// reader actually does.
+/// </summary>
+public sealed class SettingsCatalogTests
+{
+    /// <summary>Keys are the <see cref="ConfigurationKeys"/> string constants whose value is their own name.</summary>
+    private static IReadOnlyList<string> KeyConstants() =>
+        typeof(ConfigurationKeys).GetFields(BindingFlags.Public | BindingFlags.Static)
+            .Where(f => f is { IsLiteral: true } && f.FieldType == typeof(string) && (string?)f.GetRawConstantValue() == f.Name)
+            .Select(f => f.Name)
+            .ToList();
+
+    [Fact]
+    public void Every_configuration_key_is_declared_in_the_catalog()
+    {
+        var undeclared = KeyConstants().Where(k => SettingsCatalog.Find(k) is null).ToList();
+        Assert.True(undeclared.Count == 0,
+            "Declare these settings in SettingsCatalog (Modules.Records.Application/Configurations/Settings/SettingsCatalog.cs): " +
+            string.Join(", ", undeclared));
+    }
+
+    [Fact]
+    public void Every_catalog_key_is_a_configuration_key_declared_once()
+    {
+        var keys = KeyConstants();
+        Assert.All(SettingsCatalog.All, d => Assert.Contains(d.Key, keys));
+        Assert.Equal(SettingsCatalog.All.Count, SettingsCatalog.All.Select(d => d.Key).Distinct().Count());
+    }
+
+    [Fact]
+    public void No_other_string_constant_looks_like_a_key()
+    {
+        // The rule "a constant whose value is its name is a key" stays unambiguous only while no default is spelled
+        // like its own constant.
+        var defaults = typeof(ConfigurationKeys).GetFields(BindingFlags.Public | BindingFlags.Static)
+            .Where(f => f.IsLiteral && f.FieldType == typeof(string) && f.Name.StartsWith("Default", StringComparison.Ordinal));
+        Assert.All(defaults, f => Assert.NotEqual(f.Name, (string?)f.GetRawConstantValue()));
+    }
+
+    [Fact]
+    public void Every_definition_has_an_area_title_and_description()
+    {
+        Assert.All(SettingsCatalog.All, d =>
+        {
+            Assert.Contains(d.Area, SettingAreas.All);
+            Assert.False(string.IsNullOrWhiteSpace(d.Title), d.Key);
+            Assert.False(string.IsNullOrWhiteSpace(d.Description), d.Key);
+            if (d.Kind == SettingKind.WholeNumber)
+                Assert.True(d.Minimum is not null && d.Maximum is not null, $"{d.Key} needs its range.");
+            if (d.Kind is SettingKind.Choice or SettingKind.ChoiceList)
+                Assert.NotEmpty(d.AllowedValues);
+        });
+    }
+
+    [Fact]
+    public void Required_settings_are_the_state_and_the_time_zone()
+        => Assert.Equal([ConfigurationKeys.AgencyState, ConfigurationKeys.TimeZoneId], SettingsCatalog.RequiredKeys.Order());
+
+    public static TheoryData<string, string> DefinitionsByState()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (var definition in SettingsCatalog.All)
+            foreach (var (code, _) in UsStates.All)
+                data.Add(definition.Key, code);
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(DefinitionsByState))]
+    public void Each_default_is_valid_canonical_and_fits_the_column(string key, string stateCode)
+    {
+        var definition = SettingsCatalog.Get(key);
+        var state = new StateProfile(stateCode);
+        var value = definition.Default(state);
+        if (value is null)
+            return;
+
+        Assert.Null(definition.Validate(value, new SettingContext(state, Guid.NewGuid(), new DefaultAgencyRoles())));
+        Assert.Equal(value, definition.Canonical(value));
+        Assert.True(value.Length <= ConfigurationKeys.MaxValueLength);
+        Assert.Equal(value, definition.Resolve(null, state));
+    }
+
+    [Theory]
+    [InlineData(ConfigurationKeys.AmbiguousLocalTime)]
+    [InlineData(ConfigurationKeys.NonexistentLocalTime)]
+    [InlineData(ConfigurationKeys.TimeDisplayFormat)]
+    [InlineData(ConfigurationKeys.NameDuplicateIdentifierMatch)]
+    [InlineData(ConfigurationKeys.NameDuplicateStrongMatch)]
+    [InlineData(ConfigurationKeys.CaseIntakeMode)]
+    [InlineData(ConfigurationKeys.CaseClosureApproval)]
+    [InlineData(ConfigurationKeys.CaseFilingChecklistMode)]
+    public void A_choice_offers_exactly_its_modes(string key)
+    {
+        IReadOnlyList<string> modes = key switch
+        {
+            ConfigurationKeys.AmbiguousLocalTime => AmbiguousLocalTimeModes.All,
+            ConfigurationKeys.NonexistentLocalTime => NonexistentLocalTimeModes.All,
+            ConfigurationKeys.TimeDisplayFormat => TimeDisplayFormats.All,
+            ConfigurationKeys.NameDuplicateIdentifierMatch => NameDuplicateIdentifierModes.All,
+            ConfigurationKeys.NameDuplicateStrongMatch => NameDuplicateStrongMatchModes.All,
+            ConfigurationKeys.CaseIntakeMode => CaseIntakeModes.All,
+            ConfigurationKeys.CaseClosureApproval => CaseClosureApprovalModes.All,
+            _ => CaseFilingChecklistModes.All,
+        };
+        var definition = SettingsCatalog.Get(key);
+        Assert.Equal(SettingKind.Choice, definition.Kind);
+        Assert.Equal(modes, definition.AllowedValues.Select(c => c.Code));
+    }
+
+    // ---- No literal keys ----
+
+    private static string RepositoryRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Authority.Records.sln")))
+            dir = dir.Parent;
+        return dir?.FullName ?? throw new InvalidOperationException("Repository root not found.");
+    }
+
+    private static readonly Regex Comments = new(@"//[^\n]*|/\*.*?\*/|@\*.*?\*@", RegexOptions.Singleline | RegexOptions.Compiled);
+
+    [Fact]
+    public void No_production_code_names_a_setting_by_a_string_literal()
+    {
+        var root = RepositoryRoot();
+        string[] projects = ["Modules.Records.Domain", "Modules.Records.Application", "Modules.Records.UI", "Shared.Infrastructure", "Api"];
+        var keys = KeyConstants().ToHashSet(StringComparer.Ordinal);
+        var hits = new List<string>();
+
+        foreach (var project in projects)
+        {
+            var dir = Path.Combine(root, project);
+            if (!Directory.Exists(dir))
+                continue;
+            var files = Directory.EnumerateFiles(dir, "*.*", SearchOption.AllDirectories)
+                .Where(f => f.EndsWith(".cs", StringComparison.Ordinal) || f.EndsWith(".razor", StringComparison.Ordinal))
+                .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+                         && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+                         && !f.Contains($"{Path.DirectorySeparatorChar}Migrations{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+                         && !f.EndsWith("ConfigurationKeys.cs", StringComparison.Ordinal));
+            foreach (var file in files)
+            {
+                var code = Comments.Replace(File.ReadAllText(file), string.Empty);
+                foreach (Match m in Regex.Matches(code, "\"([A-Za-z]+)\""))
+                    if (keys.Contains(m.Groups[1].Value))
+                        hits.Add($"{Path.GetRelativePath(root, file)}: \"{m.Groups[1].Value}\"");
+            }
+        }
+
+        Assert.True(hits.Count == 0, "Read settings through their ConfigurationKeys constant: " + string.Join("; ", hits));
+    }
+
+    // ---- The catalog says what the readers do ----
+
+    public static TheoryData<string, string?> StoredValues() => new()
+    {
+        { ConfigurationKeys.AgencyState, null }, { ConfigurationKeys.AgencyState, "ok" }, { ConfigurationKeys.AgencyState, "ZZ" },
+        { ConfigurationKeys.AdultCriminalAge, null }, { ConfigurationKeys.AdultCriminalAge, "18" }, { ConfigurationKeys.AdultCriminalAge, "16" }, { ConfigurationKeys.AdultCriminalAge, "40" },
+        { ConfigurationKeys.CaseFilingDisclosureLaw, null }, { ConfigurationKeys.CaseFilingDisclosureLaw, " Rule 16 " }, { ConfigurationKeys.CaseFilingDisclosureLaw, "  " },
+        { ConfigurationKeys.LockTimeoutSeconds, null }, { ConfigurationKeys.LockTimeoutSeconds, "900" }, { ConfigurationKeys.LockTimeoutSeconds, "30" }, { ConfigurationKeys.LockTimeoutSeconds, "-5" },
+        { ConfigurationKeys.NarrativeLockTimeoutSeconds, null }, { ConfigurationKeys.NarrativeLockTimeoutSeconds, "7200" }, { ConfigurationKeys.NarrativeLockTimeoutSeconds, "10" }, { ConfigurationKeys.NarrativeLockTimeoutSeconds, "x" },
+        { ConfigurationKeys.LockTakeoverRoles, null }, { ConfigurationKeys.LockTakeoverRoles, "admin; Records" }, { ConfigurationKeys.LockTakeoverRoles, "None" }, { ConfigurationKeys.LockTakeoverRoles, "Dispatcher" }, { ConfigurationKeys.LockTakeoverRoles, "Nobody" },
+        { ConfigurationKeys.CaseIntakeMode, null }, { ConfigurationKeys.CaseIntakeMode, " Manual " }, { ConfigurationKeys.CaseIntakeMode, "Later" },
+        { ConfigurationKeys.CaseStalledAfterDays, null }, { ConfigurationKeys.CaseStalledAfterDays, "7" }, { ConfigurationKeys.CaseStalledAfterDays, "0" },
+        { ConfigurationKeys.CaseSupplementIntervalDays, null }, { ConfigurationKeys.CaseSupplementIntervalDays, "0" }, { ConfigurationKeys.CaseSupplementIntervalDays, "400" },
+        { ConfigurationKeys.CaseFilingInCustodyDays, null }, { ConfigurationKeys.CaseFilingInCustodyDays, "3" }, { ConfigurationKeys.CaseFilingInCustodyDays, "31" },
+        { ConfigurationKeys.CaseSolvabilityThreshold, null }, { ConfigurationKeys.CaseSolvabilityThreshold, "5" }, { ConfigurationKeys.CaseSolvabilityThreshold, "-1" },
+        { ConfigurationKeys.CaseClosureApproval, null }, { ConfigurationKeys.CaseClosureApproval, "SelfApproval" }, { ConfigurationKeys.CaseClosureApproval, "Anyone" },
+        { ConfigurationKeys.IncidentRequiredFields, null }, { ConfigurationKeys.IncidentRequiredFields, "charge,location" }, { ConfigurationKeys.IncidentRequiredFields, "None" }, { ConfigurationKeys.IncidentRequiredFields, "Weather" },
+        { ConfigurationKeys.CitationIssueRequiredFields, null }, { ConfigurationKeys.CitationIssueRequiredFields, "VehiclePlate" }, { ConfigurationKeys.CitationIssueRequiredFields, "None" }, { ConfigurationKeys.CitationIssueRequiredFields, "Weather" },
+        { ConfigurationKeys.CitationMinimumDaysToAppearance, null }, { ConfigurationKeys.CitationMinimumDaysToAppearance, "21" }, { ConfigurationKeys.CitationMinimumDaysToAppearance, "3" }, { ConfigurationKeys.CitationMinimumDaysToAppearance, "90" },
+        { ConfigurationKeys.TimeZoneId, null }, { ConfigurationKeys.TimeZoneId, "America/Denver" }, { ConfigurationKeys.TimeZoneId, "Mountain Standard Time" }, { ConfigurationKeys.TimeZoneId, "Mars/Olympus" },
+    };
+
+    /// <summary>
+    /// Each key's real reader, against a database holding <paramref name="stored"/> (and, for the state-dependent
+    /// keys, a Texas agency), returns what <see cref="SettingDefinition.Resolve"/> says it does.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(StoredValues))]
+    public async Task Each_reader_does_what_the_catalog_says(string key, string? stored)
+    {
+        await using var db = RecordPageSaveTestDbContextFactory.Create();
+        var agencyId = Guid.NewGuid();
+        var state = StateProfile.Texas;
+        if (key == ConfigurationKeys.AgencyState && stored == "ok")
+            stored = "co";
+        if (stored is not null)
+        {
+            db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, key, stored));
+            await db.SaveChangesAsync();
+        }
+        if (key == ConfigurationKeys.AgencyState)
+            state = StateProfile.FromConfigValue(stored);
+
+        var expected = SettingsCatalog.Get(key).Resolve(stored, state);
+        var actual = await ReadAsync(db, agencyId, key);
+
+        Assert.Equal(expected, actual);
+    }
+
+    private static async Task<string?> ReadAsync(RecordPageSaveTestDbContext db, Guid agencyId, string key)
+    {
+        var ct = CancellationToken.None;
+        static string List(IEnumerable<string> codes, string none) => codes.Any() ? string.Join(",", codes) : none;
+        switch (key)
+        {
+            case ConfigurationKeys.AgencyState: return (await AgencyStateSettings.GetAsync(db, agencyId, ct)).State.Code;
+            case ConfigurationKeys.AdultCriminalAge: return (await AgencyStateSettings.GetAsync(db, agencyId, ct)).AdultCriminalAge.ToString();
+            case ConfigurationKeys.CaseFilingDisclosureLaw: return (await AgencyStateSettings.GetAsync(db, agencyId, ct)).DisclosureLaw;
+            case ConfigurationKeys.LockTimeoutSeconds: return ((int)(await LockTimeoutResolver.ResolveAsync(db, agencyId, ct)).TotalSeconds).ToString();
+            case ConfigurationKeys.NarrativeLockTimeoutSeconds:
+                return ((int)(await LockTimeoutResolver.ResolveAsync(db, agencyId, key, ConfigurationKeys.DefaultNarrativeLockTimeoutSeconds, ct)).TotalSeconds).ToString();
+            case ConfigurationKeys.LockTakeoverRoles: return List(await LockTakeoverRoles.ResolveAsync(db, agencyId, ct), LockTakeoverRoles.None);
+            case ConfigurationKeys.CaseIntakeMode: return await CaseCommandSupport.GetIntakeModeAsync(db, agencyId, ct);
+            case ConfigurationKeys.CaseStalledAfterDays: return (await CaseCommandSupport.GetClockAsync(db, agencyId, DateTime.UtcNow, ct)).StalledAfterDays.ToString();
+            case ConfigurationKeys.CaseSupplementIntervalDays: return (await CaseCommandSupport.GetClockAsync(db, agencyId, DateTime.UtcNow, ct)).SupplementIntervalDays.ToString();
+            case ConfigurationKeys.CaseFilingInCustodyDays: return (await CaseCommandSupport.GetClockAsync(db, agencyId, DateTime.UtcNow, ct)).InCustodyFilingDays.ToString();
+            case ConfigurationKeys.TimeZoneId: return AgencyTimeZone.IanaId((await CaseCommandSupport.GetClockAsync(db, agencyId, DateTime.UtcNow, ct)).TimeZone);
+            case ConfigurationKeys.CaseSolvabilityThreshold: return (await CaseCommandSupport.GetScreeningSettingsAsync(db, agencyId, ct)).Threshold.ToString();
+            case ConfigurationKeys.CaseClosureApproval:
+                return await CaseCommandSupport.AllowsSelfApprovalAsync(db, agencyId, ct) ? CaseClosureApprovalModes.SelfApproval : CaseClosureApprovalModes.Supervisor;
+            case ConfigurationKeys.IncidentRequiredFields: return List(await IncidentReportReadiness.GetRequiredAsync(db, agencyId, ct), IncidentReportRequirements.None);
+            case ConfigurationKeys.CitationIssueRequiredFields:
+            {
+                var policy = await CitationIssueReadiness.LoadPolicyAsync(db, agencyId, ct);
+                return List(CitationIssueRequirements.Optional.Select(o => o.Code).Where(policy.AdditionalRequired.Contains), CitationIssueRequirements.None);
+            }
+            case ConfigurationKeys.CitationMinimumDaysToAppearance: return (await CitationIssueReadiness.LoadPolicyAsync(db, agencyId, ct)).MinimumDaysToAppearance.ToString();
+            default: throw new ArgumentOutOfRangeException(nameof(key), key, "No reader test for this key.");
+        }
+    }
+
+    /// <summary>Keys read only inside a handler or a page: the catalog's Resolve and the reader share the parse function named here.</summary>
+    [Theory]
+    [InlineData(ConfigurationKeys.AmbiguousLocalTime, null)]
+    [InlineData(ConfigurationKeys.AmbiguousLocalTime, " AssumeStandard ")]
+    [InlineData(ConfigurationKeys.AmbiguousLocalTime, "Guess")]
+    [InlineData(ConfigurationKeys.NonexistentLocalTime, "ShiftForward")]
+    [InlineData(ConfigurationKeys.NonexistentLocalTime, "Skip")]
+    [InlineData(ConfigurationKeys.TimeDisplayFormat, "12h")]
+    [InlineData(ConfigurationKeys.TimeDisplayFormat, "12H")]
+    [InlineData(ConfigurationKeys.NameDuplicateIdentifierMatch, "RequireReason")]
+    [InlineData(ConfigurationKeys.NameDuplicateIdentifierMatch, "Allow")]
+    [InlineData(ConfigurationKeys.NameDuplicateStrongMatch, "RequireReason")]
+    [InlineData(ConfigurationKeys.NameDuplicateStrongMatch, "Skip")]
+    [InlineData(ConfigurationKeys.CaseFilingChecklistMode, "Block")]
+    [InlineData(ConfigurationKeys.CaseFilingChecklistMode, "Stop")]
+    [InlineData(ConfigurationKeys.MapStartCoordinates, null)]
+    [InlineData(ConfigurationKeys.MapStartCoordinates, "30.1,-97.5")]
+    [InlineData(ConfigurationKeys.MapStartCoordinates, "130.1,-97.5")]
+    [InlineData(ConfigurationKeys.MapStartCoordinates, "Austin")]
+    [InlineData(ConfigurationKeys.IncidentFormat, null)]
+    [InlineData(ConfigurationKeys.IncidentFormat, "INC-xxxx")]
+    [InlineData(ConfigurationKeys.CaseSolvabilityWeights, null)]
+    [InlineData(ConfigurationKeys.CaseSolvabilityWeights, "WitnessExists=3")]
+    [InlineData(ConfigurationKeys.CaseSolvabilityWeights, "Luck=9")]
+    public void Each_shared_parse_does_what_the_catalog_says(string key, string? stored)
+    {
+        var resolved = SettingsCatalog.Get(key).Resolve(stored, StateProfile.Texas);
+        switch (key)
+        {
+            case ConfigurationKeys.AmbiguousLocalTime: Assert.Equal(AmbiguousLocalTimeModes.Normalize(stored), resolved); break;
+            case ConfigurationKeys.NonexistentLocalTime: Assert.Equal(NonexistentLocalTimeModes.Normalize(stored), resolved); break;
+            case ConfigurationKeys.TimeDisplayFormat: Assert.Equal(TimeDisplayFormats.Normalize(stored), resolved); break;
+            case ConfigurationKeys.NameDuplicateIdentifierMatch:
+                Assert.Equal(NameDuplicateIdentifierModes.Blocks(stored), resolved == NameDuplicateIdentifierModes.Block); break;
+            case ConfigurationKeys.NameDuplicateStrongMatch:
+                Assert.Equal(NameDuplicateStrongMatchModes.RequiresReason(stored), resolved == NameDuplicateStrongMatchModes.RequireReason); break;
+            case ConfigurationKeys.CaseFilingChecklistMode: Assert.Equal(CaseFilingChecklistModes.Blocks(stored), resolved == CaseFilingChecklistModes.Block); break;
+            case ConfigurationKeys.MapStartCoordinates: Assert.Equal(MapCoordinates.FromConfigValue(stored), MapCoordinates.FromConfigValue(resolved)); break;
+            case ConfigurationKeys.IncidentFormat: Assert.Equal(stored ?? ConfigurationKeys.DefaultIncidentFormat, resolved); break;
+            case ConfigurationKeys.CaseSolvabilityWeights:
+                Assert.Equal(SolvabilityWeights.TryParse(stored, out _, out _) && stored is not null, resolved is not null); break;
+        }
+    }
+
+    // ---- New rules ----
+
+    private static readonly SetAgencyConfigurationCommandValidator Validator = new();
+
+    private static bool Accepts(string key, string value) => Validator.Validate(new SetAgencyConfigurationCommand(key, value)).IsValid;
+
+    [Theory]
+    [InlineData("yyyy-xxxxxx", true)]
+    [InlineData("yy-mmdd-xxxx", true)]
+    [InlineData("AR-yyyy-xxxxxx", true)]
+    [InlineData("INC-xxxxxx", false)]   // no year: numbers would repeat every January
+    [InlineData("yyyy-0001", false)]    // no sequence
+    [InlineData("TX-yyyy-xxxx", false)] // the x in TX would become a digit
+    [InlineData("", false)]
+    public void A_number_format_needs_one_sequence_and_the_year(string format, bool accepted)
+    {
+        Assert.Equal(accepted, Accepts(ConfigurationKeys.IncidentFormat, format));
+        Assert.Equal(accepted, Accepts(ConfigurationKeys.CitationFormat, format));
+    }
+
+    [Fact]
+    public void A_number_format_fits_the_number_column()
+        => Assert.False(Accepts(ConfigurationKeys.ArrestFormat, "yyyy-" + new string('x', 46)));
+
+    [Theory]
+    [InlineData("30.2672,-97.7431", true)]
+    [InlineData(" 30.2672 , -97.7431 ", true)]
+    [InlineData("91,0", false)]
+    [InlineData("0,181", false)]
+    [InlineData("Austin, TX", false)]
+    public void Map_coordinates_must_be_in_range(string value, bool accepted)
+        => Assert.Equal(accepted, Accepts(ConfigurationKeys.MapStartCoordinates, value));
+
+    [Fact]
+    public void An_unknown_or_system_key_is_refused()
+    {
+        Assert.False(Accepts("FavouriteColour", "Blue"));
+        Assert.False(Accepts(ConfigurationKeys.ReadModelRebuildLastRunUtc, "2026-11-26T00:00:00Z"));
+    }
+
+    [Theory]
+    [InlineData("TX", "16", false)]
+    [InlineData("TX", "17", true)]
+    [InlineData("TX", "18", true)]
+    [InlineData("CO", "16", true)] // no age on file for Colorado: only the 16 to 21 range applies
+    public void The_adult_age_cannot_go_below_the_states(string state, string age, bool accepted)
+    {
+        var context = new SettingContext(new StateProfile(state), Guid.NewGuid(), new DefaultAgencyRoles());
+        Assert.Equal(accepted, SettingsCatalog.Get(ConfigurationKeys.AdultCriminalAge).Validate(age, context) is null);
+    }
+
+    [Fact]
+    public async Task Setting_the_adult_age_below_the_states_is_refused_by_the_handler()
+    {
+        await using var db = RecordPageSaveTestDbContextFactory.Create();
+        var agencyId = Guid.NewGuid();
+        var handler = new SetAgencyConfigurationHandler(db, new TestTenantProvider(Guid.NewGuid(), agencyId, Guid.NewGuid()), new DefaultAgencyRoles());
+
+        var error = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            handler.Handle(new SetAgencyConfigurationCommand(ConfigurationKeys.AdultCriminalAge, "16"), CancellationToken.None));
+        Assert.Contains("at least 17", error.Message);
+    }
+
+    [Fact]
+    public async Task Moving_to_a_state_whose_floor_a_stored_value_is_under_is_refused()
+    {
+        await using var db = RecordPageSaveTestDbContextFactory.Create();
+        var agencyId = Guid.NewGuid();
+        var handler = new SetAgencyConfigurationHandler(db, new TestTenantProvider(Guid.NewGuid(), agencyId, Guid.NewGuid()), new DefaultAgencyRoles());
+        await handler.Handle(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "CO"), CancellationToken.None);
+        await handler.Handle(new SetAgencyConfigurationCommand(ConfigurationKeys.AdultCriminalAge, "16"), CancellationToken.None);
+
+        var error = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            handler.Handle(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "TX"), CancellationToken.None));
+        Assert.Contains("at least 17", error.Message);
+        Assert.Equal("CO", (await AgencyStateSettings.GetAsync(db, agencyId, CancellationToken.None)).State.Code);
+    }
+
+    // ---- Reset ----
+
+    [Fact]
+    public void A_required_setting_cannot_be_reset()
+    {
+        var validator = new ResetAgencySettingCommandValidator();
+        Assert.False(validator.Validate(new ResetAgencySettingCommand(ConfigurationKeys.TimeZoneId)).IsValid);
+        Assert.False(validator.Validate(new ResetAgencySettingCommand(ConfigurationKeys.AgencyState)).IsValid);
+        Assert.False(validator.Validate(new ResetAgencySettingCommand("FavouriteColour")).IsValid);
+        Assert.True(validator.Validate(new ResetAgencySettingCommand(ConfigurationKeys.CaseIntakeMode)).IsValid);
+    }
+
+    [Fact]
+    public async Task Reset_removes_the_stored_value_and_setting_again_restores_the_row()
+    {
+        await using var db = RecordPageSaveTestDbContextFactory.Create();
+        var agencyId = Guid.NewGuid();
+        var tenant = new TestTenantProvider(Guid.NewGuid(), agencyId, Guid.NewGuid());
+        var set = new SetAgencyConfigurationHandler(db, tenant, new DefaultAgencyRoles());
+
+        await set.Handle(new SetAgencyConfigurationCommand(ConfigurationKeys.CaseIntakeMode, CaseIntakeModes.Manual), CancellationToken.None);
+        await new ResetAgencySettingHandler(db, tenant).Handle(new ResetAgencySettingCommand(ConfigurationKeys.CaseIntakeMode), CancellationToken.None);
+
+        var row = Assert.Single(db.AgencyConfigurations.Where(c => c.Key == ConfigurationKeys.CaseIntakeMode));
+        Assert.True(row.IsDeleted);
+
+        await set.Handle(new SetAgencyConfigurationCommand(ConfigurationKeys.CaseIntakeMode, CaseIntakeModes.ReportingOfficer), CancellationToken.None);
+        row = Assert.Single(db.AgencyConfigurations.Where(c => c.Key == ConfigurationKeys.CaseIntakeMode));
+        Assert.False(row.IsDeleted);
+        Assert.Equal(CaseIntakeModes.ReportingOfficer, row.Value);
+    }
+
+    [Fact]
+    public void RequiredConfigurationKeys_follows_the_catalog()
+        => Assert.Equal(SettingsCatalog.RequiredKeys.Order(), RequiredConfigurationKeys.All.Order());
+
+    [Fact]
+    public void AgencySettings_refuses_an_undeclared_key()
+    {
+        var settings = AgencySettings.From([new StoredSetting(ConfigurationKeys.CaseStalledAfterDays, "9", null)]);
+        Assert.Equal(9, settings.EffectiveInt(ConfigurationKeys.CaseStalledAfterDays));
+        Assert.Equal("30", settings.Effective(ConfigurationKeys.CaseSupplementIntervalDays));
+        Assert.Throws<KeyNotFoundException>(() => settings.Effective("FavouriteColour"));
+    }
+}

@@ -6,7 +6,7 @@ using FluentValidation;
 using FluentValidation.Results;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
-using Modules.Records.Application.Common.Locks;
+using Modules.Records.Application.Configurations.Settings;
 
 namespace Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 
@@ -15,29 +15,46 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IAgencyRolePermissions _agencyRoles;
+    private readonly ICurrentUserContext? _currentUser;
 
     public SetAgencyConfigurationHandler(
-        IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyRolePermissions agencyRoles)
+        IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyRolePermissions agencyRoles,
+        ICurrentUserContext? currentUser = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _agencyRoles = agencyRoles;
+        _currentUser = currentUser;
     }
 
     public async Task<Guid> Handle(SetAgencyConfigurationCommand request, CancellationToken cancellationToken)
     {
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var agencyId = _tenantProvider.GetAgencyId();
-        var value = Canonical(request.Key, request.Value);
-        await EnsureNotBelowStateFloorAsync(request.Key, value, agencyId, cancellationToken);
-        EnsureTakeoverRolesEditRecords(request.Key, value, agencyId);
+        var definition = SettingsCatalog.Get(request.Key);
+        EnsureMayChange(definition, _currentUser);
 
+        var value = definition.Canonical(request.Value);
+        var state = (await AgencyStateSettings.GetAsync(_dbContext, agencyId, cancellationToken)).State;
+        if (definition.CheckForAgency?.Invoke(value, new SettingContext(state, agencyId, _agencyRoles)) is { } error)
+            throw new ValidationException([new ValidationFailure(nameof(SetAgencyConfigurationCommand.Value), error)]);
+        if (request.Key == ConfigurationKeys.AgencyState)
+            await EnsureStoredValuesAllowedInAsync(StateProfile.FromConfigValue(value), agencyId, cancellationToken);
+
+        // A reset soft-deletes the row, and the unique index on (JurisdictionId, AgencyId, Key) still holds it,
+        // so a deleted row is restored rather than a second one added.
         var existing = await _dbContext.AgencyConfigurations
-            .FirstOrDefaultAsync(c => c.AgencyId == agencyId && c.Key == request.Key, cancellationToken);
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(c => c.AgencyId == agencyId && c.Key == request.Key)
+            .OrderBy(c => c.IsDeleted)
+            .FirstOrDefaultAsync(cancellationToken);
 
         if (existing is not null)
         {
-            existing.Update(value);
+            if (existing.IsDeleted)
+                existing.RestoreWith(value, _tenantProvider.GetUserId());
+            else
+                existing.Update(value);
             await _dbContext.SaveChangesAsync(cancellationToken);
             return existing.Id;
         }
@@ -49,52 +66,44 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
     }
 
     /// <summary>
-    /// Settings whose lowest legal value depends on the agency's state, which the (synchronous)
-    /// validator can't read: refused here with a validation error, like the validator's.
+    /// The legal floors follow the agency's state, so a change of state must not leave a stored value under the
+    /// new state's floor (an adult age of 16 set in another state, then a move to Texas). Refused until that
+    /// setting is changed or reset first.
     /// </summary>
-    private async Task EnsureNotBelowStateFloorAsync(string key, string value, Guid agencyId, CancellationToken cancellationToken)
+    private async Task EnsureStoredValuesAllowedInAsync(StateProfile newState, Guid agencyId, CancellationToken cancellationToken)
     {
-        if (key != ConfigurationKeys.CitationMinimumDaysToAppearance || !int.TryParse(value.Trim(), out var days))
-            return;
-
-        var state = (await AgencyStateSettings.GetAsync(_dbContext, agencyId, cancellationToken)).State;
-        var floor = state.MinimumCitationDaysToAppearance;
-        if (days < floor)
-            throw new ValidationException([new ValidationFailure(nameof(SetAgencyConfigurationCommand.Value),
-                $"CitationMinimumDaysToAppearance must be at least {floor} days for an agency in {state.Name}. " +
-                (state.IsTexas
-                    ? $"Texas sets {floor} days as the minimum for a traffic notice to appear (Transportation Code sec. 543.006(a))."
-                    : $"{state.Name} law sets that minimum."))]);
+        var settings = await AgencySettings.ReadAsync(_dbContext, agencyId, cancellationToken);
+        var context = new SettingContext(newState, agencyId, _agencyRoles);
+        var failures = SettingsCatalog.All
+            .Where(d => d.StateMinimum is not null && d.CheckForAgency is not null)
+            .Select(d => (Definition: d, Stored: settings.StoredValue(d.Key)))
+            .Where(x => x.Stored is not null)
+            .Select(x => x.Definition.CheckForAgency!(x.Definition.Canonical(x.Stored!), context))
+            .OfType<string>()
+            .Select(error => new ValidationFailure(nameof(SetAgencyConfigurationCommand.Value),
+                $"{error} Change or reset that setting before changing the state."))
+            .ToList();
+        if (failures.Count > 0)
+            throw new ValidationException(failures);
     }
 
     /// <summary>
-    /// A lock takeover puts the record in modify mode, so the roles named in LockTakeoverRoles must edit records in
-    /// this agency, which depends on the agency's roles (roadmap 1.3) and so is checked here, not in the validator.
+    /// A setting may need a stricter permission than the command's <see cref="Permissions.AdminConfig"/>
+    /// (<see cref="SettingDefinition.Permission"/>). Without a user context to ask, such a setting is refused.
     /// </summary>
-    private void EnsureTakeoverRolesEditRecords(string key, string value, Guid agencyId)
+    internal static void EnsureMayChange(SettingDefinition definition, ICurrentUserContext? currentUser)
     {
-        if (key != ConfigurationKeys.LockTakeoverRoles || !LockTakeoverRoles.TryParse(value, out var roles, out _))
+        if (definition.Permission == Permissions.AdminConfig)
             return;
-
-        var readOnly = LockTakeoverRoles.NotEditingRecords(roles, _agencyRoles, agencyId);
-        if (readOnly.Count > 0)
-            throw new ValidationException([new ValidationFailure(nameof(SetAgencyConfigurationCommand.Value),
-                $"LockTakeoverRoles: {string.Join(", ", readOnly)} cannot edit records in this agency, so cannot take over a record. " +
-                "Give the role records.write on the Roles page first, or leave it out.")]);
+        if (currentUser is null || !currentUser.HasPermission(definition.Permission))
+            throw new UnauthorizedAccessException($"Changing {definition.Title} needs the {definition.Permission} permission.");
     }
 
     /// <summary>
-    /// Stores coded values in their canonical form, so " tx " is saved and shown as "TX", and a Windows time
-    /// zone id ("Central Standard Time") is saved as its IANA id ("America/Chicago"). The validator measures
-    /// this form against the column's length.
+    /// Stores a value in its setting's canonical form (<see cref="SettingDefinition.Canonical"/>), so " tx " is saved
+    /// and shown as "TX", and a Windows time zone id ("Central Standard Time") is saved as its IANA id
+    /// ("America/Chicago"). The validator measures this form against the column's length.
     /// </summary>
-    internal static string Canonical(string key, string value) => key switch
-    {
-        ConfigurationKeys.AgencyState => UsStates.Normalize(value) ?? value,
-        ConfigurationKeys.TimeZoneId => AgencyTimeZone.TryGetIanaId(value, out var ianaId) ? ianaId : value,
-        ConfigurationKeys.AdultCriminalAge or ConfigurationKeys.CaseFilingDisclosureLaw or ConfigurationKeys.CitationFineAlternativesNotice
-            or ConfigurationKeys.AmbiguousLocalTime or ConfigurationKeys.NonexistentLocalTime
-            or ConfigurationKeys.TimeDisplayFormat => value.Trim(),
-        _ => value,
-    };
+    internal static string Canonical(string key, string value) =>
+        SettingsCatalog.Find(key)?.Canonical(value) ?? value;
 }

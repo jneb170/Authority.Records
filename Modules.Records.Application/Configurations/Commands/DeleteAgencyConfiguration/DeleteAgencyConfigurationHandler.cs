@@ -1,6 +1,8 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Configurations.Commands.DeleteAgencyConfiguration;
@@ -9,15 +11,21 @@ public sealed class DeleteAgencyConfigurationHandler : IRequestHandler<DeleteAge
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext? _currentUser;
 
-    public DeleteAgencyConfigurationHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public DeleteAgencyConfigurationHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext? currentUser = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
     }
 
     public async Task Handle(DeleteAgencyConfigurationCommand request, CancellationToken cancellationToken)
     {
+        // A delete resets a declared setting to its default, so it needs the setting's own permission, as the reset does.
+        if (SettingsCatalog.Find(request.Key) is { } definition)
+            SetAgencyConfigurationHandler.EnsureMayChange(definition, _currentUser);
+
         var agencyId = _tenantProvider.GetAgencyId();
         var userId = _tenantProvider.GetUserId();
 

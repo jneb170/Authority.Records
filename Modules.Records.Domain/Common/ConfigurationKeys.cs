@@ -68,6 +68,11 @@ public static class ConfigurationKeys
     public const string MapStartCoordinates = "MapStartCoordinates";
 
     /// <summary>
+    /// Fallback for <see cref="MapStartCoordinates"/>: the geographic center of the contiguous United States.
+    /// </summary>
+    public const string DefaultMapStartCoordinates = "39.8283,-98.5795";
+
+    /// <summary>
     /// How long (in whole seconds) a pessimistic record lock is held before it is
     /// considered expired. Governs both lock acquisition (whether another user may
     /// take over a stale lock) and the background lock-cleanup sweep. Stored as a
@@ -268,6 +273,9 @@ public static class ConfigurationKeys
     /// </summary>
     public const string CaseSolvabilityThreshold = "CaseSolvabilityThreshold";
 
+    /// <summary>Fallback for <see cref="CaseSolvabilityThreshold"/>: 0, which turns the threshold off.</summary>
+    public const int DefaultCaseSolvabilityThreshold = 0;
+
     /// <summary>
     /// Who approves suspending or closing a case. One of <see cref="CaseClosureApprovalModes"/>:
     /// "Supervisor" (default) means the investigator asks and a supervisor who is not working the
@@ -291,6 +299,9 @@ public static class ConfigurationKeys
     /// receiving office's own rule, not the statutory release periods, so the agency sets it.
     /// </summary>
     public const string CaseFilingInCustodyDays = "CaseFilingInCustodyDays";
+
+    /// <summary>Fallback for <see cref="CaseFilingInCustodyDays"/>: 0, which shows the days in custody without flagging any.</summary>
+    public const int DefaultCaseFilingInCustodyDays = 0;
 
     /// <summary>
     /// Which citation elements, beyond the ones the law requires, must be filled in before a citation
