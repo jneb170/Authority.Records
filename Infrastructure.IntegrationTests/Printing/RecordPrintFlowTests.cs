@@ -166,6 +166,46 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
         Assert.True(report.Header.ContainsJuvenile);
         Assert.EndsWith("Contains juvenile information.", report.Header.Marking);
         Assert.True(byConduct.Header.ContainsJuvenile);
+        // The dates decided the marking; neither they nor the incident they came from are printed.
+        foreach (var printed in new[] { report, byConduct }.Select(r => System.Text.Json.JsonSerializer.Serialize(r)))
+        {
+            Assert.DoesNotContain("06/01/2010", printed);
+            Assert.DoesNotContain("2010-06-01", printed);
+            Assert.DoesNotContain("26-PRINTHID", printed);
+        }
+    }
+
+    [Fact]
+    public async Task A_linked_arrest_is_marked_juvenile_by_its_own_primary_incident_on_another_incidents_print()
+    {
+        // Seventeen (an adult in Texas) at the arrest and at the printed incident, sixteen at the arrest's own primary
+        // incident, an earlier one: the conduct that makes the person a child is that incident's.
+        var nameId = await CreateNameAsync("Printearlier", "Ned", DateTime.Today.AddYears(-17).AddDays(-20));
+        var earlierId = await CreateIncidentAsync(number: "26-PRINTEARLY");
+        var printedId = await CreateIncidentAsync(number: "26-PRINTLATER");
+        var arrest = new Arrest(JurisdictionId, AgencyA, nameId, DateTime.Today.AddDays(-1).AddHours(9), "AR-PRINTEARLY", earlierId);
+        await using (var db = CreateDb())
+        {
+            var context = new Modules.Records.Domain.Common.Implementations.UserModificationContext(UserA);
+            foreach (var (id, daysAgo) in new[] { (earlierId, 40), (printedId, 2) })
+            {
+                var incident = await db.Incidents.SingleAsync(i => i.Id == id);
+                incident.AcquireLock(context, TimeSpan.FromMinutes(5));
+                incident.UpdateDetails(incident.Details, DateTime.SpecifyKind(DateTime.Today.AddDays(-daysAgo), DateTimeKind.Utc), context);
+            }
+            db.Arrests.Add(arrest);
+            await db.SaveChangesAsync();
+        }
+        await Send(new Modules.Records.Application.Arrests.Commands.LinkArrestToIncident.LinkArrestToIncidentCommand(arrest.Id, printedId));
+
+        var report = await Send(new PrintIncidentReportCommand(printedId, Sections: [PrintSections.Persons, PrintSections.Links]));
+
+        Assert.True(report.Header.ContainsJuvenile);
+        var links = (ReportTable)report.Sections.Single(x => x.Code == PrintSections.Links).Blocks[0];
+        Assert.Equal("Printearlier, Ned (JUVENILE)", Assert.Single(links.Rows)[1]);
+        var persons = report.Sections.Single(x => x.Code == PrintSections.Persons).Blocks.OfType<ReportTable>().ToList();
+        var arrestee = Assert.Single(persons[^1].Rows);
+        Assert.EndsWith("(JUVENILE)", arrestee[1]);
     }
 
     [Fact]

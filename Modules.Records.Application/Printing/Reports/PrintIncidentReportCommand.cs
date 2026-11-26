@@ -141,13 +141,19 @@ public sealed class PrintIncidentReportHandler(
             ];
             if (persons.Arrestees.Count > 0)
             {
+                // The exports' rule, with every date known for the person: the record's copy and the linked name's
+                // date of birth, at the arrest or issue, this incident, and an arrest's own primary incident.
+                var arresteeFacts = new Export.LinkedRecordFacts(db);
+                await arresteeFacts.LoadAsync(persons.Arrestees.Select(a => a.NameId), [], cancellationToken,
+                    persons.Arrestees.Where(a => a.RecordType == "Arrest").Select(a => a.RecordId));
                 blocks.Add(new ReportNote("From the linked arrests and citations:"));
                 blocks.Add(new ReportTable(["Role", "Name", "Date of birth", "Age", "Sex", "Race", "Record"],
                     persons.Arrestees.Select(a =>
                     {
-                        // The exports' rule: the date of birth at the arrest or issue, or at the incident (the conduct).
                         var isJuvenile = p.IsJuvenile(a.AgeAtTime, null, null)
-                            || Export.ExportContext.WasJuvenile([a.DateOfBirth], [a.Date.Date, occurredDate], p.AdultCriminalAge);
+                            || Export.ExportContext.WasJuvenile(
+                                [a.DateOfBirth, arresteeFacts.BirthOf(a.NameId)],
+                                [a.Date.Date, occurredDate, arresteeFacts.OccurredOnOfArrest(a.RecordId, p.Zone)], p.AdultCriminalAge);
                         juvenile |= isJuvenile;
                         return (IReadOnlyList<string?>)[
                             a.RecordType == "Citation" ? "Arrestee (cited)" : "Arrestee",
@@ -204,13 +210,15 @@ public sealed class PrintIncidentReportHandler(
             {
                 var arrests = await sender.Send(new GetArrestsByIncidentQuery(incident.Id), cancellationToken);
                 var facts = new Export.LinkedRecordFacts(db);
-                await facts.LoadAsync(arrests.Select(a => a.NameId), [], cancellationToken);
+                await facts.LoadAsync(arrests.Select(a => a.NameId), [], cancellationToken, arrests.Select(a => a.Id));
                 blocks.Add(new ReportTable(["Arrest", "Person", "Arrested", "Status"],
                     arrests.Select(a =>
                     {
-                        // The exports' rule: either known date of birth, at the arrest or at the incident.
+                        // The exports' rule: either known date of birth, at the arrest, this incident or the arrest's
+                        // own primary incident (which may be another, earlier one).
                         var isJuvenile = Export.ExportContext.WasJuvenile(
-                            [a.AtTimeOfName?.DateOfBirth, facts.BirthOf(a.NameId)], [a.ArrestedAt.Date, occurredDate], p.AdultCriminalAge);
+                            [a.AtTimeOfName?.DateOfBirth, facts.BirthOf(a.NameId)],
+                            [a.ArrestedAt.Date, occurredDate, facts.OccurredOnOfArrest(a.Id, p.Zone)], p.AdultCriminalAge);
                         juvenile |= isJuvenile;
                         return (IReadOnlyList<string?>)[OrHash(a.ArrestNum, a.RecordNumber),
                             ReportPrinter.PersonName(a.AtTimeOfName, a.SuspectName) + (isJuvenile ? " (JUVENILE)" : ""),
