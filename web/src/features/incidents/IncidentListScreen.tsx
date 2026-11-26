@@ -24,6 +24,7 @@ import {
   type Incident,
   type IncidentListParams,
 } from './api';
+import type { IncidentListSearch } from './listSearch';
 import styles from './incidents.module.css';
 
 const statuses = ['Draft', 'Open', 'Closed', 'Archived', 'Voided'];
@@ -50,7 +51,7 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
     applied.current = null;
   }, [filtersJson]);
 
-  const update = (change: Partial<IncidentListParams>) => void navigate({ search: (prev) => ({ ...prev, ...change }) });
+  const update = (change: Partial<IncidentListParams>) => void navigate({ search: (prev: IncidentListSearch) => ({ ...prev, ...change }) });
 
   const bindings = useShortcuts({
     new: canCreate ? () => void navigate({ to: '/incidents/new' }) : undefined,
@@ -134,12 +135,12 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
           {deleted ? (
             <>
               Showing deleted reports. Open one to restore it.{' '}
-              <Link to="/incidents" search={(prev) => ({ ...prev, deleted: undefined, page: 1 })}>
+              <Link to="/incidents" search={(prev: IncidentListSearch) => ({ ...prev, deleted: undefined, page: 1 })}>
                 Show current reports
               </Link>
             </>
           ) : (
-            <Link to="/incidents" search={(prev) => ({ ...prev, deleted: true, page: 1 })}>
+            <Link to="/incidents" search={(prev: IncidentListSearch) => ({ ...prev, deleted: true, page: 1 })}>
               Show deleted reports
             </Link>
           )}
