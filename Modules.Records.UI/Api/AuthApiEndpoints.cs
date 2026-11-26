@@ -83,7 +83,11 @@ public static class AuthApiEndpoints
         SignInAuditRecorder audit)
     {
         if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrEmpty(request.Password))
+        {
+            await audit.RecordAnonymousAsync(AuthenticationActions.SignInFailed, "ApiSignIn",
+                "Sign-in refused: no user name or no password was given.", attemptedName: request.Email);
             return SignInFailed();
+        }
 
         // An account that has not enrolled a second factor, where one is required, gets no session at all: the
         // password is checked (and counts toward lockout) only to decide which refusal to give.
@@ -132,15 +136,24 @@ public static class AuthApiEndpoints
         HttpContext http,
         SignInManager<ApplicationUser> signInManager,
         IConfiguration configuration,
-        ILoggerFactory loggers)
+        ILoggerFactory loggers,
+        SignInAuditRecorder audit)
     {
         var user = await signInManager.GetTwoFactorAuthenticationUserAsync();
         if (user is null)
+        {
+            await audit.RecordAnonymousAsync(AuthenticationActions.SecondFactorFailed, "ApiSignIn",
+                "Sign-in refused: the second step came without the first, or after it had expired.");
             return ApiProblems.Problem(StatusCodes.Status401Unauthorized, ApiProblems.SignInFailedCode, "Sign in again",
                 "Send your email and password first. The second step must follow within a few minutes.");
+        }
 
         if (string.IsNullOrWhiteSpace(request.Code) || request.Code.Length > 32)
+        {
+            await audit.RecordAsync(AuthenticationActions.SecondFactorFailed, "ApiSignIn", user,
+                "Sign-in refused: the code was blank or too long.");
             return CodeRejected(request.UseRecoveryCode);
+        }
 
         var result = request.UseRecoveryCode
             ? await signInManager.TwoFactorRecoveryCodeSignInAsync(LoginMfaModel.NormalizeRecoveryCode(request.Code))

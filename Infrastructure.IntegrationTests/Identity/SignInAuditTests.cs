@@ -91,11 +91,9 @@ public sealed class SignInAuditTests : IDisposable
     }
 
     [Fact]
-    public async Task A_user_name_no_account_has_is_recorded_without_an_account_or_agency_and_shortened()
+    public async Task A_user_name_no_account_has_is_recorded_without_an_account_or_agency_or_the_name()
     {
-        var attempted = new string('x', 90) + "@example.com";
-
-        Assert.False((await PasswordSignInAsync(attempted, Password)).Succeeded);
+        Assert.False((await PasswordSignInAsync("nobody@Example.com", Password)).Succeeded);
 
         var row = Assert.Single(_audit.Entries);
         Assert.Equal(AuthenticationActions.SignInFailed, row.ActionType);
@@ -105,8 +103,25 @@ public sealed class SignInAuditTests : IDisposable
         Assert.Null(row.AgencyId);
         Assert.Null(row.JurisdictionId);
         Assert.Equal("Sign-in refused: no account has that user name.", row.Message);
-        var name = JsonDocument.Parse(row.Payload).RootElement.GetProperty("attemptedUserName").GetString();
-        Assert.Equal(attempted[..SignInAuditRecorder.MaxAttemptedNameLength], name);
+        // The name is a token ("provided" until the identifier key exists); only an e-mail domain is kept as it is.
+        Assert.DoesNotContain("nobody", row.Payload);
+        var payload = JsonDocument.Parse(row.Payload).RootElement;
+        Assert.Equal(Modules.Records.Application.Common.Audit.AuditCriteria.Provided, payload.GetProperty("attemptedUserName").GetString());
+        Assert.Equal("example.com", payload.GetProperty("attemptedDomain").GetString());
+    }
+
+    [Theory]
+    [InlineData("Summer@2026!")]
+    [InlineData("P@ssw0rd!")]
+    [InlineData("correct horse battery staple")]
+    public async Task A_password_typed_as_the_user_name_is_not_kept(string typed)
+    {
+        Assert.False((await PasswordSignInAsync(typed, Password)).Succeeded);
+
+        var row = Assert.Single(_audit.Entries);
+        Assert.DoesNotContain(typed, row.Payload);
+        Assert.DoesNotContain(typed.Split('@')[^1], row.Payload);
+        Assert.Equal(JsonValueKind.Null, JsonDocument.Parse(row.Payload).RootElement.GetProperty("attemptedDomain").ValueKind);
     }
 
     [Fact]
@@ -201,6 +216,49 @@ public sealed class SignInAuditTests : IDisposable
     }
 
     [Fact]
+    public async Task A_recovery_code_whose_session_row_cannot_be_written_is_given_back()
+    {
+        await CreateUserAsync("officer@example.com");
+        await EnrollAsync("officer@example.com");
+        string code;
+        using (var scope = _provider.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            code = (await users.GenerateNewTwoFactorRecoveryCodesAsync((await users.FindByEmailAsync("officer@example.com"))!, 1))!.Single();
+        }
+
+        await PasswordSignInAsync("officer@example.com", Password);
+        _audit.Fail = e => e.ActionType == AuthenticationActions.SignIn ? new InvalidOperationException("database is locked") : null;
+        await Assert.ThrowsAsync<AuditUnavailableException>(() => WithRequestAsync(s => s.TwoFactorRecoveryCodeSignInAsync(code)));
+        Assert.Null(_auth.Principal(IdentityConstants.ApplicationScheme));
+
+        // The last code still works once the audit log can be written again.
+        _audit.Fail = null;
+        await PasswordSignInAsync("officer@example.com", Password);
+        Assert.True((await WithRequestAsync(s => s.TwoFactorRecoveryCodeSignInAsync(code))).Succeeded);
+    }
+
+    [Fact]
+    public async Task A_session_issued_again_says_when_it_gained_a_second_factor()
+    {
+        var user = await CreateUserAsync("officer@example.com");
+        await PasswordSignInAsync("officer@example.com", Password);
+        var signedIn = _auth.Principal(IdentityConstants.ApplicationScheme)!;
+
+        // What Pages/Account/Mfa does once an authenticator is enrolled.
+        using (var scope = CreateRequestScope(signedIn))
+        {
+            var signIn = scope.ServiceProvider.GetRequiredService<SignInManager<ApplicationUser>>();
+            await signIn.SignInWithClaimsAsync((await signIn.UserManager.FindByIdAsync(user.Id))!, isPersistent: false,
+                [new Claim(SignInSecurityOptions.AmrClaimType, SignInSecurityOptions.MfaAmrValue)]);
+        }
+
+        var row = _audit.Entries[^1];
+        Assert.Equal(AuthenticationActions.SessionReissued, row.ActionType);
+        Assert.Equal("Session issued again for the same sign-in, now with a second factor.", row.Message);
+    }
+
+    [Fact]
     public async Task A_second_step_whose_first_step_expired_is_recorded_without_an_account()
     {
         Assert.False((await WithRequestAsync(s => s.TwoFactorAuthenticatorSignInAsync("123456", false, false))).Succeeded);
@@ -218,7 +276,7 @@ public sealed class SignInAuditTests : IDisposable
         await PasswordSignInAsync("officer@example.com", Password);
         var signedIn = _auth.Principal(IdentityConstants.ApplicationScheme)!;
 
-        // What Pages/Account/Mfa does after an enrolment: the cookie is issued again for the user it already names.
+        // A refresh of the same user's cookie (Pages/Account/Mfa refreshes after a change): issued for the user it names.
         using (var scope = CreateRequestScope(signedIn))
         {
             var signIn = scope.ServiceProvider.GetRequiredService<SignInManager<ApplicationUser>>();
@@ -271,6 +329,67 @@ public sealed class SignInAuditTests : IDisposable
         Assert.Equal("Warning", row.Severity);
         Assert.Equal(SessionOf(signedIn), row.SessionId);
         Assert.Equal(Guid.Parse(user.Id), row.UserId);
+    }
+
+    [Fact]
+    public async Task A_revoked_session_sent_again_and_again_is_recorded_once()
+    {
+        var user = await CreateUserAsync("officer@example.com");
+        await PasswordSignInAsync("officer@example.com", Password);
+        var signedIn = _auth.Principal(IdentityConstants.ApplicationScheme)!;
+        using (var scope = _provider.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            await users.UpdateSecurityStampAsync((await users.FindByIdAsync(user.Id))!);
+        }
+
+        // A client that ignores the cookie's deletion and keeps sending it.
+        for (var i = 0; i < 3; i++)
+        {
+            using var scope = CreateRequestScope();
+            Assert.Null(await RevalidateCookieAsync(scope, signedIn));
+        }
+
+        Assert.Single(_audit.Entries, r => r.ActionType == AuthenticationActions.SessionRevoked);
+    }
+
+    [Fact]
+    public async Task A_session_from_before_session_ids_gets_one_at_its_next_re_check()
+    {
+        var user = await CreateUserAsync("officer@example.com");
+        ClaimsPrincipal old;
+        using (var scope = CreateRequestScope())
+        {
+            var signIn = scope.ServiceProvider.GetRequiredService<SignInManager<ApplicationUser>>();
+            old = await signIn.CreateUserPrincipalAsync((await signIn.UserManager.FindByIdAsync(user.Id))!);
+        }
+        Assert.Null(SessionOf(old));
+
+        using var check = CreateRequestScope();
+        var revalidated = await RevalidateCookieAsync(check, old);
+
+        Assert.Matches("^[0-9a-f]{32}$", SessionOf(revalidated)!);
+    }
+
+    [Fact]
+    public async Task Each_demo_sign_in_is_a_new_session_even_in_a_browser_already_signed_in_to_it()
+    {
+        var user = await CreateUserAsync("demo@example.com");
+        async Task DemoSignInAsync(ClaimsPrincipal? current)
+        {
+            using var scope = CreateRequestScope(current);
+            var signIn = scope.ServiceProvider.GetRequiredService<SignInManager<ApplicationUser>>();
+            await signIn.SignInAsync((await signIn.UserManager.FindByIdAsync(user.Id))!, new AuthenticationProperties(),
+                AuditingSignInManager.DemoAuthenticationMethod);
+        }
+
+        await DemoSignInAsync(null);
+        await DemoSignInAsync(_auth.Principal(IdentityConstants.ApplicationScheme));
+
+        var rows = _audit.Entries;
+        Assert.Equal([AuthenticationActions.SignIn, AuthenticationActions.SignIn], rows.Select(r => r.ActionType));
+        Assert.All(rows, r => Assert.Equal("Signed in to the demo without a password.", r.Message));
+        Assert.NotEqual(rows[0].SessionId, rows[1].SessionId);
     }
 
     [Fact]

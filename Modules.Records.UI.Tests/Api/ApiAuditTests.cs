@@ -75,14 +75,17 @@ public sealed class ApiAuditTests(ApiTestHost host) : IClassFixture<ApiTestHost>
     [Fact]
     public async Task A_user_name_no_account_has_is_recorded_through_the_api()
     {
-        var attempted = $"nobody-{Guid.NewGuid():N}@example.com";
+        var domain = $"d{Guid.NewGuid():N}.example.com";
+        var attempted = $"nobody@{domain}";
         using var client = host.NewClient();
         await client.RefreshAntiforgeryTokenAsync();
 
         Assert.Equal(HttpStatusCode.Unauthorized,
             (await client.PostAsync("/api/v1/auth/sign-in", new { email = attempted, password = "whatever1A" })).StatusCode);
 
-        var row = Assert.Single(await host.AuthenticationRowsAsync(), r => r.Payload.Contains(attempted));
+        // Only the domain of a name no account has is kept as it is (the name may be a password typed in the wrong box).
+        var row = Assert.Single(await host.AuthenticationRowsAsync(), r => r.Payload.Contains(domain));
+        Assert.DoesNotContain("nobody", row.Payload);
         Assert.Equal(AuthenticationActions.SignInFailed, row.ActionType);
         Assert.Equal("ApiSignIn", row.EventType);
         Assert.Equal(AuditSources.Api, row.Source);
@@ -103,5 +106,26 @@ public sealed class ApiAuditTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(AuthenticationActions.SecondFactorNotEnrolled, row.ActionType);
         Assert.Equal(AuditOutcomes.Denied, row.Outcome);
         Assert.Null(row.SessionId);
+    }
+
+    [Fact]
+    public async Task Refusals_the_endpoints_decide_before_the_sign_in_manager_are_recorded()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = host.NewClient();
+        await client.RefreshAntiforgeryTokenAsync();
+
+        // A second step with no first step behind it.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsync("/api/v1/auth/sign-in/mfa", new { code = "123456" })).StatusCode);
+        // The password step, then a blank code.
+        await client.PostAsync("/api/v1/auth/sign-in", new { email = officer.Email, password = ApiTestHost.Password });
+        await client.RefreshAntiforgeryTokenAsync();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsync("/api/v1/auth/sign-in/mfa", new { code = " " })).StatusCode);
+
+        var anonymous = await host.AuthenticationRowsAsync();
+        Assert.Contains(anonymous, r => r.UserId is null && r.ActionType == AuthenticationActions.SecondFactorFailed
+            && r.Message == "Sign-in refused: the second step came without the first, or after it had expired.");
+        var blank = Assert.Single(await host.AuditRowsForAsync(officer.UserId), r => r.ActionType == AuthenticationActions.SecondFactorFailed);
+        Assert.Equal("Sign-in refused: the code was blank or too long.", blank.Message);
     }
 }
