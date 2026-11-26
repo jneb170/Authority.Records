@@ -17,8 +17,9 @@ public sealed class SqliteTestAppDbContext : AppDbContext
         ITenantProvider tenantProvider,
         IDomainEventDispatcher dispatcher,
         Modules.Records.Application.Abstractions.IUserLookupService? userLookupService = null,
-        Modules.Records.Application.Abstractions.IRecordAccessContext? recordAccess = null)
-        : base(options, tenantProvider, dispatcher, userLookupService: userLookupService, recordAccess: recordAccess)
+        Modules.Records.Application.Abstractions.IRecordAccessContext? recordAccess = null,
+        Modules.Records.Application.Abstractions.IUserOrganization? organization = null)
+        : base(options, tenantProvider, dispatcher, userLookupService: userLookupService, recordAccess: recordAccess, organization: organization)
     {
     }
 }

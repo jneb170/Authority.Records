@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
@@ -77,4 +78,39 @@ internal static class AgencyScopeExtensions
         => !access.CanReadCitations || access.AgencyId == Guid.Empty
             ? query.Where(_ => false)
             : query.Where(x => x.AgencyId == access.AgencyId);
+
+    // ---- Reads to decide, not to show ----
+    //
+    // A protective check (withholding a juvenile's row, marking a print JUVENILE, a restriction decided from a linked
+    // record) must not weaken because the caller sees less. ReadToDecide reads what the check needs whatever the
+    // caller's read permissions and module switches, deleted rows included (a deleted name still holds a true date of
+    // birth), but never outside the jurisdiction or, for agency-owned records, the caller's active agency. Its values
+    // decide and are never shown: never select them into a DTO, a page, a CSV or a PDF, and take the ids from rows the
+    // caller already got. Without an active agency nothing agency-owned is read, so the check must fail closed
+    // (withhold) when it cannot decide. Prefer it to a bare IgnoreQueryFilters, so every such read is greppable.
+
+    /// <summary>The active agency's incidents, deleted ones included, read only to decide a protective check.</summary>
+    public static IQueryable<Incident> ReadToDecide(this IQueryable<Incident> query, RecordAccess access)
+        => access.AgencyId == Guid.Empty
+            ? query.Where(_ => false)
+            : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == access.AgencyId);
+
+    /// <summary>The active agency's arrests, deleted ones included, read only to decide a protective check.</summary>
+    public static IQueryable<Arrest> ReadToDecide(this IQueryable<Arrest> query, RecordAccess access)
+        => access.AgencyId == Guid.Empty
+            ? query.Where(_ => false)
+            : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == access.AgencyId);
+
+    /// <summary>The active agency's citations, deleted ones included, read only to decide a protective check.</summary>
+    public static IQueryable<Citation> ReadToDecide(this IQueryable<Citation> query, RecordAccess access)
+        => access.AgencyId == Guid.Empty
+            ? query.Where(_ => false)
+            : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == access.AgencyId);
+
+    /// <summary>
+    /// The jurisdiction's names (a shared index, D29), deleted ones included, read only to decide a protective check.
+    /// <paramref name="access"/> is taken for symmetry and so a later restriction can narrow it.
+    /// </summary>
+    public static IQueryable<Name> ReadToDecide(this IQueryable<Name> query, RecordAccess access)
+        => query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]);
 }

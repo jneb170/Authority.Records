@@ -52,8 +52,11 @@ public sealed class BlazorCurrentUserContext : ICurrentUserContext
     {
         var user = GetUser();
         return user?.Identity?.IsAuthenticated == true
-            && _rolePermissions.IsGranted(_tenantProvider.GetAgencyId(), permission, user.IsInRole);
+            && _rolePermissions.IsGranted(_tenantProvider.GetAgencyId(), UserIdOf(user), permission, user.IsInRole);
     }
 
     public bool IsDemoUser => DemoUserMatching.IsDemoPrincipal(GetUser(), _demoEmail);
+
+    private static Guid UserIdOf(ClaimsPrincipal user)
+        => Guid.TryParse(user.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : Guid.Empty;
 }

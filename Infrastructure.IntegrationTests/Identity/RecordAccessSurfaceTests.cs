@@ -105,7 +105,8 @@ public sealed class RecordAccessSurfaceTests : IDisposable
 
         ActAs(RoleNames.Officer);
         var after = await Send(new GetDashboardCountsQuery(DateTime.UtcNow.AddDays(-7)));
-        Assert.Equal(0, after.NewArrests);
+        // Withheld, not zero (QA, roadmap 1.3): a count of a type the reader cannot read is never shown as none.
+        Assert.Null(after.NewArrests);
         Assert.Equal(1, after.NewIncidents);
     }
 
@@ -137,7 +138,7 @@ public sealed class RecordAccessSurfaceTests : IDisposable
     }
 
     [Fact]
-    public async Task The_incident_list_hides_arrest_counts_and_does_not_sort_by_them()
+    public async Task The_incident_list_withholds_arrest_counts_and_does_not_sort_by_them()
     {
         // A later incident with no arrest: newest first puts it first, most arrests first puts the seeded one first.
         await using (var db = CreateDb())
@@ -150,13 +151,14 @@ public sealed class RecordAccessSurfaceTests : IDisposable
 
         ActAs(RoleNames.Officer);
         var byArrests = (await Send(new GetIncidentsPageQuery(SortField: IncidentListSortFields.Arrests))).Page.Items;
-        Assert.Equal([(1001L, 1), (1002L, 0)], byArrests.Select(i => (i.RecordNumber, i.ArrestCount)));
+        Assert.Equal([(1001L, (int?)1), (1002L, (int?)0)], byArrests.Select(i => (i.RecordNumber, i.ArrestCount)));
 
         await SwitchOffArrests();
 
         ActAs(RoleNames.Officer);
         var page = (await Send(new GetIncidentsPageQuery(SortField: IncidentListSortFields.Arrests))).Page.Items;
-        Assert.Equal([(1002L, 0), (1001L, 0)], page.Select(i => (i.RecordNumber, i.ArrestCount)));
+        // Withheld (null), not 0 (QA, roadmap 1.3): 0 would say the incident has no arrests.
+        Assert.Equal([(1002L, (int?)null), (1001L, (int?)null)], page.Select(i => (i.RecordNumber, i.ArrestCount)));
     }
 
     [Fact]
