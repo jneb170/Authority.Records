@@ -74,7 +74,8 @@ export function NameListScreen({ params, search }: { params: NameListParams; sea
   // The profile's breadcrumb comes back to this search (listSearch.ts).
   useEffect(() => rememberNameSearch(user.userId, search), [user.userId, search]);
 
-  const update = (change: Partial<NameListParams>) => void navigate({ search: (prev) => ({ ...prev, ...change }) });
+  const update = (change: Partial<NameListParams>) =>
+    void navigate({ search: (prev: NameListSearch) => ({ ...prev, ...change }) });
 
   const bindings = useShortcuts({
     new: canCreate ? () => window.location.assign(classicCreate) : undefined,
