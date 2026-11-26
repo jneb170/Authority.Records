@@ -50,7 +50,7 @@ The site is a public demo that may be opened at any time, so `master` must alway
 Authority.Records is a law-enforcement records management system (RMS) for incident, arrest, and citation tracking. It is a layered .NET 10 application. Read `ARCHITECTURE.md` before making large cross-cutting changes.
 
 **Projects:**
-- `Modules.Records.UI` — Blazor Server main host; registers `AddApplication()` and `AddInfrastructure(...)`, overrides `ITenantProvider` with the Blazor-aware implementation, uses scoped UI services as thin wrappers over MediatR.
+- `Modules.Records.UI` — Blazor Server main host and the HTTP API (`/api/v1`); registers `AddApplication()` and `AddInfrastructure(...)`, overrides `ITenantProvider` and `ICurrentUserContext` with the Blazor-aware implementations for pages and circuits (and the claims-only ones for `/api`), uses scoped UI services as thin wrappers over MediatR.
 - `Modules.Records.Application` — CQRS use cases organized by aggregate area (`Incidents`, `Arrests`, `Citations`, etc.) with MediatR requests, handlers, and FluentValidation validators.
 - `Modules.Records.Domain` — Aggregates, factories, lifecycle/state rules, soft-delete, optimistic concurrency, and domain events.
 - `Shared.Infrastructure` — EF Core persistence, Identity, tenant resolution, audit, locking cleanup, outbox processing, and read-model background services.
@@ -59,14 +59,14 @@ Authority.Records is a law-enforcement records management system (RMS) for incid
 **Core flow:**
 
 ```
-UI service → MediatR command/query → domain aggregate(s) via IApplicationDbContext and factories → EF Core persistence → domain event dispatch → read-model/projector updates
+UI service or /api endpoint → MediatR command/query → domain aggregate(s) via IApplicationDbContext and factories → EF Core persistence → domain event dispatch → read-model/projector updates
 ```
 
 **Core aggregates:** `Incident` (Draft → Open → Closed → Archived, with supervisor reopen from Closed), `Arrest`, `Citation`, `Charge` (reference data). Cross-aggregate relationships are `IncidentArrestLink` and `IncidentCitationLink`.
 
 ## Key conventions
 
-- **No HTTP endpoints** for the core records workflow. UI services in `Modules.Records.UI/Services/*.cs` call MediatR directly.
+- **Two entry points, one pipeline.** Blazor pages call UI services in `Modules.Records.UI/Services/*.cs`, which send MediatR requests directly. The authenticated HTTP API (roadmap 1.25, first slice: sign-in, incidents, narratives, picklists and charges) lives in the same host under `/api/v1` (`Modules.Records.UI/Api/`) and sends the same MediatR requests, so permissions, validation, the demo quota, locks and lifecycle rules apply unchanged. Endpoints stay thin: no database access, no rules of their own. For `/api` requests the tenant and user come from the signed-in principal only (`HttpTenantProvider`, `HttpCurrentUserContext`), errors are problem details (`ApiProblems`), and unsafe methods need the antiforgery token. Its OpenAPI document is `/api/v1/openapi.json` (signed-in users only outside Development). Other endpoints are only health (`HealthEndpoints`) and mugshot images (`MugshotEndpoints`).
 - **`AppDbContext` is transient** — each MediatR handler gets its own EF Core context to avoid Blazor Server circuit concurrency issues. Do not change this to scoped.
 - **`AuthDbContext` is scoped.** The UI host replaces `HttpTenantProvider` with `BlazorTenantProvider` because SignalR-driven Blazor interactions cannot rely on `HttpContext`.
 - **Application requests are `record` types** implementing `IRequest<T>`. Handlers and validators are `sealed` and co-located with their request inside the aggregate feature folders.
