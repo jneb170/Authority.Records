@@ -16,19 +16,18 @@ Keep this list current. A restarted session picks up from the first unchecked li
 
 - [x] **PR 1: this specification** (#252, merged 2026-11-26), by itself. Attacked by a fresh
       agent on 2026-11-26; its 13 findings are folded in.
-- [x] **PR 2: list, record, edit and new** (#256). `/app/locations` (search, filters, sort
+- [x] **PR 2: list, record, edit and new** (#256, merged 2026-11-26). `/app/locations` (search, filters, sort
       and paging in the URL), `/app/locations/$locationId` (every field the Blazor page shows;
       Modify, Save and Release under the record lock; links to the classic page for what the
       API cannot do yet) and `/app/locations/new` (the possible-match check, "Save and
       new"); the navigation entry moves to `to`; the router line; Vitest, Playwright and the
       axe crawl entries. The planned PR 3 (new location) was folded into this PR.
-- [ ] **PR 3: what #241 and #262 unblocked.** Users' names for the lock holder and for
-      created and updated by (`GET /users/display-names`, `records.read`); labels for picklist
-      items outside the agency's list (`GET /picklist-items`); Delete on the record for
-      `location.delete` (not while another user holds the lock) and Undo on the list, which
-      restores it.
-- [ ] **PR 4: the map** (`GET /locations/map-settings`, `location.read`). Built on the local
-      branch with PR 3; opened once #256 has merged.
+- [ ] **PR 3: what #241 and #262 unblocked, and the map.** Users' names for the lock holder
+      and for created and updated by (`GET /users/display-names`, `records.read`); labels for
+      picklist items outside the agency's list (`GET /picklist-items`); Delete on the record
+      for `location.delete` (not while another user holds the lock) and Undo on the list,
+      which restores it; the map (`GET /locations/map-settings`, `location.read`). The
+      planned PR 4 (the map) is folded into this PR.
 - [ ] **Item finished**: `ARCHITECTURE.md`, the conventions skill if a pattern changed,
       report to the conductor.
 
