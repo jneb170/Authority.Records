@@ -236,10 +236,14 @@ internal static class AuditLogEntryFactory
         // NIBRS exceptional clearance (DE 4, DE 5): the code, date and reason, and the case behind it.
         if (domainEvent is IncidentExceptionalClearanceChangedDomainEvent clearance)
         {
+            // Before the free-text reason, so truncation never cuts it off.
+            var selfApproved = clearance.SelfApproved
+                ? " Self-approved: made by the case's own investigator, which the agency's self-approval setting allows."
+                : string.Empty;
             if (clearance.Code is null)
             {
                 return new AuditLogMetadata("Warning", "Incident", "ExceptionalClearanceRemoved", Truncate(
-                    $"Exceptional clearance removed (was {clearance.PreviousCode} on {clearance.PreviousDate:yyyy-MM-dd}). Reason: {clearance.Reason}",
+                    $"Exceptional clearance removed (was {clearance.PreviousCode} on {clearance.PreviousDate:yyyy-MM-dd}).{selfApproved} Reason: {clearance.Reason}",
                     AuditMessageMaxLength));
             }
 
@@ -251,7 +255,7 @@ internal static class AuditLogEntryFactory
                 ? "The four conditions were confirmed by whoever asked for the case's closure."
                 : "The four conditions were confirmed.";
             return new AuditLogMetadata("Information", "Incident", "ExceptionalClearanceSet", Truncate(
-                $"Incident cleared exceptionally{through}: {label}, {clearance.Date:yyyy-MM-dd}{replaced}. {confirmed}{reason}",
+                $"Incident cleared exceptionally{through}: {label}, {clearance.Date:yyyy-MM-dd}{replaced}. {confirmed}{selfApproved}{reason}",
                 AuditMessageMaxLength));
         }
 

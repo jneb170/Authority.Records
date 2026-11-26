@@ -5,7 +5,8 @@ namespace Modules.Records.Domain.DomainEvents;
 /// audit trail records it with the values before and after, the reason, whether the four FBI
 /// conditions were confirmed and by whom (the investigator who asked for the case's closure when a
 /// supervisor approved it), and the case whose closure set it, if any. A null code means
-/// N = Not Applicable.
+/// N = Not Applicable. <paramref name="SelfApproved"/> marks a direct change by the case's own
+/// investigator, which only an agency that allows self-approval permits.
 /// </summary>
 public sealed record IncidentExceptionalClearanceChangedDomainEvent(
     Guid IncidentId,
@@ -17,4 +18,5 @@ public sealed record IncidentExceptionalClearanceChangedDomainEvent(
     string? Reason,
     Guid? CaseId,
     Guid UserId,
-    Guid? ConditionsConfirmedByUserId) : DomainEvent;
+    Guid? ConditionsConfirmedByUserId,
+    bool SelfApproved = false) : DomainEvent;

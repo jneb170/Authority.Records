@@ -281,6 +281,17 @@ public sealed class NibrsAdministrativeCheckTests
     }
 
     [Fact]
+    public void Error486_GunshotWoundWithAFirearm_HasNoFinding()
+    {
+        var incident = Create(OccurredOn);
+        incident.AddOffense("13A", Offense(weapons: ["12"]), Context);
+        incident.AddOffender(Offender(), Context);
+        incident.AddVictim(Person(["13A"], injuries: ["G"], circumstances: ["06"], relationships: [(1, "AQ")]), Context);
+
+        Assert.DoesNotContain(Check(incident, Full()), f => f.ErrorNumber == "486");
+    }
+
+    [Fact]
     public void Error554_ChildOlderThanTheOffender()
     {
         var incident = Create(OccurredOn);

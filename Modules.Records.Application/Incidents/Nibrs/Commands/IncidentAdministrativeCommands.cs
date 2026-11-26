@@ -77,13 +77,13 @@ public sealed class SetExceptionalClearanceHandler(
     public async Task Handle(SetExceptionalClearanceCommand request, CancellationToken cancellationToken)
     {
         var incident = await IncidentNibrsSupport.LoadAsync(db, tenant, request.IncidentId, cancellationToken);
-        await CaseClearance.EnsureDirectChangeAllowedAsync(db, incident, context.UserId, removing: false, cancellationToken);
+        var selfApproved = await CaseClearance.EnsureDirectChangeAllowedAsync(db, incident, context.UserId, removing: false, cancellationToken);
         var settings = await AgencyNibrsSettings.GetAsync(db, incident.AgencyId, cancellationToken);
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(db, incident.AgencyId, cancellationToken);
 
         incident.ClearExceptionally(
             request.Code, request.Date, request.ConditionsConfirmed, request.Reason, caseId: null,
-            settings.Today(DateTime.UtcNow), context, lockTimeout);
+            settings.Today(DateTime.UtcNow), context, lockTimeout, selfApproved: selfApproved);
         await db.SaveChangesAsync(cancellationToken);
     }
 }
@@ -110,10 +110,10 @@ public sealed class RemoveExceptionalClearanceHandler(
     public async Task Handle(RemoveExceptionalClearanceCommand request, CancellationToken cancellationToken)
     {
         var incident = await IncidentNibrsSupport.LoadAsync(db, tenant, request.IncidentId, cancellationToken);
-        await CaseClearance.EnsureDirectChangeAllowedAsync(db, incident, context.UserId, removing: true, cancellationToken);
+        var selfApproved = await CaseClearance.EnsureDirectChangeAllowedAsync(db, incident, context.UserId, removing: true, cancellationToken);
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(db, incident.AgencyId, cancellationToken);
 
-        incident.RemoveExceptionalClearance(request.Reason, context, lockTimeout);
+        incident.RemoveExceptionalClearance(request.Reason, context, lockTimeout, selfApproved);
         await db.SaveChangesAsync(cancellationToken);
     }
 }

@@ -186,6 +186,79 @@ public sealed partial class CaseManagementFlowTests
     }
 
     [Fact]
+    public async Task The_cases_own_investigator_does_not_set_the_clearance_directly_on_a_closed_case()
+    {
+        var (incident, caseId) = await AssignedToDetectiveAAsync();
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        await Send(new CloseCaseCommand(caseId, CaseDispositions.ProsecutionDeclined, "The DA declined."));
+
+        ActAs(DetectiveA, AgencyA, RoleNames.Supervisor);
+        var ex = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new SetExceptionalClearanceCommand(incident.Id, "B", ClearedOn, true, "The DA declined for a reason other than probable cause.")));
+        Assert.Equal("nibrs.clearance.own-case", ex.Code);
+        Assert.Null((await IncidentAsync(incident.Id)).ExceptionalClearance);
+    }
+
+    [Fact]
+    public async Task Under_self_approval_the_cases_own_investigator_changes_the_clearance_and_the_audit_says_so()
+    {
+        var (incident, caseId) = await AssignedToDetectiveAAsync();
+        await using (var db = CreateDb())
+        {
+            db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.CaseClosureApproval, CaseClosureApprovalModes.SelfApproval));
+            await db.SaveChangesAsync();
+        }
+
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        await Send(new CloseCaseCommand(caseId, CaseDispositions.ProsecutionDeclined, "The DA declined."));
+
+        ActAs(DetectiveA, AgencyA, RoleNames.Supervisor);
+        await Send(new SetExceptionalClearanceCommand(incident.Id, "B", ClearedOn, true, "The DA declined for a reason other than probable cause."));
+        await Send(new RemoveExceptionalClearanceCommand(incident.Id, "Entered on the wrong incident."));
+        Assert.Null((await IncidentAsync(incident.Id)).ExceptionalClearance);
+
+        await using var read = CreateDb();
+        var audits = await read.AuditLogReadModels.IgnoreQueryFilters()
+            .Where(a => a.AggregateId == incident.Id && a.ActionType.StartsWith("ExceptionalClearance"))
+            .ToListAsync();
+        Assert.Equal(2, audits.Count);
+        Assert.All(audits, a => Assert.Contains("Self-approved", a.Message));
+    }
+
+    [Fact]
+    public async Task A_clearance_set_by_someone_other_than_the_investigator_is_not_marked_self_approved()
+    {
+        var (incident, caseId) = await AssignedToDetectiveAAsync();
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        await Send(new CloseCaseCommand(caseId, CaseDispositions.ProsecutionDeclined, "The DA declined."));
+
+        ActAs(Sergeant, AgencyA, RoleNames.Records);
+        await Send(new SetExceptionalClearanceCommand(incident.Id, "B", ClearedOn, true, "The DA declined for a reason other than probable cause."));
+
+        await using var db = CreateDb();
+        var audit = await db.AuditLogReadModels.IgnoreQueryFilters()
+            .SingleAsync(a => a.AggregateId == incident.Id && a.ActionType == "ExceptionalClearanceSet");
+        Assert.DoesNotContain("Self-approved", audit.Message);
+    }
+
+    [Fact]
+    public async Task After_the_case_is_reopened_the_clearance_can_be_removed_directly_but_not_set()
+    {
+        var (incident, caseId) = await AssignedToDetectiveAAsync();
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        await Send(new CloseCaseCommand(caseId, CaseDispositions.ClearedExceptionally, "Declined by the DA.", Declined));
+        await Send(new ReopenCaseCommand(caseId, "New witness came forward."));
+
+        ActAs(Sergeant, AgencyA, RoleNames.Records);
+        var ex = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new SetExceptionalClearanceCommand(incident.Id, "D", ClearedOn, true, "The victim refused to testify.")));
+        Assert.Equal("nibrs.clearance.case-open", ex.Code);
+
+        await Send(new RemoveExceptionalClearanceCommand(incident.Id, "The case was reopened: a witness came forward."));
+        Assert.Null((await IncidentAsync(incident.Id)).ExceptionalClearance);
+    }
+
+    [Fact]
     public async Task Approving_records_that_the_requester_confirmed_the_conditions()
     {
         var (incident, caseId) = await AssignedToDetectiveAAsync();

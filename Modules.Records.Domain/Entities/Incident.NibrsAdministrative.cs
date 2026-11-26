@@ -78,7 +78,8 @@ public sealed partial class Incident
         DateOnly agencyToday,
         IModificationContext context,
         TimeSpan lockTimeout,
-        Guid? conditionsConfirmedByUserId = null)
+        Guid? conditionsConfirmedByUserId = null,
+        bool selfApproved = false)
     {
         EnsureCanChangeClearance(context, lockTimeout);
 
@@ -121,14 +122,14 @@ public sealed partial class Incident
 
         AddDomainEvent(new IncidentExceptionalClearanceChangedDomainEvent(
             Id, previousCode, previousDate, normalized, date, ConditionsConfirmed: true, text, caseId, context.UserId,
-            conditionsConfirmedByUserId ?? context.UserId));
+            conditionsConfirmedByUserId ?? context.UserId, selfApproved));
     }
 
     /// <summary>
     /// Removes the exceptional clearance (DE 4 back to N = Not Applicable, DE 5 blank), with a
     /// reason. The same rules as <see cref="ClearExceptionally"/> apply.
     /// </summary>
-    public void RemoveExceptionalClearance(string reason, IModificationContext context, TimeSpan lockTimeout)
+    public void RemoveExceptionalClearance(string reason, IModificationContext context, TimeSpan lockTimeout, bool selfApproved = false)
     {
         EnsureCanChangeClearance(context, lockTimeout);
 
@@ -144,7 +145,7 @@ public sealed partial class Incident
         ExceptionalClearanceDate = null;
 
         AddDomainEvent(new IncidentExceptionalClearanceChangedDomainEvent(
-            Id, previousCode, previousDate, null, null, ConditionsConfirmed: false, text, null, context.UserId, null));
+            Id, previousCode, previousDate, null, null, ConditionsConfirmed: false, text, null, context.UserId, null, selfApproved));
     }
 
     private void EnsureCanChangeClearance(IModificationContext context, TimeSpan lockTimeout)

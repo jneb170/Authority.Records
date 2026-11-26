@@ -166,7 +166,12 @@ turning a slice of it into a feature.
 - Not built for filing: a per-offense checklist, attachments and a document store (the checklist says
   what goes separately), a structured (NIEM) export, court dispositions, co-defendant cross-references,
   the statutory release-readiness clock (art. 17.151), juvenile routing, and redaction for onward release.
-- Not built: clearance, restricted cases, assisting investigators, bulk reassignment, notifications.
+- Exceptional clearance is built (roadmap 1.2): closing as "Cleared by exceptional means" clears the
+  incident, and a holder of `incident.clear` sets or removes it directly only while the case is
+  closed (removing is also allowed on a reopened case), never as the case's own investigator unless
+  the agency allows self-approval, which the audit trail then marks. Clearance by arrest follows with
+  the arrestee segment.
+- Not built: restricted cases, assisting investigators, bulk reassignment, notifications.
 
 ### The prerequisite for clearance: NIBRS segments on the incident
 
@@ -326,6 +331,8 @@ Until permissions replace roles (see `agency-structure-and-permissions`):
 | Log activity, complete own tasks | own cases | own and assisting | yes | yes |
 | Request suspension or closure | own cases | own cases | yes | yes |
 | Approve suspension or closure | no | no | yes, not own | yes |
+| Close, or approve closure, as cleared exceptionally | no | no | yes, not own (needs `incident.clear` as well) | yes |
+| Set or remove the incident's exceptional clearance directly | no | no | yes once the case is closed (remove also when reopened), not own unless self-approval | yes, same rules |
 | Mark unfounded | no | no | yes | yes |
 | Create and mark filings | own cases | own cases | yes | yes |
 | Open a restricted case | only if named on it | only if named on it | only if named or holding the restricted-case permission | no, unless granted |

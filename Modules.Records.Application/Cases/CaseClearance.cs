@@ -38,7 +38,11 @@ internal static class CaseClearance
     /// Removing a clearance is allowed while the case is open (a reopened case can show the
     /// clearance no longer holds); setting one is not.
     /// </param>
-    public static async Task EnsureDirectChangeAllowedAsync(
+    /// <returns>
+    /// True when the change is self-approved: the case's own investigator makes it because the
+    /// agency allows self-approval. The audit trail says so (separation of duties, permission model).
+    /// </returns>
+    public static async Task<bool> EnsureDirectChangeAllowedAsync(
         IApplicationDbContext db, Incident incident, Guid userId, bool removing, CancellationToken cancellationToken)
     {
         var caseRecord = await db.Cases.AsNoTracking()
@@ -46,21 +50,25 @@ internal static class CaseClearance
             .Select(c => new { c.Status, c.PrimaryInvestigatorUserId })
             .FirstOrDefaultAsync(cancellationToken);
         if (caseRecord is null)
-            return;
+            return false;
 
         if (!removing && caseRecord.Status != CaseStatus.Closed)
         {
             throw new DomainException("nibrs.clearance.case-open",
                 $"Incident {incident.IncidentNum} has a case that is still open. Clear it exceptionally by closing the case as "
-                + "\"Cleared by exceptional means\", which a supervisor approves.");
+                + "\"Cleared by exceptional means\".");
         }
 
-        if (caseRecord.PrimaryInvestigatorUserId == userId &&
-            !await CaseCommandSupport.AllowsSelfApprovalAsync(db, incident.AgencyId, cancellationToken))
+        if (caseRecord.PrimaryInvestigatorUserId != userId)
+            return false;
+
+        if (!await CaseCommandSupport.AllowsSelfApprovalAsync(db, incident.AgencyId, cancellationToken))
         {
             throw new DomainException("nibrs.clearance.own-case",
                 "You are the investigator on this incident's case, so someone else changes its exceptional clearance.");
         }
+
+        return true;
     }
 
     /// <summary>The clearance to record with the closure, or null for any other disposition.</summary>
