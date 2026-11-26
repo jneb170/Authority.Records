@@ -16,7 +16,7 @@ public static class AgencyApiEndpoints
 
         agency.MapGet("/settings", (ISender sender, CancellationToken ct) => sender.Send(new GetClientSettingsQuery(), ct))
             .WithSummary("The agency's settings a client needs: time zone and time entry, lock timeouts, required incident fields, shortcuts")
-            .WithDescription("Each value is the agency's own when set, otherwise its default. Read-only; settings are changed on the Configurations page.");
+            .WithDescription("Each value is the agency's own when set, otherwise its default. Read-only; an administrator changes settings on the Agency Settings page or through /configuration/settings.");
 
         return agency;
     }

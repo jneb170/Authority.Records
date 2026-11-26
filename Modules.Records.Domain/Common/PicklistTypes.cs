@@ -83,6 +83,8 @@ public static class PicklistTypes
     public const string GunType             = "GunType";             // NCIC gun type: load from the NCIC Code Manual
     public const string GunMake             = "GunMake";             // NCIC gun make: load from the NCIC Code Manual
     public const string ArticleType         = "ArticleType";         // NCIC article type: load from the NCIC Code Manual
+    public const string PropertyInvolvementRole = "PropertyInvolvementRole"; // Stolen, recovered, seized, ... mapped to NIBRS DE 14 (1.10, D2)
+    public const string PropertyValueSource     = "PropertyValueSource";     // Whose estimate a property value is
 
     // Master Organization Index (phase 6)
     public const string OrganizationType = "OrganizationType"; // Gang, club, school, government body, other agency
@@ -142,6 +144,8 @@ public static class PicklistTypes
         GunType,
         GunMake,
         ArticleType,
+        PropertyInvolvementRole,
+        PropertyValueSource,
         OrganizationType
     ];
 }
