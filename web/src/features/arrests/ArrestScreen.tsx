@@ -220,7 +220,11 @@ function ArrestEditor({
   // The record carries the holder's id; a refused Modify (409) names them too.
   const holderName =
     lock.problem?.problem.lockedBy?.displayName ?? (arrest.lockedByUserId ? names?.[arrest.lockedByUserId] : undefined);
-  const holder = arrest.isLocked ? { isYou: arrest.lockedByUserId === user.userId, name: holderName } : undefined;
+  // With the holder's id, the banner takes a refusal's name, and the take-over it offers, only while the refusal names
+  // the holder the record shows (lock take-over, #265).
+  const holder = arrest.isLocked
+    ? { isYou: arrest.lockedByUserId === user.userId, name: holderName, userId: arrest.lockedByUserId }
+    : undefined;
 
   // ?modify=1 (from the create screen): start editing once, when the arrest can be edited and nobody else holds it.
   const [autoStarted, setAutoStarted] = useState(false);
@@ -300,7 +304,8 @@ function ArrestEditor({
       if (handled) {
         setUnplaced(rest);
         setFailedSubmits((n) => n + 1);
-      } else {
+      } else if (!(e instanceof ApiProblem && e.isLockConflict)) {
+        // A lock refusal is the banner's to show: it says who took the lock, when and why, and keeps the edits.
         setSaveError(e);
       }
     }
@@ -368,7 +373,8 @@ function ArrestEditor({
   const bindings = useShortcuts({
     // The create screen comes with a later slice; until then New opens the classic page.
     new: mayWrite && !editing ? () => window.location.assign('/arrests/create') : undefined,
-    modify: canEdit && !editing && !heldByOther ? () => void lock.startEditing() : undefined,
+    // Also while someone else holds the lock: the server's refusal names them and says whether a take-over is offered.
+    modify: canEdit && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
     save: editing && !formState.isSubmitting ? () => void submit() : undefined,
     release: editing ? () => void release() : undefined,
   });
@@ -519,8 +525,6 @@ function ArrestEditor({
         holder={holder}
         canEdit={canEdit}
         isSaving={formState.isSubmitting}
-        // Take-over (on the classic page until the shared banner has it) needs arrest.write and the agency's roles.
-        classicHref={heldByOther && canEdit ? classic : undefined}
         onRelease={() => void release()}
         shortcuts={{
           modify: showBinding(bindings?.modify),

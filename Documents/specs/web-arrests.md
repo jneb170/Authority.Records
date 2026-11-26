@@ -40,8 +40,8 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
 - [ ] **PR 5. Lifecycle and narratives.**
   - Open, finalize, close, archive, delete, with restore offered after a delete.
   - Narratives: list, add, edit under the narrative's own lock, delete.
-  - Lock take-over comes with the shared `LockBanner` (#265) whenever it is on `master`; the screens pass what it
-    needs from PR 2 on.
+  - Lock take-over is the shared `LockBanner`'s (#265, on `master` since PR 3): the record passes `holder.userId`, has no
+    classic take-over link, and leaves lock refusals on save to the banner.
 - [ ] **Waiting on the API track** (the conductor, 2026-11-26), not worked around on the client:
   - #278, record versions: send `ExpectedVersion` from every save as soon as it is on `master` (required before the
     sprint ends).

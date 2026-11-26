@@ -168,14 +168,19 @@ test('links an incident and changes the arrestee in Modify, saved together and r
   await expect(page.getByText('You are editing')).toBeVisible();
 
   // Another arrestee first (the page is read top to bottom): their details come from the name record on save.
-  await page.getByRole('combobox', { name: 'Change the arrestee' }).focus();
+  const arresteeSearch = page.getByRole('combobox', { name: 'Change the arrestee' });
+  await arresteeSearch.scrollIntoViewIfNeeded();
+  await arresteeSearch.focus();
   await page.keyboard.type('Reyes');
   await page.getByRole('option', { name: /Reyes/ }).first().click();
   await expect(page.getByText(/Will be copied from Reyes/)).toBeVisible();
 
   // Link an incident from the search.
   // Focus, then type as a user does: fill() can scroll the page, and React Aria closes a popover when it scrolls.
-  await page.getByRole('combobox', { name: 'Link an incident' }).focus();
+  const incidentSearch = page.getByRole('combobox', { name: 'Link an incident' });
+  // Scrolled into view first: the page scrolling once the list is open would close it.
+  await incidentSearch.scrollIntoViewIfNeeded();
+  await incidentSearch.focus();
   await page.keyboard.type('26-');
   // An incident waiting for supervisor review refuses link changes (#250), and the option says so: pick another.
   const option = page
