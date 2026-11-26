@@ -110,6 +110,7 @@ stub p1 Postgres
 stub p2 Postgres
 stub p3bad Postgres fail
 stub p4fresh Postgres fresh   # fails only when it has to create authority_app (after a reset)
+stub s4fresh Sqlite fresh     # the same for app.db
 pass "stand-in images built"
 
 # ── The host and the workflow steps ─────────────────────────────────────────────────────────
@@ -233,6 +234,17 @@ check "$(cat "$host/predeploy-for")" "$app_repo:s2" "snapshot taken for s2"
 check "$(cat "$host/predeploy-postgres" | tr '\n' '|')" "authority_app absent|authority_auth absent|" "both databases recorded as absent"
 before="$(app_db)"
 
+say "2a. A snapshot that fails stops the deploy and starts the running app again"
+# A directory in the old snapshot the app's user cannot empty, so the snapshot's first step fails.
+volume_sh 'mkdir -p /data/db/predeploy/locked && touch /data/db/predeploy/locked/f && chmod 555 /data/db/predeploy/locked'
+if deploy s1; then fail "deployed although the snapshot failed"; fi
+check "$(revision)" s2 "s2 answers again"
+check "$(env_image)" "$app_repo:s2" ".env names s2"
+[ ! -e "$host/predeploy-for" ] || fail "no snapshot is recorded"
+pass "no snapshot is recorded"
+volume_sh 'chmod -R 755 /data/db/predeploy/locked && rm -rf /data/db/predeploy/locked'
+deploy s2 || fail "deploy s2 again"
+
 say "3. A deploy that does not come up rolls back to the files from before it"
 if deploy s3bad; then fail "the failing deploy reported success"; fi
 check "$(revision)" s2 "s2 answers again"
@@ -271,6 +283,22 @@ check "$(volume_sh 'cat /data/uploads/mugshots/one.jpg')" jpeg "mugshots back"
 pass "the marker is removed after the undo"
 if workflow_undo_reset; then fail "a second undo did something"; fi
 pass "a second undo refuses"
+
+say "6a. A SQLite reset whose app does not come back is undone by itself"
+deploy s4fresh || fail "deploy s4fresh"
+before_reset="$(app_db)"
+if workflow_reset; then fail "the failed reset reported success"; fi
+check "$(revision)" s4fresh "the app answers again"
+check "$(app_db)" "$before_reset" "app.db from before the reset is back"
+[ ! -e "$host/reset-undo-failed" ] || fail "the undo succeeded"
+pass "the undo succeeded"
+
+say "6b. The reset refuses while an earlier undo is marked as failed"
+date -u > "$host/reset-undo-failed"
+if workflow_reset; then fail "the reset ran"; fi
+check "$(app_db)" "$before_reset" "app.db untouched"
+rm -f "$host/reset-undo-failed"
+deploy s2 || fail "back to s2"
 sqlite_before_cutover="$(app_db)"
 
 # ── 4. The cutover ──────────────────────────────────────────────────────────────────────────
