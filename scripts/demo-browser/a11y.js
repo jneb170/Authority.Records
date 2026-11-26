@@ -75,6 +75,9 @@ const DEFAULT_PAGES = [
     { route: '/app/locations', clicks: [APP_FREE_ROW], as: 'location', dark },
     { route: '/app/locations', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'location editing', dark },
     { route: '/app/locations/new', dark },
+    { route: '/app/names', dark },
+    { route: '/app/names', clicks: ['button:has-text("Refine")'], as: 'name search refine', dark },
+    { route: '/app/names', clicks: ['[role="row"][data-href]'], as: 'name profile', dark },
   ]),
 ];
 
