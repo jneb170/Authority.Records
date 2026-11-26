@@ -62,14 +62,17 @@ export interface RecordLockState {
   /** After a save that released the lock on the server, or after the record left edit mode some other way. */
   markReleased: () => void;
   /**
-   * Takes over the lock `holderId` holds, with the reason the user gave, then edits from the newest read (it waits for
-   * `onLockChanged` when that returns a promise). The API takes over whoever holds the lock, so the lock is asked for
+   * Takes over the lock `holderId` holds, with the reason the user gave, then edits from the newest read: it waits for
+   * `onLockChanged` when that returns a promise, and for `newestRead`, which LockBanner resolves once the record on
+   * screen shows this user holding the lock. If that fails, the lock is let go again and the failure thrown. The API takes over whoever holds the lock, so the lock is asked for
    * first: free, it is simply taken (`'acquired'`); held by someone other than `holderId`, nothing is taken over and
    * that refusal, naming the holder now, is thrown. Throws the refusal: a 400 `validation` belongs to the reason
    * field; any other is also kept as `problem` and the record is read again. Undefined where the API has no take-over
    * route for this record type.
    */
-  takeOver: ((reason: string, holderId: string) => Promise<'taken-over' | 'acquired'>) | undefined;
+  takeOver:
+    | ((reason: string, holderId: string, newestRead?: Promise<unknown>) => Promise<'taken-over' | 'acquired'>)
+    | undefined;
 }
 
 const channelName = 'authority-records-locks';
@@ -229,10 +232,10 @@ export function useRecordLock(
         extend();
         return undefined;
       } catch (error) {
-        // The server refused (a 4xx: the lock lapsed or was taken over): editing is over. A network failure or a 5xx
-        // from the proxy is not a refusal: the lock may still be ours, so keep editing; the next input tries again and
-        // the countdown tells the truth.
-        if (error instanceof ApiProblem && error.status >= 400 && error.status < 500) {
+        // The server refused (a 4xx: the lock lapsed or was taken over): editing is over. A network failure, a 5xx from
+        // the proxy or a 429 is not a refusal: the lock may still be ours, so keep editing (a write then goes out and the
+        // server decides); the next input tries again and the countdown tells the truth.
+        if (error instanceof ApiProblem && error.status >= 400 && error.status < 500 && !isTransient(error)) {
           lose(error);
           return error;
         }
@@ -280,7 +283,7 @@ export function useRecordLock(
   }, [lose, markReleased]);
 
   const takeOver = useCallback(
-    async (reason: string, holderId: string): Promise<'taken-over' | 'acquired'> => {
+    async (reason: string, holderId: string, newestRead?: Promise<unknown>): Promise<'taken-over' | 'acquired'> => {
       const route = routesRef.current.takeOver ?? takeOverRouteFor(routesRef.current.releaseUrl);
       if (!route) throw new Error('This record type has no take-over route.');
       const forRecord = liveRecord.current;
@@ -325,7 +328,17 @@ export function useRecordLock(
       setProblem(undefined);
       extend();
       // Edit from the newest read: the previous holder may have saved just before, and a save replaces every field.
-      await changed();
+      try {
+        await Promise.all([changed(), newestRead]);
+      } catch (error) {
+        // The record could not be read again: hold nothing without a screen to edit it on, and let the user retry.
+        acquiredHere.current = false;
+        announce('stopped');
+        void release().catch(() => undefined);
+        void changed();
+        throw error;
+      }
+      if (liveRecord.current !== forRecord) return outcome; // left meanwhile: leaving released the lock
       setMode('editing');
       return outcome;
     },

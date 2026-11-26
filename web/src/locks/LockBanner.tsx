@@ -40,6 +40,9 @@ export interface LockBannerProps {
   onRelease?: () => void;
 }
 
+/** How long a take-over waits for the screen to show the record read again before it lets the lock go. */
+const newestReadTimeoutMs = 15_000;
+
 function clock(seconds: number) {
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
@@ -72,6 +75,8 @@ export function LockBanner({
   // The refusal of the last take-over, so the banner heads it as one (a 403 `forbidden` carries no take-over code).
   const [takeOverRefusal, setTakeOverRefusal] = useState<unknown>();
   const focusFormAfterTakeOver = useRef(false);
+  const focusRefusalAfterTakeOver = useRef(false);
+  const refusalMessage = useRef<HTMLDivElement>(null);
 
   // The success message belongs to the edit the take-over started; it goes when that edit ends.
   const [shownMode, setShownMode] = useState(mode);
@@ -90,6 +95,46 @@ export function LockBanner({
   useEffect(() => {
     if (heldByOtherWhileEditing) void keepEditing.current();
   }, [heldByOtherWhileEditing]);
+
+  // After a take-over, editing starts only once the screen shows the record read again with this user holding the lock,
+  // whatever the screen's onLockChanged returns: a save replaces every field, so editing older values would undo
+  // what the previous holder saved. The dialog stays open, busy, until then.
+  const holderIsYou = holder?.isYou === true;
+  const newestReadArrived = useRef<() => void>(undefined);
+  useEffect(() => {
+    if (holderIsYou) newestReadArrived.current?.();
+  }, [holderIsYou]);
+  const waitForNewestRead = () => {
+    let timer = 0;
+    const promise = new Promise<void>((resolve, reject) => {
+      newestReadArrived.current = resolve;
+      timer = window.setTimeout(
+        () => reject(new Error('The record could not be read again after the take-over.')),
+        newestReadTimeoutMs,
+      );
+    });
+    return {
+      promise,
+      cancel: () => {
+        window.clearTimeout(timer);
+        newestReadArrived.current = undefined;
+      },
+    };
+  };
+
+  // After a refused take-over, focus goes to the refusal, once the dialog has closed (its trigger is gone).
+  useEffect(() => {
+    if (!focusRefusalAfterTakeOver.current || takeOverFrom) return;
+    focusRefusalAfterTakeOver.current = false;
+    let inner = 0;
+    const outer = requestAnimationFrame(() => {
+      inner = requestAnimationFrame(() => refusalMessage.current?.focus());
+    });
+    return () => {
+      cancelAnimationFrame(outer);
+      cancelAnimationFrame(inner);
+    };
+  });
 
   // After a take-over, focus goes to the form's first field, once the dialog has closed and returned focus.
   useEffect(() => {
@@ -112,12 +157,15 @@ export function LockBanner({
       onConfirm={async (reason, holderId) => {
         if (!lock.takeOver) throw new Error('This record type has no take-over route.');
         focusFormAfterTakeOver.current = true;
+        const newestRead = waitForNewestRead();
         try {
-          return await lock.takeOver(reason, holderId);
+          return await lock.takeOver(reason, holderId, newestRead.promise);
         } catch (e) {
           focusFormAfterTakeOver.current = false;
           setTakeOverRefusal(e);
           throw e;
+        } finally {
+          newestRead.cancel();
         }
       }}
       onDone={(outcome) => {
@@ -125,7 +173,11 @@ export function LockBanner({
         if (outcome === 'taken-over') setTookOverFrom(takeOverFrom);
         setTakeOverFrom(undefined);
       }}
-      onRefused={() => setTakeOverFrom(undefined)}
+      onRefused={() => {
+        // The offer the dialog opened from is gone with the refusal: focus goes to the message that says why.
+        focusRefusalAfterTakeOver.current = true;
+        setTakeOverFrom(undefined);
+      }}
     />
   );
 
@@ -197,9 +249,14 @@ export function LockBanner({
   // The refusal of Modify (or of a take-over) while viewing. When it names another holder and says this user may take
   // over, and the record still shows them holding it, take-over is offered with it.
   const shown = mode === 'view' || mode === 'acquiring' ? lock.problem : undefined;
-  // A refusal naming someone other than the holder the record now shows is out of date (the lock changed hands).
-  const refusal =
-    shown?.problem.lockedBy && holder?.userId && holder.userId !== shown.problem.lockedBy.userId ? undefined : shown;
+  // A refusal naming a holder is out of date once the record shows the lock free, held by this user, or (with
+  // `holder.userId`) held by someone else: the lock changed hands since.
+  const lockedBy = shown?.problem.lockedBy;
+  const outOfDate =
+    lockedBy !== undefined &&
+    lockedBy !== null &&
+    (!holder || holder.isYou || (holder.userId != null && holder.userId !== lockedBy.userId));
+  const refusal = outOfDate ? undefined : shown;
   const offerFrom =
     lock.takeOver &&
     canEdit &&
@@ -246,18 +303,20 @@ export function LockBanner({
         />
       )}
       {refusal && (
-        <ProblemMessage
-          error={refusal}
-          action={isTakeOverRefusal ? 'Could not take over the lock' : 'Could not lock the record'}
-          actions={
-            offerFrom && (
-              <Button variant="danger" onPress={() => setTakeOverFrom(offerFrom)}>
-                <UserRoundCog aria-hidden="true" />
-                Take over the lock…
-              </Button>
-            )
-          }
-        />
+        <div ref={refusalMessage} tabIndex={-1}>
+          <ProblemMessage
+            error={refusal}
+            action={isTakeOverRefusal ? 'Could not take over the lock' : 'Could not lock the record'}
+            actions={
+              offerFrom && (
+                <Button variant="danger" onPress={() => setTakeOverFrom(offerFrom)}>
+                  <UserRoundCog aria-hidden="true" />
+                  Take over the lock…
+                </Button>
+              )
+            }
+          />
+        </div>
       )}
       {mode !== 'lapsed' && mode !== 'lost' && (
         <div className={styles.bar}>

@@ -135,11 +135,15 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
     banner neither names them nor offers to take their lock.
   - The take-over route moves whoever's lock it finds, so the hook asks for the lock first: free, the user simply
     gets it; held by someone other than the user the dialog named, nothing is taken and the new holder is offered.
+    (The lock can still change hands in the moment between that check and the take-over; only an expected-holder
+    parameter on the API would close it.) Editing then starts once the record on screen shows this user holding the
+    lock, whatever `onLockChanged` returns; if that read does not come, the lock is let go and the dialog says so.
   - The dialog (`TakeOverDialog.tsx`) names whose lock it is, asks for a required reason (250 characters, the
     domain's limit; it goes in the audit trail), focuses the reason, sends on Enter and cancels on Escape. A refused
     reason (400) stays on the field; any other refusal (403, a lock freed or taken meanwhile) closes it and the
-    banner says why. After the take-over, editing starts once `onLockChanged`'s promise resolves, so **return the
-    invalidation** (`() => queryClient.invalidateQueries(...)`, not `void`) and the form starts from the newest read.
+    banner says why, and focus goes to that message. A transient failure (offline, 429, 5xx) keeps the dialog and
+    the reason. Returning the invalidation from `onLockChanged` (`() => queryClient.invalidateQueries(...)`) lets the
+    hook wait for it too; the banner's own wait for the newest read does not depend on it.
   - The former holder finds out on their next save, renew or release: the HTTP client reports every lock refusal
     (`web/src/locks/lockEvents.ts`), and while a screen edits, **any other write about the record first renews the
     lock and is not sent if that is refused**. Names, locations and Draft incidents may be saved without the lock

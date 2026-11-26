@@ -155,7 +155,7 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
   through `useRecordLock` and turns the cards into fields in place, as `IncidentScreen`
   does. Renew on input, Release with a discard confirm, unsaved-changes blocker, the
   agency's Modify, Save, Release hotkeys, `LockBanner`. A 409 lock conflict keeps the
-  edits; takeover links to the classic page until slice A's takeover route merges.
+  edits; lock take-over is `LockBanner`'s own (PR #265; frontend-conventions, "Record locks").
 - **Fields and their client checks**, each mirroring the server (comment names the
   source, `CreateNameCommandValidator` and `UpdateNameDetailsCommandValidator` in
   `Modules.Records.Application/Names/Validators/`): last or business name required;

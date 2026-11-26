@@ -136,8 +136,15 @@ describe('useRecordLock', () => {
     expect(result.current.mode).toBe('editing');
 
     r.renew = vi.fn(async () => {
+      throw new ApiProblem(429, { code: 'rate-limited' });
+    });
+    await act(async () => result.current.noteActivity());
+    expect(result.current.mode).toBe('editing'); // rate limited is not a refusal
+
+    r.renew = vi.fn(async () => {
       throw new ApiProblem(409, { code: 'record.lock.required' });
     });
+    await act(async () => vi.advanceTimersByTime(21_000));
     await act(async () => result.current.noteActivity());
     expect(result.current.mode).toBe('lost');
     expect(result.current.problem?.code).toBe('record.lock.required');

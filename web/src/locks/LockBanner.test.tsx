@@ -1,3 +1,4 @@
+import { useMemo, useState } from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -42,11 +43,30 @@ function routes(overrides: Partial<LockRoutes> = {}): LockRoutes {
 
 type HarnessProps = Omit<LockBannerProps, 'lock'> & { routes: LockRoutes; changed?: () => unknown };
 
-function Harness({ routes: r, changed, ...props }: HarnessProps) {
-  const lock = useRecordLock('incident:1', 600, r, changed);
+/** A screen over the banner. Once it has taken a lock over, its record reads as held by this user. */
+function Harness({ routes: r, changed, holder, ...props }: HarnessProps) {
+  const [mine, setMine] = useState(false);
+  // Calls the test's routes when used, so a test can swap one (`r.renew = …`) after rendering.
+  const routesSeen = useMemo<LockRoutes>(
+    () => ({
+      acquire: () => r.acquire(),
+      renew: () => r.renew(),
+      release: () => r.release(),
+      releaseUrl: r.releaseUrl,
+      takeOver: r.takeOver
+        ? async (reason) => {
+            await r.takeOver?.(reason);
+            setMine(true);
+          }
+        : undefined,
+    }),
+    [r],
+  );
+  const lock = useRecordLock('incident:1', 600, routesSeen, changed);
+  const shown = mine ? { isYou: true } : holder;
   return (
     <>
-      <LockBanner {...props} lock={lock} form="record" />
+      <LockBanner {...props} holder={shown} lock={lock} form="record" />
       <form id="record" aria-label="Record">
         <label>
           Description
@@ -165,6 +185,7 @@ describe('LockBanner take-over', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Take over and edit' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('alert').parentElement).toHaveFocus()); // not lost to the page
     expect(screen.getByRole('alert')).toHaveTextContent('Could not take over the lock');
     expect(screen.getByRole('alert')).toHaveTextContent('Someone else took over or changed this lock first');
     expect(takeOverButton()).toBeNull();
@@ -296,6 +317,10 @@ describe('LockBanner take-over', () => {
     expect(takeOverButton()).toBeNull();
     expect(screen.queryByText(/D. Reyes/)).toBeNull();
     expect(screen.getByText('Read only while another user edits it.')).toBeInTheDocument();
+
+    view.rerenderWith({ holder: undefined }); // and released it: nobody's refusal applies
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('Not locked.')).toBeInTheDocument();
   });
 
   it('stops a take-over whose lock changed hands while the dialog was open, and offers the new holder instead', async () => {
@@ -334,5 +359,38 @@ describe('LockBanner take-over', () => {
     expect(reason).toHaveValue('Officer off shift');
     await userEvent.click(screen.getByRole('button', { name: 'Take over and edit' }));
     expect(await screen.findByText(/You are editing/)).toBeInTheDocument();
+  });
+
+  it('lets the lock go again when the record is not read again after a take-over, keeping the dialog and reason', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const r = routes({ acquire: vi.fn(async () => Promise.reject(heldByReyes(true))) });
+      // A screen whose re-read never lands: its record keeps showing D. Reyes.
+      const client = new QueryClient();
+      client.setQueryData(agencySettingsQuery.queryKey, {
+        timeZoneId: 'UTC',
+        timeDisplayFormat: '24h',
+      } as AgencySettings);
+      function Stale() {
+        const lock = useRecordLock('incident:1', 600, r);
+        return <LockBanner lock={lock} holder={{ isYou: false }} canEdit form="record" />;
+      }
+      render(
+        <QueryClientProvider client={client}>
+          <Stale />
+        </QueryClientProvider>,
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Modify' }));
+      await userEvent.click(await screen.findByRole('button', { name: /Take over the lock/ }));
+      await userEvent.type(screen.getByRole('textbox', { name: /Reason/ }), 'Officer off shift{Enter}');
+      expect(r.takeOver).toHaveBeenCalled();
+      await act(async () => vi.advanceTimersByTime(15_000));
+      expect(await screen.findByText(/The server could not be reached/)).toBeInTheDocument();
+      expect(screen.getByRole('textbox', { name: /Reason/ })).toHaveValue('Officer off shift');
+      expect(screen.queryByText(/You are editing/)).toBeNull();
+      expect(r.release).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

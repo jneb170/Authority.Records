@@ -103,6 +103,36 @@ test('a supervisor takes over the lock; the former holder is told who, when and 
   takerErrors();
 });
 
+test('the former holder hears of the take-over on Release too', async ({ browser }) => {
+  const holder = await visitor(browser);
+  const holderErrors = watchForErrors(holder, [409]);
+  const { url, holderName } = await holdAnIncident(holder, 5);
+
+  const taker = await visitor(browser);
+  const takerErrors = watchForErrors(taker, [409]);
+  const takerName = await displayNameOf(taker);
+  await taker.goto(url);
+  await taker.getByRole('button', { name: /^Modify/ }).click();
+  await taker.getByRole('button', { name: /Take over the lock/ }).click();
+  const dialog = taker.getByRole('dialog', { name: `Take over ${holderName}’s lock?` });
+  await dialog.getByRole('textbox', { name: /Reason/ }).fill('Records review');
+  await dialog.getByRole('button', { name: 'Take over and edit' }).click();
+  await expect(taker.getByText('You are editing')).toBeVisible();
+
+  // Nothing unsaved: Release goes straight to the server, which refuses it and says who took the lock.
+  await holder.getByRole('button', { name: /^Release/ }).click();
+  const notice = holder.getByRole('alert').filter({ hasText: `${takerName} took over your lock` });
+  await expect(notice).toContainText('Their reason: “Records review”');
+  await expect(holder.getByRole('button', { name: /Modify/ })).toHaveCount(0);
+  await notice.getByRole('button', { name: 'Show the newest version' }).click();
+  await expect(holder.getByText(/Read only while/)).toBeVisible();
+
+  await taker.getByRole('button', { name: /^Release/ }).click();
+  await expect(taker.getByRole('button', { name: /^Modify/ })).toBeVisible();
+  holderErrors();
+  takerErrors();
+});
+
 test.describe('where the agency lets only administrators take over', () => {
   let admin: Page;
   let before: string | undefined;
