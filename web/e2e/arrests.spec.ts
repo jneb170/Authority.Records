@@ -264,7 +264,7 @@ test('adds a charge and sets the location in Modify, saved together and read bac
   await chargeSearch.focus();
   await page.keyboard.type(charge?.offenseName ?? '');
   await page
-    .getByRole('option', { name: new RegExp(charge?.offenseName ?? '') })
+    .getByRole('option', { name: new RegExp((charge?.offenseName ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) })
     .first()
     .click();
   await expect(page.getByText('To be added on save')).toBeVisible();

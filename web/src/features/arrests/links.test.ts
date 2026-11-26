@@ -85,6 +85,17 @@ describe('staged links', () => {
     expect(hasLinkChanges(s, [], undefined, [])).toBe(false);
   });
 
+  it('keeps a staged charge on the arrest when someone else changed its link meanwhile', () => {
+    const charge = { id: 'c1', offenseName: 'c1' } as unknown as Charge;
+    // Staged for removal, then unlinked by someone else: choosing it again adds it.
+    const removed = stageChargeRemove(noLinks, 'c1');
+    expect(stageChargeAdd(removed, charge, [])).toMatchObject({ addCharges: [charge], removeChargeIds: [] });
+    // Staged to add, then linked by someone else: removing the row unlinks it.
+    const added = stageChargeAdd(noLinks, charge, []);
+    expect(stageChargeRemove(added, 'c1', ['c1'])).toMatchObject({ addCharges: [], removeChargeIds: ['c1'] });
+    expect(stageChargeRemove(added, 'c1', [])).toMatchObject({ addCharges: [], removeChargeIds: [] });
+  });
+
   it('says whether a catalogue charge is in effect on a date, and nothing when it cannot know', () => {
     expect(chargeInEffectOn({ effectiveFrom: '2025-09-01', effectiveTo: null }, '2026-11-20')).toBe(true);
     expect(chargeInEffectOn({ effectiveFrom: '2026-12-01T00:00:00' }, '2026-11-20')).toBe(false);

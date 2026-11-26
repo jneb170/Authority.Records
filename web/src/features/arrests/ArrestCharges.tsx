@@ -150,7 +150,7 @@ export function ArrestCharges({ arrest, time, editing, staged, onStage, arrested
                         variant="quiet"
                         onPress={() =>
                           act(
-                            stageChargeRemove(staged, row.chargeId),
+                            stageChargeRemove(staged, row.chargeId, linkedIds),
                             row.chargeId,
                             added
                               ? `${row.offenseName} will not be added.`
@@ -181,7 +181,7 @@ export function ArrestCharges({ arrest, time, editing, staged, onStage, arrested
             effectiveOn={arrestedOn}
             isChosen={(chargeId) => chargeOnArrest(chargeId, linkedIds, staged)}
             onChoose={(charge) => {
-              const kept = staged.removeChargeIds.includes(charge.id);
+              const kept = staged.removeChargeIds.includes(charge.id) && linkedIds.includes(charge.id);
               const already = chargeOnArrest(charge.id, linkedIds, staged);
               onStage(stageChargeAdd(staged, charge, linkedIds));
               say(

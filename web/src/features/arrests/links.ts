@@ -131,16 +131,30 @@ export const chargeOnArrest = (chargeId: string, linkedChargeIds: readonly strin
 
 /** Stage a charge to add. Choosing one staged for removal keeps it instead; one already on the arrest is no change. */
 export function stageChargeAdd(s: StagedLinks, charge: Charge, linkedChargeIds: readonly string[]): StagedLinks {
-  if (s.removeChargeIds.includes(charge.id))
-    return { ...s, removeChargeIds: s.removeChargeIds.filter((id) => id !== charge.id) };
+  if (s.removeChargeIds.includes(charge.id)) {
+    const kept = { ...s, removeChargeIds: s.removeChargeIds.filter((id) => id !== charge.id) };
+    // Someone else unlinked it meanwhile: dropping the removal alone would leave it off the arrest, so it is added.
+    return linkedChargeIds.includes(charge.id) ? kept : { ...kept, addCharges: [...kept.addCharges, charge] };
+  }
   if (chargeOnArrest(charge.id, linkedChargeIds, s)) return s;
   return { ...s, addCharges: [...s.addCharges, charge] };
 }
 
-/** Stage a charge to remove: a staged add is dropped, a linked one marked. */
-export function stageChargeRemove(s: StagedLinks, chargeId: string): StagedLinks {
-  if (s.addCharges.some((c) => c.id === chargeId))
-    return { ...s, addCharges: s.addCharges.filter((c) => c.id !== chargeId) };
+/**
+ * Stage a charge to remove: a staged add is dropped, a linked one marked. A staged add someone else linked meanwhile
+ * is both: the row shows it as linked, so removing it must unlink it.
+ */
+export function stageChargeRemove(
+  s: StagedLinks,
+  chargeId: string,
+  linkedChargeIds: readonly string[] = [],
+): StagedLinks {
+  if (s.addCharges.some((c) => c.id === chargeId)) {
+    const dropped = { ...s, addCharges: s.addCharges.filter((c) => c.id !== chargeId) };
+    return linkedChargeIds.includes(chargeId) && !s.removeChargeIds.includes(chargeId)
+      ? { ...dropped, removeChargeIds: [...s.removeChargeIds, chargeId] }
+      : dropped;
+  }
   if (s.removeChargeIds.includes(chargeId)) return s;
   return { ...s, removeChargeIds: [...s.removeChargeIds, chargeId] };
 }

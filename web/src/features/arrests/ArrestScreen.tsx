@@ -340,6 +340,8 @@ function ArrestEditor({
       // Someone else saved since this edit began (their save came while this user's lock had lapsed).
       if (e instanceof ApiProblem && e.code === ProblemCodes.concurrency) {
         setBlocked('version-conflict');
+        // The cached read is the one this edit began from: fetch the newest, so "Show the newest version" shows it.
+        void queryClient.invalidateQueries({ queryKey: arrestKeys.all });
         return;
       }
       // An incident waiting for supervisor review refuses link changes (#250): shown on the incidents, all kept.
@@ -718,16 +720,19 @@ function ArrestEditor({
                 )}
               </dl>
               {can.locations && changeable && (
-                <LocationPicker
-                  id={fieldId(formId, 'locationId')}
-                  value={location.value || null}
-                  onChange={(id) => location.onChange(id ?? '')}
-                  canRead={can.locations}
-                  canCreate={hasPermission(user, Permissions.locationWrite) && can.locations}
-                  canReadPicklists={hasPermission(user, Permissions.picklistRead)}
-                  agencyState={settings.state}
-                  error={formState.errors.locationId?.message}
-                />
+                // Typing in the location search renews the lock, as the charge search does: it is not a form field.
+                <div onInputCapture={lock.noteActivity}>
+                  <LocationPicker
+                    id={fieldId(formId, 'locationId')}
+                    value={location.value || null}
+                    onChange={(id) => location.onChange(id ?? '')}
+                    canRead={can.locations}
+                    canCreate={hasPermission(user, Permissions.locationWrite) && can.locations}
+                    canReadPicklists={hasPermission(user, Permissions.picklistRead)}
+                    agencyState={settings.state}
+                    error={formState.errors.locationId?.message}
+                  />
+                </div>
               )}
               {changeable && (
                 <p className={styles.asideNote}>
