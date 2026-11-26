@@ -31,9 +31,9 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 
 | Path | What |
 |---|---|
-| `web/src/api/` | `client.ts` (the one HTTP client), `problems.ts` (ApiProblem), `agency.ts` (agency settings), `schema.gen.ts` (generated, gitignored) |
+| `web/src/api/` | `client.ts` (the one HTTP client), `lookups.ts` (locations, charges, picklists shared by screens), `problems.ts` (ApiProblem), `agency.ts` (agency settings), `schema.gen.ts` (generated, gitignored) |
 | `web/src/auth/` | Session (`session.ts`), cross-tab session events (`sessionEvents.ts`), the return-path check (`returnPath.ts`), permission names (`permissions.ts`) |
-| `web/src/components/` | Shared components: `Button`, `fields.tsx`, `form.tsx`, `DataTable`, `Pager`, `PageHeader`, `StatusMessage`, `ProblemMessage`, `ConfirmDialog`, `StatusBadge`, `LockBadge`, `SearchComboBox` (search-as-you-type picker over server results) |
+| `web/src/components/` | Shared components: `Button`, `fields.tsx`, `form.tsx`, `DataTable`, `Pager`, `PageHeader`, `StatusMessage`, `ProblemMessage`, `ConfirmDialog`, `StatusBadge`, `LockBadge`, `SearchComboBox` (search-as-you-type picker over server results), `LocationPicker`, `ChargePicker`, `useDebounced` |
 | `web/src/locks/` | `useRecordLock.ts`, `LockBanner.tsx`, `TakeOverDialog.tsx`, `takeOverRoutes.ts`, `lockEvents.ts` |
 | `web/src/layout/` | `AppFrame` (skip link, landmarks, drawer), `AppShell` (signed-in layout), `navigation.tsx`, `shortcuts.ts`, `focusHeading.ts` |
 | `web/src/routes/base.tsx`, `web/src/router.tsx` | Root, sign-in and signed-in routes; the route tree |
@@ -81,7 +81,12 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   (GUIDs); client paths never contain a dot (the host's fallback is `{**path:nonfile}`).
 - **List state lives in the URL**: filters, sort, page and page size are search parameters validated by a Zod schema
   in which every value is optional and a bad value falls back to its default (`listSearch` and `withDefaults` in
-  `routes.tsx`). A list can be bookmarked, shared and restored with Back.
+  `web/src/features/incidents/listSearch.ts`, kept out of `routes.tsx` so the screen can type its search callbacks
+  without a circular import). A list can be bookmarked, shared and restored with Back.
+- **A filter form keeps its focus.** Do not key it on the URL's filters: every search would remount it and drop the
+  keyboard focus to the page. Remount it only when the filters change from outside it (Back, Forward, a link), and
+  after Clear put the focus back in the form (`formKey` and `filterKey` in
+  `web/src/features/incidents/IncidentListScreen.tsx`, tested in `IncidentListScreen.test.tsx`).
 - **Rows link to the record** with `DataTable`'s `rowHref` (full `/app/...` path); links to a Blazor page are plain
   `<a href>` (a full page load with the same cookie), as in `IncidentScreen.tsx`'s "Open in the classic view".
 - **Focus after navigation** moves to the page's `h1` (`web/src/layout/focusHeading.ts`, used by
@@ -220,7 +225,10 @@ inside a dialog, menu or listbox is left to it, so Escape closes that first, and
 (`leftToControl`). Offer only the actions the screen currently allows (`IncidentScreen.tsx`).
 
 **Pickers** over server results are `SearchComboBox` (`web/src/components/SearchComboBox.tsx`): the screen owns the
-typed text and a query keyed on it (debounced, `features/incidents/LocationPicker.tsx`), the component owns the keyboard.
+typed text and a query keyed on it (debounced with `components/useDebounced.ts`), the component owns the keyboard.
+The shared pickers are `components/LocationPicker.tsx` (location index search, with its New location dialog) and
+`components/ChargePicker.tsx` (charge catalogue, `effectiveOn`, `citationEligibleOnly`); their queries are in
+`api/lookups.ts`. Reuse them, never copy them into a feature.
 Search before create is an extra option after the results ("New location…"). Its list stays closed below the search's
 minimum length, so a choice that clears the text does not leave the page hidden behind an open, empty list.
 
