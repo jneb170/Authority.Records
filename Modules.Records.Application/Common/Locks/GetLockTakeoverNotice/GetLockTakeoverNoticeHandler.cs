@@ -9,8 +9,8 @@ namespace Modules.Records.Application.Common.Locks.GetLockTakeoverNotice;
 /// <summary>
 /// Reads the record's most recent takeover of the current user's lock from the audit trail, where the
 /// takeover is recorded with the previous holder (see <c>LockOverriddenDomainEvent</c>). It answers only
-/// the user the lock was taken from, and only until they lock the record again; a later takeover from
-/// someone else does not hide it.
+/// the user the lock was taken from, and only until they lock the record again, by acquiring it or by taking it
+/// over in turn; a later takeover from someone else does not hide it.
 /// </summary>
 public sealed class GetLockTakeoverNoticeHandler(
     IApplicationDbContext db,
@@ -44,12 +44,14 @@ public sealed class GetLockTakeoverNoticeHandler(
                 || previousHolder != me)
                 continue;
 
-            // Locked again since: whatever refused this user now is not that takeover.
+            // Locked again since, by acquiring the lock or by taking it over in turn (a takeover records only
+            // LockOverridden, with this user as the one who took it; 1.25 PR 7): whatever refused this user now
+            // is not that takeover.
             var reacquired = await db.AuditLogReadModels
                 .AsNoTracking()
                 .AnyAsync(a =>
                     a.AggregateId == request.RecordId &&
-                    a.ActionType == LockAcquired &&
+                    (a.ActionType == LockAcquired || a.ActionType == LockOverridden) &&
                     a.UserId == me &&
                     a.OccurredOnUtc > takeover.OccurredOnUtc,
                     cancellationToken);

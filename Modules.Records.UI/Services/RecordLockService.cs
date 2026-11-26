@@ -27,8 +27,11 @@ public interface IRecordLockService
     /// </summary>
     Task<bool> CanTakeOverAsync(LockableRecord type, Guid id);
 
-    /// <summary>Takes over another user's live lock on the record, with the reason the viewer typed.</summary>
-    Task TakeOverAsync(LockableRecord type, Guid id, string reason);
+    /// <summary>
+    /// Takes over another user's live lock on the record, with the reason the viewer typed. With
+    /// <paramref name="expectedHolderUserId"/>, refused when someone else holds it by then (1.25 PR 7).
+    /// </summary>
+    Task TakeOverAsync(LockableRecord type, Guid id, string reason, Guid? expectedHolderUserId = null);
 
     /// <summary>
     /// When <paramref name="error"/> is a lock refusal and the viewer's lock on the record was taken
@@ -53,14 +56,14 @@ public sealed class RecordLockService(ISender sender, IAgencyClock clock) : IRec
     public Task<bool> CanTakeOverAsync(LockableRecord type, Guid id)
         => sender.Send(new CanTakeOverRecordLockQuery(type, id));
 
-    public Task TakeOverAsync(LockableRecord type, Guid id, string reason) => type switch
+    public Task TakeOverAsync(LockableRecord type, Guid id, string reason, Guid? expectedHolderUserId = null) => type switch
     {
-        LockableRecord.Incident => sender.Send(new TakeOverIncidentLockCommand(id, reason)),
-        LockableRecord.Arrest => sender.Send(new TakeOverArrestLockCommand(id, reason)),
-        LockableRecord.Citation => sender.Send(new TakeOverCitationLockCommand(id, reason)),
-        LockableRecord.Name => sender.Send(new TakeOverNameLockCommand(id, reason)),
-        LockableRecord.Location => sender.Send(new TakeOverLocationLockCommand(id, reason)),
-        LockableRecord.Narrative => sender.Send(new TakeOverNarrativeLockCommand(id, reason)),
+        LockableRecord.Incident => sender.Send(new TakeOverIncidentLockCommand(id, reason, expectedHolderUserId)),
+        LockableRecord.Arrest => sender.Send(new TakeOverArrestLockCommand(id, reason, expectedHolderUserId)),
+        LockableRecord.Citation => sender.Send(new TakeOverCitationLockCommand(id, reason, expectedHolderUserId)),
+        LockableRecord.Name => sender.Send(new TakeOverNameLockCommand(id, reason, expectedHolderUserId)),
+        LockableRecord.Location => sender.Send(new TakeOverLocationLockCommand(id, reason, expectedHolderUserId)),
+        LockableRecord.Narrative => sender.Send(new TakeOverNarrativeLockCommand(id, reason, expectedHolderUserId)),
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
     };
 

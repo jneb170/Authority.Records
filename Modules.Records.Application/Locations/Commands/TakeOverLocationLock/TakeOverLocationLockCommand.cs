@@ -9,4 +9,6 @@ namespace Modules.Records.Application.Locations.Commands.TakeOverLocationLock;
 /// <c>LockTakeoverRoles</c> setting, which the handler enforces.
 /// </summary>
 [RequiresPermission(Permissions.LocationWrite)]
-public sealed record TakeOverLocationLockCommand(Guid LocationId, string Reason) : IRequest;
+/// <param name="ExpectedHolderUserId">The holder the caller was shown, if any: the takeover is refused as a
+/// conflict when someone else holds the lock by then (1.25 PR 7).</param>
+public sealed record TakeOverLocationLockCommand(Guid LocationId, string Reason, Guid? ExpectedHolderUserId = null) : IRequest;

@@ -335,6 +335,13 @@ public sealed record UpdateLocationRequest(
 /// </summary>
 public sealed record ReasonRequest(string? Reason);
 
+/// <summary>
+/// Taking over another user's lock (issue #127): the reason, and the holder the client was shown (1.25 PR 7). With
+/// <c>expectedHolderUserId</c>, a takeover is refused as a 409 <c>record.lock.takeover.conflict</c> when someone else
+/// holds the lock by then, so it never takes the lock from a user the client did not show. Left out, it is not checked.
+/// </summary>
+public sealed record TakeOverRequest(string? Reason, Guid? ExpectedHolderUserId = null);
+
 /// <summary>Submitting a report for review (roadmap 1.1). approveNow: approve it in the same action, where the agency allows self-approval.</summary>
 public sealed record SubmitForReviewRequest(bool? ApproveNow);
 
@@ -352,6 +359,15 @@ public sealed record ReturnReviewRequest(Guid? ReviewId, string? Comments);
 /// gave. Changes the caller made since their last save were not saved.
 /// </summary>
 public sealed record LockTakenOverResponse(Guid UserId, string? DisplayName, DateTimeOffset TakenAt, string Reason);
+
+/// <summary>
+/// A record's lock as it stands (<c>GET /{id}/lock</c>, 1.25 PR 7), read without taking or changing it: whether a live
+/// lock is held and by whom (<c>lockedBy</c>, named as the lock refusal names them), whether the caller may take it
+/// over now (<c>canTakeOver</c>, the takeover's own checks; false for a free lock or the caller's own), and, when the
+/// caller's own lock was taken over and they have not locked the record since, who took it (<c>takenOver</c>). The same
+/// answers the lock refusal's 409 gives, so a screen can offer a takeover, or explain a lost lock, as soon as it opens.
+/// </summary>
+public sealed record RecordLockResponse(bool IsLocked, LockHolderResponse? LockedBy, bool CanTakeOver, LockTakenOverResponse? TakenOver);
 
 /// <summary>
 /// The incident form as it stands, checked for a report of the same call before or while it is written (roadmap 2.7):
