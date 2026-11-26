@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.UI.Helpers;
@@ -89,6 +89,10 @@ public static class PicklistAdminMetadata
         PicklistTypes.CaseActivityType => "Kinds of logged case work and tasks: victim contact, canvass, lab submission and so on.",
         PicklistTypes.ProsecutorOffice => "Prosecutor's offices the agency files cases with, such as the county or district attorney.",
         PicklistTypes.FilingChecklistItem => "What a prosecutor's filing packet must include beyond what the RMS generates: probable cause affidavit, lab results, media index and so on.",
+        PicklistTypes.ProtectionOrderType => "Kinds of protection order the agency records. A Texas agency gets the Texas orders with the law that sets their length; values marked for another state are never offered.",
+        PicklistTypes.ProtectionOrderCondition => "What an order forbids or requires. The nine NCIC protection order conditions (PCO 01 to 09) cannot be switched off; any other condition is sent to NCIC as 08 with its text.",
+        PicklistTypes.ProtectionOrderRelationship => "The restrained person's relationship to a protected person, as the order or the state system records it.",
+        PicklistTypes.ProtectionOrderServiceMethod => "How an order was served on the restrained person: in person, electronically, at magistration, by substituted service.",
         _ => "Additional configurable dropdown values used across records."
     };
 
@@ -119,6 +123,8 @@ public static class PicklistAdminMetadata
             or PicklistTypes.AreaType or PicklistTypes.HighwayType
             or PicklistTypes.InvestigativeUnit or PicklistTypes.CaseActivityType
             or PicklistTypes.ProsecutorOffice or PicklistTypes.FilingChecklistItem
+            or PicklistTypes.ProtectionOrderType or PicklistTypes.ProtectionOrderCondition
+            or PicklistTypes.ProtectionOrderRelationship or PicklistTypes.ProtectionOrderServiceMethod
             => "records",
         _ => "other"
     };
