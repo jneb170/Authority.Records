@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -282,8 +283,16 @@ public class AppDbContext : DbContext, IApplicationDbContext
             }
         }
 
+        // Roadmap 1.4: every change row added in this save, whether built above or added by a handler itself, carries
+        // the request it was written in, so its access row and its change rows can be read together.
+        var changeRowsAdded = StampChangeRows();
+
         // EF Core handles the transaction automatically for SaveChangesAsync
         var result = await base.SaveChangesAsync(cancellationToken);
+
+        // A successful command that recorded its change needs no second, access row (D5).
+        if (changeRowsAdded)
+            AuditScope.Current?.MarkChangeRowsWritten();
 
         // Clear events only after successful save
         foreach (var entity in domainEntities)
@@ -321,6 +330,29 @@ public class AppDbContext : DbContext, IApplicationDbContext
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Stamps each change row added in this save with the current request's correlation id and origin (roadmap 1.4), and
+    /// says whether there were any. Access rows (<see cref="AuditLogReadModel.Category"/> other than <c>Change</c>) are
+    /// already stamped by their writer. Outside a request (background work) the rows stay <c>System</c>.
+    /// </summary>
+    private bool StampChangeRows()
+    {
+        var scope = AuditScope.Current;
+        var any = false;
+        foreach (var entry in ChangeTracker.Entries<AuditLogReadModel>())
+        {
+            // An access row names its request; a Change-kind access row (a refused or failed command) shares the
+            // Category but is not a change row, and must not mark the scope as having recorded a change.
+            if (entry.State != EntityState.Added || entry.Entity.Category != AuditCategories.Change)
+                continue;
+
+            any = true;
+            if (scope is not null)
+                entry.Entity.StampOrigin(scope.CorrelationId, scope.Source, scope.ClientAddress, scope.SessionId);
+        }
+        return any;
     }
 
     /// <summary>

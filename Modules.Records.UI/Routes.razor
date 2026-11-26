@@ -12,3 +12,15 @@
         </Found>
     </Router>
 </CascadingAuthenticationState>
+
+@inject Modules.Records.UI.Services.CircuitClientAddress CircuitClientAddress
+
+@code {
+    /// <summary>
+    /// The client address of the page request that started this circuit (roadmap 1.4, CJIS AU-3(1)), for the audit rows
+    /// written from the circuit, where <c>HttpContext</c> is not available.
+    /// </summary>
+    [Parameter] public string? ClientAddress { get; set; }
+
+    protected override void OnInitialized() => CircuitClientAddress.Set(ClientAddress);
+}

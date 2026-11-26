@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -17,6 +18,7 @@ namespace Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 /// <see cref="RecordType"/> is one of <see cref="NameLinkRecordTypes.Relinkable"/>.
 /// </summary>
 [RequiresPermission(Permissions.NameMerge)]
+[Audited(AuditKind.Change)]
 public sealed record RelinkNameRecordCommand(
     string RecordType,
     Guid RecordId,

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -12,6 +13,7 @@ namespace Modules.Records.Application.Cases.Commands.ChangeCaseTask;
 /// primary investigator, or a supervisor or admin.
 /// </summary>
 [RequiresPermission(Permissions.CaseWork)]
+[Audited(AuditKind.Change)]
 public sealed record ChangeCaseTaskCommand(Guid TaskId, Guid AssigneeUserId, DateOnly DueOn) : IRequest;
 
 public sealed class ChangeCaseTaskValidator : AbstractValidator<ChangeCaseTaskCommand>

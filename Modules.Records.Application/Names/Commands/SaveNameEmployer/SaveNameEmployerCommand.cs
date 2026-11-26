@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Names.Profile;
@@ -10,6 +11,7 @@ namespace Modules.Records.Application.Names.Commands.SaveNameEmployer;
 /// returned instead); with it, it corrects that row. Returns the row's id.
 /// </summary>
 [RequiresPermission(Permissions.NameWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Name, SubjectKey = nameof(NameId))]
 public sealed record SaveNameEmployerCommand(
     Guid NameId,
     Guid? ItemId,

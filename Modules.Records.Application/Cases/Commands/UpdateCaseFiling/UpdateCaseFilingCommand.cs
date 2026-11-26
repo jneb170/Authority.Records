@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -16,6 +17,7 @@ namespace Modules.Records.Application.Cases.Commands.UpdateCaseFiling;
 /// supervisor or admin.
 /// </summary>
 [RequiresPermission(Permissions.CaseWork)]
+[Audited(AuditKind.Change)]
 public sealed record UpdateCaseFilingCommand(
     Guid FilingId,
     Guid DefendantNameId,
