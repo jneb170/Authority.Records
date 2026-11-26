@@ -178,7 +178,9 @@ tighten or loosen that.
   that nobody can lock). It runs the take-over handlers' own checks
   (`LockTakeover.EnsureAllowedAsync`, `EnsureCanTakeOverLock`), so the advice and the
   takeover never disagree (1.25 PR 6); the pages' takeover button asks the same query. A
-  client shows the button from it and copies none of the rules.
+  client shows the button from it and copies none of the rules. The query itself needs
+  `records.read`, which every default role holds; a role an agency left without it is told
+  no, though its takeover would go through.
 - **Takeover** (issue #127) is `POST /{id}/lock/take-over` with `{ "reason": "..." }`,
   sending the type's `TakeOver*LockCommand`. A role the agency's setting leaves out is a
   403; a missing reason a 400; a free lock or the caller's own a 422
@@ -241,7 +243,8 @@ between (1.25 PR 5).
   page offers a transition or a delete only while the user edits the record, the command
   refuses it under another user's live lock (`RecordLockRules.EnsureNotBeingEditedByAnother`,
   `record.locked`): incidents' open and close, every arrest transition and delete, a
-  name's or location's delete, an arrest's archive. Do not ask for the caller's own lock
+  name's or location's delete, an arrest's archive (which also needs a final arrest,
+  `arrest.archive.not-final`). Do not ask for the caller's own lock
   where the record's state leaves none to take: a closed arrest cannot be locked, so an
   archive that needed the lock became impossible once the closer's lock lapsed (1.25 PR 6).
 - **Soft delete is `DELETE /{id}`** (204), restore `POST /{id}/restore`, under the type's

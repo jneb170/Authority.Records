@@ -138,7 +138,9 @@ internal static class ApiRecordWrites
         {
             return await sender.Send(new CanTakeOverRecordLockQuery(record.Record, record.Id), ct);
         }
-        catch (UnauthorizedAccessException)
+        // Advice, not the answer: the lock refusal is, so a failure to work out the advice says no rather than turn
+        // the 409 into a 500, as the takeover notice's read does.
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return false;
         }
