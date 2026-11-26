@@ -15,13 +15,12 @@ with the rule book's changes, and re-checks `web/openapi/v1.json` after every me
       folded in (see [Review of this specification](#review-of-this-specification)).
 - [ ] **PR 2. Start a report, location and charges.** `/app/incidents/new`; the location picker with search
       before create; the charge picker; both on the editor too; New (button and hotkey) opens the React screen;
-      Escape inside a picker no longer triggers Release. Needs #241 (1.25 slice A) on `master` for the response
-      schemas of `POST /locations` and `GET /incidents/{id}/charges`.
+      Escape inside a picker no longer triggers Release. Uses #241's response schemas (merged).
 - [ ] **PR 3. Lifecycle and readiness.** Open, close, archive, void, reopen, delete and restore; the readiness
       checklist; the status banners; the deleted list; the possible-duplicate warning on create and on a draft;
-      `/app/incidents/by-number/{n}`; the Relationships view if slice F has landed, else a classic link. Needs #241.
+      `/app/incidents/by-number/{n}`; the Relationships view if slice F has landed, else a classic link. #241 merged.
 - [ ] **PR 4. Narratives.** List, add, edit under the narrative's own lock, delete; supplements shown, never
-      edited here (they belong to the case page). Needs #241's narrative routes.
+      edited here (they belong to the case page). #241's narrative routes merged.
 - [ ] **PR 5. People, arrests and citations on the report.** Report persons (find or create a name, role, the
       details at the time, refresh, remove); the linked arrests and citations with "Add arrest" and "Add citation".
       Needs 1.25 slices B, C and F; until each lands its section shows the count and links to the classic page.
@@ -48,12 +47,12 @@ PRs 3 to 6 follow whichever endpoints merge first; the order above is the prefer
 |---|---|---|
 | List, search, read, save | `GET /incidents`, `GET /incidents/search`, `GET`/`PUT /incidents/{id}`, lock steps | on `master`, used by the shell |
 | Create a draft | `POST /incidents` (numbers and description only) | on `master` |
-| Locations: search, read, create | `GET /locations`, `GET /locations/{id}`, `POST /locations` | on `master`; `POST` has no response schema until #241 |
+| Locations: search, read, create | `GET /locations`, `GET /locations/{id}`, `POST /locations` | on `master` |
 | Charge search | `GET /charges?q=&effectiveOn=` (`charge.read`) | on `master` |
-| Charges on the incident | `GET /incidents/{id}/charges` (`RecordChargeDto[]`); changes go in the `PUT` | on `master`; schema in #241 |
-| Narratives | `GET`/`POST /incidents/{id}/narratives`, and `/narratives/{id}` with its lock steps | list and add on `master`; the rest and every schema in #241 |
-| Picklists | `GET /picklists/{type}` (active items); labels by id, inactive included, `GET /picklist-items?ids=` | first on `master`; second in #241 |
-| Lifecycle, delete, restore, deleted list, readiness, duplicates, by number, lock takeover | 1.25 slice A | #241, in review |
+| Charges on the incident | `GET /incidents/{id}/charges` (`RecordChargeDto[]`); changes go in the `PUT` | on `master` |
+| Narratives | `GET`/`POST /incidents/{id}/narratives`, and `/narratives/{id}` with its lock steps | on `master` (#241) |
+| Picklists | `GET /picklists/{type}` (active items); labels by id, inactive included, `GET /picklist-items?ids=` | on `master` (#241) |
+| Lifecycle, delete, restore, deleted list, readiness, duplicates, by number, lock takeover | 1.25 slice A | on `master` (#241) |
 | User display names (voided by, reopened by, narrative authors) | a small 1.25 PR after slice A | planned |
 | Arrests, citations and their links to incidents | 1.25 slices B and C | planned |
 | Report persons, relationships, the map key | 1.25 slice F | planned |
@@ -93,9 +92,10 @@ Failures:
   again.
 - **The `PUT` fails** after a created `POST`: open the new report anyway, with the values the server did not take
   handed to the editor as unsaved changes and the problem shown; Save sends them once the editor holds the lock.
-  The hand-over is a dedicated in-memory store (`features/incidents/handover.ts`), cleared on sign-in, sign-out
-  and change of user with the query cache and read once. It is not a query key (invalidation and garbage
-  collection would touch it), and never router history state or browser storage (the browser keeps those).
+  The hand-over (`features/incidents/handover.ts`) is held in the query cache under its own root, not under the
+  incident keys (whose invalidations would touch it), so it is in memory only, cleared with the cache on sign-in,
+  sign-out and change of user, and read once. Never router history state or browser storage (the browser keeps
+  those).
   If the editor cannot get the lock, the handed-over values stay on screen as unsaved changes with the lock
   banner's refusal, as after a lapsed lock.
 - **A network error or a 5xx from the `POST`**: the create may have happened. Do not retry; say so and show the
@@ -286,8 +286,8 @@ way, this item leaves the hooks 1.1 needs, so it does not edit this item's compo
 
 Asked of the conductor:
 
-1. **Response schemas** for every route the screens read (asked 2026-11-26): in #241 (`OpenApiContractTests`).
-   PRs 2 to 4 wait for it to merge.
+1. **Response schemas** for every route the screens read (asked 2026-11-26): merged with #241
+   (`OpenApiContractTests`).
 2. **Allowed lifecycle actions** computed by the server, with the refusal reason, on the incident or its
    readiness (see [Lifecycle](#lifecycle-pr-3)). PR 3 ships without it if it is not planned.
 3. **Charge effective dates on save**: the `PUT` does not check that a charge was in effect on the occurred-on
