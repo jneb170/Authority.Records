@@ -1,0 +1,47 @@
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Involvements.ReportProperty;
+using Modules.Records.Domain.Abstractions;
+
+namespace Modules.Records.Application.Involvements.Commands.RefreshReportProperty;
+
+/// <summary>
+/// Replaces the report's copy of a property item with the item as it is now, for an item corrected
+/// while the report was still being written (roadmap 1.10, D12). Refused once the incident is closed.
+/// </summary>
+[RequiresPermission(Permissions.RecordsWrite)]
+public sealed record RefreshReportPropertyCommand(Guid InvolvementId) : IRequest;
+
+public sealed class RefreshReportPropertyHandler : IRequestHandler<RefreshReportPropertyCommand>
+{
+    private readonly IApplicationDbContext _dbContext;
+    private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
+
+    public RefreshReportPropertyHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
+    {
+        _dbContext = dbContext;
+        _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
+    }
+
+    public async Task Handle(RefreshReportPropertyCommand request, CancellationToken cancellationToken)
+    {
+        PropertyReportRules.EnsureCanReadProperty(_currentUser);
+        var involvement = await _dbContext.PropertyInvolvements
+            .FirstOrDefaultAsync(x => x.Id == request.InvolvementId, cancellationToken)
+            ?? throw new InvalidOperationException("The property is not on this report.");
+
+        var roleValue = await PropertyReportRules.RoleValueAsync(_dbContext, involvement.AgencyId, involvement.RoleId, cancellationToken);
+        await PropertyReportRules.EnsureReportMayChangeAsync(
+            _dbContext, involvement.OwnerType, involvement.OwnerId, roleValue, refreshingCopy: true, cancellationToken);
+
+        var item = await _dbContext.PropertyItems.AsNoTracking()
+            .FirstOrDefaultAsync(p => p.Id == involvement.PropertyItemId, cancellationToken)
+            ?? throw new InvalidOperationException("Property item not found.");
+
+        involvement.RefreshSnapshot(item, _tenantProvider.GetUserId());
+        await _dbContext.SaveChangesAsync(cancellationToken);
+    }
+}

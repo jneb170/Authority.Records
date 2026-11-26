@@ -1,0 +1,678 @@
+// One arrest, read and edited under its lock, as ArrestDetails.razor does (Documents/specs/web-arrests.md, "Record").
+// This slice edits the arrest's own fields and the arrestee snapshot; the arrestee, incident, location and charge
+// pickers, the lifecycle and the narratives' edits come in later slices, and until then the screen links to the
+// classic page for them, only for users who hold the permission the server checks.
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useController, useForm, type Control } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
+import { ExternalLink, Network } from 'lucide-react';
+import { useAgencySettings, type AgencySettings } from '../../api/agency';
+import { ApiProblem, ProblemCodes } from '../../api/problems';
+import { Permissions } from '../../auth/permissions';
+import { hasPermission, useCurrentUser } from '../../auth/session';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { Button } from '../../components/Button';
+import { ErrorSummary, Form, FormTextField, applyServerErrors, fieldId, serverFieldKey } from '../../components/form';
+import { LockBadge } from '../../components/LockBadge';
+import { PageHeader } from '../../components/PageHeader';
+import { ProblemMessage } from '../../components/ProblemMessage';
+import { StatusBadge } from '../../components/StatusBadge';
+import { StatusMessage } from '../../components/StatusMessage';
+import { SelectField, TextField } from '../../components/fields';
+import { showBinding, useShortcuts } from '../../layout/shortcuts';
+import { LockBanner } from '../../locks/LockBanner';
+import { useRecordLock } from '../../locks/useRecordLock';
+import { formatInstant, resolveLocal, utcInstant } from '../../time/zonedTime';
+import {
+  ArrestPicklists,
+  arrestByNumberQuery,
+  arrestKeys,
+  arrestLockRoutes,
+  arrestQuery,
+  displayNamesQuery,
+  picklistSettingQuery,
+  saveArrest,
+  type Arrest,
+} from './api';
+import {
+  arrestFormSchema,
+  arrestLabels,
+  arrestServerFields,
+  arrestValues,
+  arrestedAtChoices,
+  snapshotFields,
+  toUpdateRequest,
+  type ArrestFormValues,
+  type SnapshotField,
+} from './arrestForm';
+import { PicklistField } from './PicklistField';
+import { ChargesSection, IncidentsSection, NarrativesSection } from './RelatedSections';
+import { SnapshotSection } from './SnapshotSection';
+import { formatWallClock, formatWallDate } from './wallClock';
+import styles from './arrests.module.css';
+
+const formId = 'arrest';
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The statuses in which the arrest can be locked and saved; the server refuses both once it is closed or archived
+ * (`record.closed.lock`, `record.closed.modify`). DefaultAuthorizationPolicy would allow a closed record to a context
+ * with CanOverrideLocks or CanModifyClosedRecords, which nothing grants a user today; if that changes, the API should
+ * say which actions it allows (Documents/specs/web-arrests.md, "API gaps").
+ */
+const editableStatuses = ['Draft', 'Open'];
+
+export function ArrestScreen({ id, modify }: { id: string; modify?: boolean | undefined }) {
+  const { data: arrest, error } = useQuery({ ...arrestQuery(id), refetchOnWindowFocus: true, enabled: uuid.test(id) });
+  // The lock timeout, zone and clock are the agency's: the screen waits for them rather than guess.
+  const { data: settings, error: settingsError } = useAgencySettings();
+  const notFound = error instanceof ApiProblem && error.code === ProblemCodes.notFound;
+  // Once the arrest is on screen, a failed re-read (on focus, after a lock step) must not unmount the editor and lose
+  // unsaved edits on a weak connection: it is shown above the form instead.
+  if (arrest && settings)
+    // Keyed on the arrest, so moving to another arrest (Back, a link) starts a fresh editor and lock, never the last one's.
+    return (
+      <ArrestEditor key={arrest.id} arrest={arrest} settings={settings} refreshError={error} autoModify={modify} />
+    );
+  // Another agency's arrest, a deleted one or one never there is a 404 (GetArrestByIdQuery answers null).
+  if (!uuid.test(id) || notFound) return <ArrestNotFound />;
+  if (error) return <ProblemMessage error={error} action="Could not load the arrest" />;
+  if (settingsError) return <ProblemMessage error={settingsError} action="Could not load your agency's settings" />;
+  return <p aria-busy="true">Loading the arrest…</p>;
+}
+
+/** /arrests/by-number/{n}: the address Blazor pages and other records know. It replaces itself with the id route. */
+export function ArrestByNumberScreen({ recordNumber }: { recordNumber: string }) {
+  const n = /^\d{1,18}$/.test(recordNumber) ? Number(recordNumber) : NaN;
+  const { data, error } = useQuery({ ...arrestByNumberQuery(n), enabled: Number.isSafeInteger(n) });
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (data) void navigate({ to: '/arrests/$arrestId', params: { arrestId: data.id }, replace: true });
+  }, [data, navigate]);
+  if (!Number.isSafeInteger(n) || (error instanceof ApiProblem && error.code === ProblemCodes.notFound))
+    return <ArrestNotFound />;
+  if (error) return <ProblemMessage error={error} action="Could not load the arrest" />;
+  return <p aria-busy="true">Loading the arrest…</p>;
+}
+
+function ArrestEditor({
+  arrest,
+  settings,
+  refreshError,
+  autoModify,
+}: {
+  arrest: Arrest;
+  settings: AgencySettings;
+  refreshError: unknown;
+  autoModify: boolean | undefined;
+}) {
+  const user = useCurrentUser();
+  const queryClient = useQueryClient();
+  const zone = settings.timeZoneId;
+  const clock = settings.timeDisplayFormat;
+  const modes = settings;
+  const lock = useRecordLock(
+    `arrest:${arrest.id}`,
+    settings.lockTimeoutSeconds,
+    arrestLockRoutes(arrest.id),
+    () => void queryClient.invalidateQueries({ queryKey: arrestKeys.all }),
+  );
+  const editing = lock.mode === 'editing';
+
+  const typeSetting = useQuery(picklistSettingQuery(ArrestPicklists.arrestType));
+  const arrestTypeRequired = typeSetting.data?.isRequired ?? false;
+
+  const [saveError, setSaveError] = useState<unknown>();
+  const [unplaced, setUnplaced] = useState<string[]>([]);
+  const [saved, setSaved] = useState(false);
+  const [blocked, setBlocked] = useState<'arrestee-changed' | undefined>();
+  const [failedSubmits, setFailedSubmits] = useState(0);
+  const [confirmBlankNumber, setConfirmBlankNumber] = useState(false);
+
+  const defaults = useMemo(() => arrestValues(arrest, zone), [arrest, zone]);
+  // The arrestee the user started from: a snapshot edited for one person never lands on another.
+  const [startedNameId, setStartedNameId] = useState(arrest.nameId);
+  // The values the form was last reset to: React Hook Form's baseline, against which its dirty fields are counted.
+  // While the user edits, a newer read changes `defaults` but not this, so the checks below compare what the user
+  // typed with what they started from, as the save does.
+  const [baseline, setBaseline] = useState(defaults);
+  const schema = useMemo(
+    () =>
+      arrestFormSchema({
+        zone,
+        modes,
+        arrestTypeRequired,
+        timeUnknown: arrest.arrestedAtTimeUnknown,
+        loadedSnapshot: Object.fromEntries(snapshotFields.map((f) => [f, baseline[f]])) as Record<
+          SnapshotField,
+          string
+        >,
+        loaded: { arrestedAt: baseline.arrestedAt, arrestedAtChoice: baseline.arrestedAtChoice },
+      }),
+    [zone, modes, arrestTypeRequired, arrest.arrestedAtTimeUnknown, baseline],
+  );
+  const form = useForm<ArrestFormValues>({
+    resolver: zodResolver(schema),
+    // Focus goes to the error summary, which links to each field, not straight to the first field.
+    shouldFocusError: false,
+    defaultValues: defaults,
+  });
+  const { control, handleSubmit, reset: resetForm, formState, watch } = form;
+  const reset = useCallback(
+    (values: ArrestFormValues) => {
+      resetForm(values);
+      setBaseline(values);
+    },
+    [resetForm],
+  );
+
+  // A fresh read (after a save, on focus) replaces the values unless the user has unsaved edits.
+  useEffect(() => {
+    if (!formState.isDirty) {
+      reset(defaults);
+      setStartedNameId(arrest.nameId);
+    }
+  }, [defaults, formState.isDirty, reset, arrest.nameId]);
+
+  // Renew the lock on input, as the Blazor page does on activity. A typed time drops the choice made for the time
+  // before it, so a repeated hour is answered for the time it belongs to and an old choice never overrides the
+  // agency's setting.
+  useEffect(() => {
+    const subscription = watch((_, { name, type }) => {
+      lock.noteActivity();
+      if (name === 'arrestedAt' && type === 'change')
+        form.setValue('arrestedAtChoice', undefined, { shouldDirty: true });
+    });
+    return () => subscription.unsubscribe();
+  }, [watch, lock, form]);
+
+  // Mirrors [RequiresPermission(arrest.write)] on the lock and save commands, and the server's refusal to lock or save
+  // a closed or archived arrest. An arrest with no linked name cannot be saved (NameId is required).
+  const mayWrite = hasPermission(user, Permissions.arrestWrite);
+  const canEdit = mayWrite && editableStatuses.includes(arrest.status) && Boolean(arrest.nameId);
+  const heldByOther = arrest.isLocked && arrest.lockedByUserId !== user.userId;
+
+  const people = [arrest.createdBy, arrest.modifiedBy, arrest.lockedByUserId, arrest.atTimeOfName?.lastCopiedByUserId]
+    .filter((x): x is string => Boolean(x))
+    .filter((x, i, all) => all.indexOf(x) === i)
+    .sort();
+  const { data: names } = useQuery(displayNamesQuery(people));
+  const who = (id: string | null | undefined) =>
+    id ? (id === user.userId ? 'you' : (names?.[id] ?? 'another user')) : undefined;
+  // The record carries the holder's id; a refused Modify (409) names them too.
+  const holderName =
+    lock.problem?.problem.lockedBy?.displayName ?? (arrest.lockedByUserId ? names?.[arrest.lockedByUserId] : undefined);
+  const holder = arrest.isLocked ? { isYou: arrest.lockedByUserId === user.userId, name: holderName } : undefined;
+
+  // ?modify=1 (from the create screen): start editing once, when the arrest can be edited and nobody else holds it.
+  const [autoStarted, setAutoStarted] = useState(false);
+  useEffect(() => {
+    if (autoModify && !autoStarted && canEdit && !heldByOther && lock.mode === 'view') {
+      setAutoStarted(true);
+      void lock.startEditing();
+    }
+  }, [autoModify, autoStarted, canEdit, heldByOther, lock]);
+
+  const save = async (values: ArrestFormValues) => {
+    setSaveError(undefined);
+    setUnplaced([]);
+    setSaved(false);
+    setBlocked(undefined);
+    const built = toUpdateRequest(values, arrest, startedNameId, (f) => Boolean(formState.dirtyFields[f]), {
+      zone,
+      modes,
+    });
+    if (built.kind === 'arrestee-changed') {
+      setBlocked('arrestee-changed');
+      return;
+    }
+    if (built.kind === 'no-name') {
+      setSaveError(new Error('This arrest has no linked name, so it cannot be saved here.'));
+      return;
+    }
+    try {
+      const updated = await saveArrest(arrest.id, built.body);
+      if (updated) queryClient.setQueryData(arrestKeys.detail(arrest.id), updated);
+      await queryClient.invalidateQueries({ queryKey: arrestKeys.all });
+      // A 204 (a role that may save but not read) has no masked copy to show: a typed SSN is not kept on screen.
+      reset(
+        updated ? arrestValues(updated, zone) : { ...values, sSsn: values.sSsnMode === 'replace' ? '' : values.sSsn },
+      );
+      setStartedNameId(updated?.nameId ?? arrest.nameId);
+      setSaved(true);
+    } catch (e) {
+      const { handled, unplaced: rest } = applyServerErrors(
+        e,
+        form,
+        (name) => arrestServerFields[serverFieldKey(name)],
+      );
+      if (handled) {
+        setUnplaced(rest);
+        setFailedSubmits((n) => n + 1);
+      } else {
+        setSaveError(e);
+      }
+    }
+  };
+
+  const submit = handleSubmit(
+    async (values) => {
+      // A saved number cleared is not generated again: the server generates one on create only.
+      if (arrest.arrestNum && !values.arrestNum.trim() && formState.dirtyFields.arrestNum) {
+        setConfirmBlankNumber(true);
+        return;
+      }
+      await save(values);
+    },
+    () => setFailedSubmits((n) => n + 1),
+  );
+
+  const [confirmRelease, setConfirmRelease] = useState(false);
+  const release = async () => {
+    if (formState.isDirty) setConfirmRelease(true);
+    else await lock.stopEditing();
+  };
+  const showNewest = () => {
+    reset(defaults);
+    setStartedNameId(arrest.nameId);
+    setBlocked(undefined);
+  };
+
+  const classic = `/arrests/${arrest.recordNumber}`;
+  const bindings = useShortcuts({
+    // The create screen comes with a later slice; until then New opens the classic page.
+    new: mayWrite && !editing ? () => window.location.assign('/arrests/create') : undefined,
+    modify: canEdit && !editing && !heldByOther ? () => void lock.startEditing() : undefined,
+    save: editing && !formState.isSubmitting ? () => void submit() : undefined,
+    release: editing ? () => void release() : undefined,
+  });
+
+  // Leaving with unsaved edits asks first, also after the lock lapsed or was lost (the values wait for Modify again).
+  const unsaved = formState.isDirty && (editing || lock.mode === 'lapsed' || lock.mode === 'lost');
+  const blocker = useBlocker({ shouldBlockFn: () => unsaved, enableBeforeUnload: () => unsaved, withResolver: true });
+
+  const snapshot = arrest.atTimeOfName;
+  const arresteeName = snapshot
+    ? [snapshot.lastOrBusinessName, [snapshot.firstName, snapshot.middleName].filter(Boolean).join(' ')]
+        .filter(Boolean)
+        .join(', ')
+    : arrest.suspectName;
+  const title = arresteeName || `Arrest #${arrest.recordNumber}`;
+  useEffect(() => {
+    document.title = `${title} — Authority Records`;
+  }, [title]);
+
+  const when = (utc: string) => formatInstant(utcInstant(utc), zone, clock);
+  const arrestedAtText = formatWallClock(arrest.arrestedAt, arrest.arrestedAtZone, clock, arrest.arrestedAtTimeUnknown);
+  const typed = form.watch('arrestedAt');
+  const repeated = typed ? resolveLocal(typed, zone)?.kind === 'ambiguous' : false;
+  // An untouched time is kept as stored, so the choice is asked only for a typed time or one stored with its choice.
+  const askChoice =
+    editing &&
+    repeated &&
+    (settings.ambiguousLocalTime ?? 'Ask') === 'Ask' &&
+    (typed !== baseline.arrestedAt || baseline.arrestedAtChoice !== undefined);
+  // The record types around the arrest this user may read: /auth/me leaves out the permissions of a module the agency
+  // has switched off, so a switched-off module reads as not permitted too.
+  const can = {
+    names: hasPermission(user, Permissions.nameRead),
+    incidents: hasPermission(user, Permissions.incidentRead),
+    locations: hasPermission(user, Permissions.locationRead),
+    charges: hasPermission(user, Permissions.chargeRead),
+    narratives: hasPermission(user, Permissions.recordsRead),
+  };
+  const time = { zone, clock };
+  const modifiedBy = who(arrest.modifiedBy);
+  const lastCopied = snapshot?.lastCopiedAtUtc
+    ? `${when(snapshot.lastCopiedAtUtc)}${who(snapshot.lastCopiedByUserId) ? ` by ${who(snapshot.lastCopiedByUserId)}` : ''}`
+    : undefined;
+
+  return (
+    <>
+      <nav aria-label="Breadcrumb" className={styles.breadcrumb}>
+        <ol>
+          <li>
+            <Link to="/arrests" search={{}}>
+              Arrests
+            </Link>
+          </li>
+          <li aria-current="page">Arrest #{arrest.recordNumber}</li>
+        </ol>
+      </nav>
+      <PageHeader
+        eyebrow={`Arrest · #${arrest.recordNumber}`}
+        title={title}
+        meta={
+          <>
+            {arrest.primaryMugshotUrl && (
+              <img className={styles.mugshot} src={arrest.primaryMugshotUrl} alt={`Mugshot of ${title}`} />
+            )}
+            <span>{arrest.arrestNum ? `Arrest # ${arrest.arrestNum}` : 'No arrest number'}</span>
+            <span>Arrested {arrestedAtText}</span>
+            <StatusBadge status={arrest.status} />
+            {arrest.isFinalized && <span className={styles.final}>Final</span>}
+            {arrest.isLocked && <LockBadge isYou={arrest.lockedByUserId === user.userId} holder={holderName} />}
+          </>
+        }
+        actions={
+          <>
+            {/* GetRecordRelationshipsQuery needs records.read, which a customised role may leave out. */}
+            {hasPermission(user, Permissions.recordsRead) && (
+              <a className={styles.secondaryLink} href={`${classic}/relationships`}>
+                <Network aria-hidden="true" />
+                Related records
+              </a>
+            )}
+            <a className={styles.secondaryLink} href={classic}>
+              <ExternalLink aria-hidden="true" />
+              Open in the classic view
+            </a>
+          </>
+        }
+      />
+
+      {refreshError !== null && refreshError !== undefined && (
+        <ProblemMessage
+          error={refreshError}
+          action={
+            refreshError instanceof ApiProblem && refreshError.code === ProblemCodes.notFound
+              ? 'This arrest is no longer there (deleted, or out of your agency). What is on screen is the last copy read'
+              : 'Could not refresh the arrest. What is on screen is the last copy read'
+          }
+        />
+      )}
+      {saved && (
+        <StatusMessage kind="success" dismissible onDismiss={() => setSaved(false)}>
+          Saved.
+        </StatusMessage>
+      )}
+      {saveError !== undefined && (
+        <ProblemMessage
+          error={saveError}
+          action="Could not save the arrest"
+          onDismiss={() => setSaveError(undefined)}
+        />
+      )}
+      {blocked === 'arrestee-changed' && (
+        <StatusMessage kind="error" title="The arrestee changed while you were editing">
+          Another user linked this arrest to {arrest.suspectName ?? 'another person'}. Your changes to the arrestee
+          details were made for the person you started with, so they were not saved.{' '}
+          <Button variant="quiet" onPress={showNewest}>
+            Show the newest version
+          </Button>
+        </StatusMessage>
+      )}
+      {!mayWrite && <StatusMessage kind="info">You can read this arrest but not edit it.</StatusMessage>}
+      {mayWrite && !editableStatuses.includes(arrest.status) && (
+        <StatusMessage kind="info">
+          This arrest is {arrest.status.toLowerCase()}, so it can no longer be edited.
+        </StatusMessage>
+      )}
+      {mayWrite && editableStatuses.includes(arrest.status) && !arrest.nameId && (
+        <StatusMessage kind="warning">
+          This arrest has no linked name, so it cannot be saved here. Choose the arrestee on{' '}
+          <a href={classic}>the classic view</a>.
+        </StatusMessage>
+      )}
+
+      <LockBanner
+        form={formId}
+        lock={lock}
+        holder={holder}
+        canEdit={canEdit}
+        isSaving={formState.isSubmitting}
+        // Take-over (on the classic page until the shared banner has it) needs arrest.write and the agency's roles.
+        classicHref={heldByOther && canEdit ? classic : undefined}
+        onRelease={() => void release()}
+        shortcuts={{
+          modify: showBinding(bindings?.modify),
+          save: showBinding(bindings?.save),
+          release: showBinding(bindings?.release),
+        }}
+      />
+
+      <ErrorSummary
+        formId={formId}
+        errors={formState.errors}
+        labels={arrestLabels}
+        other={unplaced}
+        submitCount={failedSubmits}
+      />
+
+      <div className={styles.layout}>
+        <div className={styles.column}>
+          <Form id={formId} label="Arrest" onSubmit={(e) => void submit(e)} className={styles.column}>
+            <section className={styles.card} aria-labelledby="arrest-sec-details">
+              <h2 id="arrest-sec-details" className={styles.cardTitle}>
+                Details
+              </h2>
+              <div className={styles.grid}>
+                <FormTextField
+                  formId={formId}
+                  control={control}
+                  name="arrestNum"
+                  label="Arrest number"
+                  isReadOnly={!editing}
+                  maxLength={50}
+                  mono
+                  description={editing ? 'A cleared number is not generated again.' : undefined}
+                />
+                {editing ? (
+                  <FormTextField
+                    formId={formId}
+                    control={control}
+                    name="arrestedAt"
+                    label="Arrested at"
+                    type="datetime-local"
+                    isRequired={!arrest.arrestedAtTimeUnknown}
+                    description={
+                      arrest.arrestedAtTimeUnknown
+                        ? `Recorded as ${formatWallDate(arrest.arrestedAt)}, time of day unknown. Leave it empty to keep that; a new date needs a time, which is then recorded as the time of arrest. In ${zone}.`
+                        : `On the clock in ${zone}. Recorded as ${arrestedAtText}.`
+                    }
+                  />
+                ) : (
+                  <TextField
+                    label="Arrested at"
+                    value={arrestedAtText}
+                    isReadOnly
+                    description={arrest.arrestedAtTimeUnknown ? 'Date only; time of day unknown.' : undefined}
+                  />
+                )}
+                {askChoice && <ChoiceField control={control} />}
+                <PicklistField
+                  formId={formId}
+                  control={control}
+                  name="arrestTypeId"
+                  label="Arrest type"
+                  picklist={ArrestPicklists.arrestType}
+                  isReadOnly={!editing}
+                  loadedId={baseline.arrestTypeId}
+                  isRequired={arrestTypeRequired}
+                />
+              </div>
+              {/* A record type the user cannot read is not shown at all, not as "None": that would be a false
+                  statement about the arrest (the rule for every screen, 2026-11-26). */}
+              <dl className={styles.facts}>
+                {can.names && (
+                  <>
+                    <dt>Arrestee</dt>
+                    <dd>
+                      {arrest.nameId ? (
+                        <Link to="/names/$nameId" params={{ nameId: arrest.nameId }}>
+                          {arrest.suspectName ?? `Name #${arrest.nameRecordNumber ?? ''}`}
+                        </Link>
+                      ) : (
+                        'None linked'
+                      )}
+                    </dd>
+                  </>
+                )}
+                {can.incidents && (
+                  <>
+                    <dt>Primary incident</dt>
+                    <dd>
+                      {arrest.primaryIncidentId ? (
+                        <Link to="/incidents/$incidentId" params={{ incidentId: arrest.primaryIncidentId }}>
+                          {arrest.primaryIncidentNum || `Incident ${arrest.primaryIncidentRecordNumber ?? ''}`}
+                        </Link>
+                      ) : (
+                        'None'
+                      )}
+                    </dd>
+                  </>
+                )}
+                {can.locations && (
+                  <>
+                    <dt>Location</dt>
+                    <dd>
+                      {arrest.locationId ? (
+                        <Link to="/locations/$locationId" params={{ locationId: arrest.locationId }}>
+                          The arrest location
+                        </Link>
+                      ) : (
+                        'None'
+                      )}
+                    </dd>
+                  </>
+                )}
+              </dl>
+              <p className={styles.asideNote}>
+                To change the arrestee, the primary incident or the location for now, use{' '}
+                <a href={classic}>the classic view</a>.
+              </p>
+            </section>
+
+            <SnapshotSection
+              formId={formId}
+              control={control}
+              isReadOnly={!editing}
+              loaded={baseline}
+              snapshot={snapshot}
+              arrestedOn={typed && resolveLocal(typed, zone) ? typed : arrest.arrestedAt}
+              name={{ id: arrest.nameId, recordNumber: arrest.nameRecordNumber }}
+              lastCopied={lastCopied}
+              canReadNames={can.names}
+              canReadLocations={can.locations}
+            />
+          </Form>
+          {can.charges && <ChargesSection arrest={arrest} classicHref={classic} time={time} />}
+          {can.incidents && <IncidentsSection arrest={arrest} classicHref={classic} time={time} />}
+          {can.narratives && <NarrativesSection arrest={arrest} classicHref={classic} time={time} />}
+        </div>
+
+        <aside className={styles.card} aria-labelledby="arrest-facts-title">
+          <h2 id="arrest-facts-title" className={styles.cardTitle}>
+            Record
+          </h2>
+          <dl className={styles.facts}>
+            <dt>Record #</dt>
+            <dd className={styles.mono}>{arrest.recordNumber}</dd>
+            <dt>Status</dt>
+            <dd>
+              {arrest.status}
+              {arrest.isFinalized ? ', final' : ''}
+            </dd>
+            <dt>Created</dt>
+            <dd>
+              {when(arrest.createdAtUtc)}
+              {who(arrest.createdBy) && <span className={styles.by}> by {who(arrest.createdBy)}</span>}
+            </dd>
+            {modifiedBy && (
+              <>
+                <dt>Updated</dt>
+                <dd>
+                  {when(arrest.updatedAtUtc)}
+                  <span className={styles.by}> by {modifiedBy}</span>
+                </dd>
+              </>
+            )}
+          </dl>
+          {mayWrite && (
+            <p className={styles.asideNote}>
+              To open, finalize, close, archive or delete this arrest, or to copy the arrestee&rsquo;s details from the
+              name record again, use <a href={classic}>the classic view</a>. Mugshots are managed there too.
+            </p>
+          )}
+        </aside>
+      </div>
+
+      <ConfirmDialog
+        isOpen={confirmBlankNumber}
+        title="Save without an arrest number?"
+        confirmLabel="Save without a number"
+        onCancel={() => setConfirmBlankNumber(false)}
+        onConfirm={() => {
+          setConfirmBlankNumber(false);
+          void save(form.getValues());
+        }}
+      >
+        This arrest will have no arrest number. A blank number is generated only when an arrest is created.
+      </ConfirmDialog>
+      <ConfirmDialog
+        isOpen={confirmRelease}
+        title="Discard your changes?"
+        confirmLabel="Discard and release"
+        onCancel={() => setConfirmRelease(false)}
+        onConfirm={() => {
+          setConfirmRelease(false);
+          showNewest();
+          void lock.stopEditing();
+        }}
+      >
+        Releasing the lock without saving loses the changes you made.
+      </ConfirmDialog>
+      <ConfirmDialog
+        isOpen={blocker.status === 'blocked'}
+        title="Leave without saving?"
+        confirmLabel="Leave"
+        onCancel={() => blocker.reset?.()}
+        onConfirm={() => blocker.proceed?.()}
+      >
+        You have unsaved changes to this arrest. Leaving discards them and releases the lock.
+      </ConfirmDialog>
+    </>
+  );
+}
+
+/** "Which 1:30?": the two times a repeated hour has, when the agency asks (AmbiguousLocalTime = Ask). */
+function ChoiceField({ control }: { control: Control<ArrestFormValues> }) {
+  const { field, fieldState } = useController({ name: 'arrestedAtChoice', control });
+  return (
+    <SelectField
+      id={fieldId(formId, 'arrestedAtChoice')}
+      label="This time happened twice. Which one?"
+      isRequired
+      options={arrestedAtChoices}
+      selectedKey={field.value ?? ''}
+      placeholder="Choose"
+      onSelectionChange={(key) => {
+        field.onChange(key || undefined);
+        field.onBlur();
+      }}
+      error={fieldState.error?.message}
+      description="The clocks went back that night, so this hour came twice."
+    />
+  );
+}
+
+/** As the Blazor RecordNotFound: say so, and lead back to the list. */
+function ArrestNotFound() {
+  useEffect(() => {
+    document.title = 'Arrest not found — Authority Records';
+  }, []);
+  return (
+    <>
+      <PageHeader
+        eyebrow="Arrests"
+        title="Arrest not found"
+        meta="There is no arrest at this address, or it is not in your agency."
+      />
+      <Link to="/arrests" search={{}}>
+        Back to arrests
+      </Link>
+    </>
+  );
+}
