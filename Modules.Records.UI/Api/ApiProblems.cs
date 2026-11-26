@@ -143,6 +143,9 @@ public static class ApiProblems
         DbUpdateConcurrencyException => Problem(StatusCodes.Status409Conflict, ConcurrencyCode, "Changed by someone else",
             "The record was changed by another user since you read it. Read it again and reapply your change."),
 
+        // A save sent with an expectedVersion older than the record's (1.25 PR 5): the same answer as above.
+        RecordVersionConflictException stale => Problem(StatusCodes.Status409Conflict, ConcurrencyCode, "Changed by someone else", stale.Message),
+
         PossibleDuplicateNameException duplicate => PossibleDuplicate(duplicate),
 
         DomainException domain when IsLockConflict(domain) =>
