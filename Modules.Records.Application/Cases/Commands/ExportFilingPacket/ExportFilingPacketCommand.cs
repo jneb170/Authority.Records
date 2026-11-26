@@ -16,7 +16,7 @@ namespace Modules.Records.Application.Cases.Commands.ExportFilingPacket;
 /// </summary>
 /// <param name="DisclosureNumber">Which disclosure's packet; null for a draft's preview.</param>
 [RequiresPermission(Permissions.CaseWork)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CaseFiling, SubjectKey = nameof(FilingId))]
 public sealed record ExportFilingPacketCommand(Guid FilingId, int? DisclosureNumber) : IRequest<FilingPacket>;
 
 public sealed class ExportFilingPacketValidator : AbstractValidator<ExportFilingPacketCommand>

@@ -21,7 +21,7 @@ namespace Modules.Records.Application.Cases.Commands.FileCase;
 /// <param name="Method">How it was delivered: one of <see cref="CaseFilings.Methods"/>.</param>
 /// <param name="ProsecutorCaseNumber">The prosecutor's intake or cause number, when given at filing.</param>
 [RequiresPermission(Permissions.CaseWork)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CaseFiling, SubjectKey = nameof(FilingId))]
 public sealed record FileCaseCommand(
     Guid FilingId,
     string Method,

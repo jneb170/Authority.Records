@@ -17,7 +17,7 @@ namespace Modules.Records.Application.Cases.Commands.DiscloseToProsecutor;
 /// for the case's primary investigator, or a supervisor or admin. Returns the disclosure number.
 /// </summary>
 [RequiresPermission(Permissions.CaseWork)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CaseFiling, SubjectKey = nameof(FilingId))]
 public sealed record DiscloseToProsecutorCommand(Guid FilingId, bool Certified) : IRequest<int>, IRateLimitedCommand;
 
 public sealed class DiscloseToProsecutorValidator : AbstractValidator<DiscloseToProsecutorCommand>

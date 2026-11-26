@@ -27,9 +27,16 @@ public static class AuditSubjects
     public const string User = "User";
     public const string Role = "Role";
 
+    /// <summary>A prosecutor filing of a case (its packet, disclosures and filing), by its id.</summary>
+    public const string CaseFiling = "CaseFiling";
+
+    /// <summary>A merge of two names, by its id, which an unmerge reverses.</summary>
+    public const string NameMerge = "NameMerge";
+
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
         Incident, Arrest, Citation, Name, Location, Narrative, Case, Mugshot, Involvement, Charge, User, Role,
+        CaseFiling, NameMerge,
     };
 
     /// <summary>
