@@ -70,6 +70,7 @@ Check the current state before assuming; the project is growing. At the time of 
 |---|---|
 | Master Name Index | `Name` aggregate (`Modules.Records.Domain/Entities/Name.cs`), `NameTypes` (person or business), UI under `Modules.Records.UI/Pages/Names` |
 | Master Location Index | `Location` aggregate, shared across agencies in a jurisdiction; location settings and display formats in admin pages |
+| Master Property Index | `PropertyItem` aggregate (roadmap 1.10, `Documents/specs/1.10-property-index.md`): NIBRS description and NCIC codes stored as codes, serial and owner-applied numbers normalised with a coded serial state, matching and cross-reference on entry (`PropertyMatcher`), items that cannot be told apart kept to their agency. No screen yet (React, after the front-end shell); property on reports follows |
 | Incident report | `Incident` aggregate, lifecycle Draft, Open, Closed, Archived; page-level saves via `SaveIncidentPage` |
 | Persons on reports | `NameInvolvement` (role, sequence number, `ReportPersonSnapshot` copy of the person, statement taken, estimated age, description at the time); persons section on the incident page, which also lists linked arrests' and citations' people live |
 | Arrest | `Arrest` aggregate with `ArrestNameSnapshot` (the as-of-arrest copy of the person) and `ArrestChargeLink` |

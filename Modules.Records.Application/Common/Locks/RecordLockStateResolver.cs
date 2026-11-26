@@ -44,6 +44,8 @@ internal sealed class RecordLockStateResolver(IApplicationDbContextFactory dbFac
         // The paged list queries (issue #130): only the rows on the page are checked.
         typeof(PagedResult<IncidentDto>), typeof(PagedResult<ArrestDto>), typeof(PagedResult<CitationDto>),
         typeof(PagedResult<NameDto>), typeof(PagedResult<LocationDto>), typeof(PagedResult<NarrativeDto>),
+        // The property index's list and serial search (roadmap 1.10).
+        typeof(PagedResult<PropertyItemListItemDto>),
     ];
 
     /// <summary>True when a query response of this declared type carries record lock state.</summary>
@@ -96,6 +98,47 @@ internal sealed class RecordLockStateResolver(IApplicationDbContextFactory dbFac
 
     public async Task<PagedResult<NarrativeDto>> ApplyAsync(PagedResult<NarrativeDto> page, CancellationToken ct) =>
         page with { Items = await ApplyAsync(page.Items, ct) };
+
+    /// <summary>
+    /// Property items are shared by the jurisdiction's agencies, so each lock is judged by its holder's
+    /// agency's timeout (<c>LockedByAgencyId</c>), as the property lock commands judge it, not the viewer's.
+    /// </summary>
+    public async Task<PagedResult<PropertyItemListItemDto>> ApplyAsync(PagedResult<PropertyItemListItemDto> page, CancellationToken ct)
+    {
+        var lockedIds = page.Items.Where(d => d.IsLocked).Select(d => d.Id).Distinct().ToList();
+        if (lockedIds.Count == 0)
+            return page;
+
+        await using var lease = dbFactory.Create();
+        var db = lease.Context;
+        var locks = await db.PropertyItems
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(p => lockedIds.Contains(p.Id))
+            .Select(p => new { p.Id, p.LockedByUserId, p.LockedAtUtc, p.LockedByAgencyId })
+            .ToDictionaryAsync(p => p.Id, ct);
+
+        var viewer = ViewerAgencyId();
+        var timeouts = new Dictionary<Guid, TimeSpan>();
+        var now = DateTime.UtcNow;
+        var items = new List<PropertyItemListItemDto>(page.Items.Count);
+        foreach (var dto in page.Items)
+        {
+            if (!dto.IsLocked || !locks.TryGetValue(dto.Id, out var row))
+            {
+                items.Add(dto);
+                continue;
+            }
+
+            var agency = row.LockedByAgencyId ?? viewer;
+            if (!timeouts.TryGetValue(agency, out var timeout))
+                timeouts[agency] = timeout = await LockTimeoutResolver.ResolveAsync(db, agency, ct);
+            var live = row.LockedByUserId.HasValue && LockTimeout.IsActive(row.LockedAtUtc, timeout, now);
+            items.Add(dto with { IsLocked = live });
+        }
+
+        return page with { Items = items };
+    }
 
     private async Task<IReadOnlyList<TDto>> ApplyAsync<TDto, TEntity>(
         IReadOnlyList<TDto> dtos,
