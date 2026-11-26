@@ -20,8 +20,10 @@ Each fact in the reference files carries one of three tags:
   (statutes.capitol.texas.gov) or on the Texas DPS site on 2026-11-22, unless the row gives
   a later date. Chapters read: Code of Criminal Procedure 2A, 5, 14, 15, 16, 17, 27, 39, 45A
   and 66; Penal Code 8, 12 and (on 2026-11-26, sections 38.01 and 38.02) 38; Transportation
-  Code 543; Family Code 51, 52 and 58. Only the sections cited in a V row were read, not
-  every section of those chapters.
+  Code 543; Family Code 51, 52 and 58; and, on 2026-11-26 for protective orders, Code of
+  Criminal Procedure 7B, 17.40, 17.49 and 17.292, Family Code 6.504, 82.011, 83, 85, 86, 88
+  and 261 subchapter F, Penal Code 25.07 and Government Code 411.042(b)(6). Only the
+  sections cited in a V row were read, not every section of those chapters.
 - **SC, search-confirmed**: the statement appeared in web search results quoting or
   summarising a named source in late 2026. The exact wording was not read.
 - **R, recalled**: from general knowledge, not confirmed. Treat as a lead.
@@ -60,7 +62,7 @@ district and county attorneys decide how the law applies.
 
 | You are working on | Read |
 |---|---|
-| Offense levels and courts; arrest, magistrate, probable cause, bail and release clocks; family violence holds and orders; filing and discovery | `references/statutes-and-deadlines.md` |
+| Offense levels and courts; arrest, magistrate, probable cause, bail and release clocks; family violence holds and orders; protective orders and magistrate's orders for emergency protection; filing and discovery | `references/statutes-and-deadlines.md` |
 | The DPS offense code list, the charge catalog, criminal history reporting, TRN and TRS, fingerprints, who reports what | `references/offense-codes-and-criminal-history.md` |
 | Citations in place of arrest, what a citation must contain, municipal court, and everything about juveniles | `references/citations-and-juveniles.md` |
 | How any of this maps onto the code today and what to build | `references/authority-records-mapping.md` |
