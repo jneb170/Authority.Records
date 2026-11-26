@@ -120,11 +120,13 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
             .IgnoreQueryFilters([QueryFilterNames.Agency])
             .Where(i => i.JurisdictionId == jurisdictionId && i.OwnerNameId == retiredId)
             .ToListAsync(cancellationToken);
+        var countOwners = _currentUser.HasPermission(Permissions.PropertyRead);
+        var readableReports = _db.Access.ReadableReportTypes;
         foreach (var involvement in owned)
         {
             involvement.MoveOwnerLink(retiredId, survivorId, merge.Id, null, userId);
             merge.Record(NameMergeEntryKinds.PropertyOwner, involvement.Id);
-            if (involvement.AgencyId == reviewerAgencyId && _currentUser.HasPermission(Permissions.PropertyRead))
+            if (involvement.AgencyId == reviewerAgencyId && countOwners && readableReports.Contains(involvement.OwnerType))
                 reportLinks++;
         }
 

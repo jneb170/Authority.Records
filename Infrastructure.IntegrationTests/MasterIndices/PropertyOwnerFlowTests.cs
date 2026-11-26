@@ -302,6 +302,37 @@ public sealed class PropertyOwnerFlowTests : MasterIndexHarness
         Assert.Contains(await Send(new GetNameLinksQuery(owner)), l => l.RecordType == NameLinkRecordTypes.PropertyOwner);
     }
 
+    [Fact]
+    public async Task OwnersOnAReportTypeTheUserCannotRead_AreNeitherSearchedNorCounted()
+    {
+        ActAs(UserA, AgencyA);
+        var owner = await CreateNameAsync("Reyes", "Ana");
+        var other = await CreateNameAsync("Okafor", "Chidi");
+        var laptop = await ItemAsync(Laptop());
+        await StolenAsync(await CreateIncidentAsync(), laptop, owner);
+        long ownerNumber, otherNumber;
+        await using (var db = CreateDb())
+        {
+            ownerNumber = await db.Names.Where(n => n.Id == owner).Select(n => n.RecordNumber).SingleAsync();
+            otherNumber = await db.Names.Where(n => n.Id == other).Select(n => n.RecordNumber).SingleAsync();
+        }
+
+        // Property read, but no incident read: the incident's owner fact is not theirs to see.
+        ActWith(Modules.Records.Application.Abstractions.Permissions.All
+            .Where(p => p != Modules.Records.Application.Abstractions.Permissions.IncidentRead).ToHashSet());
+        Assert.Empty((await Send(new GetPropertyItemsPageQuery(OwnerNameId: owner))).Items);
+        var preview = (await Send(new GetNameMergePreviewQuery(ownerNumber, otherNumber)))!;
+        Assert.Equal(0, preview.First.Involvements + preview.Second.Involvements);
+
+        // Nor without name read: the owner is a name record.
+        ActWith(Modules.Records.Application.Abstractions.Permissions.All
+            .Where(p => p != Modules.Records.Application.Abstractions.Permissions.NameRead).ToHashSet());
+        Assert.Empty((await Send(new GetPropertyItemsPageQuery(OwnerNameId: owner))).Items);
+
+        ActWith(null);
+        Assert.Equal(laptop, Assert.Single((await Send(new GetPropertyItemsPageQuery(OwnerNameId: owner))).Items).Id);
+    }
+
     private async Task<Guid?> OwnerOfAsync(Guid involvementId)
     {
         await using var db = CreateDb();

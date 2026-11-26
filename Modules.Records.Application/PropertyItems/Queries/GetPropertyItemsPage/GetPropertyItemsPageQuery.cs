@@ -103,9 +103,13 @@ public sealed class GetPropertyItemsPageHandler
             query = query.Where(r => r.Description != null && r.Description.ToLower().Contains(text));
         if (request.OwnerNameId is { } owner)
         {
-            // Through the agency filter: only the caller's agency's reports say who owns what.
+            // Through the agency filter: only the caller's agency's reports say who owns what, and only
+            // the report types the caller can read (a report they cannot read tells them nothing), and
+            // none at all for a caller who cannot read names, since the owner is a name record.
+            var access = _dbContext.Access;
+            var readable = access.CanReadNames ? access.ReadableReportTypes : [];
             var owned = _dbContext.PropertyInvolvements.AsNoTracking()
-                .Where(x => x.OwnerNameId == owner)
+                .Where(x => x.OwnerNameId == owner && readable.Contains(x.OwnerType))
                 .Select(x => x.PropertyItemId);
             query = query.Where(r => owned.Contains(r.Id));
         }

@@ -86,9 +86,14 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
             .CountAsync(cancellationToken);
         // Owners of property on reports are report involvements too, and the merge moves them (D11).
         // The agency filter keeps the count to the reviewer's agency, like the others.
-        // Not counted without property read: a count of a record type the user cannot read is not shown.
+        // Not counted without property read, nor on a report type the reviewer cannot read: a count of a
+        // record type the user cannot read is not shown.
         if (_currentUser.HasPermission(Permissions.PropertyRead))
-            involvements += await _db.PropertyInvolvements.CountAsync(p => p.OwnerNameId == name.Id, cancellationToken);
+        {
+            var readable = access.ReadableReportTypes;
+            involvements += await _db.PropertyInvolvements
+                .CountAsync(p => p.OwnerNameId == name.Id && readable.Contains(p.OwnerType), cancellationToken);
+        }
         var nibrsSegments = await _db.Incidents
             .WhereVisibleTo(access)
             .Where(i => i.Victims.Any(v => v.NameId == name.Id) || i.Offenders.Any(o => o.NameId == name.Id))
