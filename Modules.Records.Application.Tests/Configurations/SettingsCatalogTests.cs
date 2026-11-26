@@ -181,7 +181,7 @@ public sealed class SettingsCatalogTests
 
     public static TheoryData<string, string?> StoredValues() => new()
     {
-        { ConfigurationKeys.AgencyState, null }, { ConfigurationKeys.AgencyState, "ok" }, { ConfigurationKeys.AgencyState, "ZZ" },
+        { ConfigurationKeys.AgencyState, null }, { ConfigurationKeys.AgencyState, "co" }, { ConfigurationKeys.AgencyState, " ok " }, { ConfigurationKeys.AgencyState, "ZZ" },
         { ConfigurationKeys.AdultCriminalAge, null }, { ConfigurationKeys.AdultCriminalAge, "18" }, { ConfigurationKeys.AdultCriminalAge, "16" }, { ConfigurationKeys.AdultCriminalAge, "40" },
         { ConfigurationKeys.CaseFilingDisclosureLaw, null }, { ConfigurationKeys.CaseFilingDisclosureLaw, " Rule 16 " }, { ConfigurationKeys.CaseFilingDisclosureLaw, "  " },
         { ConfigurationKeys.LockTimeoutSeconds, null }, { ConfigurationKeys.LockTimeoutSeconds, "900" }, { ConfigurationKeys.LockTimeoutSeconds, "30" }, { ConfigurationKeys.LockTimeoutSeconds, "-5" },
@@ -234,8 +234,6 @@ public sealed class SettingsCatalogTests
         await using var db = RecordPageSaveTestDbContextFactory.Create();
         var agencyId = Guid.NewGuid();
         var state = StateProfile.Texas;
-        if (key == ConfigurationKeys.AgencyState && stored == "ok")
-            stored = "co";
         var settingKey = key.Split('@')[0];
         if (stored is not null)
         {
@@ -455,8 +453,21 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.LockTakeoverRoles, "admin, supervisor")]
     [InlineData(ConfigurationKeys.IncidentRequiredFields, "narrative,occurredon,location")]
     [InlineData(ConfigurationKeys.CitationIssueRequiredFields, "officeridentifier;violationstatute")]
+    [InlineData(ConfigurationKeys.MapStartCoordinates, " 39.82830, -98.5795 ")]
+    [InlineData(ConfigurationKeys.IncidentFormat, " yyyy-xxxxxx ")]
     public void The_default_written_another_way_counts_as_the_default(string key, string stored)
         => Assert.True(SettingsCatalog.Get(key).IsDefault(stored, StateProfile.Texas));
+
+    [Theory]
+    [InlineData(ConfigurationKeys.LockTakeoverRoles, "Admin")]
+    [InlineData(ConfigurationKeys.LockTakeoverRoles, "Supervisor,Admin,Records")]
+    [InlineData(ConfigurationKeys.LockTakeoverRoles, "None")]
+    [InlineData(ConfigurationKeys.IncidentRequiredFields, "OccurredOn,Location")]
+    [InlineData(ConfigurationKeys.CitationIssueRequiredFields, "ViolationStatute,OfficerIdentifier,VehiclePlate")]
+    [InlineData(ConfigurationKeys.IncidentDuplicateWindowMinutes, "61")]
+    [InlineData(ConfigurationKeys.MapStartCoordinates, "39.8283,-98.5796")]
+    public void A_different_value_is_not_the_default(string key, string stored)
+        => Assert.False(SettingsCatalog.Get(key).IsDefault(stored, StateProfile.Texas));
 
     [Fact]
     public async Task Saving_the_state_the_agency_already_has_is_not_refused()

@@ -34,7 +34,7 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
         RuleFor(x => x.Key)
             .Must(key => SettingsCatalog.Find(key) is not null)
             .When(x => !string.IsNullOrEmpty(x.Key))
-            .WithMessage(x => $"{x.Key} is not a setting. The settings page lists every setting an agency can change.");
+            .WithMessage(x => $"{x.Key} is not a setting. Every setting an agency can change is declared in the settings catalog (GET /api/v1/configuration/settings once it is built; SettingsCatalog in the code).");
 
         RuleFor(x => x.Key)
             .Must(key => SettingsCatalog.Find(key)?.Scope != SettingScope.System)

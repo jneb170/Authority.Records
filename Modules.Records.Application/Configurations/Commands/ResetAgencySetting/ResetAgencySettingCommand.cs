@@ -22,7 +22,7 @@ public sealed class ResetAgencySettingCommandValidator : AbstractValidator<Reset
     {
         RuleFor(x => x.Key)
             .Must(key => SettingsCatalog.Find(key) is { Scope: SettingScope.Agency })
-            .WithMessage(x => $"{x.Key} is not a setting. The settings page lists every setting an agency can change.");
+            .WithMessage(x => $"{x.Key} is not a setting. Every setting an agency can change is declared in the settings catalog (GET /api/v1/configuration/settings once it is built; SettingsCatalog in the code).");
 
         RuleFor(x => x.Key)
             .Must(key => !SettingsCatalog.RequiredKeys.Contains(key))

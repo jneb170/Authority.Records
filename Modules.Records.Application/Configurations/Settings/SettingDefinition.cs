@@ -87,7 +87,11 @@ public sealed record SettingDefinition
     /// </summary>
     public Func<string?, StateProfile, string?>? ResolveWith { get; init; }
 
-    /// <summary>The stored form of a value (trimmed, "tx" as "TX", a Windows zone as its IANA id).</summary>
+    /// <summary>
+    /// The stored form of a value: trimmed; a whole number in plain form ("060" as "60"); a code list with proper-case
+    /// codes and no duplicates (the incident and citation lists in code order, "None" when empty); coordinates written
+    /// plainly; "tx" as "TX"; a Windows zone as its IANA id. Readers parse every one of these the same as before.
+    /// </summary>
     public Func<string, string> ToCanonical { get; init; } = v => v;
 
     /// <summary>Can be changed but never unset: an unset value would silently fall back to Texas or Central time (#125).</summary>

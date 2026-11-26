@@ -473,8 +473,8 @@ public static class SettingsCatalog
                 var floor = ctx.State.MinimumCitationDaysToAppearance;
                 return int.TryParse(v.Trim(), out var days) && days < floor
                     ? $"CitationMinimumDaysToAppearance must be at least {floor} days for an agency in {ctx.State.Name}. " +
-                      (ctx.State.IsTexas
-                          ? $"Texas sets {floor} days as the minimum for a traffic notice to appear (Transportation Code sec. 543.006(a))."
+                      (ctx.State.MinimumCitationDaysToAppearanceAuthority is { } law
+                          ? $"{ctx.State.Name} sets {floor} days as the minimum for a traffic notice to appear ({law})."
                           : $"{ctx.State.Name} law sets that minimum.")
                     : null;
             },
@@ -518,7 +518,7 @@ public static class SettingsCatalog
             Description = "Latitude and longitude, in decimal degrees, the location map opens on, for example 30.2672,-97.7431.",
             Kind = SettingKind.Coordinates,
             DefaultFor = _ => ConfigurationKeys.DefaultMapStartCoordinates,
-            ToCanonical = Trim,
+            ToCanonical = MapCoordinates.Canonical,
             Check = v => MapCoordinates.IsValid(v) ? null
                 : "MapStartCoordinates must be latitude,longitude in decimal degrees, latitude -90 to 90 and longitude -180 to 180, for example 30.2672,-97.7431.",
             // The map pages use any two numbers that parse.
@@ -557,6 +557,8 @@ public static class SettingsCatalog
                       "zero-padded to its length. The year is required because the sequence restarts every year. Existing numbers never change.",
         Kind = SettingKind.NumberFormat,
         DefaultFor = _ => defaultFormat,
+        // Surrounding spaces would be written into every number (" 2026-000001").
+        ToCanonical = Trim,
         Check = FormatCheck(key),
         // The number generators use the stored format as it is.
         ResolveWith = (stored, _state) => stored ?? defaultFormat,
