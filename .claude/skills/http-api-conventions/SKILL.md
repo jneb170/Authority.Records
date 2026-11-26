@@ -243,7 +243,7 @@ between (1.25 PR 5).
   page offers a transition or a delete only while the user edits the record, the command
   refuses it under another user's live lock (`RecordLockRules.EnsureNotBeingEditedByAnother`,
   `record.locked`): incidents' open and close, every arrest transition and delete, a
-  name's or location's delete, an arrest's archive (which also needs a final arrest,
+  name's, location's or narrative's delete, an arrest's archive (which also needs a final arrest,
   `arrest.archive.not-final`). Do not ask for the caller's own lock
   where the record's state leaves none to take: a closed arrest cannot be locked, so an
   archive that needed the lock became impossible once the closer's lock lapsed (1.25 PR 6).
