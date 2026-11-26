@@ -102,6 +102,29 @@ public sealed class RecordOutputLogTests : IDisposable
     }
 
     [Fact]
+    public async Task A_new_year_in_the_agencys_zone_starts_again_at_one()
+    {
+        var chicago = new FixedZone(TimeZoneInfo.FindSystemTimeZoneById("America/Chicago"));
+        async Task<RecordOutputLog.Reservation> ReserveAt(string utc)
+        {
+            await using var db = CreateContext();
+            var clock = new FixedClock(DateTimeOffset.Parse(utc, System.Globalization.CultureInfo.InvariantCulture));
+            return await new RecordOutputLog(db, _tenant, chicago, clock).ReserveAsync(CancellationToken.None);
+        }
+
+        var first = await ReserveAt("2026-12-31T20:00:00Z");
+        var second = await ReserveAt("2027-01-01T05:59:00Z"); // still 31 December in Chicago
+        var newYear = await ReserveAt("2027-01-01T06:00:00Z");
+        var after = await ReserveAt("2027-01-02T12:00:00Z");
+
+        Assert.Equal((2026, 1), (first.Year, first.Number));
+        Assert.Equal((2026, 2), (second.Year, second.Number));
+        Assert.Equal((2027, 1), (newYear.Year, newYear.Number));
+        Assert.Equal((2027, 2), (after.Year, after.Number));
+        Assert.Equal("P-2027-000001", newYear.DisplayNumber);
+    }
+
+    [Fact]
     public async Task An_export_and_a_refused_export_are_audited_with_their_counts()
     {
         await using (var db = CreateContext())
@@ -146,8 +169,13 @@ public sealed class RecordOutputLogTests : IDisposable
 
         await using (var db = CreateContext())
         {
-            await db.Database.ExecuteSqlRawAsync(RecordsPrintGrant.Sqlite);
-            await db.Database.ExecuteSqlRawAsync(RecordsPrintGrant.Sqlite); // idempotent
+            // As the migration runs it, twice over: the second run changes and audits nothing.
+            for (var run = 0; run < 2; run++)
+            {
+                // ExecuteSqlRaw formats its text; migrationBuilder.Sql does not, so escape the JSON braces here only.
+                await db.Database.ExecuteSqlRawAsync(RecordsPrintGrant.SqliteAudit.Replace("{", "{{").Replace("}", "}}"));
+                await db.Database.ExecuteSqlRawAsync(RecordsPrintGrant.Sqlite);
+            }
         }
 
         await using var read = CreateContext();
@@ -159,6 +187,22 @@ public sealed class RecordOutputLogTests : IDisposable
         Assert.DoesNotContain(Permissions.RecordsPrint, Held(RoleNames.Dispatcher));
         Assert.Single(Held(RoleNames.Records), Permissions.RecordsPrint);
         Assert.False(roles[RoleNames.Analyst].IsCustomized); // follows the default, untouched
+
+        // One system-attributed audit row for the one role the grant changed, readable like a Roles page change.
+        // (The setup's own edits are audited too, under the user who made them; the migration's rows name no user.)
+        var audit = Assert.Single(await read.AuditLogReadModels.IgnoreQueryFilters()
+            .Where(a => a.ActionType == "PermissionsChanged" && a.UserId == null).ToListAsync());
+        Assert.Equal(roles[RoleNames.Officer].Id, audit.AggregateId);
+        Assert.Equal(AgencyA, audit.AgencyId);
+        Assert.Equal(Jurisdiction, audit.JurisdictionId);
+        Assert.Equal("Role", audit.RecordType);
+        Assert.Equal("AgencyRolePermissionsChanged", audit.EventType);
+        Assert.Equal("System", audit.UserDisplayName);
+        Assert.StartsWith("Role Officer changed: added records.print.", audit.Message);
+        Assert.Contains("\"Added\":[\"records.print\"]", audit.Payload);
+        Assert.True((DateTime.UtcNow - audit.OccurredOnUtc).Duration() < TimeSpan.FromMinutes(5));
+        Assert.NotEqual(Guid.Empty, audit.Id);
+        Assert.NotEqual(audit.Id, audit.EventId);
     }
 
     [Fact]
@@ -214,6 +258,9 @@ public sealed class RecordOutputLogTests : IDisposable
                 new AgencyConfiguration(Jurisdiction, AgencyA, ConfigurationKeys.PrintHeaderText, "City of Example Police Department"),
                 new AgencyConfiguration(Jurisdiction, AgencyA, ConfigurationKeys.IncidentPrintSections, "persons,case"),
                 new AgencyConfiguration(Jurisdiction, AgencyA, ConfigurationKeys.ExportMaxRows, "2500"),
+                new AgencyConfiguration(Jurisdiction, AgencyA, ConfigurationKeys.PrintMarking, "Dissemination is logged."),
+                new AgencyConfiguration(Jurisdiction, AgencyA, ConfigurationKeys.ArrestPrintSections, "none"),
+                new AgencyConfiguration(Jurisdiction, AgencyA, ConfigurationKeys.CasePrintSections, "tasks,filings"),
                 new AgencyConfiguration(Jurisdiction, AgencyB, ConfigurationKeys.ExportMaxRows, "100"));
             await db.SaveChangesAsync();
         }
@@ -222,7 +269,9 @@ public sealed class RecordOutputLogTests : IDisposable
         var chosen = await PrintSettings.ReadAsync(read, new Directory("Example PD"), AgencyA, default);
         Assert.Equal("City of Example Police Department", chosen.HeaderText);
         Assert.Equal([PrintSections.Persons, PrintSections.Case], chosen.IncidentSections);
-        Assert.Equal(PrintSections.Arrest, chosen.ArrestSections);
+        Assert.Empty(chosen.ArrestSections);
+        Assert.Equal([PrintSections.Tasks, PrintSections.Filings], chosen.CaseSections);
+        Assert.Equal($"{ConfigurationKeys.PrintInternalCopyLine} Dissemination is logged.", chosen.Marking);
         Assert.Equal(2500, chosen.ExportMaxRows);
     }
 

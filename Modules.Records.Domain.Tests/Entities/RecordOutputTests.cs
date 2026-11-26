@@ -192,6 +192,7 @@ public sealed class PrintSectionsTests
     [InlineData("")]
     [InlineData("persons,photo")]
     [InlineData("front")]
+    [InlineData(" , ")]
     public void Unknown_or_blank_lists_are_refused(string value)
     {
         Assert.False(PrintSections.TryParse(value, PrintSections.Incident, out _, out var error));

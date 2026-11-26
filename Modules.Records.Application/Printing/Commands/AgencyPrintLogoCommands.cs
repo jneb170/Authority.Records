@@ -93,7 +93,23 @@ public sealed class SetAgencyPrintLogoHandler(
 
         // The change is committed: the old file goes whether or not the caller has since given up.
         if (previous is not null)
-            await storage.DeleteAsync(previous, CancellationToken.None);
+            await DeleteAfterCommitAsync(storage, previous);
+    }
+
+    /// <summary>
+    /// Deletes an image whose row no longer points at it. The change is committed and audited by now, so a storage
+    /// error must not turn it into a failure; the file is left behind (it is no longer reachable from any row).
+    /// </summary>
+    internal static async Task DeleteAfterCommitAsync(IMugshotStorageService storage, string key)
+    {
+        try
+        {
+            await storage.DeleteAsync(key, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Unreachable orphan; nothing for the caller to do.
+        }
     }
 
     internal static Guid AgencyOf(ITenantProvider tenant)
@@ -118,7 +134,7 @@ public sealed class RemoveAgencyPrintLogoHandler(
             return;
 
         await db.SaveChangesAsync(cancellationToken);
-        await storage.DeleteAsync(previous, CancellationToken.None);
+        await SetAgencyPrintLogoHandler.DeleteAfterCommitAsync(storage, previous);
     }
 }
 

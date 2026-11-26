@@ -84,6 +84,12 @@ public static class PrintSections
             chosen.Add(match);
         }
 
+        if (chosen.Count == 0)
+        {
+            error = $"Give a comma-separated list of {string.Join(", ", allowed)}, or {None}.";
+            return false;
+        }
+
         codes = allowed.Where(chosen.Contains).ToArray();
         return true;
     }

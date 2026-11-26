@@ -92,7 +92,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                 table: "RecordOutputs",
                 columns: new[] { "JurisdictionId", "AgencyId", "AtUtc" });
 
-            // 1.7: give records.print to edited roles that can read what they print today (see RecordsPrintGrant).
+            // 1.7: give records.print to edited roles that read records, auditing each one first (see RecordsPrintGrant).
+            migrationBuilder.Sql(RecordsPrintGrant.SqlServerAudit);
             migrationBuilder.Sql(RecordsPrintGrant.SqlServer);
         }
 
