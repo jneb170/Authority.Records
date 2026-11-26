@@ -29,8 +29,9 @@ namespace Infrastructure.IntegrationTests.Charges;
 /// <summary>
 /// Offense levels and citation eligibility in the charge catalog seed (<c>Documents/charges.tx.json</c>),
 /// checked against the Texas Penal Code and the DPS offense code list (version 20) on 2026-11-25,
-/// the specific fraud rows that replace the retired generic "Fraud" row and the Class C Failure to Identify
-/// row for refusal after arrest, PC 38.02(a), which has no DPS code (#210, checked 2026-11-26),
+/// the specific fraud rows that replace the retired generic "Fraud" row (#210, checked 2026-11-26), the two
+/// Class C Failure to Identify rows, for refusal after arrest, PC 38.02(a) (#210), and for a detained driver's
+/// refusal, PC 38.02(b-1) (owner's decision of 2026-11-26), neither of which has a DPS code,
 /// how an incident, arrest or citation keeps a retired row it carries but links none anew,
 /// and the state gate that keeps the Texas seed to Texas agencies.
 /// </summary>
@@ -68,10 +69,12 @@ public sealed class ChargeSeedLevelTests : IDisposable
     [InlineData("Disorderly Conduct", OffenseLevel.ClassCMisdemeanor, true)]        // PC 42.01(d)
     [InlineData("Credit Card or Debit Card Abuse", OffenseLevel.StateJailFelony, false)]                          // PC 32.31, DPS 26050014
     [InlineData("Fraudulent Use or Possession of Identifying Information (Fewer Than 5 Items)", OffenseLevel.StateJailFelony, false)] // PC 32.51(c)(1), DPS 26040042
-    // PC 38.02, read 2026-11-26 (#210): false information, (b), is Class B under (c)(2); refusal after a lawful
-    // arrest, (a), is Class C under (c)(1), and CCP 14.06(b) allows a citation for it.
+    // PC 38.02, read 2026-11-26: false information, (b), is Class B under (c)(2); refusal after a lawful arrest,
+    // (a), and a detained driver's refusal, (b-1), are Class C under (c)(1), and CCP 14.06(b) allows a citation
+    // for either.
     [InlineData("Failure to Identify", OffenseLevel.ClassBMisdemeanor, false)]
-    [InlineData("Failure to Identify (Refusal After Arrest)", OffenseLevel.ClassCMisdemeanor, true)]
+    [InlineData(RefusalAfterArrest, OffenseLevel.ClassCMisdemeanor, true)]
+    [InlineData(RefusalByDetainedDriver, OffenseLevel.ClassCMisdemeanor, true)]
     public async Task SeedFile_GivesTheStatutoryLevelAndCitationEligibility(
         string name, OffenseLevel level, bool citationEligible)
     {
@@ -109,45 +112,73 @@ public sealed class ChargeSeedLevelTests : IDisposable
         Assert.Equal(offense.GroupName, charge.NibrsGroup);
     }
 
-    [Fact]
-    public async Task SeedFile_GivesTheRefusalAfterArrestRow_ItsStatuteAndNibrsCode_AndNoDpsCode()
+    [Theory]
+    [InlineData(RefusalAfterArrest, "38.02(a)")]
+    [InlineData(RefusalByDetainedDriver, "38.02(b-1)")]
+    public async Task SeedFile_GivesEachRefusalRow_ItsStatuteAndNibrsCode_AndNoDpsCode(string name, string citation)
     {
         await SeedAsync(File.ReadAllText(SeedFilePath()));
 
         await using var db = NewDb();
-        var refusal = await db.Charges.SingleAsync(c => c.OffenseName == RefusalAfterArrest);
+        var refusal = await db.Charges.SingleAsync(c => c.OffenseName == name);
         Assert.True(refusal.IsActive);
-        Assert.Equal(("PC", "38.02(a)"), (refusal.StatuteCode, refusal.StatuteCitation));
-        // The DPS list has no code for it (its Class C codes are generic), and the owner chose no code over the
-        // generic 48999999 OBSTRUCT POLICE CLASS C (#210), so none is stored and none can print.
+        Assert.Equal(("PC", citation), (refusal.StatuteCode, refusal.StatuteCitation));
+        // The DPS list has no code for either (its Class C codes are generic), and the owner chose no code over the
+        // generic 48999999 OBSTRUCT POLICE CLASS C (#210 for (a), 2026-11-26 for (b-1)), so none is stored and none
+        // can print.
         Assert.Null(refusal.DpsOffenseCode);
         Assert.Null(refusal.DpsListVersion);
-        // 90Z, All Other Offenses: a Group B code, reported only on an arrest, like the Class B row's.
+        // 90Z, All Other Offenses: a Group B code, reported only on an arrest, like the Class B row's. The Texas UCR
+        // table maps the higher grades of both, 48990008 (38.02(d)(1)) and 48990031 (38.02(d-1)), to 90Z.
         Assert.Equal("90Z", refusal.UcrCode);
         var offense = NibrsOffenses.Find("90Z")!;
         Assert.Equal(offense.GroupName, refusal.NibrsGroup);
         Assert.Equal("Society", refusal.CrimeAgainst);
-
-        // The Class B row stays 90Z although the Texas UCR table maps the DPS false-information codes to "26A, 26C":
-        // the owner decided in #196 that those fraud codes need something of value obtained.
-        var classB = await db.Charges.SingleAsync(c => c.OffenseName == "Failure to Identify");
-        Assert.Equal(("90Z", "Group B", "Society"), (classB.UcrCode, classB.NibrsGroup, classB.CrimeAgainst));
-
-        // A search for the offense offers both rows, each with its own level, to tell them apart.
-        var offered = await SearchAsync(new SearchChargesQuery(Term: "Failure to Identify"));
-        Assert.Equal(
-            [("Failure to Identify", "Class B misdemeanor"), (RefusalAfterArrest, "Class C misdemeanor")],
-            offered.Select(c => (c.OffenseName, c.LevelLabel)).ToList());
-        Assert.Contains(await SearchAsync(new SearchChargesQuery(Term: "PC 38.02")), c => c.Id == refusal.Id);
     }
 
     [Fact]
-    public async Task RefusalAfterArrestRow_GoesOnACitation_WhichPrintsItsStatute()
+    public async Task SeedFile_OffersTheThreeFailureToIdentifyRows_EachWithItsOwnLevelAndStatute()
+    {
+        await SeedAsync(File.ReadAllText(SeedFilePath()));
+
+        // The Class B row stays 90Z although the Texas UCR table maps the DPS false-information codes to "26A, 26C":
+        // the owner decided in #196 that those fraud codes need something of value obtained. It also stands for the
+        // Class B grades of both refusals, (d)(1) and (d-1), which depend on facts shown at trial.
+        await using (var db = NewDb())
+        {
+            var classB = await db.Charges.SingleAsync(c => c.OffenseName == "Failure to Identify");
+            Assert.Equal(("90Z", "Group B", "Society"), (classB.UcrCode, classB.NibrsGroup, classB.CrimeAgainst));
+        }
+
+        // A search for the offense offers the three rows, told apart by name, level and statute.
+        var offered = await SearchAsync(new SearchChargesQuery(Term: "Failure to Identify"));
+        Assert.Equal(
+            [
+                ("Failure to Identify", "Class B misdemeanor", null, "90Z"),
+                (RefusalAfterArrest, "Class C misdemeanor", "PC 38.02(a)", "90Z"),
+                (RefusalByDetainedDriver, "Class C misdemeanor", "PC 38.02(b-1)", "90Z"),
+            ],
+            offered.Select(c => (c.OffenseName, c.LevelLabel, c.StatuteLabel, c.NibrsLabel)).ToList());
+        Assert.All(offered, c => Assert.Null(c.DpsOffenseCode));
+
+        // A statute search finds each by its own subsection, and both under the section.
+        Assert.Equal([RefusalAfterArrest, RefusalByDetainedDriver],
+            (await SearchAsync(new SearchChargesQuery(Term: "PC 38.02"))).Select(c => c.OffenseName).ToList());
+        Assert.Equal([RefusalAfterArrest],
+            (await SearchAsync(new SearchChargesQuery(Term: "PC 38.02(a)"))).Select(c => c.OffenseName).ToList());
+        Assert.Equal([RefusalByDetainedDriver],
+            (await SearchAsync(new SearchChargesQuery(Term: "PC 38.02(b-1)"))).Select(c => c.OffenseName).ToList());
+    }
+
+    [Theory]
+    [InlineData(RefusalAfterArrest, "PC 38.02(a)")]
+    [InlineData(RefusalByDetainedDriver, "PC 38.02(b-1)")]
+    public async Task RefusalRow_GoesOnACitation_WhichPrintsItsStatute(string name, string printed)
     {
         await SeedAsync(File.ReadAllText(SeedFilePath()));
         Guid refusalId;
         await using (var db = NewDb())
-            refusalId = (await db.Charges.SingleAsync(c => c.OffenseName == RefusalAfterArrest)).Id;
+            refusalId = (await db.Charges.SingleAsync(c => c.OffenseName == name)).Id;
         var citationId = await AddCitationAsync("CT-1");
 
         // The citation link takes it: an active Texas row that is eligible for citation use.
@@ -159,64 +190,95 @@ public sealed class ChargeSeedLevelTests : IDisposable
         // since the citation never prints a DPS code and this row has none.
         var statute = await new GetCitationChargeStatuteHandler(check, new TestTenantProvider(_jurisdictionId, _agencyId))
             .Handle(new GetCitationChargeStatuteQuery(citationId), CancellationToken.None);
-        Assert.Equal("PC 38.02(a)", statute?.Text);
+        Assert.Equal(printed, statute?.Text);
     }
 
-    [Fact]
-    public async Task Reseed_OfACatalogSeededBeforeTheRefusalRow_AddsIt_AndLeavesTheFailureToIdentifyRowAndItsLinksAlone()
+    /// <summary>
+    /// Catalogs seeded before a refusal row was added: before #210 added the row for refusal after arrest (neither
+    /// refusal row), and before the row for a detained driver's refusal (that one only).
+    /// </summary>
+    public static TheoryData<string[]> CatalogsSeededBeforeARefusalRow => new()
     {
-        // A catalog seeded from the file as it was before #210 added the refusal row, with the Class B row on an
-        // incident and an arrest.
-        var before = await SeedAsync(WithoutOffense(File.ReadAllText(SeedFilePath()), RefusalAfterArrest));
+        new[] { RefusalAfterArrest, RefusalByDetainedDriver },
+        new[] { RefusalByDetainedDriver },
+    };
+
+    [Theory]
+    [MemberData(nameof(CatalogsSeededBeforeARefusalRow))]
+    public async Task Reseed_OfACatalogSeededBeforeARefusalRow_AddsIt_AndLeavesTheFailureToIdentifyRowsAndTheirLinksAlone(string[] missing)
+    {
+        // A catalog seeded from the file as it was then, with each Failure to Identify row it has on an incident, an
+        // arrest and a citation.
+        var before = await SeedAsync(WithoutOffenses(File.ReadAllText(SeedFilePath()), missing));
         var incidentId = await AddIncidentAsync("INC-1");
         var arrestId = await AddArrestAsync(await AddNameAsync(), "A26-0001");
-        Charge original;
+        var citationId = await AddCitationAsync("CT-1");
+        List<Charge> originals;
         await using (var db = NewDb())
         {
-            Assert.False(await db.Charges.AnyAsync(c => c.OffenseName == RefusalAfterArrest));
-            original = await db.Charges.AsNoTracking().SingleAsync(c => c.OffenseName == "Failure to Identify");
-            db.IncidentChargeLinks.Add(new IncidentChargeLink(_jurisdictionId, incidentId, original.Id, Guid.NewGuid()));
-            db.ArrestChargeLinks.Add(new ArrestChargeLink(_jurisdictionId, arrestId, original.Id, Guid.NewGuid()));
+            Assert.False(await db.Charges.AnyAsync(c => missing.Contains(c.OffenseName)));
+            originals = await db.Charges.AsNoTracking().Where(c => c.OffenseName.StartsWith("Failure to Identify"))
+                .OrderBy(c => c.OffenseName).ToListAsync();
+            Assert.Equal(3 - missing.Length, originals.Count);
+            foreach (var original in originals)
+            {
+                db.IncidentChargeLinks.Add(new IncidentChargeLink(_jurisdictionId, incidentId, original.Id, Guid.NewGuid()));
+                db.ArrestChargeLinks.Add(new ArrestChargeLink(_jurisdictionId, arrestId, original.Id, Guid.NewGuid()));
+                if (original.IsCitationEligible)
+                    db.CitationChargeLinks.Add(new CitationChargeLink(_jurisdictionId, citationId, original.Id, Guid.NewGuid()));
+            }
             await db.SaveChangesAsync();
         }
+        var originalIds = originals.Select(c => c.Id).ToList();
 
         var reseeded = await SeedAsync(File.ReadAllText(SeedFilePath()));
 
-        // Only the refusal row is new; every row already there is matched, not inserted again.
-        Assert.Equal(1, reseeded.Inserted);
+        // Only the missing rows are new; every row already there is matched, not inserted again.
+        Assert.Equal(missing.Length, reseeded.Inserted);
         Assert.Equal(before.Inserted, reseeded.Updated);
         await using (var check = NewDb())
         {
-            var refusal = Assert.Single(await check.Charges.Where(c => c.OffenseName == RefusalAfterArrest).ToListAsync());
-            Assert.Equal(OffenseLevel.ClassCMisdemeanor, refusal.OffenseLevel);
-            Assert.NotEqual(original.Id, refusal.Id);
+            var added = await check.Charges.Where(c => missing.Contains(c.OffenseName)).ToListAsync();
+            Assert.Equal(missing.Order(), added.Select(c => c.OffenseName).Order());
+            Assert.All(added, c => Assert.Equal(
+                (OffenseLevel.ClassCMisdemeanor, true, "90Z", (string?)null), (c.OffenseLevel!.Value, c.IsCitationEligible, c.UcrCode, c.DpsOffenseCode)));
+            Assert.DoesNotContain(added, c => originalIds.Contains(c.Id));
 
-            // The Class B row is the same row, with the same name, level, codes and status.
-            var classB = Assert.Single(await check.Charges.Where(c => c.OffenseName == "Failure to Identify").ToListAsync());
-            Assert.Equal(original.Id, classB.Id);
-            Assert.Equal(
-                (original.OffenseLevel, original.ChargeLevel, original.StateClass, original.UcrCode, original.NibrsGroup, original.CrimeAgainst),
-                (classB.OffenseLevel, classB.ChargeLevel, classB.StateClass, classB.UcrCode, classB.NibrsGroup, classB.CrimeAgainst));
-            Assert.Equal(
-                (original.StatuteCode, original.StatuteCitation, original.DpsOffenseCode, original.IsCitationEligible, original.IsActive),
-                (classB.StatuteCode, classB.StatuteCitation, classB.DpsOffenseCode, classB.IsCitationEligible, classB.IsActive));
+            // Each row already there is the same row, with the same name, level, codes and status.
+            foreach (var original in originals)
+            {
+                var row = Assert.Single(await check.Charges.Where(c => c.OffenseName == original.OffenseName).ToListAsync());
+                Assert.Equal(original.Id, row.Id);
+                Assert.Equal(
+                    (original.OffenseLevel, original.ChargeLevel, original.StateClass, original.UcrCode, original.NibrsGroup, original.CrimeAgainst),
+                    (row.OffenseLevel, row.ChargeLevel, row.StateClass, row.UcrCode, row.NibrsGroup, row.CrimeAgainst));
+                Assert.Equal(
+                    (original.StatuteCode, original.StatuteCitation, original.DpsOffenseCode, original.IsCitationEligible, original.IsActive),
+                    (row.StatuteCode, row.StatuteCitation, row.DpsOffenseCode, row.IsCitationEligible, row.IsActive));
+            }
 
-            // Records charged with it still are, and with nothing else.
-            Assert.Equal([original.Id], await check.ArrestChargeLinks.Where(l => l.ArrestId == arrestId).Select(l => l.ChargeId).ToListAsync());
-            Assert.False(await check.ArrestChargeLinks.AnyAsync(l => l.ChargeId == refusal.Id));
-            Assert.False(await check.IncidentChargeLinks.AnyAsync(l => l.ChargeId == refusal.Id));
+            // Records charged with them still are, and with nothing else.
+            Assert.Equal(originalIds.Order(), (await check.ArrestChargeLinks.Where(l => l.ArrestId == arrestId).Select(l => l.ChargeId).ToListAsync()).Order());
+            Assert.Equal(
+                originals.Where(c => c.IsCitationEligible).Select(c => c.Id).Order(),
+                (await check.CitationChargeLinks.Where(l => l.CitationId == citationId).Select(l => l.ChargeId).ToListAsync()).Order());
+            var addedIds = added.Select(c => c.Id).ToList();
+            Assert.False(await check.IncidentChargeLinks.AnyAsync(l => addedIds.Contains(l.ChargeId)));
+            Assert.False(await check.ArrestChargeLinks.AnyAsync(l => addedIds.Contains(l.ChargeId)));
+            Assert.False(await check.CitationChargeLinks.AnyAsync(l => addedIds.Contains(l.ChargeId)));
         }
         await using (var db = NewDb())
         {
             var linked = await new GetChargesByIncidentHandler(db).Handle(new GetChargesByIncidentQuery(incidentId), CancellationToken.None);
-            var charge = Assert.Single(linked);
-            Assert.Equal((original.Id, "Failure to Identify"), (charge.ChargeId, charge.OffenseName));
+            Assert.Equal(
+                originals.Select(c => (c.Id, c.OffenseName)).Order(),
+                linked.Select(c => (c.ChargeId, c.OffenseName)).Order());
         }
 
         // A further re-seed adds nothing.
         Assert.Equal(0, (await SeedAsync(File.ReadAllText(SeedFilePath()))).Inserted);
         await using (var check = NewDb())
-            Assert.Equal(2, await check.Charges.CountAsync(c => c.OffenseName.StartsWith("Failure to Identify")));
+            Assert.Equal(3, await check.Charges.CountAsync(c => c.OffenseName.StartsWith("Failure to Identify")));
     }
 
     [Fact]
@@ -642,9 +704,10 @@ public sealed class ChargeSeedLevelTests : IDisposable
     private AppDbContext NewDb() => _provider.CreateScope().ServiceProvider.GetRequiredService<AppDbContext>();
 
     private const string RefusalAfterArrest = "Failure to Identify (Refusal After Arrest)";
+    private const string RefusalByDetainedDriver = "Failure to Identify (Refusal by Detained Driver)";
 
-    /// <summary>The seed file with one entry taken out, as the file was before that entry was added.</summary>
-    private static string WithoutOffense(string seedJson, string offenseName)
+    /// <summary>The seed file with some entries taken out, as the file was before those entries were added.</summary>
+    private static string WithoutOffenses(string seedJson, IEnumerable<string> offenseNames)
     {
         var root = JsonNode.Parse(seedJson, documentOptions: new JsonDocumentOptions
         {
@@ -652,8 +715,8 @@ public sealed class ChargeSeedLevelTests : IDisposable
             AllowTrailingCommas = true,
         })!;
         var offenses = root["offenses"]!.AsArray();
-        var entry = Assert.Single(offenses, o => (string?)o!["offenseName"] == offenseName);
-        offenses.Remove(entry);
+        foreach (var offenseName in offenseNames)
+            offenses.Remove(Assert.Single(offenses, o => (string?)o!["offenseName"] == offenseName));
         return root.ToJsonString();
     }
 

@@ -288,7 +288,9 @@ a deploy. #210 and #211 are follow-ups the owner agreed in #196. #210 is done an
 the generic Fraud row is retired in favour of rows for PC 32.31 and 32.51(c)(1), and a
 Class C row for refusing to identify after arrest (PC 38.02(a)) sits beside the Class B
 Failure to Identify row, without a DPS code because the DPS list has none for it (the owner
-chose that over the generic `48999999 OBSTRUCT POLICE CLASS C`). #211 is parked work, kept
+chose that over the generic `48999999 OBSTRUCT POLICE CLASS C`). The owner then had a second
+Class C row added the same way, for a detained driver's refusal at a traffic stop (PC
+38.02(b-1)). #211 is parked work, kept
 here so it is not lost, and does not block a demonstration. Each row says what is left; the
 issue's latest status comment has the detail.
 

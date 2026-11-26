@@ -373,12 +373,22 @@
        refusing to give name, residence address or date of birth to an officer after a lawful arrest,
        38.02(a), is Class C under (c)(1); giving false or fictitious information, 38.02(b), is Class B
        under (c)(2), the grade of the "Failure to Identify" row, which names no statute. A fugitive
-       from justice raises each a class, under (d). A detained driver's refusal, 38.02(b-1), is also
-       Class C and has no row here.
-       The refusal row has no DPS offense code. The DPS list (version 20) itemises no Class C offense:
-       its 43 Class C codes are generic, by subject, with no statute. The owner chose a row without a
-       code over 48999999 OBSTRUCT POLICE CLASS C, which the Texas UCR Offense Code Table leaves to the
-       agency (LAD). NIBRS 90Z, as the table maps the fugitive refusal, 48990008, PC 38.02(d)(1).
+       from justice raises each a class, under (d).
+       A driver lawfully detained for an alleged violation who fails to show a driver's license on
+       request and refuses to give name, license number, residence address or date of birth,
+       38.02(b-1), is also Class C under (c)(1); giving an actual residence address that differs from
+       the license's is not a refusal, (b-2). It becomes Class B if a false name was given, (d-1), a
+       fact shown at trial, so it takes the base grade here: the Class B row covers the higher grade,
+       as it does a fugitive's refusal under (d)(1), and the DPS list has 48990031 for 38.02(d-1).
+       Under (f), conduct under (b-1) that is also another offense may be prosecuted under either or
+       both, so the other offense is a charge of its own beside this row.
+       Neither refusal row has a DPS offense code. The DPS list (version 20) itemises no Class C
+       offense: its 43 Class C codes are generic, by subject, with no statute. The owner chose rows
+       without a code over 48999999 OBSTRUCT POLICE CLASS C, which the Texas UCR Offense Code Table
+       leaves to the agency (LAD), for 38.02(a) in #210 and for 38.02(b-1) on 2026-11-26. NIBRS 90Z,
+       as the table maps the fugitive refusal, 48990008, PC 38.02(d)(1), and the driver's refusal
+       with a false name, 48990031, PC 38.02(d-1). The driver's refusal is a Penal Code offense of
+       obstruction, not one of the traffic offenses NIBRS leaves out.
        The Class B row keeps 90Z too, although the table maps the false-information codes 48990015
        and 48990009 to "26A, 26C": the owner decided in #196 to keep 90Z, because 26A and 26C are
        fraud codes and need something of value obtained.
@@ -405,6 +415,18 @@
       "isCitationEligible": true,
       "statuteCode": "PC",
       "statuteCitation": "38.02(a)"
+    },
+    {
+      "offenseName": "Failure to Identify (Refusal by Detained Driver)",
+      "ucrCategory": "Part II",
+      "nibrsGroup": "Group B",
+      "crimeAgainst": "Society",
+      "ucrCode": "90Z",
+      "chargeLevel": "Misdemeanor",
+      "stateClass": "Class C",
+      "isCitationEligible": true,
+      "statuteCode": "PC",
+      "statuteCitation": "38.02(b-1)"
     }
   ]
 }

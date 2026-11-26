@@ -51,20 +51,23 @@ Points for the data model:
 
 Sections 38.01 and 38.02 read on statutes.capitol.texas.gov on 2026-11-26 (the site says it
 is current through the 89th Legislature's 2nd called session, 2025; the section was last
-amended by S.B. 1551, 88th Legislature, effective September 1, 2023). One statute, several
-grades, so the charge catalog needs a row per grade (issue #210).
+amended by S.B. 1551, 88th Legislature, effective September 1, 2023). Subsections (b-1), (b-2),
+(c), (d-1) and (f) were read again the same day, for the detained driver's row. One statute,
+several offenses and grades, so the charge catalog needs a row per offense at its base grade
+(issue #210 and the owner's decision of 2026-11-26 on (b-1)).
 
 | Rule | Source | Tag |
 |---|---|---|
 | Intentionally refusing to give name, residence address or date of birth to a peace officer who has lawfully arrested the person and asked for it: Class C | PC 38.02(a), (c)(1) | V (2026-11-26) |
 | Intentionally giving a false or fictitious name, residence address or date of birth to a peace officer who has lawfully arrested or lawfully detained the person, or who has good cause to believe the person is a witness to a criminal offense: Class B | PC 38.02(b), (c)(2) | V (2026-11-26) |
-| A motor vehicle operator lawfully detained for an alleged violation who fails to provide or display a driver's license on request and intentionally refuses to give name, license number, residence address or date of birth: Class C. Giving an actual residence address that differs from the license's is not a refusal | PC 38.02(b-1), (b-2), (c)(1) | V (2026-11-26) |
-| If it is shown at trial that the defendant was a fugitive from justice, (a) is Class B and (b) is Class A. A fugitive from justice is a person for whom a valid arrest warrant has been issued | PC 38.02(d); 38.01(5) | V (2026-11-26) |
-| (b-1) is Class B if it is shown at trial that the actor gave a false or fictitious name during the offense | PC 38.02(d-1) | V (2026-11-26) |
-| Conduct that is also an offense under Alcoholic Beverage Code 106.07 may be prosecuted only under 106.07. Conduct under (b-1) that is also another offense may be prosecuted under either or both | PC 38.02(e), (f) | V (2026-11-26) |
+| The operator of a motor vehicle (as defined by PC 32.34) lawfully detained by a peace officer for an alleged violation of a law, who fails to provide or display a driver's license on the officer's request and intentionally refuses to give name, driver's license number, residence address or date of birth on the officer's request: Class C. The detention is "for an alleged violation of a law", not only a traffic law | PC 38.02(b-1), (c)(1) | V (2026-11-26) |
+| For (b-1)(3) only, giving a residence address that differs from the license's is not a refusal if it is the person's actual residence address | PC 38.02(b-2) | V (2026-11-26) |
+| If it is shown at trial that the defendant was a fugitive from justice, (a) is Class B and (b) is Class A. (d) does not reach (b-1). A fugitive from justice is a person for whom a valid arrest warrant has been issued | PC 38.02(d); 38.01(5) | V (2026-11-26) |
+| (b-1) is Class B if it is shown at trial that the actor gave a false or fictitious name to the officer during the offense. (c) gives the Class C grade "except as provided by" (d) and (d-1) | PC 38.02(c), (d-1) | V (2026-11-26) |
+| Conduct that is also an offense under Alcoholic Beverage Code 106.07 may be prosecuted only under 106.07. Subject to that, conduct under (b-1) that is also an offense under any other law may be prosecuted under (b-1), the other law, or both | PC 38.02(e), (f) | V (2026-11-26) |
 
 The enhancements depend on facts shown at trial, so a catalog row states the base grade. The
-DPS codes for the higher grades, and the absence of one for (a), are in
+DPS codes for the higher grades, and the absence of one for (a) and (b-1), are in
 `offense-codes-and-criminal-history.md`.
 
 ## Arrest and the magistrate
