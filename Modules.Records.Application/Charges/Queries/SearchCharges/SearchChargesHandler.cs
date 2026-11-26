@@ -50,11 +50,9 @@ public sealed partial class SearchChargesHandler : IRequestHandler<SearchCharges
         if (request.EffectiveOn is { } requested)
         {
             // Before the oldest DPS list loaded there is nothing better than that list, so an older
-            // offense date is served from it rather than from agency rows alone.
-            var oldest = await catalog
-                .Where(c => c.EffectiveFrom != null)
-                .MinAsync(c => c.EffectiveFrom, cancellationToken);
-            var on = oldest is { } o && requested < o ? o : requested;
+            // offense date is served from it rather than from agency rows alone. A create's charges are held to the
+            // same date (ChargeAvailability.EnsureLinkableToNewRecordAsync).
+            var on = await ChargeAvailability.EffectiveDateAsync(catalog, requested, cancellationToken);
 
             query = query.Where(c => (c.EffectiveFrom == null || c.EffectiveFrom <= on) &&
                                      (c.EffectiveTo == null || c.EffectiveTo >= on));

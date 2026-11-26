@@ -30,7 +30,8 @@ public sealed record SaveArrestPageCommand(
     // 1.25 PR 5: the version of the arrest the screen read; a save over a newer one is refused. Null: not checked.
     Guid? ExpectedVersion = null,
     // 1.25 PR 8: whether only the date of the arrest is known, as on create (true keeps a date-only arrest date-only
-    // when its date is corrected; false records the time as known). Null keeps what the arrest says.
+    // when its date is corrected; false records the time as known). Null, as before the field existed: a time changed
+    // in this save (or sent with an ambiguous-time choice) is known, and an unchanged one keeps the arrest's flag.
     bool? ArrestedAtTimeUnknown = null,
     // 1.25 PR 8: copy the arrestee snapshot afresh from the linked name ("Copy current Name"), as a change of name
     // does. Not with AtTimeOfName, which sends the snapshot itself.

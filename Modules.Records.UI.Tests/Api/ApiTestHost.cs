@@ -257,7 +257,7 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     /// <summary>Test arrangement only: adds an active value to one of an agency's picklists; its id.</summary>
-    public async Task<Guid> AddPicklistItemAsync(Guid agencyId, string picklistType, string value, string label)
+    public async Task<Guid> AddPicklistItemAsync(Guid agencyId, string picklistType, string value, string label, bool active = true)
     {
         await using var connection = new SqliteConnection(AppConnection);
         await connection.OpenAsync();
@@ -267,6 +267,8 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
             new FixedTenant(JurisdictionId, agencyId),
             new NoDispatch());
         var item = new Modules.Records.Domain.Entities.PicklistItem(JurisdictionId, agencyId, picklistType, value, label, sortOrder: 1);
+        if (!active)
+            item.Deactivate();
         db.PicklistItems.Add(item);
         await db.SaveChangesAsync();
         return item.Id;
@@ -309,7 +311,7 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     /// <summary>Test arrangement only: adds an active Texas charge to an agency's catalogue; its id.</summary>
-    public async Task<Guid> AddChargeAsync(Guid agencyId, string description = "Test charge")
+    public async Task<Guid> AddChargeAsync(Guid agencyId, string description = "Test charge", bool active = true)
     {
         await using var connection = new SqliteConnection(AppConnection);
         await connection.OpenAsync();
@@ -320,9 +322,24 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
             new NoDispatch());
         var charge = new Modules.Records.Domain.Entities.Charge(JurisdictionId, agencyId, Modules.Records.Domain.Common.UsStates.Texas,
             description, "Cat", "Group", "Person", $"{Random.Shared.Next(100, 999)}", Modules.Records.Domain.Common.OffenseLevel.MisdemeanorUnspecified, false);
+        if (!active)
+            charge.Deactivate();
         db.Charges.Add(charge);
         await db.SaveChangesAsync();
         return charge.Id;
+    }
+
+    /// <summary>Test arrangement only: gives a charge the effective period a DPS offense code list import would.</summary>
+    public async Task SetChargeEffectivePeriodAsync(Guid chargeId, DateOnly? from, DateOnly? to)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE Charges SET EffectiveFrom = $from, EffectiveTo = $to WHERE upper(Id) = upper($id)";
+        command.Parameters.AddWithValue("$from", (object?)from?.ToString("yyyy-MM-dd") ?? DBNull.Value);
+        command.Parameters.AddWithValue("$to", (object?)to?.ToString("yyyy-MM-dd") ?? DBNull.Value);
+        command.Parameters.AddWithValue("$id", chargeId.ToString());
+        Assert.Equal(1, await command.ExecuteNonQueryAsync());
     }
 
     /// <summary>

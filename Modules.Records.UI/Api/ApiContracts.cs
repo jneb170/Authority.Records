@@ -510,7 +510,7 @@ public sealed record CreateArrestRequest(
 /// <param name="AtTimeOfName">The arrestee as they were at the arrest. Left out, it is copied from the linked name when
 /// the name changes or the arrest has none yet, and otherwise kept.</param>
 /// <param name="ArrestedAtChoice">For a time that happened twice as the clocks went back: 0 the second (standard time), 1 the first (daylight time).</param>
-/// <param name="ArrestedAtTimeUnknown">Only the date is known, as on create (1.25 PR 8): true keeps a date-only arrest date-only when its date is corrected; false records the time as known. Left out, what the arrest says is kept.</param>
+/// <param name="ArrestedAtTimeUnknown">Only the date is known, as on create (1.25 PR 8): true keeps a date-only arrest date-only when its date is corrected; false records the time as known. Left out, as before the field existed: a time changed in this save is known, and an arrest whose time is not changed keeps what it says.</param>
 /// <param name="RefreshAtTimeOfName">Copy the arrestee as they were afresh from the linked name ("Copy current Name", 1.25 PR 8). Not with atTimeOfName.</param>
 public sealed record UpdateArrestRequest(
     Guid NameId,

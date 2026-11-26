@@ -78,10 +78,6 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
                 throw new InvalidOperationException("Primary incident not found.");
         }
 
-        var arrestNum = string.IsNullOrWhiteSpace(request.ArrestNum)
-            ? await TryGenerateArrestNumAsync(cancellationToken)
-            : request.ArrestNum;
-
         // #134: the time is read in the zone the screen showed, under the agency's policy, and the arrest keeps that
         // zone. A date entered with "time unknown" is midnight in the zone.
         var arrestedAtLocal = request.ArrestedAtTimeUnknown ? request.ArrestedAt.Date : request.ArrestedAt;
@@ -93,32 +89,25 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
             agencyId,
             nameof(request.ArrestedAt));
 
-        var arrest = entered is { } arrestedAt
-            ? _factory.Create(jurisdictionId, agencyId, name.Id, arrestedAt, request.ArrestedAtTimeUnknown, arrestNum, request.PrimaryIncidentId)
-            : _factory.Create(jurisdictionId, agencyId, name.Id, arrestedAtLocal, arrestNum, request.PrimaryIncidentId);
-
-        arrest.SetLocation(request.LocationId, _modificationContext);
-
-        // 1.25 PR 8: the type and charges with the create, under the save's rules.
+        // 1.25 PR 8: the type and charges with the create. Each is checked as the arrest page's pickers offer it, and
+        // before the arrest number is taken, so a refused create leaves no gap in the agency's numbers.
         if (request.ArrestTypeId is { } arrestTypeId)
-        {
             await NameProfileRules.EnsurePicklistItemAsync(
                 _dbContext, _tenantProvider, PicklistTypes.ArrestType, arrestTypeId, null, "arrest type", cancellationToken);
-            arrest.SetArrestTypeOnCreate(arrestTypeId);
-        }
 
-        var chargeIds = request.ChargeIds?.Where(id => id != Guid.Empty).Distinct().ToList() ?? [];
-        if (chargeIds.Count > 0)
-        {
-            var charges = await _dbContext.Charges
-                .Where(c => chargeIds.Contains(c.Id))
-                .ToListAsync(cancellationToken);
-            if (charges.Count != chargeIds.Count)
-                throw new InvalidOperationException("One or more charges were not found.");
-            if (charges.Any(c => !c.IsActive))
-                throw new InvalidOperationException("Only active charges can be linked.");
-            await ChargeAvailability.EnsureOfferedAsync(_dbContext, agencyId, charges, cancellationToken);
-        }
+        var chargeIds = request.ChargeIds?.Distinct().ToList() ?? [];
+        await ChargeAvailability.EnsureLinkableToNewRecordAsync(
+            _dbContext, jurisdictionId, agencyId, chargeIds, DateOnly.FromDateTime(arrestedAtLocal), cancellationToken);
+
+        var arrestNum = string.IsNullOrWhiteSpace(request.ArrestNum)
+            ? await TryGenerateArrestNumAsync(cancellationToken)
+            : request.ArrestNum;
+
+        var arrest = entered is { } arrestedAt
+            ? _factory.Create(jurisdictionId, agencyId, name.Id, arrestedAt, request.ArrestedAtTimeUnknown, arrestNum, request.PrimaryIncidentId, request.ArrestTypeId)
+            : _factory.Create(jurisdictionId, agencyId, name.Id, arrestedAtLocal, arrestNum, request.PrimaryIncidentId, arrestTypeId: request.ArrestTypeId);
+
+        arrest.SetLocation(request.LocationId, _modificationContext);
 
         _dbContext.Arrests.Add(arrest);
 

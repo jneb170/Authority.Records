@@ -111,6 +111,25 @@ public sealed class ArrestTests
         Assert.Equal(arrestedAt, evt.ArrestedAt);
         Assert.Equal("AR-001", evt.ArrestNum);
         Assert.Equal(primaryIncidentId, evt.PrimaryIncidentId);
+        Assert.Null(evt.ArrestTypeId);
+    }
+
+    /// <summary>1.25 PR 8: a type given with the create is on the arrest and on its created event, which the change trail records.</summary>
+    [Fact]
+    public void ATypeGivenWithTheCreate_IsOnTheArrestAndItsCreatedEvent()
+    {
+        var arrestTypeId = Guid.NewGuid();
+        var entered = AgencyLocalTime.FromLocal(new DateTime(2026, 11, 20, 14, 30, 0), TimeZoneInfo.Utc);
+
+        foreach (var arrest in new[]
+        {
+            new ArrestFactory().Create(TestJurisdictionId, TestAgencyId, TestNameId, entered, timeUnknown: false, "AR-002", arrestTypeId: arrestTypeId),
+            new ArrestFactory().Create(TestJurisdictionId, TestAgencyId, TestNameId, DateTime.UtcNow.AddDays(-1), "AR-003", arrestTypeId: arrestTypeId),
+        })
+        {
+            Assert.Equal(arrestTypeId, arrest.ArrestTypeId);
+            Assert.Equal(arrestTypeId, Assert.Single(arrest.DomainEvents.OfType<ArrestCreatedDomainEvent>()).ArrestTypeId);
+        }
     }
 
     [Fact]
