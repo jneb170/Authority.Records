@@ -189,14 +189,21 @@ tighten or loosen that.
 ## Record lifecycle, deletes and lookups by number
 
 - **Transitions are `POST /{id}/{transition}`** (`open`, `close`, `archive`, `void`,
-  `reopen`, `restore`), with a `ReasonRequest` body where the command takes a reason. They
+  `reopen`, `finalize`, `restore`), with a `ReasonRequest` body where the command takes a reason. They
   go through `ApiRecordWrites.ChangeAsync`: 200 with the record read back, 204 for a role
   that may make the change but not read the record. The aggregate decides whether the
-  transition is allowed (422 with its code) and whether it needs the lock (409).
+  transition is allowed (422 with its code) and whether it needs the lock (409). Where the
+  page offers a transition or a delete only while the user edits the record, the command
+  refuses it under another user's live lock (`RecordLockRules.EnsureNotBeingEditedByAnother`,
+  `record.locked`): incidents' open and close, every arrest transition and delete, a
+  name's or location's delete. Where the record's state leaves no lock to take (a closed
+  arrest cannot be locked) and the change cannot be undone, the command requires the
+  caller's own live lock instead (`RecordLockRules.EnsureHeldByCaller`,
+  `record.lock.required`): an arrest's archive.
 - **Soft delete is `DELETE /{id}`** (204), restore `POST /{id}/restore`, under the type's
   delete permission. A deleted incident still reads, with `isDeleted` set, because the
-  incident page shows it read-only and its read model keeps it; a deleted name, location
-  or narrative is a 404 until restored. A deleted list is offered only through a paged
+  incident page shows it read-only and its read model keeps it; a deleted arrest, name,
+  location or narrative is a 404 on every route but restore until restored. A deleted list is offered only through a paged
   query (`GET /incidents/deleted`).
 - **Read by record number** is `GET /{type}/by-number/{recordNumber:long}`, because the
   pages' addresses use record numbers and a client router will too.
@@ -225,7 +232,14 @@ tighten or loosen that.
   request's validator or handler: the name type is Person or Business, a business holds
   no person-only detail, values fit their columns, and a newly chosen address is a
   location in the jurisdiction (`NameDetailsRules`, `UpdateLocationDetailsCommandValidator`,
-  `UpdateNameDetailsHandler`). Picklist ids are not yet checked against their picklist type.
+  `UpdateNameDetailsHandler`; an arrest's type and location in `SaveArrestPageHandler`).
+  A newly chosen picklist value is an active item of its type in the agency
+  (`NameProfileRules.EnsurePicklistItemAsync`), where a slice has added the check; a
+  required picklist (the agency's picklist setting) is checked in the validator.
+- **Links between records change where the page changes them.** An arrest's incidents are
+  added and removed by the arrest save (lists to add and remove), under its lock; a
+  command no page sends that skips the lock or the lifecycle (`LinkArrestToIncidentCommand`)
+  is not exposed.
 - **A save replaces every field it carries**, like the page's Save; a field left out is
   cleared. Say so in the request record's summary and the route's description.
 - **Date-only fields** (date of birth, deceased date) use `CalendarDateJsonConverter`:
@@ -235,7 +249,21 @@ tighten or loosen that.
   `DateOnly?` (`NameListParameters`); the incident list's `createdFrom` and `createdTo`
   predate this and are `DateTime?`. Instants (when an
   incident occurred) are `DateTimeOffset` with the offset, plus the IANA zone id where the
-  record keeps one (`UpdateIncidentRequest`).
+  record keeps one (`UpdateIncidentRequest`). Where the command takes the time on the clock
+  (arrests and citations, #134 step 4) the body does too, with `WallClockDateTimeJsonConverter`
+  (`2026-11-20T14:30:00`, or a date alone; an offset or `Z` is a 400, never moved into the
+  server's zone), beside `entryTimeZoneId`, the choice for a time that happened twice and
+  the time-unknown flag. The schema transformer gives it a pattern and no `date-time` format.
+- **Name snapshots** (an arrest's arrestee as they were) are bound through
+  `NameSnapshotRequest` (calendar dates) and answered masked through `ApiSnapshots`: a read
+  carries `***-**-1234`, and a save that sends that mask back with the same arrestee keeps
+  the stored number. Any other mask goes on as it is and the validator refuses it as not an
+  SSN (400 on `AtTimeOfName.SocialSecurityNumber`), as for names. The save validator holds
+  the snapshot to the name's rules (type, lengths, SSN, height, weight, dates) and the
+  handler its picklist values and address locations to what the pickers offer.
+- **Wall-clock response fields** (`ArrestDto.arrestedAt`) are listed in
+  `RecordsApi.WallClockResponseFields`, so the document gives them the same pattern and no
+  `date-time` format: a client must not read them as an instant in its own zone.
 - **Enums** serialize as numbers today (System.Text.Json's default, for example
   `ChargeDto.NibrsMappingKind` and the duplicate `matches[].action`). Switching to strings
   changes existing responses, so it is a decision to make before the first outside
