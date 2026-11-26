@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using MediatR;
+using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Modules.Records.Application.Arrests.Commands.ArchiveArrest;
@@ -206,7 +207,7 @@ public static class ArrestApiEndpoints
     private static Task<IResult> TakeOverLockAsync(Guid id, ReasonRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ApiRecordWrites.SendAsync(new TakeOverArrestLockCommand(id, request.Reason ?? string.Empty), Locked(id, sender), sender, users, user, ct);
 
-    private static LockedRecord Locked(Guid id, ISender sender) => new("arrest", id, async ct =>
+    private static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.Arrest, id, async ct =>
         await sender.Send(new GetArrestByIdQuery(id), ct) is { } arrest
             ? new LockState(arrest.IsLocked, arrest.LockedByUserId)
             : null);

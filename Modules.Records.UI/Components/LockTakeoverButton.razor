@@ -86,7 +86,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        try { _permitted = await RecordLocks.CanTakeOverAsync(Record); }
+        try { _permitted = await RecordLocks.CanTakeOverAsync(Record, RecordId); }
         catch { _permitted = false; }
     }
 

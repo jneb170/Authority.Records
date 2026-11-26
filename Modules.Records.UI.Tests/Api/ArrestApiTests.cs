@@ -335,13 +335,29 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         await RefusedAsync("archive");
         Assert.Equal("Closed", (await JsonAsync(await holder.GetAsync($"/api/v1/arrests/{id}"))).GetProperty("status").GetString());
 
-        // Released, a closed arrest cannot be locked again, so the archive the page offers only its editor is refused
-        // to everyone else; it cannot be undone. Finalizing it is not: its incidents close only once it is final.
+        // Released, the lock no longer stands in anyone's way. A closed arrest cannot be locked again, so finalizing
+        // and archiving it ask for no lock, only that nobody else holds one (1.25 PR 6: an archive that asked for the
+        // caller's own lock left an arrest whose closer's lock lapsed unarchivable by anyone).
         Assert.Equal(HttpStatusCode.NoContent, (await holder.DeleteAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
-        Assert.Equal("record.lock.required", Problem.Code(await Problem.ReadAsync(
-            await supervisor.PostAsync($"/api/v1/arrests/{id}/archive"), HttpStatusCode.Conflict)));
         Assert.True((await JsonAsync(await supervisor.PostAsync($"/api/v1/arrests/{id}/finalize"))).GetProperty("isFinalized").GetBoolean());
-        Assert.Equal("Closed", (await JsonAsync(await holder.GetAsync($"/api/v1/arrests/{id}"))).GetProperty("status").GetString());
+        Assert.Equal("Archived", (await JsonAsync(await supervisor.PostAsync($"/api/v1/arrests/{id}/archive"))).GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task AClosedArrest_IsArchived_AfterItsClosersLockHasLapsed()
+    {
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var id = await CreateArrestAsync(officer, await CreatePersonAsync(officer));
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
+        await JsonAsync(await officer.PostAsync($"/api/v1/arrests/{id}/open"));
+        await JsonAsync(await officer.PostAsync($"/api/v1/arrests/{id}/close"));
+
+        // The closer's lock lapses (the agency's lock timeout is past), and a closed arrest cannot be locked again.
+        await host.ExpireLockAsync("Arrests", id);
+        Assert.NotEqual(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
+
+        Assert.Equal("Archived", (await JsonAsync(await officer.PostAsync($"/api/v1/arrests/{id}/archive"))).GetProperty("status").GetString());
     }
 
     [Fact]

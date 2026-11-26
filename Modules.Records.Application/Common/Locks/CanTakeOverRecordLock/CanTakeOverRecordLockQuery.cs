@@ -1,0 +1,82 @@
+using System.Reflection;
+using MediatR;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Commands.TakeOverArrestLock;
+using Modules.Records.Application.Citations.Commands.TakeOverCitationLock;
+using Modules.Records.Application.Incidents.Commands.TakeOverIncidentLock;
+using Modules.Records.Application.Locations.Commands.TakeOverLocationLock;
+using Modules.Records.Application.Names.Commands.TakeOverNameLock;
+using Modules.Records.Application.Narratives.Commands.TakeOverNarrativeLock;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Primitives;
+
+namespace Modules.Records.Application.Common.Locks.CanTakeOverRecordLock;
+
+/// <summary>
+/// Whether the caller may take over the lock on this record now: the take-over command's permission, then every check
+/// its handler makes (<see cref="LockTakeover.EnsureAllowedAsync{T}"/>: the agency's takeover roles, the holder's
+/// agency for a shared record, the record's state and its lock). The lock-refusal 409 and the pages' takeover button
+/// ask it, so they never offer a takeover the server then refuses. False, not an error, for a record the caller cannot
+/// find. <see cref="CanTakeOverLocks.CanTakeOverLocksQuery"/> answers the roles alone.
+/// </summary>
+[RequiresPermission(Permissions.RecordsRead)]
+public sealed record CanTakeOverRecordLockQuery(LockableRecord Record, Guid RecordId) : IRequest<bool>;
+
+public sealed class CanTakeOverRecordLockHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenant,
+    IModificationContext modification,
+    ICurrentUserContext currentUser,
+    IUserLookupService users)
+    : IRequestHandler<CanTakeOverRecordLockQuery, bool>
+{
+    /// <summary>The take-over command of each record type, whose permission the pipeline checks before its handler.</summary>
+    internal static Type CommandOf(LockableRecord record) => record switch
+    {
+        LockableRecord.Incident => typeof(TakeOverIncidentLockCommand),
+        LockableRecord.Arrest => typeof(TakeOverArrestLockCommand),
+        LockableRecord.Citation => typeof(TakeOverCitationLockCommand),
+        LockableRecord.Name => typeof(TakeOverNameLockCommand),
+        LockableRecord.Location => typeof(TakeOverLocationLockCommand),
+        LockableRecord.Narrative => typeof(TakeOverNarrativeLockCommand),
+        _ => throw new ArgumentOutOfRangeException(nameof(record), record, null),
+    };
+
+    public async Task<bool> Handle(CanTakeOverRecordLockQuery request, CancellationToken cancellationToken)
+    {
+        var permission = CommandOf(request.Record).GetCustomAttribute<RequiresPermissionAttribute>()?.Permission;
+        if (permission is not null && !currentUser.HasPermission(permission))
+            return false;
+
+        var services = new LockTakeoverServices(db, tenant, modification, currentUser, users);
+        var id = request.RecordId;
+        try
+        {
+            return request.Record switch
+            {
+                LockableRecord.Incident => await AllowedAsync(await LockTakeover.FindAsync(db.Incidents, id, tenant, cancellationToken)),
+                LockableRecord.Arrest => await AllowedAsync(await LockTakeover.FindAsync(db.Arrests, id, tenant, cancellationToken)),
+                LockableRecord.Citation => await AllowedAsync(await LockTakeover.FindAsync(db.Citations, id, tenant, cancellationToken)),
+                LockableRecord.Name => await AllowedAsync(await LockTakeover.FindAsync(db.Names, id, tenant, cancellationToken)),
+                LockableRecord.Location => await AllowedAsync(await LockTakeover.FindAsync(db.Locations, id, tenant, cancellationToken)),
+                LockableRecord.Narrative => await AllowedAsync(await LockTakeover.FindAsync(db.Narratives, id, tenant, cancellationToken)),
+                _ => false,
+            };
+        }
+        // The refusals a takeover answers with: not permitted (403), a rule of the record's (409 or 422), or a
+        // narrative the caller cannot reach (404).
+        catch (Exception ex) when (ex is UnauthorizedAccessException or DomainException or InvalidOperationException)
+        {
+            return false;
+        }
+
+        async Task<bool> AllowedAsync<T>(T? record) where T : LockableAggregateRoot<T>
+        {
+            if (record is null)
+                return false;
+            await LockTakeover.EnsureAllowedAsync(record, services, cancellationToken);
+            return true;
+        }
+    }
+}
