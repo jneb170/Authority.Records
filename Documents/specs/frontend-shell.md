@@ -8,11 +8,12 @@ is built in. Sprint track: API and front end (`Documents/sprint-2026-11.md`).
 
 Keep this list current. A restarted session picks up from the first unchecked line.
 
-- [ ] **PR 1: this specification**, by itself. Attacked by a fresh agent on 2026-11-26;
+- [x] **PR 1: this specification** (#227, merged 2026-11-26), by itself. Attacked by a fresh agent on 2026-11-26;
       its 15 findings are folded in.
 - [ ] **PR 2: `web/` scaffold and the three theme prototypes.** Vite, TypeScript, lint,
       Vitest, design tokens, the prototype pages over fixture data, 24 screenshots in
-      `Documents/frontend-prototypes/`, a `Front end` CI job. Not served by the .NET host yet.
+      `Documents/frontend-prototypes/` (with `README.md` and the recommendation, Night
+      shift), a `Front end` CI job. Not served by the .NET host yet.
       Report the three directions and the recommendation to the conductor, then continue.
 - [ ] **PR 3: the shell.** Served by `Modules.Records.UI` at `/app/`; `Dockerfile`, CI and
       `scripts/run-local-demo.sh`; the committed OpenAPI snapshot and generated types;
