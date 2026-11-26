@@ -10,33 +10,66 @@
 #                        restore the snapshot taken by that deploy, and put back the
 #                        Caddyfile from before it. The workflow calls this when the check
 #                        it runs from outside fails.
-#   deploy.sh reset      Return the public demo to its seeded state: set app.db and the
-#                        uploaded mugshots aside and restart, so migrations and the demo
-#                        seeder build the dataset again (with dates relative to today).
-#                        auth.db is kept, so accounts, passwords and MFA stay. If the app
-#                        does not come back healthy, the set-aside files are put back.
+#   deploy.sh reset      Return the public demo to its seeded state: set the records database
+#                        and the uploaded mugshots aside and restart, so the app and the demo
+#                        seeder build the dataset again (with dates relative to today). The
+#                        accounts database is kept, so accounts, passwords and MFA stay. If
+#                        the app does not come back healthy, the set-aside data is put back.
 #                        Run nightly by .github/workflows/demo-reset.yml.
 #   deploy.sh undo-reset Put back the data the last reset set aside, discarding the reseeded
 #                        data. The reset workflow calls this when its visitor check fails
-#                        (for example, the app came up but the seeder did not fill app.db).
+#                        (for example, the app came up but the seeder did not fill the database).
+#
+# Two kinds of storage (roadmap 1.6D, Documents/specs/1.6D-postgresql.md, section 8). An image
+# keeps its records either in SQLite files (app.db, auth.db on the app-db volume) or in two
+# PostgreSQL databases (authority_app, authority_auth) in the db container. Which one is read
+# from the image's own DefaultDatabaseProvider, never guessed. Across the move from one to the
+# other the image being replaced and the image replacing it differ, so every command here
+# handles both:
+#   snapshot   SQLite files are copied; each PostgreSQL database that exists is copied to
+#              <name>_predeploy, and one that does not is recorded as absent. Both, whatever
+#              the image being replaced uses.
+#   rollback   Restores the storage of the image it returns to: for a SQLite image the files,
+#              and the PostgreSQL databases as recorded (an absent one is dropped, so the next
+#              attempt starts clean); for a PostgreSQL image the databases.
+#   reset      The storage of the running image: app.db, or the database authority_app.
+# A database is replaced by renaming it aside, renaming the copy in, then dropping the old one,
+# never by dropping first, so an interrupted run leaves one of the two under the real name.
+# A database counts as absent only when a query that succeeded says so: if PostgreSQL cannot be
+# asked, the snapshot fails and the deploy stops with the old app running.
 #
 # Why the snapshot: migrations apply when the app starts, and redeploying an older image
-# does not reverse them. Restoring the files taken just before the deploy returns the
+# does not reverse them. Restoring the copies taken just before the deploy returns the
 # schema the older image expects. This is right for the public demo, whose data is
 # fictional: records created between the deploy and the rollback are lost. An agency
 # deployment needs backward-compatible migrations instead (see the production-operations
 # skill, "Migrations").
 #
+# PostgreSQL credentials, created here on the first deploy that needs them, mode 600, never
+# overwritten, in no repository, workflow log or GitHub secret:
+#   postgres.env       read by the app: its two connection strings, as the role `authority`
+#                      (LOGIN CREATEDB, not a superuser). This script sets that role's password
+#                      from the file on every deploy, so the file is the one place it lives.
+#   postgres-init.env  read by the db container: the superuser password the image needs to
+#                      initialise an empty data directory. This script then removes it from
+#                      the role (PASSWORD NULL), so the superuser cannot sign in over the
+#                      network at all; it works only over the socket inside the container,
+#                      which is how this script reaches it.
+#
 # Files kept in this directory:
-#   previous-image   image that was running before the last deploy (rollback target)
-#   current-image    image the last successful deploy or rollback left running
-# The snapshot lives on the app-db volume at /data/db/predeploy, with a for-image file
-# naming the deploy it was taken for, so a rollback never restores a snapshot from an
-# older deploy. A reset sets the previous data aside in /data/db/prereset and
-# /data/uploads/prereset, kept until the next reset or an undo-reset. The file
-# /data/db/prereset/complete, written last and naming the image, marks a set-aside that
-# finished. reset-undo-failed in this directory marks an undo that could not put the data
-# back; resets refuse to run while it exists, so they never delete the only copy.
+#   previous-image      image that was running before the last deploy (rollback target)
+#   current-image       image the last successful deploy or rollback left running
+#   predeploy-for       the image the last snapshot was taken for, written when the snapshot
+#                       has finished, so a rollback never restores a snapshot from an older
+#                       deploy. The SQLite copies are in /data/db/predeploy on the app-db
+#                       volume, the PostgreSQL ones are <name>_predeploy databases, and
+#                       predeploy-postgres records which databases were present.
+#   prereset-complete   the image and storage kind a reset set data aside for, written when the
+#                       set-aside finished. The data is in /data/db/prereset (SQLite),
+#                       authority_app_prereset (PostgreSQL) and /data/uploads/prereset, kept
+#                       until the next reset or an undo-reset.
+#   reset-undo-failed   an undo that could not put the data back; resets refuse to run while
+#                       it exists, so they never delete the only copy.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -57,6 +90,13 @@ fi
 
 HEALTH_TRIES="${HEALTH_TRIES:-45}"       # x HEALTH_INTERVAL seconds; startup runs migrations
 HEALTH_INTERVAL="${HEALTH_INTERVAL:-4}"  # and the demo seeder before the app listens
+DB_TRIES="${DB_TRIES:-60}"               # x 2 seconds for the db container to accept connections
+
+# The PostgreSQL layout (decision 2 of the 1.6D specification). Fixed names, all lower case,
+# so they need no quoting in SQL.
+PG_APP_DB=authority_app
+PG_DATABASES="authority_app authority_auth"
+PG_APP_ROLE=authority
 
 log() { printf '%s %s\n' "$(date -u +%H:%M:%S)" "$*"; }
 
@@ -73,15 +113,38 @@ set_env_image() {
 
 running_image() {
   local id
-  id="$(docker compose ps -q app 2>/dev/null || true)"
+  id="$(docker compose ps -q app 2>/dev/null | head -n 1 || true)"
   [ -n "$id" ] || return 0
   docker inspect --format '{{.Config.Image}}' "$id" 2>/dev/null || true
+}
+
+# sqlite, postgres or unknown: the storage an image uses, from its DefaultDatabaseProvider.
+# The image decides (the Dockerfile sets it), so a rollback that starts an older image with
+# the current compose file still uses that image's storage.
+image_kind() {
+  local env provider
+  if ! env="$(docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$1" 2>/dev/null)"; then
+    echo unknown
+    return 0
+  fi
+  provider="$(sed -n 's/^DefaultDatabaseProvider=//p' <<<"$env" | tail -n 1)"
+  case "${provider,,}" in
+    sqlite) echo sqlite ;;
+    postgres | postgresql | npgsql) echo postgres ;;
+    *) echo unknown ;;
+  esac
 }
 
 # Runs a shell snippet in a one-off app container with the app's volumes mounted. Uses
 # the image currently named in .env; the app service must be stopped.
 in_app_volumes() {
   docker compose run --rm --no-deps -T --entrypoint sh app -c "$1"
+}
+
+# Starts the app and Caddy by name, never the whole project, so a db container that cannot be
+# created does not stop a SQLite app from coming back.
+start_app() {
+  docker compose up -d --no-deps app caddy
 }
 
 # 0 when GET <path> on the app answers 2xx, asked from the Caddy container over the
@@ -106,37 +169,269 @@ wait_until_up() {
   return 1
 }
 
+# Nobody can run `free` on the host during the sprint, so each deploy prints it to the log.
+report_memory() {
+  log "Memory on the host (MB) and per container:"
+  free -m || true
+  docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.CPUPerc}}' || true
+}
+
+# ── PostgreSQL ──────────────────────────────────────────────────────────────────────────────
+
+# 32 random hex characters.
+random_hex() { od -An -tx1 -N16 /dev/urandom | tr -d ' \n'; }
+
+# Creates the two credential files when they are missing. Never overwrites one: the owner may
+# have replaced a password by hand.
+ensure_postgres_env() {
+  local pw
+  if [ ! -e postgres-init.env ]; then
+    (umask 077
+     printf '%s\n' \
+       '# Superuser password for initialising an empty PostgreSQL data directory (deploy.sh).' \
+       '# deploy.sh removes it from the role afterwards, so it opens nothing; keep the file.' \
+       "POSTGRES_PASSWORD=$(random_hex)" > postgres-init.env.tmp
+     mv postgres-init.env.tmp postgres-init.env)
+    log "Created postgres-init.env."
+  fi
+  if [ ! -e postgres.env ]; then
+    pw="$(random_hex)"
+    (umask 077
+     printf '%s\n' \
+       '# The app'"'"'s PostgreSQL connections, as the role authority (deploy.sh). deploy.sh sets' \
+       '# the role'"'"'s password from the first line on every deploy; both lines must carry the' \
+       '# same one, letters and digits only. Mode 600; not in the repository.' \
+       "ConnectionStrings__PostgresAppConnection='Host=db;Port=5432;Database=$PG_APP_DB;Username=$PG_APP_ROLE;Password=$pw;Maximum Pool Size=15'" \
+       "ConnectionStrings__PostgresAuthConnection='Host=db;Port=5432;Database=authority_auth;Username=$PG_APP_ROLE;Password=$pw;Maximum Pool Size=15'" \
+       > postgres.env.tmp
+     mv postgres.env.tmp postgres.env)
+    log "Created postgres.env."
+  fi
+  chmod 600 postgres-init.env postgres.env
+}
+
+# The role's password, from postgres.env. Prints nothing on failure and never prints a value.
+app_role_password() {
+  local app auth
+  app="$(sed -n 's/^ConnectionStrings__PostgresAppConnection=//p' postgres.env | tail -n 1 | sed -n 's/.*[;'"'"'"]Password=\([^;'"'"'"]*\).*/\1/p')"
+  auth="$(sed -n 's/^ConnectionStrings__PostgresAuthConnection=//p' postgres.env | tail -n 1 | sed -n 's/.*[;'"'"'"]Password=\([^;'"'"'"]*\).*/\1/p')"
+  if ! [[ "$app" =~ ^[A-Za-z0-9]{16,128}$ ]]; then
+    log "postgres.env has no usable password in ConnectionStrings__PostgresAppConnection (16 to 128 letters and digits)."
+    return 1
+  fi
+  if [ "$app" != "$auth" ]; then
+    log "The two connection strings in postgres.env carry different passwords; they must be the same."
+    return 1
+  fi
+  printf '%s' "$app"
+}
+
+# psql as the container's superuser over the socket inside the container (trust, no password).
+# SQL on standard input, one statement at a time, so CREATE and DROP DATABASE run outside a
+# transaction and no value appears on a command line.
+pg_exec() {
+  docker compose exec -T db psql -X -q -At -v ON_ERROR_STOP=1 -U postgres -d postgres
+}
+
+# yes or no; fails when PostgreSQL could not be asked, which is never taken to mean "no".
+pg_exists() {
+  local out
+  out="$(printf "SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_database WHERE datname = '%s') THEN 'yes' ELSE 'no' END;\n" "$1" | pg_exec)" || return 1
+  case "$out" in
+    yes | no) printf '%s' "$out" ;;
+    *) return 1 ;;
+  esac
+}
+
+# Ends every session on the given databases (CREATE DATABASE ... TEMPLATE and RENAME refuse
+# while one is connected).
+pg_end_sessions_sql() {
+  local list="" db
+  for db in "$@"; do list="${list:+$list, }'$db'"; done
+  printf "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname IN (%s) AND pid <> pg_backend_pid();\n" "$list"
+}
+
+# Runs renames (ALTER DATABASE statements on standard input) in one transaction, after ending
+# the sessions on the databases named, and tries again if a session connects meanwhile.
+# PostgreSQL renames a database inside a transaction, so a swap is all or nothing.
+pg_renames() {
+  local sql i
+  sql="$(cat)"
+  for i in 1 2 3 4 5; do
+    if { pg_end_sessions_sql "$@"; printf 'BEGIN;\n%s\nCOMMIT;\n' "$sql"; } | pg_exec >/dev/null; then
+      return 0
+    fi
+    sleep 1
+  done
+  log "Could not rename the databases $*."
+  return 1
+}
+
+pg_rename() {
+  printf 'ALTER DATABASE %s RENAME TO %s;\n' "$1" "$2" | pg_renames "$1"
+}
+
+pg_drop() {
+  { pg_end_sessions_sql "$1"; printf 'DROP DATABASE IF EXISTS %s WITH (FORCE);\n' "$1"; } | pg_exec >/dev/null
+}
+
+# Puts <source> in place of <name>: in one transaction <name> is renamed aside and <source>
+# renamed in, so at every moment one of them has the real name; then the old one is dropped.
+# Does nothing when <source> does not exist (put in place by an earlier run that stopped
+# before the drop, or never made). <name>_replaced only ever holds a database that was being
+# replaced, so a leftover is dropped.
+pg_replace() {
+  local name="$1" source="$2" have
+  have="$(pg_exists "$source")" || return 1
+  if [ "$have" = yes ]; then
+    pg_drop "${name}_replaced" || return 1
+    have="$(pg_exists "$name")" || return 1
+    { if [ "$have" = yes ]; then printf 'ALTER DATABASE %s RENAME TO %s_replaced;\n' "$name" "$name"; fi
+      printf 'ALTER DATABASE %s RENAME TO %s;\n' "$source" "$name"
+    } | pg_renames "$name" "$source" || return 1
+  else
+    log "$source does not exist; $name is left as it is."
+  fi
+  pg_drop "${name}_replaced"
+}
+
+# Starts the db container and waits until it accepts connections over TCP. The image's
+# first-start initialisation runs a temporary server on the socket only, so a socket check
+# alone could pass before the real server starts.
+start_db() {
+  local i
+  log "Starting the database container."
+  docker compose up -d --no-deps db || return 1
+  for i in $(seq 1 "$DB_TRIES"); do
+    if docker compose exec -T db pg_isready -q -h 127.0.0.1 -U postgres >/dev/null 2>&1 &&
+       printf 'SELECT 1;\n' | pg_exec >/dev/null 2>&1; then
+      log "The database is ready: $(printf 'SHOW server_version;\n' | pg_exec 2>/dev/null || echo '?')."
+      return 0
+    fi
+    sleep 2
+  done
+  log "The database did not become ready. Recent logs:"
+  docker compose logs --tail 50 db || true
+  return 1
+}
+
+# The app's own role, not a superuser, with its password from postgres.env; and no network
+# password for the superuser. Idempotent, run on every deploy. The password goes to psql on
+# standard input (a shell builtin writes it), never on a command line.
+ensure_app_role() {
+  local pw
+  pw="$(app_role_password)" || return 1
+  if ! printf '%s\n' \
+      "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '$PG_APP_ROLE') THEN CREATE ROLE $PG_APP_ROLE; END IF; END \$\$;" \
+      "ALTER ROLE $PG_APP_ROLE WITH LOGIN CREATEDB NOSUPERUSER NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '$pw';" \
+      "ALTER ROLE postgres WITH PASSWORD NULL;" | pg_exec >/dev/null 2>&1; then
+    # psql's error would quote the statement, password included, so it is not shown.
+    log "Could not set up the database role $PG_APP_ROLE (the error is not shown, because it would contain the password; run the statements by hand to see it)."
+    return 1
+  fi
+  log "The database role $PG_APP_ROLE is set up."
+}
+
+# ── Snapshot and restore ────────────────────────────────────────────────────────────────────
+
+# The copy keeps the original's owner (the app's role). Made by the superuser, it would
+# otherwise belong to the superuser, and after a rollback the app could no longer create
+# tables: the public schema belongs to whoever owns the database.
+snapshot_postgres() {
+  local db have owner record=""
+  for db in $PG_DATABASES; do
+    have="$(pg_exists "$db")" || { log "Could not ask PostgreSQL whether $db exists."; return 1; }
+    if [ "$have" = yes ]; then
+      owner="$(printf "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = '%s';\n" "$db" | pg_exec)" || return 1
+      if ! [[ "$owner" =~ ^[a-z_][a-z0-9_]*$ ]]; then
+        log "Unexpected owner of the database $db; not copying it."
+        return 1
+      fi
+      { pg_end_sessions_sql "$db" "${db}_predeploy"
+        printf 'DROP DATABASE IF EXISTS %s_predeploy WITH (FORCE);\n' "$db"
+        printf 'CREATE DATABASE %s_predeploy TEMPLATE %s OWNER %s;\n' "$db" "$db" "$owner"
+      } | pg_exec >/dev/null || { log "Could not copy $db."; return 1; }
+      log "Copied the database $db to ${db}_predeploy."
+    else
+      pg_drop "${db}_predeploy" || return 1
+      log "The database $db does not exist yet; recorded as absent."
+    fi
+    record+="$db $( [ "$have" = yes ] && echo present || echo absent )"$'\n'
+  done
+  printf '%s' "$record" > predeploy-postgres
+}
+
 snapshot_databases() {
   local for_image="$1"
+  rm -f predeploy-for predeploy-postgres
   log "Snapshotting the databases before the deploy."
+  # SQLite files, if there are any: none is not an error (a host that already runs PostgreSQL).
   in_app_volumes "set -e
     rm -rf /data/db/predeploy
     mkdir -p /data/db/predeploy
     for f in /data/db/*.db /data/db/*.db-wal /data/db/*.db-shm; do
       if [ -e \"\$f\" ]; then cp -p \"\$f\" /data/db/predeploy/; fi
     done
-    test -s /data/db/predeploy/app.db
-    test -s /data/db/predeploy/auth.db
-    printf '%s\n' '$for_image' > /data/db/predeploy/for-image"
+    n=\$(ls /data/db/predeploy | wc -l)
+    echo \"Copied \$n SQLite file(s) to /data/db/predeploy.\"" || return 1
+  snapshot_postgres || return 1
+  printf '%s\n' "$for_image" > predeploy-for
 }
 
-restore_snapshot_for() {
-  local failed_image="$1"
-  log "Restoring the databases from the snapshot taken before $failed_image."
+restore_sqlite() {
   in_app_volumes "set -e
-    if [ ! -s /data/db/predeploy/app.db ] || [ ! -s /data/db/predeploy/auth.db ]; then
-      echo 'No complete snapshot; leaving the databases as they are.'; exit 0
-    fi
-    if [ \"\$(cat /data/db/predeploy/for-image 2>/dev/null)\" != '$failed_image' ]; then
-      echo 'The snapshot belongs to another deploy; leaving the databases as they are.'; exit 0
-    fi
-    rm -f /data/db/app.db /data/db/app.db-wal /data/db/app.db-shm \
-          /data/db/auth.db /data/db/auth.db-wal /data/db/auth.db-shm
-    for f in /data/db/predeploy/*.db*; do cp -p \"\$f\" /data/db/; done
-    echo 'Databases restored.'"
+    if [ ! -d /data/db/predeploy ]; then echo 'No SQLite snapshot; the files are left as they are.'; exit 0; fi
+    rm -f /data/db/*.db /data/db/*.db-wal /data/db/*.db-shm
+    for f in /data/db/predeploy/*.db*; do
+      if [ -e \"\$f\" ]; then cp -p \"\$f\" /data/db/; fi
+    done
+    echo 'SQLite files restored.'"
 }
 
-# Caddy. The workflow copies the Caddyfile next to this script, but `docker compose up -d`
+restore_postgres() {
+  local db state
+  if [ ! -f predeploy-postgres ]; then
+    log "The snapshot has no record of the PostgreSQL databases."
+    return 1
+  fi
+  start_db || return 1
+  while read -r db state; do
+    [ -n "$db" ] || continue
+    case "$state" in
+      present) pg_replace "$db" "${db}_predeploy" || return 1; log "Restored the database $db." ;;
+      absent)  pg_drop "$db" || return 1; pg_drop "${db}_replaced" || return 1; log "Dropped the database $db, which did not exist before the deploy." ;;
+      *) log "Unreadable line in predeploy-postgres."; return 1 ;;
+    esac
+  done < predeploy-postgres
+}
+
+# Restores the snapshot taken for <failed image>, for an image of <kind> to start on.
+restore_snapshot_for() {
+  local failed_image="$1" kind="$2" status=0
+  if [ "$(cat predeploy-for 2>/dev/null)" != "$failed_image" ]; then
+    log "No finished snapshot was taken for $failed_image; leaving the databases as they are."
+    return 0
+  fi
+  log "Restoring the databases from the snapshot taken before $failed_image."
+  case "$kind" in
+    sqlite)
+      restore_sqlite || status=1
+      # The SQLite image does not need these, so a failure is a warning, not a failed rollback.
+      if ! restore_postgres; then
+        echo "::warning::The PostgreSQL databases could not be returned to their state before the deploy. The app does not use them; the next deploy of a PostgreSQL image may find them as the failed deploy left them."
+      fi ;;
+    postgres)
+      restore_postgres || status=1 ;;
+    *)
+      restore_sqlite || status=1
+      restore_postgres || status=1 ;;
+  esac
+  return "$status"
+}
+
+# ── Caddy ───────────────────────────────────────────────────────────────────────────────────
+
+# The workflow copies the Caddyfile next to this script, but `docker compose up -d`
 # leaves a running Caddy container alone when only its mounted Caddyfile changed, so a proxy
 # change (HSTS, issue #133) would wait for the next host restart. These functions apply it,
 # and keep two copies so that neither a bad Caddyfile nor a rollback leaves the wrong one:
@@ -231,20 +526,28 @@ prune_images() {
   docker image prune -f >/dev/null
 }
 
+# ── Commands ────────────────────────────────────────────────────────────────────────────────
+
 do_rollback() {
-  local failed_image target
+  local failed_image target kind
   failed_image="$(env_image)"
   target="$(cat previous-image 2>/dev/null || true)"
   if [ -z "$target" ] || [ "$target" = "$failed_image" ]; then
     log "No earlier image to roll back to; leaving $failed_image in place."
     return 1
   fi
+  kind="$(image_kind "$target")"
 
-  log "Rolling back from $failed_image to $target."
-  docker compose stop app
+  log "Rolling back from $failed_image to $target (storage: $kind)."
+  docker compose stop app || true
+  if ! restore_snapshot_for "$failed_image" "$kind"; then
+    echo "::warning::The databases could not all be restored from the snapshot; starting $target anyway."
+  fi
+  # Only now: a rollback stopped before this point (the host went down) can be run again,
+  # because .env still names the failed image and previous-image the target. Each restore
+  # step can be repeated.
   set_env_image "$target"
-  restore_snapshot_for "$failed_image"
-  docker compose up -d --remove-orphans
+  start_app || true
   restore_caddyfile
 
   # The earlier image may predate /health, so wait for the sign-in page instead.
@@ -273,14 +576,30 @@ do_deploy() {
   fi
 
   log "Pulling $new_image."
-  docker compose pull
+  if ! docker compose pull; then
+    # .env must keep naming the image that runs: a later reset or rollback acts on it.
+    if [ -n "$prev" ]; then set_env_image "$prev"; fi
+    log "The pull failed, so the deploy stops here; nothing was changed${prev:+ and $prev keeps running}."
+    exit 1
+  fi
+  log "$new_image keeps its records in: $(image_kind "$new_image")."
+
+  # The database comes up before the app is stopped: if it cannot, the running app is left
+  # alone. Needed whatever the new image uses, because the snapshot asks it what exists.
+  ensure_postgres_env
+  if ! start_db || ! ensure_app_role; then
+    if [ -n "$prev" ]; then set_env_image "$prev"; fi
+    log "The database is not ready, so the deploy stops here${prev:+; $prev keeps running}."
+    report_memory
+    exit 1
+  fi
 
   if [ -n "$prev" ]; then
     docker compose stop app
     if ! snapshot_databases "$new_image"; then
       log "The snapshot failed, so the deploy stops here. Restarting $prev."
       set_env_image "$prev"
-      docker compose up -d --remove-orphans
+      start_app || true
       exit 1
     fi
   fi
@@ -292,70 +611,121 @@ do_deploy() {
     prune_images "$new_image" "$(cat previous-image 2>/dev/null || echo none)"
     reload_caddy
     docker compose ps
+    report_memory
     return 0
   fi
 
   log "The new version did not report healthy. Recent logs:"
   docker compose logs --tail 100 app || true
   do_rollback || true
+  report_memory
   exit 1
 }
 
+# Sets the data of the running image aside: app.db or the database authority_app, and the
+# uploaded mugshots. The accounts (auth.db, authority_auth) are not touched.
+set_aside() {
+  local kind="$1" sqlite_part="" have
+  if [ "$kind" = sqlite ]; then
+    sqlite_part="rm -rf /data/db/prereset
+    mkdir -p /data/db/prereset
+    for f in /data/db/app.db /data/db/app.db-wal /data/db/app.db-shm; do
+      if [ -e \"\$f\" ]; then mv \"\$f\" /data/db/prereset/; fi
+    done"
+  fi
+  in_app_volumes "set -e
+    $sqlite_part
+    rm -rf /data/uploads/prereset
+    mkdir -p /data/uploads/prereset
+    if [ -d /data/uploads/mugshots ]; then mv /data/uploads/mugshots /data/uploads/prereset/mugshots; fi
+    mkdir -p /data/uploads/mugshots" || return 1
+  if [ "$kind" = postgres ]; then
+    pg_drop "${PG_APP_DB}_prereset" || return 1
+    have="$(pg_exists "$PG_APP_DB")" || return 1
+    if [ "$have" = yes ]; then
+      pg_rename "$PG_APP_DB" "${PG_APP_DB}_prereset" || return 1
+    fi
+  fi
+}
+
 # Puts the data a reset set aside back, then always starts the app again, so a failure here
-# never leaves the demo down. Works after a set-aside that stopped part way: only files with a
-# set-aside copy are moved back, and the files in place are deleted first only when the
-# set-aside finished (they are then the reseeded database, not originals that never moved).
+# never leaves the demo down. Works after a set-aside that stopped part way: only what has a
+# set-aside copy is moved back, and what is in place is replaced only when the set-aside
+# finished (it is then the reseeded data, not an original that never moved).
 undo_reset() {
-  local status=0
+  local kind="$1" complete="$2" status=0 sqlite_part="" have_app have_aside
   log "Putting the data from before the reset back."
   docker compose stop app || true
-  if ! in_app_volumes "set -e
-    if [ -e /data/db/prereset/complete ]; then
+  if [ "$kind" = sqlite ]; then
+    sqlite_part="if [ $complete = 1 ]; then
       rm -f /data/db/app.db /data/db/app.db-wal /data/db/app.db-shm
     fi
     for f in app.db app.db-wal app.db-shm; do
       if [ -e /data/db/prereset/\$f ]; then mv -f /data/db/prereset/\$f /data/db/\$f; fi
-    done
+    done"
+  fi
+  if ! in_app_volumes "set -e
+    $sqlite_part
     if [ -d /data/uploads/prereset/mugshots ]; then
       rm -rf /data/uploads/mugshots
       mv /data/uploads/prereset/mugshots /data/uploads/mugshots
-    fi
-    rm -f /data/db/prereset/complete"; then
-    log "Putting the data back failed; the set-aside files are still in /data/db/prereset and /data/uploads/prereset."
-    date -u +%FT%TZ > reset-undo-failed || true
+    fi"; then
     status=1
   fi
-  docker compose up -d --remove-orphans || status=1
+  if [ "$kind" = postgres ]; then
+    if [ "$complete" = 1 ]; then
+      pg_replace "$PG_APP_DB" "${PG_APP_DB}_prereset" || status=1
+    elif have_app="$(pg_exists "$PG_APP_DB")" && have_aside="$(pg_exists "${PG_APP_DB}_prereset")"; then
+      if [ "$have_app" = no ] && [ "$have_aside" = yes ]; then
+        pg_rename "${PG_APP_DB}_prereset" "$PG_APP_DB" || status=1
+      fi
+    else
+      status=1
+    fi
+  fi
+  if [ "$status" = 0 ]; then
+    rm -f prereset-complete
+  else
+    log "Putting the data back failed; the set-aside data is still in /data/db/prereset, /data/uploads/prereset or the database ${PG_APP_DB}_prereset."
+    date -u +%FT%TZ > reset-undo-failed || true
+  fi
+  start_app || status=1
   wait_until_up /health || status=1
   return "$status"
 }
 
 # The workflow's undo after a reset whose visitor check failed. Acts only on a finished
-# set-aside taken for the image now in .env, so it never puts back data from before a later
-# deploy.
+# set-aside taken for the image the app container runs, so it never puts back data from
+# before a later deploy.
 do_undo_reset() {
-  local image marker
-  image="$(env_image)"
-  if ! marker="$(in_app_volumes "cat /data/db/prereset/complete 2>/dev/null || true" | tail -n 1)"; then
-    log "Could not read /data/db/prereset/complete (the one-off app container failed); nothing was changed."
-    exit 1
-  fi
-  if [ -z "$marker" ]; then
+  local image marker_image marker_kind
+  # The app may have stopped since the reset; the reset set .env to the image it started.
+  image="$(running_image)"
+  [ -n "$image" ] || image="$(env_image)"
+  if [ ! -s prereset-complete ]; then
     log "No finished reset to undo."
     exit 1
   fi
-  if [ "$marker" != "$image" ]; then
-    log "The last reset was taken for $marker, not the running $image; not undoing it."
+  marker_image="$(sed -n 1p prereset-complete)"
+  marker_kind="$(sed -n 2p prereset-complete)"
+  if [ -z "$image" ] || [ "$marker_image" != "$image" ]; then
+    log "The last reset was taken for $marker_image, not the app's ${image:-(none)}; not undoing it."
     exit 1
   fi
-  undo_reset || exit 1
+  case "$marker_kind" in sqlite | postgres) ;; *) log "Unreadable prereset-complete."; exit 1 ;; esac
+  [ "$(env_image)" = "$image" ] || set_env_image "$image"
+  if [ "$marker_kind" = postgres ] && ! start_db; then
+    log "The database is not ready; nothing was changed."
+    exit 1
+  fi
+  undo_reset "$marker_kind" 1 || exit 1
   log "Undid the reset."
 }
 
 # True when the running app's configuration turns the demo off, or when that cannot be
 # read. Reads the environment of the running container, so every source compose merges
 # counts (env_file, environment, override files), in either spelling of the key. Generous
-# on purpose: a false positive only skips a reset, a false negative wipes a non-demo app.db.
+# on purpose: a false positive only skips a reset, a false negative wipes a non-demo database.
 demo_turned_off() {
   local id env
   id="$(docker compose ps -q app 2>/dev/null || true)"
@@ -371,10 +741,17 @@ demo_turned_off() {
 }
 
 do_reset() {
-  local image
-  image="$(env_image)"
-  [ -n "$image" ] || { log "APP_IMAGE is not set in .env; nothing has been deployed here."; exit 1; }
-  # The reset discards everything in app.db, which is only right for the public demo.
+  local image kind
+  # The image the app container runs, not .env: after a failed pull .env could name an image
+  # that never started.
+  image="$(running_image)"
+  [ -n "$image" ] || { log "No app container; nothing has been deployed here."; exit 1; }
+  kind="$(image_kind "$image")"
+  if [ "$kind" = unknown ]; then
+    log "Cannot tell whether $image uses SQLite or PostgreSQL; not resetting."
+    exit 1
+  fi
+  # The reset discards every record, which is only right for the public demo.
   if demo_turned_off; then
     exit 1
   fi
@@ -383,35 +760,34 @@ do_reset() {
     exit 1
   fi
   if [ -e reset-undo-failed ]; then
-    log "An earlier undo could not put the data back (reset-undo-failed); not resetting, which would delete /data/db/prereset. Recover it by hand, then remove reset-undo-failed."
+    log "An earlier undo could not put the data back (reset-undo-failed); not resetting, which would delete the set-aside copy. Recover it by hand, then remove reset-undo-failed."
+    exit 1
+  fi
+  if [ "$kind" = postgres ] && ! start_db; then
+    log "The database is not ready; not resetting."
     exit 1
   fi
 
-  log "Resetting the demo data (image $image)."
+  log "Resetting the demo data (image $image, storage: $kind)."
+  [ "$(env_image)" = "$image" ] || { log "Setting .env back to $image, the image that runs."; set_env_image "$image"; }
   docker compose stop app
-  if ! in_app_volumes "set -e
-    rm -rf /data/db/prereset /data/uploads/prereset
-    mkdir -p /data/db/prereset /data/uploads/prereset
-    for f in /data/db/app.db /data/db/app.db-wal /data/db/app.db-shm; do
-      if [ -e \"\$f\" ]; then mv \"\$f\" /data/db/prereset/; fi
-    done
-    if [ -d /data/uploads/mugshots ]; then mv /data/uploads/mugshots /data/uploads/prereset/mugshots; fi
-    mkdir -p /data/uploads/mugshots
-    printf '%s\n' '$image' > /data/db/prereset/complete"; then
+  rm -f prereset-complete
+  if ! set_aside "$kind"; then
     log "Could not set the data aside."
-    undo_reset || true
+    undo_reset "$kind" 0 || true
     exit 1
   fi
+  printf '%s\n%s\n' "$image" "$kind" > prereset-complete
 
   # Guarded: under set -e a failed `up` would exit with the data set aside and the app down.
-  if docker compose up -d --remove-orphans && wait_until_up /health; then
+  if start_app && wait_until_up /health; then
     log "Demo data reset to the seeded set."
     return 0
   fi
 
   log "The app did not come back healthy after the reset. Recent logs:"
   docker compose logs --tail 100 app || true
-  undo_reset || true
+  undo_reset "$kind" 1 || true
   exit 1
 }
 

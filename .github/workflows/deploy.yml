@@ -148,14 +148,17 @@ jobs:
   # ─────────────────────────────────────────────
   # Job 3 – Deploy to the Lightsail instance over SSH
   #
-  # Production uses the SQLite provider: migrations apply on app startup against
-  # the database on the instance's Docker volume, so there is no CI migrate step.
+  # Migrations apply on app startup, so there is no CI migrate step. The image decides
+  # where the records are kept (DefaultDatabaseProvider in the Dockerfile): SQLite files on
+  # the instance's Docker volume, or, from roadmap 1.6D, PostgreSQL in the compose file's db
+  # container. deploy.sh handles both (Documents/specs/1.6D-postgresql.md, section 8).
   #
   # The site is a public demo that anyone may open at any time, so a deploy that
   # breaks it must not stay live (roadmap item 0.1):
-  #   1. deploy/aws/deploy.sh snapshots the databases, starts the new image and waits
-  #      for GET /health to report this commit. If it does not, the script returns to
-  #      the previous image and the snapshot by itself.
+  #   1. deploy/aws/deploy.sh starts the database container, snapshots the databases,
+  #      starts the new image and waits for GET /health to report this commit. If it does
+  #      not, the script returns to the previous image and the snapshot by itself. It also
+  #      prints the host's memory use, which nobody can check on the host in the sprint.
   #   2. This job then signs in from outside, as a visitor would
   #      (scripts/demo-browser/check-deploy.js). If that fails, the rollback step
   #      runs deploy.sh rollback.
@@ -272,9 +275,13 @@ jobs:
           DEMO_SHOTS_DIR: ${{ runner.temp }}/shots
         run: node scripts/demo-browser/check-deploy.js
 
+      # Detached from the SSH session, as the reset is (deploy/aws/run-detached.sh), so
+      # cancelling this run or a dropped connection cannot stop it between restoring the
+      # databases and starting the app; its log is streamed here and kept in
+      # deploy-rollback.log on the host.
       - name: Roll back (the visitor check failed)
         if: failure() && steps.check.outcome == 'failure'
-        run: ssh "$SSH_TARGET" "cd '$DEPLOY_DIR' && bash ./deploy.sh rollback"
+        run: ssh "$SSH_TARGET" "cd '$DEPLOY_DIR' && bash -s rollback" < deploy/aws/run-detached.sh
 
       - name: Upload check screenshots
         if: failure() && steps.check.outcome == 'failure'
