@@ -181,8 +181,12 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
   opens it. One request per field exit, never per keystroke. It never blocks the create (two
   units at one address are separate records). The panel is a labelled region with a polite
   count; a refusal (a role that may create but not read) hides it. The match is a contains
-  on the street name, so it over-matches rather than misses; a proper server-side check is
-  a gap.
+  on the street name, so it over-matches rather than misses; a proper server-side check
+  waits for roadmap 1.12. The typed address travels in the request's query string, which
+  is not logged (production logs ASP.NET Core at Warning, the API's error log writes the
+  path only, Caddy keeps no access log) and, being a `fetch`, never enters the browser's
+  history; only the "See all in the list" link, which the user follows, puts it in the
+  app's URL, as the list's own filters do.
 - **Save** (Alt+S) creates and opens the new record in read mode with "Location #n
   created." (Blazor drops into modify mode with a fresh lock nobody asked for).
 - **Save and new** (Alt+N on this screen) creates and stays on a blank form with "Location
@@ -259,15 +263,15 @@ change `/api/v1`; each goes to the conductor for the API track.
 
 | Gap | Blazor source | Needed for | Planned in |
 |---|---|---|---|
-| The map key and start point. Blazor gives the key only to the location pages and the location search modal, while `GET /agency/settings` needs only `config.read`, which every role holds. So: served to `location.read` holders only (its own route, such as `GET /locations/map-settings`, or a field filled only for them), `null` when the jurisdiction has none; the start point from `MapStartCoordinates`, code default 39.8283, -98.5795, whose validation 1.26 owns; and the map id `AdvancedMarkerElement` needs | `IGoogleMapsConfigService`, `ConfigurationKeys.MapStartCoordinates` | the map (PR 4) | not planned; asked of the conductor |
-| Response schemas on `POST /locations` (201 `LocationDto` or `CreatedRecordResponse`) and `PUT /locations/{id}` (200 `LocationDto`, 204), as `IncidentApiEndpoints.cs` has them | – | typed create and save answers; until then `api.ts` checks the answer at run time | asked of the conductor |
+| The map key and start point. Blazor gives the key only to the location pages and the location search modal, while `GET /agency/settings` needs only `config.read`, which every role holds. So: served to `location.read` holders only (its own route, such as `GET /locations/map-settings`, or a field filled only for them), `null` when the jurisdiction has none; the start point from `MapStartCoordinates`, code default 39.8283, -98.5795, whose validation 1.26 owns; and the map id `AdvancedMarkerElement` needs | `IGoogleMapsConfigService`, `ConfigurationKeys.MapStartCoordinates` | the map (PR 4) | API track: `GET /locations/map-settings` (`location.read`), in its PR after #241 |
+| Response schemas on `POST /locations` (201 `LocationDto` or `CreatedRecordResponse`) and `PUT /locations/{id}` (200 `LocationDto`, 204), as `IncidentApiEndpoints.cs` has them | – | typed create and save answers; until then `api.ts` checks the answer at run time | API track #241 (response types on every route) |
 | Soft delete `DELETE /locations/{id}` and `POST /{id}/restore` | `SoftDeleteLocationCommand`, `RestoreLocationCommand` | Delete on the record | 1.25 slice A |
 | Lock takeover `POST /locations/{id}/lock/take-over` | `TakeOverLocationLockCommand` | takeover in the lock banner | 1.25 slice A |
 | Read by record number `GET /locations/by-number/{n}` | `GetLocationByRecordNumberQuery` | a typed record # or a classic URL | 1.25 slice A |
 | Relationships `GET /locations/by-number/{n}/relationships` | `GetRecordRelationshipsQuery` | the Relationships tab | 1.25 slice F |
-| A possible-duplicate check for an unsaved location (a POST, as the 1.25 spec chose for checks on unsaved forms, so typed addresses stay out of URLs and logs), matching on normalised parts | – (Blazor has none) | the search before create | not planned; asked of the conductor |
-| Users' display names: the lock holder on list rows, created by and modified by | `IUserLookupService` | names instead of "another user" | not planned; asked of the conductor |
-| Picklist labels by id across the jurisdiction (inactive and sibling agencies' items) | `GetPicklistItemsByIdsQuery` | labels instead of "Not in your agency's list" | not planned; asked of the conductor |
+| A possible-duplicate check for an unsaved location (a POST, as the 1.25 spec chose for checks on unsaved forms, so typed addresses stay out of URLs and logs), matching on normalised parts | – (Blazor has none) | the search before create | Declined by the API track: what counts as the same address is a new matching rule, so it belongs to roadmap 1.12 (Indices track). The `GET /locations` contains-match stays until then |
+| Users' display names: the lock holder on list rows, created by and modified by | `IUserLookupService` | names instead of "another user" | API track: `GET /users/display-names?ids=` (`records.read`), in its PR after #241 |
+| Picklist labels by id across the jurisdiction (inactive and sibling agencies' items) | `GetPicklistItemsByIdsQuery` | labels instead of "Not in your agency's list" | API track #241: `GET /picklist-items?ids=`; whether it labels a sibling agency's items is to be checked when it lands |
 | Filter the list by state code rather than by one agency's item id | – (Blazor has the same limit) | the state filter across the jurisdiction | not planned; noted |
 
 Each gap is shown honestly on screen: a link to the classic page where it does the job, a
