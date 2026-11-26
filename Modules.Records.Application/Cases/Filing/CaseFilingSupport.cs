@@ -31,6 +31,21 @@ public static class CaseFilingSupport
         return (caseRecord, filing);
     }
 
+    /// <summary>Refusal for a filing naming an arrest the user cannot read (roadmap 1.3).</summary>
+    public const string HiddenArrest =
+        "This filing names an arrest, and you cannot read arrests. Ask someone who can to work on it.";
+
+    /// <summary>
+    /// A user who cannot read arrests (roadmap 1.3) cannot change, discard, refile, file or disclose a filing that names
+    /// an arrest: they cannot see what it says about the arrest, and the packet the prosecutor is given must never leave
+    /// the arrest out because of who built it.
+    /// </summary>
+    public static void EnsureArrestReadable(IApplicationDbContext db, CaseFiling filing)
+    {
+        if (filing.ArrestId is not null && !db.Access.CanReadArrests)
+            throw new InvalidOperationException(HiddenArrest);
+    }
+
     /// <summary>Filing, deciding and disclosing are for the case's primary investigator, or a supervisor or admin.</summary>
     public static void EnsureCanFile(Case caseRecord, Guid userId, ICurrentUserContext currentUser, string action)
         => CaseCommandSupport.EnsureCanWork(caseRecord, userId, currentUser, action);

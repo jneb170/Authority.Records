@@ -75,8 +75,13 @@ public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery,
             .Select(n => new { n.Id, n.RecordNumber })
             .ToDictionaryAsync(n => n.Id, n => n.RecordNumber, cancellationToken);
 
+        // A source of a type the reader cannot read (roadmap 1.3) is not named at all: "from another agency's arrest"
+        // would tell them the person has one, and would be wrong for their own agency's.
+        var access = _dbContext.Access;
         NameDetailProvenanceDto Provenance(DateTime recordedAt, Guid recordedBy, string? ownerType, Guid? ownerId)
         {
+            if (ownerType is not null && !access.CanReadOwner(ownerType))
+                return new NameDetailProvenanceDto(recordedAt, recordedBy, null, null, null, null);
             var visible = ownerId is { } id && sources.TryGetValue(id, out var source) ? source : default((long, string?)?);
             return new NameDetailProvenanceDto(
                 recordedAt, recordedBy, ownerType,

@@ -195,28 +195,34 @@ internal static partial class DemoDataset
             return;
         }
 
-        var seeder = new Seeder(sp, db, logger);
-        await seeder.RunAsync();
-
-        // On a fresh database the configuration step above ran before any incidents existed.
+        // The hidden modules are switched off even if a seeding step throws, so the public demo never shows them.
         try
         {
-            await EnsureIncidentCounterAsync(db, jurisdictionId, agencyId);
+            var seeder = new Seeder(sp, db, logger);
+            await seeder.RunAsync();
+
+            // On a fresh database the configuration step above ran before any incidents existed.
+            try
+            {
+                await EnsureIncidentCounterAsync(db, jurisdictionId, agencyId);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Demo dataset: could not continue the incident number sequence.");
+            }
+
+            await EnsureCasesSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
+            await DemoNibrs.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
+
+            logger.LogInformation(
+                "Demo dataset seeded for agency {AgencyId}: {Locations} locations, {Names} names, {Incidents} incidents, {Arrests} arrests, {Citations} citations ({Failures} step(s) failed).",
+                agencyId, seeder.Locations.Count, seeder.Names.Count, seeder.Incidents.Count,
+                seeder.Arrests.Count, seeder.Citations.Count, seeder.Failures);
         }
-        catch (Exception ex)
+        finally
         {
-            logger.LogWarning(ex, "Demo dataset: could not continue the incident number sequence.");
+            await ApplyDemoModulesSafelyAsync(sp, logger);
         }
-
-        await EnsureCasesSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
-        await DemoNibrs.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
-
-        logger.LogInformation(
-            "Demo dataset seeded for agency {AgencyId}: {Locations} locations, {Names} names, {Incidents} incidents, {Arrests} arrests, {Citations} citations ({Failures} step(s) failed).",
-            agencyId, seeder.Locations.Count, seeder.Names.Count, seeder.Incidents.Count,
-            seeder.Arrests.Count, seeder.Citations.Count, seeder.Failures);
-
-        await ApplyDemoModulesSafelyAsync(sp, logger);
     }
 
     // Modules hidden from the demo (roadmap 1.3). Switched off only after every seeding step, because a switched-off

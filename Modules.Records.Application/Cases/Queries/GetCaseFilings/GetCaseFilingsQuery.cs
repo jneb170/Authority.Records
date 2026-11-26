@@ -124,11 +124,12 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
                 ? Math.Max(0, (int)(nowUtc - RecordTimes.Instant(arrest.ArrestedAtUtc, arrest.ArrestedAt, clock.TimeZone)).TotalDays)
                 : null;
             var undisclosed = f.TakesDisclosures ? Undisclosed(disclosable.NotYetDisclosedTo(f), f) : [];
+            var hiddenArrest = f.ArrestId is not null && !access.CanReadArrests;
 
             return new CaseFilingDto(
                 f.Id, f.Number, f.Status, CaseFilings.StatusLabel(f.Status),
                 f.DefendantNameId, NameOf(f.DefendantNameId),
-                f.ArrestId, arrest?.ArrestNum, arrest is null ? null : RecordTimes.Instant(arrest.ArrestedAtUtc, arrest.ArrestedAt, clock.TimeZone),
+                hiddenArrest ? null : f.ArrestId, arrest?.ArrestNum, arrest is null ? null : RecordTimes.Instant(arrest.ArrestedAtUtc, arrest.ArrestedAt, clock.TimeZone),
                 f.ProsecutorOfficeId, Label(f.ProsecutorOfficeId) ?? "Prosecutor",
                 f.CustodyStatus, CaseFilings.CustodyLabel(f.CustodyStatus),
                 daysInCustody,
@@ -150,7 +151,8 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
                 f.Disclosures.OrderBy(d => d.Number)
                     .Select(d => new CaseFilingDisclosureDto(d.Number, d.DisclosedAtUtc, UserName(d.CertifiedByUserId), d.ItemCount, d.IsSupplemental))
                     .ToList(),
-                undisclosed);
+                undisclosed,
+                hiddenArrest);
         }).ToList();
 
         return new CaseFilingsDto(

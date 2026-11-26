@@ -139,14 +139,24 @@ public sealed class RecordAccessSurfaceTests : IDisposable
     [Fact]
     public async Task The_incident_list_hides_arrest_counts_and_does_not_sort_by_them()
     {
+        // A later incident with no arrest: newest first puts it first, most arrests first puts the seeded one first.
+        await using (var db = CreateDb())
+        {
+            db.IncidentReadModels.Add(IncidentReadModel.Create(Guid.NewGuid(), 1002, JurisdictionId, AgencyA,
+                new IncidentDetails { IncidentNum = "INC-1002", LocalNum = "", Description = "Theft", CFSNum = "" },
+                RecordStatus.Open, DateTime.UtcNow.AddHours(1), _actor.UserId));
+            await db.SaveChangesAsync();
+        }
+
         ActAs(RoleNames.Officer);
-        Assert.Equal(1, Assert.Single((await Send(new GetIncidentsPageQuery())).Page.Items).ArrestCount);
+        var byArrests = (await Send(new GetIncidentsPageQuery(SortField: IncidentListSortFields.Arrests))).Page.Items;
+        Assert.Equal([(1001L, 1), (1002L, 0)], byArrests.Select(i => (i.RecordNumber, i.ArrestCount)));
 
         await SwitchOffArrests();
 
         ActAs(RoleNames.Officer);
-        var page = await Send(new GetIncidentsPageQuery(SortField: IncidentListSortFields.Arrests));
-        Assert.Equal(0, Assert.Single(page.Page.Items).ArrestCount);
+        var page = (await Send(new GetIncidentsPageQuery(SortField: IncidentListSortFields.Arrests))).Page.Items;
+        Assert.Equal([(1002L, 0), (1001L, 0)], page.Select(i => (i.RecordNumber, i.ArrestCount)));
     }
 
     [Fact]
