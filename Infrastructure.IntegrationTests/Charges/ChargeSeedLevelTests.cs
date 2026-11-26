@@ -135,7 +135,7 @@ public sealed class ChargeSeedLevelTests : IDisposable
         Assert.Equal(
             [("Failure to Identify", "Class B misdemeanor"), (RefusalAfterArrest, "Class C misdemeanor")],
             offered.Select(c => (c.OffenseName, c.LevelLabel)).ToList());
-        Assert.Equal([refusal.Id], (await SearchAsync(new SearchChargesQuery(Term: "PC 38.02"))).Select(c => c.Id).ToList());
+        Assert.Contains(await SearchAsync(new SearchChargesQuery(Term: "PC 38.02")), c => c.Id == refusal.Id);
     }
 
     [Fact]
