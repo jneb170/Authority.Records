@@ -219,6 +219,13 @@ public sealed class AgencyRolePermissionsTests : IDisposable
         Assert.True(roles.For(AgencyA, RoleNames.Super).SetEquals(RolePermissions.For(RoleNames.Super)));       // never from a row
         Assert.True(roles.For(AgencyB, RoleNames.Admin).SetEquals(RolePermissions.For(RoleNames.Admin)));
         Assert.Empty(roles.For(AgencyA, "Reserve officer"));
+
+        // The Roles page shows what is enforced.
+        var shown = await Send(new GetAgencyRolesQuery());
+        Assert.Equal([Permissions.AuditRead], shown.Single(r => r.Name == RoleNames.Dispatcher).Permissions);
+        Assert.Equal(
+            roles.For(AgencyA, RoleNames.Admin).Order(StringComparer.Ordinal),
+            shown.Single(r => r.Name == RoleNames.Admin).Permissions.Order(StringComparer.Ordinal));
     }
 
     [Fact]

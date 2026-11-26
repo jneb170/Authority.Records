@@ -20,7 +20,8 @@ public sealed class GetAgencyRolesHandler(IApplicationDbContext db, ITenantProvi
         {
             var defaults = InCatalogueOrder(RolePermissions.For(role));
             stored.TryGetValue(role, out var row);
-            // As the resolver does: a stored role always holds its locked permissions.
+            // As the resolver does: a stored role always holds its locked permissions, and only agency permissions
+            // (InCatalogueOrder drops any other name, such as one a later release removed).
             var held = row is null
                 ? defaults
                 : InCatalogueOrder(new HashSet<string>(row.EffectivePermissions(defaults).Concat(RolePermissions.LockedFor(role))));

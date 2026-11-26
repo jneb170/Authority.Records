@@ -222,9 +222,15 @@ else if (_roles.Count > 0 && Selected is { } role)
         }
         catch (Exception ex)
         {
-            // Most often someone else saved this role meanwhile: show their version, keep these edits to re-apply.
+            // Most often someone else saved this role meanwhile: show their version, and drop these edits, which were
+            // made against the old one, so a second Save cannot quietly overwrite theirs.
             _error = ex.Message;
-            try { _roles = await Mediator.Send(new GetAgencyRolesQuery()); } catch { /* keep what is shown */ }
+            try
+            {
+                _roles = await Mediator.Send(new GetAgencyRolesQuery());
+                _pending.Remove(role.Name);
+            }
+            catch { /* keep what is shown */ }
         }
         finally
         {
