@@ -35,6 +35,10 @@
     <div>
         <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
             <div class="small text-muted me-auto">@QueueDescription</div>
+            @if (!_showTasks)
+            {
+                <ExportCsvButton Command="@(() => new Modules.Records.Application.Printing.Export.ExportCaseListCommand(new GetCasesQuery(_queue, null, string.IsNullOrWhiteSpace(_search) ? null : _search)))" />
+            }
             <input class="form-control form-control-sm case-queue-search" placeholder="Case # or summary…"
                    aria-label="Search cases" @bind="_search" @bind:event="oninput" @onkeyup="OnSearchKey" />
         </div>

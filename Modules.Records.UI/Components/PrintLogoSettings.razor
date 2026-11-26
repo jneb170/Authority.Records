@@ -1,0 +1,88 @@
+@* The agency's print logo (1.7): the image at the top of every printed report. PNG or JPEG, at most 256 KB; the
+   server checks the bytes, not the file name, and stores it under a key only it chooses. Needs admin.config. *@
+@using MediatR
+@using Modules.Records.Application.Printing.Commands
+@using Modules.Records.Domain.Entities
+@inject ISender Sender
+
+<div class="card mt-4">
+    <div class="card-body">
+        <h2 class="h5 card-title">Print logo</h2>
+        <p class="small text-muted mb-2">Printed at the top of every incident, arrest and case report, beside
+            <code>@ConfigurationKeys.PrintHeaderText</code>. PNG or JPEG, at most @(AgencyPrintLogo.MaxBytes / 1024) KB.</p>
+        @if (_logo is not null)
+        {
+            <img src="@($"data:{_logo.ContentType};base64,{Convert.ToBase64String(_logo.Content)}")" alt="Your agency's print logo"
+                 class="border rounded p-1 mb-2 d-block" style="max-height: 80px; max-width: 240px;" />
+        }
+        else if (_loaded)
+        {
+            <p class="small mb-2">No logo: reports print the heading only.</p>
+        }
+        <div class="d-flex flex-wrap gap-2 align-items-center">
+            <label class="form-label mb-0 visually-hidden" for="print-logo-file">Choose a logo image</label>
+            <InputFile id="print-logo-file" class="form-control form-control-sm w-auto" accept="image/png,image/jpeg"
+                       OnChange="UploadAsync" disabled="@_busy" />
+            @if (_logo is not null)
+            {
+                <button type="button" class="btn btn-outline-danger btn-sm" @onclick="RemoveAsync" disabled="@_busy">Remove logo</button>
+            }
+        </div>
+        <StatusMessage Kind="error" Message="@_error" OnDismiss="() => _error = null" />
+        <StatusMessage Kind="success" Message="@_message" OnDismiss="() => _message = null" />
+    </div>
+</div>
+
+@code {
+    private AgencyPrintLogoImage? _logo;
+    private bool _loaded;
+    private bool _busy;
+    private string? _error;
+    private string? _message;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _logo = await Sender.Send(new GetAgencyPrintLogoQuery()); }
+        catch (Exception ex) { _error = ex.Message; }
+        _loaded = true;
+    }
+
+    private async Task UploadAsync(InputFileChangeEventArgs e)
+    {
+        _busy = true;
+        _error = null;
+        _message = null;
+        try
+        {
+            if (e.File.Size > AgencyPrintLogo.MaxBytes)
+            {
+                _error = $"That image is {e.File.Size / 1024:N0} KB; the logo can be at most {AgencyPrintLogo.MaxBytes / 1024} KB.";
+                return;
+            }
+            using var buffer = new MemoryStream();
+            await using (var stream = e.File.OpenReadStream(AgencyPrintLogo.MaxBytes))
+                await stream.CopyToAsync(buffer);
+            await Sender.Send(new SetAgencyPrintLogoCommand(buffer.ToArray()));
+            _logo = await Sender.Send(new GetAgencyPrintLogoQuery());
+            _message = "Logo saved. It prints on reports from now on.";
+        }
+        catch (FluentValidation.ValidationException ex) { _error = string.Join(" ", ex.Errors.Select(x => x.ErrorMessage)); }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    private async Task RemoveAsync()
+    {
+        _busy = true;
+        _error = null;
+        _message = null;
+        try
+        {
+            await Sender.Send(new RemoveAgencyPrintLogoCommand());
+            _logo = null;
+            _message = "Logo removed.";
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+}

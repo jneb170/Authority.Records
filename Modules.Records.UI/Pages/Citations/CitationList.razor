@@ -13,6 +13,7 @@
 
 <PageHeader Icon="bi-file-earmark-text-fill" Title="Citations" Subtitle="Citation Records">
     <Actions>
+        <ExportCsvButton Command="@(() => new Modules.Records.Application.Printing.Export.ExportCitationListCommand(_appliedFilters with { SortField = _sortColumn, SortDescending = !_sortAscending }))" />
         <AuthorizeView Policy="@Permissions.CitationWrite" Context="createAuth">
             <a class="btn btn-primary" href="/citations/create"><i class="bi bi-plus-lg me-1"></i>New Citation</a>
         </AuthorizeView>

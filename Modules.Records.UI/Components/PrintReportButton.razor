@@ -1,0 +1,142 @@
+@* Print report (1.7): asks which sections and who the copy is for, then prints the record's report as a PDF. The
+   print command checks records.print, the record's read permission and each section's own; it logs the print before
+   the file is made. The button shows only with records.print, but the command is the check. *@
+@using MediatR
+@using Microsoft.JSInterop
+@using Modules.Records.Application.Printing.Reports
+@inject IRecordOutputService Output
+
+<AuthorizeView Policy="@Permissions.RecordsPrint" Context="printAuth">
+    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="Open" aria-haspopup="dialog">
+        <i class="bi bi-printer" aria-hidden="true"></i> Print report
+    </button>
+</AuthorizeView>
+
+@if (_open)
+{
+    <div class="modal d-block ar-modal-backdrop" tabindex="-1" role="dialog" aria-modal="true"
+         aria-labelledby="@($"{_id}-title")" @onkeydown="HandleKeyAsync">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content ar-modal-content">
+                <div class="modal-header ar-modal-header">
+                    <div class="ar-modal-title-wrap">
+                        <span class="ar-modal-icon"><i class="bi bi-printer" aria-hidden="true"></i></span>
+                        <div>
+                            <h5 class="modal-title mb-0" id="@($"{_id}-title")">Print @Title</h5>
+                            <div class="ar-modal-subtitle">An internal copy, logged with its output number.</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-body ar-modal-body">
+                    <fieldset>
+                        <legend class="form-label fs-6">Sections</legend>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="@($"{_id}-mode")" id="@($"{_id}-defaults")"
+                                   checked="@_useDefaults" @onchange="() => _useDefaults = true" />
+                            <label class="form-check-label" for="@($"{_id}-defaults")">Your agency's default sections</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="@($"{_id}-mode")" id="@($"{_id}-choose")"
+                                   checked="@(!_useDefaults)" @onchange="() => _useDefaults = false" />
+                            <label class="form-check-label" for="@($"{_id}-choose")">Choose sections</label>
+                        </div>
+                        @if (!_useDefaults)
+                        {
+                            <div class="ms-4 mt-1">
+                                <div class="form-text mb-1">The front page always prints.</div>
+                                @foreach (var code in Sections)
+                                {
+                                    var inputId = $"{_id}-section-{code}";
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="checkbox" id="@inputId"
+                                               checked="@_chosen.Contains(code)" @onchange="e => Toggle(code, e)" />
+                                        <label class="form-check-label" for="@inputId">@PrintSections.Label(code)</label>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </fieldset>
+                    <label class="form-label mt-3" for="@($"{_id}-recipient")">Prepared for <span class="text-muted">(optional)</span></label>
+                    <input id="@($"{_id}-recipient")" class="form-control" maxlength="@RecordOutputs.RecipientMaxLength"
+                           placeholder="For example: Collin County District Attorney" @bind="_recipient" />
+                    <div class="form-text">Printed on the copy and kept in the output log.</div>
+                    @if (_error is not null)
+                    {
+                        <div class="alert alert-danger mt-3 mb-0" role="alert">@_error</div>
+                    }
+                </div>
+                <div class="modal-footer ar-modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="Close" disabled="@_busy">Cancel</button>
+                    <button type="button" class="btn btn-primary" @onclick="PrintAsync" disabled="@_busy">
+                        @if (_busy)
+                        {
+                            <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+                        }
+                        Print PDF
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    /// <summary>What is printed, for the dialog's title: "incident report".</summary>
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+
+    /// <summary>The report's optional sections, in order (<see cref="PrintSections.Incident"/> and the others).</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<string> Sections { get; set; } = [];
+
+    /// <summary>Builds the print command from the sections (null for the agency's defaults) and the recipient.</summary>
+    [Parameter, EditorRequired] public Func<IReadOnlyList<string>?, string?, IRequest<RecordReport>> Command { get; set; } = null!;
+
+    private readonly string _id = $"print-{Guid.NewGuid():N}";
+    private bool _open;
+    private bool _busy;
+    private bool _useDefaults = true;
+    private readonly HashSet<string> _chosen = [];
+    private string? _recipient;
+    private string? _error;
+
+    private void Open()
+    {
+        _open = true;
+        _error = null;
+        _chosen.Clear();
+        _chosen.UnionWith(Sections);
+    }
+
+    private void Close()
+    {
+        if (!_busy) _open = false;
+    }
+
+    private void Toggle(string code, ChangeEventArgs e)
+    {
+        if (e.Value is true) _chosen.Add(code);
+        else _chosen.Remove(code);
+    }
+
+    private async Task HandleKeyAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") Close();
+        await Task.CompletedTask;
+    }
+
+    private async Task PrintAsync()
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            var sections = _useDefaults ? null : Sections.Where(_chosen.Contains).ToList();
+            await Output.PrintAsync(Command(sections, string.IsNullOrWhiteSpace(_recipient) ? null : _recipient.Trim()));
+            _open = false;
+        }
+        catch (UnauthorizedAccessException) { _error = "You don't have permission to print this record."; }
+        catch (FluentValidation.ValidationException ex) { _error = string.Join(" ", ex.Errors.Select(x => x.ErrorMessage)); }
+        catch (InvalidOperationException ex) { _error = ex.Message; }
+        catch (JSException) { _error = "The report was made but your browser could not save it. Try again."; }
+        finally { _busy = false; }
+    }
+}

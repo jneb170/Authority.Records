@@ -3251,3 +3251,30 @@ kbd.shortcut-hint {
     background: var(--bs-tertiary-bg);
     overflow-wrap: anywhere;
 }
+
+/* Record pages (1.7): printing the page from the browser prints only this pointer, because a copy of a record is
+   made with Print report, which is logged and carries the agency's marking and output number. */
+.print-use-report {
+    display: none;
+}
+
+@media print {
+    body:has(.print-use-report) * {
+        visibility: hidden;
+    }
+
+    body:has(.print-use-report) .print-use-report,
+    body:has(.print-use-report) .print-use-report * {
+        visibility: visible;
+    }
+
+    .print-use-report {
+        display: block;
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        padding: 2rem;
+        font-size: 14pt;
+    }
+}
