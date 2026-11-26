@@ -124,3 +124,16 @@ Hourly check: scheduled task `trig_01D5NeotP29EVdjGzxYNErBC`.
   #233 Audit, #234 NIBRS, #235 Incidents, #237 Persistence; #229 theme prototypes.
   Master run 370 (merge of #230, docs only) failed Build & Test; taken to be the flaky
   licence-scan test; failed job re-run once. Confirm green at the next check.
+- 16:31 Persistence: #237 merged (spec `Documents/specs/1.6D-postgresql.md`, eight PRs).
+  Migration rule for tracks is unchanged (one SQLite and one SQL Server migration) until
+  its PR 6, the cutover; then "one PostgreSQL migration only". Decisions: PostgreSQL 16;
+  two databases mirroring `app.db` and `auth.db`; password generated on the host by
+  `deploy.sh`; demo accounts carried over once, records reseeded; SQL Server retired at
+  the cutover. **It will ask the conductor for:** (1) before its PR 2 merges, a hold of
+  about 15 minutes on merges of PRs that change the EF model; (2) after its PR 5, one
+  hand-started "Demo reset" run after the next checkpoint deploy; (3) at PR 6, a hold on
+  model-changing PRs and a deploy of that one commit by itself. Cutover's latest time is
+  2026-11-28 03:30 UTC; after that it waits for the owner. After PR 2 this Fable session
+  stops: start an Opus 5.5 `xhigh` session for PR 3 onward.
+- 16:30 API: resource paths sent to Data (1.7). Cases are keyed by case id. The filing
+  packet stays with the API track.
