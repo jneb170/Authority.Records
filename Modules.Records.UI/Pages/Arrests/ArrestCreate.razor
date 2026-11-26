@@ -22,7 +22,7 @@
 <div class="page-header record-page-header">
     <div>
         <h1 class="page-header-title"><i class="bi bi-person-badge-fill"></i> New Arrest</h1>
-        <div class="page-header-sub">Create an arrest record and optionally link it to one or more incidents.</div>
+        <div class="page-header-sub">@(CanReadIncidents ? "Create an arrest record and optionally link it to one or more incidents." : "Create an arrest record.")</div>
     </div>
 </div>
 
@@ -37,7 +37,7 @@
         <div class="card-body">
             <div class="record-form-header">
                 <h6 class="card-title">Arrest Details</h6>
-                <p class="record-form-note">Enter the subject and arrest date first. You can link the arrest to one or more incidents before submitting.</p>
+                <p class="record-form-note">Enter the subject and arrest date first.@(CanReadIncidents ? " You can link the arrest to one or more incidents before submitting." : "")</p>
             </div>
             <div class="record-grid-2">
             <div class="mb-0">
@@ -72,7 +72,11 @@
                     </button>
                 </div>
             </div>
-            <div class="mb-0 record-field-span-2">
+            @* Incidents only for a reader of them (roadmap 1.3): to anyone else the server drops an incident sent with the
+               arrest, the search is refused and the list is empty, so "— None —" and an empty picker would mislead. *@
+            @if (CanReadIncidents)
+            {
+            <div class="mb-0 record-field-span-2" data-field="primary-incident">
                 <div class="form-label">Primary Incident <span class="text-muted">(optional)</span></div>
                 <div class="d-flex align-items-center gap-2 mb-2">
                     <span class="record-reference-display">@(_primaryIncidentDisplay ?? "— None —")</span>
@@ -99,6 +103,7 @@
                 </select>
                 <div class="form-text">Hold Ctrl/Cmd to select multiple</div>
             </div>
+            }
             <div class="mb-0 record-field-span-2">
                 <div class="form-label">Charges <span class="text-muted">(optional)</span></div>
                 <div class="d-flex align-items-center gap-2 mb-2">
@@ -134,14 +139,7 @@
         <button type="submit" class="btn btn-primary" disabled="@(_submitting || !CanCreateAgencyOwnedRecord)">
             @(_submitting ? "Creating…" : "Create Arrest")
         </button>
-        @if (IncidentRecordNumber.HasValue)
-        {
-            <a class="btn btn-secondary" href="/incidents/@IncidentRecordNumber">Cancel</a>
-        }
-        else
-        {
-            <a class="btn btn-secondary" href="/arrests">Cancel</a>
-        }
+        <a class="btn btn-secondary" href="@CancelUrl">Cancel</a>
     </div>
 </EditForm>
 </div>
@@ -152,11 +150,14 @@
                  OnCleared="OnNameCleared"
                  OnCancelled="() => _showNameModal = false" />
 
-<IncidentSearchModal Visible="_showPrimaryIncidentModal"
-                     CurrentIncidentId="_primaryIncidentId"
-                     OnSelected="OnPrimaryIncidentSelected"
-                     OnCleared="OnPrimaryIncidentCleared"
-                     OnCancelled="() => _showPrimaryIncidentModal = false" />
+@if (CanReadIncidents)
+{
+    <IncidentSearchModal Visible="_showPrimaryIncidentModal"
+                         CurrentIncidentId="_primaryIncidentId"
+                         OnSelected="OnPrimaryIncidentSelected"
+                         OnCleared="OnPrimaryIncidentCleared"
+                         OnCancelled="() => _showPrimaryIncidentModal = false" />
+}
 
 <ChargeSearchModal Visible="_showChargeModal"
                    EffectiveOn="DateOnly.FromDateTime(_vm.ArrestedAt)"
@@ -199,8 +200,10 @@
         _selectedIncidentRecordNumbers.Count > 0 ||
         _selectedCharges.Count > 0;
 
-    private string CancelUrl =>
-        IncidentRecordNumber.HasValue ? $"/incidents/{IncidentRecordNumber}" : "/arrests";
+    /// <summary>Incidents are shown only to a reader of them (roadmap 1.3); the server drops any sent by anyone else.</summary>
+    private bool CanReadIncidents => CurrentUser.HasPermission(Permissions.IncidentRead);
+
+    private string CancelUrl => IncidentReturnLinks.Or(IncidentRecordNumber, CanReadIncidents, "/arrests");
     private bool CanCreateAgencyOwnedRecord => ActiveAgencyContext.HasSelectedAgency;
     private string? AgencyBlockingMessage =>
         CanCreateAgencyOwnedRecord
@@ -227,10 +230,10 @@
         _agencySelectionLock ??= ActiveAgencyContext.AcquireSelectionLock();
         await ActiveAgencyContext.EnsureLoadedAsync();
         // The incident picker lists incidents, so a user who cannot read them gets none (roadmap 1.3).
-        _incidents = CurrentUser.HasPermission(Permissions.IncidentRead) ? await IncidentService.GetByJurisdictionAsync() : [];
+        _incidents = CanReadIncidents ? await IncidentService.GetByJurisdictionAsync() : [];
 
-        // Pre-select if coming from an incident page
-        if (IncidentRecordNumber.HasValue)
+        // Pre-select if coming from an incident page the user can read; the server would drop it for anyone else.
+        if (IncidentReturnLinks.FromReadableIncident(IncidentRecordNumber, CanReadIncidents))
         {
             _selectedIncidentRecordNumbers.Clear();
             _selectedIncidentRecordNumbers.Add(IncidentRecordNumber.Value);
@@ -355,9 +358,9 @@
             var recordNumber = await ArrestService.CreateAsync(
                 _selectedNameId.Value,
                 _vm.ArrestedAt,
-                _selectedIncidentRecordNumbers.AsReadOnly(),
+                CanReadIncidents ? _selectedIncidentRecordNumbers.AsReadOnly() : [],
                 _vm.ArrestNum,
-                _primaryIncidentId,
+                CanReadIncidents ? _primaryIncidentId : null,
                 // #134: the zone the time was entered in, the answer to any prompt, and "time unknown".
                 AgencyTimeZone.IanaId(Clock.TimeZone),
                 _vm.ArrestedAtTimeUnknown ? null : Clock.EntryChoice(_vm.ArrestedAt, _vm.ArrestedAtChoice),
@@ -372,10 +375,7 @@
                     await ChargeService.LinkToArrestAsync(arrest.Id, charge.Id);
             }
 
-            if (IncidentRecordNumber.HasValue)
-                Nav.NavigateTo($"/incidents/{IncidentRecordNumber}");
-            else
-                Nav.NavigateTo($"/arrests/{recordNumber}?autoModify=true");
+            Nav.NavigateTo(IncidentReturnLinks.Or(IncidentRecordNumber, CanReadIncidents, $"/arrests/{recordNumber}?autoModify=true"));
         }
         catch (Exception ex)
         {

@@ -24,6 +24,7 @@ public sealed class GetMyCaseTasksHandler(
 
     public async Task<IReadOnlyList<CaseTaskListItemDto>> Handle(GetMyCaseTasksQuery request, CancellationToken cancellationToken)
     {
+        CaseCommandSupport.EnsureCanReadCases(db.Access);
         var agencyId = tenantProvider.GetAgencyId();
         var tasks = await CaseTaskQueries.OpenTasksFor(db, tenantProvider.GetUserId())
             .OrderBy(t => t.DueOn)

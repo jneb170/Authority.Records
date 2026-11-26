@@ -16,19 +16,26 @@ public sealed record NameMergePreviewDto(
 
 /// <summary>
 /// One of the two names. Report counts are the reviewer's own agency's; a merge also moves other
-/// agencies' links, which are not counted here (issue #118).
+/// agencies' links, which are not counted here (issue #118). A count of a record type the reviewer
+/// cannot read (its module switched off, or its read permission not held) is null, never 0, which
+/// would say there are none (roadmap 1.3).
 /// </summary>
+/// <param name="Arrests">Null without <c>arrest.read</c>.</param>
+/// <param name="Citations">Null without <c>citation.read</c>.</param>
+/// <param name="Filings">Case filings naming the person; null unless the reviewer can read cases.</param>
+/// <param name="Involvements">Report involvements on reports the reviewer can read; null when they can read none.</param>
+/// <param name="NibrsSegments">NIBRS victims and offenders; null without <c>incident.read</c>.</param>
 public sealed record NameMergeSideDto(
     Guid NameId,
     long RecordNumber,
     string NameType,
     string DisplayName,
     DateTime? DateOfBirth,
-    int Arrests,
-    int Citations,
-    int Filings,
-    int Involvements,
-    int NibrsSegments,
+    int? Arrests,
+    int? Citations,
+    int? Filings,
+    int? Involvements,
+    int? NibrsSegments,
     int Photos,
     int DetailRows);
 

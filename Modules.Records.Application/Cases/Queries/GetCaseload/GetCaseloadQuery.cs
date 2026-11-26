@@ -23,6 +23,8 @@ public sealed class GetCaseloadHandler(
 {
     public async Task<IReadOnlyList<CaseloadRowDto>> Handle(GetCaseloadQuery request, CancellationToken cancellationToken)
     {
+        // Counts of cases are a read of them (roadmap 1.3): zeros would say nobody holds any.
+        CaseCommandSupport.EnsureCanReadCases(db.Access);
         var agencyId = tenantProvider.GetAgencyId();
         var suspended = nameof(CaseStatus.Suspended);
         var closed = nameof(CaseStatus.Closed);
