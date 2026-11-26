@@ -62,7 +62,7 @@ Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, 
   headers keep URLs. A query on an SSN, licence or FBI number takes it in a POST body and
   needs the token too (`POST /api/v1/names/matches`); that is why the names list has no
   licence-number filter although the Names page does (`NameListParameters`).
-- **Typed search text never travels in a URL either** (1.25 PR 9). A box a person types into can
+- **Typed search text never travels in a URL either** (1.25 PR 15). A box a person types into can
   hold anything, a name or the start of an SSN typed without separators among them. So a list or
   search that takes free text about a person or a place has a POST form that takes the same
   parameters record as its JSON body, answers the same, and needs the token: `POST

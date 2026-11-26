@@ -7,7 +7,7 @@ using static Modules.Records.UI.Tests.Api.ApiRecords;
 namespace Modules.Records.UI.Tests.Api;
 
 /// <summary>
-/// 1.25 PR 9: what a person types into a search box never has to travel in a URL, where proxy logs, browser history and
+/// 1.25 PR 15: what a person types into a search box never has to travel in a URL, where proxy logs, browser history and
 /// Referer headers keep it. The incident search and the arrest, name and location lists each have a POST form that takes
 /// the GET's parameters as its body and answers exactly as the GET does, under the same permission, limits and
 /// antiforgery rule as every other POST.
