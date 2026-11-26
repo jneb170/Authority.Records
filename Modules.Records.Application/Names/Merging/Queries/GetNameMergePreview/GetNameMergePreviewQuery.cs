@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.DTOs;
@@ -10,4 +11,10 @@ namespace Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
 /// the merge. Null when either number is not a name in the jurisdiction.
 /// </summary>
 [RequiresPermission(Permissions.NameMerge)]
-public sealed record GetNameMergePreviewQuery(long FirstRecordNumber, long SecondRecordNumber) : IRequest<NameMergePreviewDto?>;
+[Audited(AuditKind.View)]
+public sealed record GetNameMergePreviewQuery(long FirstRecordNumber, long SecondRecordNumber) : IRequest<NameMergePreviewDto?>, IAuditSubjectSource
+{
+    /// <summary>Both names the preview shows side by side (roadmap 1.4).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() =>
+        [AuditSubject.ByNumber(AuditSubjects.Name, FirstRecordNumber), AuditSubject.ByNumber(AuditSubjects.Name, SecondRecordNumber)];
+}

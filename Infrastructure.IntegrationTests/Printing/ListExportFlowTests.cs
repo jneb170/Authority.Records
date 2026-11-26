@@ -1,6 +1,7 @@
 using System.Text;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
@@ -307,5 +308,40 @@ public sealed class ListExportFlowTests : MasterIndexHarness
 
         await using var db = CreateDb();
         Assert.Empty(await db.RecordOutputs.IgnoreQueryFilters().ToListAsync());
+    }
+
+    [Fact]
+    public async Task An_export_is_audited_with_every_record_it_holds()
+    {
+        for (var i = 0; i < 3; i++)
+            await CreateLocationAsync($"Audit Way {i}");
+
+        var export = await Send(new ExportLocationListCommand(new GetLocationsPageQuery()));
+
+        // 1.4: the export's own access row, beside 1.7's "Exported" change row, lists every exported record.
+        await using var db = CreateDb();
+        var row = await db.AuditLogReadModels.IgnoreQueryFilters().Include(a => a.Subjects)
+            .SingleAsync(a => a.Category == AuditCategories.Of(AuditKind.Export));
+        Assert.Equal(nameof(ExportLocationListCommand), row.RequestName);
+        Assert.Equal(AuditOutcomes.Succeeded, row.Outcome);
+        Assert.Equal(3, row.SubjectCount);
+        Assert.Equal(export.Records.Select(r => r.Id).Order(), row.Subjects.Select(s => s.RecordId!.Value).Order());
+    }
+
+    [Fact]
+    public async Task An_export_refused_by_the_lists_own_query_is_audited_as_that_export()
+    {
+        await CreateLocationAsync("Denied St");
+        ActWith(new HashSet<string> { Modules.Records.Application.Abstractions.Permissions.RecordsExport });
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new ExportLocationListCommand(new GetLocationsPageQuery())));
+        ActWith(null);
+
+        // The page query the export sends refused it; the row is the export's, not the inner query's (1.4, D4).
+        await using var db = CreateDb();
+        var row = await db.AuditLogReadModels.IgnoreQueryFilters().SingleAsync(a => a.Category != AuditCategories.Change);
+        Assert.Equal(nameof(ExportLocationListCommand), row.RequestName);
+        Assert.Equal(AuditCategories.Of(AuditKind.Export), row.Category);
+        Assert.Equal(AuditOutcomes.Denied, row.Outcome);
     }
 }

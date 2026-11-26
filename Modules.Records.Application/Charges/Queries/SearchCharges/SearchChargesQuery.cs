@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Abstractions;
@@ -18,6 +19,7 @@ namespace Modules.Records.Application.Charges.Queries.SearchCharges;
 /// state). Pickers leave it off, because such rows cannot be linked to new records.
 /// </param>
 [RequiresPermission(Permissions.ChargeRead)]
+[Audited(AuditKind.Reference)]
 public sealed record SearchChargesQuery(
     string? Term = null,
     bool IncludeInactive = false,

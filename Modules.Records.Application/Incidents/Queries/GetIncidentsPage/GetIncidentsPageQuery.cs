@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Paging;
@@ -13,6 +14,7 @@ namespace Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 /// them (issue #123); the result says how many the other filters would also have listed.
 /// </summary>
 [RequiresPermission(Permissions.IncidentRead)]
+[Audited(AuditKind.List)]
 public sealed record GetIncidentsPageQuery(
     IncidentListFilter? Filter = null,
     string SortField = IncidentListSortFields.Created,
@@ -26,6 +28,7 @@ public sealed record GetIncidentsPageQuery(
 /// draft to restore (issue #122). Limited to the roles that can restore.
 /// </summary>
 [RequiresPermission(Permissions.IncidentDelete)]
+[Audited(AuditKind.List)]
 public sealed record GetDeletedIncidentsPageQuery(
     IncidentListFilter? Filter = null,
     string SortField = IncidentListSortFields.Created,
@@ -63,7 +66,11 @@ public sealed record IncidentListFilter(
 /// Archived reports that match the other filters but are left out because the status filter
 /// doesn't ask for them. Zero when it does.
 /// </param>
-public sealed record IncidentsPage(PagedResult<IncidentDto> Page, int HiddenArchivedCount);
+public sealed record IncidentsPage(PagedResult<IncidentDto> Page, int HiddenArchivedCount) : IAuditSubjects
+{
+    /// <summary>The incidents on this page, for the audit row of the search or list that returned them (roadmap 1.4).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => Page.Items.Select(i => i.GetAuditSubject());
+}
 
 /// <summary>The columns the Incidents list sorts by. The values match the list's column keys.</summary>
 public static class IncidentListSortFields

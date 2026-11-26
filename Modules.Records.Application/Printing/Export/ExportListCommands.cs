@@ -3,6 +3,7 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Cases.Queries.GetCases;
@@ -27,26 +28,32 @@ namespace Modules.Records.Application.Printing.Export;
 
 /// <summary>Exports the incidents list (1.7).</summary>
 [RequiresPermission(Permissions.RecordsExport)]
+[Audited(AuditKind.Export)]
 public sealed record ExportIncidentListCommand(GetIncidentsPageQuery Query) : IRequest<CsvExport>;
 
 /// <summary>Exports the arrests list (1.7). Rows for a suspect under the adult age at arrest are withheld.</summary>
 [RequiresPermission(Permissions.RecordsExport)]
+[Audited(AuditKind.Export)]
 public sealed record ExportArrestListCommand(GetArrestsPageQuery Query) : IRequest<CsvExport>;
 
 /// <summary>Exports the citations list (1.7). Rows for a defendant under the adult age at issue are withheld.</summary>
 [RequiresPermission(Permissions.RecordsExport)]
+[Audited(AuditKind.Export)]
 public sealed record ExportCitationListCommand(GetCitationsPageQuery Query) : IRequest<CsvExport>;
 
 /// <summary>Exports the master name index list (1.7). Rows for a person under the adult age today are withheld.</summary>
 [RequiresPermission(Permissions.RecordsExport)]
+[Audited(AuditKind.Export)]
 public sealed record ExportNameListCommand(GetNamesPageQuery Query) : IRequest<CsvExport>;
 
 /// <summary>Exports the master location index list (1.7).</summary>
 [RequiresPermission(Permissions.RecordsExport)]
+[Audited(AuditKind.Export)]
 public sealed record ExportLocationListCommand(GetLocationsPageQuery Query) : IRequest<CsvExport>;
 
 /// <summary>Exports one cases queue (1.7), as <see cref="GetCasesQuery"/> returns it (at most its 500 rows).</summary>
 [RequiresPermission(Permissions.RecordsExport)]
+[Audited(AuditKind.Export)]
 public sealed record ExportCaseListCommand(GetCasesQuery Query) : IRequest<CsvExport>;
 
 public sealed class ExportIncidentListValidator : AbstractValidator<ExportIncidentListCommand>

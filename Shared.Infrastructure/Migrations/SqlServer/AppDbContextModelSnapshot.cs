@@ -111,6 +111,42 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.ToTable("ArrestReadModels", (string)null);
                 });
 
+            modelBuilder.Entity("Modules.Records.Application.ReadModels.AuditEntrySubjectReadModel", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("AuditEntryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Ordinal")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("RecordId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long?>("RecordNumber")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("RecordType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AuditEntryId");
+
+                    b.HasIndex("RecordId");
+
+                    b.HasIndex("RecordType", "RecordNumber");
+
+                    b.ToTable("AuditEntrySubjects", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Application.ReadModels.AuditLogReadModel", b =>
                 {
                     b.Property<Guid>("Id")
@@ -131,6 +167,23 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<long>("AggregateVersion")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)")
+                        .HasDefaultValue("Change");
+
+                    b.Property<string>("ClientAddress")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<Guid?>("CorrelationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("DurationMs")
+                        .HasColumnType("int");
+
                     b.Property<Guid>("EventId")
                         .HasColumnType("uniqueidentifier");
 
@@ -149,12 +202,33 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<DateTime>("OccurredOnUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)")
+                        .HasDefaultValue("Succeeded");
+
                     b.Property<string>("Payload")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<long?>("RecordNumber")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("RecordType")
                         .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("RequestName")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<long?>("ResponseBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("SessionId")
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
 
@@ -162,6 +236,16 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)")
+                        .HasDefaultValue("System");
+
+                    b.Property<int?>("SubjectCount")
+                        .HasColumnType("int");
 
                     b.Property<string>("UserDisplayName")
                         .HasMaxLength(256)
@@ -174,6 +258,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
 
                     b.HasIndex("ActionType");
 
+                    b.HasIndex("AggregateId");
+
+                    b.HasIndex("CorrelationId");
+
                     b.HasIndex("EventType");
 
                     b.HasIndex("JurisdictionId");
@@ -182,11 +270,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
 
                     b.HasIndex("RecordType");
 
+                    b.HasIndex("SessionId");
+
                     b.HasIndex("Severity");
 
                     b.HasIndex("UserId");
 
                     b.HasIndex("JurisdictionId", "OccurredOnUtc");
+
+                    b.HasIndex("RecordType", "RecordNumber");
 
                     b.HasIndex("JurisdictionId", "AgencyId", "OccurredOnUtc");
 
@@ -5910,6 +6002,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.ToTable("OutboxMessages");
                 });
 
+            modelBuilder.Entity("Modules.Records.Application.ReadModels.AuditEntrySubjectReadModel", b =>
+                {
+                    b.HasOne("Modules.Records.Application.ReadModels.AuditLogReadModel", null)
+                        .WithMany("Subjects")
+                        .HasForeignKey("AuditEntryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.Arrest", b =>
                 {
                     b.HasOne("Modules.Records.Domain.Entities.Name", null)
@@ -7055,6 +7156,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .HasForeignKey("PropertyItemId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Application.ReadModels.AuditLogReadModel", b =>
+                {
+                    b.Navigation("Subjects");
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Name", b =>

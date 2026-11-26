@@ -114,6 +114,12 @@ public sealed record SettingDefinition
     public SettingScope Scope { get; init; } = SettingScope.Agency;
 
     /// <summary>
+    /// The value names or identifies this one agency, such as its ORI (sent to the state and FBI) or its report heading:
+    /// never exported, and an import leaves it as it is, so a file from another agency cannot change who this agency is.
+    /// </summary>
+    public bool IdentifiesAgency { get; init; }
+
+    /// <summary>
     /// Whether the setting means anything for an agency in the state (null: everywhere). A setting for one state's
     /// form, such as the Texas citation's notice, is not shown to, and cannot be set by, an agency elsewhere.
     /// </summary>

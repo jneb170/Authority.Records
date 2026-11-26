@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -12,6 +13,7 @@ namespace Modules.Records.Application.Cases.Commands.CancelCaseTask;
 /// whoever assigned it, the case's primary investigator, or a supervisor or admin.
 /// </summary>
 [RequiresPermission(Permissions.CaseWork)]
+[Audited(AuditKind.Change)]
 public sealed record CancelCaseTaskCommand(Guid TaskId, string Reason) : IRequest;
 
 public sealed class CancelCaseTaskValidator : AbstractValidator<CancelCaseTaskCommand>

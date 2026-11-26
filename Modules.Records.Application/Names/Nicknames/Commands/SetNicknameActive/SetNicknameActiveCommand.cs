@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -8,4 +9,5 @@ namespace Modules.Records.Application.Names.Nicknames.Commands.SetNicknameActive
 /// deleted, so a pair from the standard list stays switched off when the list is loaded again.
 /// </summary>
 [RequiresPermission(Permissions.AdminNameIndex)]
+[Audited(AuditKind.Admin)]
 public sealed record SetNicknameActiveCommand(Guid NicknameId, bool IsActive) : IRequest;

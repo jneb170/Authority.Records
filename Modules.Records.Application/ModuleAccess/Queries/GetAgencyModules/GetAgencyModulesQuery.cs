@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -7,6 +8,7 @@ namespace Modules.Records.Application.ModuleAccess.Queries.GetAgencyModules;
 
 /// <summary>Every module, with whether the active agency uses it (roadmap 1.3, "Modules switched off").</summary>
 [RequiresPermission(Permissions.AdminRoles)]
+[Audited(AuditKind.Admin)]
 public sealed record GetAgencyModulesQuery : IRequest<IReadOnlyList<AgencyModuleDto>>;
 
 /// <summary>

@@ -138,10 +138,10 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
   mode, so a save sends it back unchanged unless the user picks another. Without
   `picklist.read` (a 403) the fields read "Not available" and are not editable, and the
   save sends the loaded ids.
-- **Delete, restore and lock takeover** are not in the API yet. A user with
-  `location.delete` sees "To delete this location, use the classic view" with a link; the
-  lock banner's `classicHref` covers takeover, as for incidents. Nothing is offered to a
-  user the server would refuse.
+- **Delete and restore** are not in the API yet. A user with `location.delete` sees "To
+  delete this location, use the classic view" with a link. Nothing is offered to a user the
+  server would refuse. **Lock take-over** is `LockBanner`'s own, over
+  `POST /locations/{id}/lock/take-over` (PR #265); `classicHref` is no longer shown for it.
 
 ### Editing
 
@@ -319,5 +319,5 @@ at desktop and phone width, light and dark.
 ## Not in this item
 
 The location picker on other screens (incident, name), the relationships view in React,
-delete, restore and takeover (until the API has them), the location index upgrade (1.12),
+delete and restore (until the API has them), the location index upgrade (1.12),
 removing the Blazor pages.

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -5,6 +6,7 @@ namespace Modules.Records.Application.Roles.Queries.GetAgencyRoles;
 
 /// <summary>The active agency's roles, each with what it holds now and by default (roadmap 1.3).</summary>
 [RequiresPermission(Permissions.AdminRoles)]
+[Audited(AuditKind.Admin)]
 public sealed record GetAgencyRolesQuery : IRequest<IReadOnlyList<AgencyRoleDto>>;
 
 /// <summary>

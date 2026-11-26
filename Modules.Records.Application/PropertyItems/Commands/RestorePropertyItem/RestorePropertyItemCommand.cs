@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -11,6 +12,7 @@ namespace Modules.Records.Application.PropertyItems.Commands.RestorePropertyItem
 /// item may have been entered again, and restoring it makes the pair live.
 /// </summary>
 [RequiresPermission(Permissions.PropertyDelete)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.PropertyItem, SubjectKey = nameof(PropertyItemId))]
 public sealed record RestorePropertyItemCommand(Guid PropertyItemId) : IRequest<IReadOnlyList<PropertyMatchCandidateDto>>;
 
 public sealed class RestorePropertyItemHandler : IRequestHandler<RestorePropertyItemCommand, IReadOnlyList<PropertyMatchCandidateDto>>
