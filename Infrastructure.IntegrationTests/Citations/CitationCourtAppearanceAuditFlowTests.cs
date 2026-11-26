@@ -104,7 +104,7 @@ public sealed class CitationCourtAppearanceAuditFlowTests : IDisposable
         var rows = await AppearanceRowsAsync(citationId);
         Assert.Equal(3, rows.Count);
         Assert.Equal("Defendant demanded an earlier hearing (minimum days to appearance waived).", rows[1].Message);
-        Assert.Equal("Defendant's demand for an earlier hearing withdrawn (minimum days to appearance apply).", rows[2].Message);
+        Assert.Equal("Defendant's demand for an earlier hearing no longer recorded (minimum days to appearance apply).", rows[2].Message);
     }
 
     [Fact]

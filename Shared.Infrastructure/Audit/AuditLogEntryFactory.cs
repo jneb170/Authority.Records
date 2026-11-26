@@ -431,8 +431,10 @@ internal static class AuditLogEntryFactory
 
     /// <summary>
     /// "Court appearance changed from 2026-12-01 09:00 to 2026-12-08 09:00." and, when the demand changed,
-    /// "Defendant demanded an earlier hearing (minimum days to appearance waived)." or its withdrawal. The times are
-    /// the agency's wall-clock times as entered, so they are written as stored, never converted.
+    /// "Defendant demanded an earlier hearing (minimum days to appearance waived)." or that it is no longer recorded.
+    /// "No longer recorded" rather than "withdrawn": it may also be dropped because the offense details were cleared, or
+    /// because the agency's state no longer lets the demand waive the minimum, and nobody withdrew it. The times are the
+    /// agency's wall-clock times as entered, so they are written as stored, never converted.
     /// </summary>
     internal static string DescribeCourtAppearanceChange(CitationCourtAppearanceChangedDomainEvent change)
     {
@@ -453,7 +455,7 @@ internal static class AuditLogEntryFactory
         {
             parts.Add(change.DemandedEarlierHearing
                 ? "Defendant demanded an earlier hearing (minimum days to appearance waived)."
-                : "Defendant's demand for an earlier hearing withdrawn (minimum days to appearance apply).");
+                : "Defendant's demand for an earlier hearing no longer recorded (minimum days to appearance apply).");
         }
 
         return parts.Count == 0 ? "Court appearance unchanged." : string.Join(" ", parts);
