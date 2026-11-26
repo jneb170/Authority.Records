@@ -201,3 +201,41 @@ export const incidentLockRoutes = (id: string) => ({
   release: () => unwrap(() => api.DELETE('/api/v1/incidents/{id}/lock', { params: { path: { id } } })),
   releaseUrl: `/api/v1/incidents/${encodeURIComponent(id)}/lock`,
 });
+
+export type Narrative = components['schemas']['NarrativeDto'];
+export type UpdateNarrativeRequest = components['schemas']['UpdateNarrativeRequest'];
+
+export const narrativeKeys = {
+  list: (incidentId: string) => ['incidents', 'detail', incidentId, 'narratives'] as const,
+};
+
+/** The report's narratives and supplements, in display order (deleted ones are not listed). */
+export const narrativesQuery = (incidentId: string) =>
+  queryOptions({
+    queryKey: narrativeKeys.list(incidentId),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/incidents/{id}/narratives', { signal, params: { path: { id: incidentId } } })),
+  });
+
+/** Adds a report narrative (never a supplement: those are the case page's). Saved at once, as the page does. */
+export const addNarrative = (incidentId: string, title: string, content: string) =>
+  unwrap(() =>
+    api.POST('/api/v1/incidents/{id}/narratives', {
+      params: { path: { id: incidentId } },
+      body: { title, content, asSupplement: false },
+    }),
+  );
+
+/** Saves a narrative's title and text; requires the narrative's own lock. */
+export const saveNarrative = (id: string, body: UpdateNarrativeRequest) =>
+  unwrap(() => api.PUT('/api/v1/narratives/{id}', { params: { path: { id } }, body }));
+
+export const deleteNarrative = (id: string) =>
+  unwrap(() => api.DELETE('/api/v1/narratives/{id}', { params: { path: { id } } }));
+
+export const narrativeLockRoutes = (id: string) => ({
+  acquire: () => unwrap(() => api.POST('/api/v1/narratives/{id}/lock', { params: { path: { id } } })),
+  renew: () => unwrap(() => api.POST('/api/v1/narratives/{id}/lock/renew', { params: { path: { id } } })),
+  release: () => unwrap(() => api.DELETE('/api/v1/narratives/{id}/lock', { params: { path: { id } } })),
+  releaseUrl: `/api/v1/narratives/${encodeURIComponent(id)}/lock`,
+});
