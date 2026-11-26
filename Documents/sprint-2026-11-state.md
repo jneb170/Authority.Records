@@ -482,3 +482,8 @@ what other decisions are needed: none block the sprint (theme pick, required che
   check scheduled for 21:18 (`trig_01GKu4axug8KUkWDh6BT4bLk`). The 22:30 fallback is
   deleted. Note: times I wrote in messages between 21:00 and 21:16 run about six minutes
   fast; the clock here is right.
+- **21:18 checkpoint deploy succeeded** at 6b5ec701 (run 45896026636; health and visitor
+  check passed). Next checkpoint 2026-11-27 03:30 UTC.
+- 21:10 #280 merged (Arrests in React: list, record, edit under the lock); not in the
+  21:18 deploy. `/app/arrests/by-number/{n}` live, relayed to Incidents (web). Two
+  declined threads left for the owner on #280: owner's list is now 22 across ten PRs.
