@@ -37,6 +37,18 @@ public static class ApiRecords
         return created.GetProperty("name").GetProperty("id").GetGuid();
     }
 
+    /// <summary>A draft arrest of a new person, arrested at 14:30 on 20 Nov 2026 by the agency's clock; its id.</summary>
+    public static async Task<Guid> CreateArrestAsync(ApiClient client, Guid? nameId = null, Guid? incidentId = null)
+    {
+        var arrest = await JsonAsync(await client.PostAsync("/api/v1/arrests", new
+        {
+            nameId = nameId ?? await CreatePersonAsync(client),
+            arrestedAt = "2026-11-20T14:30:00",
+            primaryIncidentId = incidentId,
+        }), HttpStatusCode.Created);
+        return arrest.GetProperty("id").GetGuid();
+    }
+
     /// <summary>
     /// A draft incident with what the agency's default <c>IncidentRequiredFields</c> asks for before it is opened or
     /// closed (when it occurred, a location and a narrative), saved under the lock and released; its id.
