@@ -2,7 +2,7 @@
 // Close offer "Save and open" in one step (the classic page refuses and sends the officer back); with the agency's
 // required fields missing they point at the readiness list instead of failing. The server decides: its refusal is
 // shown as it words it.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '../../components/Button';
@@ -11,6 +11,7 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { TextField } from '../../components/fields';
 import dialogStyles from '../../components/ConfirmDialog.module.css';
 import { incidentKeys, incidentReadinessQuery, runLifecycle, type Incident } from './api';
+import { focusAfterDialog } from './focusAfterDialog';
 import { reasonMax, type LifecycleAction } from './lifecycle';
 import styles from './incidents.module.css';
 
@@ -42,6 +43,7 @@ export function LifecycleBar({
   const [asking, setAsking] = useState<LifecycleAction>();
   const [problem, setProblem] = useState<{ action: LifecycleAction; error: unknown }>();
   const [busy, setBusy] = useState(false);
+  const problemRef = useRef<HTMLDivElement>(null);
 
   if (actions.length === 0) return null;
 
@@ -83,6 +85,8 @@ export function LifecycleBar({
     } catch (error) {
       setAsking(undefined);
       setProblem({ action, error });
+      // The refusal takes the focus, as a success message does (spec, "Accessibility and keyboard").
+      focusAfterDialog(() => problemRef.current);
     } finally {
       setBusy(false);
     }
@@ -111,11 +115,13 @@ export function LifecycleBar({
         ))}
       </div>
       {problem && (
-        <ProblemMessage
-          error={problem.error}
-          action={`Could not ${problem.action.label.toLowerCase()}`}
-          onDismiss={() => setProblem(undefined)}
-        />
+        <div ref={problemRef} tabIndex={-1} className={styles.anchorTarget}>
+          <ProblemMessage
+            error={problem.error}
+            action={`Could not ${problem.action.label.toLowerCase()}`}
+            onDismiss={() => setProblem(undefined)}
+          />
+        </div>
       )}
 
       {asking && !asking.needsReason && (

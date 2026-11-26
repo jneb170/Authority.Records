@@ -37,7 +37,8 @@ import { focusAfterDialog } from './focusAfterDialog';
 import { incidentEditability } from './editability';
 import { takeHandover } from './handover';
 import { LifecycleBar } from './LifecycleBar';
-import { lifecycleActions } from './lifecycle';
+import { lifecycleActions, readinessStep } from './lifecycle';
+import { incidentApproval } from './review/approval';
 import { ReadinessPanel } from './ReadinessPanel';
 import { ReviewSlot } from './review/ReviewSlot';
 import { StateBanners } from './StateBanners';
@@ -256,7 +257,8 @@ function IncidentEditor({
       )();
     });
 
-  const actions = lifecycleActions(incident, user, editing, heldByOther);
+  const approval = incidentApproval(settings);
+  const actions = lifecycleActions(incident, user, editing, heldByOther, approval);
   const readinessRef = useRef<HTMLDivElement>(null);
   const doneRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -341,7 +343,7 @@ function IncidentEditor({
           </StatusMessage>
         </div>
       )}
-      <StateBanners incident={incident} zone={zone} clock={clock} />
+      <StateBanners incident={incident} zone={zone} clock={clock} approval={approval} />
       {/* Deleted, voided, closed and archived reports already say so in StateBanners. */}
       {!canEdit &&
         !incident.isLocked &&
@@ -394,14 +396,7 @@ function IncidentEditor({
         <ReadinessPanel
           ref={readinessRef}
           incidentId={incident.id}
-          // Where the agency needs approval, the required fields are checked when the report is submitted for review.
-          next={
-            incident.reviewStatus === 'NotRequired'
-              ? incident.status === 'Draft'
-                ? 'open this report'
-                : 'close this report'
-              : 'submit this report for review'
-          }
+          next={readinessStep(incident, approval)}
           narrativeHref={`/incidents/${incident.recordNumber}`}
           targets={{
             OccurredOn: [fieldId(formId, 'occurredOn')],

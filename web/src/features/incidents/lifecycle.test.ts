@@ -1,15 +1,19 @@
 import type { CurrentUser } from '../../auth/session';
 import type { Incident } from './api';
 import { incidentEditability } from './editability';
-import { lifecycleActions } from './lifecycle';
+import { lifecycleActions, readinessStep } from './lifecycle';
+import type { ApprovalPolicy } from './review/approval';
 
 const all = ['incident.write', 'incident.delete', 'incident.reopen', 'incident.archive', 'incident.void'];
 const user = (permissions = all) => ({ userId: 'u', permissions, roles: [] }) as unknown as CurrentUser;
+// A new draft is NotSubmitted whatever the agency's setting (Incident.Review.cs); a report opened without review is
+// NotRequired.
 const incident = (over: Partial<Incident> = {}) =>
-  ({ id: 'i', status: 'Draft', isDeleted: false, isVoided: false, reviewStatus: 'NotRequired', ...over }) as Incident;
-const ids = (i: Incident, editing: boolean, u = user()) => lifecycleActions(i, u, editing).map((a) => a.id);
+  ({ id: 'i', status: 'Draft', isDeleted: false, isVoided: false, reviewStatus: 'NotSubmitted', ...over }) as Incident;
+const ids = (i: Incident, editing: boolean, u = user(), approval: ApprovalPolicy = 'off') =>
+  lifecycleActions(i, u, editing, false, approval).map((a) => a.id);
 
-describe('lifecycle actions offered, as the classic page offers them', () => {
+describe('lifecycle actions offered where review is off, as the classic page offers them', () => {
   it('offers Open and Delete on a draft while editing, nothing in read mode', () => {
     expect(ids(incident(), true)).toEqual(['open', 'delete']);
     expect(ids(incident(), false)).toEqual([]);
@@ -44,24 +48,62 @@ describe('lifecycle actions offered, as the classic page offers them', () => {
   it('asks a reason for Void and Reopen, and needs the required fields for Open and Close', () => {
     const closed = lifecycleActions(incident({ status: 'Closed' }), user(), false);
     expect(closed.filter((a) => a.needsReason).map((a) => a.id)).toEqual(['reopen', 'void']);
-    expect(lifecycleActions(incident(), user(), true).find((a) => a.id === 'open')?.needsReadiness).toBe(true);
+    expect(lifecycleActions(incident(), user(), true, false, 'off').find((a) => a.id === 'open')?.needsReadiness).toBe(
+      true,
+    );
+  });
+
+  it('opens a returned draft and closes a reopened report, as the server does once review is off', () => {
+    expect(ids(incident({ reviewStatus: 'Returned' }), true)).toEqual(['open', 'delete']);
+    expect(ids(incident({ status: 'Open', reviewStatus: 'Reopened' }), true)).toEqual(['close']);
   });
 });
 
-describe('lifecycle actions where the agency requires report approval (1.1)', () => {
-  it('never offers Open on a draft that needs approval: a reviewer opens it', () => {
-    expect(ids(incident({ reviewStatus: 'NotSubmitted' }), true)).toEqual(['delete']);
-    expect(ids(incident({ reviewStatus: 'Returned' }), true)).toEqual(['delete']);
+// 'unknown' is what the screen has until /agency/settings carries the setting: it follows the recommended default.
+describe.each<ApprovalPolicy>(['required', 'unknown'])('lifecycle actions where approval is %s (1.1)', (approval) => {
+  it('never offers Open on a draft: a reviewer opens it', () => {
+    expect(ids(incident({ reviewStatus: 'NotSubmitted' }), true, user(), approval)).toEqual(['delete']);
+    expect(ids(incident({ reviewStatus: 'Returned' }), true, user(), approval)).toEqual(['delete']);
   });
 
-  it('offers Close only once the report is approved', () => {
-    expect(ids(incident({ status: 'Open', reviewStatus: 'Approved' }), true)).toEqual(['close']);
-    expect(ids(incident({ status: 'Open', reviewStatus: 'Reopened' }), true)).toEqual([]);
+  it('offers Close on a report opened without review or approved, not on one awaiting approval again', () => {
+    expect(ids(incident({ status: 'Open', reviewStatus: 'NotRequired' }), true, user(), approval)).toEqual(['close']);
+    expect(ids(incident({ status: 'Open', reviewStatus: 'Approved' }), true, user(), approval)).toEqual(['close']);
+    expect(ids(incident({ status: 'Open', reviewStatus: 'Reopened' }), true, user(), approval)).toEqual([]);
+    expect(ids(incident({ status: 'Open', reviewStatus: 'Amended' }), true, user(), approval)).toEqual([]);
+  });
+});
+
+describe.each<ApprovalPolicy>(['required', 'unknown', 'off'])(
+  'a report waiting for review, approval %s',
+  (approval) => {
+    it('offers nothing that edits it, and still offers Void', () => {
+      expect(ids(incident({ reviewStatus: 'Pending' }), true, user(), approval)).toEqual([]);
+      expect(ids(incident({ status: 'Open', reviewStatus: 'Pending' }), true, user(), approval)).toEqual(['void']);
+    });
+  },
+);
+
+describe('the readiness list heading', () => {
+  it('names the next step the agency allows', () => {
+    expect(readinessStep(incident(), 'off')).toBe('open this report');
+    expect(readinessStep(incident(), 'required')).toBe('submit this report for review');
+    expect(readinessStep(incident(), 'unknown')).toBe('open this report or submit it for review');
   });
 
-  it('offers nothing that edits a report waiting for review, and still offers Void', () => {
-    expect(ids(incident({ reviewStatus: 'Pending' }), true)).toEqual([]);
-    expect(ids(incident({ status: 'Open', reviewStatus: 'Pending' }), true)).toEqual(['void']);
+  it('says close on an approved or unreviewed open report, whatever the setting', () => {
+    for (const approval of ['off', 'required', 'unknown'] as const) {
+      expect(readinessStep(incident({ status: 'Open', reviewStatus: 'Approved' }), approval)).toBe('close this report');
+      expect(readinessStep(incident({ status: 'Open', reviewStatus: 'NotRequired' }), approval)).toBe(
+        'close this report',
+      );
+    }
+    expect(readinessStep(incident({ status: 'Open', reviewStatus: 'Reopened' }), 'required')).toBe(
+      'submit this report for review',
+    );
+    expect(readinessStep(incident({ status: 'Open', reviewStatus: 'Reopened' }), 'unknown')).toBe(
+      'close this report or submit it for review',
+    );
   });
 });
 

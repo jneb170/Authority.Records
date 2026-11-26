@@ -16,7 +16,9 @@ test('the readiness list names what is missing and takes the focus to the field'
   await newDraft(page, `Readiness check ${Date.now()}`);
   // The demo agency routes reports for approval, so the list is what submitting for review needs; Open is the
   // reviewer's (approval), not offered here.
-  const readiness = page.getByRole('region', { name: /Before you (open this report|submit this report for review)/ });
+  const readiness = page.getByRole('region', {
+    name: /Before you (open this report|submit this report for review|open this report or submit it for review)/,
+  });
   await expect(readiness).toBeVisible();
   await readiness.getByRole('link', { name: 'the occurred date and time' }).click();
   await expect(page.getByLabel('Occurred on')).toBeFocused();
