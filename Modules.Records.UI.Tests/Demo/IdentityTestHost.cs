@@ -4,6 +4,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions.Audit;
 using Shared.Infrastructure;
 using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.Persistence;
@@ -21,6 +22,9 @@ internal sealed class IdentityTestHost : IDisposable
     private readonly SqliteConnection _connection;
 
     public ServiceProvider Provider { get; }
+
+    /// <summary>The audit rows written outside MediatR (sign-ins), as the writer was given them.</summary>
+    public CapturedAuditRows AuditRows { get; } = new();
     public IConfiguration Configuration { get; }
 
     public IdentityTestHost(Dictionary<string, string?>? settings = null, Action<IServiceCollection>? configure = null)
@@ -36,6 +40,8 @@ internal sealed class IdentityTestHost : IDisposable
         services.AddSingleton(Configuration);
         services.AddDbContext<AuthDbContext>(o => o.UseSqlite(_connection));
         services.AddRecordsIdentity();
+        // Sign-ins are audit rows (roadmap 1.4); kept here for tests that look at them.
+        services.AddSingleton<IAuditWriter>(AuditRows);
         configure?.Invoke(services);
 
         Provider = services.BuildServiceProvider();
@@ -86,5 +92,19 @@ internal sealed class IdentityTestHost : IDisposable
     {
         Provider.Dispose();
         _connection.Dispose();
+    }
+}
+
+/// <summary>An <see cref="IAuditWriter"/> that keeps what it is given.</summary>
+internal sealed class CapturedAuditRows : IAuditWriter
+{
+    private readonly System.Collections.Concurrent.ConcurrentQueue<AuditAccessEntry> _entries = new();
+
+    public IReadOnlyList<AuditAccessEntry> Entries => [.. _entries];
+
+    public Task WriteAsync(AuditAccessEntry entry, CancellationToken cancellationToken)
+    {
+        _entries.Enqueue(entry);
+        return Task.CompletedTask;
     }
 }

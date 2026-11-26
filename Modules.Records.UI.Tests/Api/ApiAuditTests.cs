@@ -45,4 +45,63 @@ public sealed class ApiAuditTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(AuditSources.Api, row.Source);
         Assert.Equal("Warning", row.Severity);
     }
+
+    [Fact]
+    public async Task A_sign_in_through_the_api_is_recorded_and_its_session_is_on_what_follows()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = await host.SignedInAsync(officer);
+        var created = await client.PostAsync("/api/v1/incidents", new { localNum = "L-3", description = "Bicycle theft", cfsNum = "CFS-79" });
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json)).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/v1/incidents/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync("/api/v1/auth/sign-out")).StatusCode);
+
+        var rows = await host.AuditRowsForAsync(officer.UserId);
+        var signIns = rows.Where(r => r.Category == AuditCategories.Authentication).ToList();
+        Assert.Equal(
+            [AuthenticationActions.SecondFactorRequired, AuthenticationActions.SignIn, AuthenticationActions.SignOut],
+            signIns.Select(r => r.ActionType));
+        Assert.All(signIns, r => Assert.Equal(AuditSources.Api, r.Source));
+        Assert.All(signIns, r => Assert.Equal(ApiTestHost.AgencyA, r.AgencyId));
+        Assert.Equal("Signed in with a password and an authenticator code.", signIns[1].Message);
+
+        // The session the sign-in issued is on everything done in it, and on its sign-out (CJIS AU-3(1)).
+        var session = signIns[1].SessionId;
+        Assert.Matches("^[0-9a-f]{32}$", session!);
+        Assert.Equal(session, Assert.Single(rows, r => r.Category == "View" && r.AggregateId == id).SessionId);
+        Assert.Equal(session, signIns[2].SessionId);
+    }
+
+    [Fact]
+    public async Task A_user_name_no_account_has_is_recorded_through_the_api()
+    {
+        var attempted = $"nobody-{Guid.NewGuid():N}@example.com";
+        using var client = host.NewClient();
+        await client.RefreshAntiforgeryTokenAsync();
+
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await client.PostAsync("/api/v1/auth/sign-in", new { email = attempted, password = "whatever1A" })).StatusCode);
+
+        var row = Assert.Single(await host.AuthenticationRowsAsync(), r => r.Payload.Contains(attempted));
+        Assert.Equal(AuthenticationActions.SignInFailed, row.ActionType);
+        Assert.Equal("ApiSignIn", row.EventType);
+        Assert.Equal(AuditSources.Api, row.Source);
+        Assert.Equal(AuditOutcomes.Denied, row.Outcome);
+        Assert.Null(row.UserId);
+        Assert.Null(row.AgencyId);
+    }
+
+    [Fact]
+    public async Task An_account_that_must_enrol_a_second_factor_is_recorded_as_refused()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer, enrolMfa: false);
+        using var client = host.NewClient();
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.SignInAsync(officer)).StatusCode);
+
+        var row = Assert.Single(await host.AuditRowsForAsync(officer.UserId), r => r.Category == AuditCategories.Authentication);
+        Assert.Equal(AuthenticationActions.SecondFactorNotEnrolled, row.ActionType);
+        Assert.Equal(AuditOutcomes.Denied, row.Outcome);
+        Assert.Null(row.SessionId);
+    }
 }

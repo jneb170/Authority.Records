@@ -299,10 +299,15 @@ public static class DependencyInjection
             })
             .AddRoles<IdentityRole>()
             .AddEntityFrameworkStores<AuthDbContext>()
-            .AddSignInManager()
+            .AddSignInManager<AuditingSignInManager>()
             .AddDefaultTokenProviders()
             .AddClaimsPrincipalFactory<RecordsUserClaimsPrincipalFactory>()
             .AddUserConfirmation<ActiveUserConfirmation>();
+
+        // Roadmap 1.4: every sign-in outcome is an audit row. The writer and origin come from AddApplication and the host.
+        services.AddScoped<SignInAuditRecorder>();
+        services.TryAddScoped<Modules.Records.Application.Abstractions.Audit.IAuditOrigin>(
+            _ => Modules.Records.Application.Abstractions.Audit.SystemAuditOrigin.Instance);
 
         services.AddOptions<SignInSecurityOptions>();
         services.AddOptions<IdentityOptions>()
@@ -331,6 +336,11 @@ public static class DependencyInjection
                     identity.AddClaim(new System.Security.Claims.Claim(
                         SignInSecurityOptions.AmrClaimType, SignInSecurityOptions.MfaAmrValue));
                 }
+
+                // The session's id (roadmap 1.4, D16) lives as long as the session, not one re-check.
+                const string sid = Modules.Records.Application.Abstractions.Audit.AuditClaims.SessionId;
+                if (identity is not null && context.CurrentPrincipal?.FindFirst(sid) is { } session && identity.FindFirst(sid) is null)
+                    identity.AddClaim(new System.Security.Claims.Claim(sid, session.Value));
                 return Task.CompletedTask;
             };
         });

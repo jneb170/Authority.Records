@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
 using Modules.Records.UI.Pages.Account;
 
@@ -78,7 +79,8 @@ public static class AuthApiEndpoints
         SignInManager<ApplicationUser> signInManager,
         UserManager<ApplicationUser> userManager,
         IOptions<SignInSecurityOptions> security,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        SignInAuditRecorder audit)
     {
         if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrEmpty(request.Password))
             return SignInFailed();
@@ -90,12 +92,23 @@ public static class AuthApiEndpoints
         // the password is then checked against.
         var user = await userManager.FindByNameAsync(request.Email) ?? await userManager.FindByEmailAsync(request.Email);
         if (user is null)
+        {
+            // The sign-in manager records this for the sign-in page; here the endpoint decides it (roadmap 1.4).
+            await audit.RecordAnonymousAsync(AuthenticationActions.SignInFailed, "ApiSignIn",
+                "Sign-in refused: no account has that user name.", attemptedName: request.Email);
             return SignInFailed();
+        }
 
         if (security.Value.RequireMfa && !user.TwoFactorEnabled
             && !DemoUserMatching.IsDemoPrincipal(await signInManager.CreateUserPrincipalAsync(user), DemoEmail(configuration)))
         {
+            // A refused password is recorded by the check itself; an accepted one that still gets no session, here.
             var check = await signInManager.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true);
+            if (check.Succeeded)
+            {
+                await audit.RecordAsync(AuthenticationActions.SecondFactorNotEnrolled, "ApiSignIn", user,
+                    "Sign-in refused: the account must set up two-step sign-in first.");
+            }
             return check.Succeeded
                 ? ApiProblems.Problem(StatusCodes.Status403Forbidden, ApiProblems.MfaRequiredCode, "Two-step sign-in required",
                     $"This account must set up two-step sign-in before it can use the API. Sign in to the web app to set it up ({Middleware.MfaEnforcementMiddleware.EnrollmentPath}).")
