@@ -60,7 +60,9 @@ public abstract class MasterIndexHarness : IDisposable
         services.AddSingleton(_actor);
         services.AddScoped<ITenantProvider>(sp => new ActorTenant(sp.GetRequiredService<Actor>(), JurisdictionId));
         services.AddScoped<IModificationContext>(sp => new UserModificationContext(sp.GetRequiredService<Actor>().UserId));
-        services.AddScoped<ICurrentUserContext, TestCurrentUser>();
+        services.AddScoped<ICurrentUserContext>(sp => sp.GetRequiredService<Actor>().Permissions is { } held
+            ? new PermissionSetUser(held)
+            : new TestCurrentUser());
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddApplication();
         services.AddScoped<ArrestFactory>(); // CreateArrestHandler needs it; AddApplication() doesn't register domain factories
@@ -242,6 +244,19 @@ public abstract class MasterIndexHarness : IDisposable
     {
         public Guid UserId { get; set; } = UserA;
         public Guid AgencyId { get; set; } = AgencyA;
+
+        /// <summary>When set, the actor holds exactly these permissions instead of an Admin's.</summary>
+        public IReadOnlySet<string>? Permissions { get; set; }
+    }
+
+    /// <summary>Acts with exactly <paramref name="permissions"/>: <c>null</c> restores the default Admin.</summary>
+    protected void ActWith(IReadOnlySet<string>? permissions) => _actor.Permissions = permissions;
+
+    private sealed class PermissionSetUser(IReadOnlySet<string> held) : ICurrentUserContext
+    {
+        public bool IsInRole(string roleName) => false;
+        public bool HasPermission(string permission) => held.Contains(permission);
+        public bool IsDemoUser => false;
     }
 
     private sealed class ActorTenant(Actor actor, Guid jurisdictionId) : ITenantProvider

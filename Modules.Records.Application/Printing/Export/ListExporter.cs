@@ -39,9 +39,21 @@ internal sealed record ExportShape<TRow>(
 /// <summary>What the cells and the juvenile test need to know about the agency doing the export.</summary>
 internal sealed record ExportContext(TimeZoneInfo Zone, DateTime TodayInAgency, int AdultCriminalAge)
 {
-    /// <summary>True when a person born on <paramref name="dateOfBirth"/> was under the adult age on <paramref name="on"/>; false when unknown.</summary>
-    public bool WasJuvenile(DateTime? dateOfBirth, DateTime? on) =>
-        PersonAge.On(dateOfBirth, on) is { } age && age < AdultCriminalAge;
+    /// <summary>
+    /// True when any known date of birth makes the person a juvenile on any of the given dates, or puts a date before
+    /// the birth (bad data about a known person: withheld rather than released). False only when every known date of
+    /// birth makes them an adult on every date, or no date of birth or date is known.
+    /// </summary>
+    public bool WasJuvenile(IEnumerable<DateTime?> datesOfBirth, IEnumerable<DateTime?> on)
+    {
+        var births = datesOfBirth.OfType<DateTime>().Select(d => d.Date).Distinct().ToList();
+        var dates = on.OfType<DateTime>().Select(d => d.Date).Distinct().ToList();
+        foreach (var birth in births)
+            foreach (var date in dates)
+                if (date < birth || PersonAge.On(birth, date) is not { } age || age < AdultCriminalAge)
+                    return true;
+        return false;
+    }
 
     public string Date(DateTime value) => value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
@@ -89,6 +101,7 @@ internal sealed class ListExporter(
         var first = await fetchPage(sender, 1, cancellationToken);
         var rows = new List<TRow>(first.Items);
         var total = first.TotalCount;
+        var lastTotal = total;
         return await FinishAsync(shape, rows, total, filterDescription, cancellationToken, notes,
             async () =>
             {
@@ -98,21 +111,29 @@ internal sealed class ListExporter(
                 for (var page = 2; last.Items.Count >= last.PageSize && page <= last.TotalPages; page++)
                 {
                     last = await fetchPage(sender, page, cancellationToken);
+                    lastTotal = last.TotalCount;
                     if (last.Items.Count == 0) break;
                     rows.AddRange(last.Items);
                 }
-            });
+            },
+            () => lastTotal);
     }
 
-    /// <summary>Exports rows a list query returns all at once (the case queues).</summary>
+    /// <summary>
+    /// Exports rows a list query returns all at once (the case queues). <paramref name="capped"/> says the query cut
+    /// the list at its own limit, so the row count is a lower bound.
+    /// </summary>
     public Task<CsvExport> ExportAllAsync<TRow>(
         ExportShape<TRow> shape, IReadOnlyList<TRow> rows, string filterDescription, CancellationToken cancellationToken,
-        IReadOnlyList<string>? notes = null)
-        => FinishAsync(shape, rows.ToList(), rows.Count, filterDescription, cancellationToken, notes, () => Task.CompletedTask);
+        IReadOnlyList<string>? notes = null, bool capped = false)
+        => FinishAsync(shape, rows.ToList(), rows.Count, filterDescription, cancellationToken, notes, () => Task.CompletedTask,
+            () => rows.Count, capped);
+
+    private static string Rows(int n) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{n:N0} {(n == 1 ? "row" : "rows")}");
 
     private async Task<CsvExport> FinishAsync<TRow>(
         ExportShape<TRow> shape, List<TRow> rows, int total, string filterDescription, CancellationToken cancellationToken,
-        IReadOnlyList<string>? notes, Func<Task> readRest)
+        IReadOnlyList<string>? notes, Func<Task> readRest, Func<int> finalTotal, bool capped = false)
     {
         var agencyId = tenant.GetAgencyId();
         var (limit, marking) = await PrintSettings.ExportSettingsAsync(db, agencyId, cancellationToken);
@@ -125,7 +146,7 @@ internal sealed class ListExporter(
             await db.SaveChangesAsync(cancellationToken);
             throw new InvalidOperationException(
                 string.Create(System.Globalization.CultureInfo.InvariantCulture,
-                    $"This list has {total:N0} rows, more than the {limit:N0} your agency allows in one export. Narrow the filter and export again."));
+                    $"This list has {(capped ? "at least " : "")}{Rows(total)}, more than the {limit:N0} your agency allows in one export. Narrow the filter and export again."));
         }
 
         await readRest();
@@ -145,8 +166,10 @@ internal sealed class ListExporter(
 
         var allNotes = new List<string>(notes ?? []);
         if (withheld > 0)
-            allNotes.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture,
-                $"{withheld:N0} rows for persons under {context.AdultCriminalAge} were withheld from this export."));
+            allNotes.Add($"{Rows(withheld)} for persons under {context.AdultCriminalAge} (or with a date before their birth) withheld from this export.");
+        // Offset paging cannot see a row that moves up across a page boundary when another leaves the list mid-export.
+        if (finalTotal() != unique.Count)
+            allNotes.Add($"The list changed while it was exported: it held {Rows(finalTotal())} at the end, this file was read as {Rows(unique.Count)}. Export again for a consistent copy.");
         // The fixed internal-copy line, then the agency's own handling marking, as on every print.
         allNotes.Add($"Output {reservation.DisplayNumber}. {marking}");
 

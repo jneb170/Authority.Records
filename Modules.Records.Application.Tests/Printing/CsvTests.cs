@@ -54,3 +54,35 @@ public sealed class CsvTests
         Assert.Throws<ArgumentException>(() => Csv.Write(["A", "B"], [["1"]]));
     }
 }
+
+/// <summary>The juvenile test of the exports (1.7): fail-safe on every known date of birth and date.</summary>
+public sealed class ExportJuvenileTests
+{
+    private static readonly ExportContext Texas = new(TimeZoneInfo.Utc, new DateTime(2026, 11, 26), AdultCriminalAge: 17);
+
+    [Fact]
+    public void Any_known_date_of_birth_that_makes_a_juvenile_withholds()
+    {
+        Assert.True(Texas.WasJuvenile([new DateTime(1990, 1, 1), new DateTime(2010, 1, 1)], [new DateTime(2026, 1, 1)]));
+    }
+
+    [Fact]
+    public void Any_date_at_which_the_person_was_a_juvenile_withholds()
+    {
+        Assert.True(Texas.WasJuvenile([new DateTime(2009, 1, 10)], [new DateTime(2026, 2, 1), new DateTime(2026, 1, 5)]));
+        Assert.False(Texas.WasJuvenile([new DateTime(2009, 1, 10)], [new DateTime(2026, 2, 1)]));
+    }
+
+    [Fact]
+    public void A_date_before_the_birth_withholds()
+    {
+        Assert.True(Texas.WasJuvenile([new DateTime(2023, 1, 1)], [new DateTime(2020, 7, 1)]));
+    }
+
+    [Fact]
+    public void An_unknown_date_of_birth_or_date_does_not()
+    {
+        Assert.False(Texas.WasJuvenile([null], [new DateTime(2026, 1, 1)]));
+        Assert.False(Texas.WasJuvenile([new DateTime(2015, 1, 1)], [null]));
+    }
+}

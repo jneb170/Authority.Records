@@ -55,7 +55,7 @@ public sealed class ListExportFlowTests : MasterIndexHarness
         Assert.DoesNotContain("6789", text);
         Assert.DoesNotContain("TX12345678", text);
         Assert.DoesNotContain("Exportchild", text);
-        Assert.Contains("1 rows for persons under", text);
+        Assert.Contains("1 row for persons under", text);
         Assert.Contains($"Output {export.OutputNumber}.", lines[^1]);
         Assert.Contains(ConfigurationKeys.PrintInternalCopyLine, lines[^1]);
         Assert.Contains(ConfigurationKeys.DefaultPrintMarking, lines[^1]);
@@ -70,7 +70,7 @@ public sealed class ListExportFlowTests : MasterIndexHarness
         Assert.Contains("name contains \"export\"", output.FilterDescription);
         var audit = await db.AuditLogReadModels.IgnoreQueryFilters().SingleAsync(a => a.ActionType == "Exported");
         Assert.Equal(AgencyA, audit.AgencyId);
-        Assert.Contains("Name list exported (CSV, 2 rows, 1 juvenile rows withheld", audit.Message);
+        Assert.Contains("Name list exported (CSV, 2 rows, 1 juvenile row withheld", audit.Message);
         Assert.Contains(adult.ToString(), string.Join(",", export.Records.Select(r => r.Id)));
     }
 
@@ -103,6 +103,7 @@ public sealed class ListExportFlowTests : MasterIndexHarness
 
         var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new ExportLocationListCommand(new GetLocationsPageQuery())));
         Assert.Contains("101 rows", refused.Message);
+        Assert.DoesNotContain("at least", refused.Message);
         Assert.Contains("100", refused.Message);
 
         await using var read = CreateDb();
@@ -169,5 +170,87 @@ public sealed class ListExportFlowTests : MasterIndexHarness
         Assert.Equal(1, export.WithheldCount);
         Assert.Contains("AR-1", Text(export));
         Assert.DoesNotContain("AR-2", Text(export));
+    }
+
+    [Fact]
+    public async Task An_export_needs_the_lists_own_read_permission_as_well()
+    {
+        await CreateLocationAsync("Perm St");
+        ActWith(new HashSet<string> { Modules.Records.Application.Abstractions.Permissions.RecordsExport });
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new ExportLocationListCommand(new GetLocationsPageQuery())));
+
+        ActWith(new HashSet<string> { Modules.Records.Application.Abstractions.Permissions.LocationRead });
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new ExportLocationListCommand(new GetLocationsPageQuery())));
+
+        ActWith(new HashSet<string>
+        {
+            Modules.Records.Application.Abstractions.Permissions.RecordsExport,
+            Modules.Records.Application.Abstractions.Permissions.LocationRead,
+        });
+        Assert.Equal(1, (await Send(new ExportLocationListCommand(new GetLocationsPageQuery()))).RowCount);
+        ActWith(null);
+    }
+
+    [Fact]
+    public async Task An_arrest_is_withheld_when_the_suspect_was_a_juvenile_at_the_conduct_though_an_adult_at_arrest()
+    {
+        // Seventeen (an adult in Texas) at the arrest, sixteen when the incident occurred: a child for this conduct.
+        var dob = DateTime.Today.AddYears(-17).AddDays(-20);
+        var nameId = await CreateNameAsync("Conductdate", "Hal", dob);
+        var incidentId = await CreateIncidentAsync(number: "26-CONDUCT1");
+        await using (var db = CreateDb())
+        {
+            var incident = await db.Incidents.SingleAsync(i => i.Id == incidentId);
+            var context = new Modules.Records.Domain.Common.Implementations.UserModificationContext(UserA);
+            incident.AcquireLock(context, TimeSpan.FromMinutes(5));
+            incident.UpdateDetails(incident.Details, DateTime.SpecifyKind(DateTime.Today.AddDays(-40), DateTimeKind.Utc), context);
+            db.Arrests.Add(new Arrest(JurisdictionId, AgencyA, nameId, DateTime.Today.AddDays(-1).AddHours(9), "AR-CONDUCT", incidentId));
+            await db.SaveChangesAsync();
+        }
+
+        var export = await Send(new ExportArrestListCommand(new GetArrestsPageQuery()));
+
+        Assert.Equal(0, export.RowCount);
+        Assert.Equal(1, export.WithheldCount);
+    }
+
+    [Fact]
+    public async Task The_agencys_adult_age_decides_who_is_withheld()
+    {
+        await CreateNameAsync("Ageboundary", "Ivy", DateTime.Today.AddYears(-17).AddDays(-30));
+        var query = new GetNamesPageQuery(new NameSearchCriteria(NameContains: "ageboundary"));
+
+        // Texas by default: 17 is an adult.
+        Assert.Equal(1, (await Send(new ExportNameListCommand(query))).RowCount);
+
+        await using (var db = CreateDb())
+        {
+            db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.AdultCriminalAge, "18"));
+            await db.SaveChangesAsync();
+        }
+        var withheld = await Send(new ExportNameListCommand(query));
+        Assert.Equal(0, withheld.RowCount);
+        Assert.Equal(1, withheld.WithheldCount);
+    }
+
+    [Fact]
+    public async Task A_citation_export_holds_the_lists_rows()
+    {
+        await using (var db = CreateDb())
+        {
+            db.Citations.AddRange(
+                new Citation(JurisdictionId, AgencyA, "Speeding 45 in a 30", new DateTime(2026, 3, 4, 14, 5, 0), "CT-0001"),
+                new Citation(JurisdictionId, AgencyA, "Expired registration", new DateTime(2026, 3, 5, 9, 0, 0), "CT-0002"));
+            await db.SaveChangesAsync();
+        }
+
+        var query = new Modules.Records.Application.Citations.Queries.GetCitationsPage.GetCitationsPageQuery();
+        var listed = await Send(query);
+        var export = await Send(new ExportCitationListCommand(query));
+
+        Assert.Equal(listed.Items.Select(c => c.Id), export.Records.Select(r => r.Id));
+        var lines = Lines(export);
+        Assert.Equal("Record,Citation number,Description,Issue date,Status", lines[0]);
+        Assert.Contains(lines, l => l.Contains(",CT-0001,Speeding 45 in a 30,2026-03-04,Pending"));
     }
 }

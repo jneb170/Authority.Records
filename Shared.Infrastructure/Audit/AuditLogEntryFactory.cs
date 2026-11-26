@@ -486,7 +486,7 @@ internal static class AuditLogEntryFactory
                 Truncate($"{label} export refused: {e.RowCount} rows is over the agency's limit ({format}{filter}). Output {number}.", AuditMessageMaxLength));
         }
 
-        var withheld = e.WithheldCount is > 0 ? $", {e.WithheldCount} juvenile rows withheld" : "";
+        var withheld = e.WithheldCount is > 0 ? $", {e.WithheldCount} juvenile {(e.WithheldCount == 1 ? "row" : "rows")} withheld" : "";
         return new AuditLogMetadata("Information", "Export", "Exported",
             Truncate($"{label} exported ({format}, {e.RowCount} rows{withheld}{filter}). Output {number}.", AuditMessageMaxLength));
     }

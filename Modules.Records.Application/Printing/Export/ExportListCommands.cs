@@ -1,6 +1,7 @@
 using System.Globalization;
 using FluentValidation;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Cases.Queries.GetCases;
@@ -86,25 +87,30 @@ internal static class ExportShapes
         RecordOutputs.IncidentList, "Incident", "incidents",
         ["Record", "Incident number", "Description", "Status", "Arrests", "Created"],
         i => [Num(i.RecordNumber), OrHash(i.Details.IncidentNum, i.RecordNumber), i.Details.Description, i.Status,
-              i.ArrestCount.ToString(CultureInfo.InvariantCulture), c.Value.AgencyDate(i.CreatedAtUtc)],
+              i.ArrestCount.ToString(CultureInfo.InvariantCulture), c.Value.Date(i.CreatedAtUtc)],
         i => new ExportedRecord("Incident", i.Id, i.RecordNumber));
 
-    public static ExportShape<ArrestDto> Arrests(ExportContextHolder c, LinkedBirthDates births) => new(
+    public static ExportShape<ArrestDto> Arrests(ExportContextHolder c, LinkedRecordFacts facts) => new(
         RecordOutputs.ArrestList, "Arrest", "arrests",
         ["Record", "Arrest number", "Suspect", "Arrested", "Status"],
         a => [Num(a.RecordNumber), OrHash(a.ArrestNum, a.RecordNumber), a.SuspectName, c.Value.Date(a.ArrestedAt), a.Status],
         a => new ExportedRecord("Arrest", a.Id, a.RecordNumber),
-        (a, ctx) => ctx.WasJuvenile(a.AtTimeOfName?.DateOfBirth ?? births.Of(a.NameId), a.ArrestedAt.Date),
-        (rows, ct) => births.LoadAsync(rows.Where(a => a.AtTimeOfName?.DateOfBirth is null).Select(a => a.NameId), ct));
+        // Juvenile status follows the age at the conduct, not at the arrest (Texas Family Code 51.02(2)): test the
+        // arrest date and the primary incident's occurred date, against every date of birth known for the person.
+        (a, ctx) => ctx.WasJuvenile(
+            [a.AtTimeOfName?.DateOfBirth, facts.BirthOf(a.NameId)],
+            [a.ArrestedAt.Date, facts.OccurredOn(a.PrimaryIncidentId)]),
+        (rows, ct) => facts.LoadAsync(rows.Select(a => a.NameId), rows.Select(a => a.PrimaryIncidentId), ct));
 
-    public static ExportShape<CitationDto> Citations(ExportContextHolder c, LinkedBirthDates births) => new(
+    public static ExportShape<CitationDto> Citations(ExportContextHolder c, LinkedRecordFacts facts) => new(
         RecordOutputs.CitationList, "Citation", "citations",
         ["Record", "Citation number", "Description", "Issue date", "Status"],
         x => [Num(x.RecordNumber), OrHash(x.CitationNum, x.RecordNumber), x.Description, c.Value.Date(x.IssueDate),
               x.IsIssued ? "Issued" : "Pending"],
         x => new ExportedRecord("Citation", x.Id, x.RecordNumber),
-        (x, ctx) => ctx.WasJuvenile(x.AtTimeOfName?.DateOfBirth ?? births.Of(x.DefendantNameId), x.IssueDate.Date),
-        (rows, ct) => births.LoadAsync(rows.Where(x => x.AtTimeOfName?.DateOfBirth is null).Select(x => x.DefendantNameId), ct));
+        // A citation is written at the offense, so the issue date is the conduct date.
+        (x, ctx) => ctx.WasJuvenile([x.AtTimeOfName?.DateOfBirth, facts.BirthOf(x.DefendantNameId)], [x.IssueDate.Date]),
+        (rows, ct) => facts.LoadAsync(rows.Select(x => x.DefendantNameId), [], ct));
 
     public static ExportShape<NameDto> Names(ExportContextHolder c) => new(
         RecordOutputs.NameList, "Name", "names",
@@ -113,7 +119,7 @@ internal static class ExportShapes
               n.DateOfBirth is { } dob ? c.Value.Date(dob) : null,
               PersonAge.On(n.DateOfBirth, c.Value.TodayInAgency)?.ToString(CultureInfo.InvariantCulture)],
         n => new ExportedRecord("Name", n.Id, n.RecordNumber),
-        (n, ctx) => ctx.WasJuvenile(n.DateOfBirth, ctx.TodayInAgency));
+        (n, ctx) => ctx.WasJuvenile([n.DateOfBirth], [ctx.TodayInAgency]));
 
     public static ExportShape<LocationDto> Locations() => new(
         RecordOutputs.LocationList, "Location", "locations",
@@ -142,6 +148,9 @@ internal static class ExportShapes
             {
                 DateTime d => $"{p.Label} {d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}",
                 bool b => b ? p.Label : $"not {p.Label}",
+                // A picklist, state or user id says nothing to an auditor and fills the column: say a filter was used.
+                Guid => $"{p.Label} filter",
+                int n => $"{p.Label} {n.ToString(CultureInfo.InvariantCulture)}",
                 _ => $"{p.Label} \"{p.Value}\"",
             })
             .ToList();
@@ -152,26 +161,36 @@ internal static class ExportShapes
 }
 
 /// <summary>
-/// The date of birth of the linked master name, for a row whose snapshot of the person at the time has none (an
-/// arrest or citation entered before snapshots, or by an import). The same person, so the same age test; an
-/// unlinked row stays unknown and is not withheld. One query for the whole file.
+/// What the juvenile test needs beyond the list row, read in one query each for the whole file: the linked master
+/// name's date of birth (the row's snapshot of the person may have none, or a different one), and the primary
+/// incident's occurred date (the conduct can predate the arrest).
 /// </summary>
-internal sealed class LinkedBirthDates(IApplicationDbContext db)
+internal sealed class LinkedRecordFacts(IApplicationDbContext db)
 {
     private Dictionary<Guid, DateTime?> _births = [];
+    private Dictionary<Guid, DateTime?> _occurred = [];
 
-    public async Task LoadAsync(IEnumerable<Guid?> nameIds, CancellationToken cancellationToken)
+    public async Task LoadAsync(IEnumerable<Guid?> nameIds, IEnumerable<Guid?> incidentIds, CancellationToken cancellationToken)
     {
-        var ids = nameIds.OfType<Guid>().Distinct().ToList();
-        if (ids.Count == 0) return;
-        _births = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToDictionaryAsync(
-            Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.AsNoTracking(db.NameReadModels)
-                .Where(n => ids.Contains(n.Id))
-                .Select(n => new { n.Id, n.DateOfBirth }),
-            n => n.Id, n => n.DateOfBirth, cancellationToken);
+        var names = nameIds.OfType<Guid>().Distinct().ToList();
+        if (names.Count > 0)
+            _births = await db.NameReadModels.AsNoTracking()
+                .Where(n => names.Contains(n.Id))
+                .Select(n => new { n.Id, n.DateOfBirth })
+                .ToDictionaryAsync(n => n.Id, n => n.DateOfBirth, cancellationToken);
+
+        var incidents = incidentIds.OfType<Guid>().Distinct().ToList();
+        if (incidents.Count > 0)
+            _occurred = await db.IncidentReadModels.AsNoTracking()
+                .Where(i => incidents.Contains(i.Id))
+                .Select(i => new { i.Id, i.OccurredOn })
+                .ToDictionaryAsync(i => i.Id, i => i.OccurredOn, cancellationToken);
     }
 
-    public DateTime? Of(Guid? nameId) => nameId is { } id && _births.TryGetValue(id, out var dob) ? dob : null;
+    public DateTime? BirthOf(Guid? nameId) => nameId is { } id && _births.TryGetValue(id, out var dob) ? dob : null;
+
+    public DateTime? OccurredOn(Guid? incidentId) =>
+        incidentId is { } id && _occurred.TryGetValue(id, out var on) && on is { } when ? when.Date : null;
 }
 
 /// <summary>Lets a shape's cells read the export context, which is only known once the export has started.</summary>
@@ -222,7 +241,7 @@ public sealed class ExportArrestListHandler(ISender sender, IApplicationDbContex
             ("suspect contains", q.SuspectContains), ("arrested from", q.ArrestedFrom), ("arrested to", q.ArrestedTo),
             ("status", q.StatusContains)) + "; " + ExportShapes.Sort(q.SortField, q.SortDescending);
 
-        return await Exporter.ExportAsync(ExportShapes.Arrests(Context, new LinkedBirthDates(Db)),
+        return await Exporter.ExportAsync(ExportShapes.Arrests(Context, new LinkedRecordFacts(Db)),
             (s, page, ct) => s.Send(q with { PageNumber = page, PageSize = ListPaging.MaxPageSize }, ct),
             description, cancellationToken);
     }
@@ -240,7 +259,7 @@ public sealed class ExportCitationListHandler(ISender sender, IApplicationDbCont
             ("issued", q.IsIssued), ("needing correction", q.NeedsCorrection ? true : null))
             + "; " + ExportShapes.Sort(q.SortField, q.SortDescending);
 
-        return await Exporter.ExportAsync(ExportShapes.Citations(Context, new LinkedBirthDates(Db)),
+        return await Exporter.ExportAsync(ExportShapes.Citations(Context, new LinkedRecordFacts(Db)),
             (s, page, ct) => s.Send(q with { PageNumber = page, PageSize = ListPaging.MaxPageSize }, ct),
             description, cancellationToken);
     }
@@ -260,7 +279,7 @@ public sealed class ExportNameListHandler(ISender sender, IApplicationDbContext 
             ("born to", c?.DateOfBirthTo), ("sex", c?.SexId), ("race", c?.RaceId),
             ("height from", c?.HeightInchesMin), ("height to", c?.HeightInchesMax),
             ("weight from", c?.WeightLbsMin), ("weight to", c?.WeightLbsMax),
-            ("hair", c?.HairColorId), ("eyes", c?.EyeColorId),
+            ("hair", c?.HairColorId), ("eyes", c?.EyeColorId), ("licence state", c?.DriversLicenseStateId),
             ("driver licence search", string.IsNullOrWhiteSpace(c?.DriversLicenseNumber) ? null : true))
             + "; " + ExportShapes.Sort(q.SortField, q.SortDescending);
 
@@ -305,6 +324,7 @@ public sealed class ExportCaseListHandler(ISender sender, IApplicationDbContext 
             ? [$"The cases list shows at most {CaseQueryLimit} cases; this export holds the same {CaseQueryLimit}. Narrow the queue or search to see the rest."]
             : null;
 
-        return await Exporter.ExportAllAsync(ExportShapes.Cases(Context), rows, description, cancellationToken, notes);
+        return await Exporter.ExportAllAsync(ExportShapes.Cases(Context), rows, description, cancellationToken, notes,
+            capped: rows.Count >= CaseQueryLimit);
     }
 }
