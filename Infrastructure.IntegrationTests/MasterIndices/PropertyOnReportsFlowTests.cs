@@ -249,6 +249,31 @@ public sealed class PropertyOnReportsFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task AReportWaitingForReview_TakesNoPropertyChange_NotEvenADrugLineAlone()
+    {
+        ActAs(UserA, AgencyA);
+        var incident = await CreateIncidentAsync();
+        var drugs = await ItemAsync(Drugs());
+        var cocaine = await RoleAsync(PicklistTypes.DrugType, "B");
+        var grams = await RoleAsync(PicklistTypes.DrugMeasurement, "GM");
+        var seized = await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, incident, drugs, await Role("6"), null,
+            new ReportPropertyFactsInput { DrugLines = [new(cocaine, 3.5m, grams)] }));
+        await using (var db = CreateDb())
+            await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incident)
+                .ExecuteUpdateAsync(u => u.SetProperty(i => i.ReviewStatus, ReviewStatuses.Pending));
+
+        static void Pending(DomainException ex) => Assert.Equal("incident.review.pending", ex.Code);
+        Pending(await Assert.ThrowsAsync<DomainException>(() => Send(new UpdatePropertyInvolvementCommand(seized,
+            new ReportPropertyFactsInput { DrugLines = [new(cocaine, 4m, grams)] }))));
+        Pending(await Assert.ThrowsAsync<DomainException>(async () => await Send(new LinkPropertyInvolvementCommand(
+            InvolvementOwnerTypes.Incident, incident, await ItemAsync(Laptop()), await Role("7"), null))));
+        Pending(await Assert.ThrowsAsync<DomainException>(() => Send(new UnlinkInvolvementCommand(MasterIndexTypes.Property, seized))));
+
+        var line = Assert.Single(Assert.Single((await Send(new GetReportPropertyQuery(InvolvementOwnerTypes.Incident, incident)))!).DrugLines);
+        Assert.Equal(3.5m, line.Quantity);
+    }
+
+    [Fact]
     public async Task StolenCannotBeMovedToRecovered_ButAWrongRoleCanBeCorrected()
     {
         ActAs(UserA, AgencyA);
