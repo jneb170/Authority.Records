@@ -19,8 +19,8 @@ with the rule book's changes, and re-checks `web/openapi/v1.json` after every me
       restore, gated by report approval through `GET /incidents/{id}/review`; the readiness checklist; the status and
       review banners; the deleted list; the possible-duplicate warning; `/app/incidents/by-number/{n}`; the shared
       pickers in `components/`.
-- [ ] **PR 4. Narratives** (in review). List, add, edit under the narrative's own lock, delete; supplements shown, never
-      edited here (they belong to the case page). #241's narrative routes merged.
+- [ ] **PR 4. Narratives** (#294, in review). List, add, edit under the narrative's own lock, delete; supplements
+      are written on the case page, and changed or deleted here only as the classic incident page does. #241's narrative routes merged.
 - [ ] **PR 5. People, arrests and citations on the report.** Report persons (find or create a name, role, the
       details at the time, refresh, remove); the linked arrests and citations with "Add arrest" and "Add citation".
       Needs 1.25 slices B, C and F; until each lands its section shows the count and links to the classic page.
@@ -213,8 +213,9 @@ Workflow improvements over the page:
 ### Narratives (PR 4)
 
 The list in display order; each narrative shows its title, time and (once display names land) its author, and a
-"Supplement" badge where it is one. **Supplements are the case page's**: on a supplement row there is no Edit or
-Delete, whatever the report's status.
+"Supplement" badge where it is one. **Supplements are written on the case page**, never added here. While the
+report is Draft or Open and being edited, a supplement can be changed or deleted like any narrative, as on the classic
+incident page and as `IncidentNarrativeGuard` allows (decided in #294's review: hiding it hid what the server allows).
 
 In edit mode, for the permissions the server checks (`incident.write` and `records.write` to add and edit,
 `records.delete` to delete, after #241):
@@ -228,7 +229,16 @@ In edit mode, for the permissions the server checks (`incident.write` and `recor
 - **Lost text is the worst failure** (`rms-data-entry`): on a lapsed or lost lock, a refused save or the demo
   limit (`demo-limit`, the demo caps a write well below the content limit) the text stays in the box with the
   problem beside it; leaving with an unsaved narrative asks first. Nothing goes into browser storage.
-- **Delete** confirms first.
+- **Delete** confirms first. It is disabled while the list shows another user editing the narrative, because the
+  server's delete does not check the narrative's lock until the API track's PR 6.
+- **No lost text on a refresh or a newer save** (#294's review): a failed refresh of the list keeps the list it had and
+  every form's text; an editor whose narrative a refresh no longer lists stays, saying so; taking the lock again after a
+  lapse reads the narrative again and, when someone else saved meanwhile, says so and offers the newest version.
+- **The report's hotkeys stop at a narrative field**: Save there saves the narrative and keeps editing; Release and New
+  do nothing, so a key pressed while writing never saves or releases the report.
+- **Focus**: Edit focuses the narrative's title; leaving the editor returns the focus to its Edit button; after a delete
+  the section heading takes it.
+- **Take-over of a narrative's lock** is not offered here yet: the refusal names the holder; the classic page offers it.
 - "Save and close" on the report handles `incident.close.narrative-being-edited` by naming the narrative.
 
 ### People, arrests and citations (PR 5)
@@ -353,7 +363,7 @@ A fresh agent attacked the first draft on 2026-11-26. What it found, and what ch
    the field's own zone; the picker needs `charge.read`.
 7. Location quick-create: street and city required, state through the picklist, `location.write`, a search
    before the `POST`, the demo quota; the search size corrected.
-8. Narratives: permissions named, supplements never edited here, the incident lock renewed while typing, Save and
+8. Narratives: permissions named, supplements never added here, the incident lock renewed while typing, Save and
    keep editing, text kept on every failure.
 9. Escape is the default Release key: pickers keep it.
 10. Focus after create follows the conventions (the `h1`).

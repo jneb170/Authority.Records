@@ -575,6 +575,7 @@ function IncidentEditor({
               isEditing={editing && editability.sections.narratives}
               onActivity={() => lock.noteActivity()}
               addTitleId="new-narrative-title"
+              headingId="sec-narratives"
             />
           </section>
         </div>
