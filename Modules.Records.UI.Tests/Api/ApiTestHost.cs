@@ -85,8 +85,12 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         }
     }
 
-    /// <summary>A new account in <paramref name="agencyId"/>. With an authenticator key unless <paramref name="enrolMfa"/> is false.</summary>
-    public async Task<TestAccount> CreateUserAsync(string role, Guid? agencyId = null, bool enrolMfa = true, bool demoVisitor = false, bool active = true)
+    /// <summary>
+    /// A new account in <paramref name="agencyId"/>, in <see cref="JurisdictionId"/> unless <paramref name="jurisdictionId"/>
+    /// names another. With an authenticator key unless <paramref name="enrolMfa"/> is false.
+    /// </summary>
+    public async Task<TestAccount> CreateUserAsync(string role, Guid? agencyId = null, bool enrolMfa = true, bool demoVisitor = false, bool active = true,
+        Guid? jurisdictionId = null)
     {
         using var scope = Services.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
@@ -100,7 +104,7 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
             FirstName = role,
             LastName = "Tester",
             IsActive = active,
-            JurisdictionId = JurisdictionId,
+            JurisdictionId = jurisdictionId ?? JurisdictionId,
             AgencyId = agencyId ?? AgencyA,
         };
         Check(await users.CreateAsync(user, Password));
@@ -165,6 +169,33 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         agencyRole.SetPermissions(permissions, RolePermissions.For(role));
         db.AgencyRoles.Add(agencyRole);
         await db.SaveChangesAsync();
+    }
+
+    /// <summary>Test arrangement only: turns on automatic linking of names on an FBI number for a jurisdiction.</summary>
+    public async Task EnableNameAutoLinkingAsync(Guid jurisdictionId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                .UseSqlite(connection).Options,
+            new FixedTenant(jurisdictionId, Guid.Empty),
+            new NoDispatch());
+        var configuration = new Modules.Records.Domain.Common.JurisdictionConfiguration(jurisdictionId, false, false);
+        configuration.SetNameAutoLinking(true);
+        db.JurisdictionConfigurations.Add(configuration);
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>Test arrangement only: soft-deletes a location in the table, as the delete command would.</summary>
+    public async Task SoftDeleteLocationAsync(Guid locationId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE Locations SET IsDeleted = 1 WHERE upper(Id) = upper($id)";
+        command.Parameters.AddWithValue("$id", locationId.ToString());
+        Assert.Equal(1, await command.ExecuteNonQueryAsync());
     }
 
     private sealed class FixedTenant(Guid jurisdictionId, Guid agencyId) : Modules.Records.Domain.Abstractions.ITenantProvider

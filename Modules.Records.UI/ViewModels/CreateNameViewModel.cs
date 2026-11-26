@@ -14,6 +14,7 @@ public sealed class CreateNameViewModel
     public Guid? SexId { get; set; }
     public Guid? RaceId { get; set; }
     public DateTime? DateOfBirth { get; set; }
+    [System.ComponentModel.DataAnnotations.StringLength(100, ErrorMessage = "Place of birth must not exceed 100 characters.")]
     public string? PlaceOfBirth { get; set; }
     public string? DriversLicenseNumber { get; set; }
     public Guid? DriversLicenseStateId { get; set; }
@@ -32,7 +33,9 @@ public sealed class CreateNameViewModel
     public Guid? SkinToneId { get; set; }
     public bool IsUnidentified { get; set; }
     public string? SocialSecurityNumber { get; set; }
+    [System.ComponentModel.DataAnnotations.StringLength(20, ErrorMessage = "FBI number must not exceed 20 characters.")]
     public string? FbiNumber { get; set; }
+    [System.ComponentModel.DataAnnotations.StringLength(20, ErrorMessage = "Local number must not exceed 20 characters.")]
     public string? LocalNumber { get; set; }
     public bool IsCitizen { get; set; }
     public DateTime? DeceasedDate { get; set; }

@@ -1,3 +1,5 @@
+using FluentValidation;
+using FluentValidation.Results;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -44,6 +46,7 @@ public sealed class UpdateNameDetailsHandler : IRequestHandler<UpdateNameDetails
 
         // The name as it is before this edit, for when the match index has no entry for it yet.
         var unedited = NameEditDuplicateCheck.PrimaryProfileOf(name);
+        var heldLocationIds = new[] { name.PrimaryLocationId, name.SecondaryLocationId };
 
         name.SetLocations(request.PrimaryLocationId, request.SecondaryLocationId, _modificationContext);
         name.UpdateDetails(
@@ -81,6 +84,8 @@ public sealed class UpdateNameDetailsHandler : IRequestHandler<UpdateNameDetails
             request.ModusOperandi);
 
         // After the domain rules (lock, lifecycle) have accepted the edit, before anything is saved.
+        await EnsureNewAddressesExistAsync(request, heldLocationIds, jurisdictionId, cancellationToken);
+
         var duplicates = new NameEditDuplicateCheck(_dbContext, _tenantProvider);
         var stored = await duplicates.StoredProfileAsync(jurisdictionId, name.Id, cancellationToken);
         var agencyId = _tenantProvider.GetAgencyId();
@@ -92,6 +97,32 @@ public sealed class UpdateNameDetailsHandler : IRequestHandler<UpdateNameDetails
         duplicates.AddOverrideAudit(jurisdictionId, agencyId, name.Id, name.Version, overridden, request.NotDuplicateReason);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// A newly chosen address must be a location in this jurisdiction's index: the page's picker only offers those,
+    /// but the HTTP API takes any id. An address the name already had is kept as it is, even if since deleted, so
+    /// such a name can still be edited. Refused as a validation error on the field.
+    /// </summary>
+    private async Task EnsureNewAddressesExistAsync(
+        UpdateNameDetailsCommand request, Guid?[] heldLocationIds, Guid jurisdictionId, CancellationToken cancellationToken)
+    {
+        var failures = new List<ValidationFailure>();
+        foreach (var (field, locationId) in new[]
+                 {
+                     (nameof(UpdateNameDetailsCommand.PrimaryLocationId), request.PrimaryLocationId),
+                     (nameof(UpdateNameDetailsCommand.SecondaryLocationId), request.SecondaryLocationId),
+                 })
+        {
+            if (locationId is not { } id || heldLocationIds.Contains(id))
+                continue;
+
+            if (!await _dbContext.Locations.AnyAsync(l => l.Id == id && l.JurisdictionId == jurisdictionId, cancellationToken))
+                failures.Add(new ValidationFailure(field, "The address chosen is not a location in your jurisdiction's Master Location Index."));
+        }
+
+        if (failures.Count > 0)
+            throw new ValidationException(failures);
     }
 
     /// <summary>

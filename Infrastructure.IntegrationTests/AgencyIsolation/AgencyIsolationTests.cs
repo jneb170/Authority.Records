@@ -120,7 +120,7 @@ public sealed class AgencyIsolationTests : IDisposable
     {
         ActAs(UserA, AgencyA);
         var recordNumber = (await Send(new CreateNameCommand(
-            "Individual", "Carter", "Marcus", null, null, null, null, null, null,
+            "Person", "Carter", "Marcus", null, null, null, null, null, null,
             null, null, null, null, null, null, null, null, null, false, null))).RecordNumber;
 
         ActAs(UserB, AgencyB);
@@ -158,7 +158,7 @@ public sealed class AgencyIsolationTests : IDisposable
         var (incidentId, _, _) = await SeedAgencyARecordsAsync();
         ActAs(UserA, AgencyA);
         var nameRecordNumber = (await Send(new CreateNameCommand(
-            "Individual", "Shared", "Person", null, null, null, null, null, null,
+            "Person", "Shared", "Person", null, null, null, null, null, null,
             null, null, null, null, null, null, null, null, null, false, null))).RecordNumber;
 
         ActAs(UserB, AgencyB);

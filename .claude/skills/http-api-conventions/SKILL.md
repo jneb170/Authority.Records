@@ -1,0 +1,241 @@
+---
+name: http-api-conventions
+description: How the Authority.Records HTTP API (/api/v1, roadmap 1.25) is built - authentication with the web app's cookie and second factor, antiforgery on unsafe methods, the permission checks it reuses from the MediatR requests (and where an endpoint must not add its own), tenant and agency taken from the signed-in principal outside a Blazor circuit, problem-details errors and their codes, the validation error shape, record locks over HTTP, paging, versioning, the OpenAPI document and future TypeScript types, and how an endpoint is tested against the real host. Use whenever a task adds, changes, removes or reviews an endpoint under Modules.Records.UI/Api, a request or response contract in ApiContracts.cs, an error code in ApiProblems, the OpenAPI document, or a test in Modules.Records.UI.Tests/Api; when a MediatR request is about to be exposed over HTTP; or when someone asks how a client, field app, CAD interface or the planned React front end talks to the server.
+---
+
+# HTTP API conventions
+
+The API is a versioned route group, `/api/v1`, inside the Blazor UI host
+(`Modules.Records.UI`), not the `Api` project (a skeleton that is not deployed). It exists
+for the planned React front end (decision D0, `Documents/frontend-stack-decision.md`), a
+field client, CAD and outside systems. Its one rule: **an endpoint sends the same MediatR
+request the page sends, and decides nothing itself.** Everything below follows from that.
+
+Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, called in
+`Program.cs`), `UseRecordsApiErrors` (pipeline, before authentication) and `MapRecordsApi`
+(routes). Each record area has its own `*ApiEndpoints.cs` with a `Map*Api` extension that
+`MapRecordsApi` calls.
+
+## Adding an endpoint: the checklist
+
+1. Find the MediatR request the page sends (through the UI service in
+   `Modules.Records.UI/Services/`). If the page has none, the request is missing from the
+   application layer: add it there, with its `[RequiresPermission]` and validator, and
+   have the page use it too. Never write a handler, a query or a rule in the endpoint.
+2. Map the route in the area's `*ApiEndpoints.cs` group, with `.WithSummary(...)` and,
+   where a client needs more, `.WithDescription(...)`. Add the group to `MapRecordsApi`.
+3. Bind query strings to a `sealed record` of nullable parameters with
+   `[AsParameters]`, defaults applied in the endpoint (`IncidentListParameters`,
+   `NameListParameters`, `LocationListParameters`). Bind a body to a request record in
+   `ApiContracts.cs` only when the MediatR type cannot serve as it is (see "Contracts").
+4. Return the application DTO (`IncidentDto`, `NameDto`, `LocationDto`), so the API and
+   the UI read the same thing. The one change is what the pages also hide: a name's SSN
+   is masked (see "Errors").
+5. Add tests in `Modules.Records.UI.Tests/Api/` against the real host (see "Testing").
+6. Update `ARCHITECTURE.md` ("HTTP API"), the 1.25 status line in
+   `Documents/rms-feature-roadmap.md`, and this skill if a convention changed.
+
+## Authentication
+
+- **Same accounts, same cookie.** `POST /api/v1/auth/sign-in`, then
+  `/sign-in/mfa` when the account has an authenticator (`AuthApiEndpoints.cs`). The
+  session is the web app's Identity cookie, HttpOnly, SameSite=Lax, Secure over HTTPS
+  (`RecordsApi.ConfigureCookieForApi`). No token is handed to browser script.
+- **No path skips the second factor.** An account that must enrol is refused without a
+  session (403 `mfa-required`); `Middleware/MfaEnforcementMiddleware.cs` refuses any other
+  API request from a session without one, except the routes in
+  `AuthApiEndpoints.SecondFactorExemptPaths`.
+- **Signed in by default.** `MapRecordsApi` puts `.RequireAuthorization()` on the whole
+  group. Only the sign-in routes (`antiforgery`, `sign-in`, `sign-in/mfa`, `sign-out`) are
+  `.AllowAnonymous()`; a new anonymous route needs a reason that holds up in a CJIS review.
+- **Never a redirect.** Under `/api` the cookie answers 401 or 403 instead of sending the
+  sign-in page (`ConfigureCookieForApi`), and `ApiErrorMiddleware` gives the body.
+- **Rate limits.** Sign-in steps use the `api-sign-in` policy, one fixed window per
+  client address (`ApiOptions.SignIn`, environment `Api__SignIn__*`).
+- **CSRF.** Because a browser sends the cookie on any request, every unsafe method
+  (POST, PUT, PATCH, DELETE) needs the antiforgery request token from
+  `GET /api/v1/auth/antiforgery` in the `RequestVerificationToken` header
+  (`ApiAntiforgeryFilter.cs`, on the whole group). The token is bound to the user: fetch
+  it again after signing in or out.
+- **Identifiers never travel in a URL.** Proxy access logs, browser history and Referer
+  headers keep URLs. A query on an SSN, licence or FBI number takes it in a POST body and
+  needs the token too (`POST /api/v1/names/matches`); that is why the names list has no
+  licence-number filter although the Names page does (`NameListParameters`).
+- **Not built yet:** per-agency client credentials for systems (CAD, other agencies).
+  When they come, the tenant comes from the credential, never from the request.
+
+## Permissions: reuse, never re-implement
+
+- Every MediatR request carries `[RequiresPermission(...)]`, enforced by
+  `Modules.Records.Application/Common/Behaviors/AuthorizationBehavior.cs` before the
+  handler runs. Its `UnauthorizedAccessException` becomes 403 `forbidden`. The endpoint
+  adds no role or permission check of its own, and no `[Authorize(Roles = ...)]`: a
+  second check drifts from the first the day an agency edits its roles.
+- Agencies edit what their roles hold (roadmap 1.3R), so a role may write a record but
+  not read it. After a write, read the record back with `ApiRecordWrites.ReadBackAsync`
+  and answer success without the body (201 with `CreatedRecordResponse`, or 204) rather
+  than a 403 for a change that was made.
+- Visibility rules belong in the query, so the API cannot widen them. Where a request
+  type has a flag that would (the charge search's `IncludeOtherStates`,
+  `IncludeInactive`), the endpoint fixes it to the page's value and does not expose it
+  (`LookupApiEndpoints.cs`).
+- Validation is the validators' (`ValidationBehavior.cs`); the demo create quota is
+  `DemoRateLimitBehavior.cs` (requests marked `IRateLimitedCommand`); locks and
+  lifecycle are the aggregates'. The API inherits all of them by sending the request.
+
+## Tenant and agency outside a circuit
+
+- For a request under `/api`, `ITenantProvider` and `ICurrentUserContext` resolve to the
+  claims-only `HttpTenantProvider` and `HttpCurrentUserContext`
+  (`Shared.Infrastructure/Identity/`): the agency and jurisdiction claims of the signed-in
+  principal, nothing else. The choice is made per request scope in
+  `RecordsApi.AddPrincipalOnlyTenancy`; pages and the Blazor circuit keep
+  `BlazorTenantProvider` and `BlazorCurrentUserContext`.
+- Nothing in a header, the query string or the body can choose the agency or the
+  jurisdiction. Do not add an `agencyId` parameter. A multi-agency user acts in their
+  primary agency through the API.
+- The EF Core query filters do the scoping. Incidents, arrests and citations belong to
+  one agency; names and locations are shared by the jurisdiction's agencies (issue
+  #118). A record outside the caller's scope does not exist for the query, so it is a
+  404, never a 403: the API cannot tell "missing" from "not yours" and must not try.
+  When a list query would answer an empty list for a parent the caller cannot see, read
+  the parent first and answer 404 (`IncidentApiEndpoints.ListNarrativesAsync`).
+
+## Errors: problem details with a code
+
+Every error is an RFC 9457 problem details body (`application/problem+json`) with a
+stable `code` and the `traceId`, never a stack trace or exception type.
+`ApiErrorMiddleware.cs` catches what the pipeline throws and maps it with
+`ApiProblems.ForException`; a status that arrives without a body (a challenge, an
+unknown route, a failed bind) gets one from `ApiProblems.ForStatus`. The full table is
+in the remarks on `ApiProblems`:
+
+| Status | Code | From |
+|---|---|---|
+| 400 | `validation` | FluentValidation, with `errors` keyed by the validator's property names (`Details.Description`, `LastOrBusinessName`), exactly as the UI receives them |
+| 400 | `bad-request`, `antiforgery` | A body that is not valid JSON or does not bind; a missing or bad token |
+| 401 | `unauthenticated` | Not signed in |
+| 403 | `forbidden`, `mfa-required` | `AuthorizationBehavior`; a session without a second factor |
+| 404 | `not-found` | `ApiProblems.NotFound("incident")` (scope "agency"), `NotFound("name", "jurisdiction")` for the shared indices, or a handler's "Name record not found.", whose first word gives the record and the scope |
+| 409 | the domain's `record.lock*` code | A lock refusal, with `lockedBy` when another user holds it |
+| 409 | `concurrency` | `DbUpdateConcurrencyException` |
+| 409 | `name.possible-duplicate`, `name.duplicate-blocked` | The name duplicate check (issue #128), with `matches`, `blocked`, `reasonRequired`, `reasonMissing` |
+| 422 | the domain's code, or `refused` | Any other `DomainException`; an `InvalidOperationException` a handler wrote for the user |
+| 429 | `demo-limit`, `rate-limited` | The demo quota; the sign-in limit |
+| 500 | `server-error` | Anything else, logged with the trace id |
+
+Rules for new errors:
+
+- Prefer throwing the right exception in the application or domain layer over
+  catching in the endpoint. A new exception type that clients must act on gets a case in
+  `ApiProblems.ForException` and a row in its remarks, so every endpoint answers it the
+  same way (`PossibleDuplicateNameException` is the example).
+- An `InvalidOperationException` message reaches the client only when it was thrown in a
+  `Modules.Records.*` assembly (`ApiProblems.IsOurs`): framework messages can name
+  internals. Never put an SSN, licence number or other identifier in an exception
+  message; the problem body carries the message. Candidate lists carry evidence that a
+  value matches, never the value (`NameMatchCandidateDto`).
+- A stored SSN never leaves the server in full (issue #121): every `NameDto` a name
+  endpoint returns carries it masked (`***-**-1234`, `SsnMask`), as the pages show it, and
+  a save that sends the masked value back keeps the stored number
+  (`NameApiEndpoints.SaveAsync`). That is the API's half of what the page's `SsnField`
+  does, not a business rule: the number itself is still checked by the validator. A role
+  that may save names but not read them cannot use the mask (its read is refused, so
+  nothing is kept and the mask fails the SSN rule); it sends the number, or leaves it out,
+  which clears it. A new endpoint that returns names masks them the same way.
+- Every API response is `Cache-Control: no-store` (`ApiErrorMiddleware`): responses carry
+  criminal justice information.
+
+## Record locks over HTTP
+
+Editing follows the page: `POST /{id}/lock`, then `PUT /{id}` (renew with
+`POST /{id}/lock/renew` while the edit takes longer than the agency's lock timeout), then
+`DELETE /{id}/lock`. `ApiRecordWrites.LockStepAsync` sends the lock command and answers
+204; `ApiRecordWrites.LockConflictAsync` turns a lock refusal into a 409 that names the
+holder (`lockedBy`) when someone else holds a live lock. Each area passes a
+`LockedRecord` that says what to call the record and how to read its lock. A record in
+Draft (names and locations always are) may be saved without the lock when nobody holds
+it, as on the page (`DefaultAuthorizationPolicy.EnsureCanModify`); the API does not
+tighten or loosen that.
+
+## Contracts
+
+- **Responses** are the application DTOs, unchanged but for the masked SSN. A wrapper exists only where one
+  response must say more than the record: `CreateNameResponse` (the create may end on an
+  existing record through automatic linking: 200 with `linkedToExisting`, not 201),
+  `IncidentsPage`, `CreatedRecordResponse`.
+- **Request bodies** get a record in `ApiContracts.cs` where the MediatR type does not
+  bind cleanly (`IncidentDetails` has `required` members), where the record's id comes
+  from the route (every save: the body never chooses which record is changed), or where
+  binding the request type would let a client widen a query. Each has a method that builds
+  the MediatR request (or its details) field for field, with no logic: `ToCommand`,
+  `ToUpdateCommand`, `ToQuery` or, for incidents, `ToDetails`.
+- **The server checks what the page's controls limit.** An API client is not behind a
+  picker or a `maxlength`, so a rule the page enforces with its inputs belongs in the
+  request's validator or handler: the name type is Person or Business, a business holds
+  no person-only detail, values fit their columns, and a newly chosen address is a
+  location in the jurisdiction (`NameDetailsRules`, `UpdateLocationDetailsCommandValidator`,
+  `UpdateNameDetailsHandler`). Picklist ids are not yet checked against their picklist type.
+- **A save replaces every field it carries**, like the page's Save; a field left out is
+  cleared. Say so in the request record's summary and the route's description.
+- **Date-only fields** (date of birth, deceased date) use `CalendarDateJsonConverter`:
+  `1990-05-01`, and the `1990-05-01T00:00:00` a read returns, are that calendar date
+  whatever zone follows, and a schema transformer in `RecordsApi.AddRecordsApi` describes
+  them in the OpenAPI document as `format: date`. Date filters in a query string bind to
+  `DateOnly?` (`NameListParameters`); the incident list's `createdFrom` and `createdTo`
+  predate this and are `DateTime?`. Instants (when an
+  incident occurred) are `DateTimeOffset` with the offset, plus the IANA zone id where the
+  record keeps one (`UpdateIncidentRequest`).
+- **Enums** serialize as numbers today (System.Text.Json's default, for example
+  `ChargeDto.NibrsMappingKind` and the duplicate `matches[].action`). Switching to strings
+  changes existing responses, so it is a decision to make before the first outside
+  client, not in passing.
+- **Paging.** Lists answer `PagedResult<T>` (or `IncidentsPage`) from the list page's own
+  query, with `page` (1-based; past the last returns the last), `pageSize` (default
+  `ListPaging.DefaultPageSize`, over `ListPaging.MaxPageSize` is a 400 from the query's
+  validator) and `sort`/`descending` from the list's sort-field constants. Never add an
+  unpaged list endpoint.
+
+## Versioning
+
+`ApiRoutes.V1` is the only version. A breaking change (a removed or renamed field, a
+changed meaning, a new required field, a changed status code) gets a new group beside
+`v1` (`ApiRoutes.cs`), and the old group keeps working until its clients have moved.
+Adding an optional field, a new route or a new error code that existing clients can
+treat as an unknown 4xx is not breaking.
+
+## OpenAPI and TypeScript types
+
+- `GET /api/v1/openapi.json` is generated by Microsoft.AspNetCore.OpenApi from the
+  routes, the parameter records and the DTOs (`RecordsApi.AddRecordsApi`). Only routes
+  under `/api/v1/` are included. The `.WithSummary` and `.WithDescription` on each route
+  are the documentation a client sees, so write them for a client. XML doc comments do
+  not reach the document today (the UI project does not set
+  `GenerateDocumentationFile`); they document the code only.
+- Signed-in users only, unless `Api:OpenApiAnonymous` is set (`ApiOptions.cs`; on in the
+  committed Development settings for local tooling, never on the demo or an agency's
+  server).
+- **TypeScript types are not generated yet.** When the front-end shell (decision D0)
+  starts, generate them from this document in the front-end build, so a renamed C#
+  record breaks that build rather than production. Update this section with the tool and
+  the command when that exists.
+
+## Testing
+
+- Tests live in `Modules.Records.UI.Tests/Api/` and use `ApiTestHost`, which starts the
+  real `Program` in Production over named in-memory SQLite with the background services
+  removed: the real Identity cookie, MFA middleware, MediatR pipeline, query filters and
+  migrations. Do not mock the pipeline.
+- `ApiTestHost.CreateUserAsync` makes an account in a role, agency and (optionally)
+  jurisdiction, enrolled in a second factor by default; `SignedInAsync` gives an
+  `ApiClient` that signs in, keeps the antiforgery token and sends it on unsafe
+  requests. `Problem.ReadAsync` asserts the status, the problem media type and that no
+  stack trace leaked.
+- Every area's tests cover at least: the full workflow (create, lock, save, read back,
+  release, list); the validator's 400 with its field names; 403 for a role without the
+  permission; 404 for a record outside the caller's scope (another agency, or another
+  jurisdiction for the shared indices), with nothing of the record in the body; the 409
+  naming a lock holder; and the routes in the OpenAPI document. Make names and numbers
+  unique per test (a GUID suffix), because tests in a class share one database.
+- Run them with
+  `dotnet test ./Modules.Records.UI.Tests/Modules.Records.UI.Tests.csproj -c Release --no-build --filter "FullyQualifiedName~Modules.Records.UI.Tests.Api"`.

@@ -42,7 +42,7 @@
             <div class="row g-3">
                 <div class="col-sm-6 col-md-2">
                     <label for="location-create-street" class="form-label">Street #</label>
-                    <InputText id="location-create-street" class="form-control" @bind-Value="_vm.StreetNumber" placeholder="e.g. 123" />
+                    <InputText id="location-create-street" maxlength="20" class="form-control" @bind-Value="_vm.StreetNumber" placeholder="e.g. 123" />
                 </div>
                 <div class="col-sm-6 col-md-2">
                     <label for="location-create-pre-direction" class="form-label">Pre-Direction</label>
@@ -63,7 +63,7 @@
                 </div>
                 <div class="col-sm-6 col-md-2">
                     <label for="location-create-apt-suite" class="form-label">Apt / Suite</label>
-                    <InputText id="location-create-apt-suite" class="form-control" @bind-Value="_vm.AptSuite" placeholder="Apt, Suite, Unit…" />
+                    <InputText id="location-create-apt-suite" maxlength="50" class="form-control" @bind-Value="_vm.AptSuite" placeholder="Apt, Suite, Unit…" />
                 </div>
             </div>
         </div>
@@ -100,11 +100,11 @@
             <div class="row g-3">
                 <div class="col-sm-6 col-md-4">
                     <label for="location-create-common-place-name" class="form-label">Common Place Name</label>
-                    <InputText id="location-create-common-place-name" class="form-control" @bind-Value="_vm.CommonPlaceName" placeholder="Park, school, business…" />
+                    <InputText id="location-create-common-place-name" maxlength="250" class="form-control" @bind-Value="_vm.CommonPlaceName" placeholder="Park, school, business…" />
                 </div>
                 <div class="col-sm-6 col-md-4">
                     <label for="location-create-gps-coordinates" class="form-label">GPS Coordinates</label>
-                    <InputText id="location-create-gps-coordinates" class="form-control" @bind-Value="_vm.Coordinates" placeholder="lat,lng" />
+                    <InputText id="location-create-gps-coordinates" maxlength="100" class="form-control" @bind-Value="_vm.Coordinates" placeholder="lat,lng" />
                 </div>
                 <div class="col-12">
                     <label for="location-create-full-address-auto-filled" class="form-label">Full Address <span class="text-muted small">(auto-filled from map)</span></label>
@@ -112,7 +112,7 @@
                 </div>
                 <div class="col-12">
                     <label for="location-create-comments" class="form-label">Comments</label>
-                    <InputTextArea id="location-create-comments" class="form-control" @bind-Value="_vm.Comments" rows="3" />
+                    <InputTextArea id="location-create-comments" maxlength="500" class="form-control" @bind-Value="_vm.Comments" rows="3" />
                 </div>
             </div>
         </div>
@@ -370,6 +370,10 @@
                 _vm.Address);
 
             Nav.NavigateTo($"/locations/{recordNumber}?autoModify=true");
+        }
+        catch (FluentValidation.ValidationException ex) when (ex.Errors.Any())
+        {
+            _vm.ErrorMessage = string.Join(" ", ex.Errors.Select(e => e.ErrorMessage).Distinct());
         }
         catch (Exception ex)
         {

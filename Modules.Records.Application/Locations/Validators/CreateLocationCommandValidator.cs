@@ -27,6 +27,10 @@ public sealed class CreateLocationCommandValidator : AbstractValidator<CreateLoc
             .MaximumLength(50).WithMessage("Apt/Suite must not exceed 50 characters.")
             .When(x => x.AptSuite != null);
 
+        RuleFor(x => x.Coordinates)
+            .MaximumLength(100).WithMessage("Coordinates must not exceed 100 characters.")
+            .When(x => x.Coordinates != null);
+
         RuleFor(x => x.CommonPlaceName)
             .MaximumLength(250).WithMessage("Common place name must not exceed 250 characters.")
             .When(x => x.CommonPlaceName != null);
@@ -34,5 +38,9 @@ public sealed class CreateLocationCommandValidator : AbstractValidator<CreateLoc
         RuleFor(x => x.Comments)
             .MaximumLength(500).WithMessage("Comments must not exceed 500 characters.")
             .When(x => x.Comments != null);
+
+        RuleFor(x => x.Address)
+            .MaximumLength(500).WithMessage("Address must not exceed 500 characters.")
+            .When(x => x.Address != null);
     }
 }

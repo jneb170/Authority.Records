@@ -225,7 +225,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.22 | Booking record | 1 | L | 3 | Not built |
 | 1.23 | Field-usable layout on tablets and phones | 1 | M | 4 | Desktop-first |
 | 1.24 | Administrative modules: personnel, equipment, fleet, permits, civil process | 1 | L each | 2 | Not built |
-| 1.25 | Authenticated HTTP API over the MediatR requests | 1 | L | 4 | First slice: sign-in, incidents, narratives, lookups |
+| 1.25 | Authenticated HTTP API over the MediatR requests | 1 | L | 4 | Sign-in, incidents, narratives, names, locations, lookups |
 | 1.26 | Agency configuration and setup: settings catalog with defaults, new-agency setup, export and import | 1 | L | 5 | Key and value settings, editable picklists |
 | 1G.1 | NCIC, TCIC and TLETS queries | 1G | XL | 5 | Not built |
 | 1G.2 | CAD interface | 1G | L per vendor | 5 | `CFSNum` field only |
@@ -853,18 +853,7 @@ agency needs one. Personnel assignments needed by 1.3 are part of 1.3, not this 
 
 ### 1.25 Authenticated HTTP API
 
-Effort L · Value 4 · Status: first slice built: `/api/v1` in the UI host with cookie sign-in (same accounts and second factor, rate-limited), antiforgery on unsafe methods, problem-details errors, an OpenAPI document for signed-in users, and incidents (list, search, read, create, save under the lock, narratives) with the picklist and charge lookups. Not yet: persons, locations, the other record types, per-agency client credentials, TypeScript types, and auditing beyond what the commands already record · Depends on: nothing to build; 1.3, 1.4 and 1.6 before outside systems use it with real records
-
-**Before the next PR on this item.** The first slice set the API's conventions, but no
-skill records them, so the next 1.25 PR also adds
-`.claude/skills/http-api-conventions/SKILL.md`. It covers how a request is authenticated;
-how the permission checks on MediatR requests are reused, and where an endpoint must not
-add its own; how tenant and agency are resolved outside a Blazor circuit; the
-problem-details and validation error shape; versioning; how the OpenAPI document is
-produced, and how TypeScript types are generated from it once that exists; and how an
-endpoint is tested. Each statement names the file that implements it, and the skill's
-description triggers on adding or changing an endpoint. Delete this paragraph when the
-skill exists.
+Effort L · Value 4 · Status: first slices built: `/api/v1` in the UI host with cookie sign-in (same accounts and second factor, rate-limited), antiforgery on unsafe methods, problem-details errors, an OpenAPI document for signed-in users, incidents (list, search, read, create, save under the lock, narratives), names and locations (list, read, create, save under the lock, and name matching with the duplicate check's 409) and the picklist and charge lookups. Conventions in `.claude/skills/http-api-conventions/SKILL.md`. Not yet: name profile items (aliases, identifiers, addresses), merging, mugshots, the other record types, per-agency client credentials, TypeScript types, and auditing beyond what the commands already record · Depends on: nothing to build; 1.3, 1.4 and 1.6 before outside systems use it with real records
 
 **Why.** RFPs ask for a full API. An offline field client (3.10), a native app (6.1), an
 inbound CAD interface (1G.2) and any replacement front end (decision D0) all need one.
