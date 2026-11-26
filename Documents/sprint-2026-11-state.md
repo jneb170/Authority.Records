@@ -457,3 +457,20 @@ what other decisions are needed: none block the sprint (theme pick, required che
   21:03, including the existing-database case); **deploy when QA passes and the master
   push run is green**. Incidents next: PR 5 Blazor review screens, PR 5b React (in the
   slot Incidents (web) PR 3 leaves; pass the file names on when PR 3 merges).
+- 21:05 Incidents: the review read already answers per record (`approvalRequired`,
+  `reviewStatus`, `actions.*`); a small PR adds `actions.openNeedsApproval` and
+  `closeNeedsApproval` within the hour. Field names relayed to Incidents (web) and API
+  (PR 9 must agree). Those three sessions now talk directly.
+- 21:10 **Rule: do not chase `master`** (rule book, broadcast 21:11): merge once the three
+  checks are green on a head that contained `master` when the run started, unless what
+  landed since is a migration (and the PR has one), the OpenAPI snapshot (and the PR
+  changes the API), a file the PR changes, or a rule in force it does not follow.
+- 21:12 `master` green at 6b5ec701.
+- 21:14 **Decision (conductor, cautious default; tell the owner):** a protective check
+  (the export's juvenile check, found by Data after #248) reads what it needs to decide
+  regardless of the caller's read permissions, inside tenant and jurisdiction, never
+  outputs it, and withholds when it cannot decide. Data fixes the export in a small PR
+  after #277 (security-review, access reviewer, Permissions confirms the read);
+  Permissions to provide a named decision-only read and a rule-book sentence.
+- Data: #277 follows the hidden-type rule (buttons need the type's read permission). After
+  its final report: brief 1.19 (Opus 5.5 `xhigh`) in a new session.
