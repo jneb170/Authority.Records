@@ -26,6 +26,8 @@ namespace Modules.Records.Application
                 cfg.AddOpenBehavior(typeof(ValidationBehavior<,>));
                 // Innermost: record queries report a timed-out lock as free (issue #127).
                 cfg.AddOpenBehavior(typeof(LockExpiryBehavior<,>));
+                // Every record in an answer carries its current content version (1.25 PR 5).
+                cfg.AddOpenBehavior(typeof(RecordVersionBehavior<,>));
             });
 
             services.AddTransient<Common.Locks.RecordLockStateResolver>();
@@ -65,6 +67,10 @@ namespace Modules.Records.Application
             // Each agency's modules (roadmap 1.3): a module switched off takes its permissions from everyone.
             services.TryAddSingleton<ModuleAccess.AgencyModuleCache>();
             services.TryAddScoped<IAgencyModules, ModuleAccess.AgencyModules>();
+
+            // Each agency's structure (roadmap 1.3): units and dated assignments, read once and shared until they change.
+            services.TryAddSingleton<Organization.AgencyOrganizationCache>();
+            services.TryAddScoped<IUserOrganization, Organization.UserOrganizationResolver>();
 
             // What the current user may see of the agency's records; every list and related-record query applies it.
             services.TryAddScoped<IRecordAccessContext, CurrentRecordAccess>();

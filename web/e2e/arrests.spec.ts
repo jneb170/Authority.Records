@@ -21,6 +21,27 @@ async function createArrest(page: Page): Promise<{ id: string; recordNumber: num
   return (await response.json()) as { id: string; recordNumber: number };
 }
 
+/** A Draft incident of the test's own, so the link does not depend on the seeded reports or their review status. */
+async function createIncident(page: Page): Promise<{ id: string; recordNumber: number; label: string }> {
+  const anti = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
+    headerName: string;
+    requestToken: string;
+  };
+  const description = `Arrest link e2e ${Date.now()}`;
+  const response = await page.request.post('/api/v1/incidents', {
+    headers: { [anti.headerName]: anti.requestToken },
+    data: { incidentNum: '', localNum: '', cfsNum: '', description },
+  });
+  expect(response.status(), await response.text()).toBe(201);
+  const created = (await response.json()) as { id: string; recordNumber: number; details?: { incidentNum?: string } };
+  const incidentNum = created.details?.incidentNum ?? '';
+  return {
+    id: created.id,
+    recordNumber: created.recordNumber,
+    label: incidentNum || `Incident ${created.recordNumber}`,
+  };
+}
+
 async function openArrests(page: Page) {
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Arrests' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Arrests' })).toBeVisible();
@@ -146,6 +167,12 @@ test('an arrest another user is editing is read only and says so', async ({ brow
   await b.goto(`/app/arrests/${arrest.id}`);
   await expect(b.getByText(/Read only while/)).toBeVisible();
   await expect(b.getByRole('textbox', { name: 'Arrest number' })).toHaveAttribute('readonly', '');
+  // Modify stays offered (#265): the server refuses it, the refusal names the holder, and the form stays read only.
+  await b.getByRole('button', { name: /^Modify/ }).click();
+  await expect(b.getByText('Could not lock the record')).toBeVisible();
+  await expect(b.getByText(/is editing this arrest/)).toBeVisible();
+  await expect(b.getByRole('textbox', { name: 'Arrest number' })).toHaveAttribute('readonly', '');
+  await expect(b.getByRole('button', { name: /^Save/ })).toHaveCount(0);
   await a.getByRole('button', { name: /^Release/ }).click();
 });
 
@@ -156,5 +183,47 @@ test('a closed arrest cannot be modified', async ({ page }) => {
   await page.locator('[role="row"][data-href]').first().click();
   await expect(page.getByText('This arrest is closed, so it can no longer be edited.')).toBeVisible();
   await expect(page.getByRole('button', { name: /^Modify/ })).toHaveCount(0);
+  noErrors();
+});
+
+test('links an incident and changes the arrestee in Modify, saved together and read back', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const arrest = await createArrest(page);
+  const incident = await createIncident(page);
+  await page.goto(`/app/arrests/${arrest.id}`);
+  await page.getByRole('button', { name: /^Modify/ }).click();
+  await expect(page.getByText('You are editing')).toBeVisible();
+
+  // Another arrestee first (the page is read top to bottom): their details come from the name record on save.
+  const arresteeSearch = page.getByRole('combobox', { name: 'Change the arrestee' });
+  await arresteeSearch.scrollIntoViewIfNeeded();
+  await arresteeSearch.focus();
+  await page.keyboard.type('Reyes');
+  await page.getByRole('option', { name: /Reyes/ }).first().click();
+  await expect(page.getByText(/Will be copied from Reyes/)).toBeVisible();
+
+  // Link an incident from the search.
+  // Focus, then type as a user does: fill() can scroll the page, and React Aria closes a popover when it scrolls.
+  const incidentSearch = page.getByRole('combobox', { name: 'Link an incident' });
+  // Scrolled into view first: the page scrolling once the list is open would close it.
+  await incidentSearch.scrollIntoViewIfNeeded();
+  await incidentSearch.focus();
+  // By its ID: the test's own Draft incident, which no review holds (#250 refuses links to a report under review).
+  await page.keyboard.type(String(incident.recordNumber));
+  const option = page.getByRole('option').filter({ hasText: `ID ${incident.recordNumber}` });
+  await expect(option).toBeVisible();
+  await expect(option).not.toContainText('Waiting for review');
+  // Chosen with a click, as the incident screens' tests do; the component tests choose with the keyboard.
+  await option.click();
+  await expect(page.getByText('To be linked on save')).toBeVisible();
+
+  // Focus is still in the picker, which keeps its keys (the shortcuts leave them to it), so Save is pressed.
+  await page.getByRole('button', { name: /^Save/ }).first().click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await page.reload();
+  const linked = page.getByRole('list', { name: 'Incidents this arrest is linked to' });
+  await expect(linked.getByRole('link', { name: incident.label })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Reyes');
   noErrors();
 });

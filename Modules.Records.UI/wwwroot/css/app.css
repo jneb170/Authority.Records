@@ -67,6 +67,11 @@
     --bs-btn-color: #b02a37;
 }
 
+/* Bootstrap's #ffc107 text is about 1.6:1 on white; this amber (as .record-pill-warning) is about 6:1. */
+.btn-outline-warning {
+    --bs-btn-color: #8a5300;
+}
+
 /* ── Base ───────────────────────────────────────────────────── */
 html, body {
     height: 100%;

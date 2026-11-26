@@ -120,6 +120,7 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.CaseFilingChecklistMode)]
     [InlineData(ConfigurationKeys.PropertyDuplicateMatch)]
     [InlineData(ConfigurationKeys.PropertyStolenNotice)]
+    [InlineData(ConfigurationKeys.OrganizationScope)]
     [InlineData(ConfigurationKeys.ReportApprovalMode)]
     [InlineData(ConfigurationKeys.ReportApprovalNibrsErrors)]
     public void A_choice_offers_exactly_its_modes(string key)
@@ -135,6 +136,7 @@ public sealed class SettingsCatalogTests
             ConfigurationKeys.CaseClosureApproval => CaseClosureApprovalModes.All,
             ConfigurationKeys.PropertyDuplicateMatch => PropertyDuplicateMatchModes.All,
             ConfigurationKeys.PropertyStolenNotice => PropertyStolenNoticeModes.All,
+            ConfigurationKeys.OrganizationScope => OrganizationScopes.All,
             ConfigurationKeys.ReportApprovalMode => ReportApprovalModes.All,
             ConfigurationKeys.ReportApprovalNibrsErrors => ReportApprovalNibrsModes.All,
             _ => CaseFilingChecklistModes.All,
@@ -203,6 +205,7 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.CaseFilingInCustodyDays, null }, { ConfigurationKeys.CaseFilingInCustodyDays, "3" }, { ConfigurationKeys.CaseFilingInCustodyDays, "31" },
         { ConfigurationKeys.CaseSolvabilityThreshold, null }, { ConfigurationKeys.CaseSolvabilityThreshold, "5" }, { ConfigurationKeys.CaseSolvabilityThreshold, "-1" },
         { ConfigurationKeys.CaseClosureApproval, null }, { ConfigurationKeys.CaseClosureApproval, "SelfApproval" }, { ConfigurationKeys.CaseClosureApproval, "Anyone" },
+        { ConfigurationKeys.OrganizationScope, null }, { ConfigurationKeys.OrganizationScope, " Units " }, { ConfigurationKeys.OrganizationScope, "Divisions" },
         { ConfigurationKeys.IncidentRequiredFields, null }, { ConfigurationKeys.IncidentRequiredFields, "charge,location" }, { ConfigurationKeys.IncidentRequiredFields, "None" }, { ConfigurationKeys.IncidentRequiredFields, "Weather" },
         { ConfigurationKeys.CitationIssueRequiredFields, null }, { ConfigurationKeys.CitationIssueRequiredFields, "VehiclePlate" }, { ConfigurationKeys.CitationIssueRequiredFields, "None" }, { ConfigurationKeys.CitationIssueRequiredFields, "Weather" },
         { ConfigurationKeys.CitationMinimumDaysToAppearance, null }, { ConfigurationKeys.CitationMinimumDaysToAppearance, "21" }, { ConfigurationKeys.CitationMinimumDaysToAppearance, "3" }, { ConfigurationKeys.CitationMinimumDaysToAppearance, "90" },
@@ -334,6 +337,7 @@ public sealed class SettingsCatalogTests
                 return List((await Modules.Records.Application.Printing.PrintSettings.ReadAsync(db, new NoNameDirectory(), agencyId, ct)).CaseSections, PrintSections.None);
             case ConfigurationKeys.ExportMaxRows:
                 return (await Modules.Records.Application.Printing.PrintSettings.ReadAsync(db, new NoNameDirectory(), agencyId, ct)).ExportMaxRows.ToString();
+            case ConfigurationKeys.OrganizationScope: return await Modules.Records.Application.Organization.OrganizationSettings.GetScopeAsync(db, agencyId, ct);
             case ConfigurationKeys.ReportApprovalRequired:
             {
                 var required = new List<string>();

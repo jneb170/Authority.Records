@@ -135,6 +135,8 @@
     private bool _busy;
     private bool _adding;
     private Guid? _editingId;
+    // 1.25 PR 5: the version of the narrative being edited, as it was when the edit began.
+    private Guid? _editingVersion;
     private string _draftTitle = string.Empty;
     private string _draftContent = string.Empty;
     private string? _error;
@@ -244,6 +246,7 @@
         _error = null;
         _lockedNarrative = null;
         _editingId = current.Id;
+        _editingVersion = current.Version;
         _draftTitle = current.Title;
         _draftContent = current.Content;
     }
@@ -261,7 +264,7 @@
         _error = null;
         try
         {
-            await NarrativeService.UpdateContentAsync(id, _draftTitle, _draftContent);
+            await NarrativeService.UpdateContentAsync(id, _draftTitle, _draftContent, _editingVersion);
             await NarrativeService.ReleaseLockAsync(id);
             _editingId = null;
             await LoadAsync();

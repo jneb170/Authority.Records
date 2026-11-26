@@ -32,7 +32,8 @@ public sealed class PermissionAuthorizationHandler(
 
         await EnsureActiveAgencyLoadedAsync();
         var agencyId = AgencyId();
-        if (requirement.AnyOf.Any(p => rolePermissions.IsGranted(agencyId, p, context.User.IsInRole)))
+        var userId = Guid.TryParse(context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var id) ? id : Guid.Empty;
+        if (requirement.AnyOf.Any(p => rolePermissions.IsGranted(agencyId, userId, p, context.User.IsInRole)))
             context.Succeed(requirement);
     }
 

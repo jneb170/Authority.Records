@@ -13,6 +13,7 @@ using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Organization;
 using Shared.Infrastructure.Audit;
 using Shared.Infrastructure.Outbox;
 using System.Collections.Generic;
@@ -124,6 +125,9 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<AgencyConfiguration> AgencyConfigurations => Set<AgencyConfiguration>();
     public DbSet<AgencyRole> AgencyRoles => Set<AgencyRole>();
     public DbSet<AgencyModule> AgencyModules => Set<AgencyModule>();
+    public DbSet<OrgUnit> OrgUnits => Set<OrgUnit>();
+    public DbSet<Shift> Shifts => Set<Shift>();
+    public DbSet<Personnel> Personnel => Set<Personnel>();
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => Set<AgencySequenceCounter>();
 
     public DbSet<IncidentContributor> IncidentContributors => Set<IncidentContributor>();
@@ -140,7 +144,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
         IDomainEventDispatcher domainEventDispatcher,
         ILogger<AppDbContext>? logger = null,
         IUserLookupService? userLookupService = null,
-        IRecordAccessContext? recordAccess = null)
+        IRecordAccessContext? recordAccess = null,
+        IUserOrganization? organization = null)
         : base(options)
     {
         _tenantProvider = tenantProvider;
@@ -148,9 +153,49 @@ public class AppDbContext : DbContext, IApplicationDbContext
         _logger = logger ?? NullLogger<AppDbContext>.Instance;
         _userLookupService = userLookupService;
         _recordAccess = recordAccess;
+        _organization = organization;
     }
 
     private readonly IRecordAccessContext? _recordAccess;
+    private readonly IUserOrganization? _organization;
+
+    /// <summary>
+    /// Stamps each new agency record with its author's primary unit today (roadmap 1.3), once, before it is first
+    /// saved. Saves with no signed-in user (seeding, background work) and contexts without the structure service
+    /// leave it unset.
+    /// </summary>
+    private void StampOwningUnits()
+    {
+        if (_organization is null)
+            return;
+
+        var added = ChangeTracker.Entries()
+            .Where(e => e.State == EntityState.Added && e.Entity is IUnitOwned { OwningUnitId: null })
+            .Select(e => (IUnitOwned)e.Entity)
+            .ToList();
+        if (added.Count == 0)
+            return;
+
+        var scope = ResolveAgencyScope();
+        if (!scope.IsScoped || scope.AgencyId == Guid.Empty)
+            return;
+
+        Guid userId;
+        try
+        {
+            userId = _tenantProvider.GetUserId();
+        }
+        catch (InvalidOperationException)
+        {
+            return;
+        }
+
+        foreach (var record in added.Where(r => r.AgencyId == scope.AgencyId))
+        {
+            if (_organization.For(record.AgencyId, userId).PrimaryUnitId is { } unitId)
+                record.StampOwningUnit(unitId);
+        }
+    }
 
     /// <summary>
     /// The current user's access to the agency's records. A context built without an access provider (design time,
@@ -177,7 +222,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
         IDomainEventDispatcher domainEventDispatcher,
         ILogger<AppDbContext>? logger = null,
         IUserLookupService? userLookupService = null,
-        IRecordAccessContext? recordAccess = null)
+        IRecordAccessContext? recordAccess = null,
+        IUserOrganization? organization = null)
         : base(options)
     {
         _tenantProvider = tenantProvider;
@@ -185,6 +231,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
         _logger = logger ?? NullLogger<AppDbContext>.Instance;
         _userLookupService = userLookupService;
         _recordAccess = recordAccess;
+        _organization = organization;
     }
 
     public override int SaveChanges()
@@ -230,8 +277,10 @@ public class AppDbContext : DbContext, IApplicationDbContext
         _reviewFreezeExemption = null;
         await IncidentReviewFreeze.ApplyAsync(this, TryGetCurrentUserId(), exemption, cancellationToken);
 
+        UpdateContentVersions();
         UpdateRowVersions();
         AssignSqliteRecordNumbers();
+        StampOwningUnits();
         Guid? tenantId = null;
 
         var domainEntities = ChangeTracker.Entries<AggregateRoot>()
@@ -486,6 +535,41 @@ public class AppDbContext : DbContext, IApplicationDbContext
 
         foreach (var entry in added)
             entry.Property("RecordNumber").CurrentValue = ++max;
+    }
+
+    /// <summary>
+    /// Columns of a lockable record that are not its content: the lock, the audit stamps, the concurrency tokens and the
+    /// event counter. A change to any other column of the record's own row gives it a new content version.
+    /// </summary>
+    internal static readonly IReadOnlySet<string> NonContentColumns = new HashSet<string>(
+        global::Shared.Infrastructure.Audit.AuditInterceptor.LockColumns
+            .Concat(global::Shared.Infrastructure.Audit.AuditInterceptor.ConcurrencyColumns)
+            .Concat(["CreatedAt", "CreatedBy", "ModifiedAt", "ModifiedBy"]),
+        StringComparer.Ordinal);
+
+    /// <summary>
+    /// 1.25 PR 5: a lockable record gets a new content version when it is added or one of its own content columns
+    /// changes. Lock steps change only the lock columns, and a read-model rebuild or replay writes read models, not
+    /// records, so neither moves it. What a save keeps in other tables (owned NIBRS segments, links, snapshots,
+    /// profile items) does not move it here; a save handler that changes such a thing with the record calls
+    /// <c>MarkContentChanged</c> itself.
+    /// </summary>
+    private void UpdateContentVersions()
+    {
+        foreach (var entry in ChangeTracker.Entries())
+        {
+            if (entry.Entity is not IContentVersioned record || entry.Metadata.IsOwned())
+                continue;
+
+            var changed = entry.State == EntityState.Added
+                ? record.ContentVersion == Guid.Empty
+                : entry.State == EntityState.Modified
+                  && entry.Properties.Any(p => p.IsModified
+                      && !NonContentColumns.Contains(p.Metadata.Name)
+                      && !record.IsSavedSeparately(p.Metadata.Name));
+            if (changed)
+                record.MarkContentChanged();
+        }
     }
 
     private void UpdateRowVersions()
