@@ -36,6 +36,11 @@ vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   nameQuery: (id: string) => ({ queryKey: ['names', 'detail', id], queryFn: () => Promise.resolve(record) }),
   picklistQuery: (type: string) => ({ queryKey: ['picklists', type], queryFn: () => Promise.resolve([]) }),
+  displayNamesQuery: (ids: string[]) => ({
+    queryKey: ['users', 'display-names', ids],
+    queryFn: () => Promise.resolve(Object.fromEntries(ids.map((id) => [id, 'D. Reyes']))),
+    enabled: ids.length > 0,
+  }),
   picklistLabelsQuery: (ids: string[]) => ({ queryKey: ['labels', ids], queryFn: () => Promise.resolve({}) }),
 }));
 
@@ -102,6 +107,8 @@ describe('NameScreen', () => {
     show({ ...base, isLocked: true, lockedByUserId: 'someone-else' } as Name);
     await screen.findByRole('heading', { level: 1, name: 'Carter, Marcus' });
     expect(screen.queryByRole('link', { name: /Merge with another name/ })).toBeNull();
+    // The holder is named, where the user may read display names.
+    expect(await screen.findByText(/Read only while D\. Reyes edits it/)).toBeInTheDocument();
   });
 
   it('shows a business without the person-only cards', async () => {

@@ -1,0 +1,168 @@
+// Name form fields bound to React Hook Form, over the shared wrappers in components/fields.tsx.
+import { useController, type Control } from 'react-hook-form';
+import { Button } from '../../components/Button';
+import { CheckboxField, SelectField, TextField, type TextFieldProps } from '../../components/fields';
+import { fieldId } from '../../components/form';
+import type { NameFormValues } from './nameForm';
+import { toNameCase } from './nameForm';
+import type { Option } from './picklists';
+import styles from './names.module.css';
+
+type Name = keyof NameFormValues;
+
+export const formId = 'name';
+
+interface Bound {
+  name: Name;
+  control: Control<NameFormValues>;
+  label: string;
+  isReadOnly: boolean;
+}
+
+/**
+ * A picklist select. A stored value the agency's list does not hold (another agency's item, or one made inactive)
+ * stays as an extra option under its label and is sent back unchanged unless the user picks another
+ * (Documents/specs/web-names.md, "Picklist selects keep a value they do not list").
+ */
+export function FormPicklist({
+  name,
+  control,
+  label,
+  isReadOnly,
+  options,
+  storedId,
+  storedLabel,
+}: Bound & { options: Option[]; storedId?: string | null | undefined; storedLabel?: string | undefined }) {
+  const { field, fieldState } = useController({ name, control });
+  const value = (field.value as string) ?? '';
+  const all = [{ id: '', label: 'None' }, ...options];
+  if (storedId && !options.some((o) => o.id === storedId))
+    all.push({ id: storedId, label: storedLabel ?? 'Not in your agency’s list' });
+  if (isReadOnly)
+    return (
+      <TextField
+        label={label}
+        id={fieldId(formId, name)}
+        isReadOnly
+        value={all.find((o) => o.id === value)?.label ?? ''}
+      />
+    );
+  return (
+    <SelectField
+      id={fieldId(formId, name)}
+      label={label}
+      options={all}
+      selectedKey={value}
+      onSelectionChange={(k) => {
+        field.onChange(k);
+        field.onBlur();
+      }}
+      error={fieldState.error?.message}
+    />
+  );
+}
+
+export function FormCheckbox({ name, control, label, isReadOnly }: Bound) {
+  const { field } = useController({ name, control });
+  return (
+    <CheckboxField
+      id={fieldId(formId, name)}
+      label={label}
+      isSelected={Boolean(field.value)}
+      onChange={field.onChange}
+      onBlur={field.onBlur}
+      isReadOnly={isReadOnly}
+    />
+  );
+}
+
+/** A text field; with `nameCase`, put in name case when the user leaves it, as the Blazor pages do. */
+export function FormText({
+  name,
+  control,
+  nameCase,
+  upperCase,
+  ...props
+}: Bound &
+  Omit<TextFieldProps, 'value' | 'onChange' | 'error' | 'id' | 'name'> & { nameCase?: boolean; upperCase?: boolean }) {
+  const { field, fieldState } = useController({ name, control });
+  const value = (field.value as string) ?? '';
+  return (
+    <TextField
+      {...props}
+      id={fieldId(formId, name)}
+      name={name}
+      value={value}
+      onChange={field.onChange}
+      onBlur={() => {
+        const changed = nameCase ? toNameCase(value) : upperCase ? value.toUpperCase() : value;
+        if (changed !== value && !props.isReadOnly) field.onChange(changed);
+        field.onBlur();
+      }}
+      inputRef={field.ref}
+      error={fieldState.error?.message}
+    />
+  );
+}
+
+/**
+ * The SSN. A stored number shows masked, as the API returns it, with Replace; replacing opens an empty field and
+ * "Keep current" goes back to the stored one (SsnField.razor). The full number is never shown once saved, and the
+ * browser is told not to remember what is typed.
+ */
+export function SsnField({
+  control,
+  isReadOnly,
+  masked,
+}: {
+  control: Control<NameFormValues>;
+  isReadOnly: boolean;
+  masked: string | null | undefined;
+}) {
+  const replace = useController({ name: 'ssnReplace', control });
+  const ssn = useController({ name: 'ssn', control });
+  if (isReadOnly || (masked && !replace.field.value))
+    return (
+      <div className={styles.ssn}>
+        <TextField label="SSN" id={fieldId(formId, 'ssn')} isReadOnly mono value={masked ?? ''} />
+        {!isReadOnly && masked && (
+          <Button
+            onPress={() => {
+              replace.field.onChange(true);
+              ssn.field.onChange('');
+            }}
+          >
+            Replace
+          </Button>
+        )}
+      </div>
+    );
+  return (
+    <div className={styles.ssn}>
+      <TextField
+        label="SSN"
+        id={fieldId(formId, 'ssn')}
+        mono
+        placeholder="XXX-XX-XXXX"
+        maxLength={11}
+        autoComplete="off"
+        value={ssn.field.value as string}
+        onChange={ssn.field.onChange}
+        onBlur={ssn.field.onBlur}
+        inputRef={ssn.field.ref}
+        error={ssn.fieldState.error?.message}
+        description={masked ? 'Leave empty to remove the stored number.' : undefined}
+      />
+      {masked && (
+        <Button
+          onPress={() => {
+            replace.field.onChange(false);
+            ssn.field.onChange('');
+          }}
+        >
+          Keep current
+        </Button>
+      )}
+    </div>
+  );
+}

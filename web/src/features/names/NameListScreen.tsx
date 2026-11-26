@@ -3,7 +3,7 @@
 // The URL never carries an identifier: the list has no SSN, licence or FBI number filter (Documents/specs/web-names.md).
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate } from '@tanstack/react-router';
+import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { ExternalLink, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useAgencySettings } from '../../api/agency';
 import { Permissions } from '../../auth/permissions';
@@ -18,7 +18,7 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { SelectField, TextField } from '../../components/fields';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { rememberNameSearch, type NameListSearch } from './listSearch';
-import { nameListQuery, NamePicklists, NameSort, type Name, type NameListParams } from './api';
+import { displayNamesQuery, nameListQuery, NamePicklists, NameSort, type Name, type NameListParams } from './api';
 import {
   ageOn,
   calendarDate,
@@ -29,6 +29,7 @@ import {
   todayIn,
 } from './nameDisplay';
 import { usePicklistOptions } from './picklists';
+import './notice';
 import styles from './names.module.css';
 
 /** The classic create page, until the React create form lands (spec, PR 4). */
@@ -54,6 +55,17 @@ export function NameListScreen({ params, search }: { params: NameListParams; sea
   // The search waits for the agency's date; without it the list must not say that nothing matched.
   const waitingForToday = usesAge && today === undefined;
   const canCreate = hasPermission(user, Permissions.nameWrite);
+  // Who holds the locks on this page, by name, where the user may read display names (records.read).
+  const holderIds = hasPermission(user, Permissions.recordsRead)
+    ? [
+        ...new Set(
+          (page?.items ?? [])
+            .filter((n) => n.isLocked && n.lockedByUserId && n.lockedByUserId !== user.userId)
+            .map((n) => n.lockedByUserId as string),
+        ),
+      ].sort()
+    : [];
+  const { data: holderNames } = useQuery(displayNamesQuery(holderIds));
   // A bookmarked or pasted address may still carry an identifier: it is not searched, and the screen says so rather
   // than showing an earlier page or "no match" for a search that never ran.
   const identifierInAddress = looksLikeIdentifier(params.q ?? '');
@@ -65,6 +77,8 @@ export function NameListScreen({ params, search }: { params: NameListParams; sea
     if (filtersJson !== applied.current) setFormKey(filtersJson);
     applied.current = null;
   }, [filtersJson]);
+  // From the profile: the name just deleted (notice.ts).
+  const deleted = useRouterState({ select: (s) => s.location.state.nameDeleted });
   const searched = hasFilters(params);
 
   useEffect(() => {
@@ -134,7 +148,10 @@ export function NameListScreen({ params, search }: { params: NameListParams; sea
       header: 'Lock',
       cell: (n) =>
         n.isLocked ? (
-          <LockBadge isYou={n.lockedByUserId === user.userId} />
+          <LockBadge
+            isYou={n.lockedByUserId === user.userId}
+            holder={n.lockedByUserId ? holderNames?.[n.lockedByUserId] : undefined}
+          />
         ) : (
           <span className={styles.muted}>Not locked</span>
         ),
@@ -159,6 +176,11 @@ export function NameListScreen({ params, search }: { params: NameListParams; sea
           )
         }
       />
+      {deleted !== undefined && (
+        <StatusMessage kind="success" dismissible>
+          Name No. {deleted} deleted.
+        </StatusMessage>
+      )}
       {settingsError !== undefined && settingsError !== null && (
         <ProblemMessage error={settingsError} action="Could not load your agency's settings" />
       )}
