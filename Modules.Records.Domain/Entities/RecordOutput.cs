@@ -1,0 +1,167 @@
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Primitives;
+using Modules.Records.Domain.DomainEvents;
+
+namespace Modules.Records.Domain.Entities;
+
+/// <summary>
+/// One print or export of police records: the output log (roadmap 1.7). A print or an export hands criminal
+/// justice information out of the system, so each one is recorded before it is handed out, with who, when, what
+/// and, for a print, the number printed on every page so a paper copy can be traced back to this row. Its event
+/// writes the audit entry, as <see cref="CaseFilingExport"/> does for filing packets. Never changed or deleted by
+/// the application.
+/// </summary>
+public sealed class RecordOutput : AggregateRoot, IMultiTenant, IAgencyOwned
+{
+    public Guid JurisdictionId { get; private set; }
+    public Guid AgencyId { get; private set; }
+
+    /// <summary>The year the number belongs to, in the agency's time zone.</summary>
+    public int Year { get; private set; }
+
+    /// <summary>The number within the agency and year, from 1. Shown as <see cref="DisplayNumber"/>.</summary>
+    public long Number { get; private set; }
+
+    /// <summary>One of <see cref="RecordOutputs.Kinds"/>.</summary>
+    public string Kind { get; private set; } = string.Empty;
+
+    /// <summary>One of <see cref="RecordOutputs.Outcomes"/>.</summary>
+    public string Outcome { get; private set; } = string.Empty;
+
+    /// <summary>One of <see cref="RecordOutputs.PrintTypes"/> or <see cref="RecordOutputs.ExportTypes"/>.</summary>
+    public string OutputType { get; private set; } = string.Empty;
+
+    /// <summary>One of <see cref="RecordOutputs.Formats"/>.</summary>
+    public string Format { get; private set; } = string.Empty;
+
+    /// <summary>For a print: the record printed, e.g. "Incident". Null for an export.</summary>
+    public string? SubjectRecordType { get; private set; }
+    public Guid? SubjectId { get; private set; }
+    public long? SubjectRecordNumber { get; private set; }
+
+    /// <summary>For a print: the section codes printed, comma-separated, e.g. "front,persons,narratives".</summary>
+    public string? Sections { get; private set; }
+
+    /// <summary>Who the copy was prepared for, when the user named someone (e.g. "Harris County DA").</summary>
+    public string? Recipient { get; private set; }
+
+    /// <summary>For an export: the list's filter in words, built by the application. Never an identifier.</summary>
+    public string? FilterDescription { get; private set; }
+
+    /// <summary>For an export: the rows in the file, or for a refused export the rows the filter matched.</summary>
+    public int? RowCount { get; private set; }
+
+    /// <summary>For an export: rows matched but left out of the file (juvenile rows).</summary>
+    public int? WithheldCount { get; private set; }
+
+    public Guid ByUserId { get; private set; }
+    public DateTime AtUtc { get; private set; }
+
+    public string DisplayNumber => RecordOutputs.FormatNumber(Year, Number);
+
+    private RecordOutput() { } // EF Core materialization: must not raise events.
+
+    private RecordOutput(
+        Guid jurisdictionId, Guid agencyId, int year, long number, string kind, string outcome, string outputType,
+        string format, Guid byUserId, DateTime atUtc)
+    {
+        if (jurisdictionId == Guid.Empty) throw new ArgumentException("An output belongs to a jurisdiction.", nameof(jurisdictionId));
+        if (agencyId == Guid.Empty) throw new ArgumentException("An output belongs to an agency.", nameof(agencyId));
+        if (number < 1) throw new ArgumentOutOfRangeException(nameof(number), "Output numbers start at 1.");
+        if (year is < 2000 or > 9999) throw new ArgumentOutOfRangeException(nameof(year));
+        if (!RecordOutputs.Formats.Contains(format)) throw new ArgumentException($"Unknown output format '{format}'.", nameof(format));
+
+        Id = Guid.NewGuid();
+        JurisdictionId = jurisdictionId;
+        AgencyId = agencyId;
+        Year = year;
+        Number = number;
+        Kind = kind;
+        Outcome = outcome;
+        OutputType = outputType;
+        Format = format;
+        ByUserId = byUserId;
+        AtUtc = atUtc;
+    }
+
+    /// <summary>Records a print of one record.</summary>
+    /// <param name="subjectRecordType">The record printed, e.g. "Incident".</param>
+    /// <param name="sections">The section codes printed; empty for a print without sections (the name print, a citation form).</param>
+    public static RecordOutput Print(
+        Guid jurisdictionId, Guid agencyId, int year, long number, string outputType, string format,
+        string subjectRecordType, Guid subjectId, long? subjectRecordNumber, IReadOnlyCollection<string> sections,
+        string? recipient, Guid byUserId, DateTime atUtc)
+    {
+        if (!RecordOutputs.PrintTypes.Contains(outputType))
+            throw new ArgumentException($"'{outputType}' is not a print.", nameof(outputType));
+        if (string.IsNullOrWhiteSpace(subjectRecordType) || subjectRecordType.Length > RecordOutputs.SubjectRecordTypeMaxLength)
+            throw new ArgumentException("A print names the type of record printed.", nameof(subjectRecordType));
+        if (subjectId == Guid.Empty)
+            throw new ArgumentException("A print names the record printed.", nameof(subjectId));
+        ArgumentNullException.ThrowIfNull(sections);
+
+        var joined = sections.Count == 0 ? null : string.Join(",", sections);
+        if (joined is { Length: > RecordOutputs.SectionsMaxLength })
+            throw new ArgumentException("Too many sections.", nameof(sections));
+
+        var trimmedRecipient = string.IsNullOrWhiteSpace(recipient) ? null : recipient.Trim();
+        if (trimmedRecipient is { Length: > RecordOutputs.RecipientMaxLength })
+            throw new ArgumentException($"The recipient is at most {RecordOutputs.RecipientMaxLength} characters.", nameof(recipient));
+
+        var output = new RecordOutput(jurisdictionId, agencyId, year, number, RecordOutputs.Print, RecordOutputs.Completed,
+            outputType, format, byUserId, atUtc)
+        {
+            SubjectRecordType = subjectRecordType,
+            SubjectId = subjectId,
+            SubjectRecordNumber = subjectRecordNumber,
+            Sections = joined,
+            Recipient = trimmedRecipient,
+        };
+        output.Raise();
+        return output;
+    }
+
+    /// <summary>Records an export of a list that was handed to the user.</summary>
+    public static RecordOutput Export(
+        Guid jurisdictionId, Guid agencyId, int year, long number, string outputType, string format,
+        string filterDescription, int rowCount, int withheldCount, Guid byUserId, DateTime atUtc)
+        => NewExport(jurisdictionId, agencyId, year, number, RecordOutputs.Completed, outputType, format,
+            filterDescription, rowCount, withheldCount, byUserId, atUtc);
+
+    /// <summary>Records an export that was asked for and refused; <paramref name="matchedCount"/> is what the filter matched.</summary>
+    public static RecordOutput RefusedExport(
+        Guid jurisdictionId, Guid agencyId, int year, long number, string outputType, string format,
+        string filterDescription, int matchedCount, Guid byUserId, DateTime atUtc)
+        => NewExport(jurisdictionId, agencyId, year, number, RecordOutputs.Refused, outputType, format,
+            filterDescription, matchedCount, withheldCount: 0, byUserId, atUtc);
+
+    private static RecordOutput NewExport(
+        Guid jurisdictionId, Guid agencyId, int year, long number, string outcome, string outputType, string format,
+        string filterDescription, int rowCount, int withheldCount, Guid byUserId, DateTime atUtc)
+    {
+        if (!RecordOutputs.ExportTypes.Contains(outputType))
+            throw new ArgumentException($"'{outputType}' is not an export.", nameof(outputType));
+        if (rowCount < 0) throw new ArgumentOutOfRangeException(nameof(rowCount));
+        if (withheldCount < 0) throw new ArgumentOutOfRangeException(nameof(withheldCount));
+        ArgumentNullException.ThrowIfNull(filterDescription);
+
+        var description = filterDescription.Trim();
+        if (description.Length > RecordOutputs.FilterDescriptionMaxLength)
+            description = description[..(RecordOutputs.FilterDescriptionMaxLength - 1)] + "…";
+
+        var output = new RecordOutput(jurisdictionId, agencyId, year, number, RecordOutputs.Export, outcome,
+            outputType, format, byUserId, atUtc)
+        {
+            FilterDescription = description,
+            RowCount = rowCount,
+            WithheldCount = withheldCount,
+        };
+        output.Raise();
+        return output;
+    }
+
+    private void Raise() => AddDomainEvent(new RecordOutputRecordedDomainEvent(
+        Id, Year, Number, Kind, Outcome, OutputType, Format, SubjectRecordType, SubjectId, SubjectRecordNumber,
+        Sections, Recipient, FilterDescription, RowCount, WithheldCount, ByUserId));
+}

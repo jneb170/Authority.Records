@@ -41,13 +41,19 @@ gives it the merge, release or sealing duties the permission model assigns to it
 (`Modules.Records.Application/Abstractions/Permissions.cs`) is the catalogue, named `area.action`:
 `incident.read`/`write`/`delete`/`reopen`/`archive`/`void`, the same read, write and delete for
 arrests, citations, names and locations, `name.merge`, `records.read`/`write`/`delete` for what hangs off
-any record (narratives, people on reports, mugshots, related records, dashboard and map), `case.read`,
+any record (narratives, people on reports, mugshots, related records, dashboard and map),
+`records.print` and `records.export` for printing a record and exporting a list (1.7; each one is also
+logged in the output log, `RecordOutput`), `case.read`,
 `case.work` and `case.supervise`, `charge.read`, `charge.seed`, `picklist.read`, `config.read`, the
 `admin.*` set (charges, picklists, code tables, config, name index, maintenance, users, agencies, roles),
 `audit.read`, `demo.test-data`, and `super.audit-read` and `super.jurisdictions` for the Super role.
 `RolePermissions` is the default role set. For the six roles that predate permissions it reproduces
 exactly the access the old role lists gave (migration step 2); `Command` (the reads and `audit.read`) and
-`Analyst` (the reads) were added with step 4. `RequestPermissionBaselineTests` checks every request against
+`Analyst` (the reads) were added with step 4. `records.print` is in every role's reads; `records.export`
+goes to Admin, Command, Supervisor, Records and Analyst. The 1.7 migration `AddRecordOutputLog` added
+`records.print` to every role an agency had already edited that held `incident.read`, `arrest.read`,
+`case.read` or `name.read` (`RecordsPrintGrant`): a migration may grant a new permission to stored roles only
+where it keeps what they could already do. `records.export` was not added to edited roles. `RequestPermissionBaselineTests` checks every request against
 `RequestRolesBaseline.tsv`, the roles each request admits by default, so changing who may send a request
 is a visible edit to that file.
 

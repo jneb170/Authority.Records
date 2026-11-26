@@ -246,6 +246,9 @@ Modules.Records.Application.Picklists.Queries.GetPicklistItems.GetPicklistItemsQ
 Modules.Records.Application.Picklists.Queries.GetPicklistItemsByIds.GetPicklistItemsByIdsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
 Modules.Records.Application.Picklists.Queries.GetPicklistSetting.GetPicklistSettingQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
 Modules.Records.Application.Picklists.Queries.GetPicklistTypes.GetPicklistTypesQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
+Modules.Records.Application.Printing.Commands.GetAgencyPrintLogoQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
+Modules.Records.Application.Printing.Commands.RemoveAgencyPrintLogoCommand	Admin	administration
+Modules.Records.Application.Printing.Commands.SetAgencyPrintLogoCommand	Admin	administration
 Modules.Records.Application.Relationships.Queries.GetRecordRelationships.GetRecordRelationshipsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
 Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions.SetAgencyRolePermissionsCommand	Admin	administration
 Modules.Records.Application.Roles.Queries.GetAgencyRoles.GetAgencyRolesQuery	Admin	administration

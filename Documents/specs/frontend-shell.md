@@ -15,7 +15,7 @@ Keep this list current. A restarted session picks up from the first unchecked li
       `Documents/frontend-prototypes/` (with `README.md` and the recommendation, Night
       shift), a `Front end` CI job. Not served by the .NET host yet.
       Report the three directions and the recommendation to the conductor, then continue.
-- [ ] **PR 3: the shell.** Served by `Modules.Records.UI` at `/app/`; `Dockerfile`, CI and
+- [x] **PR 3: the shell** (#240, merged 2026-11-26). Served by `Modules.Records.UI` at `/app/`; `Dockerfile`, CI and
       `scripts/run-local-demo.sh`; the committed OpenAPI snapshot and generated types;
       sign-in (password, second factor, demo visitor) and sign-out; layout and navigation;
       `GET /api/v1/agency/settings` and `GET /api/v1/auth/options` (see [API gaps](#api-gaps));
@@ -23,7 +23,12 @@ Keep this list current. A restarted session picks up from the first unchecked li
       list and incident editor as the reference screens; Playwright tests and the axe crawl
       over `/app`; `.claude/skills/frontend-conventions/SKILL.md`; the `run-demo` skill;
       `ARCHITECTURE.md`. Gets `security-review` and the access-focused reviewer.
-- [ ] **Report** the moment `frontend-conventions/SKILL.md` is on `master`.
+- [x] **Report** the moment `frontend-conventions/SKILL.md` is on `master` (reported 2026-11-26).
+
+**Item finished.** Left for later items: incident creation, offenses, people, narratives, NIBRS and lifecycle
+actions in React (they link to the Blazor pages); lock takeover in the banner once the API has it (1.25 slice A);
+the map key and start point in `/agency/settings` (1.25 slice F); a render test of `IncidentScreen` with server
+validation errors; a Docker image build check (not run locally: Docker Hub rate limit).
 
 ## Summary
 
