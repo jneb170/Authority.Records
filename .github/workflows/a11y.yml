@@ -1,0 +1,77 @@
+name: Accessibility
+
+# Runs the axe-core crawl (scripts/demo-browser/a11y.js) on every pull request to master
+# (issue #132). It starts a local, production-equivalent instance of the app on this
+# runner (scripts/run-local-demo.sh: published UI host, Production environment, SQLite,
+# seeded demo data), signs in as a demo visitor and as the local admin, and checks the
+# main pages at desktop and phone width, including the create and Modify forms.
+#
+# The job fails when a serious or critical violation is not covered by
+# scripts/demo-browser/a11y-baseline.json, or when a page cannot be crawled. Minor and
+# moderate findings are reported but don't fail it. The report is uploaded either way.
+#
+# Nothing here touches the live demo: the instance, its databases and the admin's
+# password exist only on the runner.
+
+on:
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: a11y-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_VERSION: '10.0.x'
+
+jobs:
+  crawl:
+    name: Accessibility crawl
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      # The runner context is not available in workflow-level env, so the work directory
+      # (publish output, databases, app log, report) is set here for the later steps.
+      - name: Set the demo work directory
+        run: echo "DEMO_WORK_DIR=$RUNNER_TEMP/authority-demo" >> "$GITHUB_ENV"
+
+      - name: Setup .NET ${{ env.DOTNET_VERSION }}
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Install Playwright and axe-core
+        run: |
+          npm install --no-save --no-package-lock playwright@1.63.0
+          npx playwright install --with-deps chromium
+          (cd scripts/demo-browser && npm ci)
+
+      - name: Start the app
+        run: scripts/run-local-demo.sh --fresh
+
+      - name: Crawl
+        run: node scripts/demo-browser/a11y.js
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: a11y-report
+          path: |
+            ${{ env.DEMO_WORK_DIR }}/a11y/report.json
+            ${{ env.DEMO_WORK_DIR }}/a11y/report.txt
+          if-no-files-found: ignore
+
+      - name: Show the app log
+        if: failure()
+        run: tail -n 200 "$DEMO_WORK_DIR/app.log" || true
+
+      - name: Stop the app
+        if: always()
+        run: scripts/run-local-demo.sh --stop || true
