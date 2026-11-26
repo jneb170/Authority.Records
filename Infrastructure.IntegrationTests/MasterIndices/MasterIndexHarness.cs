@@ -76,7 +76,10 @@ public abstract class MasterIndexHarness : IDisposable
         Provider = services.BuildServiceProvider();
 
         using var scope = Provider.CreateScope();
-        scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreated();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.Database.EnsureCreated();
+        // Reports here open directly, as before report review (roadmap 1.1).
+        TestReportApproval.OpenReportsWithoutReview(db, JurisdictionId, AgencyA, AgencyB);
     }
 
     protected void ActAs(Guid userId, Guid agencyId)

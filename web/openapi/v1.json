@@ -1266,6 +1266,10 @@
               "string"
             ]
           },
+          "reviewStatus": {
+            "default": "NotRequired",
+            "type": "string"
+          },
           "status": {
             "type": "string"
           },

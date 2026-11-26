@@ -1,0 +1,54 @@
+using Infrastructure.IntegrationTests.TestInfrastructure;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.Persistence;
+
+namespace Infrastructure.IntegrationTests.Review;
+
+/// <summary>
+/// The pending-review freeze (roadmap 1.1) is enforced at save time for a fixed list of incident child types.
+/// A table added later that points at an incident must be either covered or listed here as not part of the
+/// report, so it cannot slip past the freeze unnoticed.
+/// </summary>
+public sealed class ReviewFreezeCoverageTests
+{
+    /// <summary>Types that name an incident but are not what the report says, each with the reason.</summary>
+    private static readonly Dictionary<Type, string> NotReportContent = new()
+    {
+        [typeof(IncidentReview)] = "the review history itself, changed only by the review transition",
+        [typeof(IncidentContributor)] = "written by the freeze, a record of who changed the report",
+        [typeof(Case)] = "the investigation of the report, a separate aggregate with its own approvals",
+        [typeof(CaseActivity)] = "part of the case, not the report",
+        [typeof(CaseTask)] = "part of the case, not the report",
+        [typeof(CaseSolvabilityAssessment)] = "part of the case, not the report",
+        [typeof(CaseFiling)] = "part of the case, not the report",
+        [typeof(CaseFilingPacket)] = "part of the case, not the report",
+        [typeof(CaseFilingExport)] = "part of the case, not the report",
+        [typeof(MugshotLink)] = "owned by a name or an arrest only (MugshotOwnerTypes has no incident)",
+    };
+
+    [Fact]
+    public void Every_type_that_points_at_an_incident_is_covered_or_explained()
+    {
+        using var factory = new SqliteTestDbContextFactory(Guid.NewGuid());
+        using var db = factory.CreateContext();
+
+        var pointing = db.Model.GetEntityTypes()
+            .Where(t => !t.ClrType.Name.EndsWith("ReadModel", StringComparison.Ordinal))
+            .Where(t => t.ClrType != typeof(Incident))
+            .Where(t => t.GetProperties().Any(p => p.Name is "IncidentId" or "PrimaryIncidentId")
+                        || t.GetForeignKeys().Any(fk => fk.PrincipalEntityType.ClrType == typeof(Incident))
+                        || (t.FindProperty("OwnerType") is not null && t.FindProperty("OwnerId") is not null))
+            .Select(t => t.ClrType)
+            .Distinct()
+            .ToList();
+
+        var unexplained = pointing
+            .Where(t => !IncidentReviewFreeze.CoveredChildTypes.Any(c => c.IsAssignableFrom(t)) && !NotReportContent.ContainsKey(t))
+            .Select(t => t.Name)
+            .ToList();
+
+        Assert.True(unexplained.Count == 0,
+            "These types point at an incident but the review freeze neither covers nor exempts them: " + string.Join(", ", unexplained));
+    }
+}
