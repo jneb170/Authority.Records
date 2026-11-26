@@ -23,6 +23,8 @@ interface FieldChrome {
   error?: string;
   isRequired?: boolean;
   className?: string;
+  /** The control's id, for links to it (an error summary). Generated when absent. */
+  id?: string;
 }
 
 /** The label with its required marker: hidden from screen readers and spelled out for them instead. */
@@ -68,6 +70,7 @@ export function TextField({
   rows = 4,
   placeholder,
   autoComplete,
+  id,
   ...props
 }: TextFieldProps) {
   return (
@@ -81,9 +84,10 @@ export function TextField({
     >
       <FieldLabel label={label} isRequired={isRequired} />
       {multiline ? (
-        <TextArea className={`${styles.control} ${styles.textarea}`} rows={rows} placeholder={placeholder} />
+        <TextArea id={id} className={`${styles.control} ${styles.textarea}`} rows={rows} placeholder={placeholder} />
       ) : (
         <Input
+          id={id}
           className={[styles.control, mono ? styles.mono : ''].join(' ')}
           placeholder={placeholder}
           autoComplete={autoComplete}
@@ -116,6 +120,7 @@ export function SelectField({
   options,
   onSelectionChange,
   placeholder,
+  id,
   ...props
 }: SelectFieldProps) {
   return (
@@ -129,7 +134,7 @@ export function SelectField({
       className={[styles.field, className].filter(Boolean).join(' ')}
     >
       <FieldLabel label={label} isRequired={isRequired} />
-      <AriaButton className={`${styles.control} ${styles.selectButton}`}>
+      <AriaButton id={id} className={`${styles.control} ${styles.selectButton}`}>
         <SelectValue />
         <ChevronDown aria-hidden="true" className={styles.chevron} />
       </AriaButton>

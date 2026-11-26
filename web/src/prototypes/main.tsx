@@ -10,7 +10,8 @@ import { IncidentListPrototype } from './IncidentListPrototype';
 
 // prototypes.html?direction=night|casefile|field&theme=light|dark&screen=list|form&density=compact
 const params = new URLSearchParams(window.location.search);
-const direction = params.get('direction') ?? 'night';
+const directions = ['night', 'casefile', 'field'];
+const direction = directions.includes(params.get('direction') ?? '') ? (params.get('direction') as string) : 'night';
 const screen = params.get('screen') ?? 'list';
 const root = document.documentElement;
 root.dataset.direction = direction;

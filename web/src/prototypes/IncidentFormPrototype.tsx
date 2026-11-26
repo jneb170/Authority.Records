@@ -13,13 +13,20 @@ const readiness = [
   { label: 'Narrative', done: false },
 ];
 
+/** The list screen with the same direction, theme and density. */
+function listHref() {
+  const params = new URLSearchParams(window.location.search);
+  params.set('screen', 'list');
+  return `?${params.toString()}`;
+}
+
 export function IncidentFormPrototype() {
   return (
     <>
       <nav aria-label="Breadcrumb" className={styles.breadcrumb}>
         <ol>
           <li>
-            <a href="?screen=list">Incidents</a>
+            <a href={listHref()}>Incidents</a>
           </li>
           <li aria-current="page">2026-004512</li>
         </ol>
@@ -83,6 +90,7 @@ export function IncidentFormPrototype() {
             <div className={styles.grid3}>
               <TextField label="Incident number" isRequired defaultValue="2026-004512" mono />
               <TextField
+                id="cfs"
                 label="CFS number"
                 defaultValue="CAD-26-1126-0331-PATROL-B-SECTOR-4"
                 error="Must be 30 characters or fewer."
@@ -118,7 +126,9 @@ export function IncidentFormPrototype() {
                     <p className={styles.locationLine}>1400 W Main St</p>
                     <p className={styles.locationSub}>Demo City, TX 75001 · Beat 14</p>
                   </div>
-                  <Button variant="quiet">Change</Button>
+                  <Button variant="quiet" aria-label="Change location">
+                    Change
+                  </Button>
                 </div>
               </div>
             </div>

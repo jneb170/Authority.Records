@@ -22,9 +22,13 @@ Query parameters:
 - `direction`: `night`, `casefile` or `field`
 - `screen`: `list` or `form`
 - `theme`: `light` or `dark`
-- `density=compact` (optional)
+- `density`: `comfortable` or `compact` (optional)
 
 The data is invented (`web/src/prototypes/fixtures.ts`).
+
+On phone width the list becomes cards. The incident number and status are shown without
+labels, because the number heads each card and the status is a badge that carries its own
+text. Sorting on phones is for the shell's table, which adds a sort control there.
 
 ## The directions
 
@@ -51,7 +55,8 @@ Screenshots are named `<direction>-<screen>-<viewport>-<theme>.png`:
 - **Its light theme reads like an office tool.** It is cool and plain, so the records unit
   and supervisors can use it all day.
 - **Field unit's strengths carry over.** Its large targets come back through the
-  `comfortable` density in `tokens.css`, rather than as a separate theme. Case file's
+  `comfortable` density in `tokens.css` (`data-density="comfortable"`: 48 px controls and
+  touch targets), rather than as a separate theme. Case file's
   serif headings are the most distinctive look, but they lean toward a document reader,
   not an entry tool.
 

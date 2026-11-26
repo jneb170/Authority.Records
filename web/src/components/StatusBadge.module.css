@@ -6,7 +6,7 @@
   font-family: var(--status-font);
   font-size: var(--font-size-100);
   font-weight: 600;
-  letter-spacing: 0.03em;
+  letter-spacing: var(--label-tracking);
   text-transform: var(--status-transform);
   white-space: nowrap;
 }

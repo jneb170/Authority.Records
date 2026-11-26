@@ -6,7 +6,8 @@
  *   data-direction  night | casefile | field   (the theme direction; the app ships one, the prototypes show all three)
  *   data-theme      light | dark               (set by the app from the user's choice or the system setting;
  *                                              absent: the direction's own default)
- *   data-density    comfortable | compact      (absent: comfortable)
+ *   data-density    comfortable | compact      (absent: the direction's own sizes; comfortable raises every
+ *                                              control and row to touch size, compact tightens them for desk work)
  *
  * Components use only the semantic tokens below (--color-*, --font-*, --space-*, ...), never a raw value.
  * Contrast: text tokens are at least 4.5:1 on --color-canvas and --color-surface, UI tokens (borders of
@@ -43,14 +44,6 @@
   --transition-fast: 120ms ease-out;
 }
 
-[data-density='compact'] {
-  --control-height: 2rem;
-  --row-height: 2.25rem;
-  --touch-target: 2rem;
-  --space-4: 0.75rem;
-  --space-5: 1.125rem;
-}
-
 /* ── Direction 1: Night shift ─────────────────────────────────────────────── */
 /* Dark-first dispatch console: cool slate, signal-amber accent, technical type, tight rows. */
 [data-direction='night'] {
@@ -81,6 +74,7 @@
   --status-transform: uppercase;
   --status-font: var(--font-mono);
   --shadow-raised: none;
+  --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.35);
 }
 
 [data-direction='night'],
@@ -156,7 +150,7 @@
   --color-danger-subtle: #fdecea;
   --color-warning: #8a5700;
   --color-warning-subtle: #fdf0d3;
-  --color-success: #1a7f37;
+  --color-success: #17732f;
   --color-success-subtle: #e6f4ea;
   --color-info-subtle: #e7f0fb;
   --color-info: #0b5cad;
@@ -202,6 +196,7 @@
   --status-transform: none;
   --status-font: var(--font-body);
   --shadow-raised: 0 1px 2px rgb(40 30 10 / 0.06), 0 4px 16px rgb(40 30 10 / 0.06);
+  --shadow-popover: 0 8px 24px rgb(40 30 10 / 0.18);
 }
 
 [data-direction='casefile'],
@@ -326,6 +321,7 @@
   --status-transform: none;
   --status-font: var(--font-body);
   --shadow-raised: none;
+  --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.35);
 }
 
 [data-direction='field'],
@@ -417,4 +413,20 @@
   --status-voided-fg: #000000;
   --lock-bg: #ffc44d;
   --lock-fg: #000000;
+}
+
+/* ── Density ──────────────────────────────────────────────────────────────── */
+/* After the directions and more specific than them, so a density always wins over a direction's own sizes. */
+:root[data-density='comfortable'] {
+  --control-height: 3rem;
+  --row-height: 3.5rem;
+  --touch-target: 3rem;
+}
+
+:root[data-density='compact'] {
+  --control-height: 2rem;
+  --row-height: 2.25rem;
+  --touch-target: 2rem;
+  --space-4: 0.75rem;
+  --space-5: 1.125rem;
 }

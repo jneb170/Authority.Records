@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   Briefcase,
   FileText,
@@ -48,12 +48,18 @@ export interface AppFrameProps {
  * Structure only; every visual choice comes from the tokens.
  */
 export function AppFrame({ agency, user, current, children }: AppFrameProps) {
+  // On phone width the navigation is a drawer behind the Menu button; on wider screens it is always shown.
+  const [navOpen, setNavOpen] = useState(false);
   return (
     <div className={styles.frame}>
       <a className={styles.skipLink} href="#main-content">
         Skip to main content
       </a>
-      <nav aria-label="Primary" className={styles.sidebar} id="app-sidebar">
+      <nav
+        aria-label="Primary"
+        className={[styles.sidebar, navOpen ? styles.sidebarOpen : ''].join(' ')}
+        id="app-sidebar"
+      >
         <div className={styles.sidebarInner}>
           <div className={styles.brand}>
             <span className={styles.brandMark} aria-hidden="true">
@@ -72,7 +78,8 @@ export function AppFrame({ agency, user, current, children }: AppFrameProps) {
             className={styles.menuButton}
             aria-label="Menu"
             aria-controls="app-sidebar"
-            aria-expanded="false"
+            aria-expanded={navOpen}
+            onClick={() => setNavOpen((open) => !open)}
           >
             <Menu aria-hidden="true" />
           </button>

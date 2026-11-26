@@ -2,7 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const css = readFileSync(resolve(import.meta.dirname, 'tokens.css'), 'utf8');
+// Comments stripped first, so a comment before a rule never becomes part of its selector.
+const css = readFileSync(resolve(import.meta.dirname, 'tokens.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 
 /** The custom properties of every rule whose selector list contains exactly this selector. */
 function block(selector: string): Record<string, string> {
@@ -11,7 +12,8 @@ function block(selector: string): Record<string, string> {
   for (const m of css.matchAll(rule)) {
     const selectors = (m[1] ?? '').split(',').map((s) => s.trim().replace(/"/g, "'"));
     if (!selectors.includes(selector)) continue;
-    for (const d of (m[2] ?? '').matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) result[d[1] as string] = (d[2] as string).trim();
+    for (const d of (m[2] ?? '').matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g))
+      result[d[1] as string] = (d[2] as string).trim();
   }
   return result;
 }
@@ -37,6 +39,15 @@ const text: [string, string][] = [
   ['--color-text-muted', '--color-canvas'],
   ['--color-text-muted', '--color-surface'],
   ['--color-text-muted', '--color-surface-sunken'],
+  ['--color-text-muted', '--color-header-bg'],
+  ['--color-text-muted', '--color-row-hover'],
+  ['--color-text', '--color-row-hover'],
+  ['--color-accent-text', '--color-surface-sunken'],
+  ['--color-accent-text', '--color-accent-subtle'],
+  ['--color-warning', '--color-surface'],
+  ['--color-success', '--color-surface'],
+  ['--color-success', '--color-success-subtle'],
+  ['--color-info', '--color-info-subtle'],
   ['--color-accent-text', '--color-canvas'],
   ['--color-accent-text', '--color-surface'],
   ['--color-on-accent', '--color-accent'],
@@ -53,7 +64,12 @@ const text: [string, string][] = [
   ['--lock-fg', '--lock-bg'],
 ];
 
+// Filled buttons are identified by their label (text pairs above), so --color-accent itself needs no 3:1 against the
+// canvas (WCAG 1.4.11 asks it only of what identifies a component); Night shift's light amber relies on that.
 const ui: [string, string][] = [
+  ['--color-accent-text', '--color-surface-sunken'],
+  ['--color-warning', '--color-warning-subtle'],
+  ['--color-danger', '--color-danger-subtle'],
   ['--color-border-strong', '--color-surface'],
   ['--color-focus', '--color-canvas'],
   ['--color-focus', '--color-surface'],
@@ -67,7 +83,10 @@ describe.each([
   ['field', 'light'],
   ['field', 'dark'],
 ])('%s direction, %s theme', (direction, theme) => {
-  const tokens = { ...block(`[data-direction='${direction}']`), ...block(`[data-direction='${direction}'][data-theme='${theme}']`) };
+  const tokens = {
+    ...block(`[data-direction='${direction}']`),
+    ...block(`[data-direction='${direction}'][data-theme='${theme}']`),
+  };
 
   it.each(text)('%s on %s is at least 4.5:1', (fg, bg) => {
     expect(tokens[fg], fg).toMatch(/^#[0-9a-f]{6}$/i);

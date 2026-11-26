@@ -70,8 +70,8 @@
   font-family: var(--font-label);
   font-size: var(--font-size-100);
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: var(--label-tracking);
+  text-transform: var(--label-transform);
   color: var(--color-nav-text);
   opacity: 0.85;
 }
@@ -153,8 +153,8 @@
 .agencyLabel {
   font-family: var(--font-label);
   font-size: var(--font-size-100);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  text-transform: var(--label-transform);
+  letter-spacing: var(--label-tracking);
   color: var(--color-text-muted);
 }
 
@@ -250,6 +250,14 @@
 
   .sidebar {
     display: none;
+  }
+
+  .sidebarOpen {
+    display: block;
+    position: fixed;
+    inset: var(--header-height) 0 0 0;
+    z-index: 3;
+    overflow-y: auto;
   }
 
   .menuButton {
