@@ -21,7 +21,7 @@ Each fact in the reference files carries one of three tags:
   a later date. Chapters read: Code of Criminal Procedure 2A, 5, 14, 15, 16, 17, 27, 39, 45A
   and 66; Penal Code 8, 12 and (on 2026-11-26, sections 38.01 and 38.02) 38; Transportation
   Code 543; Family Code 51, 52 and 58; and, on 2026-11-26 for protective orders, Code of
-  Criminal Procedure 7B, 17.40, 17.49 and 17.292, Family Code 6.504, 82.011, 83, 85, 86, 88
+  Criminal Procedure 7B, 17.40, 17.49, 17.51, 17.52 and 17.292, Family Code 6.504, 82.011, 83, 85, 86, 88
   and 261 subchapter F, Penal Code 25.07 and Government Code 411.042(b)(6). Only the
   sections cited in a V row were read, not every section of those chapters.
 - **SC, search-confirmed**: the statement appeared in web search results quoting or

@@ -159,7 +159,8 @@ theft. Items with no unique number cannot be entered.
 Read on 2026-11-26. Sources, each named in the row: the PCO and SVC code lists in NIEM 6.0's
 public `xsd/codes/ncic.xsd` (the same file `scripts/ncic-codes/extract_niem_ncic.py` reads),
 and Texas DPS's published legacy message formats for protection order transactions (EPO, MPO,
-XPO, CPO, ENPO; dated 31 Mar 2021) and for Texas-only temporary protection orders (ETT, XTO).
+XPO, CPO, ENPO; dated 31 Mar 2021) and for Texas-only temporary protection orders (ETT, XTO;
+dated 05-Mar-07).
 The agency's current NCIC Code Manual and the DPS interface specification are the authority.
 
 | Field | Meaning and rule | Source |
@@ -167,17 +168,17 @@ The agency's current NCIC Code Manual and the DPS interface specification are th
 | NAM, SEX, RAC, DOB, HGT, WGT, EYE, HAI | The person the order restrains. Required on a TCIC entry (HGT 400 to 711, WGT 050 to 499), with the usual person formats | DPS EPO format |
 | PPN | Protected person's name, `LAST,FIRST MIDDLE`, required; PSX, PPR and PPB (sex, race, date of birth) or PSN (SSN) as a set | DPS EPO format |
 | ISD | Issue date, `YYYYMMDD`, required | DPS EPO format |
-| EXP | Expiry date, `YYYYMMDD`, later than ISD, or `NONEXP` for an order that does not expire (EPO; the ETT format for magistrate's orders allows only a date) | DPS EPO and ETT formats |
+| EXP | Expiry date, `YYYYMMDD`, later than ISD, or `NONEXP` for an order that does not expire (EPO; the ETT format allows only a date) | DPS EPO and ETT formats |
 | PCO | Protection order conditions, two digits, one or more of 01 to 09, required. Conditions an order imposes that no code covers go under 08 with the text in MIS | NIEM 6.0 `PCOCodeSimpleType`; DPS EPO format |
 | BRD | Brady indicator: whether the subject is disqualified from firearms under federal law. Y, N or U. DPS's formats: always Y on EPO for orders other than a magistrate's, always N on ETT for magistrate's orders. Whether the order meets the federal test is the court's and the agency's determination | DPS EPO and ETT formats (V); the Y/N/U meaning and "only a final order may carry Y or U" are SC (state manuals quoting the NCIC Operating Manual) |
 | OCA or PNO | At least one: the agency's case number, or the protection order number the court assigned (3 to 15 letters, digits and hyphens) | DPS EPO format |
 | CTI, CTD | The issuing court's ORI (9 characters, optional) and its name (3 to 30 characters, required in Texas) | DPS EPO format |
 | SVC, SVD | Service: 1 served, 2 not served, 3 unknown; and the date of service `YYYYMMDD` | NIEM 6.0 `SVCCodeSimpleType`; DPS EPO format |
-| RPP | Texas: relationship of the restrained person to the protected person, a two-digit code 01 to 19, required. The code table was not obtained | DPS EPO format; the table is in the TCIC manual |
+| RPP | Texas: "Relationship to Protected Person", the restrained person's relationship to the protected person, a two-digit code 01 to 19, required. The code table was not obtained | DPS EPO format; the table is in the TCIC manual |
 | ADR, ADC, ADS, ADZ, ACC | Texas: the restrained person's address, city, state, ZIP and Texas county code (001 to 254), required | DPS EPO format |
 | PPA, PPC, PST, PPZ, PCC | Texas: the protected person's address as a set, and county code (required); PEN to PEZ the protected person's employer as a set | DPS EPO format |
 | LIC set, VIN set | The restrained person's vehicle, optional | DPS EPO format |
-| MIS | Free text, up to 500 characters: terms behind PCO 08, the weapons behind PCO 07 | DPS EPO format; NIEM PCO 07 and 08 text |
+| MIS | Free text, up to 500 characters: terms behind PCO 08, the weapons behind PCO 07. An RMS that holds more text must abbreviate it or use a supplemental record at entry | DPS EPO format; NIEM PCO 07 and 08 text |
 | CPO with DCL; XPO | Clear (date of clear) and cancel. A supplemental record (ENPO) adds aliases, dates of birth, SMT, numbers | DPS formats |
 
 PCO codes, as NIEM 6.0 words them:
