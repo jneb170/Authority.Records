@@ -30,6 +30,11 @@ describe('lifecycle actions offered, as the classic page offers them', () => {
     expect(ids(incident({ status: 'Open', isVoided: true }), false)).toEqual([]);
   });
 
+  it('offers no status action while another user holds the lock, as the classic page', () => {
+    expect(lifecycleActions(incident({ status: 'Closed' }), user(), false, true)).toEqual([]);
+    expect(lifecycleActions(incident({ status: 'Open' }), user(), false, true)).toEqual([]);
+  });
+
   it('offers each action only to the permission the server checks for it', () => {
     expect(ids(incident(), true, user(['incident.write']))).toEqual(['open']);
     expect(ids(incident({ status: 'Closed' }), false, user(['incident.void']))).toEqual(['void']);

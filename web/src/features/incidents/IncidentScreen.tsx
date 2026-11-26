@@ -254,7 +254,7 @@ function IncidentEditor({
       )();
     });
 
-  const actions = lifecycleActions(incident, user, editing);
+  const actions = lifecycleActions(incident, user, editing, heldByOther);
   const readinessRef = useRef<HTMLDivElement>(null);
   const doneRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -340,9 +340,14 @@ function IncidentEditor({
         </div>
       )}
       <StateBanners incident={incident} zone={zone} clock={clock} />
-      {!canEdit && !incident.isLocked && !incident.isDeleted && !incident.isVoided && editability.reason && (
-        <StatusMessage kind="info">{editability.reason}</StatusMessage>
-      )}
+      {/* Deleted, voided, closed and archived reports already say so in StateBanners. */}
+      {!canEdit &&
+        !incident.isLocked &&
+        !incident.isDeleted &&
+        !incident.isVoided &&
+        incident.status !== 'Closed' &&
+        incident.status !== 'Archived' &&
+        editability.reason && <StatusMessage kind="info">{editability.reason}</StatusMessage>}
 
       <ReviewSlot incident={incident} />
 
@@ -368,9 +373,13 @@ function IncidentEditor({
         save={saveForTransition}
         onEditingEnded={async (a) => {
           // Close leaves edit mode and lets the lock go; void and delete release it on the server.
+          // Void is offered in read mode only: there is no edit mode to leave, so nothing to announce.
           if (a.id === 'close') await lock.stopEditing().catch(() => undefined);
-          else lock.markReleased();
-          reset(defaults);
+          else if (editing) lock.markReleased();
+          // The record as the action left it, not this render's: after "Save and close" `defaults` still holds the
+          // values from before the save, and resetting to them would show the pre-edit report.
+          const latest = queryClient.getQueryData<Incident>(incidentKeys.detail(incident.id)) ?? incident;
+          reset(valuesOf(latest, zone));
           setStaged(noStagedCharges);
         }}
         onDone={(a) => {

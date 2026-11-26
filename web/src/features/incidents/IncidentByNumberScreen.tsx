@@ -8,7 +8,8 @@ import { NotFoundScreen } from '../../layout/NotFoundScreen';
 import { incidentByNumberQuery } from './api';
 
 export function IncidentByNumberScreen({ recordNumber }: { recordNumber: string }) {
-  const valid = /^\d{1,18}$/.test(recordNumber);
+  // At most 15 digits: a longer number would not survive as a JavaScript number and could open another record.
+  const valid = /^\d{1,15}$/.test(recordNumber);
   const { data, error } = useQuery({ ...incidentByNumberQuery(Number(recordNumber)), enabled: valid });
   const navigate = useNavigate();
   useEffect(() => {

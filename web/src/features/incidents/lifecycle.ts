@@ -117,12 +117,19 @@ const action = (id: LifecycleActionId): LifecycleAction => ({ id, request: id, .
 
 /**
  * The actions the bar offers for this record, user and mode, in the page's order. `editing` is whether this user holds
- * the lock and is editing.
+ * the lock and is editing; `heldByOther` is whether another user holds it, when the classic page offers no status
+ * action (it shows the lock and the takeover instead).
  */
-export function lifecycleActions(incident: Incident, user: CurrentUser, editing: boolean): LifecycleAction[] {
+export function lifecycleActions(
+  incident: Incident,
+  user: CurrentUser,
+  editing: boolean,
+  heldByOther = false,
+): LifecycleAction[] {
   const may = (permission: string) => hasPermission(user, permission);
   if (incident.isDeleted) return may(Permissions.incidentDelete) ? [action('restore')] : [];
   if (incident.isVoided) return [];
+  if (heldByOther && !editing) return [];
   const list: LifecycleAction[] = [];
   const s = incident.status;
   if (editing) {

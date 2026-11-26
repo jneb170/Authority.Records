@@ -17,7 +17,7 @@ export function StateBanners({ incident, zone, clock }: { incident: Incident; zo
     return (
       <StatusMessage kind="warning" title="Voided report">
         Voided{when(incident.voidedAtUtc) ? ` on ${when(incident.voidedAtUtc)}` : ''}.
-        {incident.voidReason ? ` Reason: ${incident.voidReason}` : ''} It stays on file and cannot be changed.
+        {incident.voidReason ? ` Reason: ${sentence(incident.voidReason)}` : ''} It stays on file and cannot be changed.
       </StatusMessage>
     );
   if (incident.status === 'Closed')
@@ -41,3 +41,6 @@ export function StateBanners({ incident, zone, clock }: { incident: Incident; zo
     );
   return null;
 }
+
+/** The reason as a sentence of its own, so the text after it does not run on. */
+const sentence = (text: string) => (/[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);
