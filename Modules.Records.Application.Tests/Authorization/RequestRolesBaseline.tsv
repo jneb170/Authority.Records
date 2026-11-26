@@ -176,7 +176,7 @@ Modules.Records.Application.Involvements.Commands.UpdateReportPerson.UpdateRepor
 Modules.Records.Application.Involvements.Queries.GetInvolvementsByIndexEntry.GetInvolvementsByIndexEntryQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
 Modules.Records.Application.Involvements.Queries.GetInvolvementsByOwner.GetInvolvementsByOwnerQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
 Modules.Records.Application.Involvements.Queries.GetReportPersons.GetReportPersonsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
-Modules.Records.Application.Involvements.Queries.GetReportProperty.GetReportPropertyQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
+Modules.Records.Application.Involvements.Queries.GetReportProperty.GetReportPropertyQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	property
 Modules.Records.Application.Locations.Commands.AcquireLocationLock.AcquireLocationLockCommand	Admin,Investigator,Officer,Records,Supervisor	locations
 Modules.Records.Application.Locations.Commands.CreateLocation.CreateLocationCommand	Admin,Investigator,Officer,Records,Supervisor	locations
 Modules.Records.Application.Locations.Commands.GenerateTestLocations.GenerateTestLocationsCommand	Admin,Supervisor	administration

@@ -12,7 +12,7 @@ namespace Modules.Records.Application.Involvements.Queries.GetReportProperty;
 /// what the report says about it (roadmap 1.10). Null when the report is not visible to the caller,
 /// so another agency's report and a missing one look the same. Unlinked involvements are left out.
 /// </summary>
-[RequiresPermission(Permissions.RecordsRead)]
+[RequiresPermission(Permissions.PropertyRead)]
 public sealed record GetReportPropertyQuery(string OwnerType, Guid OwnerId) : IRequest<IReadOnlyList<ReportPropertyDto>?>;
 
 /// <summary>One property item in one role on a report.</summary>

@@ -274,6 +274,30 @@ public sealed class PropertyOnReportsFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task WithoutPropertyRead_TheReportsPropertyIsNeitherShownNorTouched()
+    {
+        ActAs(UserA, AgencyA);
+        var incident = await CreateIncidentAsync();
+        var laptop = await ItemAsync(Laptop());
+        var stolen = await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, incident, laptop, await Role("7"), null));
+        var seized = await Role("6");
+
+        // Every other permission, the report's own included.
+        ActWith(Modules.Records.Application.Abstractions.Permissions.All
+            .Where(p => p != Modules.Records.Application.Abstractions.Permissions.PropertyRead).ToHashSet());
+        await Assert.ThrowsAnyAsync<Exception>(() => Send(new GetReportPropertyQuery(InvolvementOwnerTypes.Incident, incident)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new LinkPropertyInvolvementCommand(
+            InvolvementOwnerTypes.Incident, incident, laptop, seized, null)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new UpdatePropertyInvolvementCommand(stolen, new ReportPropertyFactsInput { Value = 1 })));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new RefreshReportPropertyCommand(stolen)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new UpdateInvolvementCommand(MasterIndexTypes.Property, stolen, seized, null)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new UnlinkInvolvementCommand(MasterIndexTypes.Property, stolen)));
+
+        ActWith(null);
+        Assert.Single((await Send(new GetReportPropertyQuery(InvolvementOwnerTypes.Incident, incident)))!);
+    }
+
+    [Fact]
     public async Task StolenCannotBeMovedToRecovered_ButAWrongRoleCanBeCorrected()
     {
         ActAs(UserA, AgencyA);

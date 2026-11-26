@@ -19,6 +19,17 @@ namespace Modules.Records.Application.Involvements.ReportProperty;
 internal static class PropertyReportRules
 {
     /// <summary>
+    /// Property on a report is part of the property index too: changing it needs
+    /// <see cref="Permissions.PropertyRead"/> as well as the report write the request carries, so a role
+    /// whose property read was taken away sees and touches none of it.
+    /// </summary>
+    public static void EnsureCanReadProperty(ICurrentUserContext currentUser)
+    {
+        if (!currentUser.HasPermission(Permissions.PropertyRead))
+            throw new UnauthorizedAccessException("Property on a report needs permission to read the property index.");
+    }
+
+    /// <summary>
     /// The role's picklist value (its NIBRS DE 14 code for an official role), read only from the
     /// report's agency's picklist, so another agency's role id is refused before anything reads it.
     /// </summary>

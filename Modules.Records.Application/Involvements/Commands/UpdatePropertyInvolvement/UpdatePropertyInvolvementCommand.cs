@@ -33,15 +33,18 @@ public sealed class UpdatePropertyInvolvementHandler : IRequestHandler<UpdatePro
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
 
-    public UpdatePropertyInvolvementHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public UpdatePropertyInvolvementHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
     }
 
     public async Task Handle(UpdatePropertyInvolvementCommand request, CancellationToken cancellationToken)
     {
+        PropertyReportRules.EnsureCanReadProperty(_currentUser);
         // Through the agency filter: another agency's involvement is not found.
         var involvement = await _dbContext.PropertyInvolvements
             .Include(x => x.DrugLines)

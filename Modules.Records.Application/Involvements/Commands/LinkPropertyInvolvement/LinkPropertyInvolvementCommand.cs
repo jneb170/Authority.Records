@@ -47,15 +47,18 @@ public sealed class LinkPropertyInvolvementHandler : IRequestHandler<LinkPropert
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
 
-    public LinkPropertyInvolvementHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public LinkPropertyInvolvementHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
     }
 
     public async Task<Guid> Handle(LinkPropertyInvolvementCommand request, CancellationToken cancellationToken)
     {
+        PropertyReportRules.EnsureCanReadProperty(_currentUser);
         var agencyId = await InvolvementRules.ResolveWritableOwnerAgencyAsync(
             _dbContext, request.OwnerType, request.OwnerId, cancellationToken);
 

@@ -17,15 +17,18 @@ public sealed class RefreshReportPropertyHandler : IRequestHandler<RefreshReport
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
 
-    public RefreshReportPropertyHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public RefreshReportPropertyHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
     }
 
     public async Task Handle(RefreshReportPropertyCommand request, CancellationToken cancellationToken)
     {
+        PropertyReportRules.EnsureCanReadProperty(_currentUser);
         var involvement = await _dbContext.PropertyInvolvements
             .FirstOrDefaultAsync(x => x.Id == request.InvolvementId, cancellationToken)
             ?? throw new InvalidOperationException("The property is not on this report.");

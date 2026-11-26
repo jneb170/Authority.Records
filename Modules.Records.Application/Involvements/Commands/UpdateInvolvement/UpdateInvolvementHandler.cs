@@ -14,11 +14,13 @@ public sealed class UpdateInvolvementHandler : IRequestHandler<UpdateInvolvement
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
 
-    public UpdateInvolvementHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public UpdateInvolvementHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
     }
 
     public async Task<Guid> Handle(UpdateInvolvementCommand request, CancellationToken cancellationToken)
@@ -28,6 +30,8 @@ public sealed class UpdateInvolvementHandler : IRequestHandler<UpdateInvolvement
 
         await InvolvementRules.ResolveWritableOwnerAgencyAsync(_dbContext, involvement.OwnerType, involvement.OwnerId, cancellationToken);
 
+        if (involvement is PropertyInvolvement)
+            PropertyReportRules.EnsureCanReadProperty(_currentUser);
         if (involvement is PropertyInvolvement)
             await EnsurePropertyChangeAsync(involvement, request, cancellationToken);
 
