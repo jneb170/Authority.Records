@@ -104,6 +104,9 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
         var snapshot = await _dbContext.ArrestNameSnapshots
             .FirstOrDefaultAsync(s => s.ArrestId == arrest.Id && s.JurisdictionId == jurisdictionId, cancellationToken);
 
+        // What the save keeps beside the arrest, in other tables: a change to any of it is a change to the arrest.
+        var besideChanged = false;
+
         if (request.AtTimeOfName is not null)
         {
             await EnsureSnapshotChoicesAsync(request.AtTimeOfName, snapshot, jurisdictionId, cancellationToken);
@@ -117,14 +120,18 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
                         name.RecordNumber,
                         request.AtTimeOfName,
                         userId));
+                besideChanged = true;
             }
             else
             {
+                var before = Unstamped(ArrestNameSnapshotBuilder.ToDto(snapshot));
                 ArrestNameSnapshotBuilder.UpdateFromInput(snapshot, name.Id, name.RecordNumber, request.AtTimeOfName, userId);
+                besideChanged |= Unstamped(ArrestNameSnapshotBuilder.ToDto(snapshot)) != before;
             }
         }
         else if (nameChanged || snapshot is null)
         {
+            besideChanged = true;
             var snapshotLocations = await ArrestNameSnapshotBuilder.LoadSnapshotLocationsAsync(_dbContext, name, cancellationToken);
             if (snapshot is null)
             {
@@ -159,6 +166,7 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             }
 
             _dbContext.IncidentArrestLinks.RemoveRange(linksToRemove);
+            besideChanged |= linksToRemove.Count > 0;
         }
 
         if (incidentIdsToAdd.Count > 0)
@@ -180,6 +188,7 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             {
                 _dbContext.IncidentArrestLinks.Add(
                     new IncidentArrestLink(jurisdictionId, incidentId, request.ArrestId, userId));
+                besideChanged = true;
             }
         }
 
@@ -195,6 +204,7 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             }
 
             _dbContext.ArrestChargeLinks.RemoveRange(linksToRemove);
+            besideChanged |= linksToRemove.Count > 0;
         }
 
         if (chargeIdsToAdd.Count > 0)
@@ -223,13 +233,14 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             {
                 _dbContext.ArrestChargeLinks.Add(
                     new ArrestChargeLink(jurisdictionId, request.ArrestId, chargeId, userId));
+                besideChanged = true;
             }
         }
 
-        // The snapshot and the incident and charge links are saved with the arrest, in their own tables: changing
-        // them is a change to the arrest (a link-only save changes no column of the arrest's row).
-        if (request.AtTimeOfName is not null || nameChanged || incidentIdsToAdd.Count > 0 || incidentIdsToRemove.Count > 0
-            || chargeIdsToAdd.Count > 0 || chargeIdsToRemove.Count > 0)
+        // The snapshot and the incident and charge links are saved with the arrest, in their own tables: a change to
+        // them is a change to the arrest (a link-only save changes no column of the arrest's row). A save that
+        // changes none of them, or nothing at all, leaves the version as it was.
+        if (besideChanged)
             arrest.MarkContentChanged();
 
         await _dbContext.SaveChangesAsync(cancellationToken);
@@ -267,6 +278,10 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
                 cancellationToken))
             throw new InvalidOperationException(message);
     }
+
+    /// <summary>The snapshot as the arrestee was, without when and by whom it was last copied (a save always restamps that).</summary>
+    private static NameSnapshotDto Unstamped(NameSnapshotDto snapshot) =>
+        snapshot with { LastCopiedAtUtc = default, LastCopiedByUserId = default };
 
     private static HashSet<Guid> NormalizeAdds(
         IReadOnlyCollection<Guid>? idsToAdd,

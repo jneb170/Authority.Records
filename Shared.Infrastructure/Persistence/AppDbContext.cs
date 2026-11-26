@@ -432,15 +432,17 @@ public class AppDbContext : DbContext, IApplicationDbContext
     {
         foreach (var entry in ChangeTracker.Entries())
         {
-            if (entry.Metadata.FindProperty("ContentVersion") is null || entry.Metadata.IsOwned())
+            if (entry.Entity is not IContentVersioned record || entry.Metadata.IsOwned())
                 continue;
 
             var changed = entry.State == EntityState.Added
-                ? Equals(entry.Property("ContentVersion").CurrentValue, Guid.Empty)
+                ? record.ContentVersion == Guid.Empty
                 : entry.State == EntityState.Modified
-                  && entry.Properties.Any(p => p.IsModified && !NonContentColumns.Contains(p.Metadata.Name));
+                  && entry.Properties.Any(p => p.IsModified
+                      && !NonContentColumns.Contains(p.Metadata.Name)
+                      && !record.IsSavedSeparately(p.Metadata.Name));
             if (changed)
-                entry.Property("ContentVersion").CurrentValue = Guid.NewGuid();
+                record.MarkContentChanged();
         }
     }
 

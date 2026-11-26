@@ -11,8 +11,23 @@ public static class LockTakeoverRules
     public const int ReasonMaxLength = 250;
 }
 
+/// <summary>A record with a content version (1.25 PR 5), as the persistence layer sees it.</summary>
+public interface IContentVersioned
+{
+    Guid ContentVersion { get; }
+
+    void MarkContentChanged();
+
+    /// <summary>
+    /// True for a column of the record's own row that its own commands save apart from the record's save (an
+    /// incident's NIBRS administrative segment): changing it does not move the record's version, so a screen that
+    /// saves it in the middle of editing the record does not collide with its own next save.
+    /// </summary>
+    bool IsSavedSeparately(string column);
+}
+
 public abstract class LockableAggregateRoot<TAggregate>
-    : StatefulAggregateRoot<TAggregate>
+    : StatefulAggregateRoot<TAggregate>, IContentVersioned
     where TAggregate : LockableAggregateRoot<TAggregate>
 {
     protected abstract IAuthorizationPolicy<TAggregate> AuthorizationPolicy { get; }
@@ -35,6 +50,9 @@ public abstract class LockableAggregateRoot<TAggregate>
 
     /// <summary>Gives the record a new <see cref="ContentVersion"/>.</summary>
     public void MarkContentChanged() => ContentVersion = Guid.NewGuid();
+
+    /// <inheritdoc />
+    public virtual bool IsSavedSeparately(string column) => false;
 
     /// <summary>
     /// Refuses a save that was made against an older version of the record: <paramref name="expected"/> is the

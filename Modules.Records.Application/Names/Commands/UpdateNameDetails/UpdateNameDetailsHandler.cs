@@ -83,6 +83,10 @@ public sealed class UpdateNameDetailsHandler : IRequestHandler<UpdateNameDetails
             request.FingerprintClassification,
             request.ModusOperandi);
 
+        // 1.25 PR 5: a save made against an older version is refused once the lock has been checked, before the
+        // duplicate check, so a stale save is not first sent to review matches it then cannot save.
+        name.EnsureVersion(request.ExpectedVersion, "name");
+
         // After the domain rules (lock, lifecycle) have accepted the edit, before anything is saved.
         await EnsureNewAddressesExistAsync(request, heldLocationIds, jurisdictionId, cancellationToken);
 
@@ -95,9 +99,6 @@ public sealed class UpdateNameDetailsHandler : IRequestHandler<UpdateNameDetails
             jurisdictionId, agencyId, name.Id, stored ?? unedited, EditedProfile(stored, request),
             request.ReviewedMatchNameIds, request.NotDuplicateReason, cancellationToken);
         duplicates.AddOverrideAudit(jurisdictionId, agencyId, name.Id, name.Version, overridden, request.NotDuplicateReason);
-
-        // 1.25 PR 5: a save made against an older version is refused, once the lock has been checked.
-        name.EnsureVersion(request.ExpectedVersion, "name");
 
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

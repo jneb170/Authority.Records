@@ -111,6 +111,48 @@ public sealed class RecordVersionApiTests(ApiTestHost host) : IClassFixture<ApiT
     }
 
     [Fact]
+    public async Task AnArrestSaveThatChangesNothing_KeepsItsVersion()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var nameId = await CreatePersonAsync(officer);
+        var id = await CreateArrestAsync(officer, nameId);
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
+        var arrest = await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}"));
+        var version = arrest.GetProperty("version").GetGuid();
+
+        // The fields as read, no link or charge added or removed, the snapshot refreshed from the same name.
+        var saved = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new
+        {
+            nameId,
+            arrestedAt = arrest.GetProperty("arrestedAt").GetString(),
+            arrestNum = arrest.GetProperty("arrestNum").GetString(),
+            expectedVersion = version,
+        }));
+
+        Assert.Equal(version, saved.GetProperty("version").GetGuid());
+    }
+
+    [Fact]
+    public async Task AStaleNameSave_IsRefusedAsStale_BeforeItIsSentToReviewMatches()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var last = $"Okafor{Guid.NewGuid():N}";
+        await JsonAsync(await officer.PostAsync("/api/v1/names",
+            new { nameType = "Person", lastOrBusinessName = last, firstName = "Chidi", dateOfBirth = "1985-06-07" }), HttpStatusCode.Created);
+        var id = await CreatePersonAsync(officer);
+        var path = $"/api/v1/names/{id}";
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"{path}/lock")).StatusCode);
+        var stale = await VersionAsync(officer, path);
+        await JsonAsync(await officer.PutAsync(path, new { nameType = "Person", lastOrBusinessName = $"Other{Guid.NewGuid():N}", firstName = "Pat", expectedVersion = stale }));
+
+        // A save from the older version that would also match the other name: the version is what it hears about,
+        // not the matches, which it would review only to be refused afterwards.
+        var problem = await Problem.ReadAsync(await officer.PutAsync(path,
+            new { nameType = "Person", lastOrBusinessName = last, firstName = "Chidi", dateOfBirth = "1985-06-07", expectedVersion = stale }), HttpStatusCode.Conflict);
+        Assert.Equal("concurrency", Problem.Code(problem));
+    }
+
+    [Fact]
     public async Task ARebuildOfTheReadModels_AndAReplayOfTheStoredEvents_LeaveEveryVersionAsItWas()
     {
         var agency = Guid.NewGuid();

@@ -200,17 +200,27 @@ between (1.25 PR 5).
   sends it, then required (a final step of 1.25).
 - **What moves it.** `AppDbContext` gives a record a new version when it is added or a
   column of its own row changes, except the lock columns, the audit stamps and the
-  concurrency tokens (`AuditInterceptor.LockColumns`, `.ConcurrencyColumns`). A save
+  concurrency tokens (`AuditInterceptor.LockColumns`, `.ConcurrencyColumns`), and the
+  columns the record says are saved separately (`IContentVersioned.IsSavedSeparately`: an
+  incident's NIBRS administrative segment, cargo theft and exceptional clearance, which the
+  NIBRS section saves by its own commands and the incident save never writes). A save
   handler that changes what the record keeps in other tables calls `MarkContentChanged`
-  (an incident's charges; an arrest's incident links, charges and snapshot). Lock steps
-  (acquire, renew, release, take over), read-model rebuilds and event replays never move
-  it; `RecordVersionApiTests` proves each.
-- **What does not.** Items a screen saves by their own commands, not with the record (a
-  name's profile items, an incident's NIBRS segments), do not move the record's version,
-  so a screen that saves one mid-edit does not collide with itself; they have no version
-  of their own yet.
-- **Blazor pages** pass the version they loaded with each save and reload after every
-  change they make, so their own actions never make their next save stale.
+  only when it changed something there (an incident's charges; an arrest's incident links,
+  charges and snapshot). A bulk `ExecuteUpdate` of a record's content columns sets
+  `ContentVersion` itself (`ConvertLegacyDescriptorCodesHandler`); one that writes only
+  derived or lock columns does not. Lock steps (acquire, renew, release, take over),
+  read-model rebuilds and event replays never move it; `RecordVersionApiTests` proves each.
+- **What does not.** Rows a screen saves by their own commands, not with the record (a
+  name's profile items, an incident's NIBRS offense, victim and offender segments), do not
+  move the record's version, so a screen that saves one mid-edit does not collide with
+  itself; they have no version of their own yet. A command that writes the record's own
+  columns does move it: a description recorded in a name's profile panel changes the
+  name's current descriptors, which the name's save also writes.
+- **Blazor pages** keep the version the edit began with (`_editVersion`, set when Modify
+  fills the form and after each of the page's own saves and transitions), not the one the
+  last reload brought, so a second Save after a 409 is refused again instead of
+  overwriting. A page that changes the record itself mid-edit (the name's profile
+  descriptors) moves its edit version on only when nothing else had moved it first.
 
 ## Record lifecycle, deletes and lookups by number
 

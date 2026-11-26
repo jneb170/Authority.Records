@@ -1,4 +1,5 @@
 using MediatR;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Paging;
@@ -14,13 +15,35 @@ namespace Modules.Records.Application.Common.Behaviors;
 /// is always the one a save is checked against: a read model a projection left behind, or rebuilt, cannot hand a
 /// client a version that would refuse its own save. One query per record type in the answer.
 /// </summary>
-public sealed class RecordVersionBehavior<TRequest, TResponse>(IApplicationDbContext db)
+public sealed class RecordVersionBehavior<TRequest, TResponse>(IServiceProvider services)
     : IPipelineBehavior<TRequest, TResponse>
     where TRequest : notnull
 {
+    private static readonly Type[] RecordAnswerTypes =
+    [
+        typeof(IncidentDto), typeof(IReadOnlyList<IncidentDto>), typeof(PagedResult<IncidentDto>), typeof(IncidentsPage),
+        typeof(ArrestDto), typeof(IReadOnlyList<ArrestDto>), typeof(PagedResult<ArrestDto>),
+        typeof(NameDto), typeof(IReadOnlyList<NameDto>), typeof(PagedResult<NameDto>),
+        typeof(LocationDto), typeof(IReadOnlyList<LocationDto>), typeof(PagedResult<LocationDto>),
+        typeof(NarrativeDto), typeof(IReadOnlyList<NarrativeDto>),
+    ];
+
+    /// <summary>
+    /// Whether an answer of this type can hold a record. Most requests (commands, lookups) cannot: for them the behavior
+    /// does nothing, not even create a database context.
+    /// A response declared more broadly (an <c>IEnumerable</c>, an <c>object</c>) may still hold one, so it is
+    /// stamped too. Declared after <see cref="RecordAnswerTypes"/>, which it reads.
+    /// </summary>
+    private static readonly bool Applies = RecordAnswerTypes.Any(type =>
+        type.IsAssignableFrom(typeof(TResponse)) || typeof(TResponse).IsAssignableFrom(type));
+
     public async Task<TResponse> Handle(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken)
     {
         var response = await next();
+        if (!Applies || response is null)
+            return response;
+
+        var db = services.GetRequiredService<IApplicationDbContext>();
         object? stamped = response switch
         {
             IncidentDto one => (await StampAsync(db.Incidents, [one], i => i.Id, (i, v) => i with { Version = v }, cancellationToken))[0],

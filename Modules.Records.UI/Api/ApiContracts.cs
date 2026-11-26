@@ -268,8 +268,8 @@ public sealed record FindNameMatchesRequest(
 }
 
 /// <summary>
-/// An address for the Master Location Index, as on the Locations pages: the body of a create, and of a save, which
-/// like the incident save replaces every field (a field left out is cleared). <see cref="StreetAddress"/> (the street
+/// An address for the Master Location Index, as on the Locations pages: the body of a create (a save's is
+/// <see cref="UpdateLocationRequest"/>, the same fields and the version read). <see cref="StreetAddress"/> (the street
 /// name) and <see cref="City"/> are required; the directions, street type, state and country are picklist item ids
 /// (<c>GET /api/v1/picklists/{type}</c>).
 /// </summary>
