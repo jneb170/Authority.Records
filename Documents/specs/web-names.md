@@ -28,7 +28,8 @@ Keep this list current. A restarted session picks up from the first unchecked li
   typed now), the duplicate review on submit, the "linked to an existing record" answer
   (also for a role that may create but not read names); "New name" from a search carries
   the search into the form (a "Last, First" search seeds the last name; never an
-  identifier). The profile's created or linked notice is said once.
+  identifier). The profile's created or linked notice is said once and takes focus. The
+  editor takes a lock over through the shared `LockBanner` (#265).
 - [ ] **Item finished**: `ARCHITECTURE.md`, the conventions skill if a pattern changed,
   the roadmap's status line, report to the conductor.
 
