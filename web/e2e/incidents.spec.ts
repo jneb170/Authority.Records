@@ -37,10 +37,15 @@ test('editing under the lock: keyboard shortcuts, a client error in the summary,
   await expect(number).toBeFocused();
 
   await number.fill(original);
-  await page.getByRole('textbox', { name: 'Description' }).fill(`Edited in the new interface ${Date.now()}`);
+  const edited = `Edited in the new interface ${Date.now()}`;
+  await page.getByRole('textbox', { name: 'Description' }).fill(edited);
   await page.getByRole('button', { name: /^Save/ }).click();
   await expect(page.getByText('Saved.')).toBeVisible();
   await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
+  // The edit reached the server and the untouched number went back as it was: read the record again.
+  await page.reload();
+  await expect(page.getByRole('textbox', { name: 'Description' })).toHaveValue(edited);
+  await expect(page.getByRole('textbox', { name: /Incident number/ })).toHaveValue(original);
   noErrors();
 });
 
