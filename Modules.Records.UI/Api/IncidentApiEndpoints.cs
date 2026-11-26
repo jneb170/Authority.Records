@@ -333,10 +333,10 @@ public sealed record IncidentListParameters(
 /// <param name="Q">Contained in the record number, incident number, description, CFS or local number. Empty lists the newest incidents.</param>
 /// <param name="Page">1-based. A page past the last returns the last page.</param>
 /// <param name="PageSize">Rows per page, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>
-/// <summary>Paging for the review queues (roadmap 1.1). pageSize defaults to 25.</summary>
-public sealed record ReviewQueueParameters(int? Page = null, int? PageSize = null);
-
 public sealed record IncidentSearchParameters(
     string? Q = null,
     int? Page = null,
     int? PageSize = null);
+
+/// <summary>Paging for the review queues (roadmap 1.1). pageSize defaults to 25.</summary>
+public sealed record ReviewQueueParameters(int? Page = null, int? PageSize = null);

@@ -100,4 +100,76 @@ public sealed class IncidentReviewApiTests(ApiTestHost host) : IClassFixture<Api
             (await stranger.PostAsync($"/api/v1/incidents/{id}/review/approve", new { reviewId })).StatusCode);
         Assert.Empty((await JsonAsync(await stranger.GetAsync("/api/v1/incidents/reviews/awaiting"))).GetProperty("items").EnumerateArray());
     }
+
+    [Fact]
+    public async Task Submitting_a_report_someone_else_is_editing_is_the_lock_conflict_naming_them()
+    {
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var holderAccount = await host.CreateUserAsync(RoleNames.Supervisor, agency);
+        using var holder = await host.SignedInAsync(holderAccount);
+        var id = await CreateCompleteIncidentAsync(officer);
+        Assert.Equal(HttpStatusCode.NoContent, (await holder.PostAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
+
+        var conflict = await Problem.ReadAsync(
+            await officer.PostAsync($"/api/v1/incidents/{id}/review/submit", new { }), HttpStatusCode.Conflict);
+        Assert.Equal("record.locked", Problem.Code(conflict));
+        Assert.Equal(holderAccount.UserId, conflict.GetProperty("lockedBy").GetProperty("userId").GetGuid());
+    }
+
+    [Fact]
+    public async Task A_pending_report_cannot_be_locked_until_it_is_withdrawn()
+    {
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var id = await CreateCompleteIncidentAsync(officer);
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
+
+        // Submitting releases the submitter's own lock, and nobody may take one while the report waits.
+        var submitted = await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{id}/review/submit", new { }));
+        Assert.False((await JsonAsync(await officer.GetAsync($"/api/v1/incidents/{id}"))).GetProperty("isLocked").GetBoolean());
+        var frozen = await Problem.ReadAsync(await officer.PostAsync($"/api/v1/incidents/{id}/lock"), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("incident.review.pending", Problem.Code(frozen));
+
+        var withdrawn = await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{id}/review/withdraw",
+            new { reviewId = submitted.GetProperty("pendingReviewId").GetGuid() }));
+        Assert.Equal("NotSubmitted", withdrawn.GetProperty("reviewStatus").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Approve_now_opens_the_report_in_one_step_only_where_the_agency_allows_self_approval()
+    {
+        var agency = Guid.NewGuid();
+        using var sergeant = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        var id = await CreateCompleteIncidentAsync(sergeant);
+
+        var refused = await Problem.ReadAsync(
+            await sergeant.PostAsync($"/api/v1/incidents/{id}/review/submit", new { approveNow = true }), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("incident.review.self-approval", Problem.Code(refused));
+
+        await host.SetAgencySettingAsync(agency, Modules.Records.Domain.Common.ConfigurationKeys.ReportApprovalMode, "SelfApproval");
+        var approved = await JsonAsync(await sergeant.PostAsync($"/api/v1/incidents/{id}/review/submit", new { approveNow = true }));
+        Assert.Equal("Approved", approved.GetProperty("reviewStatus").GetString());
+        Assert.True(approved.GetProperty("approvalWasSelf").GetBoolean());
+        Assert.Equal("Open", (await JsonAsync(await sergeant.GetAsync($"/api/v1/incidents/{id}"))).GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task OpenApiDocument_DescribesTheReviewRoutes()
+    {
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var paths = (await JsonAsync(await client.GetAsync("/api/v1/openapi.json"))).GetProperty("paths");
+
+        foreach (var path in new[]
+        {
+            "/api/v1/incidents/{id}/review", "/api/v1/incidents/{id}/review/submit", "/api/v1/incidents/{id}/review/withdraw",
+            "/api/v1/incidents/{id}/review/approve", "/api/v1/incidents/{id}/review/return",
+            "/api/v1/incidents/reviews/awaiting", "/api/v1/incidents/reviews/returned",
+        })
+        {
+            Assert.True(paths.TryGetProperty(path, out var operations), $"{path} is not in the document.");
+            Assert.All(operations.EnumerateObject(), o => Assert.False(string.IsNullOrWhiteSpace(o.Value.GetProperty("summary").GetString())));
+        }
+    }
 }

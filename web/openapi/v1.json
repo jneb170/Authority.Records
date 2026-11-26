@@ -3703,6 +3703,20 @@
         ],
         "type": "object"
       },
+      "SubmitForReviewRequest": {
+        "properties": {
+          "approveNow": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "approveNow"
+        ],
+        "type": "object"
+      },
       "UpdateArrestRequest": {
         "properties": {
           "arrestNum": {
@@ -3811,20 +3825,6 @@
         "required": [
           "nameId",
           "arrestedAt"
-        ],
-        "type": "object"
-      },
-      "SubmitForReviewRequest": {
-        "properties": {
-          "approveNow": {
-            "type": [
-              "null",
-              "boolean"
-            ]
-          }
-        },
-        "required": [
-          "approveNow"
         ],
         "type": "object"
       },
