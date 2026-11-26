@@ -239,7 +239,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 2.4 | Narrative templates by offense | 2 | S | 3 | Not built |
 | 2.5 | Command palette and jump-to-record | 2 | S | 3 | Hotkeys exist |
 | 2.6 | Completeness checklist before submit | 2 | S | 4 | Needs 1.1 |
-| 2.7 | Possible-duplicate warning on incident create | 2 | S | 3 | Not built |
+| 2.7 | Possible-duplicate warning on incident create | 2 | S | 3 | Built on the pages: same CFS number on create; same CFS number, or same location within `IncidentDuplicateWindowMinutes` (default 60), while the draft is edited. Not in the HTTP API |
 | 2.8 | Hot-spot layer on the activity map | 2 | S | 3 | Map exists |
 | 2.9 | Maintenance banner and release notes | 2 | S | 3 | Not built |
 | 3.1 | Data portability guarantee | 3 | M | 5 | Not built |
