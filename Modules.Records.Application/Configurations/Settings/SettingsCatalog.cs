@@ -83,6 +83,35 @@ public static class SettingsCatalog
         },
         new()
         {
+            Key = ConfigurationKeys.AgencyOri,
+            Area = SettingAreas.AgencyAndState,
+            Title = "ORI",
+            Description = "The agency's Originating Agency Identifier, NIBRS data element 1: nine letters and digits, for example TX0000000. " +
+                          "Every NIBRS report carries it. The NIBRS check reports error 101 while it is not set, and 059 when it does not " +
+                          "start with the state's NCIC code.",
+            Kind = SettingKind.Text,
+            UnsetMeans = "Not set: the NIBRS check reports error 101 on every incident.",
+            DefaultFor = _ => null,
+            ToCanonical = v => NibrsSettings.NormalizeOri(v) ?? v.Trim(),
+            Check = v => NibrsSettings.IsValidOri(v) ? null
+                : "AgencyOri is the agency's nine-character ORI (NIBRS data element 1): letters and digits only, for example TX0000000.",
+        },
+        new()
+        {
+            Key = ConfigurationKeys.NibrsReportsCargoTheft,
+            Area = SettingAreas.Incidents,
+            Title = "Report cargo theft (NIBRS)",
+            Description = "Whether the agency reports NIBRS data element 2A, cargo theft. When Yes, the incident asks it for the offenses it " +
+                          "applies to (FBI errors 119 and 122). Switching it off changes the segment length the state program expects: " +
+                          "agree a change with the state program first.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((NibrsSettings.Yes, "Yes"), (NibrsSettings.No, "No")),
+            DefaultFor = _ => ConfigurationKeys.DefaultNibrsReportsCargoTheft,
+            ToCanonical = v => NibrsSettings.Canonical(v) ?? v.Trim(),
+            Check = ChoiceCheck(ConfigurationKeys.NibrsReportsCargoTheft, NibrsSettings.YesNo),
+        },
+        new()
+        {
             Key = ConfigurationKeys.AdultCriminalAge,
             Area = SettingAreas.AgencyAndState,
             Title = "Adult criminal age",

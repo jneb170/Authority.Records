@@ -1360,10 +1360,13 @@ else
         }
     }
 
-    // "Closed at intake" is recorded by screening a case out, not chosen here.
+    // "Closed at intake" is recorded by screening a case out, not chosen here. "Cleared by
+    // exceptional means" needs the NIBRS reason, date and four conditions, which this dialog does
+    // not ask for yet (roadmap 1.2, PR 7), so it is not offered until it does.
     private IEnumerable<(string Code, string Label)> ClosingChoices(string status) =>
         CaseDispositions.Closing.Where(d =>
             d.Code != CaseDispositions.ClosedAtIntake &&
+            d.Code != CaseDispositions.ClearedExceptionally &&
             (d.Code != CaseDispositions.ClearedByArrest || _case?.IncidentHasLinkedArrest == true));
 
     private void StartSolvability()
