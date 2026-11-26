@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -14,4 +15,5 @@ namespace Modules.Records.Application.Names.Nicknames.Commands.LoadStandardNickn
 /// </para>
 /// </summary>
 [RequiresPermission(Permissions.NameRead)]
+[Audited(AuditKind.Admin)]
 public sealed record LoadStandardNicknamesCommand(bool OnlyWhenEmpty = false) : IRequest<int>;

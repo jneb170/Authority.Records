@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -18,6 +19,7 @@ namespace Modules.Records.Application.Incidents.Review.Commands;
 /// where the agency allows self-approval; it is recorded as a self-approval.
 /// </summary>
 [RequiresPermission(Permissions.IncidentWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
 public sealed record SubmitIncidentForReviewCommand(Guid IncidentId, bool ApproveNow = false) : IRequest<Guid>;
 
 public sealed class SubmitIncidentForReviewValidator : AbstractValidator<SubmitIncidentForReviewCommand>

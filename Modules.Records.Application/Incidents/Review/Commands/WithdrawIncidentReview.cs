@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -10,6 +11,7 @@ namespace Modules.Records.Application.Incidents.Review.Commands;
 /// the person who submitted it; the aggregate enforces that.
 /// </summary>
 [RequiresPermission(Permissions.IncidentWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
 public sealed record WithdrawIncidentReviewCommand(Guid IncidentId, Guid ReviewId) : IRequest;
 
 public sealed class WithdrawIncidentReviewValidator : AbstractValidator<WithdrawIncidentReviewCommand>

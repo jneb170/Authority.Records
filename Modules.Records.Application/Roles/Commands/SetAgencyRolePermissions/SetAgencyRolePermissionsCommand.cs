@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -9,6 +10,7 @@ namespace Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions;
 /// <paramref name="ExpectedVersion"/> is the <c>Version</c> the editor loaded; returns the new one.
 /// </summary>
 [RequiresPermission(Abstractions.Permissions.AdminRoles)]
+[Audited(AuditKind.Admin)]
 public sealed record SetAgencyRolePermissionsCommand(
     string RoleName,
     IReadOnlyList<string> Permissions,

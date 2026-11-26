@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
@@ -9,6 +10,7 @@ namespace Modules.Records.Application.Configurations.Queries.GetAgencyStateSetti
 /// when they can't be read; callers gating a state's feature must treat that as "not available".
 /// </summary>
 [RequiresPermission(Permissions.ConfigRead)]
+[Audited(AuditKind.Reference)]
 public sealed record GetAgencyStateSettingsQuery : IRequest<AgencyStateSettings>;
 
 public sealed class GetAgencyStateSettingsHandler(IApplicationDbContext db, ITenantProvider tenantProvider)

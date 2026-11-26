@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Domain.Common;
 using Modules.Records.Application.DTOs;
 using MediatR;
@@ -6,6 +7,7 @@ using Modules.Records.Application.Abstractions;
 namespace Modules.Records.Application.Citations.Commands.UpdateCitationDetails;
 
 [RequiresPermission(Permissions.CitationWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Citation, SubjectKey = nameof(CitationId))]
 public sealed record UpdateCitationDetailsCommand(
     Guid     CitationId,
     Guid?    DefendantNameId,

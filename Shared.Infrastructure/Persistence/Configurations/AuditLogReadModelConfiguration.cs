@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.ReadModels;
 
 namespace Shared.Infrastructure.Persistence.Configurations;
@@ -29,5 +30,41 @@ public sealed class AuditLogReadModelConfiguration : IEntityTypeConfiguration<Au
         builder.HasIndex(x => x.UserId);
         builder.HasIndex(x => new { x.JurisdictionId, x.OccurredOnUtc });
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.OccurredOnUtc });
+
+        // Roadmap 1.4: access rows. The defaults are what every row written before 1.4 is: a change, from the system.
+        builder.Property(x => x.Category).IsRequired().HasMaxLength(32).HasDefaultValue(AuditCategories.Change);
+        builder.Property(x => x.Outcome).IsRequired().HasMaxLength(16).HasDefaultValue(AuditOutcomes.Succeeded);
+        builder.Property(x => x.Source).IsRequired().HasMaxLength(16).HasDefaultValue(AuditSources.System);
+        builder.Property(x => x.ClientAddress).HasMaxLength(64);
+        builder.Property(x => x.SessionId).HasMaxLength(64);
+        builder.Property(x => x.RequestName).HasMaxLength(128);
+
+        // "Rows about record X" (2.3): the row's own subject by id or by number, or one of its listed subjects.
+        builder.HasIndex(x => x.AggregateId);
+        builder.HasIndex(x => new { x.RecordType, x.RecordNumber });
+        // Everything one session did, and everything one request wrote (its change rows with its access row).
+        builder.HasIndex(x => x.SessionId);
+        builder.HasIndex(x => x.CorrelationId);
+
+        builder.HasMany(x => x.Subjects)
+            .WithOne()
+            .HasForeignKey(x => x.AuditEntryId)
+            .OnDelete(DeleteBehavior.Cascade);
+        builder.Navigation(x => x.Subjects).HasField("_subjects").UsePropertyAccessMode(PropertyAccessMode.Field);
+    }
+}
+
+public sealed class AuditEntrySubjectReadModelConfiguration : IEntityTypeConfiguration<AuditEntrySubjectReadModel>
+{
+    public void Configure(EntityTypeBuilder<AuditEntrySubjectReadModel> builder)
+    {
+        builder.ToTable("AuditEntrySubjects");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedOnAdd();
+        builder.Property(x => x.RecordType).IsRequired().HasMaxLength(64);
+
+        builder.HasIndex(x => x.AuditEntryId);
+        builder.HasIndex(x => x.RecordId);
+        builder.HasIndex(x => new { x.RecordType, x.RecordNumber });
     }
 }

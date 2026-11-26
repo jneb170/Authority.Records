@@ -71,8 +71,9 @@ lacks it. Permissions are a fixed catalogue (`Permissions`); each agency can cha
 its roles hold (Administration > Roles), but cannot yet create its own roles, and there is no scope
 by unit or owner, and no record-level restrictions for juvenile, sealed or sensitive records, so
 every agency user can read every record in the agency.
-The audit trail records changes (and prosecutor filing-packet exports, which are
-disclosure events) but not views, searches, prints, sign-ins or other exports.
+The audit trail records changes and, since roadmap 1.4 PR 3, every request: views,
+searches with their redacted criteria, lists, prints, exports and every refused or failed
+attempt, with the source, client address and session. Sign-ins are not recorded yet.
 
 Additional operations-side audit gaps:
 

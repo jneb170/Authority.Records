@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Domain.Abstractions;
 using FluentValidation;
 using MediatR;
@@ -14,6 +15,7 @@ namespace Modules.Records.Application.Incidents.Review.Queries;
 /// <c>incident.approve</c>; other readers see that a decision happened, by whom and when.
 /// </summary>
 [RequiresPermission(Permissions.IncidentRead)]
+[Audited(AuditKind.View, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
 public sealed record GetIncidentReviewQuery(Guid IncidentId) : IRequest<IncidentReviewDto>;
 
 public sealed record IncidentReviewDto(
