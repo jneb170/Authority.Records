@@ -312,7 +312,17 @@ function LocationEditor({
 
       <div className={styles.layout}>
         <Form id={formId} label="Location details" onSubmit={(e) => void submit(e)} className={styles.column}>
-          <LocationFields formId={formId} control={control} isReadOnly={!editing} loaded={defaults} />
+          <LocationFields
+            formId={formId}
+            control={control}
+            isReadOnly={!editing}
+            loaded={defaults}
+            mapTitle={title}
+            onPlace={(fields) => {
+              for (const [key, value] of Object.entries(fields))
+                form.setValue(key as keyof LocationFormValues, value, { shouldDirty: true, shouldValidate: true });
+            }}
+          />
         </Form>
 
         <aside className={styles.card} aria-labelledby="facts-title">

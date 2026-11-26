@@ -218,6 +218,14 @@ function NewLocationForm({ agencyStateId }: { agencyStateId: string }) {
               isReadOnly={false}
               loaded={blank}
               afterCity={<PossibleMatches query={match} />}
+              mapTitle="the new location"
+              onPlace={(fields) => {
+                for (const [key, value] of Object.entries(fields))
+                  form.setValue(key as keyof LocationFormValues, value, { shouldDirty: true, shouldValidate: true });
+                // A map fill names the street and city too: look for them in the index.
+                const { streetNumber, streetAddress, city } = getValues();
+                setCriteria({ streetNumber, streetAddress, city });
+              }}
             />
           </div>
           <div className={styles.formActions}>

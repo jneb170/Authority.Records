@@ -156,3 +156,13 @@ export const picklistLabelsQuery = (ids: readonly (string | null | undefined)[])
     staleTime: 10 * 60_000,
   });
 };
+
+/**
+ * The jurisdiction's Google Maps browser key (null when it has none) and the agency's map start point
+ * (GET /api/v1/locations/map-settings, location.read). Served only to location readers, unlike /agency/settings.
+ */
+export const mapSettingsQuery = queryOptions({
+  queryKey: ['locations', 'map-settings'] as const,
+  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/locations/map-settings', { signal })),
+  staleTime: 10 * 60_000,
+});

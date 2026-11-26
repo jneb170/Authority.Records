@@ -1,0 +1,246 @@
+/// <reference types="google.maps" />
+// The location's map section (Documents/specs/web-locations.md, "The map"): a convenience over the typed fields, never
+// the only way to read or enter an address. Shown only when the jurisdiction has a Google Maps key.
+//  - Reading: "Show map" loads a map of the coordinates on request, since every load sends them to Google.
+//  - Editing: "Pick from map" opens a map at the record's coordinates, else the agency's start point. A search for
+//    an address (our own labelled field, geocoded by Google), a click on the map, or a dragged marker fills the form
+//    through `onPlace`; coordinates typed into the form move the marker.
+import { useEffect, useId, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { MapPin, Search, X } from 'lucide-react';
+import { Button } from '../../../components/Button';
+import { TextField } from '../../../components/fields';
+import { StatusMessage } from '../../../components/StatusMessage';
+import { mapSettingsQuery } from '../api';
+import { parseCoordinates } from '../locationForm';
+import { loadGoogleMaps } from './loadGoogleMaps';
+import type { PickedPlace, PlaceComponent } from './placeFields';
+import styles from '../locations.module.css';
+
+export interface LocationMapProps {
+  formId: string;
+  isReadOnly: boolean;
+  /** The form's current coordinates text. */
+  coordinates: string;
+  /** What the map shows, for its label ("Map of 909 E 14th St"). */
+  title: string;
+  /** A place picked on the map, for the form to fill from. */
+  onPlace?: (place: PickedPlace) => void;
+}
+
+/** The section, or nothing when the jurisdiction has no key (as the Blazor page hides its map card). */
+export function LocationMapSection(props: LocationMapProps) {
+  const { data: settings } = useQuery(mapSettingsQuery);
+  const point = parseCoordinates(props.coordinates);
+  if (!settings?.mapsApiKey) return null;
+  // Reading a record without coordinates there is nothing to map.
+  if (props.isReadOnly && !point) return null;
+  const titleId = `${props.formId}-sec-map`;
+  return (
+    <section className={styles.card} aria-labelledby={titleId}>
+      <h2 id={titleId} className={styles.cardTitle}>
+        Map
+      </h2>
+      {/* Keyed on the mode, so switching between reading and editing starts with the map closed. */}
+      <LocationMap
+        key={props.isReadOnly ? 'read' : 'edit'}
+        {...props}
+        apiKey={settings.mapsApiKey}
+        start={{ lat: settings.startLatitude, lng: settings.startLongitude }}
+      />
+    </section>
+  );
+}
+
+const fromGeocoder = (r: google.maps.GeocoderResult): PickedPlace => ({
+  components: r.address_components.map((c): PlaceComponent => ({
+    types: c.types,
+    longText: c.long_name,
+    shortText: c.short_name,
+  })),
+  lat: r.geometry.location.lat(),
+  lng: r.geometry.location.lng(),
+  formattedAddress: r.formatted_address,
+});
+
+function LocationMap({
+  isReadOnly,
+  coordinates,
+  title,
+  onPlace,
+  apiKey,
+  start,
+}: LocationMapProps & { apiKey: string; start: { lat: number; lng: number } }) {
+  const [open, setOpen] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [announcement, setAnnouncement] = useState('');
+  const [query, setQuery] = useState('');
+  const canvas = useRef<HTMLDivElement>(null);
+  const searchArea = useRef<HTMLDivElement>(null);
+  const map = useRef<google.maps.Map | undefined>(undefined);
+  const marker = useRef<google.maps.Marker | undefined>(undefined);
+  const maps = useRef<typeof google.maps | undefined>(undefined);
+  const point = parseCoordinates(coordinates);
+  const regionLabel = `Map of ${title}`;
+  const searchId = useId();
+
+  const reverseGeocode = async (latLng: google.maps.LatLng) => {
+    const g = maps.current;
+    if (!g || !onPlace) return;
+    try {
+      const { results } = await new g.Geocoder().geocode({ location: latLng });
+      const best = results[0];
+      // The point itself is what the user chose; the address is the nearest Google knows.
+      onPlace(
+        best
+          ? { ...fromGeocoder(best), lat: latLng.lat(), lng: latLng.lng() }
+          : {
+              components: [],
+              lat: latLng.lat(),
+              lng: latLng.lng(),
+            },
+      );
+      setAnnouncement(
+        best ? `Address filled from the map: ${best.formatted_address}` : 'Coordinates filled from the map.',
+      );
+    } catch {
+      onPlace({ components: [], lat: latLng.lat(), lng: latLng.lng() });
+      setAnnouncement('Coordinates filled from the map; no address was found there.');
+    }
+  };
+
+  // Load and draw the map when it is opened; tear it down when it is closed.
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void loadGoogleMaps(apiKey)
+      .then((g) => {
+        if (cancelled || !canvas.current) return;
+        maps.current = g;
+        const center = point ?? start;
+        map.current = new g.Map(canvas.current, {
+          center,
+          zoom: point ? 17 : 13,
+          mapTypeControl: false,
+          streetViewControl: false,
+          clickableIcons: false,
+        });
+        marker.current = new g.Marker({
+          map: map.current,
+          position: point ?? undefined,
+          draggable: !isReadOnly,
+          title,
+        });
+        if (!isReadOnly) {
+          map.current.addListener('click', (e: google.maps.MapMouseEvent) => {
+            if (!e.latLng) return;
+            marker.current?.setPosition(e.latLng);
+            void reverseGeocode(e.latLng);
+          });
+          marker.current.addListener('dragend', () => {
+            const at = marker.current?.getPosition();
+            if (at) void reverseGeocode(at);
+          });
+        }
+      })
+      .catch(() => !cancelled && setFailed(true));
+    return () => {
+      cancelled = true;
+      marker.current?.setMap(null);
+      marker.current = undefined;
+      map.current = undefined;
+    };
+    // The map is drawn once per opening; later coordinates move the marker (below), not a new map.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, apiKey, isReadOnly]);
+
+  // Coordinates typed into the form move the marker.
+  useEffect(() => {
+    if (!point || !map.current || !marker.current) return;
+    const at = marker.current.getPosition();
+    if (at && Math.abs(at.lat() - point.lat) < 1e-7 && Math.abs(at.lng() - point.lng) < 1e-7) return;
+    marker.current.setPosition(point);
+    map.current.panTo(point);
+  }, [point?.lat, point?.lng]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const search = async () => {
+    const g = maps.current;
+    const text = query.trim();
+    if (!g || !text) return;
+    try {
+      const { results } = await new g.Geocoder().geocode({
+        address: text,
+        bounds: map.current?.getBounds() ?? undefined,
+      });
+      const best = results[0];
+      if (!best) {
+        setAnnouncement(`No address found for ${text}.`);
+        return;
+      }
+      marker.current?.setPosition(best.geometry.location);
+      map.current?.panTo(best.geometry.location);
+      map.current?.setZoom(17);
+      onPlace?.(fromGeocoder(best));
+      setAnnouncement(`Address filled from the map: ${best.formatted_address}`);
+    } catch {
+      setAnnouncement(`No address found for ${text}.`);
+    }
+  };
+  const searchRef = useRef(search);
+  useEffect(() => {
+    searchRef.current = search;
+  });
+
+  // In the search box, Enter searches (and does not submit the location form) and Escape stays there (it does not
+  // reach the Release shortcut, which listens on window).
+  useEffect(() => {
+    const area = searchArea.current;
+    if (!area) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') e.stopPropagation();
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        void searchRef.current();
+      }
+    };
+    area.addEventListener('keydown', onKey);
+    return () => area.removeEventListener('keydown', onKey);
+  }, [open]);
+
+  if (failed) {
+    return <StatusMessage kind="error">The map could not be loaded. The address fields work without it.</StatusMessage>;
+  }
+
+  return (
+    <div className={styles.mapBlock}>
+      <p className={styles.mapNote}>
+        {isReadOnly
+          ? 'Opening the map sends these coordinates to Google.'
+          : 'Search, click the map or drag the pin to fill the address. What you search for and the point you pick are sent to Google.'}
+      </p>
+      <Button variant="secondary" aria-expanded={open} onPress={() => setOpen((o) => !o)}>
+        {open ? <X aria-hidden="true" /> : <MapPin aria-hidden="true" />}
+        {open ? 'Close map' : isReadOnly ? 'Show map' : 'Pick from map'}
+      </Button>
+      {open && (
+        <>
+          {!isReadOnly && (
+            // Not a <form>: it sits inside the location form. Its button and Enter in its field search.
+            <div ref={searchArea} role="search" aria-label="Search the map" className={styles.mapSearch}>
+              <TextField id={searchId} label="Search for an address" type="search" value={query} onChange={setQuery} />
+              <Button variant="secondary" onPress={() => void search()}>
+                <Search aria-hidden="true" />
+                Find
+              </Button>
+            </div>
+          )}
+          <div ref={canvas} className={styles.mapCanvas} role="region" aria-label={regionLabel} />
+        </>
+      )}
+      <p role="status" aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
+    </div>
+  );
+}
