@@ -101,20 +101,24 @@ internal static class ApiRecordWrites
         var detail = refusal.Message;
 
         var me = Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) ? userId : Guid.Empty;
+        // Users are named as GET /users/display-names names them: a name only, never the e-mail address, and only a
+        // user in the caller's jurisdiction (the shared indices are edited across its agencies).
+        var jurisdiction = Guid.TryParse(user.FindFirstValue("jurisdiction"), out var jurisdictionId) ? jurisdictionId : Guid.Empty;
+        async Task<string?> NameOf(Guid id) => (await users.GetNamesInJurisdictionAsync([id], jurisdiction, ct)).GetValueOrDefault(id);
+
         if (state is { IsLocked: true, LockedByUserId: { } holder } && holder != me)
         {
-            // As GET /users/display-names answers: a name only, never the e-mail address, and only for a holder in the
-            // caller's jurisdiction (the shared indices are edited across its agencies).
-            var jurisdiction = Guid.TryParse(user.FindFirstValue("jurisdiction"), out var jurisdictionId) ? jurisdictionId : Guid.Empty;
-            var name = (await users.GetNamesInJurisdictionAsync([holder], jurisdiction, ct)).GetValueOrDefault(holder);
+            var name = await NameOf(holder);
             extensions["lockedBy"] = new LockHolderResponse(holder, name);
             extensions["canTakeOver"] = await CanTakeOverAsync(sender, ct);
             detail = $"{name ?? "Another user"} is editing this {record.What}. Try again when they release it.";
         }
 
         // The refusals a former holder meets once their lock was taken over: the page's list, so both say the same.
-        if (RecordLockService.LockLossCodes.Contains(refusal.Code) && await TakenOverAsync(record.Id, sender, ct) is { } takenOver)
+        if (RecordLockService.LockLossCodes.Contains(refusal.Code) && await TakenOverAsync(record.Id, sender, ct) is { } notice)
         {
+            // The notice's name is the audit entry's, which falls back to the e-mail address; name the user afresh.
+            var takenOver = notice with { DisplayName = await NameOf(notice.UserId) };
             extensions["takenOver"] = takenOver;
             detail = $"{takenOver.DisplayName ?? "Another user"} took over your lock on this {record.What}. " +
                 $"Reason: \"{takenOver.Reason.TrimEnd('.')}\". Changes you made since your last save were not saved.";

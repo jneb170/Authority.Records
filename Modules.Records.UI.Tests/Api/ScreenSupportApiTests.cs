@@ -100,6 +100,24 @@ public sealed class ScreenSupportApiTests(ApiTestHost host) : IClassFixture<ApiT
     }
 
     [Fact]
+    public async Task ALockTakenByANamelessUser_IsReportedWithoutTheirEmail()
+    {
+        using var holder = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var supervisorAccount = await host.CreateUserAsync(RoleNames.Supervisor);
+        await host.ClearUserNamesAsync(supervisorAccount.UserId);
+        using var supervisor = await host.SignedInAsync(supervisorAccount);
+        var id = await CreateLocationAsync(holder);
+        Assert.Equal(HttpStatusCode.NoContent, (await holder.PostAsync($"/api/v1/locations/{id}/lock")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await supervisor.PostAsync($"/api/v1/locations/{id}/lock/take-over", new { reason = "Records review" })).StatusCode);
+
+        var problem = await Problem.ReadAsync(await holder.PostAsync($"/api/v1/locations/{id}/lock/renew"), HttpStatusCode.Conflict);
+
+        Assert.Equal(supervisorAccount.UserId, problem.GetProperty("takenOver").GetProperty("userId").GetGuid());
+        Assert.DoesNotContain("@", problem.GetRawText());
+    }
+
+    [Fact]
     public async Task DisplayNames_AskForAtMostAHundredAtATime()
     {
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
@@ -109,6 +127,12 @@ public sealed class ScreenSupportApiTests(ApiTestHost host) : IClassFixture<ApiT
 
         Assert.Equal("validation", Problem.Code(problem));
         Assert.True(problem.GetProperty("errors").TryGetProperty("UserIds", out _), problem.GetRawText());
+
+        // Repeats and empty ids are not counted: a page of 200 rows may send each row's creator as it is.
+        var account = await host.CreateUserAsync(RoleNames.Officer);
+        var repeated = string.Join("&", Enumerable.Repeat($"ids={account.UserId}", 150).Append($"ids={Guid.Empty}"));
+        var names = await JsonAsync(await officer.GetAsync($"/api/v1/users/display-names?{repeated}"));
+        Assert.Equal(account.DisplayName, names.GetProperty(account.UserId.ToString()).GetString());
     }
 
     [Fact]

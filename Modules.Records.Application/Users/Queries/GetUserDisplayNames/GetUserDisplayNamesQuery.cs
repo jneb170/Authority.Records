@@ -14,7 +14,10 @@ namespace Modules.Records.Application.Users.Queries.GetUserDisplayNames;
 [RequiresPermission(Permissions.RecordsRead)]
 public sealed record GetUserDisplayNamesQuery(IReadOnlyList<Guid> UserIds) : IRequest<Dictionary<Guid, string>>
 {
-    /// <summary>At most this many ids in one request: a page of records names a handful of users.</summary>
+    /// <summary>
+    /// At most this many different users in one request: a page of records names a handful. Repeats and empty ids are
+    /// not counted, so a list can send each row's creator as it is.
+    /// </summary>
     public const int MaxIds = 100;
 }
 
@@ -23,7 +26,7 @@ public sealed class GetUserDisplayNamesQueryValidator : AbstractValidator<GetUse
     public GetUserDisplayNamesQueryValidator()
     {
         RuleFor(x => x.UserIds)
-            .Must(ids => ids.Count <= GetUserDisplayNamesQuery.MaxIds)
+            .Must(ids => ids.Where(id => id != Guid.Empty).Distinct().Count() <= GetUserDisplayNamesQuery.MaxIds)
             .WithMessage($"Ask for at most {GetUserDisplayNamesQuery.MaxIds} users at a time.");
     }
 }

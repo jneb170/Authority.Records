@@ -163,7 +163,8 @@ tighten or loosen that.
 - **The lock-refusal 409** names the holder (`lockedBy`) when someone else holds a live
   lock: their id, and their name as `GET /api/v1/users/display-names` gives it (a name
   only, never the e-mail address, and null for a holder outside the caller's jurisdiction
-  or without a name). With it comes `canTakeOver`: the answer of `CanTakeOverLocksQuery` (the agency's
+  or without a name; `takenOver` names the user who took a lock the same way). With it
+  comes `canTakeOver`: the answer of `CanTakeOverLocksQuery` (the agency's
   `LockTakeoverRoles` includes one of the caller's roles). It is advice for a button, not
   a permission: the takeover command still checks the record's write permission, which a
   client reads from `GET /api/v1/auth/me`. Do not combine the two in an endpoint (the
