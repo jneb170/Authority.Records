@@ -147,6 +147,29 @@ public sealed class AccessAuditFlowTests : IDisposable
         Assert.All(changes.Items, item => Assert.Contains(item.Id, changeRowIds));
         Assert.Contains(access.Items, item => item.Id == denied.Id);
         Assert.DoesNotContain(access.Items, item => changeRowIds.Contains(item.Id));
+
+        // The Changes view offers only what it can show.
+        Assert.DoesNotContain(nameof(AuditKind.View), changes.AvailableActionTypes);
+        Assert.DoesNotContain(nameof(AuditKind.Change), changes.AvailableActionTypes);
+        Assert.DoesNotContain(string.Empty, changes.AvailableRecordTypes);
+    }
+
+    [Fact]
+    public async Task A_read_of_the_audit_log_is_recorded_but_shown_to_no_audit_reader_yet()
+    {
+        // D20: who searched the audit log, and for whom, is for audit.manage holders (PR 5), never every audit reader.
+        await CreateIncidentAsync();
+        await using var viewer = Build(services => services.AddScoped<IUserLookupService, NoUserNames>());
+
+        await SendWith(viewer, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(UserId: _userId, SearchText: "123-45-6789")));
+        var everything = await SendWith(viewer, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest()));
+
+        var reads = await AccessRowsAsync(AuditCategories.AuditRead);
+        Assert.Equal(2, reads.Count);
+        Assert.DoesNotContain(everything.Items, item => reads.Any(r => r.Id == item.Id));
+        Assert.DoesNotContain(nameof(AuditKind.AuditRead), everything.AvailableActionTypes);
+        // Free text typed into the log's search is never kept.
+        Assert.All(reads, r => Assert.DoesNotContain("6789", r.Payload));
     }
 
     [Fact]

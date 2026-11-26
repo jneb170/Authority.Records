@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.ReadModels;
 
 namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
@@ -15,6 +16,13 @@ internal static class AuditLogQueryExecutor
     {
         var pageNumber = Math.Max(1, request.PageNumber);
         var pageSize = Math.Clamp(request.PageSize, 10, 200);
+
+        // Who read the audit log, and what for, is shown only to those who may oversee its readers (D20, CJIS AU-9(4)):
+        // holders of audit.manage, which PR 5 of the 1.4 spec adds. Until then no search shows those rows; they are kept.
+        query = query.Where(x => x.Category != AuditCategories.AuditRead);
+
+        // The category first, so the filter lists offer only what the chosen view can show (roadmap 1.4).
+        query = ApplyCategory(query, request.Category);
 
         var availableSeverities = await query
             .Select(x => x.Severity)
@@ -47,7 +55,12 @@ internal static class AuditLogQueryExecutor
         var actorNames = await userLookupService.GetDisplayNamesAsync(
             rows.Where(x => x.UserId.HasValue).Select(x => x.UserId!.Value),
             cancellationToken);
-        var recordLinks = await LoadRecordLinksAsync(db, rows, cancellationToken);
+        // A record is linked only from a change row or an access row that succeeded: a refused or "not found" read may
+        // name another agency's record, whose number the reader must not learn from the link (roadmap 1.4).
+        var recordLinks = await LoadRecordLinksAsync(
+            db,
+            rows.Where(x => x.Category == AuditCategories.Change || x.Outcome == AuditOutcomes.Succeeded).ToList(),
+            cancellationToken);
 
         var items = rows
             .Select(x => new AuditLogEntryDto(
@@ -79,6 +92,21 @@ internal static class AuditLogQueryExecutor
             availableActionTypes);
     }
 
+    /// <summary>
+    /// Roadmap 1.4: changes to records, the access rows beside them, or both. A refused or failed command's access row is
+    /// Category "Command", so it is listed with the refusals, not with the changes that happened.
+    /// </summary>
+    private static IQueryable<AuditLogReadModel> ApplyCategory(IQueryable<AuditLogReadModel> query, string? category)
+    {
+        if (category == AuditLogCategoryFilters.Changes)
+            return query.Where(x => x.Category == AuditLogCategoryFilters.Changes);
+        if (category == AuditLogCategoryFilters.Access)
+            return query.Where(x => x.Category != AuditLogCategoryFilters.Changes);
+        if (!string.IsNullOrWhiteSpace(category))
+            return query.Where(x => x.Category == category);
+        return query;
+    }
+
     private static async Task<IQueryable<AuditLogReadModel>> ApplyFiltersAsync(
         IApplicationDbContext db,
         IQueryable<AuditLogReadModel> query,
@@ -88,21 +116,6 @@ internal static class AuditLogQueryExecutor
         if (!string.IsNullOrWhiteSpace(request.Severity))
         {
             query = query.Where(x => x.Severity == request.Severity);
-        }
-
-        // Roadmap 1.4: changes to records, the access rows beside them, or both. A refused or failed command's access
-        // row is Category "Command", so it is listed with the refusals, not with the changes that happened.
-        if (request.Category == AuditLogCategoryFilters.Changes)
-        {
-            query = query.Where(x => x.Category == AuditLogCategoryFilters.Changes);
-        }
-        else if (request.Category == AuditLogCategoryFilters.Access)
-        {
-            query = query.Where(x => x.Category != AuditLogCategoryFilters.Changes);
-        }
-        else if (!string.IsNullOrWhiteSpace(request.Category))
-        {
-            query = query.Where(x => x.Category == request.Category);
         }
 
         if (!string.IsNullOrWhiteSpace(request.RecordType))
