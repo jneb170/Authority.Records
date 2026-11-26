@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Tests.Infrastructure;
@@ -19,6 +20,7 @@ public sealed class CreateArrestHandlerTests
 
         var jurisdictionId = Guid.NewGuid();
         var agencyId = Guid.NewGuid();
+        db.Access = RecordAccess.AllOf(agencyId);
         var userId = Guid.NewGuid();
 
         var tenantProvider = new TestTenantProvider(jurisdictionId, agencyId, userId);
@@ -119,6 +121,7 @@ public sealed class CreateArrestHandlerTests
 
         var jurisdictionId = Guid.NewGuid();
         var agencyId = Guid.NewGuid();
+        db.Access = RecordAccess.AllOf(agencyId);
         var userId = Guid.NewGuid();
 
         var tenantProvider = new TestTenantProvider(jurisdictionId, agencyId, userId);

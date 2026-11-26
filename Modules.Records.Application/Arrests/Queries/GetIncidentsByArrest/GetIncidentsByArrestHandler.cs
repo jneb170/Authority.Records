@@ -23,12 +23,11 @@ public sealed class GetIncidentsByArrestHandler
         GetIncidentsByArrestQuery request,
         CancellationToken cancellationToken)
     {
-        var agencyId = _tenantProvider.GetAgencyId();
         var results = await _dbContext.IncidentArrestLinkReadModels
             .AsNoTracking()
             .Where(l => l.ArrestId == request.ArrestId)
             .Join(
-                _dbContext.IncidentReadModels.AsNoTracking().WhereAgencyScoped(agencyId),
+                _dbContext.IncidentReadModels.AsNoTracking().WhereVisibleTo(_dbContext.Access),
                 link => link.IncidentId,
                 incident => incident.Id,
                 (link, incident) => new IncidentArrestLinkDto(

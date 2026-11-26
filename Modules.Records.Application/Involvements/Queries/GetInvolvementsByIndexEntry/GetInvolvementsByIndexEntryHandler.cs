@@ -24,20 +24,19 @@ public sealed class GetInvolvementsByIndexEntryHandler
         CancellationToken cancellationToken)
     {
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
-        var agencyId = _tenantProvider.GetAgencyId();
 
         var rows = await _dbContext.InvolvementReadModels
             .AsNoTracking()
             .Where(x => x.JurisdictionId == jurisdictionId
                         && x.IndexType == request.IndexType
                         && x.IndexEntryId == request.IndexEntryId)
-            .WhereAgencyScoped(agencyId)
+            .WhereVisibleTo(_dbContext.Access)
             .OrderByDescending(x => x.InvolvedOn ?? x.LinkedAtUtc)
             .ThenByDescending(x => x.LinkedAtUtc)
             .ToListAsync(cancellationToken);
 
         // A deleted report drops out of the entry's list and comes back if it is restored.
-        var dtos = await InvolvementDtoMapper.ToDtosAsync(_dbContext, rows, agencyId, cancellationToken);
+        var dtos = await InvolvementDtoMapper.ToDtosAsync(_dbContext, rows, cancellationToken);
         return dtos.Where(x => x.OwnerRecordNumber is not null).ToList();
     }
 }

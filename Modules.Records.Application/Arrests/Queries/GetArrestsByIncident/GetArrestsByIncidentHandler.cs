@@ -31,7 +31,7 @@ public sealed class GetArrestsByIncidentHandler
 
         var results = await _dbContext.ArrestReadModels
             .AsNoTracking()
-            .WhereAgencyScoped(_tenantProvider.GetAgencyId())
+            .WhereVisibleTo(_dbContext.Access)
             .Where(a => arrestIds.Contains(a.Id))
             .ToListAsync(cancellationToken);
 
