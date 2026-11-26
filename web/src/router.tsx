@@ -3,6 +3,7 @@
 // session; the sign-in route is the only public one. The app is served at /app (WebAppEndpoints.cs).
 import { QueryClient } from '@tanstack/react-query';
 import { createRoute, createRouter, redirect } from '@tanstack/react-router';
+import { arrestRoutes } from './features/arrests/routes';
 import { incidentRoutes } from './features/incidents/routes';
 import { locationRoutes } from './features/locations/routes';
 import { nameRoutes } from './features/names/routes';
@@ -23,6 +24,7 @@ const routeTree = rootRoute.addChildren([
     ...incidentRoutes,
     ...locationRoutes,
     ...nameRoutes,
+    ...arrestRoutes,
     // Each area's routes go here, one line each.
   ]),
 ]);
