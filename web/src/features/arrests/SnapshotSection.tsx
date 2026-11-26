@@ -328,7 +328,7 @@ function SsnField({ formId, control, isReadOnly, storedMask }: Common & { stored
               ssn.field.onChange('');
             }}
           >
-            Replace
+            Replace SSN
           </Button>
         )}
       </div>
@@ -361,7 +361,7 @@ function SsnField({ formId, control, isReadOnly, storedMask }: Common & { stored
             ssn.field.onChange(storedMask);
           }}
         >
-          Keep current
+          Keep current SSN
         </Button>
       )}
     </div>

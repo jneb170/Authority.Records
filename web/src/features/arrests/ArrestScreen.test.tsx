@@ -2,7 +2,8 @@
 // are replaced, so this checks what the screen shows from what the API returns.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import type { Arrest } from './api';
@@ -16,13 +17,14 @@ const settings = {
   nonexistentLocalTime: 'Reject',
   lockTimeoutSeconds: 600,
   narrativeLockTimeoutSeconds: 600,
-  hotkeys: {},
+  hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Alt+S', release: 'Escape' },
 };
 let user = {
   userId: 'me',
   permissions: ['arrest.read', 'arrest.write', 'charge.read', 'records.read', 'incident.read'],
 };
 let record: Arrest;
+const saved: unknown[] = [];
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
@@ -71,6 +73,16 @@ vi.mock('./api', async (original) => ({
     queryKey: ['setting', type],
     queryFn: () => Promise.resolve({ picklistType: type, isRequired: false }),
   }),
+  arrestLockRoutes: () => ({
+    acquire: () => Promise.resolve(),
+    renew: () => Promise.resolve(),
+    release: () => Promise.resolve(),
+    releaseUrl: '/api/v1/arrests/x/lock',
+  }),
+  saveArrest: (_id: string, body: unknown) => {
+    saved.push(body);
+    return Promise.resolve(undefined);
+  },
   displayNamesQuery: (ids: string[]) => ({
     queryKey: ['users', ids],
     queryFn: () => Promise.resolve({ other: 'Officer Diaz' }),
@@ -111,6 +123,9 @@ const base: Arrest = {
     isCitizen: false,
   },
 };
+
+/** The banner's Save (the form has one Save, in the lock banner). */
+const firstSave = () => screen.getAllByRole('button', { name: /^Save/ })[0] as HTMLElement;
 
 function mount() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -169,5 +184,37 @@ describe('the arrest record', () => {
     record = { ...base, arrestedAt: '2026-11-19T00:00:00', arrestedAtTimeUnknown: true };
     mount();
     expect(await screen.findByRole('textbox', { name: 'Arrested at' })).toHaveValue('Nov 19, 2026, time unknown');
+  });
+
+  it('in edit mode, sends what the user changed and the rest as read, and passes axe', async () => {
+    saved.length = 0;
+    const { container } = mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    expect(await screen.findByText(/You are editing/)).toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
+    const number = screen.getByRole('textbox', { name: 'Arrest number' });
+    await userEvent.clear(number);
+    await userEvent.type(number, 'AR-2');
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({
+      arrestNum: 'AR-2',
+      arrestedAt: '2026-11-20T14:30:00',
+      arrestedAtChoice: null,
+      atTimeOfName: null,
+      nameId: base.nameId,
+    });
+  });
+
+  it('asks again which of a repeated hour once the time is changed, never reusing the old answer', async () => {
+    saved.length = 0;
+    record = { ...base, arrestedAt: '2026-11-01T01:30:00', arrestedAtZone: 'CDT' };
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    fireEvent.change(screen.getByLabelText(/^Arrested at/), { target: { value: '2027-11-07T01:30' } });
+    await userEvent.click(firstSave());
+    expect(await screen.findByRole('link', { name: /Which time: Choose which of the two times/ })).toBeInTheDocument();
+    expect(saved).toHaveLength(0);
   });
 });

@@ -23,8 +23,8 @@ import { identifierNotSearched, looksLikeIdentifier, safeNameTerm } from './sear
 import { formatWallClock } from './wallClock';
 import styles from './arrests.module.css';
 
-/** How long typing pauses before the suspect filter applies (the classic list's Debouncer.TypingPause). */
-const typingPauseMs = 500;
+/** How long typing pauses before the suspect filter applies, as the classic list's Debouncer.TypingPause (300 ms). */
+const typingPauseMs = 300;
 
 export function ArrestListScreen({ params }: { params: ArrestListParams }) {
   const navigate = useNavigate({ from: '/arrests' });
@@ -41,7 +41,8 @@ export function ArrestListScreen({ params }: { params: ArrestListParams }) {
     document.title = 'Arrests — Authority Records';
   }, []);
 
-  const update = (change: Partial<ArrestListParams>) => void navigate({ search: (prev) => ({ ...prev, ...change }) });
+  const update = (change: Partial<ArrestListParams>, replace = false) =>
+    void navigate({ search: (prev: Partial<ArrestListParams>) => ({ ...prev, ...change }), replace });
 
   const bindings = useShortcuts({
     // Creating moves to React with a later slice; until then New opens the classic page.
@@ -144,7 +145,7 @@ export function ArrestListScreen({ params }: { params: ArrestListParams }) {
       <Filters
         key={JSON.stringify([params.status, params.from, params.to])}
         params={params}
-        onApply={(f) => update({ ...f, page: 1 })}
+        onApply={(f, replace) => update({ ...f, page: 1 }, replace)}
       />
       {error ? (
         <ProblemMessage error={error} action="Could not load arrests" />
@@ -191,35 +192,54 @@ type FilterValues = Pick<ArrestListParams, 'q' | 'status' | 'from' | 'to'>;
  * The suspect filter applies on a typing pause and on Enter; the others on Search (or Enter). A term shaped like an
  * SSN or licence number is never sent or put in the address (searchTerm.ts).
  */
-function Filters({ params, onApply }: { params: ArrestListParams; onApply: (f: FilterValues) => void }) {
+function Filters({
+  params,
+  onApply,
+}: {
+  params: ArrestListParams;
+  /** `replace`: the URL entry is replaced rather than pushed (a later pause in the same burst of typing). */
+  onApply: (f: FilterValues, replace: boolean) => void;
+}) {
   const [values, setValues] = useState<FilterValues>({
     q: params.q,
     status: params.status,
     from: params.from,
     to: params.to,
   });
-  const apply = (v: FilterValues) => onApply({ ...v, q: safeNameTerm(v.q) });
+  // The suspect text this form last asked the URL for, and whether that came from a pause in typing: the URL answers
+  // asynchronously, so only a value it did not ask for (Back, Forward, a link) replaces what is in the box.
+  const [asked, setAsked] = useState<{ q: string | undefined; byPause: boolean }>({ q: params.q, byPause: false });
   const blockedTerm = looksLikeIdentifier(values.q);
+  const apply = (v: FilterValues) => {
+    const next = { ...v, q: safeNameTerm(v.q) };
+    setAsked({ q: next.q, byPause: false });
+    onApply(next, false);
+  };
 
-  // Back and Forward change the URL's suspect text: show it (adjusting state while rendering, not in an effect).
+  // Adjusting state while rendering, not in an effect: Back and Forward show the URL's suspect text.
   const [seenQ, setSeenQ] = useState(params.q);
   if (params.q !== seenQ) {
     setSeenQ(params.q);
-    if (params.q !== safeNameTerm(values.q)) setValues((v) => ({ ...v, q: params.q }));
+    if (params.q !== asked.q) {
+      setAsked({ q: params.q, byPause: false });
+      setValues((v) => ({ ...v, q: params.q }));
+    }
   }
 
-  // A pause in typing applies the suspect text alone; the other filters wait for Search.
+  // A pause in typing applies the suspect text alone; the other filters wait for Search. The first pause of a burst
+  // adds a history entry and the later ones replace it, so Back returns to the list before the search, not to each
+  // partial name.
   useEffect(() => {
     const q = safeNameTerm(values.q);
-    if (q === params.q || blockedTerm) return;
-    const timer = window.setTimeout(
-      () => onApply({ q, status: params.status, from: params.from, to: params.to }),
-      typingPauseMs,
-    );
+    if (q === asked.q || blockedTerm) return;
+    const timer = window.setTimeout(() => {
+      setAsked({ q, byPause: true });
+      onApply({ q, status: params.status, from: params.from, to: params.to }, asked.byPause);
+    }, typingPauseMs);
     return () => window.clearTimeout(timer);
     // Only the typed text restarts the pause: onApply is a new function on every render of the list.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [values.q, params.q, blockedTerm]);
+  }, [values.q, asked.q, blockedTerm]);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -228,7 +248,8 @@ function Filters({ params, onApply }: { params: ArrestListParams; onApply: (f: F
   const clear = () => {
     const empty = { q: undefined, status: undefined, from: undefined, to: undefined };
     setValues(empty);
-    onApply(empty);
+    setAsked({ q: undefined, byPause: false });
+    onApply(empty, false);
   };
   return (
     <form role="search" aria-label="Filter arrests" className={styles.filters} onSubmit={submit}>

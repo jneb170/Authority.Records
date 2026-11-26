@@ -55,7 +55,12 @@ import styles from './arrests.module.css';
 const formId = 'arrest';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** The statuses in which the arrest can be locked and saved; the server refuses both once it is closed or archived. */
+/**
+ * The statuses in which the arrest can be locked and saved; the server refuses both once it is closed or archived
+ * (`record.closed.lock`, `record.closed.modify`). DefaultAuthorizationPolicy would allow a closed record to a context
+ * with CanOverrideLocks or CanModifyClosedRecords, which nothing grants a user today; if that changes, the API should
+ * say which actions it allows (Documents/specs/web-arrests.md, "API gaps").
+ */
 const editableStatuses = ['Draft', 'Open'];
 
 export function ArrestScreen({ id, modify }: { id: string; modify?: boolean | undefined }) {
@@ -165,11 +170,17 @@ function ArrestEditor({
     }
   }, [defaults, formState.isDirty, reset, arrest.nameId]);
 
-  // Renew the lock on input, as the Blazor page does on activity.
+  // Renew the lock on input, as the Blazor page does on activity. A typed time drops the choice made for the time
+  // before it, so a repeated hour is answered for the time it belongs to and an old choice never overrides the
+  // agency's setting.
   useEffect(() => {
-    const subscription = watch(() => lock.noteActivity());
+    const subscription = watch((_, { name, type }) => {
+      lock.noteActivity();
+      if (name === 'arrestedAt' && type === 'change')
+        form.setValue('arrestedAtChoice', undefined, { shouldDirty: true });
+    });
     return () => subscription.unsubscribe();
-  }, [watch, lock]);
+  }, [watch, lock, form]);
 
   // Mirrors [RequiresPermission(arrest.write)] on the lock and save commands, and the server's refusal to lock or save
   // a closed or archived arrest. An arrest with no linked name cannot be saved (NameId is required).
@@ -510,7 +521,7 @@ function ArrestEditor({
               isReadOnly={!editing}
               loaded={defaults}
               snapshot={snapshot}
-              arrestedOn={arrest.arrestedAt}
+              arrestedOn={typed && resolveLocal(typed, zone) ? typed : arrest.arrestedAt}
               name={{ id: arrest.nameId, recordNumber: arrest.nameRecordNumber }}
               lastCopied={lastCopied}
             />
