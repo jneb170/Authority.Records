@@ -1,6 +1,6 @@
 // The incident list: filters, sort and page live in the URL (routes.tsx), the server filters, sorts and pages
 // (GET /api/v1/incidents, as the Blazor IncidentList does since #130), and each row opens the incident.
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { Plus, Search, X } from 'lucide-react';
@@ -39,6 +39,16 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
   const current = useQuery({ ...incidentListQuery(params), enabled: !deleted });
   const removed = useQuery({ ...deletedIncidentListQuery(params), enabled: deleted });
   const { data, error, isFetching } = deleted ? removed : current;
+
+  // The filter form is remounted only when the URL's filters change from outside it (Back, Forward, a link), so it shows
+  // the filters of the list they restore; its own Search keeps it mounted, and the keyboard focus stays where it was.
+  const filtersJson = filterKey(params);
+  const applied = useRef<string | null>(null);
+  const [formKey, setFormKey] = useState(filtersJson);
+  useEffect(() => {
+    if (filtersJson !== applied.current) setFormKey(filtersJson);
+    applied.current = null;
+  }, [filtersJson]);
 
   const update = (change: Partial<IncidentListParams>) => void navigate({ search: (prev) => ({ ...prev, ...change }) });
 
@@ -135,11 +145,13 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
           )}
         </p>
       )}
-      {/* Keyed on the URL's filters, so Back and Forward show the filters of the list they restore. */}
       <Filters
-        key={JSON.stringify([params.q, params.status, params.from, params.to])}
+        key={formKey}
         params={params}
-        onApply={(f) => update({ ...f, page: 1 })}
+        onApply={(f) => {
+          applied.current = filterKey(f);
+          update({ ...f, page: 1 });
+        }}
       />
       {error ? (
         <ProblemMessage error={error} action="Could not load incidents" />
@@ -178,6 +190,11 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
   );
 }
 
+/** The filters as one value, blank and absent alike, to tell the form's own search from outside navigation. */
+function filterKey(p: Pick<IncidentListParams, 'q' | 'status' | 'from' | 'to'>) {
+  return JSON.stringify([p.q || null, p.status || null, p.from || null, p.to || null]);
+}
+
 function hasFilters(p: IncidentListParams) {
   return Boolean(p.q || p.status || p.from || p.to);
 }
@@ -196,15 +213,19 @@ function Filters({ params, onApply }: { params: IncidentListParams; onApply: (f:
     event.preventDefault();
     onApply(values);
   };
+  const searchBox = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const clear = () => {
     const empty = { q: undefined, status: undefined, from: undefined, to: undefined };
     setValues(empty);
     onApply(empty);
+    // Clear disappears once nothing is filtered: put the focus back at the start of the form, not on the page.
+    searchBox.current?.focus();
   };
   return (
     <form role="search" aria-label="Filter incidents" className={styles.filters} onSubmit={submit}>
       <TextField
         label="Incident # contains"
+        inputRef={searchBox}
         type="search"
         value={values.q ?? ''}
         onChange={(q) => setValues((v) => ({ ...v, q }))}

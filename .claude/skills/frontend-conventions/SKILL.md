@@ -82,6 +82,10 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 - **List state lives in the URL**: filters, sort, page and page size are search parameters validated by a Zod schema
   in which every value is optional and a bad value falls back to its default (`listSearch` and `withDefaults` in
   `routes.tsx`). A list can be bookmarked, shared and restored with Back.
+- **A filter form keeps its focus.** Do not key it on the URL's filters: every search would remount it and drop the
+  keyboard focus to the page. Remount it only when the filters change from outside it (Back, Forward, a link), and
+  after Clear put the focus back in the form (`formKey` and `filterKey` in
+  `web/src/features/incidents/IncidentListScreen.tsx`, tested in `IncidentListScreen.test.tsx`).
 - **Rows link to the record** with `DataTable`'s `rowHref` (full `/app/...` path); links to a Blazor page are plain
   `<a href>` (a full page load with the same cookie), as in `IncidentScreen.tsx`'s "Open in the classic view".
 - **Focus after navigation** moves to the page's `h1` (`web/src/layout/focusHeading.ts`, used by
