@@ -29,6 +29,7 @@ import {
   incidentKeys,
   incidentLockRoutes,
   incidentQuery,
+  incidentReviewQuery,
   saveIncident,
   type Incident,
 } from './api';
@@ -258,7 +259,9 @@ function IncidentEditor({
       )();
     });
 
-  const approval = incidentApproval(settings);
+  // Whether the agency requires approval now: the report's review says (review/approval.ts). A deleted report has none.
+  const { data: review } = useQuery({ ...incidentReviewQuery(incident.id), enabled: !incident.isDeleted });
+  const approval = incidentApproval(review);
   const actions = lifecycleActions(incident, user, editing, heldByOther, approval);
   const readinessRef = useRef<HTMLDivElement>(null);
   const doneRef = useRef<HTMLDivElement>(null);
@@ -344,7 +347,7 @@ function IncidentEditor({
           </StatusMessage>
         </div>
       )}
-      <StateBanners incident={incident} zone={zone} clock={clock} approval={approval} />
+      <StateBanners incident={incident} zone={zone} clock={clock} approval={approval} review={review} />
       {/* Deleted, voided, closed and archived reports already say so in StateBanners. */}
       {!canEdit &&
         !incident.isLocked &&

@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react';
-import type { Incident } from './api';
+import type { Incident, IncidentReview } from './api';
 import type { ApprovalPolicy } from './review/approval';
 import { StateBanners } from './StateBanners';
 
@@ -13,25 +13,33 @@ const incident = (over: Partial<Incident> = {}) =>
     reviewStatus: 'NotSubmitted',
     ...over,
   }) as Incident;
-const show = (i: Incident, approval: ApprovalPolicy) =>
-  render(<StateBanners incident={i} zone="America/Chicago" clock="24h" approval={approval} />);
+const review = (canApproveNow: boolean) => ({ approvalRequired: true, actions: { canApproveNow } }) as IncidentReview;
+const show = (i: Incident, approval: ApprovalPolicy, r?: IncidentReview) =>
+  render(<StateBanners incident={i} zone="America/Chicago" clock="24h" approval={approval} review={r} />);
 
 describe('review banners say only what the agency setting makes true', () => {
-  it('tells a draft it needs approval only where approval is required', () => {
-    show(incident(), 'required');
+  it('tells a draft it needs approval where approval is required, and that submitting is still to come', () => {
+    show(incident(), 'required', review(false));
     expect(screen.getByText('Needs approval')).toBeInTheDocument();
+    expect(screen.getByText(/still to come/)).toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 
-  it('names both ways forward while the setting is unknown, and links to the classic view', () => {
-    show(incident(), 'unknown');
-    expect(screen.queryByText('Needs approval')).not.toBeInTheDocument();
-    expect(screen.getByText(/Where review is off, open it there/)).toBeInTheDocument();
+  it('sends an author who may approve their own reports to the classic Open, which approves and opens it', () => {
+    show(incident(), 'required', review(true));
     expect(screen.getByRole('link', { name: 'the classic view' })).toHaveAttribute('href', '/incidents/2026-000001');
+    expect(screen.queryByText(/still to come/)).not.toBeInTheDocument();
   });
 
-  it('shows no review banner on a draft where review is off', () => {
-    const { container } = show(incident(), 'off');
-    expect(container).toBeEmptyDOMElement();
+  it('shows no review banner on a draft where review is off, or before the review answers', () => {
+    expect(show(incident(), 'off').container).toBeEmptyDOMElement();
+    expect(show(incident(), 'unknown').container).toBeEmptyDOMElement();
+  });
+
+  it('promises no review screen that does not exist on a report waiting for review', () => {
+    show(incident({ reviewStatus: 'Pending' }), 'required', review(false));
+    expect(screen.getByText('Waiting for review')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 
   it('says a reopened report needs approval again only where it does', () => {

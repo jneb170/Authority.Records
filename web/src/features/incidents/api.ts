@@ -44,10 +44,23 @@ export const incidentKeys = {
   detail: (id: string) => ['incidents', 'detail', id] as const,
   charges: (id: string) => ['incidents', 'detail', id, 'charges'] as const,
   readiness: (id: string) => ['incidents', 'detail', id, 'readiness'] as const,
+  review: (id: string) => ['incidents', 'detail', id, 'review'] as const,
   deleted: (params: IncidentListParams) => ['incidents', 'deleted', params] as const,
 };
 
 export type IncidentReadiness = components['schemas']['IncidentReadinessDto'];
+export type IncidentReview = components['schemas']['IncidentReviewDto'];
+
+/**
+ * Where the report stands in review and whether the agency requires approval now (GET /incidents/{id}/review, 1.1).
+ * The editor reads `approvalRequired` from it (review/approval.ts); 1.1's screens read the rest.
+ */
+export const incidentReviewQuery = (id: string) =>
+  queryOptions({
+    queryKey: incidentKeys.review(id),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/incidents/{id}/review', { signal, params: { path: { id } } })),
+  });
 export type PossibleDuplicate = components['schemas']['PossibleDuplicateIncidentDto'];
 export type PossibleDuplicatesRequest = components['schemas']['PossibleDuplicateIncidentsRequest'];
 

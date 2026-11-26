@@ -2,11 +2,11 @@
 // restored), voided (when and why), closed, archived, reopened (when and why), and where the report stands in review
 // (1.1). Who did it is named once the API answers users' display names (Documents/specs/web-incidents.md, "What the
 // API cannot do yet"). The review banners say only what is true under the agency's approval setting, and while the
-// API cannot say what that is (review/approval.ts), what is true either way; submitting, and opening a draft where
-// review is off, happen in the classic view until 1.1's screens arrive.
+// review has not answered yet (review/approval.ts), only what is true either way. Submitting, approving and returning
+// are 1.1's screens (review/ReviewSlot.tsx).
 import { StatusMessage } from '../../components/StatusMessage';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
-import type { Incident } from './api';
+import type { Incident, IncidentReview } from './api';
 import type { ApprovalPolicy } from './review/approval';
 
 export function StateBanners({
@@ -14,11 +14,15 @@ export function StateBanners({
   zone,
   clock,
   approval = 'unknown',
+  review,
 }: {
   incident: Incident;
   zone: string;
   clock: string;
+  /** Whether the agency requires approval now (review/approval.ts); `unknown` shows only what is true either way. */
   approval?: ApprovalPolicy;
+  /** The report's review, for what this user may do in it. */
+  review?: IncidentReview;
 }) {
   const when = (utc: string | null | undefined) => (utc ? formatInstant(utcInstant(utc), zone, clock) : undefined);
   if (incident.isDeleted)
@@ -47,45 +51,44 @@ export function StateBanners({
         Archived reports are final and cannot be reopened or changed.
       </StatusMessage>
     );
-  const classic = <a href={`/incidents/${incident.recordNumber}`}>the classic view</a>;
+  // The classic page's Open approves a draft in one step for an author who may approve their own reports
+  // (IncidentService.OpenAsync), until 1.1's screens offer that here (review/ReviewSlot.tsx).
+  const selfApprove = incident.status === 'Draft' && review?.actions.canApproveNow === true && (
+    <>
+      {' '}
+      You may approve your own reports: Open in <a href={`/incidents/${incident.recordNumber}`}>
+        the classic view
+      </a>{' '}
+      approves and opens it.
+    </>
+  );
   if (incident.reviewStatus === 'Pending')
     return (
       <StatusMessage kind="info" title="Waiting for review">
-        This report is read only until a reviewer approves it or returns it with comments. Review it in {classic}.
+        This report is read only until a reviewer approves it or returns it with comments.
       </StatusMessage>
     );
   if (incident.reviewStatus === 'Returned')
     return (
       <StatusMessage kind="warning" title="Returned for changes">
-        A reviewer returned this report. Read their comments in {classic}
         {approval === 'off'
-          ? '.'
-          : approval === 'required'
-            ? ' and submit it again there.'
-            : ', and submit it again there where your agency reviews reports.'}
+          ? 'A reviewer returned this report before your agency turned review off; it no longer needs approval.'
+          : 'A reviewer returned this report for changes.'}
+        {approval === 'required' && selfApprove}
       </StatusMessage>
     );
   if (incident.status === 'Draft' && incident.reviewStatus === 'NotSubmitted' && approval === 'required')
     return (
       <StatusMessage kind="info" title="Needs approval">
-        Your agency opens a report when a reviewer approves it. Submit it for review in {classic}.
+        Your agency opens a report when a reviewer approves it.
+        {selfApprove || ' Submitting a report for review is still to come on these screens.'}
       </StatusMessage>
     );
-  if (incident.status === 'Draft' && incident.reviewStatus === 'NotSubmitted' && approval === 'unknown')
+  if (incident.status === 'Open' && incident.reviewStatus === 'Reopened' && approval === 'required')
     return (
-      <StatusMessage kind="info" title="Draft report">
-        Where your agency reviews reports, a reviewer&rsquo;s approval opens this one: submit it for review in {classic}
-        . Where review is off, open it there.
-      </StatusMessage>
-    );
-  if (incident.status === 'Open' && incident.reviewStatus === 'Reopened' && approval !== 'off')
-    return (
-      <StatusMessage kind="info" title={approval === 'required' ? 'Reopened: needs approval again' : 'Reopened report'}>
-        {incident.reopenReason ? `Reason: ${sentence(incident.reopenReason)} ` : ''}
-        {approval === 'required'
-          ? 'It is closed again once a reviewer approves it. Submit it for review in '
-          : 'Where your agency reviews reports, it is closed again once a reviewer approves it: submit it for review in '}
-        {classic}.
+      <StatusMessage kind="info" title="Reopened: needs approval again">
+        {incident.reopenReason ? `Reason: ${sentence(incident.reopenReason)} ` : ''}It closes again once a reviewer
+        approves it.
       </StatusMessage>
     );
   if (incident.reopenedAtUtc)
