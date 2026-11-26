@@ -157,21 +157,31 @@ public sealed class DriversLicenseScanPanelTests
         }
     }
 
-    /// <summary>Each read waits until the test completes it, so the test decides the order reads finish in.</summary>
+    /// <summary>
+    /// Each read waits until the test completes it, so the test decides the order reads finish in. The panel
+    /// reaches <see cref="ReadAsync"/> when the renderer's dispatcher runs it, which can be after the test has
+    /// already called <see cref="Complete"/>; both sides therefore get-or-add the same source, so the order
+    /// they arrive in cannot matter.
+    /// </summary>
     private sealed class ControlledScanService : IDriversLicenseScanService
     {
         private readonly Dictionary<string, TaskCompletionSource<DriversLicenseScanDto>> _reads = [];
 
-        public Task<DriversLicenseScanDto> ReadAsync(string? payload)
+        private TaskCompletionSource<DriversLicenseScanDto> ReadFor(string payload)
         {
-            var read = new TaskCompletionSource<DriversLicenseScanDto>(TaskCreationOptions.RunContinuationsAsynchronously);
-            _reads[payload!] = read;
-            return read.Task;
+            lock (_reads)
+            {
+                if (!_reads.TryGetValue(payload, out var read))
+                    _reads[payload] = read = new TaskCompletionSource<DriversLicenseScanDto>(TaskCreationOptions.RunContinuationsAsynchronously);
+                return read;
+            }
         }
 
-        public void Complete(string payload, DriversLicenseScanDto result) => _reads[payload].SetResult(result);
+        public Task<DriversLicenseScanDto> ReadAsync(string? payload) => ReadFor(payload!).Task;
 
-        public void Fail(string payload, Exception ex) => _reads[payload].SetException(ex);
+        public void Complete(string payload, DriversLicenseScanDto result) => ReadFor(payload).SetResult(result);
+
+        public void Fail(string payload, Exception ex) => ReadFor(payload).SetException(ex);
 
         public Task<AddLicenseAddressResult> AddAddressToNewNameAsync(long nameRecordNumber, DriversLicenseScanAddress address, DateTime? asOf) =>
             throw new NotSupportedException();

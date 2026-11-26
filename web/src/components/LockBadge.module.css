@@ -1,0 +1,17 @@
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0.125rem var(--space-2);
+  border-radius: var(--status-radius);
+  background: var(--lock-bg);
+  color: var(--lock-fg);
+  font-size: var(--font-size-100);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.badge svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
