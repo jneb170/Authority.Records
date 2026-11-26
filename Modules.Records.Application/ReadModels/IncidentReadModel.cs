@@ -44,6 +44,9 @@ public sealed class IncidentReadModel
     public DateTime? ReopenedAtUtc    { get; private set; }
     public Guid?     ReopenedByUserId { get; private set; }
 
+    /// <summary>Where the report stands in supervisor review (roadmap 1.1), one of <c>ReviewStatuses</c>.</summary>
+    public string ReviewStatus { get; private set; } = Modules.Records.Domain.Common.ReviewStatuses.NotRequired;
+
     private IncidentReadModel() { } // EF
 
     public static IncidentReadModel Create(
@@ -74,6 +77,16 @@ public sealed class IncidentReadModel
     }
 
     /// <summary>
+    /// The incident as the reader may see it: the counts of linked arrests and citations are 0 for a reader who
+    /// cannot read that record type (roadmap 1.3), so the list does not tell them what they cannot open.
+    /// </summary>
+    public IncidentDto ToDto(Abstractions.RecordAccess access) => ToDto() with
+    {
+        ArrestCount = access.CanReadArrests ? ArrestCount : 0,
+        CitationCount = access.CanReadCitations ? CitationCount : 0,
+    };
+
+    /// <summary>
     /// Maps this read model to a DTO. Only update here when adding/removing fields.
     /// Both query handlers call this — they never need changing for new fields.
     /// </summary>
@@ -88,7 +101,7 @@ public sealed class IncidentReadModel
         CreatedBy, ModifiedBy, CreatedAtUtc, UpdatedAtUtc, LocationId, OccurredOn,
         VoidReason, VoidedAtUtc, VoidedByUserId,
         ReopenReason, ReopenedAtUtc, ReopenedByUserId,
-        OccurredOnOffsetMinutes, TimeZoneId);
+        OccurredOnOffsetMinutes, TimeZoneId, ReviewStatus);
 
     public void ApplyDetailsChanged(IncidentDetails d) { 
         IncidentNum = d.IncidentNum; 
@@ -114,6 +127,9 @@ public sealed class IncidentReadModel
     }
 
     public void ApplyStatusChange(string status)           { Status = status; UpdatedAtUtc = DateTime.UtcNow; }
+
+    /// <summary>Copies the incident's review state (roadmap 1.1). Idempotent; not an edit, so <see cref="UpdatedAtUtc"/> stays.</summary>
+    public void ApplyReviewStatus(string reviewStatus) => ReviewStatus = reviewStatus;
     public void ApplyVoided(string reason, DateTime voidedAtUtc, Guid voidedByUserId)
     {
         Status         = nameof(RecordStatus.Voided);

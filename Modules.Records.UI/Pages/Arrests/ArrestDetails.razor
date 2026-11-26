@@ -971,7 +971,7 @@ else if (_arrest is not null)
                 _charges = await ChargeService.GetByArrestAsync(_arrestId);
 
                 if (_modifyMode)
-                    _allIncidents = await IncidentService.GetByJurisdictionAsync();
+                    _allIncidents = CurrentUser.HasPermission(Permissions.IncidentRead) ? await IncidentService.GetByJurisdictionAsync() : [];
 
                 // Resolve ArrestType label for read-only display
                 var setting = await PicklistService.GetSettingAsync(PicklistTypes.ArrestType);
@@ -1061,7 +1061,7 @@ else if (_arrest is not null)
             LoadAtTimeOfName(_arrest?.AtTimeOfName);
             _editSnapshot = ComputeEditSnapshot();
             StartLockTimer();
-            _allIncidents = await IncidentService.GetByJurisdictionAsync();   // the link picker, shown in modify mode
+            _allIncidents = CurrentUser.HasPermission(Permissions.IncidentRead) ? await IncidentService.GetByJurisdictionAsync() : [];   // the link picker, shown in modify mode
         }
         catch (Exception ex)
         {

@@ -23,6 +23,7 @@ using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Application.Incidents.Commands.CloseIncident;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
 using Modules.Records.Application.Incidents.Commands.OpenIncident;
+using Modules.Records.Application.Incidents.Review.Commands;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Locations.Commands.AcquireLocationLock;
@@ -97,6 +98,8 @@ internal static partial class DemoDataset
         {
             logger.LogWarning(ex, "Demo dataset: could not apply the demo agency configuration.");
         }
+
+        await ApplyDemoModulesSafelyAsync(sp, logger, switchOff: false);
 
         try
         {
@@ -189,29 +192,56 @@ internal static partial class DemoDataset
             // Databases seeded before citations had to carry a court, officer and appearance (issue #124).
             await CompleteSeededCitationsSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoNibrs.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
+            await ApplyDemoModulesSafelyAsync(sp, logger);
             return;
         }
 
-        var seeder = new Seeder(sp, db, logger);
-        await seeder.RunAsync();
-
-        // On a fresh database the configuration step above ran before any incidents existed.
+        // The hidden modules are switched off even if a seeding step throws, so the public demo never shows them.
         try
         {
-            await EnsureIncidentCounterAsync(db, jurisdictionId, agencyId);
+            var seeder = new Seeder(sp, db, logger);
+            await seeder.RunAsync();
+
+            // On a fresh database the configuration step above ran before any incidents existed.
+            try
+            {
+                await EnsureIncidentCounterAsync(db, jurisdictionId, agencyId);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Demo dataset: could not continue the incident number sequence.");
+            }
+
+            await EnsureCasesSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
+            await DemoNibrs.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
+
+            logger.LogInformation(
+                "Demo dataset seeded for agency {AgencyId}: {Locations} locations, {Names} names, {Incidents} incidents, {Arrests} arrests, {Citations} citations ({Failures} step(s) failed).",
+                agencyId, seeder.Locations.Count, seeder.Names.Count, seeder.Incidents.Count,
+                seeder.Arrests.Count, seeder.Citations.Count, seeder.Failures);
+        }
+        finally
+        {
+            await ApplyDemoModulesSafelyAsync(sp, logger);
+        }
+    }
+
+    // Modules hidden from the demo (roadmap 1.3). Switched off only after every seeding step, because a switched-off
+    // module takes its permissions from the demo admin too: seeding first keeps its records in the dataset, so removing
+    // the key brings the module back with its data. Before seeding (switchOff: false) only the modules no longer listed
+    // are switched back on. The keys were checked at start-up.
+    private static async Task ApplyDemoModulesSafelyAsync(IServiceProvider sp, ILogger logger, bool switchOff = true)
+    {
+        try
+        {
+            var disabled = DemoModules.Parse(sp.GetRequiredService<IConfiguration>()[DemoModules.ConfigKey]);
+            await DemoModules.ApplyAsync(sp.GetRequiredService<ISender>(), disabled, switchOff);
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Demo dataset: could not continue the incident number sequence.");
+            // An error, not a warning: a module meant to be hidden from the public demo is still showing.
+            logger.LogError(ex, "Demo dataset: could not apply {Key}; the modules it lists may still be showing.", DemoModules.ConfigKey);
         }
-
-        await EnsureCasesSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
-        await DemoNibrs.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
-
-        logger.LogInformation(
-            "Demo dataset seeded for agency {AgencyId}: {Locations} locations, {Names} names, {Incidents} incidents, {Arrests} arrests, {Citations} citations ({Failures} step(s) failed).",
-            agencyId, seeder.Locations.Count, seeder.Names.Count, seeder.Incidents.Count,
-            seeder.Arrests.Count, seeder.Citations.Count, seeder.Failures);
     }
 
     private static async Task EnsureCasesSafelyAsync(IServiceProvider sp, AppDbContext db, Guid jurisdictionId, Guid agencyId, ILogger logger)
@@ -260,6 +290,11 @@ internal static partial class DemoDataset
         (ConfigurationKeys.CaseFilingChecklistMode, CaseFilingChecklistModes.Warn),
         // The recommended default, written out so it shows on the demo agency's settings page.
         (ConfigurationKeys.IncidentRequiredFields, IncidentReportRequirements.DefaultValue),
+        // Report review (roadmap 1.1): the default report types, and self-approval because every demo visitor is
+        // a Supervisor working alone and could otherwise never open a report they wrote. The seeded submissions
+        // give a visitor someone else's reports to approve or return.
+        (ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.Default),
+        (ConfigurationKeys.ReportApprovalMode, ReportApprovalModes.SelfApproval),
     ];
 
     /// <summary>
@@ -344,9 +379,10 @@ internal static partial class DemoDataset
         DateTime Dob, int Height, int Weight, string Hair, string Eyes, string? Dl,
         string? HomeKey, string? Phone);
 
+    /// <param name="SubmitForReview">A draft submitted for supervisor review (roadmap 1.1), waiting for a visitor to approve or return it.</param>
     private sealed record IncidentSeed(
         string Key, string Num, string Cfs, string Summary, string PlaceKey, TimeSpan Ago,
-        string[] Charges, string Narrative, RecordStatus Status);
+        string[] Charges, string Narrative, RecordStatus Status, bool SubmitForReview = false);
 
     private sealed record ArrestSeed(
         string Key, string PersonKey, string IncidentKey, string PlaceKey, string ArrestType,
@@ -638,6 +674,23 @@ internal static partial class DemoDataset
             "The resident reported that a parcel the carrier's app showed as delivered at 1:12 PM was gone when she returned at 5:30 PM. The parcel held clothing worth about $45.\n\n" +
             "There are no cameras covering the breezeway and no neighbors were home. No suspect information. The resident was advised to report the loss to the seller.",
             RecordStatus.Open),
+
+        // Two finished reports waiting for supervisor review (roadmap 1.1), so "Awaiting my approval" has work
+        // for a visitor to approve or return. Last in the list, so the other seeds keep their record numbers.
+        new("graffiti", "26-004590", "CFS-26-019120",
+            "Criminal mischief: spray-painted graffiti on the restroom building at Haggard Park, discovered by parks staff.",
+            "park", Days(1) + Hours(6), [],
+            "Parks maintenance staff reported fresh spray paint on the north and east walls of the restroom building at Haggard Park, 901 E 15th St. " +
+            "I (Ofc. M. Chen #231) photographed the tags, about 12 sq ft in black and silver paint. Parks estimates cleanup at $350.\n\n" +
+            "No witnesses. The tags match two others reported downtown this month; photos were sent to the gang unit for comparison.",
+            RecordStatus.Draft, SubmitForReview: true),
+
+        new("lost-wallet", "26-004593", "CFS-26-019131",
+            "Found property: a wallet with identification turned in at Harrington Library and returned to its owner.",
+            "library", Hours(20), [],
+            "Library staff turned in a brown leather wallet found in the reading room. It held a Texas driver licence, two bank cards and $23 in cash. " +
+            "I (Ofc. J. Ramirez #214) contacted the owner by phone using the address on the licence; she collected the wallet at the front desk and confirmed nothing was missing.",
+            RecordStatus.Draft, SubmitForReview: true),
     ];
 
     private static readonly ArrestSeed[] ArrestSeeds =
@@ -1033,12 +1086,20 @@ internal static partial class DemoDataset
                 await Step($"close arrest {s.Key}", () => _sender.Send(new CloseArrestCommand(id)));
             }
 
+            // The demo agency reviews incident reports and allows self-approval (roadmap 1.1), so a seeded report
+            // is opened by submitting and approving it in one action; two drafts wait for a visitor's review.
             foreach (var s in IncidentSeeds.Where(i => Incidents.ContainsKey(i.Key) && i.Status != RecordStatus.Draft))
             {
                 var id = Incidents[s.Key].Id;
-                await Step($"open incident {s.Key}", () => _sender.Send(new OpenIncidentCommand(id)));
+                await Step($"approve incident {s.Key}", () => _sender.Send(new SubmitIncidentForReviewCommand(id, ApproveNow: true)));
                 if (s.Status == RecordStatus.Closed)
                     await Step($"close incident {s.Key}", () => _sender.Send(new CloseIncidentCommand(id)));
+            }
+
+            foreach (var s in IncidentSeeds.Where(i => Incidents.ContainsKey(i.Key) && i.SubmitForReview))
+            {
+                var id = Incidents[s.Key].Id;
+                await Step($"submit incident {s.Key}", () => _sender.Send(new SubmitIncidentForReviewCommand(id)));
             }
         }
 

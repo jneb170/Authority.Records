@@ -401,6 +401,12 @@ public sealed class CalendarDateJsonConverter : JsonConverter<DateTime?>
     }
 }
 
+/// <summary>Body of <c>PUT /api/v1/modules/{key}</c>. <paramref name="ExpectedVersion"/> is the version the list returned.</summary>
+public sealed record SetAgencyModuleRequest(bool Enabled, long ExpectedVersion);
+
+/// <summary>The module's version after the change, for the next change.</summary>
+public sealed record SetAgencyModuleResponse(string Key, long Version);
+
 /// <summary>
 /// Reads a time as the arrest and citation screens enter it: the time on the clock (<c>2026-11-26T14:30:00</c>, with or
 /// without seconds, or a date alone), read in the zone named beside it (<c>entryTimeZoneId</c>, else the agency's).

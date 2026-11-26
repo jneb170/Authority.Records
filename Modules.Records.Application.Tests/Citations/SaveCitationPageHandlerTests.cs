@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Citations.Commands.SaveCitationPage;
 using Modules.Records.Application.DTOs;
@@ -49,6 +50,8 @@ public sealed class SaveCitationPageHandlerTests
         var defendantNameId = Guid.NewGuid();
 
         var tenantProvider = new TestTenantProvider(jurisdictionId, agencyId, userId);
+
+        db.Access = RecordAccess.AllOf(agencyId);
         var modificationContext = new UserModificationContext(userId);
         var handler = new SaveCitationPageHandler(db, tenantProvider, modificationContext);
 

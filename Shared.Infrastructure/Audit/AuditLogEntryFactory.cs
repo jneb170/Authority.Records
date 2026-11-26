@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
@@ -201,6 +202,26 @@ internal static class AuditLogEntryFactory
                 $"Incident voided (was {voided.PreviousStatus}). Reason: {voided.Reason}");
         }
 
+        // Supervisor review (roadmap 1.1). No comments or notes: they stay on the report, for its authors and reviewers.
+        switch (domainEvent)
+        {
+            case IncidentReviewSubmittedDomainEvent submitted:
+                return new AuditLogMetadata("Information", "Incident", "ReviewSubmitted",
+                    $"Submitted for review (NIBRS: {submitted.NibrsErrorCount} errors, {submitted.NibrsWarningCount} warnings).");
+            case IncidentReviewWithdrawnDomainEvent withdrawn:
+                return new AuditLogMetadata("Information", "Incident", "ReviewWithdrawn",
+                    withdrawn.OnVoid ? "Submission for review withdrawn when the report was voided." : "Submission for review withdrawn.");
+            case IncidentReviewApprovedDomainEvent approved:
+                var what = approved.IsSelfApproval ? "Self-approved" : "Approved";
+                var opened = approved.OpenedReport ? " and opened" : string.Empty;
+                var nibrsNote = approved.NibrsErrorCount > 0 ? $" with {approved.NibrsErrorCount} NIBRS error(s)" : string.Empty;
+                return new AuditLogMetadata(approved.IsSelfApproval ? "Warning" : "Information", "Incident", "ReviewApproved",
+                    $"{what}{opened}{nibrsNote}.");
+            case IncidentReviewReturnedDomainEvent:
+                return new AuditLogMetadata("Information", "Incident", "ReviewReturned",
+                    "Returned to the author with comments.");
+        }
+
         // The court appearance and the earlier-hearing demand live on the offense details, which raise no events of
         // their own (#219): the message names the old and new values of both, so the log alone shows how the appearance
         // time and the demand changed. The other offense details (the court location among them) are not covered.
@@ -242,6 +263,14 @@ internal static class AuditLogEntryFactory
             var reset = role.FollowsDefault ? " It now follows the default." : "";
             return new AuditLogMetadata("Warning", "Role", "PermissionsChanged",
                 Truncate($"Role {role.RoleName} changed: {change}.{reset}", AuditMessageMaxLength));
+        }
+
+        // A module switched on or off names it, so the log shows when a whole area appeared or disappeared (1.3).
+        if (domainEvent is AgencyModuleChangedDomainEvent module)
+        {
+            var name = ModuleCatalog.Find(module.ModuleKey)?.Name ?? module.ModuleKey;
+            return new AuditLogMetadata("Warning", "Module", module.IsEnabled ? "SwitchedOn" : "SwitchedOff",
+                $"Module {name} switched {(module.IsEnabled ? "on" : "off")}.");
         }
 
         if (domainEvent is PicklistCodeTableImportedDomainEvent imported)

@@ -38,7 +38,20 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
         if (target.Id == request.FromNameId)
             throw new DomainException("name.link.same", "That record already points at that name.");
 
-        // The agency filter stays on: a reviewer moves their own agency's records only.
+        // The agency filter stays on: a reviewer moves their own agency's records only, and only records of a type
+        // they can read (roadmap 1.3): a switched-off module's records are not moved through the name index.
+        var access = _db.Access;
+        var readable = request.RecordType switch
+        {
+            NameLinkRecordTypes.Arrest => access.CanReadArrests,
+            NameLinkRecordTypes.Citation => access.CanReadCitations,
+            NameLinkRecordTypes.CaseFiling => access.CanReadCases,
+            NameLinkRecordTypes.IncidentVictim or NameLinkRecordTypes.IncidentOffender => access.CanReadIncidents,
+            _ => true, // involvements check their report below
+        };
+        if (!readable)
+            throw NotFound();
+
         switch (request.RecordType)
         {
             case NameLinkRecordTypes.Arrest:
@@ -71,6 +84,9 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                         target.Id, involvement.RoleId, cancellationToken))
                     throw new DomainException("name.link.duplicate", "The report already lists that name in this role.");
                 involvement.MoveToName(request.FromNameId, target.Id, null, reason, userId);
+                // Moving the link to another name is allowed on a report waiting for review; a move that changes
+                // the report's descriptors is refused by the incident itself (1.1).
+                _db.ExemptNextSaveFromReviewFreeze(ReviewFreezeExemptions.NameMerge);
                 await InvolvementRules.SaveAsync(_db, cancellationToken);
                 break;
 
@@ -83,6 +99,7 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                     victimIncident.Victims.Where(v => v.Id != request.RecordId).Select(v => v.NameId),
                     "That person is already a victim on this incident.", cancellationToken);
                 victimIncident.MoveVictimNameLink(request.RecordId, request.FromNameId, target.Id, victimFrom, victimTo, reason, _modificationContext, lockTimeout);
+                ExemptUnlessReportChanged(victimIncident);
                 await _db.SaveChangesAsync(cancellationToken);
                 break;
 
@@ -95,6 +112,7 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                     offenderIncident.Offenders.Where(o => o.Id != request.RecordId).Select(o => o.NameId),
                     "That person is already an offender on this incident.", cancellationToken);
                 offenderIncident.MoveOffenderNameLink(request.RecordId, request.FromNameId, target.Id, offenderFrom, offenderTo, reason, _modificationContext, lockTimeout);
+                ExemptUnlessReportChanged(offenderIncident);
                 await _db.SaveChangesAsync(cancellationToken);
                 break;
 
@@ -103,6 +121,17 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
         }
 
         return new RelinkNameRecordResult(target.RecordNumber);
+    }
+
+    /// <summary>
+    /// Moving a victim or offender link to another name is allowed on a report waiting for review (1.1). A move
+    /// that also changes the report's age, sex, race or ethnicity is refused by the incident itself while it waits,
+    /// and otherwise is a change to what the report says, so it is not exempt: the user becomes one of its authors.
+    /// </summary>
+    private void ExemptUnlessReportChanged(Incident incident)
+    {
+        if (!incident.DomainEvents.Any(e => e is Domain.DomainEvents.IncidentNibrsSegmentChangedDomainEvent))
+            _db.ExemptNextSaveFromReviewFreeze(ReviewFreezeExemptions.NameMerge);
     }
 
     /// <summary>

@@ -33,7 +33,9 @@ public sealed record IncidentDto(
     // #134 step 4: OccurredOn's offset when it was entered and the zone the incident keeps. Null on an incident the
     // startup backfill has not reached; the screen then shows it in the agency's zone.
     short?          OccurredOnOffsetMinutes = null,
-    string?         OccurredOnTimeZoneId = null)
+    string?         OccurredOnTimeZoneId = null,
+    // Roadmap 1.1: where the report stands in supervisor review (ReviewStatuses).
+    string          ReviewStatus = Modules.Records.Domain.Common.ReviewStatuses.NotRequired)
 {
     /// <summary>
     /// The record's content version (1.25 PR 5), to send back as <c>expectedVersion</c> with a save; a save over a

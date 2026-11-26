@@ -33,7 +33,10 @@ public sealed class ReopenIncidentHandler : IRequestHandler<ReopenIncidentComman
 
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(
             _dbContext, _tenantProvider.GetAgencyId(), cancellationToken);
-        incident.Reopen(request.Reason, _modificationContext, lockTimeout);
+        // Where incident reports need approval, the reopened report is approved again before it closes (1.1).
+        var review = await Incidents.Review.IncidentReviewSupport.GetPolicyAsync(
+            _dbContext, incident.AgencyId, Domain.Common.ReportApprovalTypes.Incident, cancellationToken);
+        incident.Reopen(request.Reason, _modificationContext, lockTimeout, review.ApprovalRequired);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

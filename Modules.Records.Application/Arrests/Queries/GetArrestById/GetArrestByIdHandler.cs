@@ -22,7 +22,7 @@ public sealed class GetArrestByIdHandler : IRequestHandler<GetArrestByIdQuery, A
     {
         var rm = await _dbContext.ArrestReadModels
             .AsNoTracking()
-            .WhereAgencyScoped(_tenantProvider.GetAgencyId())
+            .WhereVisibleTo(_dbContext.Access)
             .FirstOrDefaultAsync(a => a.Id == request.ArrestId, cancellationToken);
 
         if (rm is null)

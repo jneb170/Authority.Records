@@ -1,3 +1,6 @@
+using Modules.Records.Application.Arrests.Queries.GetArrestById;
+using Modules.Records.Application.Arrests.Commands.UpdateArrestDetails;
+using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
@@ -88,6 +91,75 @@ public sealed partial class CaseManagementFlowTests
             [new FilingChargeInput(s.ChargeId, 2)], refiles));
 
     private async Task<CaseFilingsDto> FilingsAsync(Guid caseId) => (await Send(new GetCaseFilingsQuery(caseId)))!;
+
+    [Fact]
+    public async Task A_reader_who_cannot_read_arrests_is_not_told_of_them_in_To_file_nor_given_a_packet_without_one()
+    {
+        var s = await FilingSetupAsync();
+
+        // An agency can take arrest.read from a role (roadmap 1.3). The arrest waiting to be filed is then not the
+        // reader's to see, so it puts nothing in their "To file" queue or its count.
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        _actor.Withheld = [Permissions.ArrestRead];
+        Assert.Empty(await Send(new GetCasesQuery(CaseQueue.Filing)));
+        Assert.Equal(0, (await Send(new GetCaseQueueCountsQuery())).ToFile);
+
+        // A draft is the case's own, so the case is listed, without the custody clock that runs from the arrest.
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var filingId = await StartFilingAsync(s);
+        _actor.Withheld = [Permissions.ArrestRead];
+        var row = Assert.Single(await Send(new GetCasesQuery(CaseQueue.Filing)));
+        Assert.Equal((1, (DateTime?)null, (DateTime?)null, (int?)null, false),
+            (row.FilingDraftCount, row.UnfiledArrestAtUtc, row.FilingInCustodySinceUtc, row.DaysInCustodyUnfiled, row.IsInCustodyFilingOverdue));
+        var hidden = Assert.Single((await FilingsAsync(s.CaseId)).Filings);
+        Assert.Equal(((int?)null, (Guid?)null, true), (hidden.DaysInCustody, hidden.ArrestId, hidden.NamesHiddenArrest));
+
+        // Filing stores the packet the prosecutor is given: it is refused rather than built without the arrest it names.
+        // Nor can the draft be changed (dropping its arrest) or discarded (to start one without it) by this reader.
+        Assert.Equal(CaseFilingSupport.HiddenArrest, (await Assert.ThrowsAsync<InvalidOperationException>(
+            () => Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0413")))).Message);
+        Assert.Equal(CaseFilingSupport.HiddenArrest, (await Assert.ThrowsAsync<InvalidOperationException>(
+            () => Send(new UpdateCaseFilingCommand(filingId, s.DefendantId, null, s.OfficeId, CaseFilings.InCustody,
+                [new FilingChargeInput(s.ChargeId, 2)])))).Message);
+        Assert.Equal(CaseFilingSupport.HiddenArrest, (await Assert.ThrowsAsync<InvalidOperationException>(
+            () => Send(new DiscardCaseFilingCommand(filingId)))).Message);
+
+        _actor.Withheld = [];
+        var kept = Assert.Single((await FilingsAsync(s.CaseId)).Filings);
+        Assert.Equal((CaseFilings.Draft, (Guid?)s.ArrestId, false), (kept.Status, kept.ArrestId, kept.NamesHiddenArrest));
+    }
+
+    [Fact]
+    public async Task A_reader_who_cannot_read_incidents_is_not_shown_the_arrests_incident_and_saving_keeps_it()
+    {
+        var s = await FilingSetupAsync();
+        var (other, _) = await AssignedCaseAsync(DetectiveA);
+
+        // Roadmap 1.3: the arrest page shows no incident to this reader, so the save it sends names none. The arrest
+        // keeps its primary incident, and linking another is refused.
+        ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
+        _actor.Withheld = [Permissions.IncidentRead];
+        var arrest = (await Send(new GetArrestByIdQuery(s.ArrestId)))!;
+        Assert.Equal(((Guid?)null, (long?)null), (arrest.PrimaryIncidentId, arrest.PrimaryIncidentRecordNumber));
+
+        await Send(new AcquireArrestLockCommand(s.ArrestId));
+        await Send(new UpdateArrestDetailsCommand(s.ArrestId, s.DefendantId, arrest.ArrestedAt, null, arrest.ArrestNum));
+        await using (var db = CreateDb())
+            Assert.Equal(s.Incident.Id, (await db.Arrests.SingleAsync(a => a.Id == s.ArrestId)).PrimaryIncidentId);
+
+        // Another incident sent by this reader is ignored: the arrest keeps the one it has.
+        await Send(new UpdateArrestDetailsCommand(
+            s.ArrestId, s.DefendantId, arrest.ArrestedAt, null, arrest.ArrestNum, PrimaryIncidentId: other.Id));
+        await using (var db = CreateDb())
+            Assert.Equal(s.Incident.Id, (await db.Arrests.SingleAsync(a => a.Id == s.ArrestId)).PrimaryIncidentId);
+
+        // A reader who can read incidents moves it.
+        _actor.Withheld = [];
+        await Send(new UpdateArrestDetailsCommand(
+            s.ArrestId, s.DefendantId, arrest.ArrestedAt, null, arrest.ArrestNum, PrimaryIncidentId: other.Id));
+        await using (var db = CreateDb())
+            Assert.Equal(other.Id, (await db.Arrests.SingleAsync(a => a.Id == s.ArrestId)).PrimaryIncidentId);
+    }
 
     [Fact]
     public async Task An_arrest_puts_the_case_in_To_file_and_filing_sends_the_packet_and_moves_the_case()
