@@ -213,15 +213,7 @@ public sealed class ChargeStateTests : IDisposable
 
     private AppDbContext NewDb() => _provider.CreateScope().ServiceProvider.GetRequiredService<AppDbContext>();
 
-    private static string SeedFilePath()
-    {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            var candidate = Path.Combine(dir.FullName, "Documents", "charges.tx.json");
-            if (File.Exists(candidate)) return candidate;
-        }
-        throw new FileNotFoundException("Documents/charges.tx.json not found above the test output directory.");
-    }
+    private static string SeedFilePath() => ChargeSeedFile.Path;
 
     public void Dispose()
     {
