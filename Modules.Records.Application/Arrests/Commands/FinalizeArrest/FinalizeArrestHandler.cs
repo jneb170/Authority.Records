@@ -1,4 +1,8 @@
 using MediatR;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Application.Common.Locks;
+using Modules.Records.Application.Common;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
@@ -26,6 +30,14 @@ public sealed class FinalizeArrestHandler : IRequestHandler<FinalizeArrestComman
                 a.JurisdictionId == _tenantProvider.GetJurisdictionId(),
                 cancellationToken)
             ?? throw new InvalidOperationException("Arrest not found.");
+
+        var lockTimeout = await LockTimeoutResolver.ResolveAsync(_dbContext, arrest.AgencyId, cancellationToken);
+        RecordLockRules.EnsureNotBeingEditedByAnother(arrest, _tenantProvider.GetUserId(), lockTimeout, "arrest", "finalized");
+        // The arrest page offers Finalize on an open arrest, to the user editing it (1.25 slice B: the page's rule). A
+        // closed one may be finalized too: an incident closes only once its arrests are final, and an arrest can be
+        // closed before it is, so refusing it would leave the incident unable to close.
+        if (arrest.Status is not (RecordStatus.Open or RecordStatus.Closed))
+            throw new DomainException("arrest.finalize.status", "Only an open or closed arrest can be finalized.");
 
         arrest.Finalize();
 

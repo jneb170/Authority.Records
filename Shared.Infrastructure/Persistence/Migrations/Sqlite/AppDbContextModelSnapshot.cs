@@ -3170,6 +3170,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT")
                         .HasDefaultValue("");
 
+                    b.Property<bool?>("CargoTheft")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
 
@@ -3178,6 +3181,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
 
                     b.Property<string>("Description")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ExceptionalClearance")
+                        .HasMaxLength(1)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateOnly?>("ExceptionalClearanceDate")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("IncidentNum")
@@ -5575,6 +5585,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                             b1.Property<string>("Disposition")
                                 .IsRequired()
                                 .HasMaxLength(50)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("ExceptionalClearanceCode")
+                                .HasMaxLength(1)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateOnly?>("ExceptionalClearanceDate")
                                 .HasColumnType("TEXT");
 
                             b1.Property<string>("Kind")

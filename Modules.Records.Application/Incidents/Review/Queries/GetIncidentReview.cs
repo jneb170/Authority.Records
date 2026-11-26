@@ -102,13 +102,17 @@ public sealed class GetIncidentReviewHandler(
             : incident.ReviewStatus == ReviewStatuses.NotSubmitted && !policy.ApprovalRequired ? "This agency doesn't review incident reports; open it instead."
             : null;
 
+        // Counted only where it can refuse the approval, as the approve command counts it.
+        var nibrsBlocks = pending is not null && policy.BlocksOnNibrsErrors &&
+                          (await IncidentReviewSupport.CountNibrsFindingsAsync(db, incident, cancellationToken)).Errors > 0;
+
         string? cannotApprove =
             pending is null ? "The report isn't waiting for review."
             : !live ? "Only draft and open reports are reviewed."
             : !canApprove ? "You can't approve incident reports."
             : isAuthor && !policy.AllowsSelfApproval ? "You wrote or changed this report, so someone else must approve it."
             : isAuthor && !isWriter ? "You submitted a report you didn't write, so someone else must approve it."
-            : policy.BlocksOnNibrsErrors && IncidentReviewSupport.CountNibrsFindings(incident).Errors > 0
+            : nibrsBlocks
                 ? "The NIBRS check found errors, and this agency doesn't approve reports with NIBRS errors."
             : !inScope ? "You can't review reports for this author."
             : null;

@@ -2,6 +2,7 @@ using Modules.Records.Domain.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
@@ -44,10 +45,15 @@ public static class IncidentReviewSupport
             .ToListAsync(cancellationToken);
     }
 
-    /// <summary>The FBI edits of the NIBRS check (#181) on the incident's segments: errors and warnings.</summary>
-    public static (int Errors, int Warnings) CountNibrsFindings(Incident incident)
+    /// <summary>
+    /// The FBI edits of the NIBRS check (#181) on the incident's segments, run against the agency's NIBRS context
+    /// (state, ORI, cargo theft, the incident date) as the NIBRS page runs it: errors and warnings.
+    /// </summary>
+    public static async Task<(int Errors, int Warnings)> CountNibrsFindingsAsync(
+        IApplicationDbContext db, Incident incident, CancellationToken cancellationToken)
     {
-        var findings = NibrsIncidentCheck.Run(incident).ToList();
+        var context = await IncidentNibrsContext.BuildAsync(db, incident, cancellationToken);
+        var findings = NibrsIncidentCheck.Run(incident, context).ToList();
         return (findings.Count(f => f.Severity == NibrsFindingSeverity.Error),
                 findings.Count(f => f.Severity == NibrsFindingSeverity.Warning));
     }

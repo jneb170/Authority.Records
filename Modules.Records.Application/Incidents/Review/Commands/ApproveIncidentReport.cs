@@ -55,7 +55,7 @@ public sealed class ApproveIncidentReportHandler(
             await IncidentReportReadiness.EnsureCompleteAsync(db, incident, "approve", cancellationToken);
         await Narratives.IncidentNarrativeGuard.EnsureNoReportNarrativeBeingEditedAsync(db, incident.Id, cancellationToken);
 
-        var (errors, _) = IncidentReviewSupport.CountNibrsFindings(incident);
+        var (errors, _) = await IncidentReviewSupport.CountNibrsFindingsAsync(db, incident, cancellationToken);
         incident.ApproveReport(request.ReviewId, modificationContext, policy, lifecyclePolicy, contributors, errors, request.Note);
 
         if (wasDraft)

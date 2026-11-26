@@ -15,8 +15,8 @@ namespace Infrastructure.IntegrationTests.Review;
 /// </summary>
 public sealed class ReportReviewMigrationTests : IDisposable
 {
-    private const string Before = "20261126174422_AddPropertyIndex";
-    private const string After = "20261126194003_AddReportReview";
+    private const string Before = "20261126194103_AddNibrsAdministrativeSegment";
+    private const string After = "20261126195955_AddReportReview";
 
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
     private readonly Guid _jurisdictionId = Guid.NewGuid();

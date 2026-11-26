@@ -242,6 +242,58 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         Check(await users.UpdateAsync(user));
     }
 
+    /// <summary>Test arrangement only: adds an active value to one of an agency's picklists; its id.</summary>
+    public async Task<Guid> AddPicklistItemAsync(Guid agencyId, string picklistType, string value, string label)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                .UseSqlite(connection).Options,
+            new FixedTenant(JurisdictionId, agencyId),
+            new NoDispatch());
+        var item = new Modules.Records.Domain.Entities.PicklistItem(JurisdictionId, agencyId, picklistType, value, label, sortOrder: 1);
+        db.PicklistItems.Add(item);
+        await db.SaveChangesAsync();
+        return item.Id;
+    }
+
+    /// <summary>Test arrangement only: makes one of an agency's picklists required on the record pages, as its admin page does.</summary>
+    public async Task SetPicklistRequiredAsync(Guid agencyId, string picklistType)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                .UseSqlite(connection).Options,
+            new FixedTenant(JurisdictionId, agencyId),
+            new NoDispatch());
+        db.PicklistSettings.Add(new Modules.Records.Domain.Entities.PicklistSetting(JurisdictionId, agencyId, picklistType, isRequired: true));
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>An arrest's id by its record number, read from the table: for a role that may create but not read.</summary>
+    public async Task<Guid> ArrestIdAsync(long recordNumber)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Id FROM Arrests WHERE RecordNumber = $n";
+        command.Parameters.AddWithValue("$n", recordNumber);
+        return Guid.Parse((string)(await command.ExecuteScalarAsync())!);
+    }
+
+    /// <summary>The SSN an arrest's arrestee snapshot stores, read from the table: what the API never answers in full.</summary>
+    public async Task<string?> StoredArrestSnapshotSsnAsync(Guid arrestId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT SocialSecurityNumber FROM ArrestNameSnapshots WHERE upper(ArrestId) = upper($id)";
+        command.Parameters.AddWithValue("$id", arrestId.ToString());
+        return await command.ExecuteScalarAsync() as string;
+    }
+
     /// <summary>Test arrangement only: soft-deletes a location in the table, as the delete command would.</summary>
     public async Task SoftDeleteLocationAsync(Guid locationId)
     {
