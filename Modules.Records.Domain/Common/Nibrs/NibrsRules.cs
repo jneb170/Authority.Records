@@ -112,9 +112,10 @@ public static class NibrsRules
         new("482", E, "Victim", "DE 24, 25", "A law enforcement officer victim must be connected to murder or an assault."),
         new("483", E, "Victim", "DE 25A, 25B, 25C", "Officer details can be entered only for a law enforcement officer victim."),
         new("486", E, "Victim", "DE 13, DE 33", "A gunshot wound needs a firearm among the offense's weapons."),
+        new("554", E, "Victim", "DE 26, 35, 37", "The victim's and offender's ages must fit the relationship."),
         new("490", E, "Incident", "DE 3, 25", "The incident hour is required when an officer is killed or assaulted."),
         new("550", E, "Offender", "DE 35, 37", "An offender who is a spouse cannot be under 13."),
-        new("554", E, "Offender", "DE 26, 35, 37", "The victim's and offender's ages must fit the relationship."),
+
         new("557", E, "Offender", "DE 4, DE 36", "An incident cleared exceptionally cannot have only the unknown offender (00)."),
         new("558", E, "Offender", "DE 4, DE 37-39", "An incident cleared exceptionally needs an offender with known age, sex and race."),
         new("559", E, "Offender", "DE 6, 37-39", "A justifiable homicide needs at least one offender with known age, sex and race."),

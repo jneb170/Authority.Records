@@ -146,6 +146,18 @@ public sealed class IncidentClearanceTests
     }
 
     [Fact]
+    public void ClearExceptionally_IsAllowed_WhenAnotherUsersLockHasExpired()
+    {
+        var incident = Opened();
+        incident.AcquireLock(Context, LockTimeout);
+
+        // With a zero timeout the other user's lock is already past it, so it is treated as free.
+        incident.ClearExceptionally("B", ClearedOn, true, null, null, Today, new UserModificationContext(Guid.NewGuid()), TimeSpan.Zero);
+
+        Assert.True(incident.IsClearedExceptionally);
+    }
+
+    [Fact]
     public void ClearExceptionally_IsAllowed_ForTheUserWhoHoldsTheLock()
     {
         var incident = Opened();

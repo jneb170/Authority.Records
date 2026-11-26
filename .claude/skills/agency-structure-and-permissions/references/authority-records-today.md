@@ -39,7 +39,7 @@ gives it the merge, release or sealing duties the permission model assigns to it
 
 **Permissions (fixed catalogue; which role holds each is per-agency data).** `Permissions`
 (`Modules.Records.Application/Abstractions/Permissions.cs`) is the catalogue, named `area.action`:
-`incident.read`/`write`/`delete`/`reopen`/`archive`/`void`, the same read, write and delete for
+`incident.read`/`write`/`delete`/`reopen`/`archive`/`void`/`clear` (`clear`: the NIBRS exceptional clearance, roadmap 1.2), the same read, write and delete for
 arrests, citations, names and locations, `name.merge`, `records.read`/`write`/`delete` for what hangs off
 any record (narratives, people on reports, mugshots, related records, dashboard and map), `case.read`,
 `case.work` and `case.supervise`, `charge.read`, `charge.seed`, `picklist.read`, `config.read`, the

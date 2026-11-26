@@ -338,6 +338,7 @@ public sealed partial class CaseManagementFlowTests : IDisposable
         _actor.UserId = userId;
         _actor.AgencyId = agencyId;
         _actor.Roles = roles.ToHashSet();
+        _actor.Withheld = [];
     }
 
     private AppDbContext CreateDb() => _provider.CreateScope().ServiceProvider.GetRequiredService<AppDbContext>();
@@ -365,6 +366,9 @@ public sealed partial class CaseManagementFlowTests : IDisposable
         public Guid UserId { get; set; }
         public Guid AgencyId { get; set; }
         public HashSet<string> Roles { get; set; } = [];
+
+        /// <summary>Permissions taken away from the actor's roles, as an agency can on its Roles page.</summary>
+        public HashSet<string> Withheld { get; set; } = [];
     }
 
     private sealed class ActorTenantProvider(Actor actor) : ITenantProvider
@@ -378,6 +382,8 @@ public sealed partial class CaseManagementFlowTests : IDisposable
     private sealed class ActorUserContext(Actor actor) : ICurrentUserContext
     {
         public bool IsInRole(string roleName) => actor.Roles.Contains(roleName);
+        public bool HasPermission(string permission) =>
+            !actor.Withheld.Contains(permission) && RolePermissions.IsGranted(permission, IsInRole);
         public bool IsDemoUser => false;
     }
 

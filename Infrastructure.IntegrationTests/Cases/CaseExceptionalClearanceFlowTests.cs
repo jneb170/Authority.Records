@@ -203,6 +203,55 @@ public sealed partial class CaseManagementFlowTests
     }
 
     [Fact]
+    public async Task A_supervisor_whose_role_lacks_the_clearance_permission_cannot_approve_a_clearance()
+    {
+        var (incident, caseId) = await AssignedToDetectiveAAsync();
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        await Send(new RequestCaseClosureCommand(caseId, CaseDispositions.ClearedExceptionally, "The victim refused to testify.", Declined with { Code = "D" }));
+
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        _actor.Withheld = [Permissions.IncidentClear];
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new ApproveCaseClosureCommand(caseId)));
+
+        Assert.Null((await IncidentAsync(incident.Id)).ExceptionalClearance);
+        await using var db = CreateDb();
+        Assert.NotNull((await db.Cases.IgnoreQueryFilters().AsNoTracking().SingleAsync(c => c.Id == caseId)).PendingClosureRequest);
+    }
+
+    [Fact]
+    public async Task Closing_as_cleared_exceptionally_is_refused_with_nothing_changed_when_the_incident_is_voided()
+    {
+        var (incident, caseId) = await AssignedToDetectiveAAsync();
+        await using (var db = CreateDb())
+        {
+            var tracked = await db.Incidents.SingleAsync(i => i.Id == incident.Id);
+            tracked.Void("Duplicate report", new Modules.Records.Domain.Common.Implementations.UserModificationContext(Sergeant), TimeSpan.FromMinutes(10));
+            await db.SaveChangesAsync();
+        }
+
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        var ex = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new CloseCaseCommand(caseId, CaseDispositions.ClearedExceptionally, "Declined.", Declined)));
+        Assert.Equal("record.voided", ex.Code);
+
+        await using var check = CreateDb();
+        Assert.NotEqual(CaseStatus.Closed, (await check.Cases.IgnoreQueryFilters().AsNoTracking().SingleAsync(c => c.Id == caseId)).Status);
+    }
+
+    [Fact]
+    public async Task The_requested_clearance_is_shown_to_the_approver()
+    {
+        var (incident, caseId) = await AssignedToDetectiveAAsync();
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        await Send(new RequestCaseClosureCommand(caseId, CaseDispositions.ClearedExceptionally, "The victim refused to testify.", Declined with { Code = "D" }));
+
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        var pending = (await Send(new Modules.Records.Application.Cases.Queries.GetCaseByIncident.GetCaseByIncidentQuery(incident.RecordNumber)))!.Approval!.Pending!;
+        Assert.Equal(("D", ClearedOn), (pending.ExceptionalClearanceCode, pending.ExceptionalClearanceDate));
+        Assert.StartsWith("D = Victim Refused", pending.ExceptionalClearanceLabel);
+    }
+
+    [Fact]
     public async Task Reopening_the_case_leaves_the_incident_cleared()
     {
         var (incident, caseId) = await AssignedToDetectiveAAsync();

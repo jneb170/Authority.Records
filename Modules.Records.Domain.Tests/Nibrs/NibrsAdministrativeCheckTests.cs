@@ -258,6 +258,18 @@ public sealed class NibrsAdministrativeCheckTests
     }
 
     [Fact]
+    public void Error480_OtherFelonyInvolvedWithASecondVictim_HasNoFinding()
+    {
+        var incident = Create(OccurredOn);
+        incident.AddOffense("13A", Offense(weapons: ["20"]), Context);
+        incident.AddOffender(Offender(), Context);
+        incident.AddVictim(Person(["13A"], injuries: ["L"], circumstances: ["08"], relationships: [(1, "AQ")]), Context);
+        incident.AddVictim(Person(["13A"], injuries: ["L"], circumstances: ["06"], relationships: [(1, "ST")]), Context);
+
+        Assert.Empty(Check(incident, Full()));
+    }
+
+    [Fact]
     public void Error486_GunshotWoundWithoutAFirearm()
     {
         var incident = Create(OccurredOn);

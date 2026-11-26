@@ -368,7 +368,7 @@ audit trail with who and when.
 
 ### 1.2 NIBRS completion
 
-Effort L · Value 5 · Status: offenses, victims and offenders in #181; in progress under `Documents/specs/1.2-nibrs-completion.md`: the Administrative Segment (ORI setting, incident number and date rules, cargo theft, exceptional clearance with the case closure "Cleared by exceptional means") built; arrestees, Group B, the Texas segments and resubmission not yet · Depends on: builds on #181, #126; before go-live, #134; later stage with #183
+Effort L · Value 5 · Status: offenses, victims and offenders in #181; in progress under `Documents/specs/1.2-nibrs-completion.md`: the Administrative Segment's back end built (ORI setting, incident number and date rules, cargo theft answered on the incident page, exceptional clearance with the case closure "Cleared by exceptional means"; the clearance screens come in the item's PR 7); arrestees, Group B, the Texas segments and resubmission not yet · Depends on: builds on #181, #126; before go-live, #134; later stage with #183
 
 **Why.** Texas agencies must report NIBRS, and RFPs ask for a certified state submission.
 

@@ -10,7 +10,9 @@ namespace Modules.Records.Domain.Common.Nibrs;
 /// <param name="Ori">The agency's ORI (<see cref="ConfigurationKeys.AgencyOri"/>), or null when it is not set.</param>
 /// <param name="ReportsCargoTheft">The agency reports DE 2A (<see cref="ConfigurationKeys.NibrsReportsCargoTheft"/>).</param>
 /// <param name="IncidentDate">
-/// DE 3: the incident's date in its own zone, or null when the incident has no occurrence time.
+/// DE 3: the incident's date in its own zone, or, when the occurrence date is unknown, the date the
+/// report was taken (reported with Report Date Indicator R). Null only in tests that leave the date
+/// rules out.
 /// </param>
 /// <param name="Today">The agency's date today, for the "not after today" rules.</param>
 public sealed record NibrsCheckContext(

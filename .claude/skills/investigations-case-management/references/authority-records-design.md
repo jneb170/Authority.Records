@@ -178,7 +178,7 @@ them (owned by the `nibrs-ucr-reporting` skill; see its "Applying this in Author
   (`Entities/Incident.Nibrs.cs`), so the incident's lock and lifecycle apply. Codes are the FBI's
   (`Common/Nibrs/NibrsCodes.cs`); a victim or offender can link a name, whose descriptors and
   age on the incident date fill blank fields.
-- `NibrsIncidentCheck` reports findings keyed by FBI error number (`NibrsRules`, 47 rules); it
+- `NibrsIncidentCheck` reports findings keyed by FBI error number, DPS T- number or `RMS-` id (`NibrsRules`); it
   never blocks a save. `NibrsOffenseFields` tells the screen which fields an offense uses.
 - Built for NIBRS since (roadmap 1.2): the Administrative Segment's exceptional clearance (DE 4,
   DE 5) on the incident, with errors 155, 557 and 558, and the closing disposition "Cleared by

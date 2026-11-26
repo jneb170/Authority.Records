@@ -137,6 +137,22 @@ public sealed class IncidentNibrsClearanceFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task The_clearance_date_is_compared_with_the_agency_local_incident_date()
+    {
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyOri, "TX0000000"));
+        var incidentId = await RobberyAsync();
+        await Send(new SetIncidentCargoTheftCommand(incidentId, false));
+        // 22:30 on 15 June in Austin (the default agency zone) is already 16 June in UTC.
+        await SetOccurredOnAsync(incidentId, new DateTime(2026, 6, 16, 3, 30, 0, DateTimeKind.Utc));
+
+        await Send(new SetExceptionalClearanceCommand(incidentId, "D", new DateOnly(2026, 6, 15), true, "The victim declined to testify."));
+        Assert.Empty((await NibrsAsync(incidentId)).Findings);
+
+        await Send(new SetExceptionalClearanceCommand(incidentId, "D", new DateOnly(2026, 6, 14), true, "Corrected the date."));
+        Assert.Equal(["155"], (await NibrsAsync(incidentId)).Findings.Select(f => f.ErrorNumber));
+    }
+
+    [Fact]
     public async Task Error_557_reports_an_exceptional_clearance_with_only_the_unknown_offender()
     {
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyOri, "TX0000000"));
