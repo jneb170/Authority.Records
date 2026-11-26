@@ -30,7 +30,12 @@ this conversation count.
 4. Implement following the repo conventions (MediatR records, sealed handlers and
    validators, domain factories, per-agency settings with defaults, `StateProfile` for
    state-specific logic). Add or update xUnit tests alongside the change.
-5. If the work needs a migration that changes or drops existing columns or data, stop
+5. When the change makes them untrue, update in the same PR: `ARCHITECTURE.md`, the matching
+   skill's current-state reference (`authority-records-today.md`,
+   `authority-records-design.md` or `authority-records-mapping.md` under
+   `.claude/skills/*/references/`), and the item's Status line in
+   `Documents/rms-feature-roadmap.md`.
+6. If the work needs a migration that changes or drops existing columns or data, stop
    before writing it: see "When to stop and ask". Additive migrations are fine, but each
    one must still let the app start against the seeded demo data (`CLAUDE.md`).
 
@@ -55,6 +60,10 @@ instance afterwards with `scripts/run-local-demo.sh --stop`.
 Run the `code-review` skill on the working tree with `--fix` (use `high` for a large or
 cross-cutting change, `medium` otherwise). Re-run the build and tests after its fixes.
 The point is to arrive at the independent review with the obvious issues already gone.
+
+When the change touches anything on `CLAUDE.md`'s Opus 5.5 `xhigh` list (access control,
+authentication, audit or another CJIS control, evidence custody, records release,
+sealing), also run the built-in `security-review` skill and fix or note what it finds.
 
 ## 4. Commit, push, open the PR
 

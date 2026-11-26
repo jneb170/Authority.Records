@@ -39,7 +39,7 @@ jobs:
       # No continue-on-error: a failing test must stop publish and deploy (issue #120).
       # Runs every test project, Infrastructure.IntegrationTests included: those tests
       # use in-memory SQLite with real DI wiring, need no external services, and take
-      # seconds, so they gate every deploy alongside the unit tests.
+      # about a minute, so they gate every deploy alongside the unit tests.
       - name: Run tests (unit and integration)
         run: dotnet test --no-build -c Release
 

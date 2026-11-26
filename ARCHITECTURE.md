@@ -4,7 +4,7 @@
 
 Authority.Records is a law-enforcement records management system built with **.NET 10**, **EF Core** (SQLite in production, SQL Server supported), and a server-hosted **Blazor UI implemented with Razor Components using Interactive Server render mode**. It follows a **Domain-Driven Design (DDD)** architecture with clean-layer separation, **CQRS** (Command/Query Responsibility Segregation) via MediatR, and an **Outbox pattern** for reliable domain event delivery.
 
-The system manages three core record types — **Incidents**, **Arrests**, and **Citations** — all of which support a multi-jurisdiction tenancy model, a lifecycle state machine, pessimistic record locking, and soft deletes.
+The system manages **Incidents**, **Arrests**, **Citations** and the **Cases** investigated from incidents, on top of shared master-index records (**Names**, **Locations**, **Narratives**) and **Charge** reference data. They support a multi-jurisdiction tenancy model, soft deletes and optimistic concurrency. Incidents, Arrests and Citations also have a lifecycle state machine, and those three plus Names, Locations and Narratives use pessimistic record locking. `Case` has its own status lifecycle and no lock.
 
 ---
 
@@ -16,10 +16,12 @@ Authority.Records.sln
 ├── Modules.Records.Application      # Use cases (commands, queries, handlers, DTOs)
 ├── Shared.Infrastructure            # Cross-cutting concerns (EF Core, outbox, identity)
 ├── Modules.Records.UI               # Razor Components UI host (Interactive Server)
-├── Api                              # Worker host (not deployed); the HTTP API lives in Modules.Records.UI
+├── Api                              # Skeleton web host: tenant and exception middleware, no endpoints, not deployed; the HTTP API lives in Modules.Records.UI
 ├── Modules.Records.Domain.Tests     # Domain unit tests
 ├── Modules.Records.Application.Tests# Application layer unit tests
-└── Infrastructure.IntegrationTests  # Outbox + EF Core integration tests
+├── Modules.Records.UI.Tests         # UI host tests (services, authorization, accessibility, middleware)
+├── Infrastructure.IntegrationTests  # Outbox + EF Core integration tests (in-memory SQLite)
+└── Api.Tests                        # Placeholder test project for Api (one empty test)
 ```
 
 ---
@@ -64,7 +66,7 @@ Authority.Records.sln
                                                               | SQL persistence
                                                               v
                                              +-----------------------------------------------+
-                                             |                  SQL Server                   |
+                                             |        SQLite (production) / SQL Server      |
                                              |  Aggregate tables, read models, outbox, audit |
                                              |  and Identity tables                          |
                                              +-------------------+---------------------------+
@@ -114,7 +116,7 @@ Entity
 
 #### `Arrest`
 - Independent lockable aggregate that can be associated to one or more incidents through `IncidentArrestLink`.
-- Tracks: `SuspectName`, `ArrestedAt`, `IsFinalized`.
+- Tracks: `NameId` (the arrested person, from the master name index), `ArrestedAt`, `IsFinalized`.
 - Lifecycle: `Draft → Open → Closed → Archived`
 - May also carry an optional `PrimaryIncidentId` reference for workflow convenience, but the main relationship model is still association-based.
 - Has a finalization step (`IsFinalized = true`) required before the incident can close (if jurisdiction rules require it).
@@ -122,10 +124,13 @@ Entity
 
 #### `Citation`
 - Independent aggregate that can be associated to incidents through `IncidentCitationLink`.
-- Tracks: `Description`, `IssueDate`, `IsIssued`.
+- Tracks: `Description`, `IssueDate`, `DefendantNameId`, `IsIssued`.
 - Lifecycle: `Draft → Open → Closed → Archived`
 - Uses the same `LockableAggregateRoot<T>` locking and lifecycle primitives as `Incident` and `Arrest`.
 - Private EF Core constructor `private Citation() {}`.
+
+#### `Name`, `Location` and `Narrative`
+- Master-index aggregates shared across an agency's reports. Each inherits `LockableAggregateRoot<T>`, so each is edited under the same pessimistic lock as an incident. `Narrative` is attached to a record through `NarrativeLink`.
 
 #### `Charge`
 - Reference-data aggregate used by incidents, arrests, and citations through explicit link records.
@@ -185,18 +190,21 @@ Entity
 
 Events are plain records that implement `IDomainEvent`. Base class `DomainEvent` carries `EventId`, `OccurredOnUtc`, `AggregateId`, and `AggregateVersion` (set automatically by `AggregateRoot.AddDomainEvent`).
 
-**Incident events:** `IncidentCreatedDomainEvent`, `IncidentSoftDeletedDomainEvent`, `IncidentRestoredDomainEvent`
+**Incident events** (among others): `IncidentCreatedDomainEvent`, `IncidentDetailsUpdatedDomainEvent`, `IncidentReopenedDomainEvent`, `IncidentVoidedDomainEvent`, `IncidentSoftDeletedDomainEvent`, `IncidentRestoredDomainEvent`
 
-**Arrest events:** `ArrestCreatedDomainEvent`, `ArrestSoftDeletedDomainEvent`, `ArrestRestoredDomainEvent`
+**Arrest events** (among others): `ArrestCreatedDomainEvent`, `ArrestDetailsUpdatedDomainEvent`, `ArrestSoftDeletedDomainEvent`, `ArrestRestoredDomainEvent`
 
-**Citation events:** `CitationCreatedDomainEvent`, `CitationIssuedDomainEvent`, `CitationSoftDeletedDomainEvent`, `CitationRestoredDomainEvent`
+**Citation events** (among others): `CitationCreatedDomainEvent`, `CitationDetailsUpdatedDomainEvent`, `CitationIssuedDomainEvent`, `CitationSoftDeletedDomainEvent`, `CitationRestoredDomainEvent`
 
-**Charge events:** `ChargeCreatedDomainEvent`, `ChargeUpdatedDomainEvent`, `ChargeActivatedDomainEvent`, `ChargeDeactivatedDomainEvent`, `ChargeDeletedDomainEvent`
+**Charge events** (among others): `ChargeCreatedDomainEvent`, `ChargeUpdatedDomainEvent`, `ChargeActivatedDomainEvent`, `ChargeDeactivatedDomainEvent`, `ChargeDeletedDomainEvent`
 
 **Generic events (any aggregate):**
 - `LifecycleStatusChangedDomainEvent<T>` — raised on any status transition
 - `LockAcquiredDomainEvent<T>` — raised when a lock is acquired
 - `LockReleasedDomainEvent<T>` — raised when a lock is released
+- `LockOverriddenDomainEvent<T>` — raised when a lock is taken over from another user
+
+Name, location, narrative, case, picklist, involvement, mugshot and agency-setting events live in the same folder.
 
 ### Policies (`Common/Policies/`)
 
@@ -224,7 +232,7 @@ var spec = new AllArrestsFinalizedSpecification()
     .And(new AllCitationsIssuedSpecification());
 ```
 
-Implementations: `AllArrestsClosedSpecification`, `AllArrestsFinalizedSpecification`, `AllCitationsIssuedSpecification`, `ArrestDateNotFutureSpecification`, `SuspectNameProvidedSpecification`, `CitationIssuedSpecification`, `IssueDateNotFutureSpecification`.
+Implementations: `AllArrestsClosedSpecification`, `AllArrestsFinalizedSpecification`, `AllCitationsIssuedSpecification`, `ArrestDateNotFutureSpecification`, `ArrestFinalizedSpecification`, `NameProvidedSpecification`, `CitationIssuedSpecification`, `IssueDateNotFutureSpecification`.
 
 ### Domain Invariants (`DomainInvariants/`)
 
@@ -236,7 +244,7 @@ Invariants wrap specifications and provide structured `DomainInvariantResult` ob
 
 ### Factories (`Factories/`)
 
-`IncidentFactory` and `ArrestFactory` wrap aggregate constructors. The `internal` constructor access ensures aggregates can only be created through factories or from within the domain assembly.
+`IncidentFactory`, `ArrestFactory` and `CaseFactory` wrap aggregate constructors. The `internal` constructor access ensures aggregates can only be created through factories or from within the domain assembly.
 
 ### Value Objects (`ValueObjects/`)
 
@@ -251,7 +259,7 @@ The use-case layer. Depends only on `Modules.Records.Domain`. Implements CQRS vi
 
 ### Commands and Queries
 
-Each feature folder (Arrests, Citations, Incidents) contains:
+Each feature folder (Arrests, Citations, Incidents, and others such as Cases, Names, Locations and Narratives) contains:
 
 ```
 Commands/
@@ -265,11 +273,11 @@ Queries/
     GetArrestByIdHandler.cs
 ```
 
-**Arrest commands:** `CreateArrest`, `OpenArrest`, `CloseArrest`, `FinalizeArrest`, `ArchiveArrest`, `SoftDeleteArrest`, `RestoreArrest`, `AcquireArrestLock`, `ReleaseArrestLock`
+**Arrest commands:** `CreateArrest`, `OpenArrest`, `CloseArrest`, `FinalizeArrest`, `ArchiveArrest`, `UpdateArrestDetails`, `SaveArrestPage`, `LinkArrestToIncident`, `UnlinkArrestFromIncident`, `SoftDeleteArrest`, `RestoreArrest`, and the lock commands `AcquireArrestLock`, `RenewArrestLock`, `ReleaseArrestLock`, `TakeOverArrestLock`
 
-**Incident commands:** `CreateIncident`, `OpenIncident`, `CloseIncident`, `ArchiveIncident`, `UpdateIncidentDescription`, `SoftDeleteIncident`, `RestoreIncident`, `AcquireIncidentLock`, `ReleaseIncidentLock`
+**Incident commands:** `CreateIncident`, `OpenIncident`, `CloseIncident`, `ArchiveIncident`, `ReopenIncident`, `VoidIncident`, `UpdateIncidentDetails`, `SaveIncidentPage`, `SoftDeleteIncident`, `RestoreIncident`, and the lock commands `AcquireIncidentLock`, `RenewIncidentLock`, `ReleaseIncidentLock`, `TakeOverIncidentLock`
 
-**Citation commands:** `CreateCitation`, `IssueCitation`, `SoftDeleteCitation`, `RestoreCitation`, `AcquireCitationLock`, `ReleaseCitationLock`
+**Citation commands:** `CreateCitation`, `IssueCitation`, `UpdateCitationDetails`, `SaveCitationPage`, `LinkCitationToIncident`, `UnlinkCitationFromIncident`, `SoftDeleteCitation`, `RestoreCitation`, and the lock commands `AcquireCitationLock`, `RenewCitationLock`, `ReleaseCitationLock`, `TakeOverCitationLock`
 
 ### Projection Handlers (Domain Event → Read Model)
 
@@ -291,15 +299,19 @@ Denormalized projections optimized for UI queries. They are **not** aggregate ro
 
 | Model | Notable fields |
 |---|---|
-| `IncidentReadModel` | Id, JurisdictionId, AgencyId, Description, Status, ArrestCount, CitationCount, IsLocked, LockedByUserId |
-| `ArrestReadModel` | Id, IncidentId, SuspectName, ArrestedAt, Status, IsLocked, LockedByUserId |
-| `CitationReadModel` | Id, IncidentId, Description, IssueDate, IsIssued, IsLocked, LockedByUserId |
+| `IncidentReadModel` | Id, RecordNumber, JurisdictionId, AgencyId, Description, Status, OccurredOn, LocationId, ArrestCount, CitationCount, IsLocked, LockedByUserId |
+| `ArrestReadModel` | Id, RecordNumber, AgencyId, NameId, ArrestedAt, Status, IsLocked, LockedByUserId |
+| `CitationReadModel` | Id, RecordNumber, AgencyId, DefendantNameId, Description, IssueDate, IsLocked, LockedByUserId |
+
+Arrest and citation links to incidents are projected to `IncidentArrestLinkReadModel` and `IncidentCitationLinkReadModel`. Names, locations, narratives, cases, mugshots, involvements and audit rows have read models of their own in the same folder.
 
 ### DTOs (`DTOs/`)
 
 `IncidentDto`, `ArrestDto`, `CitationDto` — returned from query handlers to the UI layer. Mapped directly from read models.
 
 ### Pipeline Behaviors (`Common/Behaviors/`)
+
+`AddApplication()` registers four open behaviors, outermost first: `AuthorizationBehavior` (the permission check, see Authorization), `DemoRateLimitBehavior` (demo abuse limits), `ValidationBehavior` and `LockExpiryBehavior`.
 
 `ValidationBehavior<TRequest, TResponse>` — MediatR open pipeline behavior. Collects all registered `IValidator<TRequest>` implementations and throws `ValidationException` if any fail. Registered globally via `cfg.AddOpenBehavior(typeof(ValidationBehavior<,>))`.
 
@@ -309,7 +321,7 @@ Denormalized projections optimized for UI queries. They are **not** aggregate ro
 
 `AddApplication()` extension method registers:
 - MediatR with handler scanning from this assembly
-- `ValidationBehavior` as an open pipeline behavior
+- the four open pipeline behaviors above
 - FluentValidation validators from this assembly
 
 ---
@@ -327,15 +339,16 @@ Central EF Core `DbContext` for all domain entities and read models. Key design 
 - **Registered as `Transient`** — each MediatR handler receives its own `DbContext` instance, preventing interactive server circuit concurrency conflicts between simultaneous user actions. This intentionally differs from the usual ASP.NET Core scoped `DbContext` default.
 - **`SaveChangesAsync` override** implements the outbox pattern:
   1. `UpdateRowVersions()` — stamps `RowVersion` on all modified entities with that property
-  2. Collects `DomainEvents` from all tracked `AggregateRoot` entities in `Added/Modified/Deleted` state
-  3. Writes each event as an `OutboxMessage` row
-  4. Calls `base.SaveChangesAsync` — commits entity changes and outbox messages atomically
-  5. Clears domain events from entities
-  6. Calls `_domainEventDispatcher.DispatchAsync` — synchronous in-process dispatch for immediate projection consistency
+  2. `AssignSqliteRecordNumbers()` — assigns record numbers under SQLite
+  3. Collects `DomainEvents` from all tracked `AggregateRoot` entities in `Added/Modified/Deleted` state
+  4. Writes each event as an `OutboxMessage` row and as an audit row (`AuditLogReadModel`, see Audit Trail)
+  5. Calls `base.SaveChangesAsync` — commits entity changes, outbox messages and audit rows atomically
+  6. Clears domain events from entities
+  7. Calls `_domainEventDispatcher.DispatchAsync` — synchronous in-process dispatch for immediate projection consistency
 
 - **Global query filters** applied automatically to all `AggregateRoot`-derived entities:
   - Soft delete: `WHERE IsDeleted = false`
-  - Multi-tenancy: `WHERE JurisdictionId = @CurrentTenantId`
+  - Multi-tenancy: `WHERE JurisdictionId = @CurrentTenantId` (agency-owned aggregates, `IAgencyOwned`, are also filtered by agency)
 
 #### `AuthDbContext`
 
@@ -344,7 +357,6 @@ Separate EF Core context for ASP.NET Core Identity tables (`ApplicationUser`, ro
 #### EF Core Configurations (`Persistence/Configurations/`)
 
 Fluent API configurations for all entities. Notable:
-- `IncidentConfiguration` — maps `_arrests` and `_citations` private backing fields for child collections
 - `OutboxMessageConfiguration` — maps `RowVersion` as a concurrency token
 - `ArrestReadModelConfiguration` / `IncidentReadModelConfiguration` / `CitationReadModelConfiguration` — map read models to their dedicated tables
 
@@ -356,12 +368,12 @@ Provides **at-least-once delivery** of domain events across process restarts.
 Stored record of a pending domain event. Fields: `Id`, `JurisdictionId`, `AggregateId`, `AggregateVersion`, `OccurredOnUtc`, `Type` (assembly-qualified name), `Content` (JSON), `ProcessingStartedOnUtc`, `ProcessedOnUtc`, `RetryCount`, `NextRetryOnUtc` (exponential backoff), `IsFailedPermanently`, `RowVersion`.
 
 #### `OutboxProcessor` (Background Service)
-Runs every 5 seconds. Per iteration:
+Polls every 5 seconds by default (`OutboxPollingInterval` in `ApplicationMaintenanceOptions`). Per iteration:
 1. Queries unprocessed messages ordered by `OccurredOnUtc`
 2. **Claims** each message atomically by setting `ProcessingStartedOnUtc` and saving with optimistic concurrency (`RowVersion`) — concurrent processors will get a `DbUpdateConcurrencyException` and skip the message
 3. Deserializes the event using `DomainEventTypeRegistry`
 4. Dispatches via `IDomainEventDispatcher`
-5. Marks message as processed or failed (with exponential backoff up to `MaxRetries`)
+5. Marks message as processed or failed (retries back off exponentially, `2^RetryCount` seconds, until the maximum retry count)
 6. Permanently failed messages are moved to `DeadLetterMessages`
 
 #### `DomainEventTypeRegistry`
@@ -375,14 +387,18 @@ Background service that periodically deletes processed outbox messages older tha
 
 ### Audit Trail (`Audit/`)
 
-#### `AuditTrailDomainEventHandler`
-Registered as `INotificationHandler<IDomainEvent>`. Intended to record all domain events into `AuditTrailEntries`. ⚠️ **Known limitation:** MediatR dispatches notifications using the runtime concrete type; this handler is registered for the `IDomainEvent` interface and is not currently invoked for concrete event types (e.g., `ArrestCreatedDomainEvent`).
+Audit rows are `AuditLogReadModel` (`Modules.Records.Application/ReadModels`), mapped to the **`AuditTrailEntries`** table by `AuditLogReadModelConfiguration`. Each row carries the event id and type, severity, record type, action type, a message, the JSON payload, the jurisdiction and agency, the acting user's id and display name, and the aggregate id and version. It is both the audit log and a read model: the admin audit queries (`GetAuditLogs`) read it directly.
+
+Rows are written in two places, both through `AuditLogEntryFactory`:
+
+- **`AppDbContext.SaveChangesAsync`** builds one row per domain event, in the same save and transaction as the `OutboxMessage` for that event. The row names the user executing the save (or the event's own actor), never the aggregate's `CreatedBy`/`ModifiedBy`, which are stamped later in the same save. A MediatR `INotificationHandler<IDomainEvent>` could not do this job, because MediatR dispatches by the event's concrete type (see the comment beside the audit registrations in `DependencyInjection.cs`).
+- **`LockCleanupService`** writes a system row for each lock it releases on expiry (`CreateSystemLockExpired`), since that sweep raises no domain events.
 
 #### `AuditInterceptor`
-EF Core `SaveChangesInterceptor`. Stamps created and modified audit fields (user and time) on aggregates being saved, ignoring saves that only move a record's lock. It does not write audit-log rows; those come from `AuditLogEntryFactory`.
+EF Core `SaveChangesInterceptor`, registered scoped and added to `AppDbContext`. It does **not** write audit rows: it stamps `CreatedBy`/`CreatedAt` (and the modified pair) on added `AggregateRoot` entities and `ModifiedBy`/`ModifiedAt` on modified ones, except for a save that only takes, renews, releases or takes over a lock (opening a record for editing is not an edit).
 
-#### `AuditLogReadModel` (table `AuditTrailEntries`)
-The audit-log row, defined in `Modules.Records.Application/ReadModels` and mapped to the `AuditTrailEntries` table by `AuditLogReadModelConfiguration`. Stores: `EventId`, `EventType`, `Severity`, `OccurredOnUtc`, `JurisdictionId`, `AgencyId`, `AggregateId`, `AggregateVersion`, `RecordType`, `ActionType`, `UserId`, `UserDisplayName`, `Message`, `Payload` (JSON). An earlier `AuditTrailEntry` class in `Audit/` mapped nothing and was removed; the table name is historical.
+#### Table name
+The table is called `AuditTrailEntries` for historical reasons. An earlier `AuditTrailEntry` class in `Audit/` mapped nothing and was removed.
 
 ### Identity (`Identity/`)
 
@@ -413,7 +429,8 @@ Implements `ITenantProvider` by reading `jurisdiction`, `agency`, and `NameIdent
 
 | Service | Lifetime | Notes |
 |---|---|---|
-| `AppDbContext` | Transient | Includes `AuditInterceptor` |
+| `AuditInterceptor` | Scoped | Stamps created and modified fields; added to `AppDbContext` |
+| `AppDbContext` | Transient | Each MediatR handler gets its own |
 | `AuthDbContext` | Scoped | ASP.NET Identity |
 | `IApplicationDbContext` | Transient | Delegate to `AppDbContext` |
 | `ITenantProvider` | Scoped | `HttpTenantProvider` (in the UI host: `BlazorTenantProvider` for pages and circuits, `HttpTenantProvider` for `/api` requests) |
@@ -436,9 +453,11 @@ Thin wrappers around MediatR `ISender`. Blazor components never reference Mediat
 
 | Service | Key operations |
 |---|---|
-| `IncidentService` | GetByJurisdiction, GetById, Create, Open, Close, Archive, UpdateDescription, AcquireLock, ReleaseLock, SoftDelete, Restore |
-| `ArrestService` | GetByIncident, GetById, Create, Open, Close, Finalize, Archive, AcquireLock, ReleaseLock, SoftDelete, Restore |
-| `CitationService` | GetByIncident, GetById, Create, Issue, AcquireLock, ReleaseLock, SoftDelete, Restore |
+| `IncidentService` | GetById, GetByRecordNumber, GetPage, Create, Open, Close, Archive, Reopen, Void, UpdateDetails, SavePage, AcquireLock, RenewLock, ReleaseLock, SoftDelete, Restore |
+| `ArrestService` | GetById, GetByIncident, GetPage, Create, LinkToIncident, UnlinkFromIncident, Open, Close, Finalize, Archive, UpdateDetails, SavePage, AcquireLock, RenewLock, ReleaseLock, SoftDelete, Restore |
+| `CitationService` | GetById, GetByIncident, GetPage, Create, LinkToIncident, UnlinkFromIncident, Issue, UpdateDetails, SavePage, AcquireLock, RenewLock, ReleaseLock, SoftDelete, Restore |
+
+There is a service for each other area too (cases, names, locations, narratives, charges, mugshots, picklists, agency configuration, administration), under `Services/`.
 
 ### Tenant Provider (`BlazorTenantProvider`)
 
@@ -447,11 +466,11 @@ Overrides `HttpTenantProvider` for pages and interactive server circuits (reques
 ### Pages
 
 #### `IncidentList.razor`
-Displays all incidents for the current user's jurisdiction. Reads from `IncidentReadModel` via `GetIncidentsByJurisdictionQuery`.
+Lists incidents (`Pages/Incidents/`) a page at a time. Reads from `IncidentReadModel` via `GetIncidentsPageQuery`.
 
 #### `IncidentDetails.razor`
 Shows incident fields, status badge, lock badge, and linked arrest/citation lists. Supports:
-- **Modify mode** — clicking "Modify" calls `AcquireIncidentLock`, starts a countdown timer (`LockTimeout = 10 min`), and enables editing actions
+- **Modify mode** — clicking "Modify" calls `AcquireIncidentLock`, starts a countdown timer (the agency's `LockTimeoutSeconds` setting, default 600 seconds = 10 minutes), and enables editing actions
 - **Release** — calls `ReleaseIncidentLock`, stops the timer, exits modify mode
 - **Lock timer** — a `System.Threading.Timer` ticks every second; when it reaches zero it auto-releases the lock and navigates appropriately
 - `DisposeAsync` stops the timer only — does **not** release the lock (intentional: navigating away does not release the lock)
@@ -466,7 +485,7 @@ Simple form. Uses a `_submitting` guard to prevent double-submit. On success, na
 Same modify-mode pattern as `IncidentDetails`. Includes lifecycle action buttons (Open, Finalize, Close, Archive) visible only in modify mode.
 
 #### `ArrestCreate.razor` / `CitationCreate.razor`
-Forms for creating independent aggregates and associating them to incidents from incident-centric workflows. They currently require the parent incident workflow to be in modify mode before linking from that page flow.
+Forms for creating independent aggregates. Each is reachable standalone (`/arrests/create`) or from an incident (`/incidents/{n}/arrests/create`), and can link the new record to one or more incidents at creation.
 
 ### Components (`Components/`)
 
@@ -475,8 +494,10 @@ Forms for creating independent aggregates and associating them to incidents from
 | `StatusBadge` | Renders a Bootstrap badge colored by `RecordStatus` value |
 | `LockBadge` | Shows 🔒 with locked-by user info, or nothing when unlocked |
 | `ConfirmDialog` | Modal confirmation dialog with `OnConfirm` / `OnCancel` callbacks |
-| `NavMenu` | Application navigation bar with links to Incidents, and a Sign Out button |
+| `NavMenu` (in `Shared/`) | Sidebar navigation in collapsible sections; each section and link is shown only if the user holds the permission it needs |
 | `RedirectToLogin` | Renders nothing; navigates to `/account/login` when the user is not authenticated |
+
+The folder holds many more components (record action bar, search modals, narratives, mugshots, name matching, audit viewer and others).
 
 ### HTTP API (`Api/`, roadmap 1.25)
 
@@ -558,7 +579,7 @@ User clicks "Add Arrest"
                       ├─ base.SaveChangesAsync() — commits changes atomically per save call
                       └─ _domainEventDispatcher.DispatchAsync(...)
                           └─ Projection handlers update arrest and incident read models
-  └─ Nav.NavigateTo("/incidents/{id}") — shows updated incident with new arrest
+  └─ Nav.NavigateTo("/incidents/{record number}") — shows updated incident with new arrest
   [5 seconds later] OutboxProcessor picks up OutboxMessage
       └─ ArrestProjectionHandler.Handle(ArrestCreatedDomainEvent) — idempotency check exits early
 ```
@@ -569,7 +590,5 @@ User clicks "Add Arrest"
 
 | Issue | Description |
 |---|---|
-| `AuditTrailDomainEventHandler` never fires | Registered as `INotificationHandler<IDomainEvent>` but MediatR dispatches using the concrete runtime type, so this handler receives no events. The `AuditTrailEntries` table remains empty. |
-| `Citation` locking | `Citation` implements its own lock fields rather than inheriting from `LockableAggregateRoot<T>`, resulting in inconsistent lock behavior compared to `Incident` and `Arrest`. |
-| HTTP API is a first slice | `/api/v1` covers sign-in, incidents (list, search, read, create, save under the lock, narratives) and the picklist and charge lookups. Persons, locations, the other record types, per-agency client credentials for outside systems, TypeScript types and full audit (1.4) are later work. The `Api` project is a worker host that is not deployed. |
-| Dev seed users only | Hard-coded seed users are intended for local development only; production should provision real users explicitly. |
+| HTTP API is a first slice | `/api/v1` covers sign-in, incidents (list, search, read, create, save under the lock, narratives) and the picklist and charge lookups. Persons, locations, the other record types, per-agency client credentials for outside systems, TypeScript types and full audit (1.4) are later work. The `Api` project is a skeleton host (middleware only, no endpoints) that is not deployed; the API is in `Modules.Records.UI`. |
+| Dev seed users | `SeedDevelopmentUsersAsync` seeds hard-coded users only when the environment is Development. The public demo (`Demo:Enabled`, default on) is seeded in every environment by `DemoSeeder` from `Modules.Records.UI/Program.cs`, with its own demo accounts. A production deployment should provision real users explicitly (the optional first-Super bootstrap is `SuperUserBootstrapper`). |
