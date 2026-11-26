@@ -432,15 +432,36 @@ describe('the arrest record', () => {
     await userEvent.type(number, 'AR-9');
     await userEvent.click(firstSave());
     expect(await screen.findByText('Someone else changed this arrest')).toBeInTheDocument();
-    // What was typed stays, read only, so it can be copied; nothing is sent again from it.
+    // The edit is over: the lock goes, so do Save and Modify, and focus goes to the message.
+    await waitFor(() => expect(screen.queryByText(/You are editing/)).toBeNull());
+    await waitFor(() => expect(document.getElementById('arrest-version-conflict')).toHaveFocus());
+    expect(screen.queryByRole('button', { name: /^Save/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Modify/ })).toBeNull();
+    // What was typed stays, read only, so it can be copied.
     expect(number).toHaveValue('AR-9');
     expect(number).toHaveAttribute('readonly');
-    await userEvent.click(firstSave());
     expect(saved).toHaveLength(1);
     await userEvent.click(screen.getByRole('button', { name: 'Show the newest version' }));
     expect(screen.getByRole('textbox', { name: 'Arrest number' })).toHaveValue('AR-1');
-    expect(screen.getByRole('textbox', { name: 'Arrest number' })).not.toHaveAttribute('readonly');
     expect(screen.queryByText('Someone else changed this arrest')).toBeNull();
+    expect(screen.getByRole('button', { name: /^Modify/ })).toBeInTheDocument();
+  });
+
+  it('keeps the version the edit began from while only links or charges are staged', async () => {
+    saved.length = 0;
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    // Nothing typed: only another arrestee staged.
+    await userEvent.type(screen.getByRole('combobox', { name: 'Change the arrestee' }), 'Roe');
+    await screen.findByRole('option', { name: /Roe, Rick/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    // Another user saved meanwhile (while this lock had lapsed): the newer read arrives with a clean form.
+    record = { ...base, arrestTypeId: 'type-set-by-another-user', version: 'version-2' };
+    client.setQueryData(['arrests', 'detail', id], record);
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ expectedVersion: 'version-1' });
   });
 
   it('moves focus to the SSN field when the masked number is replaced or kept', async () => {
@@ -785,8 +806,11 @@ describe('the arrest record', () => {
     await screen.findByRole('option', { name: /Theft/ });
     await userEvent.keyboard('{ArrowDown}{Enter}');
     expect(await screen.findByText('To be added on save')).toBeInTheDocument();
-    // The search gave its dates: repealed before the arrest date, so it is marked, not refused.
-    expect(screen.getByText(/Not in effect on Nov 20, 2026/)).toBeInTheDocument();
+    // Offered by the search for the arrest date, so not questioned for it (the server chose it for that date).
+    expect(screen.queryByText(/Not in effect/)).toBeNull();
+    // The date changes: its dates say it was repealed before then, so it is marked, not refused.
+    fireEvent.change(screen.getByLabelText(/^Arrested at/), { target: { value: '2026-11-21T10:00' } });
+    expect(await screen.findByText(/Not in effect on Nov 21, 2026/)).toBeInTheDocument();
     await userEvent.click(firstSave());
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toMatchObject({ chargeIdsToAdd: ['c2'], chargeIdsToRemove: ['c1'] });

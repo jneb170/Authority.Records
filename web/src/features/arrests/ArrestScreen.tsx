@@ -2,7 +2,7 @@
 // This slice edits the arrest's own fields and the arrestee snapshot; the arrestee, incident, location and charge
 // pickers, the lifecycle and the narratives' edits come in later slices, and until then the screen links to the
 // classic page for them, only for users who hold the permission the server checks.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useController, useForm, type Control } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -201,13 +201,24 @@ function ArrestEditor({
     [resetForm],
   );
 
-  // A fresh read (after a save, on focus) replaces the values unless the user has unsaved edits.
+  // A fresh read (after a save, on focus) replaces the values unless the user has unsaved edits. The version moves
+  // with it only when nothing is staged either: a staged arrestee, primary, link or charge dates from the version the
+  // edit began with, and a save of it over someone else's must be refused (judged on what is staged, not reconciled
+  // with the newest read, which would count a change they made too as nothing to save).
+  // Only a new read (or the form turning clean) resets; a change in what is staged does not, so a 204's cleared
+  // snapshot is not replaced by the read before the save.
+  const linksNow = useRef(links);
+  useEffect(() => {
+    linksNow.current = links;
+  }, [links]);
   useEffect(() => {
     if (!formState.isDirty) {
-      reset(defaults, arrest.version ?? null);
+      resetForm(defaults);
+      setBaseline(defaults);
+      if (!hasLinkChanges(linksNow.current)) setBaseVersion(arrest.version ?? null);
       setStartedNameId(arrest.nameId);
     }
-  }, [defaults, formState.isDirty, reset, arrest.nameId, arrest.version]);
+  }, [defaults, formState.isDirty, resetForm, arrest.nameId, arrest.version]);
 
   // Renew the lock on input, as the Blazor page does on activity. A typed time drops the choice made for the time
   // before it, so a repeated hour is answered for the time it belongs to and an old choice never overrides the
@@ -234,6 +245,8 @@ function ArrestEditor({
   const mayWrite = hasPermission(user, Permissions.arrestWrite);
   const canChooseArrestee = hasPermission(user, Permissions.nameRead);
   const canEdit = mayWrite && editableStatuses.includes(arrest.status) && (Boolean(arrest.nameId) || canChooseArrestee);
+  // After a version conflict, editing starts again only from the newest version (Show the newest version).
+  const mayModify = canEdit && blocked !== 'version-conflict';
   const heldByOther = arrest.isLocked && arrest.lockedByUserId !== user.userId;
 
   const people = [arrest.createdBy, arrest.modifiedBy, arrest.lockedByUserId, arrest.atTimeOfName?.lastCopiedByUserId]
@@ -340,8 +353,12 @@ function ArrestEditor({
       // Someone else saved since this edit began (their save came while this user's lock had lapsed).
       if (e instanceof ApiProblem && e.code === ProblemCodes.concurrency) {
         setBlocked('version-conflict');
-        // The cached read is the one this edit began from: fetch the newest, so "Show the newest version" shows it.
+        // The edit is over, as when the lock is lost: the lock goes (others may edit), Save and Modify go, the values
+        // stay read only, and focus moves to the message, since the control that saved may be gone with edit mode.
+        // Releasing reads the record again, so "Show the newest version" shows the newest.
+        void lock.stopEditing();
         void queryClient.invalidateQueries({ queryKey: arrestKeys.all });
+        requestAnimationFrame(() => document.getElementById('arrest-version-conflict')?.focus());
         return;
       }
       // An incident waiting for supervisor review refuses link changes (#250): shown on the incidents, all kept.
@@ -440,7 +457,7 @@ function ArrestEditor({
     // The create screen comes with a later slice; until then New opens the classic page.
     new: mayWrite && !editing ? () => window.location.assign('/arrests/create') : undefined,
     // Also while someone else holds the lock: the server's refusal names them and says whether a take-over is offered.
-    modify: canEdit && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
+    modify: mayModify && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
     save: editing && !formState.isSubmitting ? () => void submit() : undefined,
     release: editing ? () => void release() : undefined,
   });
@@ -567,13 +584,15 @@ function ArrestEditor({
         </StatusMessage>
       )}
       {blocked === 'version-conflict' && (
-        <StatusMessage kind="error" title="Someone else changed this arrest">
-          It was saved by another user after you began editing, so your changes were not saved. They stay below, read
-          only, so you can copy them.{' '}
-          <Button variant="quiet" onPress={showNewest}>
-            Show the newest version
-          </Button>
-        </StatusMessage>
+        <div id="arrest-version-conflict" tabIndex={-1}>
+          <StatusMessage kind="error" title="Someone else changed this arrest">
+            It was saved by another user after you began editing, so your changes were not saved. They stay below, read
+            only, so you can copy them.{' '}
+            <Button variant="quiet" onPress={showNewest}>
+              Show the newest version
+            </Button>
+          </StatusMessage>
+        </div>
       )}
       {!mayWrite && <StatusMessage kind="info">You can read this arrest but not edit it.</StatusMessage>}
       {mayWrite && !editableStatuses.includes(arrest.status) && (
@@ -598,7 +617,7 @@ function ArrestEditor({
         form={formId}
         lock={lock}
         holder={holder}
-        canEdit={canEdit}
+        canEdit={mayModify}
         isSaving={formState.isSubmitting}
         onRelease={() => void release()}
         shortcuts={{

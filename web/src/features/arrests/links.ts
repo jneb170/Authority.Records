@@ -16,6 +16,15 @@ export interface IncidentRef {
   awaitingReview?: boolean | undefined;
 }
 
+/** A charge from the catalogue search, with the arrest date it was searched for. */
+export type StagedCharge = Charge & {
+  /**
+   * The search's effectiveOn. The server chose this charge for that date (an older date than its oldest code list is
+   * served from that list), so it is not called "not in effect" then; only once the arrest date changes.
+   */
+  foundOn?: string | undefined;
+};
+
 export interface StagedLinks {
   /** Another arrestee, chosen in the name search. The server copies the snapshot from them on save. */
   arrestee?: { id: string; label: string } | undefined;
@@ -24,7 +33,7 @@ export interface StagedLinks {
   addIncidents: IncidentRef[];
   removeIncidentIds: string[];
   /** Charges chosen in the catalogue search, to link on save. */
-  addCharges: Charge[];
+  addCharges: StagedCharge[];
   removeChargeIds: string[];
 }
 
@@ -130,7 +139,7 @@ export const chargeOnArrest = (chargeId: string, linkedChargeIds: readonly strin
   (linkedChargeIds.includes(chargeId) && !s.removeChargeIds.includes(chargeId));
 
 /** Stage a charge to add. Choosing one staged for removal keeps it instead; one already on the arrest is no change. */
-export function stageChargeAdd(s: StagedLinks, charge: Charge, linkedChargeIds: readonly string[]): StagedLinks {
+export function stageChargeAdd(s: StagedLinks, charge: StagedCharge, linkedChargeIds: readonly string[]): StagedLinks {
   if (s.removeChargeIds.includes(charge.id)) {
     const kept = { ...s, removeChargeIds: s.removeChargeIds.filter((id) => id !== charge.id) };
     // Someone else unlinked it meanwhile: dropping the removal alone would leave it off the arrest, so it is added.

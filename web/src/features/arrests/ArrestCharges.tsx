@@ -54,6 +54,8 @@ interface Row {
   /** Only a charge from the catalogue search carries its dates. */
   effectiveFrom?: string | null | undefined;
   effectiveTo?: string | null | undefined;
+  /** The arrest date the search offered it for (links.ts, StagedCharge). */
+  foundOn?: string | undefined;
 }
 
 export function ArrestCharges({ arrest, time, editing, staged, onStage, arrestedOn, onActivity }: ArrestChargesProps) {
@@ -81,6 +83,7 @@ export function ArrestCharges({ arrest, time, editing, staged, onStage, arrested
         isCitationEligible: c.isCitationEligible,
         effectiveFrom: c.effectiveFrom,
         effectiveTo: c.effectiveTo,
+        foundOn: c.foundOn,
       })),
   ];
 
@@ -106,7 +109,8 @@ export function ArrestCharges({ arrest, time, editing, staged, onStage, arrested
           {rows.map((row) => {
             const removed = staged.removeChargeIds.includes(row.chargeId);
             const added = row.linkedAtUtc === undefined;
-            const inEffect = chargeInEffectOn(row, arrestedOn);
+            // Not for the date the search offered it for: the server chose it for that date.
+            const inEffect = row.foundOn === arrestedOn ? undefined : chargeInEffectOn(row, arrestedOn);
             return (
               <li
                 key={row.chargeId}
@@ -183,7 +187,7 @@ export function ArrestCharges({ arrest, time, editing, staged, onStage, arrested
             onChoose={(charge) => {
               const kept = staged.removeChargeIds.includes(charge.id) && linkedIds.includes(charge.id);
               const already = chargeOnArrest(charge.id, linkedIds, staged);
-              onStage(stageChargeAdd(staged, charge, linkedIds));
+              onStage(stageChargeAdd(staged, { ...charge, foundOn: arrestedOn }, linkedIds));
               say(
                 kept
                   ? `${charge.offenseName} stays.`
