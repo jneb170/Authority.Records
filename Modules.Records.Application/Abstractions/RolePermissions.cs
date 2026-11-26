@@ -13,7 +13,7 @@ public static class RolePermissions
     [
         Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead, Permissions.NameRead,
         Permissions.LocationRead, Permissions.RecordsRead, Permissions.CaseRead, Permissions.ChargeRead,
-        Permissions.PicklistRead, Permissions.ConfigRead,
+        Permissions.PicklistRead, Permissions.ConfigRead, Permissions.RecordsPrint,
     ];
 
     private static readonly string[] Writes =
@@ -42,14 +42,14 @@ public static class RolePermissions
         new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
         {
             [RoleNames.Super] = Set(Permissions.SuperAuditRead, Permissions.SuperJurisdictions),
-            [RoleNames.Admin] = Set([.. Reads, .. Writes, .. Supervision, .. Administration, Permissions.NameMerge, Permissions.CaseWork]),
-            [RoleNames.Command] = Set([.. Reads, Permissions.AuditRead]),
-            [RoleNames.Supervisor] = Set([.. Reads, .. Writes, .. Supervision, Permissions.NameMerge, Permissions.CaseWork]),
+            [RoleNames.Admin] = Set([.. Reads, .. Writes, .. Supervision, .. Administration, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport]),
+            [RoleNames.Command] = Set([.. Reads, Permissions.AuditRead, Permissions.RecordsExport]),
+            [RoleNames.Supervisor] = Set([.. Reads, .. Writes, .. Supervision, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport]),
             [RoleNames.Officer] = Set([.. Reads, .. Writes, Permissions.CaseWork]),
             [RoleNames.Investigator] = Set([.. Reads, .. Writes, Permissions.CaseWork]),
-            [RoleNames.Records] = Set([.. Reads, .. Writes, Permissions.NameMerge]),
+            [RoleNames.Records] = Set([.. Reads, .. Writes, Permissions.NameMerge, Permissions.RecordsExport]),
             [RoleNames.Dispatcher] = Set(Reads),
-            [RoleNames.Analyst] = Set(Reads),
+            [RoleNames.Analyst] = Set([.. Reads, Permissions.RecordsExport]),
         };
 
     /// <summary>
