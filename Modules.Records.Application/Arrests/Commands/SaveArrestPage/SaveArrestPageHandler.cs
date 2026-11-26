@@ -190,17 +190,18 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             if (charges.Count != chargeIdsToAdd.Count)
                 throw new InvalidOperationException("One or more charges were not found.");
 
-            if (charges.Any(c => !c.IsActive))
-                throw new InvalidOperationException("Only active charges can be linked.");
-
             var existingChargeIds = await _dbContext.ArrestChargeLinks
                 .Where(l => l.ArrestId == request.ArrestId && chargeIdsToAdd.Contains(l.ChargeId))
                 .Select(l => l.ChargeId)
                 .ToListAsync(cancellationToken);
 
-            // Re-sending a charge that is already linked is a no-op; only a new link must follow the agency's state.
-            await ChargeAvailability.EnsureOfferedAsync(
-                _dbContext, _tenantProvider.GetAgencyId(), charges.Where(c => !existingChargeIds.Contains(c.Id)).ToList(), cancellationToken);
+            // Re-sending a charge that is already linked is a no-op, even one since retired; only a new link must be
+            // to an active charge that follows the agency's state.
+            var newCharges = charges.Where(c => !existingChargeIds.Contains(c.Id)).ToList();
+            if (newCharges.Any(c => !c.IsActive))
+                throw new InvalidOperationException("Only active charges can be linked.");
+
+            await ChargeAvailability.EnsureOfferedAsync(_dbContext, _tenantProvider.GetAgencyId(), newCharges, cancellationToken);
 
             foreach (var chargeId in chargeIdsToAdd.Except(existingChargeIds))
             {

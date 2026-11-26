@@ -128,7 +128,8 @@ Design:
 ## Design consequences
 
 1. **Replace the generic charge seed** (done 2026-11-22: DPS Version 20 is imported beside the generic rows; see `Documents/dps/README.md`). `Documents/charges.tx.json` (the Texas demo seed) is organised by UCR
-   category with no statute, degree or DPS code; see `authority-records-mapping.md`.
+   category and mostly has no statute, degree or DPS code; the two fraud rows added for issue #210 carry
+   all three, and the generic "Fraud" row is retired. See `authority-records-mapping.md`.
 2. **Reportability is derived, then confirmable.** Compute it from the catalog row and
    the family violence flag; let records staff override with a reason.
 3. **A "criminal history reporting" queue** for records staff: reportable arrests without

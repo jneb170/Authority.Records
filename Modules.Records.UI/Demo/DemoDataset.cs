@@ -141,7 +141,10 @@ internal static partial class DemoDataset
         }
 
         // Real Texas charges: import the DPS offense code list once (existing demo databases too).
-        // The charges.tx.json rows stay for Class C citations the DPS list does not itemise.
+        // The charges.tx.json rows stay beside it: the generic rows the demo stories name and Class C
+        // citations the DPS list does not itemise, but also a few rows the DPS list does itemise, such as
+        // the two fraud rows with their DPS codes (#210). Those show twice in pickers, here and in any
+        // agency that seeded charges.tx.json and also imported the DPS list.
         try
         {
             var path = DpsOffenseCodeSeedFile.Locate(sp.GetRequiredService<IWebHostEnvironment>(), DpsOffenseCodeSeedFile.FileName);

@@ -38,10 +38,22 @@ public static class CaseFilingSupport
     /// Checks a filing's defendant, arrest, office and charges against the case and the agency, and
     /// copies each charge from the catalog. The defendant is a person on the report or the person an
     /// arrest linked to the incident is of; the arrest is linked to the incident and of the
-    /// defendant; the office is one of the agency's active prosecutor offices; each charge is active
-    /// and, when the offense date is known, in effect on it, and each charge not in
-    /// <paramref name="alreadyOnFiling"/> follows the agency's state's law.
+    /// defendant; the office is one of the agency's active prosecutor offices; and each charge
+    /// (<see cref="ResolveChargesAsync"/>) is, when the offense date is known, in effect on it, is active
+    /// unless already on the defendant's record, and follows the agency's state's law unless in
+    /// <paramref name="alreadyOnFiling"/>. Already on the defendant's record are the charges in
+    /// <paramref name="alreadyOnFiling"/>, the arrest's when the arrest names the defendant (the form starts
+    /// a filing from them), and those <paramref name="refiles"/> was filed on when it was against the same
+    /// defendant. The arrest's and the returned filing's charges are exempt from the active check only, not
+    /// from the state check.
     /// </summary>
+    /// <param name="alreadyOnFiling">Charges the filing being changed already carries.</param>
+    /// <param name="refiles">The returned filing this one refiles, when it is a refiling.</param>
+    /// <param name="filingDefendantNameId">
+    /// The defendant the filing being changed is against. Its charges (<paramref name="alreadyOnFiling"/>) are on that
+    /// defendant's record, so when the change names another defendant they lose the exemption from the active check,
+    /// as an arrest's or a returned filing's charges do; they keep the exemption from the state check.
+    /// </param>
     public static async Task<CaseFilingDetails> ResolveDetailsAsync(
         IApplicationDbContext db,
         Case caseRecord,
@@ -51,16 +63,19 @@ public static class CaseFilingSupport
         string custodyStatus,
         IReadOnlyList<FilingChargeInput> charges,
         CancellationToken cancellationToken,
-        IReadOnlyCollection<Guid>? alreadyOnFiling = null)
+        IReadOnlyCollection<Guid>? alreadyOnFiling = null,
+        CaseFiling? refiles = null,
+        Guid? filingDefendantNameId = null)
     {
         if (arrestId == Guid.Empty)
             arrestId = null;
 
         // A filing form opened before a name merge still holds the retired defendant; the
         // report's links now point at the survivor, so the filing takes the survivor too.
-        if (await ActiveNames.FindAsync(db, defendantNameId, caseRecord.JurisdictionId, cancellationToken) is { } active)
-            defendantNameId = active.Id;
+        defendantNameId = await ActiveNameIdAsync(db, defendantNameId, caseRecord, cancellationToken);
 
+        // Charges already on this defendant's record besides those the filing carries (alreadyOnFiling).
+        List<Guid> onRecord = [];
         if (arrestId is { } aid)
         {
             var arrest = await (
@@ -72,6 +87,23 @@ public static class CaseFilingSupport
                 ?? throw new InvalidOperationException("Choose an arrest linked to this case's incident.");
             if (arrest.NameId is { } arrested && arrested != defendantNameId)
                 throw new InvalidOperationException("That arrest is of someone else. Choose the defendant's arrest, or none.");
+
+            // An arrest that names no one is accepted for any defendant, but its charges are not on this one's record.
+            if (arrest.NameId == defendantNameId)
+            {
+                onRecord.AddRange(await db.ArrestChargeLinks.AsNoTracking()
+                    .Where(l => l.ArrestId == aid)
+                    .Select(l => l.ChargeId)
+                    .ToListAsync(cancellationToken));
+            }
+        }
+
+        // A returned filing's charges are on the record of the defendant it was against, not of another defendant
+        // on the case. It may name a defendant merged away since, so it resolves the way the form's defendant does.
+        if (refiles is not null &&
+            await ActiveNameIdAsync(db, refiles.DefendantNameId, caseRecord, cancellationToken) == defendantNameId)
+        {
+            onRecord.AddRange(refiles.FiledCharges.Select(c => c.ChargeId));
         }
 
         if (!await IsCaseDefendantAsync(db, caseRecord, defendantNameId, cancellationToken))
@@ -85,19 +117,39 @@ public static class CaseFilingSupport
         if (!officeOk)
             throw new InvalidOperationException("Choose one of the agency's prosecutor offices.");
 
-        var details = await ResolveChargesAsync(db, caseRecord, charges, cancellationToken, alreadyOnFiling);
+        var sameDefendant = filingDefendantNameId is not { } was
+            || await ActiveNameIdAsync(db, was, caseRecord, cancellationToken) == defendantNameId;
+        var details = await ResolveChargesAsync(db, caseRecord, charges, cancellationToken, alreadyOnFiling, onRecord,
+            alreadyOnFilingMayBeRetired: sameDefendant);
         return new CaseFilingDetails(defendantNameId, arrestId, prosecutorOfficeId, custodyStatus, details);
     }
 
+    /// <summary>The name, or the name it was merged into when it is retired; the id as given when there is no such name.</summary>
+    private static async Task<Guid> ActiveNameIdAsync(IApplicationDbContext db, Guid nameId, Case caseRecord, CancellationToken cancellationToken)
+        => (await ActiveNames.FindAsync(db, nameId, caseRecord.JurisdictionId, cancellationToken))?.Id ?? nameId;
+
     /// <summary>
-    /// Copies each charge from the catalog: active and, when the offense date is known, in effect on it. A charge
-    /// not in <paramref name="alreadyOnFiling"/> must also follow the agency's state's law
-    /// (<see cref="ChargeAvailability"/>): a charge the filing already carries stays when the agency's state changes.
+    /// Copies each charge from the catalog. Each charge must be active, unless it is in
+    /// <paramref name="alreadyOnFiling"/> or <paramref name="onRecord"/>; must, when the offense date is known, be in
+    /// effect on it; and must follow the agency's state's law (<see cref="ChargeAvailability"/>), unless it is in
+    /// <paramref name="alreadyOnFiling"/>: a charge the filing already carries stays when the agency's state changes.
     /// </summary>
+    /// <param name="alreadyOnFiling">
+    /// Charges the filing already carries. They are exempt from the active check and the state check.
+    /// </param>
+    /// <param name="onRecord">
+    /// Other charges already on the defendant's record: the arrest's, or those of the returned filing this one
+    /// refiles. They are exempt from the active check only, so a charge since retired (inactive) can stay on a filing
+    /// started from them; like any charge not in <paramref name="alreadyOnFiling"/>, each must follow the agency's state's law.
+    /// </param>
     public static async Task<IReadOnlyList<CaseFilingChargeDetails>> ResolveChargesAsync(
         IApplicationDbContext db, Case caseRecord, IReadOnlyList<FilingChargeInput> charges, CancellationToken cancellationToken,
-        IReadOnlyCollection<Guid>? alreadyOnFiling = null)
+        IReadOnlyCollection<Guid>? alreadyOnFiling = null, IReadOnlyCollection<Guid>? onRecord = null,
+        bool alreadyOnFilingMayBeRetired = true)
     {
+        bool MayBeRetired(Guid id) =>
+            (alreadyOnFilingMayBeRetired && alreadyOnFiling?.Contains(id) == true) || onRecord?.Contains(id) == true;
+
         var ids = charges.Select(c => c.ChargeId).Distinct().ToList();
         var catalog = await db.Charges.AsNoTracking()
             .Where(c => ids.Contains(c.Id))
@@ -122,8 +174,11 @@ public static class CaseFilingSupport
         var details = new List<CaseFilingChargeDetails>();
         foreach (var input in charges)
         {
-            if (!catalog.TryGetValue(input.ChargeId, out var charge) || !charge.IsActive)
+            if (!catalog.TryGetValue(input.ChargeId, out var charge))
                 throw new InvalidOperationException("Choose each charge from the active charge catalog.");
+            if (!charge.IsActive && !MayBeRetired(charge.Id))
+                throw new InvalidOperationException(
+                    $"\"{charge.OffenseName}\" is retired from the charge catalog. Remove it or choose an active charge.");
             if (offenseDate is { } occurred && !charge.IsEffectiveOn(occurred))
                 throw new InvalidOperationException(
                     $"\"{charge.OffenseName}\" was not in effect on the offense date. Choose the version in effect then.");
