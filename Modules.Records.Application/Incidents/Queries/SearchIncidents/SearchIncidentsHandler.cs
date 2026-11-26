@@ -27,7 +27,7 @@ public sealed class SearchIncidentsHandler : IRequestHandler<SearchIncidentsQuer
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var query = _dbContext.IncidentReadModels
             .AsNoTracking()
-            .WhereAgencyScoped(_tenantProvider.GetAgencyId())
+            .WhereVisibleTo(_dbContext.Access)
             .Where(i => i.JurisdictionId == jurisdictionId && !i.IsDeleted);
 
         if (!string.IsNullOrWhiteSpace(request.Term))
@@ -47,7 +47,8 @@ public sealed class SearchIncidentsHandler : IRequestHandler<SearchIncidentsQuer
             .ThenBy(i => i.Id)
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
 
-        var dtos = items.Select(r => r.ToDto()).ToList();
+        var access = _dbContext.Access;
+        var dtos = items.Select(r => r.ToDto(access)).ToList();
         return new IncidentsPage(
             new PagedResult<IncidentDto>(dtos, totalCount, page, request.PageSize),
             HiddenArchivedCount: 0);

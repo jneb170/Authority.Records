@@ -1,6 +1,56 @@
 {
   "components": {
     "schemas": {
+      "AgencyModuleDto": {
+        "properties": {
+          "dependsOn": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": "string"
+          },
+          "isEnabled": {
+            "type": "boolean"
+          },
+          "isSwitchedOn": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "switchable": {
+            "type": "boolean"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "description",
+          "switchable",
+          "dependsOn",
+          "permissions",
+          "isSwitchedOn",
+          "isEnabled",
+          "version"
+        ],
+        "type": "object"
+      },
       "AgencySettingAreaDto": {
         "properties": {
           "name": {
@@ -3402,6 +3452,38 @@
         ],
         "type": "object"
       },
+      "SetAgencyModuleRequest": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "expectedVersion": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "expectedVersion"
+        ],
+        "type": "object"
+      },
+      "SetAgencyModuleResponse": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "version"
+        ],
+        "type": "object"
+      },
       "SetSettingRequest": {
         "properties": {
           "value": {
@@ -6694,6 +6776,71 @@
         ]
       }
     },
+    "/api/v1/modules": {
+      "get": {
+        "description": "isSwitchedOn is the agency's own choice; isEnabled also counts the modules it depends on (cases needs incidents) and is what decides access. Send version back as expectedVersion when you change one.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AgencyModuleDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Every module, with whether the agency uses it",
+        "tags": [
+          "Modules"
+        ]
+      }
+    },
+    "/api/v1/modules/{key}": {
+      "put": {
+        "description": "Core modules (names, locations, records, reference data, administration, audit) cannot be switched off. Answers the module's new version. A change based on an old version is refused (422, refused): reload and try again.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAgencyModuleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetAgencyModuleResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Switch a module on or off for the agency",
+        "tags": [
+          "Modules"
+        ]
+      }
+    },
     "/api/v1/names": {
       "get": {
         "description": "Every filter is optional; nameContains matches the last or business, first and middle names. pageSize defaults to 50; over 200 is a 400. Names merged into another record are left out.",
@@ -7642,6 +7789,9 @@
     },
     {
       "name": "Users"
+    },
+    {
+      "name": "Modules"
     },
     {
       "name": "Agency"

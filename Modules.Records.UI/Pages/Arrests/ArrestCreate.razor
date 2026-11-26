@@ -1,6 +1,7 @@
 @page "/arrests/create"
 @page "/incidents/{IncidentRecordNumber:long}/arrests/create"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Modules.Records.Application.Abstractions.Permissions.ArrestWrite)]
+@inject ICurrentUserContext CurrentUser
 @inject IAgencyClock Clock
 @implements IAsyncDisposable
 @inject IArrestService ArrestService
@@ -225,7 +226,8 @@
     {
         _agencySelectionLock ??= ActiveAgencyContext.AcquireSelectionLock();
         await ActiveAgencyContext.EnsureLoadedAsync();
-        _incidents = await IncidentService.GetByJurisdictionAsync();
+        // The incident picker lists incidents, so a user who cannot read them gets none (roadmap 1.3).
+        _incidents = CurrentUser.HasPermission(Permissions.IncidentRead) ? await IncidentService.GetByJurisdictionAsync() : [];
 
         // Pre-select if coming from an incident page
         if (IncidentRecordNumber.HasValue)

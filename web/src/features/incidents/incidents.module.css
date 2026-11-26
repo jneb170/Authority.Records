@@ -237,3 +237,125 @@
   font-size: var(--font-size-200);
   color: var(--color-text-muted);
 }
+
+/* Pickers, offenses and the start-a-report screen (web-incidents PR 2). */
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.option {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.optionSub {
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.span2 {
+  grid-column: span 2;
+}
+
+.wideModal {
+  max-width: 40rem;
+}
+
+.matchList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.matchList li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.offenseList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+
+.offenseList li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.offenseList li.removing {
+  background: var(--color-surface-sunken);
+}
+
+.removing .offenseName {
+  text-decoration: line-through;
+}
+
+.offenseName {
+  margin: 0;
+  font-weight: 600;
+}
+
+.offenseSub {
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.tag {
+  display: inline-block;
+  margin-left: var(--space-2);
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-100);
+  font-weight: 600;
+  color: var(--color-text-muted);
+  vertical-align: middle;
+}
+
+.fieldWarning {
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-size-200);
+  font-weight: 600;
+  color: var(--color-warning);
+}
+
+.formActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+@media (max-width: 40rem) {
+  .span2 {
+    grid-column: auto;
+  }
+}
+
+.subTitle {
+  margin: var(--space-5) 0 var(--space-3);
+  font-size: var(--font-size-400);
+}
