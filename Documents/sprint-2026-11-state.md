@@ -196,3 +196,24 @@ Hourly check: scheduled task `trig_01D5NeotP29EVdjGzxYNErBC`.
   and rebuild the script from its `const SPRINT` block.
 - Lesson: do not fetch job logs with a long tail; ask for 60 lines and search for
   "Failed" first.
+
+### 17:30 Declined threads block merges (waiting for the owner)
+
+The ruleset requires conversation resolution (GitHub 405 on #239). The conductor did not
+resolve the threads and told every track not to: the owner authorised merging with
+declined threads left open, not an agent resolving them. Asked the owner to choose:
+resolve them per PR, turn the rule off for the sprint, or authorise sessions to resolve a
+declined thread once a second agent agrees. Interim rule sent to all 13 sessions and
+written into the rule book's merge step (in PR #253).
+
+PRs waiting for the owner because of declined threads:
+
+| PR | Track | Declined threads |
+|---|---|---|
+| #239 | Indices 1.10 | (1) a shared item's audit history stays jurisdiction-wide, like names and locations; (2) the lock holder is visible across agencies, like `LocationDto` and `NameDto`; (3) earlier audit rows keep their scope when an item is made non-identifiable |
+
+When the owner answers: tell every track, update the merge step, and clear this table.
+
+- 17:26 Locations (web) corrected its API asks: map key behind `location.read`
+  (`GET /locations/map-settings`), not on `/agency/settings`; a POST duplicate check for
+  an unsaved location; labels for sibling agencies' picklist items. Passed to API.
