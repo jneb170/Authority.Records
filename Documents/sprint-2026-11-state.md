@@ -7,7 +7,9 @@ current copy. The copy on `master` is only as recent as that branch's last merge
 
 ## Conductor's hourly check
 
-1. Read notifications and messages from track sessions; update the tables below.
+1. Read notifications and messages from track sessions; update the tables below. Do not
+   read a child's events with `list_events` and `kinds: ["result"]`: each result is tens
+   of thousands of characters. Use `list_sessions` summaries, the PR list, and messages.
 2. `list_sessions` with `children: true`. For each track: working, idle with work left
    (send it a message to continue), finished (start the track's next item in a fresh
    session, archive the old one), or stopped (resolve or log for the owner).
@@ -34,6 +36,7 @@ current copy. The copy on `master` is only as recent as that branch's last merge
 | Audit | 1.4 complete audit | `session_01NCKqUjwzefAS5UFxHxf5Ni` | `claude/sprint-audit-14` | Opus 5.5 `xhigh` | Started 16:01 |
 | Configuration | 1.26 configuration and setup | `session_01NCKqUgv5DxgFfLwi2qpr2c` | `claude/sprint-config-126` | Opus 5.5 `high` | Started 16:01 |
 | Incidents | 1.1 report approval | `session_01NCKqUhUMvywEpP6JvdPhyX` | `claude/sprint-approval-11` | Opus 5.5 `high` | Started 16:01 |
+| QA (one-off) | Fix flaky licence-scan test, PR #236 | `session_01NCKqUh3EKjtGJev83WngGD` | `claude/sprint-flaky-scan-test` | Sonnet 5.5 `medium` | Started 16:11. Review clean, waiting for CI at 16:27; archive after merge |
 
 ## Queue (next item per track)
 
@@ -66,6 +69,9 @@ Hourly check: scheduled task `trig_01D5NeotP29EVdjGzxYNErBC`.
 |---|---|---|---|
 | #224 | (before the sprint) | Roadmap tier 0 table brought up to date | – |
 | #225 | Setup | Rule book, checkpoint deploys, React go-ahead | – |
+| #227 | Front end | Specification: React shell | `Documents/specs/frontend-shell.md` |
+| #228 | Indices | Specification: 1.10 property index | `Documents/specs/1.10-property-index.md` |
+| #230 | API | Specification: 1.25 remaining endpoints | `Documents/specs/1.25-http-api-remaining.md` |
 
 ## Checkpoints
 
@@ -76,6 +82,10 @@ Hourly check: scheduled task `trig_01D5NeotP29EVdjGzxYNErBC`.
 
 | When | Track | Decision | How to change it |
 |---|---|---|---|
+| 11-26 16:00 | Front end | App in `web/`, served at `/app/`; React Aria, CSS Modules, TanStack Router and Query; theme "Night shift" unless the owner picks another | Theme is one `data-direction` attribute |
+| 11-26 16:18 | Conductor, Data 1.7 | A data migration may grant a new permission to agency-edited roles only where it preserves what they can already do. `records.print` goes to roles that can read incidents, arrests, cases or names; `records.export` is not added to edited roles | Roles page, per agency |
+| 11-26 16:19 | Indices 1.10 | Identifiable property items shared across the jurisdiction, others agency-only; items store NIBRS and NCIC codes; role picklist with six fixed official values; settings `PropertyDuplicateMatch` (default Confirm) and `PropertyStolenNotice` (default None) | The two settings; sharing is a design choice in the spec |
+| 11-26 16:20 | API 1.25 | Endpoints fix what the pages fix; no tenant or user id parameters; unpaged queries not exposed; SSNs masked in name snapshots; filing-packet export is a POST | Spec `1.25-http-api-remaining.md` |
 
 ## For the owner
 
@@ -103,3 +113,14 @@ Hourly check: scheduled task `trig_01D5NeotP29EVdjGzxYNErBC`.
 - Messages to pass on as they arrive: the settings-catalog rule (Configuration), the audit
   rule (Audit), the permission-declaration rule (Permissions), the migration-set rule
   (Persistence), the OpenAPI snapshot rule (Front end).
+- 16:17 Asked Permissions (1.3) for a general rule on how new permissions reach
+  agency-edited roles; forward its answer to Data (1.7) and then to every track.
+- 16:20 API: follow-ups it left out (active-agency choice over the API, user and agency
+  admin over the API, client credentials for outside systems). It will ask before its
+  admin slice (G). Existing access gaps it found were passed to Permissions.
+- 16:23 Persistence: spec is PR #237; it will fix a stray quote at line 103 of
+  `.github/workflows/demo-reset.yml` in its first code PR (not verified by the conductor).
+- 16:27 hourly check: all ten tracks working. Spec PRs open: #231 Data, #232 Config,
+  #233 Audit, #234 NIBRS, #235 Incidents, #237 Persistence; #229 theme prototypes.
+  Master run 370 (merge of #230, docs only) failed Build & Test; taken to be the flaky
+  licence-scan test; failed job re-run once. Confirm green at the next check.
