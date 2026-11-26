@@ -29,7 +29,7 @@ public sealed class FindPossibleDuplicateIncidentsHandler
         var cfs = request.CfsNumber?.Trim().ToUpperInvariant() ?? string.Empty;
         var hasCfs = cfs.Length > 0;
 
-        var window = await GetWindowMinutesAsync(agencyId, cancellationToken);
+        var window = await GetWindowMinutesAsync(_dbContext, agencyId, cancellationToken);
         // A time at the very ends of the calendar can't have a window around it; it is a typing slip anyway.
         var checkPlace = window > 0 && request.LocationId is not null
                          && request.OccurredOnUtc is { } when && when > DateTime.MinValue.AddDays(2) && when < DateTime.MaxValue.AddDays(-2);
@@ -95,9 +95,9 @@ public sealed class FindPossibleDuplicateIncidentsHandler
     }
 
     /// <summary>The agency's <see cref="ConfigurationKeys.IncidentDuplicateWindowMinutes"/> (0 to 1440), or the default.</summary>
-    private async Task<int> GetWindowMinutesAsync(Guid agencyId, CancellationToken cancellationToken)
+    internal static async Task<int> GetWindowMinutesAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
     {
-        var value = await _dbContext.AgencyConfigurations
+        var value = await db.AgencyConfigurations
             .AsNoTracking()
             .Where(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.IncidentDuplicateWindowMinutes)
             .Select(c => c.Value)

@@ -109,7 +109,7 @@ public sealed class GetAgencySettingsHandler : IRequestHandler<GetAgencySettings
         var problem = stored is null ? null : d.Validate(stored, context);
         var status = stored is null ? SettingStatus.Default
             : problem is not null ? SettingStatus.Refused
-            : string.Equals(d.Canonical(stored), defaultValue, StringComparison.Ordinal) ? SettingStatus.SetToDefault
+            : d.IsDefault(stored, state) ? SettingStatus.SetToDefault
             : SettingStatus.Changed;
         var canChange = _currentUser is not null
             && _currentUser.HasPermission(Permissions.AdminConfig) && _currentUser.HasPermission(d.Permission);

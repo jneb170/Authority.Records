@@ -163,6 +163,12 @@ public sealed record StateProfile(string Code)
     /// </summary>
     public int? LegalAdultCriminalAge => IsTexas ? 17 : null;
 
+    /// <summary>The law that sets <see cref="LegalAdultCriminalAge"/>, where it is on file.</summary>
+    public string? LegalAdultCriminalAgeAuthority => IsTexas ? "Family Code 51.02(2)" : null;
+
+    /// <summary>The law that requires the notice of alternatives to paying the fine on a citation, where it is on file.</summary>
+    public string? CitationFineAlternativesNoticeAuthority => IsTexas ? "Code of Criminal Procedure art. 14.06(b)(4)" : null;
+
     /// <summary>
     /// Default for the law the prosecutor-filing statement cites as the disclosure duty, as it reads in
     /// the sentence "required to be disclosed to the defendant under ...". Null where none is known: the

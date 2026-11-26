@@ -38,7 +38,8 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
         var state = (await AgencyStateSettings.GetAsync(_dbContext, agencyId, cancellationToken)).State;
         if (definition.CheckForAgency?.Invoke(value, new SettingContext(state, agencyId, _agencyRoles)) is { } error)
             throw new ValidationException([new ValidationFailure(nameof(SetAgencyConfigurationCommand.Value), error)]);
-        if (request.Key == ConfigurationKeys.AgencyState)
+        // Saving the state the agency already has changes no floor.
+        if (request.Key == ConfigurationKeys.AgencyState && StateProfile.FromConfigValue(value).Code != state.Code)
             await EnsureStoredValuesAllowedInAsync(StateProfile.FromConfigValue(value), agencyId, cancellationToken);
 
         // A reset soft-deletes the row, and the unique index on (JurisdictionId, AgencyId, Key) still holds it,

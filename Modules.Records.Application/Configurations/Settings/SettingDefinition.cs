@@ -41,8 +41,8 @@ public sealed record SettingContext(StateProfile State, Guid AgencyId, IAgencyRo
 /// <summary>
 /// One agency setting, declared once in <see cref="SettingsCatalog"/> (roadmap 1.26): its key, where it is
 /// shown, what it accepts, its recommended default and what the application uses for a stored value.
-/// Everything else (the set command's validation, the settings page, the API, export, import and new-agency
-/// setup) is built from this declaration.
+/// The set command's validation and the settings view are built from this declaration, and the settings page, the
+/// API, export, import and new-agency setup are to be (roadmap 1.26, PRs 3 to 5).
 /// </summary>
 public sealed record SettingDefinition
 {
@@ -127,6 +127,22 @@ public sealed record SettingDefinition
     }
 
     public string? LegalBasis(StateProfile state) => LegalBasisFor?.Invoke(state);
+
+    /// <summary>
+    /// Whether a stored value is the default for the state: the same canonical value, or for a list the same codes in
+    /// any order ("Admin,Supervisor" is the default "Supervisor,Admin").
+    /// </summary>
+    public bool IsDefault(string stored, StateProfile state)
+    {
+        var defaultValue = Default(state);
+        if (defaultValue is null)
+            return false;
+        var canonical = Canonical(stored);
+        if (Kind != SettingKind.ChoiceList)
+            return string.Equals(canonical, defaultValue, StringComparison.Ordinal);
+        static HashSet<string> Codes(string v) => v.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.Ordinal);
+        return Codes(canonical).SetEquals(Codes(Canonical(defaultValue)));
+    }
 
     /// <summary>The lowest value an agency in the state may set: the state's floor where there is one.</summary>
     public int? MinimumFor(StateProfile state) => StateMinimum?.Invoke(state) is { } floor ? Math.Max(floor, Minimum ?? floor) : Minimum;

@@ -10,8 +10,8 @@ namespace Modules.Records.Application.Configurations.Settings;
 /// To add a setting: add its key to <see cref="ConfigurationKeys"/> (the constant's value is its name), then add
 /// one <see cref="SettingDefinition"/> here with its area, title, description, kind, default (from
 /// <see cref="StateProfile"/> where states differ) and range or allowed values. <c>SettingsCatalogTests</c> fails
-/// while a key is undeclared. The set command's validation, the settings page, the API, export and new-agency
-/// setup read this list; nothing else needs changing.
+/// while a key is undeclared. The set command's validation and the settings view read this list, and the settings
+/// page, the API, export and new-agency setup are built on it (roadmap 1.26, PRs 3 to 5).
 /// </para>
 /// <para>
 /// Each definition's messages are the ones the settings validator gave before the catalog, and its
@@ -39,6 +39,9 @@ public static class SettingsCatalog
         All.Where(d => d.Required).Select(d => d.Key).ToHashSet(StringComparer.Ordinal);
 
     private static string Trim(string value) => value.Trim();
+
+    /// <summary>A whole number in its plain form ("060" and "+60" as "60"), so the settings view compares it with the default.</summary>
+    private static string WholeNumber(string value) => int.TryParse(value.Trim(), out var number) ? number.ToString() : value.Trim();
 
     private static bool IsWhole(string value, int min, int max, out int number) =>
         int.TryParse(value.Trim(), out number) && number >= min && number <= max;
@@ -91,15 +94,17 @@ public static class SettingsCatalog
             Maximum = ConfigurationKeys.MaxAdultCriminalAge,
             StateMinimum = s => s.LegalAdultCriminalAge,
             DefaultFor = s => s.DefaultAdultCriminalAge.ToString(),
-            ToCanonical = Trim,
+            ToCanonical = WholeNumber,
             Check = WholeNumberCheck(ConfigurationKeys.MinAdultCriminalAge, ConfigurationKeys.MaxAdultCriminalAge,
                 $"AdultCriminalAge must be a whole number of years between {ConfigurationKeys.MinAdultCriminalAge} and {ConfigurationKeys.MaxAdultCriminalAge}."),
             CheckForAgency = (v, ctx) =>
                 ctx.State.LegalAdultCriminalAge is { } floor && int.TryParse(v, out var age) && age < floor
                     ? $"AdultCriminalAge must be at least {floor} for an agency in {ctx.State.Name}, where a person under {floor} is a juvenile" +
-                      (ctx.State.IsTexas ? " (Family Code 51.02(2))." : ".")
+                      (ctx.State.LegalAdultCriminalAgeAuthority is { } law ? $" ({law})." : ".")
                     : null,
-            LegalBasisFor = s => s.IsTexas ? "In Texas a person under 17 is a child (Family Code 51.02(2)), so the age cannot be set below 17." : null,
+            LegalBasisFor = s => s.LegalAdultCriminalAge is { } age && s.LegalAdultCriminalAgeAuthority is { } law
+                ? $"In {s.Name} a person under {age} is a child ({law}), so the age cannot be set below {age}."
+                : null,
             // StateProfile.AdultCriminalAge: any whole number in range, raised to the state's floor (a value stored before the floor existed is not used below it).
             ResolveWith = (stored, s) => s.AdultCriminalAge(stored).ToString(),
         },
@@ -184,7 +189,7 @@ public static class SettingsCatalog
             Minimum = 60,
             Maximum = 86_400,
             DefaultFor = _ => ConfigurationKeys.DefaultLockTimeoutSeconds.ToString(),
-            ToCanonical = Trim,
+            ToCanonical = WholeNumber,
             Check = WholeNumberCheck(60, 86_400, "Lock timeouts must be a whole number of seconds between 60 and 86400."),
             // LockTimeout.FromConfigValue: any positive whole number is used.
             ResolveWith = (stored, _state) => ((int)LockTimeout.FromConfigValue(stored).TotalSeconds).ToString(),
@@ -199,7 +204,7 @@ public static class SettingsCatalog
             Minimum = 60,
             Maximum = 86_400,
             DefaultFor = _ => ConfigurationKeys.DefaultNarrativeLockTimeoutSeconds.ToString(),
-            ToCanonical = Trim,
+            ToCanonical = WholeNumber,
             Check = WholeNumberCheck(60, 86_400, "Lock timeouts must be a whole number of seconds between 60 and 86400."),
             // LockTimeoutResolver.ResolveAsync(..., NarrativeLockTimeoutSeconds, default): any positive whole number is used.
             ResolveWith = (stored, _state) => int.TryParse(stored, out var seconds) && seconds > 0
@@ -217,6 +222,7 @@ public static class SettingsCatalog
             Kind = SettingKind.ChoiceList,
             AllowedValues = LockTakeoverRoles.Eligible.Select(r => new SettingChoice(r, r)).ToList(),
             DefaultFor = _ => LockTakeoverRoles.DefaultValue,
+            ToCanonical = v => LockTakeoverRoles.TryParse(v, out var roles, out _) ? JoinOrNone(roles, LockTakeoverRoles.None) : v,
             Check = v => LockTakeoverRoles.TryParse(v, out _, out var error) ? null : $"LockTakeoverRoles: {error}",
             CheckForAgency = (v, ctx) =>
             {
@@ -243,6 +249,7 @@ public static class SettingsCatalog
             Kind = SettingKind.ChoiceList,
             AllowedValues = IncidentReportRequirements.All.Select(c => new SettingChoice(c, IncidentReportRequirements.Label(c))).ToList(),
             DefaultFor = _ => IncidentReportRequirements.DefaultValue,
+            ToCanonical = v => IncidentReportRequirements.TryParse(v, out var codes, out _) ? JoinOrNone(codes, IncidentReportRequirements.None) : v,
             Check = v => IncidentReportRequirements.TryParse(v, out _, out var error) ? null : $"IncidentRequiredFields: {error}",
             ResolveWith = (stored, _state) => JoinOrNone(IncidentReportRequirements.FromSetting(stored), IncidentReportRequirements.None),
         },
@@ -257,7 +264,7 @@ public static class SettingsCatalog
             Minimum = 0,
             Maximum = ConfigurationKeys.MaxIncidentDuplicateWindowMinutes,
             DefaultFor = _ => ConfigurationKeys.DefaultIncidentDuplicateWindowMinutes.ToString(),
-            ToCanonical = Trim,
+            ToCanonical = WholeNumber,
             Check = WholeNumberCheck(0, ConfigurationKeys.MaxIncidentDuplicateWindowMinutes,
                 $"IncidentDuplicateWindowMinutes must be a whole number of minutes between 0 (CFS number only) and {ConfigurationKeys.MaxIncidentDuplicateWindowMinutes}."),
         },
@@ -320,7 +327,7 @@ public static class SettingsCatalog
             Minimum = 1,
             Maximum = 365,
             DefaultFor = _ => ConfigurationKeys.DefaultCaseStalledAfterDays.ToString(),
-            ToCanonical = Trim,
+            ToCanonical = WholeNumber,
             Check = WholeNumberCheck(1, 365, "CaseStalledAfterDays must be a whole number of days between 1 and 365."),
         },
         new()
@@ -334,7 +341,7 @@ public static class SettingsCatalog
             Minimum = 0,
             Maximum = 365,
             DefaultFor = _ => ConfigurationKeys.DefaultCaseSupplementIntervalDays.ToString(),
-            ToCanonical = Trim,
+            ToCanonical = WholeNumber,
             Check = WholeNumberCheck(0, 365, "CaseSupplementIntervalDays must be a whole number of days between 0 (off) and 365."),
         },
         new()
@@ -361,7 +368,7 @@ public static class SettingsCatalog
             Minimum = 0,
             Maximum = 1000,
             DefaultFor = _ => ConfigurationKeys.DefaultCaseSolvabilityThreshold.ToString(),
-            ToCanonical = Trim,
+            ToCanonical = WholeNumber,
             Check = WholeNumberCheck(0, 1000, "CaseSolvabilityThreshold must be a whole number between 0 (off) and 1000."),
         },
         new()
@@ -403,7 +410,7 @@ public static class SettingsCatalog
             Minimum = 0,
             Maximum = 30,
             DefaultFor = _ => ConfigurationKeys.DefaultCaseFilingInCustodyDays.ToString(),
-            ToCanonical = Trim,
+            ToCanonical = WholeNumber,
             Check = WholeNumberCheck(0, 30, "CaseFilingInCustodyDays must be a whole number of days between 0 (off) and 30."),
         },
         new()
@@ -434,6 +441,9 @@ public static class SettingsCatalog
             Kind = SettingKind.ChoiceList,
             AllowedValues = CitationIssueRequirements.Optional.Select(o => new SettingChoice(o.Code, o.Label)).ToList(),
             DefaultFor = _ => string.Join(",", CitationIssueRequirements.RecommendedOptional),
+            ToCanonical = v => !string.IsNullOrWhiteSpace(v) && CitationIssueRequirements.TryParseOptional(v, out var codes, out _)
+                ? JoinOrNone(CitationIssueRequirements.Optional.Select(o => o.Code).Where(codes.Contains), CitationIssueRequirements.None)
+                : v,
             Check = v => string.IsNullOrWhiteSpace(v)
                 ? $"CitationIssueRequiredFields must list citation elements, or {CitationIssueRequirements.None}."
                 : CitationIssueRequirements.TryParseOptional(v, out _, out var error) ? null : $"CitationIssueRequiredFields: {error}",
@@ -456,7 +466,7 @@ public static class SettingsCatalog
             Maximum = 60,
             StateMinimum = s => s.MinimumCitationDaysToAppearance > 0 ? s.MinimumCitationDaysToAppearance : null,
             DefaultFor = s => Math.Max(ConfigurationKeys.DefaultCitationMinimumDaysToAppearance, s.MinimumCitationDaysToAppearance).ToString(),
-            ToCanonical = Trim,
+            ToCanonical = WholeNumber,
             Check = WholeNumberCheck(0, 60, "CitationMinimumDaysToAppearance must be a whole number of days between 0 and 60."),
             CheckForAgency = (v, ctx) =>
             {
@@ -468,9 +478,9 @@ public static class SettingsCatalog
                           : $"{ctx.State.Name} law sets that minimum.")
                     : null;
             },
-            LegalBasisFor = s => s.IsTexas
-                ? $"Texas sets {s.MinimumCitationDaysToAppearance} days for a traffic notice to appear ({s.MinimumCitationDaysToAppearanceAuthority}). The product applies the floor to every " +
-                  "Texas citation, which is stricter than the law for non-traffic ones."
+            LegalBasisFor = s => s.MinimumCitationDaysToAppearanceAuthority is { } law
+                ? $"{s.Name} sets {s.MinimumCitationDaysToAppearance} days for a traffic notice to appear ({law}). The product applies the floor to every " +
+                  "citation, which is stricter than the law for non-traffic ones."
                 : null,
             // CitationIssueReadiness.LoadPolicyAsync: never below the state's floor, even for a value stored before the floor existed.
             ResolveWith = (stored, s) =>
@@ -494,7 +504,7 @@ public static class SettingsCatalog
             Check = v => !string.IsNullOrWhiteSpace(v) && v.Trim().Length <= ConfigurationKeys.MaxCitationFineAlternativesNoticeLength ? null
                 : "CitationFineAlternativesNotice is the notice printed on a citation about alternatives to paying the full fine and costs. " +
                   $"It is required by law, so it cannot be blank; delete the setting to use the default. At most {ConfigurationKeys.MaxCitationFineAlternativesNoticeLength} characters.",
-            LegalBasisFor = s => s.IsTexas ? "A Texas citation must carry this notice (Code of Criminal Procedure art. 14.06(b)(4))." : null,
+            LegalBasisFor = s => s.CitationFineAlternativesNoticeAuthority is { } law ? $"A citation in {s.Name} must carry this notice ({law})." : null,
             // StateProfile.CitationFineAlternativesNotice: printed only where the state has the notice.
             ResolveWith = (stored, s) => s.CitationFineAlternativesNotice(stored),
         },

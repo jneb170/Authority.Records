@@ -48,13 +48,19 @@ public sealed class SettingsCatalogTests
     }
 
     [Fact]
-    public void No_other_string_constant_looks_like_a_key()
+    public void Every_string_constant_is_a_key_or_a_default()
     {
-        // The rule "a constant whose value is its name is a key" stays unambiguous only while no default is spelled
-        // like its own constant.
-        var defaults = typeof(ConfigurationKeys).GetFields(BindingFlags.Public | BindingFlags.Static)
-            .Where(f => f.IsLiteral && f.FieldType == typeof(string) && f.Name.StartsWith("Default", StringComparison.Ordinal));
-        Assert.All(defaults, f => Assert.NotEqual(f.Name, (string?)f.GetRawConstantValue()));
+        // A key is found by its value being its name. So every other string constant must be a Default..., and no
+        // Default... may be spelled like its own name; a key spelled otherwise ("agency.foo") would escape every guard.
+        var strings = typeof(ConfigurationKeys).GetFields(BindingFlags.Public | BindingFlags.Static)
+            .Where(f => f.IsLiteral && f.FieldType == typeof(string));
+        Assert.All(strings, f =>
+        {
+            var value = (string?)f.GetRawConstantValue();
+            var isDefault = f.Name.StartsWith("Default", StringComparison.Ordinal);
+            Assert.True(isDefault != (value == f.Name),
+                $"ConfigurationKeys.{f.Name}: a key's value must be its name, and any other text constant must be named Default...");
+        });
     }
 
     [Fact]
@@ -191,7 +197,31 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.CitationIssueRequiredFields, null }, { ConfigurationKeys.CitationIssueRequiredFields, "VehiclePlate" }, { ConfigurationKeys.CitationIssueRequiredFields, "None" }, { ConfigurationKeys.CitationIssueRequiredFields, "Weather" },
         { ConfigurationKeys.CitationMinimumDaysToAppearance, null }, { ConfigurationKeys.CitationMinimumDaysToAppearance, "21" }, { ConfigurationKeys.CitationMinimumDaysToAppearance, "3" }, { ConfigurationKeys.CitationMinimumDaysToAppearance, "90" },
         { ConfigurationKeys.TimeZoneId, null }, { ConfigurationKeys.TimeZoneId, "America/Denver" }, { ConfigurationKeys.TimeZoneId, "Mountain Standard Time" }, { ConfigurationKeys.TimeZoneId, "Mars/Olympus" },
+        { ConfigurationKeys.IncidentDuplicateWindowMinutes, null }, { ConfigurationKeys.IncidentDuplicateWindowMinutes, "090" }, { ConfigurationKeys.IncidentDuplicateWindowMinutes, "2000" },
+        { ConfigurationKeys.CitationFineAlternativesNotice, null }, { ConfigurationKeys.CitationFineAlternativesNotice, " Ask the court about payment plans. " }, { ConfigurationKeys.CitationFineAlternativesNotice, "  " },
+        { FilingCustodyDays, null }, { FilingCustodyDays, "5" }, { FilingCustodyDays, "45" },
     };
+
+    /// <summary>Stands for <see cref="ConfigurationKeys.CaseFilingInCustodyDays"/> read by its second reader, <c>CaseFilingSupport</c>.</summary>
+    private const string FilingCustodyDays = ConfigurationKeys.CaseFilingInCustodyDays + "@CaseFilingSupport";
+
+    /// <summary>
+    /// Keys whose reader is the record-number generator, checked against the real database in
+    /// <c>Infrastructure.IntegrationTests/Configurations/RecordNumberFormatReaderTests</c>.
+    /// </summary>
+    private static readonly string[] FormatKeys = [ConfigurationKeys.IncidentFormat, ConfigurationKeys.ArrestFormat, ConfigurationKeys.CitationFormat];
+
+    [Fact]
+    public void Every_setting_has_a_reader_test()
+    {
+        var covered = StoredValues().Select(row => ((string)row[0]).Split('@')[0])
+            .Concat(SharedParseValues().Select(row => (string)row[0]))
+            .Concat(FormatKeys)
+            .ToHashSet(StringComparer.Ordinal);
+        var missing = SettingsCatalog.All.Where(d => d.Scope == SettingScope.Agency && !covered.Contains(d.Key)).Select(d => d.Key).ToList();
+        Assert.True(missing.Count == 0,
+            "Add a reader test for these settings (StoredValues, SharedParseValues or RecordNumberFormatReaderTests): " + string.Join(", ", missing));
+    }
 
     /// <summary>
     /// Each key's real reader, against a database holding <paramref name="stored"/> (and, for the state-dependent
@@ -206,15 +236,16 @@ public sealed class SettingsCatalogTests
         var state = StateProfile.Texas;
         if (key == ConfigurationKeys.AgencyState && stored == "ok")
             stored = "co";
+        var settingKey = key.Split('@')[0];
         if (stored is not null)
         {
-            db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, key, stored));
+            db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, settingKey, stored));
             await db.SaveChangesAsync();
         }
         if (key == ConfigurationKeys.AgencyState)
             state = StateProfile.FromConfigValue(stored);
 
-        var expected = SettingsCatalog.Get(key).Resolve(stored, state);
+        var expected = SettingsCatalog.Get(settingKey).Resolve(stored, state);
         var actual = await ReadAsync(db, agencyId, key);
 
         Assert.Equal(expected, actual);
@@ -248,34 +279,34 @@ public sealed class SettingsCatalogTests
                 return List(CitationIssueRequirements.Optional.Select(o => o.Code).Where(policy.AdditionalRequired.Contains), CitationIssueRequirements.None);
             }
             case ConfigurationKeys.CitationMinimumDaysToAppearance: return (await CitationIssueReadiness.LoadPolicyAsync(db, agencyId, ct)).MinimumDaysToAppearance.ToString();
+            case ConfigurationKeys.IncidentDuplicateWindowMinutes:
+                return (await Modules.Records.Application.Incidents.Queries.FindPossibleDuplicateIncidents.FindPossibleDuplicateIncidentsHandler
+                    .GetWindowMinutesAsync(db, agencyId, ct)).ToString();
+            case ConfigurationKeys.CitationFineAlternativesNotice:
+                return (await new Modules.Records.Application.Citations.Queries.GetCitationPrintNotices.GetCitationPrintNoticesHandler(
+                        db, new TestTenantProvider(Guid.NewGuid(), agencyId, Guid.NewGuid()))
+                    .Handle(new Modules.Records.Application.Citations.Queries.GetCitationPrintNotices.GetCitationPrintNoticesQuery(), ct)).FineAlternatives;
+            case FilingCustodyDays: return (await Modules.Records.Application.Cases.Filing.CaseFilingSupport.GetSettingsAsync(db, agencyId, ct)).InCustodyDays.ToString();
             default: throw new ArgumentOutOfRangeException(nameof(key), key, "No reader test for this key.");
         }
     }
 
+    public static TheoryData<string, string?> SharedParseValues() => new()
+    {
+        { ConfigurationKeys.AmbiguousLocalTime, null }, { ConfigurationKeys.AmbiguousLocalTime, " AssumeStandard " }, { ConfigurationKeys.AmbiguousLocalTime, "Guess" },
+        { ConfigurationKeys.NonexistentLocalTime, "ShiftForward" }, { ConfigurationKeys.NonexistentLocalTime, "Skip" },
+        { ConfigurationKeys.TimeDisplayFormat, "12h" }, { ConfigurationKeys.TimeDisplayFormat, "12H" },
+        { ConfigurationKeys.NameDuplicateIdentifierMatch, "RequireReason" }, { ConfigurationKeys.NameDuplicateIdentifierMatch, "Allow" },
+        { ConfigurationKeys.NameDuplicateStrongMatch, "RequireReason" }, { ConfigurationKeys.NameDuplicateStrongMatch, "Skip" },
+        { ConfigurationKeys.CaseFilingChecklistMode, "Block" }, { ConfigurationKeys.CaseFilingChecklistMode, "Stop" },
+        { ConfigurationKeys.MapStartCoordinates, null }, { ConfigurationKeys.MapStartCoordinates, "30.1,-97.5" },
+        { ConfigurationKeys.MapStartCoordinates, "130.1,-97.5" }, { ConfigurationKeys.MapStartCoordinates, "Austin" },
+        { ConfigurationKeys.CaseSolvabilityWeights, null }, { ConfigurationKeys.CaseSolvabilityWeights, "WitnessExists=3" }, { ConfigurationKeys.CaseSolvabilityWeights, "Luck=9" },
+    };
+
     /// <summary>Keys read only inside a handler or a page: the catalog's Resolve and the reader share the parse function named here.</summary>
     [Theory]
-    [InlineData(ConfigurationKeys.AmbiguousLocalTime, null)]
-    [InlineData(ConfigurationKeys.AmbiguousLocalTime, " AssumeStandard ")]
-    [InlineData(ConfigurationKeys.AmbiguousLocalTime, "Guess")]
-    [InlineData(ConfigurationKeys.NonexistentLocalTime, "ShiftForward")]
-    [InlineData(ConfigurationKeys.NonexistentLocalTime, "Skip")]
-    [InlineData(ConfigurationKeys.TimeDisplayFormat, "12h")]
-    [InlineData(ConfigurationKeys.TimeDisplayFormat, "12H")]
-    [InlineData(ConfigurationKeys.NameDuplicateIdentifierMatch, "RequireReason")]
-    [InlineData(ConfigurationKeys.NameDuplicateIdentifierMatch, "Allow")]
-    [InlineData(ConfigurationKeys.NameDuplicateStrongMatch, "RequireReason")]
-    [InlineData(ConfigurationKeys.NameDuplicateStrongMatch, "Skip")]
-    [InlineData(ConfigurationKeys.CaseFilingChecklistMode, "Block")]
-    [InlineData(ConfigurationKeys.CaseFilingChecklistMode, "Stop")]
-    [InlineData(ConfigurationKeys.MapStartCoordinates, null)]
-    [InlineData(ConfigurationKeys.MapStartCoordinates, "30.1,-97.5")]
-    [InlineData(ConfigurationKeys.MapStartCoordinates, "130.1,-97.5")]
-    [InlineData(ConfigurationKeys.MapStartCoordinates, "Austin")]
-    [InlineData(ConfigurationKeys.IncidentFormat, null)]
-    [InlineData(ConfigurationKeys.IncidentFormat, "INC-xxxx")]
-    [InlineData(ConfigurationKeys.CaseSolvabilityWeights, null)]
-    [InlineData(ConfigurationKeys.CaseSolvabilityWeights, "WitnessExists=3")]
-    [InlineData(ConfigurationKeys.CaseSolvabilityWeights, "Luck=9")]
+    [MemberData(nameof(SharedParseValues))]
     public void Each_shared_parse_does_what_the_catalog_says(string key, string? stored)
     {
         var resolved = SettingsCatalog.Get(key).Resolve(stored, StateProfile.Texas);
@@ -290,7 +321,6 @@ public sealed class SettingsCatalogTests
                 Assert.Equal(NameDuplicateStrongMatchModes.RequiresReason(stored), resolved == NameDuplicateStrongMatchModes.RequireReason); break;
             case ConfigurationKeys.CaseFilingChecklistMode: Assert.Equal(CaseFilingChecklistModes.Blocks(stored), resolved == CaseFilingChecklistModes.Block); break;
             case ConfigurationKeys.MapStartCoordinates: Assert.Equal(MapCoordinates.FromConfigValue(stored), MapCoordinates.FromConfigValue(resolved)); break;
-            case ConfigurationKeys.IncidentFormat: Assert.Equal(stored ?? ConfigurationKeys.DefaultIncidentFormat, resolved); break;
             case ConfigurationKeys.CaseSolvabilityWeights:
                 Assert.Equal(SolvabilityWeights.TryParse(stored, out _, out _) && stored is not null, resolved is not null); break;
         }
@@ -417,5 +447,27 @@ public sealed class SettingsCatalogTests
         Assert.Equal(9, settings.EffectiveInt(ConfigurationKeys.CaseStalledAfterDays));
         Assert.Equal("30", settings.Effective(ConfigurationKeys.CaseSupplementIntervalDays));
         Assert.Throws<KeyNotFoundException>(() => settings.Effective("FavouriteColour"));
+    }
+
+    [Theory]
+    [InlineData(ConfigurationKeys.IncidentDuplicateWindowMinutes, "060")]
+    [InlineData(ConfigurationKeys.IncidentDuplicateWindowMinutes, "+60")]
+    [InlineData(ConfigurationKeys.LockTakeoverRoles, "admin, supervisor")]
+    [InlineData(ConfigurationKeys.IncidentRequiredFields, "narrative,occurredon,location")]
+    [InlineData(ConfigurationKeys.CitationIssueRequiredFields, "officeridentifier;violationstatute")]
+    public void The_default_written_another_way_counts_as_the_default(string key, string stored)
+        => Assert.True(SettingsCatalog.Get(key).IsDefault(stored, StateProfile.Texas));
+
+    [Fact]
+    public async Task Saving_the_state_the_agency_already_has_is_not_refused()
+    {
+        await using var db = RecordPageSaveTestDbContextFactory.Create();
+        var agencyId = Guid.NewGuid();
+        // Stored before the adult-age floor existed (read as 17 now).
+        db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, ConfigurationKeys.AdultCriminalAge, "16"));
+        await db.SaveChangesAsync();
+        var handler = new SetAgencyConfigurationHandler(db, new TestTenantProvider(Guid.NewGuid(), agencyId, Guid.NewGuid()), new DefaultAgencyRoles());
+
+        await handler.Handle(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "tx"), CancellationToken.None);
     }
 }
