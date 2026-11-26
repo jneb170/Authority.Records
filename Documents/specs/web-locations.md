@@ -14,8 +14,8 @@ here follows them, and `web/src/features/incidents/` is the pattern it copies.
 
 Keep this list current. A restarted session picks up from the first unchecked line.
 
-- [ ] **PR 1: this specification**, by itself. Attacked by a fresh agent on 2026-11-26; its
-      13 findings are folded in.
+- [x] **PR 1: this specification** (#252, merged 2026-11-26), by itself. Attacked by a fresh
+      agent on 2026-11-26; its 13 findings are folded in.
 - [ ] **PR 2: list, record and edit.** `/app/locations` (search, filters, sort and paging in
       the URL) and `/app/locations/$locationId` (every field the Blazor page shows; Modify,
       Save and Release under the record lock; links to the classic page for what the API

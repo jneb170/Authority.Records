@@ -1,0 +1,231 @@
+// The Locations list (Master Location Index): filters, sort and page live in the URL (routes.tsx), the server
+// filters, sorts and pages (GET /api/v1/locations, as the Blazor LocationList does since #130), and each row opens
+// the location. The index is the jurisdiction's, shared by its agencies (#118); the server decides what is listed.
+import { useState, type FormEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { Plus, Search, X } from 'lucide-react';
+import { Permissions } from '../../auth/permissions';
+import { hasPermission, useCurrentUser } from '../../auth/session';
+import { Button } from '../../components/Button';
+import { DataTable, type DataColumn } from '../../components/DataTable';
+import { LockBadge } from '../../components/LockBadge';
+import { PageHeader } from '../../components/PageHeader';
+import { Pager } from '../../components/Pager';
+import { ProblemMessage } from '../../components/ProblemMessage';
+import { SelectField, TextField } from '../../components/fields';
+import { showBinding, useShortcuts } from '../../layout/shortcuts';
+import {
+  LocationPicklists,
+  LocationSort,
+  locationListQuery,
+  picklistQuery,
+  type Location,
+  type LocationListParams,
+} from './api';
+import { streetLine } from './address';
+import { inactiveItemLabel } from './PicklistField';
+import styles from './locations.module.css';
+
+export function LocationListScreen({ params }: { params: LocationListParams }) {
+  const navigate = useNavigate({ from: '/locations' });
+  const user = useCurrentUser();
+  const { data: page, error, isFetching } = useQuery(locationListQuery(params));
+  const canCreate = hasPermission(user, Permissions.locationWrite);
+
+  const update = (change: Partial<LocationListParams>) => void navigate({ search: (prev) => ({ ...prev, ...change }) });
+
+  // Creating moves to React with the next slice (Documents/specs/web-locations.md); until then New opens the
+  // classic page, as the incident list does.
+  const bindings = useShortcuts({
+    new: canCreate ? () => window.location.assign('/locations/create') : undefined,
+  });
+
+  const columns: DataColumn<Location>[] = [
+    {
+      id: 'address',
+      header: 'Address',
+      sortKey: LocationSort.address,
+      isRowHeader: true,
+      phone: 'title',
+      cell: (l) => <span className={styles.address}>{streetLine(l)}</span>,
+    },
+    {
+      id: 'recordNumber',
+      header: 'Record #',
+      sortKey: LocationSort.recordNumber,
+      cell: (l) => <span className={styles.mono}>{l.recordNumber}</span>,
+    },
+    { id: 'city', header: 'City', sortKey: LocationSort.city, cell: (l) => l.city },
+    { id: 'zip', header: 'ZIP', sortKey: LocationSort.zip, cell: (l) => l.zip || '—' },
+    {
+      id: 'place',
+      header: 'Common place',
+      phoneLabel: 'Place',
+      sortKey: LocationSort.place,
+      cell: (l) => l.commonPlaceName || '—',
+    },
+    {
+      id: 'lock',
+      header: 'Lock',
+      cell: (l) =>
+        l.isLocked ? (
+          <LockBadge isYou={l.lockedByUserId === user.userId} />
+        ) : (
+          <span className={styles.muted}>Not locked</span>
+        ),
+    },
+  ];
+
+  const filtered = hasFilters(params);
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="Master Location Index"
+        title="Locations"
+        meta={
+          page
+            ? `${page.totalCount.toLocaleString()} ${page.totalCount === 1 ? 'location' : 'locations'}${filtered ? ' match your filters' : ''}`
+            : 'Addresses and places'
+        }
+        actions={
+          canCreate && (
+            <a className={styles.primaryLink} href="/locations/create">
+              <Plus aria-hidden="true" />
+              New location
+              {bindings && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}
+            </a>
+          )
+        }
+      />
+      {/* Keyed on the URL's filters, so Back and Forward show the filters of the list they restore. */}
+      <Filters
+        key={JSON.stringify([params.q, params.city, params.state, params.zip, params.place])}
+        params={params}
+        onApply={(f) => update({ ...f, page: 1 })}
+      />
+      {error ? (
+        <ProblemMessage error={error} action="Could not load locations" />
+      ) : (
+        <div className={styles.listCard}>
+          <DataTable
+            label="Locations"
+            columns={columns}
+            rows={page?.items ?? []}
+            rowKey={(l) => l.id}
+            rowHref={(l) => `/app/locations/${l.id}`}
+            sort={{ key: params.sort, descending: params.desc }}
+            onSortChange={(s) => update({ sort: s.key, desc: s.descending, page: 1 })}
+            isLoading={isFetching}
+            empty={
+              filtered ? (
+                <>
+                  No locations match your filters.{' '}
+                  <Link to="/locations" search={{}}>
+                    Clear the filters
+                  </Link>
+                </>
+              ) : (
+                'No locations recorded yet.'
+              )
+            }
+          />
+          {page && (
+            <Pager
+              label="Location pages"
+              page={page.pageNumber}
+              pageSize={page.pageSize}
+              totalCount={page.totalCount}
+              onPageChange={(p) => update({ page: p })}
+              onPageSizeChange={(size) => update({ size, page: 1 })}
+            />
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+export function hasFilters(p: Pick<LocationListParams, 'q' | 'city' | 'state' | 'zip' | 'place'>) {
+  return Boolean(p.q || p.city || p.state || p.zip || p.place);
+}
+
+type FilterValues = Pick<LocationListParams, 'q' | 'city' | 'state' | 'zip' | 'place'>;
+const noFilters: FilterValues = { q: undefined, city: undefined, state: undefined, zip: undefined, place: undefined };
+
+/** Filters apply on Search (or Enter), not on every keystroke, so a slow connection is not flooded with requests. */
+function Filters({ params, onApply }: { params: LocationListParams; onApply: (f: FilterValues) => void }) {
+  const [values, setValues] = useState<FilterValues>({
+    q: params.q,
+    city: params.city,
+    state: params.state,
+    zip: params.zip,
+    place: params.place,
+  });
+  const { data: states } = useQuery(picklistQuery(LocationPicklists.state));
+  const set = (change: Partial<FilterValues>) => setValues((v) => ({ ...v, ...change }));
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    // Blank text is no filter; the server trims nothing, so send what was typed or nothing.
+    const clean = (s: string | undefined) => (s && s.trim() ? s.trim() : undefined);
+    onApply({
+      q: clean(values.q),
+      city: clean(values.city),
+      state: values.state,
+      zip: clean(values.zip),
+      place: clean(values.place),
+    });
+  };
+  const clear = () => {
+    setValues(noFilters);
+    onApply(noFilters);
+  };
+  // Lengths are GetLocationsPageQueryValidator's: a longer value is a 400.
+  return (
+    <form role="search" aria-label="Filter locations" className={styles.filters} onSubmit={submit}>
+      <TextField
+        label="Address or place"
+        type="search"
+        description="Street, number and street, or common place name"
+        value={values.q ?? ''}
+        onChange={(q) => set({ q })}
+        maxLength={200}
+        className={styles.filterWide}
+      />
+      <TextField label="City" value={values.city ?? ''} onChange={(city) => set({ city })} maxLength={100} />
+      <SelectField
+        label="State"
+        options={[
+          { id: '', label: 'All states' },
+          ...(states ?? []).map((s) => ({ id: s.id, label: s.label })),
+          // A bookmarked state that is not in the agency's active list still filters; say so rather than show a blank.
+          ...(values.state && states && !states.some((s) => s.id === values.state)
+            ? [{ id: values.state, label: inactiveItemLabel }]
+            : []),
+        ]}
+        selectedKey={values.state ?? ''}
+        onSelectionChange={(state) => set({ state: state || undefined })}
+      />
+      <TextField label="ZIP" value={values.zip ?? ''} onChange={(zip) => set({ zip })} maxLength={10} mono />
+      <TextField
+        label="Common place name"
+        value={values.place ?? ''}
+        onChange={(place) => set({ place })}
+        maxLength={200}
+      />
+      <div className={styles.filterActions}>
+        <Button type="submit" variant="secondary">
+          <Search aria-hidden="true" />
+          Search
+        </Button>
+        {hasFilters(params) && (
+          <Button variant="quiet" onPress={clear}>
+            <X aria-hidden="true" />
+            Clear
+          </Button>
+        )}
+      </div>
+    </form>
+  );
+}

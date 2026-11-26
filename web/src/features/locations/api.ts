@@ -1,0 +1,116 @@
+// The Master Location Index over /api/v1/locations (Modules.Records.UI/Api/LocationApiEndpoints.cs) and the
+// picklists its form reads. One query-key factory, so every mutation invalidates exactly what it changed.
+import { keepPreviousData, queryOptions } from '@tanstack/react-query';
+import { api, unwrap } from '../../api/client';
+import type { components } from '../../api/schema.gen';
+
+export type Location = components['schemas']['LocationDto'];
+export type LocationsPage = components['schemas']['PagedResultOfLocationDto'];
+export type LocationRequest = components['schemas']['LocationRequest'];
+export type PicklistItem = components['schemas']['PicklistItemDto'];
+
+/** The list's filters, sort and page, as they appear in the URL (see routes.tsx). */
+export interface LocationListParams {
+  q?: string | undefined;
+  city?: string | undefined;
+  state?: string | undefined;
+  zip?: string | undefined;
+  place?: string | undefined;
+  sort: string;
+  desc: boolean;
+  page: number;
+  size: number;
+}
+
+/** The server's sort keys (LocationListSortFields). */
+export const LocationSort = {
+  recordNumber: 'num',
+  address: 'address',
+  city: 'city',
+  zip: 'zip',
+  place: 'place',
+} as const;
+
+/** The picklists the location form uses (PicklistTypes.cs). */
+export const LocationPicklists = {
+  direction: 'Direction',
+  streetType: 'StreetType',
+  state: 'State',
+  country: 'Country',
+} as const;
+
+export const locationKeys = {
+  all: ['locations'] as const,
+  list: (params: LocationListParams) => ['locations', 'list', params] as const,
+  matches: (addressContains: string, city: string) => ['locations', 'matches', addressContains, city] as const,
+  // Shared with the incident editor's location line (features/incidents/api.ts), so a save here refreshes it there.
+  detail: (id: string) => ['locations', 'detail', id] as const,
+};
+
+export const locationListQuery = (params: LocationListParams) =>
+  queryOptions({
+    queryKey: locationKeys.list(params),
+    queryFn: ({ signal }) =>
+      unwrap(() =>
+        api.GET('/api/v1/locations', {
+          signal,
+          params: {
+            query: {
+              AddressContains: params.q || undefined,
+              City: params.city || undefined,
+              StateId: params.state || undefined,
+              Zip: params.zip || undefined,
+              CommonPlaceName: params.place || undefined,
+              Sort: params.sort,
+              Descending: params.desc,
+              Page: params.page,
+              PageSize: params.size,
+            },
+          },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+  });
+
+export const locationQuery = (id: string) =>
+  queryOptions({
+    queryKey: locationKeys.detail(id),
+    queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/locations/{id}', { signal, params: { path: { id } } })),
+  });
+
+/** A picklist's active items, in display order (GET /api/v1/picklists/{type}). They change rarely. */
+export const picklistQuery = (type: string) =>
+  queryOptions({
+    queryKey: ['picklists', type],
+    queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/picklists/{type}', { signal, params: { path: { type } } })),
+    staleTime: 10 * 60_000,
+  });
+
+/** Whether a write's answer is the location itself (the read-back), not a bare `{ recordNumber }` or nothing. */
+export function isLocation(value: unknown): value is Location {
+  return typeof value === 'object' && value !== null && 'id' in value && 'streetAddress' in value;
+}
+
+// The create and save routes answer the read-back location (201 or 200), a bare `{ recordNumber }` (201, a role
+// that may write but not read it), or nothing (204); their OpenAPI entries carry no schema yet, so the answer is
+// checked here rather than trusted as a type.
+export const createLocation = async (body: LocationRequest) => {
+  const created: unknown = await unwrap(() => api.POST('/api/v1/locations', { body }));
+  const recordNumber =
+    typeof created === 'object' && created !== null && 'recordNumber' in created
+      ? Number((created as { recordNumber: unknown }).recordNumber)
+      : undefined;
+  return { location: isLocation(created) ? created : undefined, recordNumber };
+};
+
+export const saveLocation = async (id: string, body: LocationRequest) => {
+  const saved: unknown = await unwrap(() => api.PUT('/api/v1/locations/{id}', { params: { path: { id } }, body }));
+  return isLocation(saved) ? saved : undefined;
+};
+
+export const locationLockRoutes = (id: string) => ({
+  acquire: () => unwrap(() => api.POST('/api/v1/locations/{id}/lock', { params: { path: { id } } })),
+  renew: () => unwrap(() => api.POST('/api/v1/locations/{id}/lock/renew', { params: { path: { id } } })),
+  release: () => unwrap(() => api.DELETE('/api/v1/locations/{id}/lock', { params: { path: { id } } })),
+  releaseUrl: `/api/v1/locations/${encodeURIComponent(id)}/lock`,
+});

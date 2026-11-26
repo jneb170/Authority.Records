@@ -65,7 +65,7 @@ export const navigation: NavSection[] = [
         anyOf: [Permissions.nameMerge],
         href: '/names/duplicates',
       },
-      { label: 'Locations', icon: icon(MapPin), anyOf: [Permissions.locationRead], href: '/locations' },
+      { label: 'Locations', icon: icon(MapPin), anyOf: [Permissions.locationRead], to: '/locations' },
     ],
   },
   {

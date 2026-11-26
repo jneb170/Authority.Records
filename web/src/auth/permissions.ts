@@ -10,6 +10,8 @@ export const Permissions = {
   nameRead: 'name.read',
   nameMerge: 'name.merge',
   locationRead: 'location.read',
+  locationWrite: 'location.write',
+  locationDelete: 'location.delete',
   adminPicklists: 'admin.picklists',
   adminCharges: 'admin.charges',
   chargeSeed: 'charge.seed',

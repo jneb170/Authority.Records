@@ -1,0 +1,49 @@
+import { cityLine, streetLine, streetWithUnit } from './address';
+import { inactiveItemLabel, picklistLabel, picklistOptions } from './PicklistField';
+import { locationListSearch, withDefaults } from './listSearch';
+
+describe('address lines', () => {
+  it('uses the server street line, else number and street name', () => {
+    expect(streetLine({ streetLine: '4521 N Maple Ave', streetNumber: '4521', streetAddress: 'Maple' })).toBe(
+      '4521 N Maple Ave',
+    );
+    expect(streetLine({ streetLine: null, streetNumber: '4521', streetAddress: 'Maple' })).toBe('4521 Maple');
+    expect(streetLine({ streetLine: '', streetNumber: null, streetAddress: 'Maple' })).toBe('Maple');
+  });
+
+  it('writes the city line and the unit without empty parts', () => {
+    expect(cityLine({ city: 'Plano', zip: '75074' }, 'TX')).toBe('Plano, TX 75074');
+    expect(cityLine({ city: 'Plano', zip: null })).toBe('Plano');
+    expect(
+      streetWithUnit({ streetLine: '1 Main St', streetNumber: '1', streetAddress: 'Main', aptSuite: 'Apt 4' }),
+    ).toBe('1 Main St, Apt 4');
+  });
+});
+
+describe('picklist values', () => {
+  const items = [{ id: 'n', label: 'N' }];
+
+  it('keeps a retired item as an option, so a save sends it back unchanged', () => {
+    expect(picklistOptions(items, 'gone').map((o) => o.label)).toEqual(['Not set', 'N', inactiveItemLabel]);
+    expect(picklistOptions(items, 'n').map((o) => o.label)).toEqual(['Not set', 'N']);
+    expect(picklistOptions(items, '').map((o) => o.label)).toEqual(['Not set', 'N']);
+  });
+
+  it('reads the label, "Not in your agency\'s list" for a retired one and a dash for none', () => {
+    expect(picklistLabel(items, 'n')).toBe('N');
+    expect(picklistLabel(items, 'gone')).toBe(inactiveItemLabel);
+    expect(picklistLabel(items, '')).toBe('—');
+    expect(picklistLabel(undefined, 'n')).toBe('…');
+  });
+});
+
+describe('list search parameters', () => {
+  it('defaults to the newest record first, 50 a page', () => {
+    expect(withDefaults(locationListSearch.parse({}))).toEqual({ sort: 'num', desc: true, page: 1, size: 50 });
+  });
+
+  it('drops bad values and keeps numbers typed into text filters as text', () => {
+    const s = locationListSearch.parse({ q: 4521, zip: 75074, state: 'TX', sort: 'nope', page: 0, size: 7 });
+    expect(withDefaults(s)).toEqual({ q: '4521', zip: '75074', sort: 'num', desc: true, page: 1, size: 50 });
+  });
+});
