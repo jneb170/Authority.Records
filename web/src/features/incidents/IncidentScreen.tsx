@@ -50,6 +50,7 @@ import {
   incidentLimits,
   occurredOnValues,
   toUpdateRequest,
+  withLatest,
   type IncidentFormValues,
   occurredOnChoices,
 } from './incidentForm';
@@ -137,10 +138,12 @@ function IncidentEditor({
   // The location is a form value without a text input: bind it, so choosing one re-renders and marks the form dirty.
   const { field: location } = useController({ name: 'locationId', control });
 
-  // A fresh read of the record (after a save, on focus) replaces the values unless the user has unsaved edits.
+  // A fresh read of the record (after a save, on focus, after Modify) replaces every value the user has not edited, and
+  // keeps the edits: a change another user saved while this user's lock had lapsed shows up, and is not sent back as
+  // this screen first loaded it (withLatest does the same for the save itself).
   useEffect(() => {
-    if (!formState.isDirty) reset(defaults);
-  }, [defaults, formState.isDirty, reset]);
+    reset(defaults, { keepDirtyValues: true });
+  }, [defaults, reset]);
 
   // Renew the lock on input, as the Blazor page does on activity.
   useEffect(() => {
@@ -200,9 +203,11 @@ function IncidentEditor({
       setUnplaced([]);
       setSaved(false);
       try {
+        // Untouched fields go back as the newest read has them, not as this screen first loaded them.
+        const sent = withLatest(values, defaults, formState.dirtyFields);
         const updated = await saveIncident(
           incident.id,
-          toUpdateRequest(values, incident, zone, settings, defaults, toChargeChanges(staged)),
+          toUpdateRequest(sent, incident, zone, settings, defaults, toChargeChanges(staged)),
         );
         if (updated) queryClient.setQueryData(incidentKeys.detail(incident.id), updated);
         await queryClient.invalidateQueries({ queryKey: incidentKeys.all });

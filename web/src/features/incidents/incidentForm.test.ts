@@ -1,4 +1,11 @@
-import { incidentFormSchema, occurredOnIso, type IncidentFormValues } from './incidentForm';
+import {
+  incidentFormSchema,
+  occurredOnIso,
+  toUpdateRequest,
+  withLatest,
+  type IncidentFormValues,
+} from './incidentForm';
+import type { Incident } from './api';
 
 const zone = 'America/Chicago';
 const base: IncidentFormValues = {
@@ -51,5 +58,37 @@ describe('incident form', () => {
 
   it('sends no time when the field is empty', () => {
     expect(occurredOnIso(base, zone, undefined)).toBeNull();
+  });
+});
+
+describe('a save after the lock lapsed and was taken again', () => {
+  // User A loaded the report and edited the description; A's lock lapsed with that edit on screen. User B then saved
+  // a new CFS number. A presses Modify again and saves: B's CFS number must stay.
+  const loadedByA: IncidentFormValues = { ...base, cfsNum: 'CFS-1', description: 'Original' };
+  const onScreen: IncidentFormValues = { ...loadedByA, description: 'Edited by A' };
+  const afterB: IncidentFormValues = { ...loadedByA, cfsNum: 'CFS-2 (B)' };
+  const incident = { id: 'i', occurredOn: null, locationId: null, details: {} } as unknown as Incident;
+
+  it('sends the fields A did not touch as the newest read has them', () => {
+    const sent = withLatest(onScreen, afterB, { description: true });
+    expect(sent).toEqual({ ...afterB, description: 'Edited by A' });
+    const body = toUpdateRequest(sent, incident, zone, undefined, afterB);
+    expect(body.cfsNum).toBe('CFS-2 (B)');
+    expect(body.description).toBe('Edited by A');
+  });
+
+  it('sends what A did edit, even where B changed it too (the last save wins, as on the classic page)', () => {
+    const sent = withLatest({ ...onScreen, cfsNum: 'CFS-3 (A)' }, afterB, { description: true, cfsNum: true });
+    expect(sent.cfsNum).toBe('CFS-3 (A)');
+  });
+
+  it('keeps the time and its occurrence choice together', () => {
+    const latest = { ...base, occurredOn: '2026-11-01T01:30', occurredOnChoice: 'later' as const };
+    expect(
+      withLatest({ ...base, occurredOn: '2026-11-01T01:30', occurredOnChoice: 'earlier' }, latest, {
+        occurredOnChoice: true,
+      }),
+    ).toMatchObject({ occurredOn: '2026-11-01T01:30', occurredOnChoice: 'earlier' });
+    expect(withLatest({ ...base, occurredOn: '2026-10-01T09:00' }, latest, {})).toMatchObject(latest);
   });
 });

@@ -106,6 +106,30 @@ export function occurredOnValues(
   return { occurredOn, occurredOnChoice };
 }
 
+/**
+ * What a save sends: the fields the user edited (React Hook Form's dirty fields) as typed, every other field as the
+ * newest read of the record has it (`latest`). Without this, a field another user changed while this user's lock had
+ * lapsed with edits on screen would be sent back as this screen first loaded it, silently reverting their change
+ * (the form is not reset from a newer read while it has unsaved edits). Occurred-on and which-occurrence go together.
+ */
+export function withLatest(
+  values: IncidentFormValues,
+  latest: IncidentFormValues,
+  dirty: Partial<Record<keyof IncidentFormValues, unknown>>,
+): IncidentFormValues {
+  const edited = (k: keyof IncidentFormValues) => Boolean(dirty[k]);
+  const time = edited('occurredOn') || edited('occurredOnChoice');
+  return {
+    incidentNum: edited('incidentNum') ? values.incidentNum : latest.incidentNum,
+    cfsNum: edited('cfsNum') ? values.cfsNum : latest.cfsNum,
+    localNum: edited('localNum') ? values.localNum : latest.localNum,
+    description: edited('description') ? values.description : latest.description,
+    locationId: edited('locationId') ? values.locationId : latest.locationId,
+    occurredOn: time ? values.occurredOn : latest.occurredOn,
+    occurredOnChoice: time ? values.occurredOnChoice : latest.occurredOnChoice,
+  };
+}
+
 /** Charge links to add and remove with a save (staged on screen, as RecordChargesSection stages them). */
 export interface ChargeChanges {
   add: string[];
