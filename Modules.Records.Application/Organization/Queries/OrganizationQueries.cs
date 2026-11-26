@@ -118,7 +118,11 @@ public sealed class GetPersonnelHandler(
         return people.Select(p =>
         {
             var primary = organization.For(agencyId, p.UserId).PrimaryUnitId;
-            return new PersonnelDto(p.UserId, p.DisplayName, managesUsers ? p.Email : null, p.IsActive, managesUsers ? p.Roles : [],
+            // A user with no name is shown by email; without admin.users that would leak the email it hides.
+            var name = managesUsers || !string.Equals(p.DisplayName, p.Email, StringComparison.OrdinalIgnoreCase)
+                ? p.DisplayName
+                : "User without a name";
+            return new PersonnelDto(p.UserId, name, managesUsers ? p.Email : null, p.IsActive, managesUsers ? p.Roles : [],
                 primary, primary is { } id ? unitNames.GetValueOrDefault(id) : null);
         }).ToList();
     }

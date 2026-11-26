@@ -296,7 +296,8 @@ internal static class AuditLogEntryFactory
         // Logged against the record itself, so its history shows which unit it was moved to and when.
         if (domainEvent is RecordOwningUnitChangedDomainEvent owning)
         {
-            var from = owning.PreviousUnitId is null ? "from no unit " : "";
+            var from = owning.PreviousUnitId is null ? "from no unit "
+                : owning.PreviousUnitName is { } previousName ? $"from unit {previousName} " : "";
             return new AuditLogMetadata("Warning", owning.RecordType, "OwningUnitChanged",
                 Truncate($"{owning.RecordType} {owning.RecordNumber} moved {from}to unit {owning.UnitName}.", AuditMessageMaxLength));
         }

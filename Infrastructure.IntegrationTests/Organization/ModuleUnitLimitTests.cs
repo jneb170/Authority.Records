@@ -123,6 +123,12 @@ public sealed class ModuleUnitLimitTests : OrganizationHarness
             _patrol, "Patrol", null, OrgUnitKind.Unit, null, null, patrolVersion)));
         Assert.False(Holds(OfficerA, RoleNames.Admin, Permissions.ArrestRead));
 
+        // Nor may they bring another unit under their own (it would enter their unit and division scopes).
+        var investigations = await UnitAsync(_investigations);
+        ActAs(OfficerA, AgencyA, RoleNames.Admin);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new UpdateOrgUnitCommand(
+            _investigations, investigations.Name, investigations.Code, investigations.Kind, investigations.TypeLabel, _patrol, investigations.Version)));
+
         // A rename is not a change of reach, and an administrator outside the unit may move it.
         ActAs(OfficerA, AgencyA, RoleNames.Admin);
         var renamed = await Send(new UpdateOrgUnitCommand(_squad, "Squad A1", squad.Code, squad.Kind, squad.TypeLabel, _patrol, squad.Version));

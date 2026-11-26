@@ -26,7 +26,7 @@ public sealed partial class Incident
     /// Moves the record to another of the agency's units (roadmap 1.3). It changes nothing the record says, so it needs no
     /// lock, but it is refused while another user has the record open, so their save cannot race it.
     /// </summary>
-    public void ChangeOwningUnit(Guid unitId, string unitName, IModificationContext context, TimeSpan lockTimeout)
+    public void ChangeOwningUnit(Guid unitId, string unitName, IModificationContext context, TimeSpan lockTimeout, string? previousUnitName = null)
     {
         if (OwningUnitId == unitId)
             return;
@@ -37,7 +37,7 @@ public sealed partial class Incident
 
         var previous = OwningUnitId;
         OwningUnitId = unitId;
-        AddDomainEvent(new RecordOwningUnitChangedDomainEvent(Id, JurisdictionId, AgencyId, InvolvementOwnerTypes.Incident, RecordNumber, previous, unitId, unitName));
+        AddDomainEvent(new RecordOwningUnitChangedDomainEvent(Id, JurisdictionId, AgencyId, InvolvementOwnerTypes.Incident, RecordNumber, previous, unitId, unitName, previousUnitName));
     }
 
     /// <summary>DB-generated auto-increment number. Use this in URLs and display; the GUID is for internal identity.</summary>

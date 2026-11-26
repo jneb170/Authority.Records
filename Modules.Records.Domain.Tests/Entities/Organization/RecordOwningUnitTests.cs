@@ -2,6 +2,7 @@ using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.Common.Policies;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
@@ -21,7 +22,8 @@ public sealed class RecordOwningUnitTests
     private static readonly Guid Agency = Guid.NewGuid();
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(10);
 
-    public sealed record OwnedCase(string RecordType, Func<IUnitOwned> Create, Action<IUnitOwned, IModificationContext> Lock)
+    public sealed record OwnedCase(
+        string RecordType, Func<IUnitOwned> Create, Action<IUnitOwned, IModificationContext> Lock, Action<IUnitOwned, IModificationContext> Archive)
     {
         public override string ToString() => RecordType;
     }
@@ -35,13 +37,37 @@ public sealed class RecordOwningUnitTests
                 AgencyId = Agency,
                 Details = new IncidentDetails { IncidentNum = "26-000001", LocalNum = "", Description = "Theft" },
             }),
-            (r, c) => ((Incident)r).AcquireLock(c, Timeout)),
+            (r, c) => ((Incident)r).AcquireLock(c, Timeout),
+            (r, c) =>
+            {
+                var incident = (Incident)r;
+                var policy = new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>());
+                incident.Open(c, policy);
+                incident.Close(c, policy, approvalRequiredNow: false);
+                incident.Archive(c, policy);
+            }),
         new OwnedCase(InvolvementOwnerTypes.Arrest,
             () => new ArrestFactory().Create(Jurisdiction, Agency, null, DateTime.UtcNow.AddDays(-1), "AR-1"),
-            (r, c) => ((Arrest)r).AcquireLock(c, Timeout)),
+            (r, c) => ((Arrest)r).AcquireLock(c, Timeout),
+            (r, c) =>
+            {
+                var arrest = (Arrest)r;
+                var policy = new DefaultLifecyclePolicy<Arrest>(new DefaultClosePolicy<Arrest>());
+                arrest.Open(c, policy);
+                arrest.Close(c, policy);
+                arrest.Archive(c, policy);
+            }),
         new OwnedCase(InvolvementOwnerTypes.Citation,
             () => new Citation(Jurisdiction, Agency, "Speeding", DateTime.UtcNow.AddDays(-1), "CT-1"),
-            (r, c) => ((Citation)r).AcquireLock(c, Timeout)),
+            (r, c) => ((Citation)r).AcquireLock(c, Timeout),
+            (r, c) =>
+            {
+                var citation = (Citation)r;
+                var policy = new DefaultLifecyclePolicy<Citation>(new DefaultClosePolicy<Citation>());
+                citation.Open(c, policy);
+                citation.Close(c, policy);
+                citation.Archive(c, policy);
+            }),
     };
 
     private static IReadOnlyCollection<IDomainEvent> Events(IUnitOwned record) => ((AggregateRoot)record).DomainEvents;
@@ -115,6 +141,37 @@ public sealed class RecordOwningUnitTests
         Assert.Equal("record.locked", refused.Code);
         Assert.Equal(original, record.OwningUnitId);
         Assert.Empty(Events(record));
+    }
+
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public void An_archived_record_stays_in_the_unit_it_was_archived_in(OwnedCase c)
+    {
+        var record = c.Create();
+        var user = new UserModificationContext(Guid.NewGuid());
+        var original = Guid.NewGuid();
+        record.StampOwningUnit(original);
+        c.Archive(record, user);
+        Clear(record);
+
+        var refused = Assert.Throws<DomainException>(() => record.ChangeOwningUnit(Guid.NewGuid(), "Traffic", user, Timeout));
+
+        Assert.Equal("record.archived", refused.Code);
+        Assert.Equal(original, record.OwningUnitId);
+        Assert.Empty(Events(record));
+    }
+
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public void Moving_a_record_carries_the_previous_unit_name_when_given(OwnedCase c)
+    {
+        var record = c.Create();
+        record.StampOwningUnit(Guid.NewGuid());
+        Clear(record);
+
+        record.ChangeOwningUnit(Guid.NewGuid(), "Traffic", new UserModificationContext(Guid.NewGuid()), Timeout, "Patrol");
+
+        Assert.Equal("Patrol", Assert.Single(Events(record).OfType<RecordOwningUnitChangedDomainEvent>()).PreviousUnitName);
     }
 
     [Theory]

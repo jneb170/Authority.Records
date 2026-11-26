@@ -30,13 +30,13 @@ public static class OrganizationApiEndpoints
             .WithSummary("The agency's units, parents before children");
         units.MapPost("/", async (CreateOrgUnitRequest body, ISender sender, CancellationToken ct) =>
             {
-                var id = await sender.Send(new CreateOrgUnitCommand(body.Name ?? "", body.Code, body.Kind, body.TypeLabel, body.ParentId), ct);
+                var id = await sender.Send(new CreateOrgUnitCommand(body.Name ?? "", body.Code, Required(body.Kind, "kind"), body.TypeLabel, body.ParentId), ct);
                 return TypedResults.Created((string?)null, new CreatedIdResponse(id));
             })
             .WithSummary("Add a unit, under a parent or at the top");
         units.MapPut("/{id:guid}", async (Guid id, UpdateOrgUnitRequest body, ISender sender, CancellationToken ct) =>
                 new VersionResponse(await sender.Send(new UpdateOrgUnitCommand(
-                    id, body.Name ?? "", body.Code, body.Kind, body.TypeLabel, body.ParentId, body.ExpectedVersion), ct)))
+                    id, body.Name ?? "", body.Code, Required(body.Kind, "kind"), body.TypeLabel, body.ParentId, body.ExpectedVersion), ct)))
             .WithSummary("Rename, recode, re-kind or move a unit")
             .WithDescription("Replaces every field. A parentId of null moves the unit to the top. Send back the version the list returned.");
         units.MapPost("/{id:guid}/deactivate", async (Guid id, ISender sender, CancellationToken ct) =>
@@ -95,7 +95,8 @@ public static class OrganizationApiEndpoints
         personnel.MapPost("/{userId:guid}/assignments", async (Guid userId, AssignUserRequest body, ISender sender, CancellationToken ct) =>
             {
                 var id = await sender.Send(new AssignUserCommand(
-                    userId, body.UnitId, body.Position, body.Kind, body.ShiftId, Required(body.StartsOn, "startsOn"), body.EndsOn), ct);
+                    userId, body.UnitId, Required(body.Position, "position"), Required(body.Kind, "kind"), body.ShiftId,
+                    Required(body.StartsOn, "startsOn"), body.EndsOn), ct);
                 return TypedResults.Created((string?)null, new CreatedIdResponse(id));
             })
             .WithSummary("Assign a user to a unit from a date (nobody changes their own assignments)");
@@ -117,7 +118,7 @@ public static class OrganizationApiEndpoints
         api.MapPut("/modules/{key}/units", async (string key, SetModuleUnitsRequest body, ISender sender, CancellationToken ct) =>
                 new SetAgencyModuleResponse(key, await sender.Send(new SetAgencyModuleUnitsCommand(
                     // Limited with no unitIds is refused (400) rather than read as "no unit", which would hide the module.
-                    key, body.Limited, body.Limited ? body.UnitIds! : body.UnitIds ?? [], body.ExpectedVersion), ct)))
+                    key, Required(body.Limited, "limited"), body.Limited == true ? body.UnitIds! : body.UnitIds ?? [], body.ExpectedVersion), ct)))
             .WithTags("Modules")
             .WithSummary("Limit a module to members of some units, or lift the limit")
             .WithDescription("limited true with unitIds: only members of those units (and of units beneath them) hold the module's "
@@ -140,7 +141,8 @@ public static class OrganizationApiEndpoints
         return units;
     }
 
-    // A date or time the body must carry: left out, it would bind as its default (0001-01-01, 00:00) and be taken as given.
+    // A value the body must carry: left out, it would bind as its default (0001-01-01, 00:00, false, the first kind) and
+    // be taken as given.
     private static T Required<T>(T? value, string field) where T : struct =>
         value ?? throw new ValidationException([new ValidationFailure(field, $"Give {field}.")]);
 

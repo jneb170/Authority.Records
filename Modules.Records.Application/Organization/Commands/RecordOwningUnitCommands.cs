@@ -67,7 +67,10 @@ public sealed class SetRecordOwningUnitHandler(
             throw new InvalidOperationException($"{request.RecordType} record not found.");
 
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(db, agencyId, cancellationToken);
-        record.ChangeOwningUnit(unit.Id, unit.Name, modification, lockTimeout);
+        var previousUnit = record.OwningUnitId is { } previousId && previousId != unit.Id
+            ? await db.OrgUnits.AsNoTracking().Where(u => u.Id == previousId).Select(u => u.Name).FirstOrDefaultAsync(cancellationToken)
+            : null;
+        record.ChangeOwningUnit(unit.Id, unit.Name, modification, lockTimeout, previousUnit);
         await db.SaveChangesAsync(cancellationToken);
     }
 }

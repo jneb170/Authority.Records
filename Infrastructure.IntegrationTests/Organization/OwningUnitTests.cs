@@ -157,8 +157,7 @@ public sealed class OwningUnitTests : OrganizationHarness
         var audit = Assert.Single(await db.AuditLogReadModels.AsNoTracking()
             .Where(a => a.AggregateId == id && a.ActionType == "OwningUnitChanged").ToListAsync());
         Assert.Equal((recordType, AgencyA, OfficerA), (audit.RecordType, audit.AgencyId!.Value, audit.UserId!.Value));
-        Assert.EndsWith("moved to unit Traffic.", audit.Message);
-        Assert.DoesNotContain("from no unit", audit.Message);
+        Assert.EndsWith("moved from unit Patrol to unit Traffic.", audit.Message);
         Assert.NotEqual(patrol, traffic);
     }
 
@@ -178,6 +177,23 @@ public sealed class OwningUnitTests : OrganizationHarness
         Assert.Equal(((Guid?)patrol, (Guid?)patrol), await OwningUnitOfAsync(InvolvementOwnerTypes.Incident, incident));
         Assert.Equal(((Guid?)patrol, (Guid?)patrol), await OwningUnitOfAsync(InvolvementOwnerTypes.Arrest, arrest));
         Assert.Equal(((Guid?)traffic, (Guid?)traffic), await OwningUnitOfAsync(InvolvementOwnerTypes.Citation, citation));
+    }
+
+    [Fact]
+    public async Task Moving_a_report_to_another_unit_does_not_make_the_mover_one_of_its_authors()
+    {
+        // Re-routing is a supervisory act (report review, 1.1): a supervisor who moves a report may still approve it.
+        var (_, traffic) = await PatrolAndTrafficAsync();
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        var incident = await CreateIncidentAsync();
+
+        ActAs(SupervisorA, AgencyA, RoleNames.Supervisor);
+        await Send(new SetRecordOwningUnitCommand(InvolvementOwnerTypes.Incident, incident.Id, traffic));
+
+        await using var db = CreateDb();
+        Assert.Equal(((Guid?)traffic, (Guid?)traffic), await OwningUnitOfAsync(InvolvementOwnerTypes.Incident, incident.Id));
+        Assert.False(await db.IncidentContributors.IgnoreQueryFilters()
+            .AnyAsync(c => c.IncidentId == incident.Id && c.UserId == SupervisorA));
     }
 
     [Fact]

@@ -295,10 +295,24 @@
             ]
           },
           "kind": {
-            "$ref": "#/components/schemas/AssignmentKind"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AssignmentKind"
+              }
+            ]
           },
           "position": {
-            "$ref": "#/components/schemas/AssignmentPosition"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AssignmentPosition"
+              }
+            ]
           },
           "shiftId": {
             "format": "uuid",
@@ -1039,7 +1053,14 @@
             ]
           },
           "kind": {
-            "$ref": "#/components/schemas/OrgUnitKind"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OrgUnitKind"
+              }
+            ]
           },
           "name": {
             "type": [
@@ -3579,7 +3600,10 @@
             "type": "integer"
           },
           "limited": {
-            "type": "boolean"
+            "type": [
+              "null",
+              "boolean"
+            ]
           },
           "unitIds": {
             "items": {
@@ -4276,7 +4300,14 @@
             "type": "integer"
           },
           "kind": {
-            "$ref": "#/components/schemas/OrgUnitKind"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OrgUnitKind"
+              }
+            ]
           },
           "name": {
             "type": [
