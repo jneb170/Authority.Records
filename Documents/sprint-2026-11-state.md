@@ -701,3 +701,22 @@ what other decisions are needed: none block the sprint (theme pick, required che
   asked Permissions to land it as early as it can and say by 02:00 if it will miss the
   03:30 deploy. Note: times I wrote in messages around 23:00 ran about twenty minutes
   fast; use `date -u` before writing a time.
+- 23:11 Permissions: the user-role hole predates the sprint (global Identity roles since
+  #66 in May; per-agency role permissions since 2026-11-25). **#300** (draft) carries only
+  D37: the role-edit guard and the user-role assignment guard; expected on `master` well
+  before 02:00. D30 to D32, D35 and the older leaks follow in the next PR. Also asked
+  (23:14) for the agency's not-enabled modules on `/auth/me`, for the `/app` switched-off
+  page (Incidents (web) shell PR answers "not found" until then).
+- 23:14 Audit: #295 ready (sign-ins plus the redaction commit c63add4c: non-Application
+  nested values "not recorded", identifier-named values masked without the attribute,
+  phone/e-mail/DOB Token, addresses Omit, names kept; marker test over every request;
+  `MigrationSetModelTests`). Reviews and CI running; expected well before 03:00. The
+  free-text search mask is not in it yet (asked 23:07; confirm where it lands).
+- 23:16 Data: #277 green three times, still chasing shared page files. **Tie-breaker added
+  to the rule book:** after three green rounds, a clean trial merge plus a local run of
+  the affected tests is enough. Data's fix PR (juvenile check through `ReadToDecide`, DPS
+  dash) opens after #277; then its 1.7 report; **then brief 1.19 in a new session.**
+- 23:12 Owner asked for the share of Fable use: about 10% of session-hours so far (the
+  conductor and the 1.6D plan session; 12 of 116 session-hours), 40% Opus `xhigh`, 50%
+  Opus `high`; about 5 to 6% for the rest of the sprint; about 5% going forward under the
+  CLAUDE.md rules. Estimates, no token meter.
