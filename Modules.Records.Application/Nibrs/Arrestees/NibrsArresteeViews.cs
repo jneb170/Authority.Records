@@ -28,7 +28,11 @@ public sealed record IncidentArresteeDto(
 }
 
 /// <summary>An arrest or citation in an apprehension, as a link the reader can follow.</summary>
-public sealed record NibrsArrestRecordDto(NibrsArrestSourceKind Kind, Guid Id, string Number, bool IsReportable, bool IsPrimary);
+/// <param name="IsPrimary">
+/// This record supplies DE 41 to 52; null when the reader may not open every record of the
+/// apprehension, since "not the primary" would say a record they cannot open supplies them.
+/// </param>
+public sealed record NibrsArrestRecordDto(NibrsArrestSourceKind Kind, Guid Id, string Number, bool IsReportable, bool? IsPrimary);
 
 /// <summary>
 /// A linked incident as an arrest's or citation's NIBRS view shows it. The incident's id and
@@ -82,13 +86,20 @@ public static class NibrsArresteeViews
     public static bool CanOpen(NibrsApprehension apprehension, ICurrentUserContext reader) =>
         apprehension.Records.All(r => reader.HasPermission(r.Kind == NibrsArrestSourceKind.Arrest ? Permissions.ArrestRead : Permissions.CitationRead));
 
-    public static IReadOnlyList<NibrsArrestRecordDto> Records(NibrsApprehension apprehension, ICurrentUserContext reader) =>
-        apprehension.Records
-            .OrderBy(r => r == apprehension.Primary ? 0 : 1)
+    /// <summary>
+    /// The records of the apprehension the reader may open. Which one is the primary, and the order
+    /// that puts it first, are shown only to a reader who may open them all.
+    /// </summary>
+    public static IReadOnlyList<NibrsArrestRecordDto> Records(NibrsApprehension apprehension, ICurrentUserContext reader)
+    {
+        var canOpen = CanOpen(apprehension, reader);
+        return apprehension.Records
+            .OrderBy(r => canOpen && r == apprehension.Primary ? 0 : 1)
             .ThenBy(r => r.ArrestedAtUtc)
             .Where(r => reader.HasPermission(r.Kind == NibrsArrestSourceKind.Arrest ? Permissions.ArrestRead : Permissions.CitationRead))
-            .Select(r => new NibrsArrestRecordDto(r.Kind, r.Id, r.Number, r.IsReportable, r == apprehension.Primary))
+            .Select(r => new NibrsArrestRecordDto(r.Kind, r.Id, r.Number, r.IsReportable, canOpen ? r == apprehension.Primary : null))
             .ToList();
+    }
 
     /// <summary>The incident's Arrestee Segments for this reader.</summary>
     public static IReadOnlyList<IncidentArresteeDto> ForIncident(IReadOnlyList<NibrsArrestee> arrestees, ICurrentUserContext reader) =>

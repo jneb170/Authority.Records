@@ -3,6 +3,9 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Modules.Records.Application.Citations.Commands.AcquireCitationLock;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Arrests.Commands.LinkArrestToIncident;
+using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
+using Modules.Records.Application.Citations.Commands.UnlinkCitationFromIncident;
 using Modules.Records.Application.Arrests.Commands.UpdateArrestDetails;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
@@ -259,6 +262,68 @@ public sealed class ArresteeFlowTests : MasterIndexHarness
         Assert.Equal("record.lock.required", ex.Code);
         ex = await Assert.ThrowsAsync<DomainException>(() => Send(new SetArrestLinkReportingCommand(arrestId, incidentId, false)));
         Assert.Equal("record.lock.required", ex.Code);
+    }
+
+    [Fact]
+    public async Task Linking_or_unlinking_an_open_arrest_needs_its_lock()
+    {
+        // A new link reports the arrest as the incident's arrestee, so unlinking and linking again
+        // would turn the flag back on without the lock SetArrestLinkReportingCommand needs.
+        var incidentId = await RobberyAsync();
+        var other = await RobberyAsync();
+        var arrestId = await ArrestAsync(await CreateNameAsync("Diaz", "Rosa", Dob), "AR-26-001", open: true, incidentId);
+
+        var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new UnlinkArrestFromIncidentCommand(arrestId, incidentId)));
+        Assert.Equal("record.lock.required", ex.Code);
+        ex = await Assert.ThrowsAsync<DomainException>(() => Send(new LinkArrestToIncidentCommand(arrestId, other)));
+        Assert.Equal("record.lock.required", ex.Code);
+
+        await Send(new AcquireArrestLockCommand(arrestId));
+        await Send(new UnlinkArrestFromIncidentCommand(arrestId, incidentId));
+        await Send(new LinkArrestToIncidentCommand(arrestId, other));
+
+        await using var db = CreateDb();
+        Assert.Equal([other], await db.IncidentArrestLinks.Where(l => l.ArrestId == arrestId).Select(l => l.IncidentId).ToListAsync());
+    }
+
+    [Fact]
+    public async Task Another_agency_cannot_unlink_an_arrest_or_a_citation()
+    {
+        var incidentId = await RobberyAsync();
+        var person = await CreateNameAsync("Diaz", "Rosa", Dob);
+        var arrestId = await ArrestAsync(person, "AR-26-001", open: false, incidentId);
+        var citationId = await IssuedCitationAsync(person, "CT-26-001", [incidentId]);
+
+        ActAs(UserB, AgencyB);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new UnlinkArrestFromIncidentCommand(arrestId, incidentId)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new UnlinkCitationFromIncidentCommand(citationId, incidentId)));
+        ActAs(UserA, AgencyA);
+
+        await using var db = CreateDb();
+        Assert.Single(await db.IncidentArrestLinks.Where(l => l.ArrestId == arrestId).ToListAsync());
+        Assert.Single(await db.IncidentCitationLinks.Where(l => l.CitationId == citationId).ToListAsync());
+    }
+
+    [Fact]
+    public async Task Unlinking_an_open_citation_needs_its_lock()
+    {
+        var incidentId = await RobberyAsync();
+        var citationId = await IssuedCitationAsync(await CreateNameAsync("Diaz", "Rosa", Dob), "CT-26-001", [incidentId]);
+        await using (var open = CreateDb())
+        {
+            // Issuing leaves a citation a draft; opened, it needs the editor's lock.
+            var citation = await open.Citations.SingleAsync(c => c.Id == citationId);
+            citation.Open(new UserModificationContext(UserA), new DefaultLifecyclePolicy<Citation>(new DefaultClosePolicy<Citation>()));
+            await open.SaveChangesAsync();
+        }
+
+        var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new UnlinkCitationFromIncidentCommand(citationId, incidentId)));
+        Assert.Equal("record.lock.required", ex.Code);
+
+        await Send(new AcquireCitationLockCommand(citationId));
+        await Send(new UnlinkCitationFromIncidentCommand(citationId, incidentId));
+        await using var db = CreateDb();
+        Assert.Empty(await db.IncidentCitationLinks.Where(l => l.CitationId == citationId).ToListAsync());
     }
 
     /// <summary>An issued citation of a person, linked to the incidents given, with the charges given.</summary>

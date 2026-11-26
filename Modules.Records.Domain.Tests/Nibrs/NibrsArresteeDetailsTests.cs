@@ -62,7 +62,16 @@ public sealed class NibrsArresteeDetailsTests
     public void ChangedElements_NamesDataElementsOnly()
     {
         var changed = NibrsArresteeDetails.ChangedElements(Details(age: "30"), Details(age: "31", race: "B"));
-        Assert.Equal(["DE 47", "DE 49"], changed);
+        Assert.Equal([NibrsArresteeDetails.DescriptorElements], changed);
+    }
+
+    [Fact]
+    public void ChangedElements_DoesNotSingleOutTheJuvenileDisposition()
+    {
+        // DE 52 is entered only for an arrestee under 18 (error 653), so naming it alone would say so.
+        var changed = NibrsArresteeDetails.ChangedElements(Details(age: "15"), Details(age: "15", offense: "13B", disposition: "H"));
+        Assert.Equal(["DE 45", NibrsArresteeDetails.DescriptorElements], changed);
+        Assert.DoesNotContain(changed, element => element.Contains("52", StringComparison.Ordinal) && element != NibrsArresteeDetails.DescriptorElements);
     }
 
     [Theory]

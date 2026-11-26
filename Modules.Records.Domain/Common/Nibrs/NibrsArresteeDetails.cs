@@ -115,7 +115,13 @@ public sealed record NibrsArresteeDetails
     public static IReadOnlyList<NibrsWeapon> ParseArmedWith(string? stored) =>
         NibrsCodeRules.Split(stored).Select(NibrsWeapon.Parse).ToList();
 
-    /// <summary>The data elements that differ between two sets of details, for the audit trail ("DE 45, DE 47"), without their values.</summary>
+    /// <summary>How <see cref="ChangedElements"/> names a change to any of the person's descriptors (DE 47 to DE 52).</summary>
+    public const string DescriptorElements = "DE 47 to 52";
+
+    /// <summary>
+    /// The data elements that differ between two sets of details, for the audit trail ("DE 45, DE 47
+    /// to 52"), without their values. The descriptors are named as one group.
+    /// </summary>
     public static IReadOnlyList<string> ChangedElements(NibrsArresteeDetails before, NibrsArresteeDetails after)
     {
         var changed = new List<string>();
@@ -128,12 +134,17 @@ public sealed record NibrsArresteeDetails
         Compare("DE 43", before.TypeOfArrest, after.TypeOfArrest);
         Compare("DE 45", before.ArrestOffenseCode, after.ArrestOffenseCode);
         Compare("DE 46", before.ArmedWithText, after.ArmedWithText);
-        Compare("DE 47", before.Age, after.Age);
-        Compare("DE 48", before.Sex, after.Sex);
-        Compare("DE 49", before.Race, after.Race);
-        Compare("DE 50", before.Ethnicity, after.Ethnicity);
-        Compare("DE 51", before.ResidentStatus, after.ResidentStatus);
-        Compare("DE 52", before.JuvenileDisposition, after.JuvenileDisposition);
+
+        // The person's descriptors are named together: "DE 52 changed" alone would say the arrestee
+        // is under 18 (error 653 keeps it blank for an adult) to an audit reader who may not open the
+        // arrest (Family Code sec. 58.008 keeps juvenile records apart).
+        if (!string.Equals(before.Age, after.Age, StringComparison.Ordinal)
+            || !string.Equals(before.Sex, after.Sex, StringComparison.Ordinal)
+            || !string.Equals(before.Race, after.Race, StringComparison.Ordinal)
+            || !string.Equals(before.Ethnicity, after.Ethnicity, StringComparison.Ordinal)
+            || !string.Equals(before.ResidentStatus, after.ResidentStatus, StringComparison.Ordinal)
+            || !string.Equals(before.JuvenileDisposition, after.JuvenileDisposition, StringComparison.Ordinal))
+            changed.Add(DescriptorElements);
         return changed;
     }
 

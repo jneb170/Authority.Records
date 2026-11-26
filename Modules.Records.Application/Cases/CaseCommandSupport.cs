@@ -199,8 +199,13 @@ internal static class CaseCommandSupport
         return CaseClosureApprovalModes.AllowsSelfApproval(value);
     }
 
+    /// <summary>
+    /// Whether an arrest linked to the case's incident is reported as its arrestee: an arrest linked
+    /// only for context (<see cref="IncidentArrestLink.ReportAsArrestee"/> off) does not clear the
+    /// incident in NIBRS (roadmap 1.2), so it does not let the case close "Cleared by arrest" either.
+    /// </summary>
     public static Task<bool> HasLinkedArrestAsync(IApplicationDbContext db, Case caseRecord, CancellationToken cancellationToken)
-        => db.IncidentArrestLinks.AnyAsync(l => l.IncidentId == caseRecord.IncidentId, cancellationToken);
+        => db.IncidentArrestLinks.AnyAsync(l => l.IncidentId == caseRecord.IncidentId && l.ReportAsArrestee, cancellationToken);
 
     /// <summary>
     /// Suspending or closing in one step is for a supervisor or admin (who is then the approver), or

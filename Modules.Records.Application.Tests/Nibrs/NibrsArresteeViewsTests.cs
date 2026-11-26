@@ -6,8 +6,8 @@ namespace Modules.Records.Application.Tests.Nibrs;
 
 /// <summary>
 /// The incident's NIBRS view shows an arrestee's details only to a reader who may open the arrests
-/// and citations behind it (specification, "What each view shows to whom"), and keeps the finding's
-/// rule without the details otherwise.
+/// and citations behind it (specification, "What each view shows to whom"). Otherwise its findings
+/// collapse into one with neither the rule nor the details, and which record is the primary is not said.
 /// </summary>
 public sealed class NibrsArresteeViewsTests
 {
@@ -71,7 +71,7 @@ public sealed class NibrsArresteeViewsTests
     }
 
     [Fact]
-    public void AFindingAboutAHiddenArrestee_KeepsItsRuleButNotItsDetails()
+    public void AFindingAboutAHiddenArrestee_KeepsNeitherItsRuleNorItsDetails()
     {
         var arrestees = Arrestees(Record(NibrsArrestSourceKind.Arrest, Guid.NewGuid(), "AR-SECRET-1"));
         var finding = new NibrsFinding("652", NibrsFindingSeverity.Error, "Arrestee", arrestees[0].Primary.Id, "Arrestee 01: Arrest AR-SECRET-1",
@@ -89,6 +89,22 @@ public sealed class NibrsArresteeViewsTests
             Assert.DoesNotContain(leak, shown.ItemLabel, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(leak, shown.Message, StringComparison.OrdinalIgnoreCase);
         }
+    }
+
+    [Fact]
+    public void ARecordList_SaysWhichIsThePrimaryOnlyToAReaderWhoMayOpenThemAll()
+    {
+        // The arrest is the primary (DE 41 to 52 come from it); a citation reader is not told that.
+        var person = Guid.NewGuid();
+        var arrest = Record(NibrsArrestSourceKind.Arrest, person, "AR-1");
+        var citation = Record(NibrsArrestSourceKind.Citation, person, "CT-1");
+        var apprehension = Assert.Single(NibrsApprehensions.Group([citation, arrest]));
+
+        var citationOnly = Assert.Single(NibrsArresteeViews.Records(apprehension, new Reader(Permissions.CitationRead)));
+        Assert.Equal(("CT-1", (bool?)null), (citationOnly.Number, citationOnly.IsPrimary));
+
+        var all = NibrsArresteeViews.Records(apprehension, new Reader(Permissions.ArrestRead, Permissions.CitationRead));
+        Assert.Equal([("AR-1", (bool?)true), ("CT-1", false)], all.Select(r => (r.Number, r.IsPrimary)));
     }
 
     [Fact]
