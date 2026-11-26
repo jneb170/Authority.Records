@@ -42,8 +42,13 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
         var retiredId = retired.Id;
         int movedBack = 0, kept = 0;
 
-        void Count(bool moved)
+        // Every agency's links move back, but only those the user can see are counted (roadmap 1.3, D35): their agency's
+        // records of a type they can read. The names' own rows (detail rows, photos, employer rows) always count.
+        var view = await NameMergeLinkView.LoadAsync(_db, merge.Entries.Select(e => (e.Kind, e.ItemId, e.Detail)), cancellationToken);
+
+        void Count(bool moved, bool seen = true)
         {
+            if (!seen) return;
             if (moved) movedBack++;
             else kept++;
         }
@@ -60,7 +65,7 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
                 var timeout = await locks.TimeoutForAsync(arrest.AgencyId, cancellationToken);
                 locks.Move(arrest.AgencyId, () => arrest.MoveNameLink(survivorId, retiredId, merge.Id, null, userId, timeout));
             }
-            Count(moved);
+            Count(moved, view.Sees(NameMergeEntryKinds.Arrest, arrest.Id, null));
         }
 
         var citationIds = Ids(merge, NameMergeEntryKinds.Citation);
@@ -75,7 +80,7 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
                 var timeout = await locks.TimeoutForAsync(citation.AgencyId, cancellationToken);
                 locks.Move(citation.AgencyId, () => citation.MoveDefendantLink(survivorId, retiredId, merge.Id, null, userId, timeout));
             }
-            Count(moved);
+            Count(moved, view.Sees(NameMergeEntryKinds.Citation, citation.Id, null));
         }
 
         var filingIds = Ids(merge, NameMergeEntryKinds.CaseFiling);
@@ -87,7 +92,7 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
             var moved = filing.DefendantNameId == survivorId;
             if (moved)
                 filing.MoveDefendantLink(survivorId, retiredId, merge.Id, null, userId);
-            Count(moved);
+            Count(moved, view.Sees(NameMergeEntryKinds.CaseFiling, filing.Id, null));
         }
 
         // An involvement unlinked since the merge stays as history with the survivor.
@@ -101,9 +106,11 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
             var moved = !involvement.IsDeleted && involvement.NameId == survivorId;
             if (moved)
                 involvement.MoveToName(survivorId, retiredId, merge.Id, null, userId);
-            Count(moved);
+            Count(moved, view.Sees(NameMergeEntryKinds.Involvement, involvement.Id, null));
         }
-        kept += involvementIds.Count - involvements.Count;
+        // An involvement no longer there at all is counted as kept, for a user who could have seen it.
+        kept += involvementIds.Except(involvements.Select(i => i.Id))
+            .Count(id => view.Sees(NameMergeEntryKinds.Involvement, id, null));
 
         // A segment removed since the merge, relinked to someone else, or whose incident now lists
         // the retired name in the same segment, stays as it is.
@@ -126,10 +133,14 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
             IncidentNibrsNameLinkMove? back = null;
             locks.Move(incident.AgencyId,
                 () => back = incident.MoveNibrsNameLinks(survivorId, retiredId, merge.Id, userId, timeout, segmentIds));
-            nibrsMovedBack += (back!.VictimId is null ? 0 : 1) + (back.OffenderId is null ? 0 : 1);
+            if (view.Sees(NameMergeEntryKinds.IncidentVictim, null, incident.Id.ToString("D")))
+                nibrsMovedBack += (back!.VictimId is null ? 0 : 1) + (back.OffenderId is null ? 0 : 1);
         }
         movedBack += nibrsMovedBack;
-        kept += segmentIds.Count - nibrsMovedBack;
+        var seenSegments = merge.EntriesOf(NameMergeEntryKinds.IncidentVictim)
+            .Concat(merge.EntriesOf(NameMergeEntryKinds.IncidentOffender))
+            .Count(view.Sees);
+        kept += seenSegments - nibrsMovedBack;
 
         var photoEntries = merge.EntriesOf(NameMergeEntryKinds.Mugshot).ToDictionary(e => e.ItemId!.Value);
         var photoIds = photoEntries.Keys.ToList();

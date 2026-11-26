@@ -69,7 +69,8 @@ public sealed class NameMergeFlowTests : MasterIndexHarness
 
         var result = await MergeAsync(survivor, retired, NameMergeFields.SocialSecurityNumber);
 
-        Assert.Equal(3, result.ReportLinksMoved);
+        // All three links move, but agency B's arrest is not counted for agency A's reviewer (roadmap 1.3, D35).
+        Assert.Equal(2, result.ReportLinksMoved);
         Assert.Equal(1, result.FieldsTaken);
         Assert.Equal(0, result.InvolvementsLeft);
 

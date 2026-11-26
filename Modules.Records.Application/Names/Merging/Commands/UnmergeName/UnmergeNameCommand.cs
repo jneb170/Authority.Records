@@ -15,7 +15,11 @@ namespace Modules.Records.Application.Names.Merging.Commands.UnmergeName;
 public sealed record UnmergeNameCommand(Guid MergeId, string Reason) : IRequest<UnmergeNameResult>;
 
 /// <param name="FieldsKept">Fields left as they are because they were changed after the merge.</param>
-/// <param name="ItemsKept">Detail rows, report links or photos no longer on the survivor, so not moved back.</param>
+/// <param name="ItemsMovedBack">
+/// Detail rows, photos, employer rows and report links moved back. Report links on agency records are counted only when
+/// the user can see them (their agency's records of a type they can read; roadmap 1.3, D35), though every agency's move back.
+/// </param>
+/// <param name="ItemsKept">Detail rows, report links or photos no longer on the survivor, so not moved back; report links counted as above.</param>
 public sealed record UnmergeNameResult(
     long SurvivorRecordNumber,
     long RestoredRecordNumber,

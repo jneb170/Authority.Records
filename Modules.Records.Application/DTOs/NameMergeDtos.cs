@@ -44,7 +44,10 @@ public sealed record NameMergeFieldDto(
     bool FirstIsEmpty,
     bool SecondIsEmpty);
 
-/// <summary>One merge a name took part in, as survivor or as the retired record.</summary>
+/// <summary>
+/// One merge a name took part in, as survivor or as the retired record. <see cref="EntryCount"/> counts the changes the
+/// reader can see: the names' own, and the links on their agency's records of a type they can read (roadmap 1.3, D35).
+/// </summary>
 public sealed record NameMergeSummaryDto(
     Guid MergeId,
     Guid SurvivorNameId,

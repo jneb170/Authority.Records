@@ -43,8 +43,11 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
 
         // Reports in every agency move: the name index is shared by the jurisdiction, and a link
         // left on the retired name would split the person's history. Deleted reports move too, so
-        // a restored one points at the survivor.
-        var reportLinks = 0;
+        // a restored one points at the survivor. Each agency's links are counted for its own audit row (D35).
+        var linksByAgency = new Dictionary<Guid, int>();
+        void CountLink(Guid agencyId) => linksByAgency[agencyId] = linksByAgency.GetValueOrDefault(agencyId) + 1;
+        // What was left on the retired name because the report already lists the survivor, for the result's count.
+        var left = new List<(string Kind, Guid? ItemId, string? Detail)>();
 
         var arrests = await _db.Arrests
             .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
@@ -55,7 +58,7 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
             var timeout = await locks.TimeoutForAsync(arrest.AgencyId, cancellationToken);
             locks.Move(arrest.AgencyId, () => arrest.MoveNameLink(retiredId, survivorId, merge.Id, null, userId, timeout));
             merge.Record(NameMergeEntryKinds.Arrest, arrest.Id);
-            reportLinks++;
+            CountLink(arrest.AgencyId);
         }
 
         var citations = await _db.Citations
@@ -67,7 +70,7 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
             var timeout = await locks.TimeoutForAsync(citation.AgencyId, cancellationToken);
             locks.Move(citation.AgencyId, () => citation.MoveDefendantLink(retiredId, survivorId, merge.Id, null, userId, timeout));
             merge.Record(NameMergeEntryKinds.Citation, citation.Id);
-            reportLinks++;
+            CountLink(citation.AgencyId);
         }
 
         var filings = await _db.CaseFilings
@@ -78,7 +81,7 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
         {
             filing.MoveDefendantLink(retiredId, survivorId, merge.Id, null, userId);
             merge.Record(NameMergeEntryKinds.CaseFiling, filing.Id);
-            reportLinks++;
+            CountLink(filing.AgencyId);
         }
 
         // Current involvements only: unlinked ones are history of what the report once said.
@@ -94,19 +97,18 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
                 .ToListAsync(cancellationToken))
             .Select(i => (i.OwnerType, i.OwnerId, i.RoleId))
             .ToHashSet();
-        var involvementsLeft = 0;
         foreach (var involvement in involvements)
         {
             // The report already lists the survivor in this role: moving would list them twice.
             if (survivorRoles.Contains((involvement.OwnerType, involvement.OwnerId, involvement.RoleId)))
             {
-                involvementsLeft++;
+                left.Add((NameMergeEntryKinds.Involvement, involvement.Id, null));
                 continue;
             }
 
             involvement.MoveToName(retiredId, survivorId, merge.Id, null, userId);
             merge.Record(NameMergeEntryKinds.Involvement, involvement.Id);
-            reportLinks++;
+            CountLink(involvement.AgencyId);
         }
 
         // NIBRS victims and offenders. A segment stays when the incident already lists the survivor
@@ -125,21 +127,29 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
             if (moved!.VictimId is { } victimId)
             {
                 merge.Record(NameMergeEntryKinds.IncidentVictim, victimId, incidentId);
-                reportLinks++;
+                CountLink(incident.AgencyId);
             }
             if (moved.OffenderId is { } offenderId)
             {
                 merge.Record(NameMergeEntryKinds.IncidentOffender, offenderId, incidentId);
-                reportLinks++;
+                CountLink(incident.AgencyId);
             }
-            involvementsLeft += moved.Left;
+            for (var i = 0; i < moved.Left; i++)
+                left.Add((NameMergeEntryKinds.IncidentVictim, null, incidentId));
         }
 
         var photosMoved = await MovePhotosAsync(jurisdictionId, survivorId, retiredId, merge, userId, cancellationToken);
         await MoveEmployerReferencesAsync(jurisdictionId, survivorId, retiredId, merge, userId, cancellationToken);
         await ResolveDuplicatePairsAsync(jurisdictionId, survivorId, retiredId, userId, cancellationToken);
 
-        merge.Complete();
+        // The result counts only the links the reviewer can see (their agency, a record they can read; D35), as the
+        // merge preview does; each agency's audit row gets its own agency's count.
+        var view = await NameMergeLinkView.LoadAsync(_db,
+            merge.Entries.Select(e => (e.Kind, e.ItemId, e.Detail)).Concat(left), cancellationToken);
+        var reportLinks = merge.Entries.Count(e => NameMergeEntryKinds.IsReportLink(e.Kind) && view.Sees(e));
+        var involvementsLeft = left.Count(l => view.Sees(l.Kind, l.ItemId, l.Detail));
+
+        merge.Complete(reviewerAgencyId, linksByAgency);
         _db.NameMerges.Add(merge);
 
         try
