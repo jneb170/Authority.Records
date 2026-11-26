@@ -313,6 +313,73 @@ public sealed class LockCleanupTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task ReleaseExpiredLocks_PropertyItems_AuditANonIdentifiableItemInItsAgencysTrail()
+    {
+        // A shared property item's expiry is the jurisdiction's history; an item that cannot be told
+        // apart is its agency's only (roadmap 1.10, D6), so the expiry row must not reach other agencies.
+        var agency = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var lockedAt = DateTime.UtcNow.AddHours(-2); // past the 600s default
+        Guid sharedId, hiddenId;
+
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var shared = new PropertyItem(_jurisdictionId, agency, new PropertyItemDetails
+            {
+                PropertyDescriptionCode = "07", SerialNumberState = PropertySerialStates.Known, SerialNumber = "LOCK1234"
+            });
+            var hidden = new PropertyItem(_jurisdictionId, agency, new PropertyItemDetails
+            {
+                PropertyDescriptionCode = "20", IsIdentifiable = false, SerialNumberState = PropertySerialStates.None
+            });
+            db.PropertyItems.AddRange(shared, hidden);
+            await db.SaveChangesAsync();
+            sharedId = shared.Id;
+            hiddenId = hidden.Id;
+
+            // The read model as a lock event would have left it.
+            db.PropertyItemReadModels.AddRange(PropertyItemReadModel.From(shared), PropertyItemReadModel.From(hidden));
+            await db.SaveChangesAsync();
+            await db.PropertyItemReadModels.IgnoreQueryFilters()
+                .Where(r => r.Id == sharedId || r.Id == hiddenId)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(r => r.IsLocked, true)
+                    .SetProperty(r => r.LockedByUserId, (Guid?)userId));
+
+            await db.PropertyItems.IgnoreQueryFilters()
+                .Where(p => p.Id == sharedId || p.Id == hiddenId)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(p => p.LockedByUserId, userId)
+                    .SetProperty(p => p.LockedAtUtc, lockedAt)
+                    .SetProperty(p => p.LockedByAgencyId, agency));
+        }
+
+        await _provider.GetRequiredService<LockCleanupService>()
+            .ReleaseExpiredLocksAsync(CancellationToken.None);
+
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            foreach (var id in new[] { sharedId, hiddenId })
+            {
+                var item = await db.PropertyItems.IgnoreQueryFilters().SingleAsync(p => p.Id == id);
+                Assert.Null(item.LockedByUserId);
+                Assert.Null(item.LockedByAgencyId);
+                var row = await db.PropertyItemReadModels.IgnoreQueryFilters().SingleAsync(r => r.Id == id);
+                Assert.False(row.IsLocked);
+                Assert.Null(row.LockedByUserId);
+            }
+
+            var rows = await db.AuditLogReadModels.IgnoreQueryFilters()
+                .Where(a => a.RecordType == "PropertyItem" && a.EventType == "SystemLockExpired")
+                .ToListAsync();
+            Assert.Null(rows.Single(a => a.AggregateId == sharedId).AgencyId);
+            Assert.Equal(agency, rows.Single(a => a.AggregateId == hiddenId).AgencyId);
+        }
+    }
+
     private static async Task BackdateNarrativeLockAsync(
         AppDbContext db, Guid userId, DateTime lockedAtUtc, params (Guid Id, Guid AgencyId)[] locks)
     {
