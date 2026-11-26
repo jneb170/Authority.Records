@@ -1,12 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import type { Arrest } from './api';
-import { arrestFormSchema, arrestValues, toUpdateRequest, type ArrestFormValues, type FormContext } from './arrestForm';
+import {
+  arrestFormSchema,
+  arrestValues,
+  snapshotFields,
+  toUpdateRequest,
+  type ArrestFormValues,
+  type FormContext,
+  type SnapshotField,
+} from './arrestForm';
 
 const zone = 'America/Chicago';
 const ctx: FormContext = {
   zone,
   modes: { ambiguousLocalTime: 'Ask', nonexistentLocalTime: 'Reject' },
-  today: '2026-11-26',
+  today: () => '2026-11-26',
   arrestTypeRequired: false,
   timeUnknown: false,
 };
@@ -49,6 +57,9 @@ const arrest = (over: Partial<Arrest> = {}): Arrest => ({
   },
   ...over,
 });
+
+const snap = (v: ArrestFormValues) =>
+  Object.fromEntries(snapshotFields.map((f) => [f, v[f]])) as Record<SnapshotField, string>;
 
 const dirty =
   (...fields: (keyof ArrestFormValues)[]) =>
@@ -147,14 +158,23 @@ describe('the arrest form', () => {
     );
   });
 
-  it('lets an arrest without a snapshot save with the snapshot left blank', () => {
+  it('checks the snapshot only once it is edited, since an untouched one is not sent', () => {
     const blank = arrestValues(arrest({ atTimeOfName: null }), zone);
-    expect(arrestFormSchema({ ...ctx, hasSnapshot: false }).safeParse(blank).success).toBe(true);
-    expect(arrestFormSchema(ctx).safeParse(blank).success).toBe(false);
+    expect(arrestFormSchema({ ...ctx, loadedSnapshot: snap(blank) }).safeParse(blank).success).toBe(true);
     const typed = { ...blank, sFirstName: 'John' };
-    expect(arrestFormSchema({ ...ctx, hasSnapshot: false }).safeParse(typed).error?.issues[0]?.path).toEqual([
+    expect(arrestFormSchema({ ...ctx, loadedSnapshot: snap(blank) }).safeParse(typed).error?.issues[0]?.path).toEqual([
       'sLastOrBusinessName',
     ]);
+    // A stored value the server would refuse (a birth after today) does not stop a save that leaves it alone.
+    const stored = arrestValues(
+      arrest({
+        atTimeOfName: { ...(arrest().atTimeOfName as NonNullable<Arrest['atTimeOfName']>), dateOfBirth: '2030-01-01' },
+      }),
+      zone,
+    );
+    const schema = arrestFormSchema({ ...ctx, loadedSnapshot: snap(stored) });
+    expect(schema.safeParse({ ...stored, arrestNum: 'A-5' }).success).toBe(true);
+    expect(schema.safeParse({ ...stored, sFirstName: 'Jon' }).error?.issues[0]?.path).toEqual(['sDateOfBirth']);
   });
 });
 
@@ -193,6 +213,15 @@ describe('the save body', () => {
     );
     expect(body.arrestedAt).toBe('2026-11-01T01:30:00');
     expect(body.arrestedAtChoice).toBe(0);
+    const assumed = toUpdateRequest(
+      { ...values, arrestedAt: '2026-11-01T01:30', arrestedAtChoice: undefined },
+      arrest(),
+      nameId,
+      dirty('arrestedAt'),
+      { zone, modes: { ambiguousLocalTime: 'AssumeStandard', nonexistentLocalTime: 'Reject' } },
+    );
+    // Not asked: none is sent, so the server applies the agency's current setting.
+    expect(assumed.kind === 'ok' && assumed.body.arrestedAtChoice).toBeNull();
     const daylight = build(
       { ...values, arrestedAt: '2026-11-01T01:30', arrestedAtChoice: 'earlier' },
       arrest(),

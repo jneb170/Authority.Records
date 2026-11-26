@@ -42,9 +42,11 @@ import {
   arrestServerFields,
   arrestValues,
   arrestedAtChoices,
+  snapshotFields,
   todayIn,
   toUpdateRequest,
   type ArrestFormValues,
+  type SnapshotField,
 } from './arrestForm';
 import { PicklistField } from './PicklistField';
 import { ChargesSection, IncidentsSection, NarrativesSection } from './RelatedSections';
@@ -138,21 +140,16 @@ function ArrestEditor({
       arrestFormSchema({
         zone,
         modes,
-        today: todayIn(zone),
+        today: () => todayIn(zone),
         arrestTypeRequired,
         timeUnknown: arrest.arrestedAtTimeUnknown,
-        hasSnapshot: Boolean(arrest.atTimeOfName),
+        loadedSnapshot: Object.fromEntries(snapshotFields.map((f) => [f, defaults[f]])) as Record<
+          SnapshotField,
+          string
+        >,
         loaded: { arrestedAt: defaults.arrestedAt, arrestedAtChoice: defaults.arrestedAtChoice },
       }),
-    [
-      zone,
-      modes,
-      arrestTypeRequired,
-      arrest.arrestedAtTimeUnknown,
-      arrest.atTimeOfName,
-      defaults.arrestedAt,
-      defaults.arrestedAtChoice,
-    ],
+    [zone, modes, arrestTypeRequired, arrest.arrestedAtTimeUnknown, defaults],
   );
   const form = useForm<ArrestFormValues>({
     resolver: zodResolver(schema),
@@ -230,7 +227,10 @@ function ArrestEditor({
       const updated = await saveArrest(arrest.id, built.body);
       if (updated) queryClient.setQueryData(arrestKeys.detail(arrest.id), updated);
       await queryClient.invalidateQueries({ queryKey: arrestKeys.all });
-      reset(updated ? arrestValues(updated, zone) : values);
+      // A 204 (a role that may save but not read) has no masked copy to show: a typed SSN is not kept on screen.
+      reset(
+        updated ? arrestValues(updated, zone) : { ...values, sSsn: values.sSsnMode === 'replace' ? '' : values.sSsn },
+      );
       setStartedNameId(updated?.nameId ?? arrest.nameId);
       setSaved(true);
     } catch (e) {

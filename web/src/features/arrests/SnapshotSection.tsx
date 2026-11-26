@@ -8,7 +8,7 @@ import { Button } from '../../components/Button';
 import { FormTextField, fieldId } from '../../components/form';
 import { SelectField, TextField } from '../../components/fields';
 import { ArrestPicklists, type NameSnapshot } from './api';
-import type { ArrestFormValues } from './arrestForm';
+import { snapshotFields, type ArrestFormValues } from './arrestForm';
 import { PicklistField } from './PicklistField';
 import { ageOn } from './wallClock';
 import styles from './arrests.module.css';
@@ -47,6 +47,9 @@ export function SnapshotSection({
   const strayPersonValues =
     !isPerson && personValues.some((v, i) => Boolean(v) && !(personOnlyFields[i] === 'sIsCitizen' && v === 'no'));
   const showPerson = isPerson || strayPersonValues;
+  // Required once the snapshot will be sent: the arrest has one, or something is typed into it (arrestForm.ts).
+  const all = useWatch({ control });
+  const lastNameRequired = Boolean(snapshot) || snapshotFields.some((f) => (all[f] ?? '') !== loaded[f]);
   const age = ageOn(dateOfBirth, arrestedOn);
   const titleId = `${formId}-sec-snapshot`;
 
@@ -81,7 +84,7 @@ export function SnapshotSection({
           {...common}
           name="sLastOrBusinessName"
           label={isPerson ? 'Last name' : 'Business name'}
-          isRequired
+          isRequired={lastNameRequired}
           maxLength={250}
           autoComplete="off"
         />

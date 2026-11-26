@@ -19,48 +19,65 @@ export const arrestedAtChoices = [
 ];
 
 const max = (n: number) => z.string().max(n, `Must be ${n} characters or fewer.`);
-const whole = (min: number, top: number, what: string) =>
-  z.string().refine((v) => v.trim() === '' || (/^\d+$/.test(v.trim()) && Number(v) >= min && Number(v) <= top), {
-    message: `${what} must be a whole number from ${min} to ${top}.`,
-  });
-const date = z.string().refine((v) => v === '' || /^\d{4}-\d{2}-\d{2}$/.test(v), { message: 'Enter a date.' });
 
-/** The snapshot's fields, as SaveArrestPageCommandValidator bounds them (the snapshot columns' widths). */
+/**
+ * The snapshot's fields. They are sent only when one of them is edited (an untouched snapshot is left out of the save
+ * and the server keeps it), so their rules (snapshotRules) run only then: a stored value the server would never check
+ * on this save must not stop it.
+ */
 const snapshotShape = {
   sNameType: z.enum(['Person', 'Business']),
-  // "At Time Of last or business name is required"; 250.
-  // Required in superRefine, only once there is a snapshot to keep (an arrest without one gets it from the name).
-  sLastOrBusinessName: z.string().trim().max(250, 'Must be 250 characters or fewer.'),
-  sFirstName: max(100),
-  sMiddleName: max(100),
+  sLastOrBusinessName: z.string(),
+  sFirstName: z.string(),
+  sMiddleName: z.string(),
   sSuffixId: z.string(),
-  // AddIdentityLengthRules: place of birth 100, FBI and local numbers 20.
-  sPlaceOfBirth: max(100),
-  sDateOfBirth: date,
+  sPlaceOfBirth: z.string(),
+  sDateOfBirth: z.string(),
   sSexId: z.string(),
   sRaceId: z.string(),
   sIsCitizen: z.enum(['yes', 'no']),
-  sDeceasedDate: date,
-  // InclusiveBetween(1, 120) and (1, 1000).
-  sHeightInches: whole(1, 120, 'Height'),
-  sWeightLbs: whole(1, 1000, 'Weight'),
+  sDeceasedDate: z.string(),
+  sHeightInches: z.string(),
+  sWeightLbs: z.string(),
   sHairColorId: z.string(),
   sEyeColorId: z.string(),
   // keep: the mask the API returned goes back and the stored number is kept; replace: what is typed (blank clears).
   sSsnMode: z.enum(['keep', 'replace']),
   sSsn: z.string(),
-  sFbiNumber: max(20),
-  sLocalNumber: max(20),
-  sDriversLicenseNumber: max(50),
+  sFbiNumber: z.string(),
+  sLocalNumber: z.string(),
+  sDriversLicenseNumber: z.string(),
   sDriversLicenseStateId: z.string(),
-  sPrimaryPhone: max(25),
-  sPrimaryPhoneExtension: max(10),
-  sWorkPhone: max(25),
-  sWorkPhoneExtension: max(10),
-  sOtherPhone: max(25),
-  sOtherPhoneExtension: max(10),
-  sPrimaryAddress: max(500),
-  sSecondaryAddress: max(500),
+  sPrimaryPhone: z.string(),
+  sPrimaryPhoneExtension: z.string(),
+  sWorkPhone: z.string(),
+  sWorkPhoneExtension: z.string(),
+  sOtherPhone: z.string(),
+  sOtherPhoneExtension: z.string(),
+  sPrimaryAddress: z.string(),
+  sSecondaryAddress: z.string(),
+};
+
+/**
+ * Widths of the snapshot's text fields (SaveArrestPageCommandValidator and AddIdentityLengthRules; the snapshot
+ * columns): names 250 and 100, place of birth 100, FBI and local numbers 20, licence 50, phones 25 and 10, addresses 500.
+ */
+const snapshotWidths: Partial<Record<keyof typeof snapshotShape, number>> = {
+  sLastOrBusinessName: 250,
+  sFirstName: 100,
+  sMiddleName: 100,
+  sPlaceOfBirth: 100,
+  sFbiNumber: 20,
+  sLocalNumber: 20,
+  sDriversLicenseNumber: 50,
+  sPrimaryPhone: 25,
+  sPrimaryPhoneExtension: 10,
+  sWorkPhone: 25,
+  sWorkPhoneExtension: 10,
+  sOtherPhone: 25,
+  sOtherPhoneExtension: 10,
+  sPrimaryAddress: 500,
+  sSecondaryAddress: 500,
 };
 
 export type SnapshotField = keyof typeof snapshotShape;
@@ -70,31 +87,23 @@ export interface FormContext {
   /** The agency's zone, in which a changed time is entered. */
   zone: string;
   modes: TimeModes;
-  /** Today in the agency's zone ("yyyy-mm-dd"), for "Date of birth cannot be in the future". */
-  today: string;
+  /** Today in the agency's zone ("yyyy-mm-dd"), read when the form is checked, for "Date of birth cannot be in the future". */
+  today: () => string;
   /** Whether the agency requires an arrest type (GET /picklists/ArrestType/setting). */
   arrestTypeRequired: boolean;
   /** The arrest as loaded: its time was entered as a date only. */
   timeUnknown: boolean;
   /**
-   * The arrest as loaded has a snapshot. Without one, a save that leaves the snapshot blank sends none and the server
-   * copies it from the name record, so the last name is required only once something is typed. Default true.
+   * The snapshot's values as loaded (arrestValues). While they are unchanged the snapshot is not sent, so its rules do
+   * not run. Left out, they always run.
    */
-  hasSnapshot?: boolean;
+  loadedSnapshot?: Record<SnapshotField, string>;
   /**
    * The time and choice as loaded (arrestValues). Left as they are, they go back unchanged and the server keeps the
    * arrest's own time and zone, so they are not checked against the agency's zone.
    */
   loaded?: { arrestedAt: string; arrestedAtChoice: 'earlier' | 'later' | undefined };
 }
-
-/** The snapshot fields' values for an arrest that has no snapshot (arrestValues with atTimeOfName null). */
-const blankSnapshot: Record<SnapshotField, string> = {
-  ...(Object.fromEntries(snapshotFields.map((k) => [k, ''])) as Record<SnapshotField, string>),
-  sNameType: 'Person',
-  sIsCitizen: 'no',
-  sSsnMode: 'replace',
-};
 
 export const arrestFormSchema = (ctx: FormContext) =>
   z
@@ -110,11 +119,10 @@ export const arrestFormSchema = (ctx: FormContext) =>
       if (ctx.arrestTypeRequired && !v.arrestTypeId)
         ctx2.addIssue({ code: 'custom', path: ['arrestTypeId'], message: 'Choose the arrest type.' });
 
-      // "At Time Of last or business name is required", once there is a snapshot to save.
-      const snapshotEntered =
-        (ctx.hasSnapshot ?? true) || snapshotFields.some((f) => String(v[f] ?? '').trim() !== blankSnapshot[f]);
-      if (snapshotEntered && !v.sLastOrBusinessName)
-        ctx2.addIssue({ code: 'custom', path: ['sLastOrBusinessName'], message: 'Enter the last or business name.' });
+      // The snapshot's rules, when it is going to be sent (an edited field): SaveArrestPageCommandValidator's.
+      const snapshotEdited =
+        ctx.loadedSnapshot === undefined || snapshotFields.some((f) => v[f] !== ctx.loadedSnapshot?.[f]);
+      if (snapshotEdited) snapshotRules(v, ctx.today(), ctx2);
 
       // An untouched time is sent back as read and kept by the server, in whatever zone it was entered in.
       const timeUntouched =
@@ -149,22 +157,35 @@ export const arrestFormSchema = (ctx: FormContext) =>
           });
         }
       }
-
-      // AddBirthNotInFutureRule (the agency's today) and AddDeceasedAfterBirthRule.
-      if (v.sDateOfBirth && v.sDateOfBirth > ctx.today)
-        ctx2.addIssue({ code: 'custom', path: ['sDateOfBirth'], message: 'Date of birth cannot be in the future.' });
-      if (v.sDateOfBirth && v.sDeceasedDate && v.sDeceasedDate < v.sDateOfBirth)
-        ctx2.addIssue({
-          code: 'custom',
-          path: ['sDeceasedDate'],
-          message: 'Date of death must not be before the date of birth.',
-        });
-      // ValidSocialSecurityNumber, by shape only: the server also applies the SSA's numbering rules.
-      if (v.sSsnMode === 'replace' && v.sSsn.trim() && !/^\d{3}-?\d{2}-?\d{4}$/.test(v.sSsn.trim()))
-        ctx2.addIssue({ code: 'custom', path: ['sSsn'], message: 'Enter the SSN as 123-45-6789, or leave it blank.' });
     });
 
 export type ArrestFormValues = z.infer<ReturnType<typeof arrestFormSchema>>;
+
+function snapshotRules(v: ArrestFormValues, today: string, ctx: z.RefinementCtx) {
+  const issue = (field: SnapshotField, message: string) => ctx.addIssue({ code: 'custom', path: [field], message });
+  // "At Time Of last or business name is required".
+  if (!v.sLastOrBusinessName.trim()) issue('sLastOrBusinessName', 'Enter the last or business name.');
+  for (const [field, width] of Object.entries(snapshotWidths) as [SnapshotField, number][])
+    if (String(v[field]).length > width) issue(field, `Must be ${width} characters or fewer.`);
+  // InclusiveBetween(1, 120) and (1, 1000).
+  const whole = (field: 'sHeightInches' | 'sWeightLbs', min: number, top: number, what: string) => {
+    const t = v[field].trim();
+    if (t && !(/^\d+$/.test(t) && Number(t) >= min && Number(t) <= top))
+      issue(field, `${what} must be a whole number from ${min} to ${top}.`);
+  };
+  whole('sHeightInches', 1, 120, 'Height');
+  whole('sWeightLbs', 1, 1000, 'Weight');
+  const isDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
+  if (v.sDateOfBirth && !isDate(v.sDateOfBirth)) issue('sDateOfBirth', 'Enter a date.');
+  if (v.sDeceasedDate && !isDate(v.sDeceasedDate)) issue('sDeceasedDate', 'Enter a date.');
+  // AddBirthNotInFutureRule (the agency's today) and AddDeceasedAfterBirthRule.
+  if (v.sDateOfBirth && v.sDateOfBirth > today) issue('sDateOfBirth', 'Date of birth cannot be in the future.');
+  if (v.sDateOfBirth && v.sDeceasedDate && v.sDeceasedDate < v.sDateOfBirth)
+    issue('sDeceasedDate', 'Date of death must not be before the date of birth.');
+  // ValidSocialSecurityNumber, by shape only: the server also applies the SSA's numbering rules.
+  if (v.sSsnMode === 'replace' && v.sSsn.trim() && !/^\d{3}-?\d{2}-?\d{4}$/.test(v.sSsn.trim()))
+    issue('sSsn', 'Enter the SSN as 123-45-6789, or leave it blank.');
+}
 
 export const arrestLabels: Record<keyof ArrestFormValues, string> = {
   arrestNum: 'Arrest number',
@@ -337,11 +358,10 @@ export function toUpdateRequest(
   if (timeChanged && values.arrestedAt) {
     arrestedAt = `${values.arrestedAt}:00`;
     const r = resolveLocal(values.arrestedAt, ctx.zone);
-    if (r?.kind === 'ambiguous') {
-      const pick =
-        values.arrestedAtChoice ?? (ctx.modes?.ambiguousLocalTime === 'AssumeStandard' ? 'later' : 'earlier');
-      arrestedAtChoice = pick === 'later' ? AmbiguousChoice.standard : AmbiguousChoice.daylight;
-    }
+    // The user's answer, asked only when the agency's setting is Ask. Otherwise none is sent, so the server applies the
+    // agency's current setting rather than one this tab read earlier (LocalTimeEntry: an explicit choice wins).
+    if (r?.kind === 'ambiguous' && (ctx.modes?.ambiguousLocalTime ?? 'Ask') === 'Ask' && values.arrestedAtChoice)
+      arrestedAtChoice = values.arrestedAtChoice === 'later' ? AmbiguousChoice.standard : AmbiguousChoice.daylight;
   }
 
   const text = (key: keyof ArrestFormValues, stored: string | null | undefined) =>

@@ -6,6 +6,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
+import { ApiProblem } from '../../api/problems';
 import type { Arrest } from './api';
 
 const settings = {
@@ -25,6 +26,8 @@ let user = {
 };
 let record: Arrest;
 const saved: unknown[] = [];
+/** The next save's answer: undefined is a 204, an Error is a refusal. */
+let saveAnswer: unknown;
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
@@ -81,7 +84,7 @@ vi.mock('./api', async (original) => ({
   }),
   saveArrest: (_id: string, body: unknown) => {
     saved.push(body);
-    return Promise.resolve(undefined);
+    return saveAnswer instanceof Error ? Promise.reject(saveAnswer) : Promise.resolve(saveAnswer);
   },
   displayNamesQuery: (ids: string[]) => ({
     queryKey: ['users', ids],
@@ -127,8 +130,10 @@ const base: Arrest = {
 /** The banner's Save (the form has one Save, in the lock banner). */
 const firstSave = () => screen.getAllByRole('button', { name: /^Save/ })[0] as HTMLElement;
 
+let client: QueryClient;
+
 function mount() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <ArrestScreen id={id} />
@@ -138,6 +143,7 @@ function mount() {
 
 describe('the arrest record', () => {
   beforeEach(() => {
+    saveAnswer = undefined;
     record = base;
     user = {
       userId: 'me',
@@ -216,5 +222,41 @@ describe('the arrest record', () => {
     await userEvent.click(firstSave());
     expect(await screen.findByRole('link', { name: /Which time: Choose which of the two times/ })).toBeInTheDocument();
     expect(saved).toHaveLength(0);
+  });
+
+  it('puts a server validation error on the field it names, keeping what was typed', async () => {
+    saveAnswer = new ApiProblem(400, {
+      status: 400,
+      code: 'validation',
+      title: 'Validation failed',
+      errors: { ArrestedAt: ['Arrest time cannot be in the future.'] },
+    });
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    fireEvent.change(screen.getByLabelText(/^Arrested at/), { target: { value: '2026-11-25T10:00' } });
+    await userEvent.click(firstSave());
+    expect(await screen.findByText('Arrest time cannot be in the future.')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Arrested at/)).toHaveValue('2026-11-25T10:00');
+    expect(screen.getByLabelText(/^Arrested at/)).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('does not put snapshot edits on another arrestee, and offers the newest version', async () => {
+    saved.length = 0;
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    await userEvent.type(screen.getByRole('textbox', { name: 'Place of birth' }), 'Plano');
+    // Another user links the arrest to someone else; the re-read arrives while this form is dirty.
+    client.setQueryData(['arrests', 'detail', id], {
+      ...base,
+      nameId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      suspectName: 'Roe, Rick',
+    });
+    await userEvent.click(firstSave());
+    expect(await screen.findByText('The arrestee changed while you were editing')).toBeInTheDocument();
+    expect(saved).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Show the newest version' }));
+    expect(screen.getByRole('textbox', { name: 'Place of birth' })).toHaveValue('');
   });
 });
