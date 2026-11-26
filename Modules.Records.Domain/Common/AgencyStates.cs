@@ -102,6 +102,14 @@ public sealed record StateProfile(string Code)
     /// </summary>
     public int MinimumCitationDaysToAppearance => IsTexas ? ConfigurationKeys.TexasMinimumCitationDaysToAppearance : 0;
 
+    /// <summary>
+    /// Whether the defendant's demand for an earlier hearing lifts the minimum days to the court appearance: Texas,
+    /// yes (Transportation Code sec. 543.006(a), "unless the person demands an earlier hearing"). False where no such
+    /// exception is on file, so the agency's own minimum still holds there and the citation page does not offer the
+    /// demand.
+    /// </summary>
+    public bool CitationMinimumWaivedOnEarlierHearingDemand => IsTexas;
+
     /// <summary>The law that sets <see cref="MinimumCitationDaysToAppearance"/>, as cited on screen; null where none is on file.</summary>
     public string? MinimumCitationDaysToAppearanceAuthority => IsTexas ? "Transportation Code sec. 543.006(a)" : null;
 

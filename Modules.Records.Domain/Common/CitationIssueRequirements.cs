@@ -21,9 +21,11 @@ namespace Modules.Records.Domain.Common;
 /// <see cref="ConfigurationKeys.CitationMinimumDaysToAppearance"/> days after it, never fewer than
 /// the state's floor (<see cref="StateProfile.MinimumCitationDaysToAppearance"/>: in Texas,
 /// Transportation Code sec. 543.006(a) sets 10 for a traffic notice to appear; the record cannot
-/// reliably tell a traffic citation from another, so the floor applies to all). Neither minimum applies
-/// when the defendant demanded an earlier hearing (<see cref="CitationIssueFacts.DefendantDemandedEarlierHearing"/>),
-/// which is the exception the Texas statute makes: the appearance then only has to be after the issue time.
+/// reliably tell a traffic citation from another, so the floor applies to all). Where the state's law makes an
+/// exception for a defendant who demanded an earlier hearing (Texas does:
+/// <see cref="StateProfile.CitationMinimumWaivedOnEarlierHearingDemand"/>), neither minimum applies once the demand is
+/// recorded (<see cref="CitationIssueFacts.DefendantDemandedEarlierHearing"/>): the appearance then only has to be
+/// after the issue time. Elsewhere the agency's minimum still holds.
 /// </para>
 /// This is engineering, not legal advice: the agency's legal advisor and the court decide what
 /// its citations must carry.
@@ -172,11 +174,12 @@ public static class CitationIssueRequirements
             {
                 problems.Add(new CitationIssueProblem(AppearanceTooSoon, "Court appearance must be after the citation is issued"));
             }
-            else if (!facts.DefendantDemandedEarlierHearing
+            else if (!(facts.DefendantDemandedEarlierHearing && policy.EarlierHearingDemandWaivesMinimum)
                      && IsAppearanceUnderMinimum(issueDate, appearance, policy.MinimumDaysToAppearance))
             {
                 problems.Add(new CitationIssueProblem(AppearanceTooSoon,
-                    $"Court appearance must be at least {policy.MinimumDaysToAppearance} days after the issue date"));
+                    $"Court appearance must be at least {policy.MinimumDaysToAppearance} days after the issue date"
+                    + (policy.EarlierHearingDemandWaivesMinimum ? ", unless the defendant demanded an earlier hearing (record it on the citation)" : "")));
             }
         }
 
@@ -249,7 +252,12 @@ public sealed record CitationIssueFacts(
     bool DefendantDemandedEarlierHearing = false);
 
 /// <summary>The agency's choices for <see cref="CitationIssueRequirements"/>.</summary>
-public sealed record CitationIssuePolicy(IReadOnlySet<string> AdditionalRequired, int MinimumDaysToAppearance)
+/// <param name="EarlierHearingDemandWaivesMinimum">
+/// Whether a recorded demand for an earlier hearing lifts <paramref name="MinimumDaysToAppearance"/>: the state
+/// profile's <see cref="StateProfile.CitationMinimumWaivedOnEarlierHearingDemand"/>.
+/// </param>
+public sealed record CitationIssuePolicy(
+    IReadOnlySet<string> AdditionalRequired, int MinimumDaysToAppearance, bool EarlierHearingDemandWaivesMinimum = false)
 {
     /// <summary>The recommended defaults, used when the agency has set nothing.</summary>
     public static CitationIssuePolicy Default { get; } = new(

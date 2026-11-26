@@ -172,6 +172,27 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task OutsideTexas_TheDemandDoesNotLiftTheAgencysMinimum()
+    {
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationMinimumDaysToAppearance, "14"));
+        var citationId = await CreateCitationAsync();
+        var save = CompleteSave(citationId);
+        await Send(save with
+        {
+            OffenseDetails = save.OffenseDetails! with
+            {
+                CourtAppearanceDateTime = IssuedAt.Date.AddDays(3).AddHours(9),
+                DefendantDemandedEarlierHearing = true,
+            },
+        });
+
+        var ex = await Assert.ThrowsAsync<CitationNotReadyToIssueException>(() => Send(new IssueCitationCommand(citationId)));
+        Assert.Equal(CitationIssueRequirements.AppearanceTooSoon, Assert.Single(ex.Problems).Code);
+        Assert.False(await IsIssuedAsync(citationId));
+    }
+
+    [Fact]
     public async Task IssuedCitationUnderTheFloor_IsWarned_UntilTheDemandIsRecorded()
     {
         // Issued before the floor was enforced: the appearance is 3 days out, written straight to the row.
@@ -201,6 +222,13 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
 
         Assert.Empty(await Send(new GetCitationIssueWarningsQuery(citationId)) ?? []);
         Assert.True(await IsIssuedAsync(citationId));
+
+        // Unticked again, the warning comes back.
+        await Send(save with
+        {
+            OffenseDetails = save.OffenseDetails! with { CourtAppearanceDateTime = IssuedAt.Date.AddDays(3).AddHours(9) },
+        });
+        Assert.Equal(CitationIssueRequirements.AppearanceUnderStateFloor, Assert.Single(await Send(new GetCitationIssueWarningsQuery(citationId)) ?? []).Code);
     }
 
     [Theory]

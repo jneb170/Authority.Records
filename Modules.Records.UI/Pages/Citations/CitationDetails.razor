@@ -796,6 +796,9 @@ else if (_citation is not null)
                             }
                         </div>
                     </div>
+                    @* Only where the state's law lets the defendant's demand lift the minimum days (Texas). *@
+                    @if (_earlierHearingDemandWaivesMinimum)
+                    {
                     <div class="col-12">
                         <div class="form-check">
                             <input class="form-check-input" type="checkbox" id="citation-details-earlier-hearing"
@@ -808,6 +811,7 @@ else if (_citation is not null)
                             The court appearance may then be sooner than the minimum days to appearance. It must still be after the citation is issued.
                         </div>
                     </div>
+                    }
                     <div class="col-sm-6 col-md-4">
                         <label for="citation-details-affidavit-signed-date" class="form-label mb-1">Affidavit Signed Date</label>
                         <input id="citation-details-affidavit-signed-date" type="date" class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
@@ -1157,13 +1161,16 @@ else if (_citation is not null)
 
     /// <summary>The agency's state prints the Texas Uniform Traffic Citation (see <see cref="StateProfile"/>).</summary>
     private bool _hasTexasCitationForm;
+    private bool _earlierHearingDemandWaivesMinimum;
 
     protected override async Task OnInitializedAsync()
     {
         _editContext = new EditContext(_editVm);
         await ActiveAgencyContext.EnsureLoadedAsync();
         // After the active agency is known, so the tenant provider answers for the selected agency.
-        _hasTexasCitationForm = (await AgencyState.GetAsync()).State.HasTexasCitationForm;
+        var agencyState = (await AgencyState.GetAsync()).State;
+        _hasTexasCitationForm = agencyState.HasTexasCitationForm;
+        _earlierHearingDemandWaivesMinimum = agencyState.CitationMinimumWaivedOnEarlierHearingDemand;
         _currentUserId = TenantProvider.GetUserId();
         await LoadAsync();
         await LoadLockTimeoutAsync();

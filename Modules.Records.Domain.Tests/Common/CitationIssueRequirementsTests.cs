@@ -221,10 +221,35 @@ public sealed class CitationIssueRequirementsTests
     public void Evaluate_WhenTheDefendantDemandedAnEarlierHearing_DoesNotHoldTheAppearanceToTheMinimumDays(int daysOut)
     {
         var facts = CitationIssueTestData.CompleteFacts(IssuedAt) with { CourtAppearanceDateTime = IssuedAt.Date.AddDays(daysOut).AddHours(9) };
-        var policy = new CitationIssuePolicy(new HashSet<string>(), 14); // an agency minimum above the Texas floor
+        // A Texas agency's minimum above the floor.
+        var policy = new CitationIssuePolicy(new HashSet<string>(), 14, EarlierHearingDemandWaivesMinimum: true);
 
-        Assert.Contains(CitationIssueRequirements.AppearanceTooSoon, Codes(CitationIssueRequirements.Evaluate(Guid.NewGuid(), IssuedAt, facts, policy)));
+        var refused = Assert.Single(CitationIssueRequirements.Evaluate(Guid.NewGuid(), IssuedAt, facts, policy));
+        Assert.Equal(CitationIssueRequirements.AppearanceTooSoon, refused.Code);
+        Assert.Contains("unless the defendant demanded an earlier hearing", refused.Message);
         Assert.Empty(CitationIssueRequirements.Evaluate(Guid.NewGuid(), IssuedAt, facts with { DefendantDemandedEarlierHearing = true }, policy));
+    }
+
+    [Fact]
+    public void Evaluate_WhereTheStateHasNoDemandException_TheAgencyMinimumStillHolds()
+    {
+        var facts = CitationIssueTestData.CompleteFacts(IssuedAt) with
+        {
+            CourtAppearanceDateTime = IssuedAt.Date.AddDays(3).AddHours(9),
+            DefendantDemandedEarlierHearing = true,
+        };
+        var policy = new CitationIssuePolicy(new HashSet<string>(), 14, EarlierHearingDemandWaivesMinimum: false);
+
+        var problem = Assert.Single(CitationIssueRequirements.Evaluate(Guid.NewGuid(), IssuedAt, facts, policy));
+        Assert.Equal(CitationIssueRequirements.AppearanceTooSoon, problem.Code);
+        Assert.DoesNotContain("earlier hearing", problem.Message);
+    }
+
+    [Fact]
+    public void OnlyTexas_LetsTheDefendantsDemandLiftTheMinimum()
+    {
+        Assert.True(StateProfile.Texas.CitationMinimumWaivedOnEarlierHearingDemand);
+        Assert.False(StateProfile.FromConfigValue("OK").CitationMinimumWaivedOnEarlierHearingDemand);
     }
 
     [Fact]

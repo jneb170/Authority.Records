@@ -122,12 +122,13 @@ internal static class CitationIssueReadiness
         CitationIssueRequirements.TryParseOptional(Value(ConfigurationKeys.CitationIssueRequiredFields), out var required, out _);
 
         // Never below the state's legal floor, even for a value stored before the floor was enforced.
-        var floor = StateProfile.FromConfigValue(Value(ConfigurationKeys.AgencyState)).MinimumCitationDaysToAppearance;
+        var state = StateProfile.FromConfigValue(Value(ConfigurationKeys.AgencyState));
+        var floor = state.MinimumCitationDaysToAppearance;
         var days = int.TryParse(Value(ConfigurationKeys.CitationMinimumDaysToAppearance), out var d) && d is >= 0 and <= 60
             ? Math.Max(d, floor)
             : Math.Max(ConfigurationKeys.DefaultCitationMinimumDaysToAppearance, floor);
 
-        return new CitationIssuePolicy(required, days);
+        return new CitationIssuePolicy(required, days, state.CitationMinimumWaivedOnEarlierHearingDemand);
     }
 }
 
