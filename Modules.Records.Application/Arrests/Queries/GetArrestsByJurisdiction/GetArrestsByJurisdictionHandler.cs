@@ -30,7 +30,7 @@ public sealed class GetArrestsByJurisdictionHandler
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var results = await _dbContext.ArrestReadModels
             .AsNoTracking()
-            .WhereAgencyScoped(_tenantProvider.GetAgencyId())
+            .WhereVisibleTo(_dbContext.Access)
             .Where(a => a.JurisdictionId == jurisdictionId)
             .ToListAsync(cancellationToken);
 

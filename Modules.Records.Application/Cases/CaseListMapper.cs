@@ -29,8 +29,26 @@ internal static class CaseListMapper
         var units = await UnitLabelsAsync(db, rows.Select(r => r.AssignedUnitId), cancellationToken);
         var offenses = await TopOffensesAsync(db, rows.Select(r => r.IncidentId), cancellationToken);
 
-        return rows.Select(r => Map(r, names, units, clock, screening, offenses.GetValueOrDefault(r.IncidentId))).ToList();
+        var access = db.Access;
+        return rows
+            .Select(r => ForReader(Map(r, names, units, clock, screening, offenses.GetValueOrDefault(r.IncidentId)), access))
+            .ToList();
     }
+
+    /// <summary>
+    /// A case row as this reader may see it. A reader who cannot read arrests is not told an arrest is waiting to be
+    /// filed, nor how long a defendant has been in custody since an arrest (roadmap 1.3), as the case's filing list
+    /// does not tell them either.
+    /// </summary>
+    public static CaseListItemDto ForReader(CaseListItemDto dto, RecordAccess access) => access.CanReadArrests
+        ? dto
+        : dto with
+        {
+            UnfiledArrestAtUtc = null,
+            FilingInCustodySinceUtc = null,
+            DaysInCustodyUnfiled = null,
+            IsInCustodyFilingOverdue = false,
+        };
 
     public static CaseListItemDto Map(
         CaseReadModel r,
