@@ -9,6 +9,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
 import { ExternalLink, MapPin } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
+import { ApiProblem } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -126,7 +127,8 @@ function IncidentEditor({
     `incident:${incident.id}`,
     settings.lockTimeoutSeconds,
     incidentLockRoutes(incident.id),
-    () => void queryClient.invalidateQueries({ queryKey: incidentKeys.all }),
+    // Returned, so that after a lock take-over editing starts from the newest read.
+    () => queryClient.invalidateQueries({ queryKey: incidentKeys.all }),
   );
 
   const editing = lock.mode === 'editing';
@@ -166,6 +168,8 @@ function IncidentEditor({
 
   const editability = incidentEditability(incident, user);
   const canEdit = editability.canModify;
+  // Only for taking the lock on arrival below: Modify itself is offered on a held record too (the refusal names the
+  // holder and says whether this user may take over).
   const heldByOther = incident.isLocked && incident.lockedByUserId !== user.userId;
 
   // Arriving from "Create report" (?edit=1): the values it could not save, as unsaved changes, and the lock taken
@@ -202,12 +206,10 @@ function IncidentEditor({
     setStaged(change);
   };
   const pending = formState.isDirty || hasStagedCharges(staged);
-  // The record carries the holder's id only; a refused Modify (409) names them, so use that name when there is one.
+  // The record carries the holder's id only; a refused Modify (409) names them. The banner takes that name, and the
+  // take-over it offers, only while the refusal names the holder the record shows (`userId`).
   const holder = incident.isLocked
-    ? {
-        isYou: incident.lockedByUserId === user.userId,
-        name: lock.problem?.problem.lockedBy?.displayName ?? undefined,
-      }
+    ? { isYou: incident.lockedByUserId === user.userId, userId: incident.lockedByUserId }
     : undefined;
 
   /** Saves the form; true when the server took it. Releases the lock afterwards unless `keepLock`. */
@@ -236,7 +238,8 @@ function IncidentEditor({
       if (handled) {
         setUnplaced(rest);
         setFailedSubmits((n) => n + 1);
-      } else {
+      } else if (!(e instanceof ApiProblem && e.isLockConflict)) {
+        // A lock refusal is the banner's to show: it says who took the lock, when and why, and keeps the edits.
         setSaveError(e);
       }
       return false;
@@ -271,7 +274,8 @@ function IncidentEditor({
   const bindings = useShortcuts({
     // New starts a report on the React screen; leaving with unsaved changes asks first (the blocker below).
     new: hasPermission(user, Permissions.incidentWrite) ? () => void navigate({ to: '/incidents/new' }) : undefined,
-    modify: canEdit && !editing && !heldByOther ? () => void lock.startEditing() : undefined,
+    // Also on a record someone else holds: the refusal names them and says whether this user may take over.
+    modify: canEdit && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
     save: editing && !formState.isSubmitting ? () => void submit() : undefined,
     release: editing ? () => void release() : undefined,
   });
@@ -364,7 +368,6 @@ function IncidentEditor({
         holder={holder}
         canEdit={canEdit}
         isSaving={formState.isSubmitting}
-        classicHref={heldByOther ? `/incidents/${incident.recordNumber}` : undefined}
         onRelease={() => void release()}
         shortcuts={{
           modify: showBinding(bindings?.modify),
@@ -593,7 +596,7 @@ function IncidentEditor({
       <ConfirmDialog
         isOpen={confirmRelease}
         title="Discard your changes?"
-        confirmLabel="Discard and release"
+        confirmLabel={editing ? 'Discard and release' : 'Discard and show the newest version'}
         onCancel={() => setConfirmRelease(false)}
         onConfirm={() => {
           setConfirmRelease(false);
@@ -602,7 +605,9 @@ function IncidentEditor({
           void lock.stopEditing();
         }}
       >
-        Releasing the lock without saving loses the changes you made.
+        {editing
+          ? 'Releasing the lock without saving loses the changes you made.'
+          : 'These changes were not saved. Copy anything you need first: the form then shows the newest saved version.'}
       </ConfirmDialog>
       <ConfirmDialog
         isOpen={blocker.status === 'blocked'}

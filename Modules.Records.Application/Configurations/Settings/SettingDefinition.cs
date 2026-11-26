@@ -1,9 +1,11 @@
+using System.Text.Json.Serialization;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Configurations.Settings;
 
-/// <summary>The input a setting takes, which chooses its control on the settings page and its shape in the API.</summary>
+/// <summary>The input a setting takes, which chooses its control on the settings page and its shape in the API (a string there).</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<SettingKind>))]
 public enum SettingKind
 {
     Text,
@@ -41,8 +43,8 @@ public sealed record SettingContext(StateProfile State, Guid AgencyId, IAgencyRo
 /// <summary>
 /// One agency setting, declared once in <see cref="SettingsCatalog"/> (roadmap 1.26): its key, where it is
 /// shown, what it accepts, its recommended default and what the application uses for a stored value.
-/// The set command's validation and the settings view are built from this declaration, and the settings page, the
-/// API, export, import and new-agency setup are to be (roadmap 1.26, PRs 3 to 5).
+/// The set command's validation, the settings view, the settings page and the API are built from this declaration, and
+/// export, import and new-agency setup are to be (roadmap 1.26, PRs 4 and 5).
 /// </summary>
 public sealed record SettingDefinition
 {
@@ -68,7 +70,10 @@ public sealed record SettingDefinition
     /// <summary>The state's own lowest value, where the law sets one above <see cref="Minimum"/>; null otherwise.</summary>
     public Func<StateProfile, int?>? StateMinimum { get; init; }
 
-    /// <summary>For <see cref="SettingKind.Choice"/> and <see cref="SettingKind.ChoiceList"/>.</summary>
+    /// <summary>For <see cref="SettingKind.Text"/>: the longest value, where <see cref="Check"/> allows less than the column holds.</summary>
+    public int? MaxLength { get; init; }
+
+    /// <summary>For <see cref="SettingKind.Choice"/> and <see cref="SettingKind.ChoiceList"/>; for <see cref="SettingKind.Structured"/>, the codes it takes.</summary>
     public IReadOnlyList<SettingChoice> AllowedValues { get; init; } = [];
 
     /// <summary>What an unset value means when it is not a value of its own, such as "The agency's name"; shown instead of "Not used".</summary>
