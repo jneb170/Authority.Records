@@ -40,6 +40,8 @@ const VIEWPORTS = [{ name: 'desktop', width: 1280, height: 800 }, { name: 'phone
 
 // { route, modify?: true, admin?: true, who?: 'anon', clicks?: [selector...], as?: 'label' }. clicks open
 // a dialog or inline form before the check; who: 'anon' checks the page signed out. Record numbers are the fresh-database seed (see run-demo skill).
+// A row of the React incident list whose record nobody holds, so Modify can take the lock.
+const APP_FREE_ROW = '[role="row"][data-href]:has-text("Not locked")';
 const DEFAULT_PAGES = [
   { route: '/' },
   { route: '/incidents' }, { route: '/incidents/create' }, { route: '/incidents/10000' },
@@ -62,6 +64,14 @@ const DEFAULT_PAGES = [
   { route: '/admin/nicknames', admin: true }, { route: '/admin/logs', admin: true },
   { route: '/admin/read-model-rebuild', admin: true },
   { route: '/Account/Login', as: 'signed out', who: 'anon' },
+  // The React front end at /app (Documents/specs/frontend-shell.md), in the system theme the browser asks for:
+  // light, then dark, because each token set has its own contrast.
+  ...[false, true].flatMap((dark) => [
+    { route: '/app/sign-in', who: 'anon', dark },
+    { route: '/app/incidents', dark },
+    { route: '/app/incidents', clicks: [APP_FREE_ROW], as: 'incident', dark },
+    { route: '/app/incidents', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'incident editing', dark },
+  ]),
 ];
 
 const pages = process.argv.slice(2).length
@@ -69,8 +79,8 @@ const pages = process.argv.slice(2).length
   : DEFAULT_PAGES;
 const runAdmin = process.env.A11Y_ADMIN !== '0';
 
-const label = (p) => `${p.route}${p.modify ? ' (Modify)' : ''}${p.as ? ` (${p.as})` : ''}`;
-const key = (p) => `${p.route}${p.modify ? '#modify' : ''}${p.as ? `#${p.as.replace(/\s+/g, '-')}` : ''}`;
+const label = (p) => `${p.route}${p.modify ? ' (Modify)' : ''}${p.as ? ` (${p.as})` : ''}${p.dark ? ' (dark)' : ''}`;
+const key = (p) => `${p.route}${p.modify ? '#modify' : ''}${p.as ? `#${p.as.replace(/\s+/g, '-')}` : ''}${p.dark ? '#dark' : ''}`;
 const globToRegex = (g) => new RegExp(`^${g.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
 
 function loadBaseline() {
@@ -169,6 +179,7 @@ async function runAxe(page) {
       }
       for (const p of set) {
         try {
+          await t.page.emulateMedia({ colorScheme: p.dark ? 'dark' : 'light' });
           await t.go(p.route, 2500);
           if (p.modify) await enterModify(t);
           for (const sel of p.clicks || []) {
@@ -180,6 +191,10 @@ async function runAxe(page) {
           const n = violations.reduce((s, v) => s + v.nodes.length, 0);
           console.log(`${n ? '..' : 'ok'} ${vp.name.padEnd(7)} ${label(p).padEnd(36)} ${n} node(s) in ${violations.length} rule(s)`);
           if (p.modify) await leaveModify(t);
+          if (p.route.startsWith('/app/') && p.clicks?.some((c) => c.includes('Modify'))) {
+            // Release the React editor's lock too, so the next page and viewport find the record free.
+            await t.page.locator('button:has-text("Release")').first().click({ timeout: 5000 }).catch(() => {});
+          }
         } catch (e) {
           crawlErrors.push(`${vp.name} ${label(p)}: ${e.message.split('\n')[0]}`);
           console.log(`!! ${vp.name.padEnd(7)} ${label(p).padEnd(36)} crawl error: ${e.message.split('\n')[0]}`);

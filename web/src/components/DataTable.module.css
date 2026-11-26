@@ -1,0 +1,171 @@
+.wrapper {
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-raised);
+  overflow: hidden;
+}
+
+.wrapper[aria-busy='true'] .table {
+  opacity: 0.6;
+}
+
+.phoneSort {
+  display: none;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.th {
+  height: var(--row-height);
+  padding: 0 var(--space-3);
+  border-bottom: var(--border-width) solid var(--color-border-strong);
+  background: var(--color-surface-sunken);
+  font-family: var(--font-label);
+  font-size: var(--label-size);
+  font-weight: var(--label-weight);
+  letter-spacing: var(--label-tracking);
+  text-transform: var(--label-transform);
+  color: var(--color-text-muted);
+  text-align: left;
+  white-space: nowrap;
+  outline: none;
+}
+
+.th[data-allows-sorting] {
+  cursor: pointer;
+}
+
+.th[data-allows-sorting][data-hovered] {
+  color: var(--color-text);
+}
+
+.th[data-focus-visible],
+.tr[data-focus-visible],
+.td[data-focus-visible] {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+.thInner {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.sortMark {
+  font-size: 0.7em;
+}
+
+.tr {
+  outline: none;
+}
+
+.tr:nth-child(even) {
+  background: var(--table-stripe);
+}
+
+.tr[data-href] {
+  cursor: pointer;
+}
+
+.tr[data-hovered] {
+  background: var(--color-row-hover);
+}
+
+.td {
+  height: var(--row-height);
+  padding: 0 var(--space-3);
+  border-bottom: var(--border-width) solid var(--color-border);
+  font-size: var(--font-size-300);
+  vertical-align: middle;
+  outline: none;
+}
+
+.end {
+  text-align: right;
+}
+
+.cellLabel {
+  display: none;
+}
+
+.empty {
+  padding: var(--space-6) var(--space-4);
+  text-align: center;
+  color: var(--color-text-muted);
+}
+
+@media (max-width: 40rem) {
+  .phoneSort {
+    display: block;
+    padding: var(--space-3) var(--space-4);
+    border-bottom: var(--border-width) solid var(--color-border);
+  }
+
+  .thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  .table,
+  .table tbody {
+    display: block;
+  }
+
+  .tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-1) var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border-bottom: var(--border-width) solid var(--color-border);
+  }
+
+  .td {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    height: auto;
+    padding: 0;
+    border: 0;
+    text-align: left;
+    grid-column: 1 / -1;
+  }
+
+  .phone-title {
+    grid-column: 1;
+    grid-row: 1;
+    font-size: var(--font-size-400);
+  }
+
+  .phone-badge {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+
+  .phone-hidden {
+    display: none;
+  }
+
+  .cellLabel {
+    display: inline;
+    flex: none;
+    font-size: var(--font-size-200);
+    color: var(--color-text-muted);
+  }
+
+  .cellLabel::after {
+    content: ':';
+  }
+
+  .phone-detail .cellValue {
+    min-width: 0;
+  }
+}
