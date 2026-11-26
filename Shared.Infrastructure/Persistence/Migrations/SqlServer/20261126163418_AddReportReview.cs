@@ -53,12 +53,18 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
 
             // A role an agency customised stores its whole permission list, so the new incident.approve would never
             // reach it and that agency's reports could not leave Draft. Grant it to each customised role that holds
-            // incident.reopen, the supervisory act closest to approval. The release is the record of this change.
+            // incident.reopen, the supervisory act closest to approval, and write the change into the agency's audit
+            // trail first, as a system change (no user), so the agency can see who now holds the new privilege.
             migrationBuilder.Sql(
-                "UPDATE AgencyRoles SET Permissions = Permissions + ' incident.approve' " +
-                "WHERE Permissions IS NOT NULL " +
-                "AND (' ' + Permissions + ' ') LIKE '% incident.reopen %' " +
-                "AND (' ' + Permissions + ' ') NOT LIKE '% incident.approve %';");
+                "INSERT INTO AuditTrailEntries (Id, EventId, EventType, Severity, OccurredOnUtc, JurisdictionId, AgencyId, " +
+                "AggregateId, AggregateVersion, RecordType, ActionType, UserId, UserDisplayName, Message, Payload) " +
+                "SELECT NEWID(), NEWID(), 'SystemPermissionGranted', 'Warning', SYSUTCDATETIME(), JurisdictionId, AgencyId, " +
+                "Id, Version, 'Role', 'PermissionsChanged', NULL, 'System', " +
+                "'Role ' + RoleName + ' changed: added incident.approve, granted by the report review release (roadmap 1.1) because the role holds incident.reopen.', " +
+                "'{\"RoleName\":\"' + RoleName + '\",\"Added\":[\"incident.approve\"],\"Reason\":\"Granted by the report review release (roadmap 1.1) to a customised role holding incident.reopen\"}' " +
+                "FROM AgencyRoles WHERE Permissions IS NOT NULL AND (' ' + Permissions + ' ') LIKE '% incident.reopen %' AND (' ' + Permissions + ' ') NOT LIKE '% incident.approve %';");
+            migrationBuilder.Sql(
+                "UPDATE AgencyRoles SET Permissions = Permissions + ' incident.approve' WHERE Permissions IS NOT NULL AND (' ' + Permissions + ' ') LIKE '% incident.reopen %' AND (' ' + Permissions + ' ') NOT LIKE '% incident.approve %';");
 
             migrationBuilder.CreateTable(
                 name: "IncidentContributors",
@@ -134,6 +140,12 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                 name: "IX_IncidentReviews_Outcome_SubmittedAtUtc",
                 table: "IncidentReviews",
                 columns: new[] { "Outcome", "SubmittedAtUtc" });
+            // Report authors (who may not approve): changes before this release were not tracked, so each report's
+            // last modifier other than its creator is recorded as a contributor.
+            migrationBuilder.Sql(
+                "INSERT INTO IncidentContributors (Id, JurisdictionId, AgencyId, IncidentId, UserId, LastChangedAtUtc) " +
+                "SELECT NEWID(), i.JurisdictionId, i.AgencyId, i.Id, i.ModifiedBy, COALESCE(i.ModifiedAt, i.CreatedAt) " +
+                "FROM Incidents i WHERE i.ModifiedBy IS NOT NULL AND i.ModifiedBy <> i.CreatedBy AND i.ModifiedBy <> '00000000-0000-0000-0000-000000000000';");
         }
 
         /// <inheritdoc />

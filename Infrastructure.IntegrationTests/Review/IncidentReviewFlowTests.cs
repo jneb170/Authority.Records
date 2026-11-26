@@ -336,6 +336,90 @@ public sealed class IncidentReviewFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task Under_self_approval_a_supervisor_cannot_make_someone_elses_draft_official_alone()
+    {
+        await SetAsync(ConfigurationKeys.ReportApprovalMode, ReportApprovalModes.SelfApproval);
+        var incident = await CreateDraftAsync(Officer);
+
+        ActAsSergeant();
+        var flags = await Send(new GetIncidentReviewQuery(incident.Id));
+        Assert.False(flags.Actions.CanApproveNow);
+        var oneStep = await Assert.ThrowsAsync<DomainException>(() => Send(new SubmitIncidentForReviewCommand(incident.Id, ApproveNow: true)));
+        Assert.Equal("incident.review.submitter-approval", oneStep.Code);
+        Assert.Equal(RecordStatus.Draft, await StatusAsync(incident.Id));
+
+        // Nor in two steps; and the report is not in their queue to decide.
+        var reviewId = await Send(new SubmitIncidentForReviewCommand(incident.Id));
+        Assert.Empty((await Send(new GetReportsAwaitingReviewQuery())).Items);
+        var twoStep = await Assert.ThrowsAsync<DomainException>(() => Send(new ApproveIncidentReportCommand(incident.Id, reviewId)));
+        Assert.Equal("incident.review.submitter-approval", twoStep.Code);
+
+        // Another supervisor approves it, and it is not a self-approval.
+        ActAs(OtherSergeant, AgencyA, RoleNames.Supervisor);
+        await Send(new ApproveIncidentReportCommand(incident.Id, reviewId));
+        await using var db = CreateDb();
+        Assert.False((await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == incident.Id)).ApprovalWasSelf);
+    }
+
+    [Fact]
+    public async Task Voiding_a_reopened_report_that_waits_for_review_withdraws_it_from_the_queue()
+    {
+        var (incident, reviewId) = await SubmittedAsync();
+        ActAsSergeant();
+        await Send(new ApproveIncidentReportCommand(incident.Id, reviewId));
+        ActAsOfficer();
+        await Send(new CloseIncidentCommand(incident.Id));
+        ActAsSergeant();
+        await Send(new ReopenIncidentCommand(incident.Id, "Wrong victim address"));
+        ActAsOfficer();
+        await Send(new SubmitIncidentForReviewCommand(incident.Id));
+
+        ActAs(OtherSergeant, AgencyA, RoleNames.Supervisor);
+        Assert.Single((await Send(new GetReportsAwaitingReviewQuery())).Items);
+        await Send(new Modules.Records.Application.Incidents.Commands.VoidIncident.VoidIncidentCommand(incident.Id, "Duplicate report"));
+
+        Assert.Empty((await Send(new GetReportsAwaitingReviewQuery())).Items);
+        await using var db = CreateDb();
+        var stored = await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == incident.Id);
+        Assert.Equal(RecordStatus.Voided, stored.Status);
+        Assert.Null(stored.PendingReview);
+        Assert.Contains(await db.AuditLogReadModels.AsNoTracking().Where(a => a.AggregateId == incident.Id).Select(a => a.Message).ToListAsync(),
+            m => m.Contains("withdrawn when the report was voided"));
+    }
+
+    [Fact]
+    public async Task A_charge_cannot_be_linked_to_a_report_that_waits_for_review()
+    {
+        Guid chargeId;
+        await using (var db = CreateDb())
+        {
+            var charge = new Charge(JurisdictionId, AgencyA, UsStates.Texas, "BURGLARY OF BUILDING", "Burglary", "A", "Property", "220",
+                OffenseLevel.StateJailFelony, false, "PC", "30.02(c)(1)", "22990001");
+            db.Charges.Add(charge);
+            await db.SaveChangesAsync();
+            chargeId = charge.Id;
+        }
+
+        var (incident, _) = await SubmittedAsync();
+        ActAsOfficer();
+        var ex = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new Modules.Records.Application.Charges.Commands.LinkChargeToIncident.LinkChargeToIncidentCommand(incident.Id, chargeId)));
+        Assert.Equal("incident.review.pending", ex.Code);
+    }
+
+    [Fact]
+    public async Task A_draft_that_needs_no_review_is_opened_not_submitted()
+    {
+        await SetAsync(ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.None);
+        var incident = await CreateDraftAsync(Officer);
+        ActAsOfficer();
+
+        Assert.False((await Send(new GetIncidentReviewQuery(incident.Id))).Actions.CanSubmit);
+        var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new SubmitIncidentForReviewCommand(incident.Id)));
+        Assert.Equal("incident.review.not-required", ex.Code);
+    }
+
+    [Fact]
     public async Task With_approval_off_the_report_opens_as_before()
     {
         await SetAsync(ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.None);

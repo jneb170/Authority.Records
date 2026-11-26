@@ -15,7 +15,8 @@ public sealed class ReviewFreezeCoverageTests
     /// <summary>Types that name an incident but are not what the report says, each with the reason.</summary>
     private static readonly Dictionary<Type, string> NotReportContent = new()
     {
-        [typeof(Arrest)] = "its PrimaryIncidentId is handled by the freeze as a link, not as report content",
+        [typeof(IncidentReview)] = "the review history itself, changed only by the review transition",
+        [typeof(IncidentContributor)] = "written by the freeze, a record of who changed the report",
         [typeof(Case)] = "the investigation of the report, a separate aggregate with its own approvals",
         [typeof(CaseActivity)] = "part of the case, not the report",
         [typeof(CaseTask)] = "part of the case, not the report",

@@ -26,13 +26,16 @@ namespace Shared.Infrastructure.Persistence;
 /// </summary>
 internal static class IncidentReviewFreeze
 {
-    /// <summary>The child entity types mapped to an incident that this freeze covers. A test checks the EF model against it.</summary>
+    /// <summary>
+    /// The child entity types mapped to an incident that <see cref="ApplyAsync"/> handles, each with its own case
+    /// below (involvements through their base, <see cref="InvolvementLink"/>). A test checks the EF model against
+    /// it; keep the two in step.
+    /// </summary>
     internal static readonly IReadOnlyList<Type> CoveredChildTypes =
     [
-        typeof(IncidentOffense), typeof(IncidentVictim), typeof(IncidentOffender), typeof(IncidentReview),
-        typeof(IncidentChargeLink), typeof(IncidentArrestLink), typeof(IncidentCitationLink),
-        typeof(NameInvolvement), typeof(LocationInvolvement), typeof(NarrativeLink), typeof(Narrative),
-        typeof(IncidentContributor),
+        typeof(IncidentOffense), typeof(IncidentVictim), typeof(IncidentOffender),
+        typeof(IncidentChargeLink), typeof(IncidentArrestLink), typeof(IncidentCitationLink), typeof(Arrest),
+        typeof(InvolvementLink), typeof(NarrativeLink), typeof(Narrative),
     ];
 
     private static readonly HashSet<Type> ReviewTransitionEvents =

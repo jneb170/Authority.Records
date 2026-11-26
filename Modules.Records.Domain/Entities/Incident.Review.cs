@@ -92,26 +92,51 @@ public sealed partial class Incident
     }
 
     /// <summary>
+    /// The people who wrote the report: its creator and <paramref name="contributors"/>, everyone who changed it
+    /// since its last approval (the persistence layer records them). With the submitter of the pending review they
+    /// are its authors.
+    /// </summary>
+    public IReadOnlySet<Guid> WritersOf(IReadOnlyCollection<Guid> contributors)
+    {
+        var writers = new HashSet<Guid>(contributors);
+        if (CreatedBy != Guid.Empty)
+            writers.Add(CreatedBy);
+        return writers;
+    }
+
+    /// <summary>The report's authors, who don't decide its review: its writers and the submitter of the pending review.</summary>
+    public IReadOnlySet<Guid> AuthorsOf(IReadOnlyCollection<Guid> contributors)
+    {
+        var authors = new HashSet<Guid>(WritersOf(contributors));
+        if (PendingReview is { } pending)
+            authors.Add(pending.SubmittedByUserId);
+        return authors;
+    }
+
+    /// <summary>
     /// Approves the pending submission <paramref name="reviewId"/>. A draft is opened by the approval, through
-    /// the lifecycle policy, so it becomes part of the record. <paramref name="authors"/> are the report's
-    /// creator, submitter and contributors since its last approval; none of them may approve it unless the
-    /// agency allows self-approval, and then it is recorded as one.
+    /// the lifecycle policy, so it becomes part of the record. No author (creator, submitter, or one of
+    /// <paramref name="contributors"/>, who changed it since its last approval) approves it unless the agency
+    /// allows self-approval; then only someone who wrote it may, recorded as a self-approval. Someone who only
+    /// submitted another officer's report never approves it: that would let one person make it official alone.
     /// </summary>
     public void ApproveReport(
         Guid reviewId,
         IModificationContext context,
         ReportReviewPolicy policy,
         ILifecyclePolicy<Incident> lifecyclePolicy,
-        IReadOnlyCollection<Guid> authors,
+        IReadOnlyCollection<Guid> contributors,
         int nibrsErrors,
         string? note)
     {
         EnsureDecidable();
         var pending = RequirePending(reviewId);
 
-        var isAuthor = authors.Contains(context.UserId);
+        var isAuthor = AuthorsOf(contributors).Contains(context.UserId);
         if (isAuthor && !policy.AllowsSelfApproval)
             Refuse("incident.review.self-approval", "You wrote or changed this report, so someone else must approve it.");
+        if (isAuthor && !WritersOf(contributors).Contains(context.UserId))
+            Refuse("incident.review.submitter-approval", "You submitted a report you didn't write, so someone else must approve it.");
 
         if (nibrsErrors > 0 && policy.BlocksOnNibrsErrors)
             Refuse("incident.review.nibrs-errors", $"The NIBRS check found {nibrsErrors} error(s). Return the report to be fixed, or fix them before approving.");
@@ -136,12 +161,12 @@ public sealed partial class Incident
     /// Returns the pending submission <paramref name="reviewId"/> to its authors with comments they must address.
     /// An author never returns their own report, whatever the mode: they withdraw it.
     /// </summary>
-    public void ReturnReport(Guid reviewId, IModificationContext context, IReadOnlyCollection<Guid> authors, string comments)
+    public void ReturnReport(Guid reviewId, IModificationContext context, IReadOnlyCollection<Guid> contributors, string comments)
     {
         EnsureDecidable();
         var pending = RequirePending(reviewId);
 
-        if (authors.Contains(context.UserId))
+        if (AuthorsOf(contributors).Contains(context.UserId))
             Refuse("incident.review.self-return", "You wrote or changed this report. Withdraw it instead of returning it.");
 
         var text = comments?.Trim() ?? string.Empty;

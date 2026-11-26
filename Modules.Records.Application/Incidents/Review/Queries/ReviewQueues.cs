@@ -94,9 +94,22 @@ public sealed class GetReportsAwaitingReviewHandler(
         // The pending submission is a row of the incident's owned history, which EF can't page over in SQL. The
         // queue holds the agency's reports waiting right now, a short list, so the rest is done in memory.
         var candidates = await pending.ToListAsync(cancellationToken);
+
+        // Under self-approval a writer may decide their own report, but someone who only submitted another
+        // officer's report may not (Incident.ApproveReport), so it isn't theirs to decide.
+        var ids = candidates.Select(i => i.Id).ToList();
+        var mine = policy.AllowsSelfApproval
+            ? (await db.IncidentContributors.AsNoTracking()
+                  .Where(c => ids.Contains(c.IncidentId) && c.UserId == me)
+                  .Select(c => new { c.IncidentId, c.LastChangedAtUtc })
+                  .ToListAsync(cancellationToken))
+            : [];
+        bool Wrote(Domain.Entities.Incident i) =>
+            i.CreatedBy == me || mine.Any(c => c.IncidentId == i.Id && (i.ApprovedAtUtc == null || c.LastChangedAtUtc > i.ApprovedAtUtc));
+
         var rows = candidates
             .Select(i => (Incident: i, Review: i.PendingReview))
-            .Where(x => x.Review is not null && (policy.AllowsSelfApproval || x.Review.SubmittedByUserId != me))
+            .Where(x => x.Review is not null && (x.Review.SubmittedByUserId != me || (policy.AllowsSelfApproval && Wrote(x.Incident))))
             .Select(x => ReviewQueueRow.From(x.Incident, x.Review!, comments: null))
             .OrderBy(x => x.SubmittedAt).ThenBy(x => x.RecordNumber)
             .ToList();

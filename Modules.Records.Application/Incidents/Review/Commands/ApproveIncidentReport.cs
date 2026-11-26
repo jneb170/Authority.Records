@@ -43,9 +43,9 @@ public sealed class ApproveIncidentReportHandler(
     {
         var incident = await IncidentReviewSupport.LoadAsync(db, tenantProvider, request.IncidentId, cancellationToken);
         var policy = await IncidentReviewSupport.GetPolicyAsync(db, incident.AgencyId, ReportApprovalTypes.Incident, cancellationToken);
-        var authors = await IncidentReviewSupport.GetAuthorsAsync(db, incident, cancellationToken);
+        var contributors = await IncidentReviewSupport.GetContributorsAsync(db, incident, cancellationToken);
 
-        if (!await reviewerScope.MayReviewAsync(modificationContext.UserId, incident.AgencyId, authors, incident.CreatedAt, cancellationToken))
+        if (!await reviewerScope.MayReviewAsync(modificationContext.UserId, incident.AgencyId, incident.AuthorsOf(contributors), incident.CreatedAt, cancellationToken))
             throw new DomainException("incident.review.out-of-scope", "You can't review reports for this author.");
 
         // What the reviewer approves must still be complete: the required fields, and no report narrative open
@@ -56,7 +56,7 @@ public sealed class ApproveIncidentReportHandler(
         await Narratives.IncidentNarrativeGuard.EnsureNoReportNarrativeBeingEditedAsync(db, incident.Id, cancellationToken);
 
         var (errors, _) = IncidentReviewSupport.CountNibrsFindings(incident);
-        incident.ApproveReport(request.ReviewId, modificationContext, policy, lifecyclePolicy, authors, errors, request.Note);
+        incident.ApproveReport(request.ReviewId, modificationContext, policy, lifecyclePolicy, contributors, errors, request.Note);
 
         if (wasDraft)
             await IncidentOpening.StartCaseIntakeAsync(db, caseAssignees, incident, modificationContext.UserId, cancellationToken);

@@ -200,6 +200,21 @@ public sealed class IncidentReviewTests
     }
 
     [Fact]
+    public void Under_self_approval_someone_who_only_submitted_another_officers_report_cannot_approve_it()
+    {
+        var incident = NewDraft();
+        incident.SubmitForReview(Ctx(Sergeant), 0, 0, LockTimeout);
+
+        // The officer wrote it (a contributor); the sergeant only submitted it.
+        Assert.Equal("incident.review.submitter-approval", Assert.Throws<DomainException>(
+            () => incident.ApproveReport(incident.PendingReview!.Id, Ctx(Sergeant), SelfApproval, Lifecycle(), Authors(Officer), 0, null)).Code);
+
+        // A reviewer who neither wrote nor submitted it may.
+        incident.ApproveReport(incident.PendingReview!.Id, Ctx(OtherSergeant), SelfApproval, Lifecycle(), Authors(Officer), 0, null);
+        Assert.False(incident.ApprovalWasSelf);
+    }
+
+    [Fact]
     public void A_stale_review_id_is_refused()
     {
         var incident = Pending();

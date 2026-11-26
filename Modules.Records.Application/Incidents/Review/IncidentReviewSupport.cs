@@ -42,26 +42,19 @@ public static class IncidentReviewSupport
     }
 
     /// <summary>
-    /// The report's authors: its creator, the submitter of the pending review, and everyone who changed it since
-    /// its last approval (or ever, if it was never approved). None of them decides its review unless the agency
-    /// allows self-approval.
+    /// Everyone who changed the report since its last approval (or ever, if it was never approved), as the
+    /// save-time freeze records them. The incident adds its creator and pending submitter to make its authors
+    /// (<see cref="Incident.AuthorsOf"/>).
     /// </summary>
-    public static async Task<IReadOnlyCollection<Guid>> GetAuthorsAsync(
+    public static async Task<IReadOnlyCollection<Guid>> GetContributorsAsync(
         IApplicationDbContext db, Incident incident, CancellationToken cancellationToken)
     {
         var since = incident.ApprovedAtUtc;
-        var contributors = await db.IncidentContributors
+        return await db.IncidentContributors
             .AsNoTracking()
             .Where(c => c.IncidentId == incident.Id && (since == null || c.LastChangedAtUtc > since))
             .Select(c => c.UserId)
             .ToListAsync(cancellationToken);
-
-        var authors = new HashSet<Guid>(contributors);
-        if (incident.CreatedBy != Guid.Empty)
-            authors.Add(incident.CreatedBy);
-        if (incident.PendingReview is { } pending)
-            authors.Add(pending.SubmittedByUserId);
-        return authors;
     }
 
     /// <summary>The FBI edits of the NIBRS check (#181) on the incident's segments: errors and warnings.</summary>

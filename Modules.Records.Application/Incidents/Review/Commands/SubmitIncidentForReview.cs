@@ -47,6 +47,14 @@ public sealed class SubmitIncidentForReviewHandler(
                 "This agency doesn't let authors approve their own reports. Submit it for someone else to review.");
         }
 
+        // A draft that needs no review is opened instead; a report already in the flow can always finish it.
+        if (incident.ReviewStatus == ReviewStatuses.NotSubmitted && !policy.ApprovalRequired)
+        {
+            throw new DomainException(
+                "incident.review.not-required",
+                "This agency doesn't review incident reports. Open the report instead.");
+        }
+
         await IncidentReportReadiness.EnsureCompleteAsync(db, incident, "submit", cancellationToken);
         await Narratives.IncidentNarrativeGuard.EnsureNoReportNarrativeBeingEditedAsync(db, incident.Id, cancellationToken);
 
@@ -56,12 +64,13 @@ public sealed class SubmitIncidentForReviewHandler(
 
         if (request.ApproveNow)
         {
-            var authors = await IncidentReviewSupport.GetAuthorsAsync(db, incident, cancellationToken);
-            if (!await reviewerScope.MayReviewAsync(modificationContext.UserId, incident.AgencyId, authors, incident.CreatedAt, cancellationToken))
+            var contributors = await IncidentReviewSupport.GetContributorsAsync(db, incident, cancellationToken);
+            if (!await reviewerScope.MayReviewAsync(modificationContext.UserId, incident.AgencyId, incident.AuthorsOf(contributors), incident.CreatedAt, cancellationToken))
                 throw new DomainException("incident.review.out-of-scope", "You can't approve reports for this author.");
 
+            // Only someone who wrote the report approves it in one action; the aggregate refuses a submitter who didn't.
             var wasDraft = incident.Status == RecordStatus.Draft;
-            incident.ApproveReport(review.Id, modificationContext, policy, lifecyclePolicy, authors, errors, note: null);
+            incident.ApproveReport(review.Id, modificationContext, policy, lifecyclePolicy, contributors, errors, note: null);
             if (wasDraft)
                 await IncidentOpening.StartCaseIntakeAsync(db, caseAssignees, incident, modificationContext.UserId, cancellationToken);
         }

@@ -76,6 +76,9 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
       cell: (i) =>
         i.isLocked ? (
           <LockBadge isYou={i.lockedByUserId === user.userId} />
+        ) : i.reviewStatus === 'Pending' ? (
+          // Roadmap 1.1: a report waiting for supervisor review can't be locked or changed until it is decided.
+          <span className={styles.muted}>Waiting for review</span>
         ) : (
           <span className={styles.muted}>Not locked</span>
         ),

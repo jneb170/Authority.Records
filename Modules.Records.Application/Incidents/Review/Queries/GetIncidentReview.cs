@@ -77,7 +77,9 @@ public sealed class GetIncidentReviewHandler(
                        ?? throw new InvalidOperationException("Incident not found.");
 
         var policy = await IncidentReviewSupport.GetPolicyAsync(db, incident.AgencyId, ReportApprovalTypes.Incident, cancellationToken);
-        var authors = await IncidentReviewSupport.GetAuthorsAsync(db, incident, cancellationToken);
+        var contributors = await IncidentReviewSupport.GetContributorsAsync(db, incident, cancellationToken);
+        var authors = incident.AuthorsOf(contributors);
+        var isWriter = incident.WritersOf(contributors).Contains(modificationContext.UserId);
         var me = modificationContext.UserId;
         var isAuthor = authors.Contains(me);
         var canWrite = currentUser.HasPermission(Permissions.IncidentWrite);
@@ -103,6 +105,9 @@ public sealed class GetIncidentReviewHandler(
             : !live ? "Only draft and open reports are reviewed."
             : !canApprove ? "You can't approve incident reports."
             : isAuthor && !policy.AllowsSelfApproval ? "You wrote or changed this report, so someone else must approve it."
+            : isAuthor && !isWriter ? "You submitted a report you didn't write, so someone else must approve it."
+            : policy.BlocksOnNibrsErrors && IncidentReviewSupport.CountNibrsFindings(incident).Errors > 0
+                ? "The NIBRS check found errors, and this agency doesn't approve reports with NIBRS errors."
             : !inScope ? "You can't review reports for this author."
             : null;
 
@@ -116,7 +121,7 @@ public sealed class GetIncidentReviewHandler(
 
         // Submit and approve: the command checks the reviewer scope against the authors the submit leaves, the
         // current ones plus this user as the submitter, so the button follows the same check.
-        var canApproveNow = cannotSubmit is null && policy.AllowsSelfApproval && canApprove &&
+        var canApproveNow = cannotSubmit is null && policy.AllowsSelfApproval && canApprove && isWriter &&
                             await reviewerScope.MayReviewAsync(me, incident.AgencyId, authors.Append(me).ToHashSet(), incident.CreatedAt, cancellationToken);
 
         var actions = new IncidentReviewActionsDto(

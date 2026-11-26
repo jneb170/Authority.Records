@@ -37,12 +37,12 @@ public sealed class ReturnIncidentReportHandler(
     public async Task Handle(ReturnIncidentReportCommand request, CancellationToken cancellationToken)
     {
         var incident = await IncidentReviewSupport.LoadAsync(db, tenantProvider, request.IncidentId, cancellationToken);
-        var authors = await IncidentReviewSupport.GetAuthorsAsync(db, incident, cancellationToken);
+        var contributors = await IncidentReviewSupport.GetContributorsAsync(db, incident, cancellationToken);
 
-        if (!await reviewerScope.MayReviewAsync(modificationContext.UserId, incident.AgencyId, authors, incident.CreatedAt, cancellationToken))
+        if (!await reviewerScope.MayReviewAsync(modificationContext.UserId, incident.AgencyId, incident.AuthorsOf(contributors), incident.CreatedAt, cancellationToken))
             throw new DomainException("incident.review.out-of-scope", "You can't review reports for this author.");
 
-        incident.ReturnReport(request.ReviewId, modificationContext, authors, request.Comments);
+        incident.ReturnReport(request.ReviewId, modificationContext, contributors, request.Comments);
         await db.SaveChangesAsync(cancellationToken);
     }
 }
