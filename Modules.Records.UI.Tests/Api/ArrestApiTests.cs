@@ -375,6 +375,11 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         await JsonAsync(await officer.PostAsync($"/api/v1/arrests/{id}/open"));
         await JsonAsync(await officer.PostAsync($"/api/v1/arrests/{id}/close"));
 
+        // Not before it is final: an archived arrest cannot be finalized, and its incidents close only once it is.
+        Assert.Equal("arrest.archive.not-final", Problem.Code(await Problem.ReadAsync(
+            await officer.PostAsync($"/api/v1/arrests/{id}/archive"), HttpStatusCode.UnprocessableEntity)));
+        await JsonAsync(await officer.PostAsync($"/api/v1/arrests/{id}/finalize"));
+
         // The closer's lock lapses (the agency's lock timeout is past), and a closed arrest cannot be locked again.
         await host.ExpireLockAsync("Arrests", id);
         Assert.NotEqual(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);

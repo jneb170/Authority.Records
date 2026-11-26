@@ -64,9 +64,14 @@ public sealed class CanTakeOverRecordLockHandler(
                 _ => false,
             };
         }
-        // The refusals a takeover answers with: not permitted (403), a rule of the record's (409 or 422), or a
-        // narrative the caller cannot reach (404).
-        catch (Exception ex) when (ex is UnauthorizedAccessException or DomainException or InvalidOperationException)
+        // The refusals a takeover answers with: not permitted (403) or a rule of the record's (409 or 422).
+        catch (Exception ex) when (ex is UnauthorizedAccessException or DomainException)
+        {
+            return false;
+        }
+        // A narrative the caller cannot reach, which its access check and guard refuse as not found (404). Any other
+        // InvalidOperationException is a fault, not an answer, and is not hidden as "no".
+        catch (InvalidOperationException) when (request.Record == LockableRecord.Narrative)
         {
             return false;
         }
