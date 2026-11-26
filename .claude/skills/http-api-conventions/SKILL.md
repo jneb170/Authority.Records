@@ -120,7 +120,9 @@ in the remarks on `ApiProblems`:
 | 409 | the domain's `record.lock*` code | A lock refusal, with `lockedBy` and `canTakeOver` when another user holds it, and `takenOver` when the caller's own lock was taken over |
 | 409 | `record.lock.takeover.conflict` | A lock takeover that lost a race with another takeover or a save |
 | 409 | `concurrency` | `DbUpdateConcurrencyException` |
+| 409 | `configuration-changed` | A configuration import whose agency changed after its preview (`ImportAgencyConfigurationCommand.ConfigurationChangedCode`) |
 | 409 | `name.possible-duplicate`, `name.duplicate-blocked` | The name duplicate check (issue #128), with `matches`, `blocked`, `reasonRequired`, `reasonMissing` |
+| 413 | `too-large` | A body over the route's `RequestSizeLimit`, which Kestrel applies (the configuration import's 1 MB); the test server does not, so test the endpoint's metadata |
 | 422 | the domain's code, or `refused` | Any other `DomainException`; an `InvalidOperationException` a handler wrote for the user |
 | 429 | `demo-limit`, `rate-limited` | The demo quota; the sign-in limit |
 | 500 | `server-error` | Anything else, logged with the trace id |
@@ -261,7 +263,10 @@ tighten or loosen that.
 - **Enums** serialize as numbers today (System.Text.Json's default, for example
   `ChargeDto.NibrsMappingKind` and the duplicate `matches[].action`). Switching to strings
   changes existing responses, so it is a decision to make before the first outside
-  client, not in passing.
+  client, not in passing. An enum that first reaches the API in a new route may be a
+  string from the start, with `[JsonConverter(typeof(JsonStringEnumConverter<T>))]` on
+  the enum: the settings view's `SettingKind` and `SettingStatus`
+  (`/api/v1/configuration/settings`) are.
 - **Paging.** Lists answer `PagedResult<T>` (or `IncidentsPage`) from the list page's own
   query, with `page` (1-based; past the last returns the last), `pageSize` (default
   `ListPaging.DefaultPageSize`, over `ListPaging.MaxPageSize` is a 400 from the query's

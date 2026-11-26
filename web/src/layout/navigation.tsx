@@ -91,7 +91,7 @@ export const navigation: NavSection[] = [
         demoOnly: true,
       },
       {
-        label: 'Configurations',
+        label: 'Agency Settings',
         icon: icon(Settings),
         anyOf: [Permissions.adminConfig],
         href: '/admin/configurations',

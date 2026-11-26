@@ -1,11 +1,12 @@
 // The one HTTP client for /api/v1, typed from the committed OpenAPI snapshot (web/openapi/v1.json → schema.gen.ts).
 // Same origin, the Identity cookie (HttpOnly) does the authentication; this file adds the antiforgery header on
 // unsafe methods and turns every error into an ApiProblem. Session-wide reactions (expired session, second factor
-// required) are in auth/sessionEvents.ts.
+// required) are in auth/sessionEvents.ts; lock refusals go to locks/lockEvents.ts, for the lock a screen edits under.
 import createClient, { type Middleware } from 'openapi-fetch';
 import type { paths } from './schema.gen';
 import { ApiProblem, ProblemCodes, readProblem } from './problems';
 import { sessionEvents } from '../auth/sessionEvents';
+import { lockEvents } from '../locks/lockEvents';
 
 const unsafeMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -42,6 +43,8 @@ export async function antiforgeryToken(): Promise<{ header: string; token: strin
 const middleware: Middleware = {
   async onRequest({ request }) {
     if (unsafeMethods.has(request.method)) {
+      // Not sent on a record lock that has been taken over (locks/lockEvents.ts): throws the lock's refusal instead.
+      await lockEvents.confirmBeforeWrite(request.url);
       const { header, token } = await antiforgeryToken();
       request.headers.set(header, token);
     }
@@ -83,6 +86,7 @@ export async function unwrap<T>(send: () => Promise<Result<T>>): Promise<T> {
       }
     }
     sessionEvents.reportProblem(problem, result.response.url);
+    lockEvents.reportProblem(problem, result.response.url);
     throw problem;
   }
   return result.data as T;
