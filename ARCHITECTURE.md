@@ -572,6 +572,8 @@ A React and TypeScript single-page app (decision D0, `Documents/specs/frontend-s
 
 Screens so far: incidents (`/app/incidents`, the reference list and editor) and the Master Location Index (`/app/locations`: list, record, edit under the lock, and new with a search for the address first, `Documents/specs/web-locations.md`). The Blazor pages for both remain until removal is planned.
 
+Incidents (`web/src/features/incidents/`, `Documents/specs/web-incidents.md`) are moving to parity with the Blazor incident pages in slices. So far: the list; `/app/incidents/new`, which creates the draft (`POST`) and saves its time, place and charges with a `PUT` (a Draft needs no lock), then opens the editor, which takes the lock (`?edit=1`); and the editor with the location picker (search before create) and the offenses as staged charge links sent with the save. Lifecycle actions, narratives, people, arrests and citations, and NIBRS still link to the classic page.
+
 ### Authentication Pages
 
 Razor Pages (not Blazor components) because they require full HTTP request/response lifecycle:
