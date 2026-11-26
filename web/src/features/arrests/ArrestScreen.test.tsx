@@ -259,4 +259,19 @@ describe('the arrest record', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Show the newest version' }));
     expect(screen.getByRole('textbox', { name: 'Place of birth' })).toHaveValue('');
   });
+
+  it('sends a field another user changed meanwhile as they left it, not as this screen loaded it', async () => {
+    saved.length = 0;
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    const number = screen.getByRole('textbox', { name: 'Arrest number' });
+    await userEvent.clear(number);
+    await userEvent.type(number, 'AR-9');
+    // The re-read arrives while this form is dirty: the type someone else set must survive this user's save.
+    client.setQueryData(['arrests', 'detail', id], { ...base, arrestTypeId: 'type-set-by-another-user' });
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ arrestNum: 'AR-9', arrestTypeId: 'type-set-by-another-user' });
+  });
 });
