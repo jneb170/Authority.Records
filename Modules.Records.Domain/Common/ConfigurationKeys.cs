@@ -174,6 +174,26 @@ public static class ConfigurationKeys
     public const string DefaultAgencyState = UsStates.Texas;
 
     /// <summary>
+    /// The agency's Originating Agency Identifier (ORI), NIBRS data element 1: nine characters,
+    /// capital letters and digits, the first two the state's code (FBI error 059). Every NIBRS
+    /// segment carries it. No default: until it is set, the NIBRS check reports error 101 on
+    /// every incident. Stored in capitals (see <see cref="NibrsSettings.NormalizeOri"/>).
+    /// </summary>
+    public const string AgencyOri = "AgencyOri";
+
+    /// <summary>
+    /// Whether the agency reports NIBRS data element 2A, Cargo Theft: "Yes" (default) or "No".
+    /// The element is optional for an agency, but once it reports it, every Administrative Segment
+    /// carries it (segment length 88 rather than 87), so the incident screen asks the question for
+    /// the offenses it applies to (FBI errors 119 and 122). Switching it off after reports were
+    /// accepted with it changes the segment length the state program expects: agree it with the
+    /// state program first.
+    /// </summary>
+    public const string NibrsReportsCargoTheft = "NibrsReportsCargoTheft";
+
+    public const string DefaultNibrsReportsCargoTheft = NibrsSettings.Yes;
+
+    /// <summary>
     /// Age from which a person is prosecuted as an adult: anyone younger on the offense date is a
     /// juvenile, and documents carrying their information say so. A whole number from
     /// <see cref="MinAdultCriminalAge"/> to <see cref="MaxAdultCriminalAge"/>, never under the state's legal age
