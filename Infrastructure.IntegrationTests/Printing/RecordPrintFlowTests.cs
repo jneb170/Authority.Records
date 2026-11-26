@@ -377,10 +377,21 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
     public async Task The_DPS_code_column_prints_only_for_a_Texas_agency()
     {
         var incidentId = await CreateIncidentAsync(number: "26-PRINTDPS");
-        IReadOnlyList<string> Headers(RecordReport r) =>
-            ((ReportTable)r.Sections.Single(s => s.Code == PrintSections.Offenses).Blocks[0]).Headers;
+        // A Class C charge with no DPS code (PC 38.02's rows): its cell reads as the filing packet's, a dash.
+        var charge = new Charge(JurisdictionId, AgencyA, UsStates.Texas, "FAILURE TO IDENTIFY", "All Other Offenses", "A", "Society", "90Z",
+            OffenseLevel.ClassCMisdemeanor, true, "PC", "38.02(a)");
+        await using (var db = CreateDb())
+        {
+            db.Charges.Add(charge);
+            await db.SaveChangesAsync();
+        }
+        await Send(new Modules.Records.Application.Charges.Commands.LinkChargeToIncident.LinkChargeToIncidentCommand(incidentId, charge.Id));
+        ReportTable Table(RecordReport r) => (ReportTable)r.Sections.Single(s => s.Code == PrintSections.Offenses).Blocks[0];
+        IReadOnlyList<string> Headers(RecordReport r) => Table(r).Headers;
 
-        Assert.Contains("DPS code", Headers(await Send(new PrintIncidentReportCommand(incidentId, Sections: [PrintSections.Offenses]))));
+        var texas = await Send(new PrintIncidentReportCommand(incidentId, Sections: [PrintSections.Offenses]));
+        Assert.Contains("DPS code", Headers(texas));
+        Assert.Equal("\u2014", Assert.Single(Table(texas).Rows)[3]);
 
         await using (var db = CreateDb())
         {

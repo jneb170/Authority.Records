@@ -149,7 +149,7 @@ public sealed class PrintArrestReportHandler(
             IReadOnlyList<string> headers = dps ? ["Charge", "Statute", "Level", "DPS code"] : ["Charge", "Statute", "Level"];
             built.Add(new ReportSection(PrintSections.Charges, "Charges", [
                 new ReportTable(headers, charges.Select(c => (IReadOnlyList<string?>)(dps
-                    ? [c.OffenseName, c.StatuteLabel, c.LevelLabel, c.DpsOffenseCode]
+                    ? [c.OffenseName, c.StatuteLabel, c.LevelLabel, string.IsNullOrWhiteSpace(c.DpsOffenseCode) ? ReportPrinter.NoCode : c.DpsOffenseCode]
                     : [c.OffenseName, c.StatuteLabel, c.LevelLabel])).ToList(), "No charges linked."),
             ]));
         }

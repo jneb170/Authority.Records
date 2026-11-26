@@ -175,7 +175,7 @@ public sealed class PrintIncidentReportHandler(
                 var dps = p.State.HasDpsOffenseCodeList;
                 IReadOnlyList<string> headers = dps ? ["Charge", "Statute", "Level", "DPS code"] : ["Charge", "Statute", "Level"];
                 blocks.Add(new ReportTable(headers, charges.Select(c => (IReadOnlyList<string?>)(dps
-                    ? [c.OffenseName, c.StatuteLabel, c.LevelLabel, c.DpsOffenseCode]
+                    ? [c.OffenseName, c.StatuteLabel, c.LevelLabel, string.IsNullOrWhiteSpace(c.DpsOffenseCode) ? ReportPrinter.NoCode : c.DpsOffenseCode]
                     : [c.OffenseName, c.StatuteLabel, c.LevelLabel])).ToList(), "No charges linked."));
             }
             else
