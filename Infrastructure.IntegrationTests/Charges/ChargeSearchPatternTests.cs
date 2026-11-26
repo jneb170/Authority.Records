@@ -3,10 +3,12 @@ using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Charges.Commands.CreateCharge;
 using Modules.Records.Application.Charges.Commands.SeedCharges;
 using Modules.Records.Application.Charges.Queries.SearchCharges;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.DomainEvents;
 using Shared.Infrastructure.Persistence;
 
@@ -72,6 +74,11 @@ public sealed class ChargeSearchPatternTests : IDisposable
         Assert.Empty(await SearchAsync(term));
     }
 
+    /// <remarks>
+    /// SQLite's LIKE already ignores ASCII case, so this passes there with or without the lower-casing;
+    /// <c>PostgresBehaviorTests.TheChargeSearch_IgnoresCase_AndTakesWildcardsLiterally</c> is the test that
+    /// fails without it.
+    /// </remarks>
     [Theory]
     [InlineData("pc 38.02(B-1)")]
     [InlineData("disorderly CONDUCT")]
@@ -82,31 +89,42 @@ public sealed class ChargeSearchPatternTests : IDisposable
         Assert.NotEmpty(await SearchAsync(term));
     }
 
+    /// <summary>
+    /// A name with a letter outside A to Z, typed exactly as stored, is still found: SQLite's lower() leaves
+    /// such letters alone, so the term must be folded the same way (A to Z only), not by the culture's rules.
+    /// </summary>
+    [Fact]
+    public async Task ANameWithANonAsciiLetter_IsFound_WhenTypedAsStored()
+    {
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await new CreateChargeHandler(db, Tenant()).Handle(
+                new CreateChargeCommand("DAÑO CRIMINAL", "", "Group A", "Property", "290", OffenseLevel.ClassBMisdemeanor, false),
+                CancellationToken.None);
+        }
+
+        Assert.Single(await SearchAsync("DAÑO"));
+        Assert.Single(await SearchAsync("daÑo criminal"));
+    }
+
     private async Task<IReadOnlyList<ChargeDto>> SearchAsync(string term)
     {
-        await using var db = NewDb();
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         return await new SearchChargesHandler(db, Tenant()).Handle(new SearchChargesQuery(term), CancellationToken.None);
     }
 
     private async Task SeedTexasAsync()
     {
-        await using var db = NewDb();
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await new SeedChargesHandler(db, Tenant()).Handle(new SeedChargesCommand(File.ReadAllText(SeedFilePath())), CancellationToken.None);
     }
 
     private TestTenantProvider Tenant() => new(_jurisdictionId, _agencyId);
 
-    private AppDbContext NewDb() => _provider.CreateScope().ServiceProvider.GetRequiredService<AppDbContext>();
-
-    internal static string SeedFilePath()
-    {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            var candidate = Path.Combine(dir.FullName, "Documents", "charges.tx.json");
-            if (File.Exists(candidate)) return candidate;
-        }
-        throw new FileNotFoundException("Documents/charges.tx.json not found above the test output directory.");
-    }
+    private static string SeedFilePath() => ChargeSeedFile.Path;
 
     public void Dispose()
     {

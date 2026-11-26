@@ -1,11 +1,11 @@
-using Modules.Records.Application.Charges.Queries.SearchCharges;
-using Modules.Records.Application.Charges.Commands.SeedCharges;
 using Infrastructure.IntegrationTests.Common;
-using Infrastructure.IntegrationTests.Charges;
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Modules.Records.Application.Charges.Commands.SeedCharges;
+using Modules.Records.Application.Charges.Queries.SearchCharges;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
@@ -365,7 +365,7 @@ public sealed class PostgresBehaviorTests : IDisposable
         await using (var write = Database.CreateAppContext())
         {
             await new SeedChargesHandler(write, tenant).Handle(
-                new SeedChargesCommand(File.ReadAllText(ChargeSearchPatternTests.SeedFilePath())), CancellationToken.None);
+                new SeedChargesCommand(File.ReadAllText(ChargeSeedFile.Path)), CancellationToken.None);
         }
 
         async Task<int> CountAsync(string term)
