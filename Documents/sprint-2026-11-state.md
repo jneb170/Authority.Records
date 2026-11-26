@@ -255,3 +255,10 @@ what other decisions are needed: none block the sprint (theme pick, required che
   migration for the retired Fraud row. Started `session_01NCKqUhiuHuGjMaDihznrhm`
   (`claude/sprint-charge-3802a`, Opus 5.5 `xhigh`); it verifies the statute first and its
   PR closes #210. Nothing is left on the owner's list except declined threads to read.
+- 17:58 Hold for #244 announced and released within two minutes: its CI could not pull
+  the PostgreSQL image (ECR Public anonymous quota). Persistence is changing the image
+  source and will ask again after two green runs in a row.
+- 17:58 #246 merged (Audit PR 2: citation court-appearance audit on `/admin/logs`).
+- 18:10 Owner agrees with the declined findings on #239 (3), #241 (2) and #243 (4). Threads
+  left open on GitHub; not resolved by the conductor (not asked to). Do not treat this as
+  agreement with later declines: keep listing new ones.
