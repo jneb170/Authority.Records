@@ -314,8 +314,15 @@ function ArrestEditor({
     repeated &&
     (settings.ambiguousLocalTime ?? 'Ask') === 'Ask' &&
     (typed !== baseline.arrestedAt || baseline.arrestedAtChoice !== undefined);
-  const canReadCharges = hasPermission(user, Permissions.chargeRead);
-  const canReadNarratives = hasPermission(user, Permissions.recordsRead);
+  // The record types around the arrest this user may read: /auth/me leaves out the permissions of a module the agency
+  // has switched off, so a switched-off module reads as not permitted too.
+  const can = {
+    names: hasPermission(user, Permissions.nameRead),
+    incidents: hasPermission(user, Permissions.incidentRead),
+    locations: hasPermission(user, Permissions.locationRead),
+    charges: hasPermission(user, Permissions.chargeRead),
+    narratives: hasPermission(user, Permissions.recordsRead),
+  };
   const time = { zone, clock };
   const modifiedBy = who(arrest.modifiedBy);
   const lastCopied = snapshot?.lastCopiedAtUtc
@@ -486,37 +493,51 @@ function ArrestEditor({
                   isRequired={arrestTypeRequired}
                 />
               </div>
+              {/* A record type the user cannot read is not shown at all, not as "None": that would be a false
+                  statement about the arrest (the rule for every screen, 2026-11-26). */}
               <dl className={styles.facts}>
-                <dt>Arrestee</dt>
-                <dd>
-                  {arrest.nameId ? (
-                    <Link to="/names/$nameId" params={{ nameId: arrest.nameId }}>
-                      {arrest.suspectName ?? `Name #${arrest.nameRecordNumber ?? ''}`}
-                    </Link>
-                  ) : (
-                    'None linked'
-                  )}
-                </dd>
-                <dt>Primary incident</dt>
-                <dd>
-                  {arrest.primaryIncidentId ? (
-                    <Link to="/incidents/$incidentId" params={{ incidentId: arrest.primaryIncidentId }}>
-                      {arrest.primaryIncidentNum || `Incident ${arrest.primaryIncidentRecordNumber ?? ''}`}
-                    </Link>
-                  ) : (
-                    'None'
-                  )}
-                </dd>
-                <dt>Location</dt>
-                <dd>
-                  {arrest.locationId ? (
-                    <Link to="/locations/$locationId" params={{ locationId: arrest.locationId }}>
-                      The arrest location
-                    </Link>
-                  ) : (
-                    'None'
-                  )}
-                </dd>
+                {can.names && (
+                  <>
+                    <dt>Arrestee</dt>
+                    <dd>
+                      {arrest.nameId ? (
+                        <Link to="/names/$nameId" params={{ nameId: arrest.nameId }}>
+                          {arrest.suspectName ?? `Name #${arrest.nameRecordNumber ?? ''}`}
+                        </Link>
+                      ) : (
+                        'None linked'
+                      )}
+                    </dd>
+                  </>
+                )}
+                {can.incidents && (
+                  <>
+                    <dt>Primary incident</dt>
+                    <dd>
+                      {arrest.primaryIncidentId ? (
+                        <Link to="/incidents/$incidentId" params={{ incidentId: arrest.primaryIncidentId }}>
+                          {arrest.primaryIncidentNum || `Incident ${arrest.primaryIncidentRecordNumber ?? ''}`}
+                        </Link>
+                      ) : (
+                        'None'
+                      )}
+                    </dd>
+                  </>
+                )}
+                {can.locations && (
+                  <>
+                    <dt>Location</dt>
+                    <dd>
+                      {arrest.locationId ? (
+                        <Link to="/locations/$locationId" params={{ locationId: arrest.locationId }}>
+                          The arrest location
+                        </Link>
+                      ) : (
+                        'None'
+                      )}
+                    </dd>
+                  </>
+                )}
               </dl>
               <p className={styles.asideNote}>
                 To change the arrestee, the primary incident or the location for now, use{' '}
@@ -533,16 +554,13 @@ function ArrestEditor({
               arrestedOn={typed && resolveLocal(typed, zone) ? typed : arrest.arrestedAt}
               name={{ id: arrest.nameId, recordNumber: arrest.nameRecordNumber }}
               lastCopied={lastCopied}
+              canReadNames={can.names}
+              canReadLocations={can.locations}
             />
           </Form>
-          <ChargesSection arrest={arrest} canRead={canReadCharges} classicHref={classic} time={time} />
-          <IncidentsSection
-            arrest={arrest}
-            canOpenIncidents={hasPermission(user, Permissions.incidentRead)}
-            classicHref={classic}
-            time={time}
-          />
-          <NarrativesSection arrest={arrest} canRead={canReadNarratives} classicHref={classic} time={time} />
+          {can.charges && <ChargesSection arrest={arrest} classicHref={classic} time={time} />}
+          {can.incidents && <IncidentsSection arrest={arrest} classicHref={classic} time={time} />}
+          {can.narratives && <NarrativesSection arrest={arrest} classicHref={classic} time={time} />}
         </div>
 
         <aside className={styles.card} aria-labelledby="arrest-facts-title">

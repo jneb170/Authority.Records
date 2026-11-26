@@ -176,7 +176,11 @@ describe('the arrest record', () => {
     mount();
     expect(await screen.findByText('You can read this arrest but not edit it.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Modify/ })).toBeNull();
-    expect(screen.getByText(/cannot read charges/)).toBeInTheDocument();
+    // Charges, incidents, narratives and the name the user cannot read are not shown at all, not as "none".
+    expect(screen.queryByRole('heading', { name: 'Charges' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Incidents' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Narratives' })).toBeNull();
+    expect(screen.queryByText('Arrestee', { selector: 'dt' })).toBeNull();
   });
 
   it('cannot edit an arrest with no linked name, and points to where it can be fixed', async () => {
@@ -285,5 +289,15 @@ describe('the arrest record', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Keep current SSN' }));
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'SSN' })).toHaveFocus());
     expect(screen.getByRole('textbox', { name: 'SSN' })).toHaveValue('***-**-1234');
+  });
+
+  it('renders nothing about incidents for a user without incident.read (or with Incidents switched off)', async () => {
+    user = { userId: 'me', permissions: ['arrest.read', 'arrest.write', 'charge.read', 'records.read'] };
+    record = { ...base, primaryIncidentId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', primaryIncidentNum: '26-000123' };
+    mount();
+    expect(await screen.findByRole('heading', { name: 'Charges' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Incidents' })).toBeNull();
+    expect(screen.queryByText('Primary incident')).toBeNull();
+    expect(screen.queryByText('26-000123')).toBeNull();
   });
 });

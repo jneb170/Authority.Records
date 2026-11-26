@@ -1,4 +1,5 @@
-// What the arrest links to: its charges, its incidents and its narratives, read here. Adding and removing charges and
+// What the arrest links to: its charges, its incidents and its narratives, read here. Each section is rendered only
+// for a user who may read that record type (ArrestScreen decides); none says "none" for what it cannot see. Adding and removing charges and
 // incidents (in the save) and the narratives' own edits come in later slices (Documents/specs/web-arrests.md,
 // Progress); until then the section says where to do it.
 import { useQuery } from '@tanstack/react-query';
@@ -25,26 +26,14 @@ export function chargeSummary(c: RecordCharge): string {
     .join(' · ');
 }
 
-export function ChargesSection({
-  arrest,
-  canRead,
-  classicHref,
-  time,
-}: {
-  arrest: Arrest;
-  canRead: boolean;
-  classicHref: string;
-  time: Clock;
-}) {
-  const { data, error, isPending } = useQuery(arrestChargesQuery(arrest.id, canRead));
+export function ChargesSection({ arrest, classicHref, time }: { arrest: Arrest; classicHref: string; time: Clock }) {
+  const { data, error, isPending } = useQuery(arrestChargesQuery(arrest.id));
   return (
     <section className={styles.card} aria-labelledby="arrest-sec-charges">
       <h2 id="arrest-sec-charges" className={styles.cardTitle}>
         Charges
       </h2>
-      {!canRead ? (
-        <p className={styles.muted}>Your role cannot read charges, so they are not shown here.</p>
-      ) : error ? (
+      {error ? (
         <ProblemMessage error={error} action="Could not load the charges" />
       ) : isPending ? (
         <p aria-busy="true">Loading the charges…</p>
@@ -74,17 +63,7 @@ export function ChargesSection({
   );
 }
 
-export function IncidentsSection({
-  arrest,
-  canOpenIncidents,
-  classicHref,
-  time,
-}: {
-  arrest: Arrest;
-  canOpenIncidents: boolean;
-  classicHref: string;
-  time: Clock;
-}) {
+export function IncidentsSection({ arrest, classicHref, time }: { arrest: Arrest; classicHref: string; time: Clock }) {
   const { data, error, isPending } = useQuery(arrestIncidentsQuery(arrest.id));
   return (
     <section className={styles.card} aria-labelledby="arrest-sec-incidents">
@@ -102,13 +81,9 @@ export function IncidentsSection({
           {data.map((l) => (
             <li key={l.linkId}>
               <span className={styles.rowTitle}>
-                {canOpenIncidents ? (
-                  <Link to="/incidents/$incidentId" params={{ incidentId: l.incidentId }}>
-                    {l.incidentNum || `Incident ${l.incidentRecordNumber}`}
-                  </Link>
-                ) : (
-                  l.incidentNum || `Incident ${l.incidentRecordNumber}`
-                )}
+                <Link to="/incidents/$incidentId" params={{ incidentId: l.incidentId }}>
+                  {l.incidentNum || `Incident ${l.incidentRecordNumber}`}
+                </Link>
                 {l.incidentId === arrest.primaryIncidentId && <span className={styles.tag}>Primary</span>}
               </span>
               <span className={styles.rowMeta}>
@@ -125,26 +100,14 @@ export function IncidentsSection({
   );
 }
 
-export function NarrativesSection({
-  arrest,
-  canRead,
-  classicHref,
-  time,
-}: {
-  arrest: Arrest;
-  canRead: boolean;
-  classicHref: string;
-  time: Clock;
-}) {
-  const { data, error, isPending } = useQuery(arrestNarrativesQuery(arrest.id, canRead));
+export function NarrativesSection({ arrest, classicHref, time }: { arrest: Arrest; classicHref: string; time: Clock }) {
+  const { data, error, isPending } = useQuery(arrestNarrativesQuery(arrest.id));
   return (
     <section className={styles.card} aria-labelledby="arrest-sec-narratives">
       <h2 id="arrest-sec-narratives" className={styles.cardTitle}>
         Narratives
       </h2>
-      {!canRead ? (
-        <p className={styles.muted}>Your role cannot read narratives, so they are not shown here.</p>
-      ) : error ? (
+      {error ? (
         <ProblemMessage error={error} action="Could not load the narratives" />
       ) : isPending ? (
         <p aria-busy="true">Loading the narratives…</p>

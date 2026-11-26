@@ -93,12 +93,11 @@ export const arrestByNumberQuery = (recordNumber: number) =>
       unwrap(() => api.GET('/api/v1/arrests/by-number/{recordNumber}', { signal, params: { path: { recordNumber } } })),
   });
 
-export const arrestChargesQuery = (id: string, enabled = true) =>
+export const arrestChargesQuery = (id: string) =>
   queryOptions({
     queryKey: arrestKeys.charges(id),
     queryFn: ({ signal }) =>
       unwrap(() => api.GET('/api/v1/arrests/{id}/charges', { signal, params: { path: { id } } })),
-    enabled,
   });
 
 export const arrestIncidentsQuery = (id: string) =>
@@ -108,12 +107,11 @@ export const arrestIncidentsQuery = (id: string) =>
       unwrap(() => api.GET('/api/v1/arrests/{id}/incidents', { signal, params: { path: { id } } })),
   });
 
-export const arrestNarrativesQuery = (id: string, enabled = true) =>
+export const arrestNarrativesQuery = (id: string) =>
   queryOptions({
     queryKey: arrestKeys.narratives(id),
     queryFn: ({ signal }) =>
       unwrap(() => api.GET('/api/v1/arrests/{id}/narratives', { signal, params: { path: { id } } })),
-    enabled,
   });
 
 /** The save under the lock. 200 with the arrest, or 204 for a role that may save but not read it. */

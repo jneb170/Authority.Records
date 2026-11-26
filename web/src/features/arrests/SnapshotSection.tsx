@@ -25,6 +25,10 @@ export interface SnapshotSectionProps {
   name: { id: string | null | undefined; recordNumber: number | null | undefined };
   /** When the snapshot was last copied from the name, already formatted, and by whom. */
   lastCopied: string | undefined;
+  /** name.read: the link to the name record is shown only to a user who may open it. */
+  canReadNames: boolean;
+  /** location.read: likewise for the locations the addresses were copied from. */
+  canReadLocations: boolean;
 }
 
 export function SnapshotSection({
@@ -36,6 +40,8 @@ export function SnapshotSection({
   arrestedOn,
   name,
   lastCopied,
+  canReadNames,
+  canReadLocations,
 }: SnapshotSectionProps) {
   const common = { formId, control, isReadOnly };
   const nameType = useWatch({ control, name: 'sNameType' });
@@ -62,15 +68,17 @@ export function SnapshotSection({
         As recorded on this arrest. Changes here do not change the name record.
         {lastCopied && <> Copied from the name record {lastCopied}.</>}
       </p>
-      <div className={styles.linkRow}>
-        {name.id ? (
-          <Link to="/names/$nameId" params={{ nameId: name.id }}>
-            Name record{name.recordNumber ? ` #${name.recordNumber}` : ''}: its details now
-          </Link>
-        ) : (
-          <span className={styles.muted}>No name record is linked to this arrest.</span>
-        )}
-      </div>
+      {canReadNames && (
+        <div className={styles.linkRow}>
+          {name.id ? (
+            <Link to="/names/$nameId" params={{ nameId: name.id }}>
+              Name record{name.recordNumber ? ` #${name.recordNumber}` : ''}: its details now
+            </Link>
+          ) : (
+            <span className={styles.muted}>No name record is linked to this arrest.</span>
+          )}
+        </div>
+      )}
       {!snapshot && isReadOnly && (
         <p className={styles.muted}>
           No details were recorded for the arrestee at the time. Saving the arrest copies them from the name record.
@@ -225,12 +233,17 @@ export function SnapshotSection({
 
       <h3 className={styles.subTitle}>Addresses</h3>
       <div className={styles.grid}>
-        <AddressField {...common} name="sPrimaryAddress" label="Primary address" link={snapshot?.primaryAddress} />
+        <AddressField
+          {...common}
+          name="sPrimaryAddress"
+          label="Primary address"
+          link={canReadLocations ? snapshot?.primaryAddress : undefined}
+        />
         <AddressField
           {...common}
           name="sSecondaryAddress"
           label="Secondary address"
-          link={snapshot?.secondaryAddress}
+          link={canReadLocations ? snapshot?.secondaryAddress : undefined}
         />
       </div>
     </section>

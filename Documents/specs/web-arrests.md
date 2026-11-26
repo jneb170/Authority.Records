@@ -39,6 +39,16 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
   - Narratives: list, add, edit under the narrative's own lock, delete.
   - Lock take-over comes with the shared `LockBanner` (#265) whenever it is on `master`; the screens pass what it
     needs from PR 2 on.
+- [ ] **Waiting on the API track** (the conductor, 2026-11-26), not worked around on the client:
+  - #278, record versions: send `ExpectedVersion` from every save as soon as it is on `master` (required before the
+    sprint ends).
+  - API PR 6: archive after the closer's lock lapses (it will need `arrest.write` and no other user's live lock, as
+    Close does), column-width checks on every arrest string, `canTakeOver` in the lock refusal.
+  - API PR 7: `arrestTypeId` and `chargeIds` on create (PR 4 then needs no second step), `arrestedAtTimeUnknown` and
+    `refreshAtTimeOfName` on the save, the entry zone id, UTC instant and lock expiry on `ArrestDto`, a
+    deleted-arrests list.
+  - API PR 9: the allowed lifecycle actions with refusal reasons (then `arrestActions` goes).
+  - Mugshot routes with the names slice (E).
 - [ ] **Item finished.**
   - Update `ARCHITECTURE.md` and the conventions skill if a pattern changed.
   - Report to the conductor, with the API gaps below.
@@ -198,13 +208,19 @@ column:
   - When arrested at changes, each staged or linked charge not in effect on the new date (`effectiveFrom`,
     `effectiveTo`) is marked "Not in effect on {date}", as the incident screens do. The save does not check effective
     dates, so this is a warning, not a block.
-  - Without `charge.read` the section says the role cannot read charges, and the save sends no charge changes.
+  - Without `charge.read` the section is not rendered at all, and the save sends no charge changes.
 - **Incidents** (`GET /arrests/{id}/incidents`):
   - Each row shows the incident # and record #, linked to the incident, with "Primary" on the primary and the date
     linked.
   - In edit mode (PR 3), "Link incident" searches `/incidents/search`, and the primary has no Remove, because the
     server refuses it. Making another linked incident primary is one action.
 - **Narratives** (PR 5): see [Narratives](#narratives). Until then the section lists them read-only.
+- **A record type the user cannot read is not rendered at all** (the conductor's rule from QA, 2026-11-26): its
+  module switched off for the agency, or its read permission missing, both of which `/auth/me` reports as a missing
+  permission. Without `incident.read` there is no Incidents section and no primary-incident row; without `name.read`
+  no arrestee or name-record link; without `location.read` no location row or address link; without `charge.read` no
+  Charges section; without `records.read` no Narratives section. Never an empty section or "None", which would be a
+  false statement about the arrest. The arrestee snapshot is the arrest's own record and is always shown.
 - **Record:**
   - record #, created and updated, each at a time and by a person, with names from `/users/display-names` ("you"
     for the user);
