@@ -16,8 +16,8 @@ Keep this list current. A restarted session picks up from the first unchecked li
 with the rule book's changes. After every merge of `master`, re-check `web/openapi/v1.json`, the shared
 `LockBanner` (#265) and the incident session's pickers (`SearchComboBox`, `LocationPicker`, the charge picker).
 
-- [ ] **PR 1. This specification** (no code), by itself. A fresh agent attacks it first and its findings are folded
-      in (see [Review of this specification](#review-of-this-specification)).
+- [ ] **PR 1. This specification** (#273, no code), by itself. Attacked by a fresh agent on 2026-11-26; its findings
+      are folded in (see [Review of this specification](#review-of-this-specification)).
 - [ ] **PR 2. List and record, editing the arrest's own fields under the lock.**
   - `/app/arrests`: filters, sort and page in the URL; mugshot thumbnail; lock holder.
   - `/app/arrests/$arrestId` and `/app/arrests/by-number/$recordNumber`.
@@ -37,7 +37,8 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
 - [ ] **PR 5. Lifecycle and narratives.**
   - Open, finalize, close, archive, delete, with restore offered after a delete.
   - Narratives: list, add, edit under the narrative's own lock, delete.
-  - Lock takeover through the shared `LockBanner` once #265 is on `master`.
+  - Lock take-over comes with the shared `LockBanner` (#265) whenever it is on `master`; the screens pass what it
+    needs from PR 2 on.
 - [ ] **Item finished.**
   - Update `ARCHITECTURE.md` and the conventions skill if a pattern changed.
   - Report to the conductor, with the API gaps below.
@@ -84,13 +85,13 @@ offense date, warrant), or restore.
 | List | `GET /arrests` (`suspectContains`, `arrestedFrom`, `arrestedTo`, `status`, `sort` = num, arrestnum, suspect, arrestedat or status, `descending`, `page`, `pageSize`) | `arrest.read` |
 | Read | `GET /arrests/{id}`, `GET /arrests/by-number/{n}` | `arrest.read` |
 | Create | `POST /arrests` (name, arrested at, incident record numbers, arrest #, primary incident, location, zone, choice, time unknown) | `arrest.write` |
-| Save | `PUT /arrests/{id}`: every field, the snapshot, incident and charge adds and removes | `arrest.write` |
+| Save | `PUT /arrests/{id}`: every field, the snapshot, incident and charge adds and removes. Needs the caller's lock past Draft; a Draft nobody has locked saves without it (`DefaultAuthorizationPolicy.EnsureCanModify`, `Arrest.UpdateDetails`). Refused on a Closed or Archived arrest (`record.closed.modify`) | `arrest.write` |
 | Lifecycle | `POST /arrests/{id}/open`, `/finalize`, `/close`, `/archive` | `arrest.write` |
 | Delete and restore | `DELETE /arrests/{id}`, `POST /arrests/{id}/restore` | `arrest.delete` |
-| Lock | `POST /lock`, `/lock/renew`, `DELETE /lock`, `POST /lock/take-over` | `arrest.write` |
+| Lock | `POST /lock`, `/lock/renew`, `DELETE /lock`, `POST /lock/take-over`. A Closed or Archived arrest cannot be locked or taken over (`record.closed.lock`) | `arrest.write` |
 | Charges | `GET /arrests/{id}/charges` (a `RecordChargeDto` list) | `charge.read` |
 | Incidents | `GET /arrests/{id}/incidents` | `arrest.read` |
-| Narratives | `GET` and `POST /arrests/{id}/narratives`, then `/narratives/{id}` (read, save, lock, delete) | `records.read`, `records.write`, `records.delete` |
+| Narratives | `GET` and `POST /arrests/{id}/narratives`, then `/narratives/{id}` (read, save, lock, delete). Add, edit and delete also need `arrest.write` and are refused once the arrest is Closed, Archived or deleted (`IncidentNarrativeGuard.EnsureMayWriteOwnerRecordAsync`) | read `records.read`; add and edit `records.write` + `arrest.write`; delete `records.delete` + `arrest.write` |
 | On an incident | `GET /incidents/{id}/arrests` | `arrest.read`, `incident.read` |
 | Pickers | `GET /names` (`NameContains`), `GET /incidents/search` (`q`), `GET /locations`, `GET /charges` (`q`, `effectiveOn`) | `name.read`, `incident.read`, `location.read`, `charge.read` |
 | Picklists | `GET /picklists/{type}`, `/picklists/{type}/setting` (whether ArrestType is required), `GET /picklist-items` (labels by id) | `picklist.read` |
@@ -111,11 +112,20 @@ Rules from the API that the screens depend on:
 - **A save replaces every field it carries.** A field left out is cleared.
 - **The server refuses:**
   - a transition or a delete under another user's live lock;
-  - an archive by anyone but the lock holder;
+  - an archive by anyone but the lock holder (`ArchiveArrestHandler`, `RecordLockRules.EnsureHeldByCaller`). Since a
+    Closed arrest cannot be locked, Archive is reachable only by the user who closed the arrest while holding its
+    lock, before that lock lapses;
   - a close when the agency's lifecycle rules are not met (422, no override);
   - a finalize unless the arrest is open or closed.
 - **A deleted arrest is a 404** on every route but restore.
-- **A create is rate-limited** by the demo's per-visitor quota (a 429 with its own problem code).
+- **The demo quota** (`DemoRateLimitBehavior`) answers 429 `demo-limit` on a create, and also on any write whose
+  size passes its cap (saves, narratives). A name created elsewhere counts towards the same quota.
+- **A create answers 201 once it has happened**, with the record, or with only `{ recordNumber }` for a role that
+  may create but not read it. `incidentRecordNumbers` it cannot find in the agency are dropped without an error
+  (`CreateArrestHandler`).
+- **`arrestedAt` in every answer is the time on the clock in the arrest's own zone**, not a UTC instant: it is
+  never read with `utcInstant` or formatted with `formatInstant`; it is shown as it came, with `arrestedAtZone`
+  beside it.
 
 ## What the screens do
 
@@ -129,16 +139,22 @@ back to its default.
 - **Filters:** in a `role="search"` form, open by default because suspect and date are the clerk's usual way in.
   - Suspect is a text field, applied on a typing pause and on Enter.
   - From and to are date fields.
-  - Status is a select of the four record statuses (Draft, Open, Closed, Archived) with "Any". The server matches
-    any text, so a bookmarked free-text value is still sent and shown as typed.
+  - Status is a select of the four statuses an arrest can have (Draft, Open, Closed, Archived; arrests have no void)
+    with "Any". The server matches any text, so a value from a bookmarked URL that is not one of the four is still
+    sent, and appears as an extra option holding exactly that text.
   - Clear, and the count of filters applied.
+  - **No identifier in a URL.** A term shaped like an SSN (`^\d{3}-?\d{2}-?\d{4}$`, by shape only) is neither put in
+    the app's URL nor sent; the field says "Search by name. An SSN is never searched here, because it would be kept in
+    the address." The Names API takes its identifier searches as a POST for the same reason (`/names/matches`). The same
+    rule applies to every search box on these screens (the arrestee, incident, location and charge pickers).
 - **Columns:**
   - photo (the primary mugshot from `primaryMugshotUrl`, an `img` with alt "Mugshot of {suspect}", lazily loaded,
     hidden on phone width);
   - record #;
   - arrest # (or "—");
   - suspect, from `suspectName`, which is the linked name as it is now;
-  - arrested at, the date and time in the arrest's zone with `arrestedAtZone`, or the date and "time unknown";
+  - arrested at: `arrestedAt` as it came (the time on the clock, in the agency's 12- or 24-hour format) with
+    `arrestedAtZone`, or the date and "time unknown";
   - status (`StatusBadge`);
   - a "Final" mark when `isFinalized`;
   - lock (`LockBadge`, with the holder's name from `/users/display-names`).
@@ -151,7 +167,8 @@ back to its default.
 
 `/app/arrests/by-number/$recordNumber` reads by number and replaces itself with the id route. Links from Blazor pages
 and from other records use it, because they know the number. A bad id or a 404 shows "Arrest not found" with a link
-back to the list.
+back to the list. Opened from an incident (`?incident=<id>`), the breadcrumb is Incidents › that incident › the
+arrest, as the classic `/incidents/{n}/arrests/{n}` route shows it.
 
 The header and the sections, on wide screens a two-column layout with a sticky section index and on phone width one
 column:
@@ -164,8 +181,9 @@ column:
   - The primary mugshot is shown beside the title, read-only. Upload, make primary and remove stay on the classic page
     (see [API gaps](#api-gaps)).
 - **Details:**
-  - Arrest number: text, at most 50. Blank is allowed on a save, but the server does not generate one then; it
-    generates one on create only.
+  - Arrest number: text, at most 50 (the column; the validators have no rule, see [API gaps](#api-gaps)). Blank is
+    allowed on a save, but the server does not generate one then, so clearing a saved number asks first: "This
+    arrest will have no arrest number. A blank number is generated only when an arrest is created."
   - Arrested at: see [Times](#times).
   - Arrest type: the ArrestType picklist. It is required when `/picklists/ArrestType/setting` says so, and an item
     that is retired or another agency's is kept, as `PicklistField` does for locations.
@@ -173,10 +191,13 @@ column:
     exists, else classic). In edit mode each is a picker (PR 3).
 - **Arrestee at the time:** see [Arrestee snapshot](#arrestee-snapshot).
 - **Charges** (`GET /arrests/{id}/charges`, needs `charge.read`):
-  - Each row shows the offense, the server's own labels (`levelLabel`, `statuteLabel`, the DPS code and `nibrsLabel`),
-    "Citation eligible", "Inactive" (dimmed, with the word), and the date linked.
-  - In edit mode (PR 3), Add opens the incident session's charge picker, filtered to the arrest date (`effectiveOn`).
-    Remove stages the removal, shows it struck through with Undo, and sends it with the save.
+  - Each row shows the offense, the server's own labels (`levelLabel`, `statuteLabel`, the DPS code when the charge
+    has one, and `nibrsLabel`), "Citation eligible", "Inactive" (dimmed, with the word), and the date linked.
+  - In edit mode (PR 3), Add opens the charge picker, filtered to the arrest date (`effectiveOn`). Remove stages the
+    removal, shows it struck through with Undo, and sends it with the save.
+  - When arrested at changes, each staged or linked charge not in effect on the new date (`effectiveFrom`,
+    `effectiveTo`) is marked "Not in effect on {date}", as the incident screens do. The save does not check effective
+    dates, so this is a warning, not a block.
   - Without `charge.read` the section says the role cannot read charges, and the save sends no charge changes.
 - **Incidents** (`GET /arrests/{id}/incidents`):
   - Each row shows the incident # and record #, linked to the incident, with "Primary" on the primary and the date
@@ -185,24 +206,47 @@ column:
     server refuses it. Making another linked incident primary is one action.
 - **Narratives** (PR 5): see [Narratives](#narratives). Until then the section lists them read-only.
 - **Record:**
-  - record #, created and updated (at and by: "you" or "another user", as `LocationScreen`);
-  - "Last copied from the name" (`lastCopiedAtUtc`);
+  - record #, created and updated, each at a time and by a person, with names from `/users/display-names` ("you"
+    for the user);
+  - "Last copied from the name" (`lastCopiedAtUtc`, a UTC instant, by `lastCopiedByUserId`);
   - the lifecycle actions (PR 5).
 
-**Editing.** Modify, Save and Release follow `LocationScreen`: `useRecordLock` with the agency's lock timeout,
-renewal on input, Save keeps editing, and Release with unsaved changes asks first. `useBlocker` guards leaving.
-`?modify=1` (set by the create screen) starts editing once the record and settings are read. A user who already
-holds the lock (a reload) resumes editing, as the classic page does.
+**Editing.** Modify, Save and Release follow `LocationScreen` and the shared `LockBanner`: `useRecordLock` with the
+agency's lock timeout, renewal on input, Save keeps editing, and Release with unsaved changes asks first. `useBlocker`
+guards leaving.
+
+- **Modify is offered on a Draft or Open arrest only**, for `arrest.write`. The server refuses to lock a Closed or
+  Archived arrest, and refuses a save on one. This is the `canEdit` the conventions skill describes, permission and
+  lifecycle state; the server still refuses what it must.
+- `?modify=1` (set by the create screen) starts editing once the record and settings are read. A user who already
+  holds the lock (a reload) resumes editing, as the classic page does. On a Closed arrest that this user still holds,
+  that means Archive and Release only (see [Lifecycle](#lifecycle-pr-5)).
+- **Renew before any other write.** While the screen edits, every other write about the arrest (a lifecycle step, a
+  delete, a narrative change) first renews the arrest's lock, and is not sent if the renew is refused or gets no
+  answer. This is the take-over branch's rule (#265), and it matters here because a Draft arrest saves without a lock.
+- **A transition with unsaved edits asks first** ("Save your changes before you close the arrest?", Save and
+  continue / Discard and continue / Cancel), because after Close the server refuses the save and the edits would be
+  lost.
+- **An arrest without a linked name**, or whose name was deleted, cannot be saved: the save needs a name, and the
+  server answers "Linked name not found". Until PR 3 adds the arrestee picker, such an arrest shows "Choose the
+  arrestee on the classic page to edit this arrest", with the link, and no Modify.
 
 **The save body** (`toUpdateRequest`, typed `satisfies UpdateArrestRequest`) is built from the newest read of the
-arrest:
+arrest, using the incident branch's `withLatest` and `reset(latest, { keepDirtyValues: true })` once they are on
+`master`:
 
 - What the user did not change is sent exactly as that read has it.
 - What they changed is sent as typed, with blanks as `null` where the contract allows it.
-- The staged incident and charge adds and removes are sent; nothing else is.
+- **When the newest read has a different arrestee** from the one the user started from (another user changed it),
+  and the user has edited the snapshot, the save stops and says so: "{Other user} changed the arrestee to {name}
+  while you were editing. Your changes to the arrestee details were made for {old name}." It offers "Show the newest
+  version". The edits are never merged into another person's snapshot.
+- **The staged incident and charge adds and removes are reconciled with the newest read.** An add that is already
+  linked, or a remove that is no longer linked, is dropped. A remove of the incident that is now the primary is shown
+  as a conflict on that row and not sent. Nothing else is sent.
 
-This follows the conventions skill, so a save after a lapsed lock cannot revert a change another user made
-meanwhile. When the API adds an expected version for saves, the conductor says so and it is sent too.
+This follows the conventions skill, so a save after a lapsed lock cannot revert a change another user made meanwhile.
+When the API adds an expected version for saves, the conductor says so and it is sent too.
 
 ### Arrestee snapshot
 
@@ -236,8 +280,10 @@ details when `nameRecordNumber` is set.
 - **Changing the arrestee (PR 3).** Choosing another name in the arrestee picker sends `nameId` with `atTimeOfName`
   left out, so the server copies the snapshot from the new name, SSN included, and the screen never handles that
   number.
-  - Until the save the section says "Will be copied from {name} when you save", shows the new name's current
-    non-identifying details as a preview, and cannot be edited.
+  - When the snapshot has unsaved edits, choosing another name asks first: "Your changes to the arrestee details
+    will be discarded. The new arrestee's details are copied from the name record when you save."
+  - Until the save the section says "Will be copied from {name} when you save" and cannot be edited. It shows only
+    the new name's display name and date of birth, as the picker did, and no identifiers.
   - Editing the copied snapshot is a second save. This avoids sending a mask with a new name, which the API refuses.
 - **"Copy from the name again"** (the classic "Copy current Name") cannot be done over the API for the same name: an
   `atTimeOfName` left out keeps the stored snapshot. The screen links to the classic page for it until the API
@@ -249,9 +295,9 @@ Arrested at is entered as a date and time in the agency's zone (`settings.timeZo
 field's description names the zone, for example "Central time (America/Chicago)".
 
 - **Loading:** `arrestedAt` is already the time on the clock in the arrest's own zone, so the field shows it as it
-  came, without converting.
-  - When `arrestedAtZone` differs from the agency's current abbreviation for that instant, the description adds
-    "Recorded as {arrestedAtZone}". This covers an arrest entered in another zone.
+  came, without converting. `arrestedAtZone` ("CST") is always shown beside it. The screen does not try to tell
+  whether that zone is the agency's: the DTO has neither the zone id nor the instant, and the browser's short zone
+  names differ from the server's (see [API gaps](#api-gaps)).
 - **An untouched field** is sent back exactly as read, with no `arrestedAtChoice`, so the arrest keeps its time and
   zone.
 - **A changed field** is sent as `yyyy-MM-ddTHH:mm:00` with `entryTimeZoneId` = the agency's zone, checked with
@@ -265,41 +311,59 @@ field's description names the zone, for example "Central time (America/Chicago)"
     entered wrongly can be corrected to CST.
 - **"Time unknown":**
   - On create, a checkbox switches the field to a date and sends `arrestedAtTimeUnknown`.
-  - On an existing arrest whose time is unknown, the field reads "Date only; time of day unknown". Entering a time
-    makes the time known, as the server does. Making a known time unknown again is not possible over the API, as on
-    the classic page.
+  - On an existing arrest whose time is unknown, the field reads "Date only; time of day unknown". The save has no
+    time-unknown flag, and the server records any changed date and time as a known time. So changing the date also
+    requires a time: the field asks for both and says "Saving a new date records the time you enter as the time of
+    arrest." It never sends midnight as if it were known. Making a known time unknown again is not possible over the
+    API, as on the classic page.
 - **"Now"** fills the current time in the agency's zone. A new arrest starts with it.
 - **Charge search date:** the charge picker's `effectiveOn` is the date part of arrested at.
+- **Instants that are UTC** (`createdAtUtc`, `updatedAtUtc`, `linkedAtUtc`, `lastCopiedAtUtc`) are read with
+  `utcInstant` and shown with `formatInstant` in the agency's zone, as everywhere else.
 
 ### New arrest, `/app/arrests/new` (PR 4)
 
 One form, in the order an officer has the facts. The form never makes the officer come back to the record to finish
 what the create could not take.
 
-1. **Arrestee** (required). Search the name index as you type (`GET /names?NameContains=`). A row shows the name,
-   date of birth, sex and race, and record #. Choose with Enter.
-   - "New name…" opens the name index's create in the classic Names page in a new tab until the React Names create
-     exists. The officer comes back and searches again. See [API gaps](#api-gaps) for the decision.
+1. **Arrestee** (required). Search the name index as you type (`GET /names?NameContains=`, never an SSN-shaped
+   term). A row shows the name, date of birth, sex and race, and record #. Choose with Enter.
+   - "New name…" (for `name.write`) opens a dialog in the form: last, first, middle, date of birth, sex and race. It
+     searches before it creates (`POST /names/matches`, then `POST /names`), offers the matches it finds, and chooses
+     the new or matched name as the arrestee. The full name record is completed on the Names screens later. This keeps
+     the officer in one form. If the React Names track has shipped its own create dialog by then, use theirs.
 2. **Arrested at** (required), defaulting to now, with "Time unknown".
 3. **Arrest number.** Optional, "Generated when left blank", as the server does.
 4. **Arrest type.** Required when the agency's setting says so.
 5. **Primary incident** and **other incidents**, by search.
-   - From an incident (`?incident=<id>`), the incident is the primary, and Cancel and Save go back to it. The
-     incident screens' "Add arrest" opens this screen (their PR 5).
+   - From an incident (`?incident=<incident id>`), the incident is the primary, and Cancel and Save go back to it.
+     The incident screens' "Add arrest" opens this screen (their PR 5; the conductor is told).
 6. **Location**, by the shared location picker.
 7. **Charges**, by the charge picker filtered to the arrest date. They are staged in a list with Remove.
 
-**Save** creates the arrest with what `POST /arrests` takes: name, time, number, incidents, location and zone. The
-arrest type and the charges are not in the create contract, so when either was entered the screen then acquires the
-lock, `PUT`s the created arrest's fields as read back with `arrestTypeId` and `chargeIdsToAdd`, and releases the lock.
+**Save** creates the arrest with what `POST /arrests` takes: name, time, number, incident record numbers, primary
+incident, location and zone.
 
-- If that second step fails, the arrest exists. The screen opens it in edit mode with the type and charges still
-  staged and the server's message shown: "Arrest #n was created, but its charges and type are not saved yet. Save
-  to add them." It never creates the arrest twice.
+- **Never twice.** Save is disabled while the create is pending; the mutation never retries. If the create gets no
+  answer (offline, a timeout), the screen does not send it again: it says "We could not tell whether the arrest was
+  created", and links to the list filtered by the arrestee.
+- **The second step.** The arrest type and the charges are not in the create contract. When either was entered, the
+  screen then acquires the lock and `PUT`s, built from the create's 201 body: the fields as created, `arrestTypeId`,
+  `chargeIdsToAdd`, and `atTimeOfName` left out so the server keeps the snapshot. Then it releases the lock.
+  - If that step fails, the arrest exists. The screen opens it in edit mode with the type and charges still staged and
+    the server's message shown: "Arrest #n was created, but its arrest type and charges are not saved yet. Save to add
+    them." It never creates the arrest twice.
+  - If the 201 holds only `{ recordNumber }` (a role that may create but not read arrests), there is no second step
+    and no record to open. The screen says "Arrest #n was created. Your role cannot open it, so its arrest type and
+    charges could not be added." It does not stage what it cannot save; with that role, the type and charges fields
+    are not offered at all (`arrest.read` is needed for them).
+- **The links are checked on the read-back.** An incident that the create dropped (not found in the agency) is named
+  in a warning on the record.
 - Afterwards it goes to the record ("Arrest #n created."), or back to the incident.
 - "Save and new" keeps the incident (when there was one) and clears the rest.
 
-Escape with data entered asks before discarding. A 429 from the demo quota is shown as its problem, with the data kept.
+Escape with data entered asks before discarding. Escape that a picker or dialog handles (`leftToControl`) does not ask.
+A 429 `demo-limit` is shown as its problem, with the data kept.
 
 ### Lifecycle (PR 5)
 
@@ -308,17 +372,26 @@ it does, using the classic page's wording:
 
 | Action | Shown when | Note |
 |---|---|---|
-| Open | status Draft, `arrest.write` | "Its status changes from Draft to Open." |
-| Finalize | status Open or Closed, not yet final, `arrest.write` | "It is marked final. Closing its incidents requires it." The server is the one that decides |
-| Close | status Open, `arrest.write` | The 422 with the agency's unmet rules is shown as the server words it |
-| Archive | status Closed, `arrest.write`, and the user is editing (holds the lock) | Only the lock holder may archive |
-| Delete | `arrest.delete`, and the user is editing | The classic page offers it in modify mode |
+| Open | status Draft, `arrest.write`, nobody else holds a live lock | "Its status changes from Draft to Open." |
+| Finalize | status Open or Closed, not yet final, `arrest.write`, nobody else holds a live lock | "It is marked final. Closing its incidents requires it." The server is the one that decides |
+| Close | status Open, `arrest.write`, and the user is editing (holds the lock) | "After closing you can archive it, or release it. A closed arrest cannot be edited or locked again." The 422 with the agency's unmet rules is shown as the server words it |
+| Archive | status Closed, and the user still holds the lock | "Archiving cannot be undone." |
+| Delete | `arrest.delete`, and the user is editing | The classic page offers it in modify mode only, so in Draft and Open. The server would delete in any status; this keeps the classic page's choice |
 
-None of the actions show while another user holds a live lock: the server refuses them, and the banner says why.
-The table is the classic page's button visibility in one tested function (`arrestActions`), not a lifecycle the
-client enforces. Every action still shows the server's refusal as a `ProblemMessage`, and the record is read again
-after every action. When the API serves the actions it allows, the screen uses that instead and deletes the
-function (see [API gaps](#api-gaps)).
+- **Close is offered only while editing**, as on the classic page. After Close the screen keeps the lock, makes the
+  fields read only, and offers only Archive and Release. Closing outside edit mode would leave an arrest nobody can
+  archive, because a Closed arrest cannot be locked.
+- **Once that lock is released or lapses**, the arrest cannot be archived from any screen; the Record section says so
+  (see [API gaps](#api-gaps)).
+- **Open and Finalize** are offered outside edit mode as well: their handlers check only that nobody else is editing.
+- **While another user holds a live lock**, the shared `LockBanner` offers Modify (and take-over where the server
+  allows it). The lifecycle actions are not shown, because the server refuses them, and the banner says why.
+- **Unsaved edits** are saved or discarded first (see [Editing](#record-apparrestsarrestid)), and every action renews
+  the lock first while editing.
+- **One function.** The table is the classic page's button visibility in one tested function (`arrestActions`), not
+  a lifecycle the client enforces. An unknown status offers nothing. Every action still shows the server's refusal as
+  a `ProblemMessage`, and the record is read again after every action. When the API serves the actions it allows, the
+  screen uses that instead and deletes the function (see [API gaps](#api-gaps)).
 
 After a delete the screen goes to the list with "Arrest #n deleted." and an "Undo" that restores it
 (`POST /restore`, `arrest.delete`). This is the only way to restore over the API until a deleted-arrests list exists.
@@ -327,18 +400,21 @@ After a delete the screen goes to the list with "Arrest #n deleted." and an "Und
 
 The section lists the narratives in display order, with title, the start of the text, and created and updated.
 
-- "Add narrative" (`records.write`) is an inline title (at most 200) and text, saved at once with
+- "Add narrative" (`records.write` and `arrest.write`) is an inline title (at most 200) and text, saved at once with
   `POST /arrests/{id}/narratives`.
-- Edit uses the narrative's own lock (`/narratives/{id}/lock`, with the agency's `narrativeLockTimeoutSeconds`),
-  separate from the arrest's.
-- Delete is for `records.delete`.
-- The server refuses an add once the arrest is closed, archived or deleted (422), and the screen shows that.
-- Add, edit and delete do not wait for the arrest's Save, as on the classic page. The section says so.
+- Edit (`records.write` and `arrest.write`) uses the narrative's own lock (`/narratives/{id}/lock`, with the
+  agency's `narrativeLockTimeoutSeconds`), separate from the arrest's.
+- Delete is for `records.delete` and `arrest.write`.
+- Add, edit and delete are offered only while the arrest is Draft or Open. The server refuses all three once it is
+  closed, archived or deleted.
+- Add, edit and delete do not wait for the arrest's Save, as on the classic page, and the section says so. While the
+  arrest is being edited they renew its lock first.
 
 ## Keyboard and accessibility
 
 - **Hotkeys** from `useShortcuts`: New, Modify, Save, Release. Only the ones the screen allows at the moment are
-  bound, and Escape inside a picker or dialog is left to it (the incident session's change to `shortcuts.ts`).
+  bound, and Escape inside a picker or dialog is left to it (`leftToControl`, the incident session's change to
+  `shortcuts.ts`).
 - **The pickers** are React Aria comboboxes (`SearchComboBox`):
   - typing searches after a pause;
   - arrows move, Enter chooses, Escape closes;
@@ -348,39 +424,49 @@ The section lists the narratives in display order, with title, the start of the 
   messages, phone cards that keep every label, and touch targets from the tokens.
 - **Status, final and lock** always carry text, never colour alone.
 - **The axe crawl** (`scripts/demo-browser/a11y.js`) covers the list, a record, a record in Modify and the new form,
-  at desktop and phone width, light and dark.
+  at desktop and phone width, light and dark. The dialogs ("Which 1:30?", the confirms, the new-name dialog) are
+  checked with axe in Vitest, because the crawl covers pages only.
 
 ## Permissions
 
-`web/src/auth/permissions.ts` gains `arrestWrite`, `arrestDelete`, `chargeRead`, `picklistRead`, `recordsWrite` and
-`recordsDelete` (some may already be added by the incident session; merge, do not duplicate). The navigation entry
+`web/src/auth/permissions.ts` gains `arrestWrite`, `arrestDelete`, `recordsWrite` and `recordsDelete`. The incident
+branch already adds `chargeRead`, `picklistRead` and `locationWrite`; merge, do not duplicate. The navigation entry
 keeps `anyOf: [arrest.read]`, as `NavMenu.razor` has it. Permissions only hide what the server refuses, and every
 call still handles a 403.
 
 | Element | Shown for |
 |---|---|
-| Modify, Save, Release, New | `arrest.write` |
-| Delete, Undo after delete | `arrest.delete` |
+| Modify, Save, Release, New, Open, Finalize, Close, Archive | `arrest.write` |
+| Delete, Undo after delete | `arrest.delete` (and `arrest.write` for the lock Delete is offered under) |
 | Charges section, charge picker | `charge.read` |
-| Arrestee picker | `name.read` |
+| Arrestee picker | `name.read`; "New name…" also `name.write` |
 | Incident picker and links | `incident.read` |
 | Location picker | `location.read` |
-| Narrative add, edit and delete | `records.write`; delete `records.delete` |
+| Narrative add and edit | `records.write` and `arrest.write` |
+| Narrative delete | `records.delete` and `arrest.write` |
+
+The demo visitor is a Supervisor and holds all of these, so the e2e tests that check hiding use the admin's
+agency-setting approach of the lock take-over branch, or Vitest with a stubbed user.
 
 ## Decisions taken
 
 | Question | Decision | Why |
 |---|---|---|
-| Status filter | A select of the four statuses, still sending any value from the URL | Faster than typing; the server accepts any text, so the client must not refuse it |
+| Status filter | A select of the four statuses, plus any other value from the URL as its own option | Faster than typing; the server accepts any text, so the client must not refuse it |
 | Filter panel | Open by default | Suspect and date are the usual way in; one less step |
+| SSN-shaped search terms | Not sent and not put in the URL, in every search box | An identifier must not travel in a URL (the Names API's rule) |
 | Changing the arrestee | The server copies the snapshot on save; the copy is edited in a second save | The API refuses a mask sent with a new name, and the screen must never handle the new number |
-| Charges and type on create | Create, then one locked save | One step for the officer; the contract lacks both (gap below); a failed second step keeps the data staged on the record |
-| Lifecycle buttons | The classic page's visibility in one tested function, shown also outside Modify for open, finalize and close | The API does not say which actions it allows; the server still refuses, and the function goes when it does |
+| Charges and type on create | Create, then one locked save built from the 201 body | One step for the officer; the contract lacks both (gap below); a failed second step keeps the data staged on the record |
+| Close | Only while editing; then Archive or Release | A Closed arrest cannot be locked, and Archive needs the lock |
+| Other lifecycle buttons | The classic page's visibility in one tested function; Open and Finalize also outside edit mode | The API does not say which actions it allows; the server still refuses, and the function goes when it does |
+| Date change on a time-unknown arrest | Requires a time | The server records any changed time as known; a legal record must not gain a midnight nobody entered |
+| Name quick-create | A search-before-create dialog in the form (`/names/matches`, `POST /names`) | The officer types each fact once and stays in one form |
 | "Copy current Name" | Classic link | Not possible over the API for the same name |
-| Mugshots, relationships, takeover until #265 | Classic links, only for users with the permission the server checks | No endpoints yet; the workflow stays whole |
-| Name quick-create | The classic Names page in a new tab | No React Names create yet; building one here would duplicate the Names track |
+| Mugshots, relationships | Classic links, only for users with the permission the server checks | No endpoints yet; the workflow stays whole |
+| Lock take-over | The shared `LockBanner` (#265); no classic link once it is on `master` | Arrests are in its `takeOverRoutes` |
+| Shared pickers | `LocationPicker`, the charge picker and `useDebounced` move from `features/incidents/` to `components/` with the incident session's agreement, rather than being imported across features or copied | One picker per index across the app |
 | Age at arrest | Shown, labelled computed; no juvenile flag | A juvenile determination is state law, and not this item |
-| Arrest number generation | No "Generate" button; blank means generated | No endpoint; the server generates on create anyway |
+| Arrest number generation | No "Generate" button; blank means generated, on create only | No endpoint; the server generates on create anyway |
 
 ## API gaps
 
@@ -389,16 +475,23 @@ classic page.
 
 1. **The allowed actions on an arrest**, for example `allowedActions: ["open", "finalize", …]` on `ArrestDto` for the
    caller, so the client stops mirroring button visibility.
-2. **Arrest type and charges on create** (`arrestTypeId` and `chargeIds` on `CreateArrestRequest`), so a create is one
+2. **Archive without a lock nobody can take.** A Closed arrest cannot be locked, and Archive needs the caller's lock,
+   so once the closer's lock lapses the arrest can never be archived.
+3. **Arrest type and charges on create** (`arrestTypeId` and `chargeIds` on `CreateArrestRequest`), so a create is one
    call and cannot half-succeed.
-3. **Refreshing the snapshot from the same name**, a flag on the save (`refreshAtTimeOfName`), for "Copy current Name".
-4. **The arrest's entry zone id** (`arrestedAtTimeZoneId`) on `ArrestDto`. Today only the abbreviation comes back,
-   so an arrest entered in another zone is re-entered in the agency's when its time changes, as on the classic page.
-5. **Mugshots for an arrest:** list, upload, make primary, remove.
-6. **A deleted-arrests list**, so a restore can be found later, as `GET /incidents/deleted` does for incidents.
-7. **The related-records view** (1.25 slice F).
-8. **Lock takeover** is in the API; the shared `LockBanner` brings it (#265).
-9. **An expected version on saves** (announced by the conductor).
+4. **`arrestedAtTimeUnknown` on the save**, so a date-only arrest can have its date corrected and stay date-only.
+5. **Refreshing the snapshot from the same name**, a flag on the save (`refreshAtTimeOfName`), for "Copy current Name".
+6. **The arrest's entry zone id** (`arrestedAtTimeZoneId`) and the UTC instant on `ArrestDto`. Today only the
+   abbreviation comes back.
+7. **A length rule for `ArrestNum`.** The column is 50 (`ArrestConfiguration`), but neither `CreateArrestCommandValidator`
+   nor `SaveArrestPageCommandValidator` checks it, so a longer number is a 500 on SQL Server and PostgreSQL rather than
+   a 400.
+8. **The lock's expiry on `ArrestDto`.** `isLocked` can stay true for up to a minute after a lock lapses
+   (`LockCleanupOptions.CheckInterval`).
+9. **Mugshots for an arrest:** list, upload, make primary, remove.
+10. **A deleted-arrests list**, so a restore can be found later, as `GET /incidents/deleted` does for incidents.
+11. **The related-records view** (1.25 slice F).
+12. **An expected version on saves** (announced by the conductor).
 
 Not gaps, but other tracks' work: the NIBRS arrestee segment (NIBRS track), arrest report printing (Data track, 1.7),
 booking (not in the sprint). The record screen leaves a place for each: a "NIBRS" section and a "Print" action appear
@@ -407,29 +500,34 @@ when their endpoints do.
 ## Testing
 
 - **Vitest:**
-  - the list's search schema and defaults;
+  - the list's search schema and defaults, including a free-text status;
+  - SSN-shaped terms neither sent nor put in the URL, in each search box;
   - `arrestForm`: each rule, blanks, untouched fields sent from the newest read, a changed time with its zone and
-    choice, nonexistent and repeated times under each agency setting, SSN keep, replace and clear, a business hiding
-    person fields, the server-field map;
+    choice, nonexistent and repeated times under each agency setting, a date change on a time-unknown arrest, SSN
+    keep, replace and clear, a business hiding person fields, the server-field map;
+  - the newest-read merge: another user changed the arrestee; staged adds and removes reconciled; a staged remove of
+    the new primary;
   - age at arrest;
-  - `arrestActions` for each status, lock state and permission;
-  - the staged incidents and charges (add, remove, undo, the primary kept);
-  - the create's two steps, including the second failing;
-  - an axe check of the sections.
+  - `arrestActions` for each status (an unknown one included), lock state and permission;
+  - the staged incidents and charges (add, remove, undo, the primary kept, effective-date marks);
+  - the create: a double press sends once, no retry after no answer, the second step (and its failure), the
+    `{ recordNumber }`-only answer, a dropped incident link;
+  - narrative actions hidden on a Closed arrest and without `arrest.write`;
+  - axe checks of the sections and of each dialog.
 - **Playwright** (`web/e2e/arrests.spec.ts`, against the local demo):
   - filter, sort and page in the URL, restored with Back;
   - open an arrest and its by-number route;
-  - Modify, edit the number and a snapshot field, Save, and the value re-read;
+  - keyboard only: Modify, edit the number and a snapshot field, Save, and the value re-read;
   - a client error in the summary;
-  - a second visitor reads the record as locked and cannot act;
+  - a second visitor sees the record as locked: no lifecycle actions, and Modify answered by the banner;
   - Release with unsaved changes asks;
-  - the SSN never appears unmasked in the page or a request URL;
+  - the SSN never appears unmasked in the page or in any request URL;
   - add and remove a charge and an incident;
-  - create with charges, then "Save and new";
-  - open, finalize and close;
+  - create with charges, then "Save and new"; keyboard-only create;
+  - open, finalize, close, then archive in the same edit; no Modify on the closed arrest;
   - delete and Undo;
-  - add a narrative;
-  - keyboard-only create;
+  - add a narrative; none offered on a closed arrest;
+  - a `demo-limit` answer on a save keeps the edits;
   - no console or CSP errors.
 - **The axe crawl entries** above.
 
@@ -451,4 +549,56 @@ Not in this item:
 
 ## Review of this specification
 
-Not yet attacked.
+Attacked by a fresh agent on 2026-11-26. It verified the claims against the handlers, validators, domain and API
+tests. These checked out:
+
+- the list parameters and sort keys;
+- every permission in the API table;
+- the rules for an `atTimeOfName` left out, and for the mask;
+- that the primary incident cannot be removed;
+- that finalize needs Open or Closed;
+- deleted arrests answer 404;
+- the agency's clock-change settings;
+- a retired arrest type is kept;
+- the validator limits;
+- that arrests have no void.
+
+Its findings, all folded in above:
+
+1. **Close outside edit mode** would leave an arrest nobody can archive. Modify was also offered on Closed and
+   Archived arrests, which the server refuses. Close is now inside edit mode only, there is no Modify past Open, and
+   API gap 2 was added.
+2. **A Draft saves without the lock.** The API table now says so, and every write while editing renews the lock first.
+   A transition with unsaved edits asks first.
+3. **An SSN typed in a search box** would travel in a URL. Such terms are no longer sent.
+4. **Time handling:**
+   - a date change on a time-unknown arrest records a time nobody entered, so it now requires a time;
+   - `arrestedAtZone` is always shown;
+   - `arrestedAt` is never read as UTC;
+   - effective-date marks on charges.
+5. **Narrative permissions** needed `arrest.write`, and narratives are frozen once the arrest is closed.
+6. **The newest-read merge:**
+   - another user's arrestee change;
+   - reconciling staged links;
+   - discarding pending snapshot edits on a change of arrestee;
+   - an arrest without a name.
+7. **The create:**
+   - never twice;
+   - the `{ recordNumber }`-only answer;
+   - `atTimeOfName` left out in the second step;
+   - dropped incident numbers;
+   - `demo-limit` on saves too.
+8. **Work in flight:**
+   - the take-over banner offers Modify under another's lock;
+   - the pickers to move to `components/`;
+   - the permission names the incident branch adds;
+   - `withLatest`.
+9. **Parity:**
+   - name quick-create in the form, not a new tab;
+   - a warning on clearing the arrest number;
+   - user names for created and updated;
+   - the breadcrumb from an incident;
+   - Delete's status choice spelled out;
+   - the free-text status option.
+10. **API gaps 2, 4, 7 and 8.**
+11. **Tests:** the cases above, and axe on the dialogs.
