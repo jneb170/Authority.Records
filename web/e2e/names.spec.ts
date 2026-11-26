@@ -125,6 +125,13 @@ test('a supervisor takes over the lock on a name; the former holder is told and 
   const holderName = await displayNameOf(holder);
   await holder.getByRole('button', { name: /^Modify/ }).click();
   await expect(holder.getByText('You are editing')).toBeVisible();
+  // The holder saves one field, then locks again and types more.
+  const savedByHolder = `Saved${Date.now().toString(36)}`;
+  await holder.getByRole('textbox', { name: 'Middle name' }).fill(savedByHolder);
+  await holder.getByRole('button', { name: /^Save/ }).click();
+  await expect(holder.getByText('Saved.')).toBeVisible();
+  await holder.getByRole('button', { name: /^Modify/ }).click();
+  await expect(holder.getByText('You are editing')).toBeVisible();
   const unsaved = `Holder ${Date.now().toString(36)}`;
   await holder.getByRole('textbox', { name: 'Place of birth' }).fill(unsaved);
 
@@ -141,6 +148,8 @@ test('a supervisor takes over the lock on a name; the former holder is told and 
   await taker.getByRole('textbox', { name: 'Place of birth' }).fill(newest);
   await taker.getByRole('button', { name: /^Save/ }).click();
   await expect(taker.getByText('Saved.')).toBeVisible();
+  // The field the taker left alone keeps what the holder saved: the save sent it as the newest read had it.
+  await expect(taker.getByText(new RegExp(`^${savedByHolder}$`, 'i'))).toBeVisible();
 
   // The former holder's save is not sent over the newer one; what they typed stays, read only, until they choose.
   await holder.getByRole('button', { name: /^Save/ }).click();

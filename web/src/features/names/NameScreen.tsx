@@ -167,7 +167,8 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
       queryClient.removeQueries({ queryKey: nameKeys.detail(name.id) });
       await queryClient.invalidateQueries({ queryKey: nameKeys.all });
     } catch (e) {
-      setDeleteError(e);
+      // A lock refusal is the banner's to show, as on save.
+      if (!(e instanceof ApiProblem && e.isLockConflict)) setDeleteError(e);
     }
   };
 
@@ -369,7 +370,7 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
       )}
 
       {/* Modify again failed (someone else took the lock): the lock banner says why; the changes stay until discarded. */}
-      {unsaved && !editing && lock.mode !== 'lapsed' && lock.mode !== 'lost' && (
+      {unsaved && lock.mode === 'view' && (
         <StatusMessage
           kind="warning"
           title="Your changes are not saved"

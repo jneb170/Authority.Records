@@ -7,6 +7,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { ApiProblem } from '../../api/problems';
+import type { LockTakenOver } from '../../api/problems';
 import type { LockMode } from '../../locks/useRecordLock';
 import type { Name } from './api';
 
@@ -30,6 +31,8 @@ const deleteName = vi.fn();
 const navigate = vi.fn();
 const lock = {
   setMode: (() => {}) as (mode: LockMode) => void,
+  // The lock taken over by another user: the hook ends in 'lost' with who, when and why.
+  setTakenOver: (() => {}) as (t: LockTakenOver | undefined) => void,
   // What Modify does: take the lock, or find someone else took it.
   startResult: 'editing' as LockMode,
   stopEditing: vi.fn(),
@@ -54,9 +57,14 @@ vi.mock('../../locks/useRecordLock', async () => {
   return {
     useRecordLock: () => {
       const [mode, setMode] = useState<LockMode>('view');
+      const [takenOver, setTakenOver] = useState<LockTakenOver>();
       lock.setMode = setMode;
+      lock.setTakenOver = setTakenOver;
       return {
         mode,
+        takenOver,
+        takeOver: () => Promise.resolve('acquired'),
+        waitForNewestRead: () => Promise.resolve(),
         secondsLeft: 600,
         expiring: false,
         problem: undefined,
@@ -66,12 +74,16 @@ vi.mock('../../locks/useRecordLock', async () => {
         },
         stopEditing: () => {
           lock.stopEditing();
+          setTakenOver(undefined);
           setMode('view');
           return Promise.resolve();
         },
         noteActivity: () => {},
         keepEditing: () => Promise.resolve(),
-        markReleased: () => setMode('view'),
+        markReleased: () => {
+          setTakenOver(undefined);
+          setMode('view');
+        },
       };
     },
   };
@@ -324,5 +336,44 @@ describe('the name editor', () => {
     expect(await screen.findByText(/Could not delete the name/)).toBeInTheDocument();
     expect(navigate).not.toHaveBeenCalled();
     expect(lastName()).toBeInTheDocument();
+  });
+
+  it('after a take-over: says who took the lock, keeps the edits read only and guarded, and offers the newest version', async () => {
+    const u = await open();
+    await u.clear(lastName());
+    await u.type(lastName(), 'Cartwright');
+    act(() => {
+      lock.setTakenOver({
+        userId: 'sup',
+        displayName: 'Sgt. Diaz',
+        takenAt: '2026-11-26T21:00:00Z',
+        reason: 'Off shift',
+      });
+      lock.setMode('lost');
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent(/Sgt\. Diaz took over your lock/);
+    expect(screen.getByText(/Off shift/)).toBeInTheDocument();
+    expect(lastName()).toHaveValue('Cartwright');
+    expect(lastName()).toHaveAttribute('readonly');
+    expect(screen.queryByRole('button', { name: /^Modify/ })).toBeNull();
+    expect(screen.queryByText('Your changes are not saved')).toBeNull();
+    expect(blocker.shouldBlock()).toBe(true);
+
+    await u.click(screen.getByRole('button', { name: 'Show the newest version' }));
+    await u.click(screen.getByRole('button', { name: 'Discard and show the newest version' }));
+    expect(screen.queryByRole('textbox', { name: /Last name/ })).toBeNull();
+    expect(screen.getByRole('heading', { level: 1, name: 'Carter, Marcus' })).toBeInTheDocument();
+    expect(blocker.shouldBlock()).toBe(false);
+  });
+
+  it('shows a delete the lock refuses only in the banner, not twice', async () => {
+    deleteName.mockRejectedValueOnce(
+      new ApiProblem(409, { code: 'record.lock.taken-over', title: 'Taken over', detail: 'Taken over.' } as never),
+    );
+    const u = await open();
+    await u.click(screen.getByRole('button', { name: 'Delete name' }));
+    await u.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(deleteName).toHaveBeenCalled());
+    expect(screen.queryByText(/Could not delete the name/)).toBeNull();
   });
 });
