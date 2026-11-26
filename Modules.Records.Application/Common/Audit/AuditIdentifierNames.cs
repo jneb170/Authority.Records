@@ -14,7 +14,8 @@ namespace Modules.Records.Application.Common.Audit;
 /// (MNU), plate and tag numbers, VINs, serial and owner-applied numbers. Token, so "who searched this number?" can be
 /// answered without the number.</item>
 /// <item>Contact details: phone numbers and e-mail addresses (Token), street addresses (Omit: free text never matches
-/// itself again, and the location searched for is named as a subject).</item>
+/// itself again, and the location is named as a subject). A search's address filter (<c>AddressContains</c>) is typed
+/// search text instead, kept with <c>AuditMask.FreeText</c>.</item>
 /// <item>Dates of birth (Token): with a name, a date of birth identifies a person.</item>
 /// <item>Secrets: passwords, keys, tokens and one-time or recovery codes, and a scanned licence's raw text (Omit).</item>
 /// </list>
@@ -26,13 +27,24 @@ public static partial class AuditIdentifierNames
     /// <summary>True when a property of this name must not be written to the audit trail as it is.</summary>
     public static bool LooksLikeIdentifier(string propertyName) => Pattern().IsMatch(propertyName);
 
+    /// <summary>
+    /// True for a search's typed text (<c>Term</c>, <c>Query</c>, a <c>…Contains</c> filter): on a Search or List
+    /// request it must carry <c>[AuditRedact(AuditMask.FreeText)]</c>, because a user can type anything into it.
+    /// </summary>
+    public static bool LooksLikeFreeText(string propertyName) => FreeTextPattern().IsMatch(propertyName);
+
+    [GeneratedRegex(@"^(Term|Query|SearchText|Search|Text|Keywords?|FreeText)$|Contains$", RegexOptions.CultureInvariant)]
+    private static partial Regex FreeTextPattern();
+
+    // Case-sensitive, so "BusinessName" is not read as "ssn"; the all-caps spellings (SSN, DOB, VIN) are listed, and so
+    // are ranges (DateOfBirthFrom) and numbered lines (Street1).
     [GeneratedRegex(
-        @"(Ssn|SocialSecurity|DriversLicenseNumber|LicenseNumber|OperatorLicense|Oln\b|FbiNumber|StateIdNumber|Sid\b|" +
-        @"MiscellaneousNumber|Mnu\b|PlateNumber|LicensePlate|Plate\b|TagNumber|Vin\b|VehicleIdentification|" +
+        @"(Ssn|SSN|SocialSecurity|DriversLicenseNumber|LicenseNumber|OperatorLicense|Oln\b|OLN\b|FbiNumber|FBI\b|StateIdNumber|Sid\b|SID\b|" +
+        @"MiscellaneousNumber|Mnu\b|MNU\b|PlateNumber|LicensePlate|Plates?\b|TagNumber|Vins?\b|VINs?\b|VehicleIdentification|" +
         @"Serial(Number)?(AsMarked)?s?\b|OwnerApplied(Number)?(AsMarked)?s?\b|" +
-        @"Phone(Number)?s?\b|E[mM]ail(Address)?(es)?s?\b|" +
-        @"(^|Street|Home|Mailing|Residence|Residential|Work|Physical|Postal)Address(Line\d?|Contains)?\b|Street(Name|Number)?\b|AddressLine\d?\b|" +
-        @"DateOfBirth\b|DatesOfBirth\b|BirthDate\b|Dob\b|" +
+        @"Phone(Number)?s?\b|Telephone(Number)?s?\b|Mobile(Number|Phone)?s?\b|E[mM]ail(Address)?(es)?s?\b|" +
+        @"(^|Street|Home|Mailing|Residence|Residential|Work|Physical|Postal)Address(Line\d?)?\b|Street(Name|Number|\d)?\b|AddressLine\d?\b|" +
+        @"DatesOfBirth\b|DateOfBirth(From|To|Start|End|Min|Max)?\b|BirthDate(From|To)?\b|Dob(From|To)?\b|DOB\b|" +
         @"Password|Passphrase|ApiKey|Secret|Token|RecoveryCode|TwoFactorCode|AuthenticatorCode|VerificationCode|Barcode)",
         RegexOptions.CultureInvariant)]
     private static partial Regex Pattern();

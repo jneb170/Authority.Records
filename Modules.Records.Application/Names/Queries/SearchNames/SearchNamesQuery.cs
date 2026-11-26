@@ -13,11 +13,11 @@ namespace Modules.Records.Application.Names.Queries.SearchNames;
 [Audited(AuditKind.Search)]
 public sealed record SearchNamesQuery(
     string? NameType             = null,
-    string? NameContains         = null,
+    [property: AuditRedact(AuditMask.FreeText)] string? NameContains         = null,
     Guid?   SexId                = null,
     Guid?   RaceId               = null,
-    DateTime? DateOfBirthFrom    = null,
-    DateTime? DateOfBirthTo      = null,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.DateOfBirth)] DateTime? DateOfBirthFrom    = null,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.DateOfBirth)] DateTime? DateOfBirthTo      = null,
     int?    HeightInchesMin      = null,
     int?    HeightInchesMax      = null,
     int?    WeightLbsMin         = null,

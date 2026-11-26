@@ -65,6 +65,43 @@ public sealed class AuditCriteriaTests
         Assert.Equal("token:DateOfBirth", criteria.GetProperty("DateOfBirth").GetString());
     }
 
+    [Theory]
+    [InlineData("212-55-1234", "[SSN]")]
+    [InlineData("212 55 1234", "[SSN]")]
+    // A bare nine-digit run is always taken as an SSN, even where it might be a record number.
+    [InlineData("212551234", "[SSN]")]
+    [InlineData("(512) 555-0147", "[PHONE]")]
+    [InlineData("512.555.0147", "[PHONE]")]
+    [InlineData("5125550147", "[PHONE]")]
+    [InlineData("+1 512-555-0147", "[PHONE]")]
+    [InlineData("Smith 24-000123 CFS-77", "Smith 24-000123 CFS-77")]
+    [InlineData("10023", "10023")]
+    [InlineData("1234567890123", "1234567890123")]
+    [InlineData("Doyle 212-55-1234 call 5125550147", "Doyle [SSN] call [PHONE]")]
+    public void Free_text_keeps_the_words_and_masks_ssn_and_phone_shapes(string typed, string kept) =>
+        Assert.Equal(kept, AuditCriteria.ScrubFreeText(typed, new NoAuditIdentifierTokenizer()));
+
+    [Fact]
+    public void Free_text_tokenizes_what_it_masks_by_its_digits_and_kind()
+    {
+        var tokenizer = new RecordingTokenizer();
+
+        var kept = AuditCriteria.ScrubFreeText("212-55-1234 / (512) 555-0147", tokenizer);
+
+        Assert.Equal("[SSN:token:SocialSecurityNumber] / [PHONE:token:Phone]", kept);
+        Assert.Equal([(AuditIdentifier.SocialSecurityNumber, "212551234"), (AuditIdentifier.Phone, "5125550147")], tokenizer.Calls);
+    }
+
+    [Fact]
+    public void A_search_term_keeps_its_words_but_not_an_ssn_typed_into_it()
+    {
+        var json = AuditCriteria.Serialize(
+            new Modules.Records.Application.Incidents.Queries.SearchIncidents.SearchIncidentsQuery("Doyle 212551234"),
+            new NoAuditIdentifierTokenizer());
+
+        Assert.Equal("Doyle [SSN]", JsonDocument.Parse(json).RootElement.GetProperty("Term").GetString());
+    }
+
     private sealed record Unmarked(string HomePhone, string Email, string LastName);
 
     private sealed class RecordingTokenizer : IAuditIdentifierTokenizer

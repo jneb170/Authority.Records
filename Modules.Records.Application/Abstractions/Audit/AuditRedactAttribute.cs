@@ -12,6 +12,14 @@ public enum AuditMask
     /// the host has no identifier key.
     /// </summary>
     Token,
+
+    /// <summary>
+    /// Text a user typed into a search (a search term, a "contains" filter): kept readable, so record numbers, CFS
+    /// numbers and names stay searchable in the trail, but every run shaped like an SSN (nine digits, or 3-2-4 with
+    /// dashes or spaces; a bare nine-digit run is always taken as one) or like a phone number (ten digits, with optional
+    /// separators and a leading 1) is replaced by its keyed token, or by <c>[SSN]</c> or <c>[PHONE]</c> without a key.
+    /// </summary>
+    FreeText,
 }
 
 /// <summary>Which identifier a tokenized value is, so the same number of two kinds never shares a token.</summary>

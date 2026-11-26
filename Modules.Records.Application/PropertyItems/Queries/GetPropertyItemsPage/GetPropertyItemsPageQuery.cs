@@ -30,7 +30,7 @@ public sealed record GetPropertyItemsPageQuery(
     string? ArticleTypeCode = null,
     string? Make = null,
     string? Model = null,
-    string? DescriptionContains = null,
+    [property: AuditRedact(AuditMask.FreeText)] string? DescriptionContains = null,
     bool IdentifiableOnly = true,
     string SortField = PropertyListSortFields.RecordNumber,
     bool SortDescending = true,

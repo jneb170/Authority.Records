@@ -158,9 +158,18 @@ public sealed partial class RequestAuditCoverageTests
     [InlineData("StreetAddress")]
     [InlineData("Street")]
     [InlineData("AddressLine1")]
-    [InlineData("AddressContains")]
     [InlineData("DateOfBirth")]
+    [InlineData("DateOfBirthFrom")]
+    [InlineData("DateOfBirthTo")]
     [InlineData("Dob")]
+    [InlineData("DOB")]
+    [InlineData("SSN")]
+    [InlineData("VIN")]
+    [InlineData("Vins")]
+    [InlineData("Plates")]
+    [InlineData("Telephone")]
+    [InlineData("MobileNumber")]
+    [InlineData("Street1")]
     [InlineData("Password")]
     [InlineData("ApiKey")]
     [InlineData("RecoveryCode")]
@@ -176,8 +185,30 @@ public sealed partial class RequestAuditCoverageTests
     [InlineData("AddressId")]
     [InlineData("PhoneTypeId")]
     [InlineData("ClientAddress")]
+    [InlineData("AddressContains")]
     [InlineData("LastName")]
+    [InlineData("LastOrBusinessName")]
     public void An_ordinary_name_is_not(string name) => Assert.False(AuditIdentifierNames.LooksLikeIdentifier(name), name);
+
+    [Theory]
+    [MemberData(nameof(Requests))]
+    public void Typed_search_text_is_masked_as_free_text(Type request)
+    {
+        // A user can type an SSN or a phone number into any search box. The criteria keep the text, with those runs
+        // replaced by tokens, only where the property says it is free text.
+        var audited = request.GetCustomAttribute<AuditedAttribute>(inherit: false);
+        if (audited?.Kind is not (AuditKind.Search or AuditKind.List))
+            return;
+
+        var unmarked = CriteriaProperties(request, request.Name, depth: 0, seen: [])
+            .Where(p => p.Property.PropertyType == typeof(string) && AuditIdentifierNames.LooksLikeFreeText(p.Property.Name))
+            .Where(p => p.Property.GetCustomAttribute<AuditRedactAttribute>(inherit: true) is null)
+            .Select(p => p.Path)
+            .ToList();
+
+        Assert.True(unmarked.Count == 0,
+            $"These hold typed search text: {string.Join(", ", unmarked)}. Mark each [property: AuditRedact(AuditMask.FreeText)].");
+    }
 
     [Theory]
     [MemberData(nameof(Requests))]

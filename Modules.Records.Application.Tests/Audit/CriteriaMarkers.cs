@@ -24,9 +24,12 @@ internal sealed class CriteriaMarkers
     /// <summary>Each value that must not appear, with the path of the property that held it.</summary>
     public List<(string Path, string Value)> Forbidden { get; } = [];
 
+    /// <summary>What a free-text property holds besides its marker: an SSN and a phone number, typed as people type them.</summary>
+    public const string TypedIdentifiers = " 212-55-1234 and (512) 555-0147";
+
     public object? Build(Type request) => Build(request, request.Name, depth: 0, forbidden: false);
 
-    private object? Build(Type type, string path, int depth, bool forbidden)
+    private object? Build(Type type, string path, int depth, bool forbidden, bool freeText = false)
     {
         var t = Nullable.GetUnderlyingType(type) ?? type;
 
@@ -36,7 +39,13 @@ internal sealed class CriteriaMarkers
             var marker = $"mk{++_next:D5}zq";
             if (forbidden)
                 Forbidden.Add((path, marker));
-            return marker;
+            if (!freeText)
+                return marker;
+
+            // The text itself may be kept; the identifiers typed into it may not.
+            Forbidden.Add((path, "212-55-1234"));
+            Forbidden.Add((path, "555-0147"));
+            return marker + TypedIdentifiers;
         }
 
         if (t == typeof(DateOnly) || t == typeof(DateTime) || t == typeof(DateTimeOffset))
@@ -83,10 +92,12 @@ internal sealed class CriteriaMarkers
             if (!property.CanWrite || property.GetIndexParameters().Length > 0)
                 continue;
 
+            var redact = property.GetCustomAttribute<AuditRedactAttribute>(inherit: true);
             var masked = forbidden || foreign
-                || property.GetCustomAttribute<AuditRedactAttribute>(inherit: true) is not null
+                || (redact is not null && redact.Mask != AuditMask.FreeText)
                 || AuditIdentifierNames.LooksLikeIdentifier(property.Name);
-            var value = Build(property.PropertyType, $"{path}.{property.Name}", depth + 1, masked);
+            var value = Build(property.PropertyType, $"{path}.{property.Name}", depth + 1, masked,
+                freeText: redact?.Mask == AuditMask.FreeText);
             try
             {
                 property.SetValue(instance, value);

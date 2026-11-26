@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Modules.Records.Application.Abstractions.Audit;
 
 namespace Modules.Records.Application.Common.Audit;
@@ -25,7 +26,7 @@ namespace Modules.Records.Application.Common.Audit;
 /// is tokenized is chosen on purpose.</item>
 /// </list>
 /// </remarks>
-public static class AuditCriteria
+public static partial class AuditCriteria
 {
     /// <summary>What a redacted value that was given is recorded as.</summary>
     public const string Provided = "provided";
@@ -52,16 +53,32 @@ public static class AuditCriteria
 
     /// <summary>The criteria of <paramref name="request"/> as JSON, redacted, at any length.</summary>
     public static string SerializeFull(object request, IAuditIdentifierTokenizer tokenizer) =>
-        JsonSerializer.Serialize(Walk(request, (redact, value) => Redact(redact, value, tokenizer), 0) ?? new Dictionary<string, object?>(), Json);
+        JsonSerializer.Serialize(Walk(request, (redact, value) => Redact(redact, value, tokenizer), 0, static _ => NotRecorded)
+            ?? new Dictionary<string, object?>(), Json);
 
     /// <summary>
     /// The criteria at any length, each redacted value replaced by a keyed digest whose key lives only in this process,
     /// for telling two requests apart in memory (coalescing). Never written anywhere.
     /// </summary>
     public static string SerializeForComparison(object request) =>
-        JsonSerializer.Serialize(Walk(request, static (_, value) => ComparisonDigest(value), 0) ?? new Dictionary<string, object?>(), Json);
+        // A value the row cannot show still tells two requests apart, by its digest.
+        JsonSerializer.Serialize(Walk(request, static (_, value) => ComparisonDigest(value), 0,
+                static value => ForeignDigest(value))
+            ?? new Dictionary<string, object?>(), Json);
 
     private static readonly byte[] ComparisonKey = RandomNumberGenerator.GetBytes(32);
+
+    private static string ForeignDigest(object value)
+    {
+        try
+        {
+            return ComparisonDigest(JsonSerializer.Serialize(value, value.GetType(), Json));
+        }
+        catch (Exception exception) when (exception is NotSupportedException or JsonException or InvalidOperationException)
+        {
+            return ComparisonDigest(value.GetType().FullName ?? NotRecorded);
+        }
+    }
 
     private static string ComparisonDigest(object value) =>
         Convert.ToHexString(HMACSHA256.HashData(ComparisonKey, Encoding.UTF8.GetBytes(
@@ -90,7 +107,7 @@ public static class AuditCriteria
             || t == typeof(TimeSpan);
     }
 
-    private static object? Walk(object? value, Func<AuditRedactAttribute, object, string> redactor, int depth)
+    private static object? Walk(object? value, Func<AuditRedactAttribute, object, string> redactor, int depth, Func<object, string> foreign)
     {
         if (value is null)
             return null;
@@ -107,7 +124,7 @@ public static class AuditCriteria
 
         // Below the request itself (whose properties the coverage test checks), only this assembly's types are walked.
         if (depth > 0 && value is not IEnumerable && type.Assembly != Own)
-            return NotRecorded;
+            return foreign(value);
 
         if (value is IEnumerable sequence)
         {
@@ -116,7 +133,7 @@ public static class AuditCriteria
             {
                 if (items.Count == MaxItems)
                     break;
-                items.Add(Walk(item, redactor, depth + 1));
+                items.Add(Walk(item, redactor, depth + 1, foreign));
             }
             return items;
         }
@@ -143,7 +160,7 @@ public static class AuditCriteria
             var redact = property.GetCustomAttribute<AuditRedactAttribute>(inherit: true)
                 ?? (MaskedByName(property) ? UnmarkedIdentifier : null);
             result[property.Name] = redact is null
-                ? Walk(propertyValue, redactor, depth + 1)
+                ? Walk(propertyValue, redactor, depth + 1, foreign)
                 : redactor(redact, propertyValue);
         }
 
@@ -178,7 +195,32 @@ public static class AuditCriteria
         };
         if (redact.Mask == AuditMask.Token && !string.IsNullOrWhiteSpace(text))
             return tokenizer.Tokenize(redact.Identifier, text) ?? Provided;
+        if (redact.Mask == AuditMask.FreeText && value is string typed)
+            return ScrubFreeText(typed.Length > MaxStringLength ? typed[..MaxStringLength] + "…" : typed, tokenizer);
 
         return Provided;
     }
+
+    /// <summary>
+    /// Typed search text with every SSN-shaped and phone-shaped run replaced by its token (<see cref="AuditMask.FreeText"/>).
+    /// SSN shapes go first, so a bare nine-digit run is an SSN even where it might be a record number.
+    /// </summary>
+    public static string ScrubFreeText(string text, IAuditIdentifierTokenizer tokenizer) =>
+        // One pass, so a token put in for one run is never read as another.
+        IdentifierShape().Replace(text, m =>
+        {
+            var digits = string.Concat(m.Value.Where(char.IsAsciiDigit));
+            var (kind, label) = m.Groups["ssn"].Success
+                ? (AuditIdentifier.SocialSecurityNumber, "SSN")
+                : (AuditIdentifier.Phone, "PHONE");
+            if (kind == AuditIdentifier.Phone && digits.Length == 11)
+                digits = digits[1..];
+            return tokenizer.Tokenize(kind, digits) is { } token ? $"[{label}:{token}]" : $"[{label}]";
+        });
+
+    // An SSN (3-2-4 with dashes or spaces, or nine bare digits) is tried before a phone number at each place.
+    [GeneratedRegex(
+        @"(?<!\d)(?:(?<ssn>\d{3}[- ]\d{2}[- ]\d{4}|\d{9})|(?<phone>(?:\+?1[-. ]?)?(?:\(\d{3}\)|\d{3})[-. ]?\d{3}[-. ]?\d{4}))(?!\d)",
+        RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture)]
+    private static partial Regex IdentifierShape();
 }
