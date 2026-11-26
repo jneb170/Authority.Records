@@ -5,23 +5,33 @@ using Modules.Records.Application.Charges.Queries.GetChargesByIncident;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
+using Modules.Records.Application.Incidents.Commands.ArchiveIncident;
+using Modules.Records.Application.Incidents.Commands.CloseIncident;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
+using Modules.Records.Application.Incidents.Commands.OpenIncident;
 using Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock;
 using Modules.Records.Application.Incidents.Commands.RenewIncidentLock;
+using Modules.Records.Application.Incidents.Commands.ReopenIncident;
+using Modules.Records.Application.Incidents.Commands.RestoreIncident;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
+using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
+using Modules.Records.Application.Incidents.Commands.TakeOverIncidentLock;
+using Modules.Records.Application.Incidents.Commands.VoidIncident;
+using Modules.Records.Application.Incidents.Queries.FindPossibleDuplicateIncidents;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber;
+using Modules.Records.Application.Incidents.Queries.GetIncidentReadiness;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 using Modules.Records.Application.Incidents.Queries.SearchIncidents;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
 using Modules.Records.Domain.Common;
-using Modules.Records.Domain.Common.Exceptions;
 
 namespace Modules.Records.UI.Api;
 
 /// <summary>
-/// Incidents over HTTP: list and search, read, create, edit under the record lock, and narratives. Each endpoint
+/// Incidents over HTTP: list and search, read, create, edit under the record lock, the lifecycle (open, close,
+/// archive, void, reopen), delete and restore, the readiness and possible-duplicate checks, and narratives. Each endpoint
 /// sends the MediatR request the incident pages send (see <c>IncidentService</c> and <c>NarrativeService</c>), so
 /// permissions, validation, the demo quota, lock ownership and lifecycle rules are the server's, not the
 /// endpoint's. The tenant query filters decide what exists: another agency's incident is a 404.
@@ -29,7 +39,11 @@ namespace Modules.Records.UI.Api;
 /// <remarks>
 /// Editing follows the page: acquire the lock, save (renewing the lock while the edit takes longer than the agency's
 /// lock timeout, 10 minutes by default), then release it. A save without the lock, or while another user holds it,
-/// is a 409 that names the holder.
+/// is a 409 that names the holder (and says whether the agency lets the caller take the lock over); a save refused
+/// because the caller's own lock was taken over says who took it and why.
+/// <para>A deleted incident still opens, read-only, with <c>isDeleted</c> set, as on the incident page: the read
+/// model keeps it. Every change to the incident but restore is refused, and its narratives are not edited (they may
+/// still be deleted or restored, by those who may edit incidents).</para>
 /// </remarks>
 public static class IncidentApiEndpoints
 {
@@ -43,26 +57,59 @@ public static class IncidentApiEndpoints
             .WithSummary("One page of the incidents whose record number, incident number, description, CFS or local number contain q, newest first")
             .WithDescription($"An empty q lists the agency's newest incidents; q is at most {SearchIncidentsQueryValidator.MaxTermLength} characters. pageSize defaults to {ListPaging.DefaultPageSize}; "
                 + $"over {ListPaging.MaxPageSize} is a 400. Archived reports are included, so hiddenArchivedCount is always 0.");
+        incidents.MapGet("/deleted", ListDeletedAsync)
+            .WithSummary("One page of the agency's deleted incidents, filtered and sorted as the list, for finding one to restore");
+        incidents.MapPost("/possible-duplicates", FindPossibleDuplicatesAsync)
+            .WithSummary("Incidents that may be a report of the same call: the same CFS number, or the same location close in time")
+            .WithDescription($"The check the incident pages run while a report is written (roadmap 2.7). Nothing is saved. "
+                + $"At most {FindPossibleDuplicateIncidentsQuery.MaxResults} incidents, the closest first.");
         incidents.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<IncidentDto>()
-            .WithSummary("One incident");
+            .WithSummary("One incident. A deleted incident still opens, read-only, with isDeleted set");
+        incidents.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync).Produces<IncidentDto>()
+            .WithSummary("One incident, by its record number (the number in the incident pages' addresses)");
         incidents.MapPost("/", CreateAsync).Produces<IncidentDto>(StatusCodes.Status201Created)
-            .WithSummary("Create a draft incident");
+            .WithSummary("Create a draft incident")
+            .WithDescription("201 with the record; or with only { recordNumber } when your roles may create but not read it.");
         incidents.MapPut("/{id:guid}", SaveAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Save the incident's fields and charge links (requires the lock)");
+        incidents.MapDelete("/{id:guid}", DeleteAsync).Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Delete the incident (it can be restored)");
+        incidents.MapPost("/{id:guid}/restore", RestoreAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Restore a deleted incident");
 
-        incidents.MapPost("/{id:guid}/lock", AcquireLockAsync)
+        incidents.MapGet("/{id:guid}/readiness", GetReadinessAsync)
+            .WithSummary("What the incident still needs before it can be opened or closed, under the agency's required-fields setting");
+        incidents.MapPost("/{id:guid}/open", OpenAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Open a draft incident");
+        incidents.MapPost("/{id:guid}/close", CloseAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Close the incident")
+            .WithDescription("Refused (422) while the incident's arrests or citations are not ready, as on the page; there is no override.");
+        incidents.MapPost("/{id:guid}/archive", ArchiveAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Archive a closed incident");
+        incidents.MapPost("/{id:guid}/void", VoidAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Void the incident, with the reason");
+        incidents.MapPost("/{id:guid}/reopen", ReopenAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Reopen a closed incident, with the reason");
+
+        incidents.MapPost("/{id:guid}/lock", AcquireLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Acquire the incident's edit lock");
-        incidents.MapPost("/{id:guid}/lock/renew", RenewLockAsync)
+        incidents.MapPost("/{id:guid}/lock/renew", RenewLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Renew the edit lock you hold");
-        incidents.MapDelete("/{id:guid}/lock", ReleaseLockAsync)
+        incidents.MapDelete("/{id:guid}/lock", ReleaseLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Release the edit lock you hold");
+        incidents.MapPost("/{id:guid}/lock/take-over", TakeOverLockAsync).Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Take over another user's live lock on the incident, with the reason")
+            .WithDescription("Allowed where the agency's lock takeover setting includes one of your roles and you may edit incidents. "
+                + "The former holder's next save is refused and told who took the lock and why.");
 
-        incidents.MapGet("/{id:guid}/narratives", ListNarrativesAsync)
+        incidents.MapGet("/{id:guid}/narratives", ListNarrativesAsync).Produces<IReadOnlyList<NarrativeDto>>()
             .WithSummary("The incident's narratives, in display order");
-        incidents.MapPost("/{id:guid}/narratives", AddNarrativeAsync)
-            .WithSummary("Add a narrative (or a supplement) to the incident");
+        incidents.MapPost("/{id:guid}/narratives", AddNarrativeAsync).Produces<NarrativeDto>(StatusCodes.Status201Created)
+            .WithSummary("Add a narrative (or a supplement) to the incident")
+            .WithDescription("201 with the narrative; or with only { recordNumber } when your roles may add narratives but not read them. "
+                + "A supplement is written by the case's primary investigator or a supervisor.");
 
-        incidents.MapGet("/{id:guid}/charges", ListChargesAsync)
+        incidents.MapGet("/{id:guid}/charges", ListChargesAsync).Produces<IReadOnlyList<RecordChargeDto>>()
             .WithSummary("The charges linked to the incident");
 
         return incidents;
@@ -89,6 +136,26 @@ public static class IncidentApiEndpoints
             ? TypedResults.Ok(incident)
             : ApiProblems.NotFound("incident");
 
+    private static async Task<IResult> GetByRecordNumberAsync(long recordNumber, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetIncidentByRecordNumberQuery(recordNumber), ct) is { } incident
+            ? TypedResults.Ok(incident)
+            : ApiProblems.NotFound("incident");
+
+    private static Task<IncidentsPage> ListDeletedAsync([AsParameters] IncidentListParameters parameters, ISender sender, CancellationToken ct) =>
+        sender.Send(new GetDeletedIncidentsPageQuery(
+            new IncidentListFilter(parameters.IncidentNum, parameters.Status, parameters.CreatedFrom, parameters.CreatedTo),
+            parameters.Sort ?? IncidentListSortFields.Created,
+            parameters.Descending ?? true,
+            parameters.Page ?? 1,
+            parameters.PageSize ?? ListPaging.DefaultPageSize), ct);
+
+    private static Task<IReadOnlyList<PossibleDuplicateIncidentDto>> FindPossibleDuplicatesAsync(
+        PossibleDuplicateIncidentsRequest request, ISender sender, CancellationToken ct) =>
+        sender.Send(request.ToQuery(), ct);
+
+    private static Task<IncidentReadinessDto> GetReadinessAsync(Guid id, ISender sender, CancellationToken ct) =>
+        sender.Send(new GetIncidentReadinessQuery(id), ct);
+
     private static async Task<IResult> CreateAsync(CreateIncidentRequest request, ISender sender, LinkGenerator links, HttpContext http, CancellationToken ct)
     {
         var recordNumber = await sender.Send(new CreateIncidentCommand(request.ToDetails()), ct);
@@ -100,40 +167,55 @@ public static class IncidentApiEndpoints
             : TypedResults.Created(links.GetPathByName(http, GetRouteName, new { id = incident.Id }), incident);
     }
 
-    private static async Task<IResult> SaveAsync(Guid id, UpdateIncidentRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct)
-    {
-        try
-        {
-            await sender.Send(new SaveIncidentPageCommand(
-                id,
-                request.ToDetails(),
-                request.LocationId,
-                request.OccurredOn?.UtcDateTime,
-                request.ChargeIdsToAdd,
-                request.ChargeIdsToRemove,
-                request.OccurredOnTimeZoneId), ct);
-        }
-        catch (DomainException ex) when (ApiProblems.IsLockConflict(ex))
-        {
-            return await ApiRecordWrites.LockConflictAsync(ex, Locked(id, sender), users, user, ct);
-        }
+    private static Task<IResult> SaveAsync(Guid id, UpdateIncidentRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ChangeAsync(new SaveIncidentPageCommand(
+            id,
+            request.ToDetails(),
+            request.LocationId,
+            request.OccurredOn?.UtcDateTime,
+            request.ChargeIdsToAdd,
+            request.ChargeIdsToRemove,
+            request.OccurredOnTimeZoneId), id, sender, users, user, ct);
 
-        // Saved. A role that may write but not read gets 204 rather than a 403 for a change that was made.
-        return await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetIncidentByIdQuery(id), ct)) is { } saved
-            ? TypedResults.Ok(saved)
-            : TypedResults.NoContent();
-    }
+    private static Task<IResult> OpenAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ChangeAsync(new OpenIncidentCommand(id), id, sender, users, user, ct);
+
+    // Force stays false: no page closes past the arrest and citation checks, so neither does the API.
+    private static Task<IResult> CloseAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ChangeAsync(new CloseIncidentCommand(id, Force: false), id, sender, users, user, ct);
+
+    private static Task<IResult> ArchiveAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ChangeAsync(new ArchiveIncidentCommand(id), id, sender, users, user, ct);
+
+    private static Task<IResult> VoidAsync(Guid id, ReasonRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ChangeAsync(new VoidIncidentCommand(id, request.Reason ?? string.Empty), id, sender, users, user, ct);
+
+    private static Task<IResult> ReopenAsync(Guid id, ReasonRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ChangeAsync(new ReopenIncidentCommand(id, request.Reason ?? string.Empty), id, sender, users, user, ct);
+
+    private static Task<IResult> RestoreAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ChangeAsync(new RestoreIncidentCommand(id), id, sender, users, user, ct);
+
+    private static Task<IResult> DeleteAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.SendAsync(new SoftDeleteIncidentCommand(id), Locked(id, sender), sender, users, user, ct);
+
+    /// <summary>A change, then the incident read back (204 for a role that may change incidents but not read them).</summary>
+    private static Task<IResult> ChangeAsync(IRequest command, Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.ChangeAsync(command, Locked(id, sender), c => sender.Send(new GetIncidentByIdQuery(id), c), sender, users, user, ct);
 
     private static Task<IResult> AcquireLockAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        ApiRecordWrites.LockStepAsync(new AcquireIncidentLockCommand(id), Locked(id, sender), sender, users, user, ct);
+        ApiRecordWrites.SendAsync(new AcquireIncidentLockCommand(id), Locked(id, sender), sender, users, user, ct);
 
     private static Task<IResult> RenewLockAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        ApiRecordWrites.LockStepAsync(new RenewIncidentLockCommand(id), Locked(id, sender), sender, users, user, ct);
+        ApiRecordWrites.SendAsync(new RenewIncidentLockCommand(id), Locked(id, sender), sender, users, user, ct);
 
     private static Task<IResult> ReleaseLockAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        ApiRecordWrites.LockStepAsync(new ReleaseIncidentLockCommand(id), Locked(id, sender), sender, users, user, ct);
+        ApiRecordWrites.SendAsync(new ReleaseIncidentLockCommand(id), Locked(id, sender), sender, users, user, ct);
 
-    private static LockedRecord Locked(Guid id, ISender sender) => new("incident", async ct =>
+    private static Task<IResult> TakeOverLockAsync(Guid id, ReasonRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.SendAsync(new TakeOverIncidentLockCommand(id, request.Reason ?? string.Empty), Locked(id, sender), sender, users, user, ct);
+
+    private static LockedRecord Locked(Guid id, ISender sender) => new("incident", id, async ct =>
         await sender.Send(new GetIncidentByIdQuery(id), ct) is { } incident
             ? new LockState(incident.IsLocked, incident.LockedByUserId)
             : null);
@@ -152,12 +234,11 @@ public static class IncidentApiEndpoints
         var recordNumber = await sender.Send(new CreateNarrativeCommand(
             NarrativeOwnerTypes.Incident, id, request.Title ?? string.Empty, request.Content ?? string.Empty, request.AsSupplement), ct);
 
-        // The Location is the incident's narrative list; narratives have no route of their own yet.
+        // The Location is the narrative's own route when it can be read back, else the incident's narrative list.
         var narratives = await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, id), ct));
-        object body = narratives?.FirstOrDefault(n => n.RecordNumber == recordNumber) is { } narrative
-            ? narrative
-            : new CreatedRecordResponse(recordNumber);
-        return TypedResults.Created($"{ApiRoutes.V1}/incidents/{id}/narratives", body);
+        return narratives?.FirstOrDefault(n => n.RecordNumber == recordNumber) is { } narrative
+            ? TypedResults.Created($"{ApiRoutes.V1}/narratives/{narrative.Id}", narrative)
+            : TypedResults.Created($"{ApiRoutes.V1}/incidents/{id}/narratives", new CreatedRecordResponse(recordNumber));
     }
 
     private static async Task<IResult> ListChargesAsync(Guid id, ISender sender, CancellationToken ct)

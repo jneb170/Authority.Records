@@ -12,7 +12,8 @@ public sealed class SaveIncidentPageCommandValidator : AbstractValidator<SaveInc
             .NotEmpty().WithMessage("Incident is required.");
 
         RuleFor(x => x.Details)
-            .NotNull().WithMessage("Incident details are required.");
+            .NotNull().WithMessage("Incident details are required.")
+            .SetValidator(new IncidentDetailsValidator());
 
         RuleFor(x => x.ChargeIdsToAdd)
             .Must(ids => ids is null || ids.All(id => id != Guid.Empty))

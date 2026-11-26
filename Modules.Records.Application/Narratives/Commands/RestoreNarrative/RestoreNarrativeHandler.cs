@@ -10,11 +10,13 @@ public sealed class RestoreNarrativeHandler : IRequestHandler<RestoreNarrativeCo
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
 
-    public RestoreNarrativeHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public RestoreNarrativeHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
     {
         _dbContext      = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser    = currentUser;
     }
 
     public async Task Handle(RestoreNarrativeCommand request, CancellationToken cancellationToken)
@@ -29,7 +31,8 @@ public sealed class RestoreNarrativeHandler : IRequestHandler<RestoreNarrativeCo
             ?? throw new InvalidOperationException("Narrative record not found.");
 
         await AgencyRecordAccess.EnsureCanAccessNarrativeAsync(_dbContext, narrative.Id, cancellationToken);
-        await IncidentNarrativeGuard.EnsureCanChangeAsync(_dbContext, narrative.Id, cancellationToken);
+        await IncidentNarrativeGuard.EnsureCanChangeAsync(
+            _dbContext, _currentUser, _tenantProvider.GetUserId(), narrative.Id, narrative.CreatedBy, NarrativeChange.Remove, cancellationToken);
 
         narrative.Restore(_tenantProvider.GetUserId());
 

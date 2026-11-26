@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Incidents.Queries.FindPossibleDuplicateIncidents;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.Commands.UpdateLocationDetails;
 using Modules.Records.Application.Names.Commands.CreateName;
@@ -299,6 +300,43 @@ public sealed record LocationRequest(
         StateId, CountryId, Zip, AptSuite,
         Coordinates, CommonPlaceName, Comments, Address);
 }
+
+/// <summary>
+/// The reason a change needs: voiding or reopening an incident, taking over another user's lock. The rules for it
+/// (required, its length) are the command's validator's.
+/// </summary>
+public sealed record ReasonRequest(string? Reason);
+
+/// <summary>
+/// Sent with a 409 when the caller's own lock was taken over (issue #127): who took it, when, and the reason they
+/// gave. Changes the caller made since their last save were not saved.
+/// </summary>
+public sealed record LockTakenOverResponse(Guid UserId, string? DisplayName, DateTimeOffset TakenAt, string Reason);
+
+/// <summary>
+/// The incident form as it stands, checked for a report of the same call before or while it is written (roadmap 2.7):
+/// the same CFS number, or the same location within the agency's <c>IncidentDuplicateWindowMinutes</c> of
+/// <see cref="OccurredOn"/>. Every field is optional; nothing is saved.
+/// </summary>
+/// <param name="OccurredOn">When the incident occurred, with its UTC offset (ISO 8601).</param>
+/// <param name="ExcludeIncidentId">The incident being edited, so it does not match itself.</param>
+public sealed record PossibleDuplicateIncidentsRequest(
+    string? CfsNumber = null,
+    Guid? LocationId = null,
+    DateTimeOffset? OccurredOn = null,
+    Guid? ExcludeIncidentId = null)
+{
+    public FindPossibleDuplicateIncidentsQuery ToQuery() => new(CfsNumber, LocationId, OccurredOn?.UtcDateTime, ExcludeIncidentId);
+}
+
+/// <summary>
+/// A save of a narrative's title and text, sent while holding its lock. Like the page's Save it replaces both: the
+/// title is required, and text left out is cleared.
+/// </summary>
+public sealed record UpdateNarrativeRequest(string? Title, string? Content);
+
+/// <summary>Whether a picklist must be filled in on the record pages that use it. A picklist with no setting is not required.</summary>
+public sealed record PicklistSettingResponse(string PicklistType, bool IsRequired);
 
 /// <summary>
 /// Reads a date-only field (<c>1990-05-01</c>) as that calendar date, whatever time or zone follows it: a client that sends back
