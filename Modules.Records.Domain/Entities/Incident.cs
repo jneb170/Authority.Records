@@ -107,17 +107,24 @@ public sealed partial class Incident
     /// Opens the report without review: the caller has checked that the agency needs no approval for incidents
     /// (roadmap 1.1). Where it does, the report is opened by <see cref="ApproveReport"/> instead.
     /// </summary>
+    /// <param name="lockTimeout">
+    /// The agency's lock timeout. Given, the incident is not opened while another user holds a live lock on it: the
+    /// page offers Open only to the user editing the report, and opening it under someone else's edit would lose it.
+    /// </param>
     public void Open(
         IModificationContext context,
-        ILifecyclePolicy<Incident> lifecyclePolicy)
+        ILifecyclePolicy<Incident> lifecyclePolicy,
+        TimeSpan? lockTimeout = null)
     {
         EnsureNotAwaitingReview("opened");
+        EnsureNotBeingEditedByAnother(context, lockTimeout, "opened");
         var wasDraft = Status == RecordStatus.Draft;
         ChangeStatus(RecordStatus.Open, context, lifecyclePolicy);
         if (wasDraft)
             ReviewStatus = ReviewStatuses.NotRequired;
     }
 
+    /// <param name="lockTimeout">As for <see cref="Open"/>: not closed while another user holds a live lock on it.</param>
     /// <param name="approvalRequiredNow">
     /// Whether the agency requires approval for incidents now (roadmap 1.1). While it does, a report that still
     /// awaits approval (reopened, returned, amended) can't close; <paramref name="force"/> never skips this. A
@@ -127,10 +134,26 @@ public sealed partial class Incident
         IModificationContext context,
         ILifecyclePolicy<Incident> lifecyclePolicy,
         bool force = false,
+        TimeSpan? lockTimeout = null,
         bool approvalRequiredNow = true)
     {
         EnsureReviewAllowsClose(approvalRequiredNow);
+        EnsureNotBeingEditedByAnother(context, lockTimeout, "closed");
         ChangeStatus(RecordStatus.Closed, context, lifecyclePolicy, force);
+    }
+
+    private void EnsureNotBeingEditedByAnother(IModificationContext context, TimeSpan? lockTimeout, string done)
+    {
+        if (lockTimeout is { } timeout &&
+            IsLocked &&
+            LockedByUserId != context.UserId &&
+            !context.CanOverrideLocks &&
+            LockExpirationStrategy.IsLockActive(this, timeout, Clock))
+        {
+            throw new DomainException(
+                "record.locked",
+                $"This incident is being edited by another user. It can't be {done} until they release it.");
+        }
     }
     public void Archive(
         IModificationContext context,

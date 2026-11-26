@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Services;
@@ -53,7 +54,8 @@ public sealed class CloseIncidentHandler : IRequestHandler<CloseIncidentCommand>
         // so turning approval off lets a reopened report close; force never skips it.
         var review = await Review.IncidentReviewSupport.GetPolicyAsync(
             _dbContext, incident.AgencyId, Domain.Common.ReportApprovalTypes.Incident, cancellationToken);
-        incident.Close(_modificationContext, _lifecyclePolicy, request.Force, review.ApprovalRequired);
+        var lockTimeout = await LockTimeoutResolver.ResolveAsync(_dbContext, incident.AgencyId, cancellationToken);
+        incident.Close(_modificationContext, _lifecyclePolicy, request.Force, lockTimeout, approvalRequiredNow: review.ApprovalRequired);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

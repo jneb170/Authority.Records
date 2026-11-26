@@ -84,7 +84,9 @@ public sealed class GetIncidentReviewHandler(
         var isAuthor = authors.Contains(me);
         var canWrite = currentUser.HasPermission(Permissions.IncidentWrite);
         var canApprove = currentUser.HasPermission(Permissions.IncidentApprove);
-        var mayReadComments = isAuthor || canApprove;
+        // Comments are for the people who must act on them: the report's authors, anyone who submitted one of its
+        // rounds (as "Returned to me" lists them) and reviewers.
+        var mayReadComments = isAuthor || canApprove || incident.Reviews.Any(r => r.SubmittedByUserId == me);
 
         var pending = incident.PendingReview;
         var live = !incident.IsDeleted && incident.Status is RecordStatus.Draft or RecordStatus.Open;

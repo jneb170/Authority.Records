@@ -412,6 +412,7 @@ public sealed class IncidentReviewFlowTests : IDisposable
     [InlineData("arrest link")]
     [InlineData("citation link")]
     [InlineData("person on the report")]
+    [InlineData("location on the report")]
     public async Task The_save_time_freeze_refuses_each_kind_of_child_write(string child)
     {
         var (incident, _) = await SubmittedAsync();
@@ -425,6 +426,10 @@ public sealed class IncidentReviewFlowTests : IDisposable
                 break;
             case "citation link":
                 db.IncidentCitationLinks.Add(new IncidentCitationLink(JurisdictionId, incident.Id, Guid.NewGuid(), Officer));
+                break;
+            case "location on the report":
+                db.LocationInvolvements.Add(new LocationInvolvement(JurisdictionId, AgencyA, InvolvementOwnerTypes.Incident, incident.Id,
+                    Guid.NewGuid(), Guid.NewGuid(), null, 1, Officer));
                 break;
             case "person on the report":
                 db.NameInvolvements.Add(new NameInvolvement(JurisdictionId, AgencyA, InvolvementOwnerTypes.Incident, incident.Id,
@@ -450,6 +455,26 @@ public sealed class IncidentReviewFlowTests : IDisposable
         var ex = await Assert.ThrowsAsync<DomainException>(() =>
             Send(new Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock.AcquireNarrativeLockCommand(narrativeId)));
         Assert.Equal("incident.review.pending", ex.Code);
+
+        ActAsSergeant(); // deleting a narrative is a supervisory act; frozen for a supervisor too
+        var deleted = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new Modules.Records.Application.Narratives.Commands.SoftDeleteNarrative.SoftDeleteNarrativeCommand(narrativeId)));
+        Assert.Equal("incident.review.pending", deleted.Code);
+    }
+
+    [Fact]
+    public async Task Someone_who_submitted_a_returned_report_reads_its_comments_on_the_report()
+    {
+        var incident = await CreateDraftAsync(Officer);
+        var clerk = Guid.NewGuid();
+        ActAs(clerk, AgencyA, RoleNames.Records);
+        var reviewId = await Send(new SubmitIncidentForReviewCommand(incident.Id));
+        ActAsSergeant();
+        await Send(new ReturnIncidentReportCommand(incident.Id, reviewId, "Add the victim's statement."));
+
+        ActAs(clerk, AgencyA, RoleNames.Records);
+        var review = await Send(new GetIncidentReviewQuery(incident.Id));
+        Assert.Equal("Add the victim's statement.", review.History.Single().Comments);
     }
 
     [Fact]

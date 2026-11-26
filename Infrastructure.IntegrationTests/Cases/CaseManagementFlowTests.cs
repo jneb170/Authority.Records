@@ -342,6 +342,14 @@ public sealed partial class CaseManagementFlowTests : IDisposable
         _actor.UserId = userId;
         _actor.AgencyId = agencyId;
         _actor.Roles = roles.ToHashSet();
+        _actor.Permissions = null;
+    }
+
+    /// <summary>Acts as a user whose role an agency has edited to hold exactly <paramref name="permissions"/>.</summary>
+    private void ActAsWithPermissions(Guid userId, Guid agencyId, IEnumerable<string> permissions, params string[] roles)
+    {
+        ActAs(userId, agencyId, roles);
+        _actor.Permissions = permissions.ToHashSet(StringComparer.Ordinal);
     }
 
     private AppDbContext CreateDb() => _provider.CreateScope().ServiceProvider.GetRequiredService<AppDbContext>();
@@ -369,6 +377,9 @@ public sealed partial class CaseManagementFlowTests : IDisposable
         public Guid UserId { get; set; }
         public Guid AgencyId { get; set; }
         public HashSet<string> Roles { get; set; } = [];
+
+        /// <summary>The permissions an edited role holds; null for the roles' defaults.</summary>
+        public HashSet<string>? Permissions { get; set; }
     }
 
     private sealed class ActorTenantProvider(Actor actor) : ITenantProvider
@@ -382,6 +393,8 @@ public sealed partial class CaseManagementFlowTests : IDisposable
     private sealed class ActorUserContext(Actor actor) : ICurrentUserContext
     {
         public bool IsInRole(string roleName) => actor.Roles.Contains(roleName);
+        public bool HasPermission(string permission) =>
+            actor.Permissions?.Contains(permission) ?? RolePermissions.IsGranted(permission, IsInRole);
         public bool IsDemoUser => false;
     }
 
