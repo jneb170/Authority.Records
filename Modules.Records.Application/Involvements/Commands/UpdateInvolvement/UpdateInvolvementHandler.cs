@@ -60,10 +60,10 @@ public sealed class UpdateInvolvementHandler : IRequestHandler<UpdateInvolvement
     private async Task EnsurePropertyChangeAsync(
         InvolvementLink involvement, UpdateInvolvementCommand request, CancellationToken cancellationToken)
     {
-        var current = await PropertyReportRules.RoleValueAsync(_dbContext, involvement.RoleId, cancellationToken);
+        var current = await PropertyReportRules.RoleValueAsync(_dbContext, involvement.AgencyId, involvement.RoleId, cancellationToken);
         var next = request.RoleId == involvement.RoleId
             ? current
-            : await PropertyReportRules.RoleValueAsync(_dbContext, request.RoleId, cancellationToken);
+            : await PropertyReportRules.RoleValueAsync(_dbContext, involvement.AgencyId, request.RoleId, cancellationToken);
 
         PropertyReportRules.EnsureItemRole(next);
         if (PropertyInvolvementRoles.IsStolen(current) && PropertyInvolvementRoles.IsRecovered(next))

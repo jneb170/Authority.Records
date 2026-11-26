@@ -14,7 +14,11 @@ namespace Modules.Records.Application.Involvements.Commands.UpdatePropertyInvolv
 /// role and date change through <c>UpdateInvolvementCommand</c>.
 /// </summary>
 [RequiresPermission(Permissions.RecordsWrite)]
-public sealed record UpdatePropertyInvolvementCommand(Guid InvolvementId, ReportPropertyFactsInput Facts) : IRequest;
+public sealed record UpdatePropertyInvolvementCommand(Guid InvolvementId, ReportPropertyFactsInput Facts) : IRequest
+{
+    // The remarks and value stay out of logs.
+    public override string ToString() => $"{nameof(UpdatePropertyInvolvementCommand)} {{ InvolvementId = {InvolvementId} }}";
+}
 
 public sealed class UpdatePropertyInvolvementCommandValidator : AbstractValidator<UpdatePropertyInvolvementCommand>
 {
@@ -44,15 +48,19 @@ public sealed class UpdatePropertyInvolvementHandler : IRequestHandler<UpdatePro
             .FirstOrDefaultAsync(x => x.Id == request.InvolvementId, cancellationToken)
             ?? throw new InvalidOperationException("The property is not on this report.");
 
-        var roleValue = await PropertyReportRules.RoleValueAsync(_dbContext, involvement.RoleId, cancellationToken);
+        var roleValue = await PropertyReportRules.RoleValueAsync(_dbContext, involvement.AgencyId, involvement.RoleId, cancellationToken);
         await PropertyReportRules.EnsureReportMayChangeAsync(
             _dbContext, involvement.OwnerType, involvement.OwnerId, roleValue, refreshingCopy: false, cancellationToken);
 
+        // Only the description code, which the report's copy already holds: the agency filter is
+        // lifted too, so the report stays saveable if the item was made one that cannot be told
+        // apart by its agency in the moment this report linked it.
         var descriptionCode = await _dbContext.PropertyItems
-            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
             .Where(p => p.Id == involvement.PropertyItemId)
             .Select(p => p.PropertyDescriptionCode)
-            .FirstAsync(cancellationToken);
+            .FirstOrDefaultAsync(cancellationToken)
+            ?? throw new InvalidOperationException("The property item is not in the index.");
 
         var facts = await PropertyReportRules.ResolveFactsAsync(
             _dbContext, involvement.AgencyId, request.Facts, cancellationToken, current: involvement);

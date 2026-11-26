@@ -22,7 +22,12 @@ public sealed record LinkPropertyInvolvementCommand(
     Guid PropertyItemId,
     Guid RoleId,
     DateTime? InvolvedOn,
-    ReportPropertyFactsInput? Facts = null) : IRequest<Guid>;
+    ReportPropertyFactsInput? Facts = null) : IRequest<Guid>
+{
+    // The remarks and value stay out of logs.
+    public override string ToString() =>
+        $"{nameof(LinkPropertyInvolvementCommand)} {{ OwnerType = {OwnerType}, OwnerId = {OwnerId}, PropertyItemId = {PropertyItemId}, RoleId = {RoleId} }}";
+}
 
 public sealed class LinkPropertyInvolvementCommandValidator : AbstractValidator<LinkPropertyInvolvementCommand>
 {
@@ -60,7 +65,7 @@ public sealed class LinkPropertyInvolvementHandler : IRequestHandler<LinkPropert
             ?? throw new InvalidOperationException("Property item not found.");
 
         await InvolvementRules.EnsureRoleAsync(_dbContext, MasterIndexTypes.Property, agencyId, request.RoleId, cancellationToken);
-        var roleValue = await PropertyReportRules.RoleValueAsync(_dbContext, request.RoleId, cancellationToken);
+        var roleValue = await PropertyReportRules.RoleValueAsync(_dbContext, agencyId, request.RoleId, cancellationToken);
         PropertyReportRules.EnsureItemRole(roleValue);
         await PropertyReportRules.EnsureReportMayChangeAsync(
             _dbContext, request.OwnerType, request.OwnerId, roleValue, refreshingCopy: false, cancellationToken);

@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 
@@ -59,7 +60,8 @@ public sealed class GetReportPropertyHandler : IRequestHandler<GetReportProperty
 
     public async Task<IReadOnlyList<ReportPropertyDto>?> Handle(GetReportPropertyQuery request, CancellationToken cancellationToken)
     {
-        if (!await OwnerVisibleAsync(request.OwnerType, request.OwnerId, cancellationToken))
+        // The same owner check as the report's persons, so a later permission on the owner type applies to both.
+        if (!await AgencyRecordAccess.CanAccessOwnerAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken))
             return null;
 
         var involvements = await _dbContext.PropertyInvolvements
@@ -96,12 +98,4 @@ public sealed class GetReportPropertyHandler : IRequestHandler<GetReportProperty
             })
             .ToList();
     }
-
-    private Task<bool> OwnerVisibleAsync(string ownerType, Guid ownerId, CancellationToken cancellationToken) => ownerType switch
-    {
-        InvolvementOwnerTypes.Incident => _dbContext.Incidents.AsNoTracking().AnyAsync(x => x.Id == ownerId, cancellationToken),
-        InvolvementOwnerTypes.Arrest => _dbContext.Arrests.AsNoTracking().AnyAsync(x => x.Id == ownerId, cancellationToken),
-        InvolvementOwnerTypes.Citation => _dbContext.Citations.AsNoTracking().AnyAsync(x => x.Id == ownerId, cancellationToken),
-        _ => Task.FromResult(false)
-    };
 }

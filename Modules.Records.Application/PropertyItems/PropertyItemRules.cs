@@ -121,7 +121,7 @@ internal static class PropertyItemRules
                 .ToListAsync(cancellationToken);
             if (reports.Count > 1 || reports.Any(r => r.AgencyId != item.AgencyId))
                 throw new InvalidOperationException(
-                    "This item is on more than one report, so it can be told apart and stays in the shared index.");
+                    "This item is on another report, so it can be told apart and stays in the shared index.");
         }
 
         if (item.IsDrugs && next.PropertyDescriptionCode?.Trim() != NibrsCodes.PropertyDrugs

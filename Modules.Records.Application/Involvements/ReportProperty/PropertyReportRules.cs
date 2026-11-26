@@ -18,10 +18,13 @@ namespace Modules.Records.Application.Involvements.ReportProperty;
 /// </summary>
 internal static class PropertyReportRules
 {
-    /// <summary>The role's picklist value: its NIBRS DE 14 code for an official role.</summary>
-    public static async Task<string> RoleValueAsync(IApplicationDbContext db, Guid roleId, CancellationToken cancellationToken) =>
+    /// <summary>
+    /// The role's picklist value (its NIBRS DE 14 code for an official role), read only from the
+    /// report's agency's picklist, so another agency's role id is refused before anything reads it.
+    /// </summary>
+    public static async Task<string> RoleValueAsync(IApplicationDbContext db, Guid agencyId, Guid roleId, CancellationToken cancellationToken) =>
         await db.PicklistItems.AsNoTracking()
-            .Where(p => p.Id == roleId && p.PicklistType == PicklistTypes.PropertyInvolvementRole)
+            .Where(p => p.Id == roleId && p.AgencyId == agencyId && p.PicklistType == PicklistTypes.PropertyInvolvementRole)
             .Select(p => p.Value)
             .FirstOrDefaultAsync(cancellationToken)
         ?? throw new InvalidOperationException("The role is not an active involvement role for this index.");

@@ -293,10 +293,29 @@ public sealed class PropertyOnReportsFlowTests : MasterIndexHarness
         var laptop = await ItemAsync(Laptop());
         var stolen = await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, incident, laptop, await Role("7"), null));
 
+        var drugs = await ItemAsync(Drugs());
+        var roleOfA = await Role("7");
+
         ActAs(UserB, AgencyB);
         Assert.Null(await Send(new GetReportPropertyQuery(InvolvementOwnerTypes.Incident, incident)));
         await Assert.ThrowsAsync<InvalidOperationException>(async () => await Send(new UpdatePropertyInvolvementCommand(stolen, new ReportPropertyFactsInput { Value = 1 })));
         await Assert.ThrowsAsync<InvalidOperationException>(async () => await Send(new UnlinkInvolvementCommand(MasterIndexTypes.Property, stolen)));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await Send(new RefreshReportPropertyCommand(stolen)));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await Send(new UpdateInvolvementCommand(
+            MasterIndexTypes.Property, stolen, await Role("6"), null)));
+
+        // B cannot put property on A's report, nor A's item that cannot be told apart on its own,
+        // nor use A's role on its own report.
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await Send(new LinkPropertyInvolvementCommand(
+            InvolvementOwnerTypes.Incident, incident, laptop, await Role("7"), null)));
+        var incidentOfB = await CreateIncidentAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await Send(new LinkPropertyInvolvementCommand(
+            InvolvementOwnerTypes.Incident, incidentOfB, drugs, await Role("6"), null)));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await Send(new LinkPropertyInvolvementCommand(
+            InvolvementOwnerTypes.Incident, incidentOfB, laptop, roleOfA, null)));
+
+        ActAs(UserA, AgencyA);
+        Assert.Single((await Send(new GetReportPropertyQuery(InvolvementOwnerTypes.Incident, incident)))!);
     }
 
     [Fact]
@@ -381,12 +400,18 @@ public sealed class PropertyOnReportsFlowTests : MasterIndexHarness
         var stolen = await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, incident, laptop, await Role("7"), null,
             new ReportPropertyFactsInput { Remarks = "Taken from the blue backpack", Value = 1800 }));
 
+        await Send(new UpdatePropertyInvolvementCommand(stolen, new ReportPropertyFactsInput { Remarks = "Left in the red car", Value = 1900 }));
+
         await using var db = CreateDb();
         var payloads = await db.OutboxMessages.Where(o => o.AggregateId == stolen).Select(o => o.Content).ToListAsync();
         Assert.NotEmpty(payloads);
+        var audit = await db.AuditLogReadModels.Where(a => a.AggregateId == stolen).Select(a => a.Payload).ToListAsync();
+        Assert.NotEmpty(audit);
+        payloads.AddRange(audit.Where(a => a is not null)!);
         Assert.All(payloads, p =>
         {
             Assert.DoesNotContain("backpack", p);
+            Assert.DoesNotContain("red car", p);
             Assert.DoesNotContain("C02XK1234", p);
         });
     }
