@@ -1,0 +1,28 @@
+// The Names screens' routes. The search's filters, sort and page are search parameters, so a search can be
+// bookmarked, shared and restored with Back. No identifier (SSN, licence) is ever a search parameter: the URL is
+// kept in browser history and proxy logs.
+import { createRoute } from '@tanstack/react-router';
+import { signedInRoute } from '../../routes/base';
+import { NameListScreen } from './NameListScreen';
+import { NameScreen } from './NameScreen';
+import { nameListSearch, withDefaults } from './listSearch';
+
+const list = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/names',
+  validateSearch: nameListSearch,
+  component: function NameListRoute() {
+    return <NameListScreen params={withDefaults(list.useSearch())} />;
+  },
+});
+
+const detail = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/names/$nameId',
+  component: function NameRoute() {
+    const { nameId } = detail.useParams();
+    return <NameScreen id={nameId} />;
+  },
+});
+
+export const nameRoutes = [list, detail] as const;

@@ -13,19 +13,20 @@ incident screens (`web/src/features/incidents/`) are the pattern; this item copi
 
 Keep this list current. A restarted session picks up from the first unchecked line.
 
-- [ ] **PR 1. This specification** (no code). Attacked by a fresh agent on 2026-11-26;
-  its 12 findings are folded in.
-- [ ] **PR 2. Search and profile (read)**, after #241 (API slice A) merges and the name
-  routes have response schemas (gap 10). `web/src/features/names/`: the search-first list
+- [x] **PR 1. This specification** (#251, merged 2026-11-26). Attacked by a fresh agent
+  on 2026-11-26; its 12 findings are folded in.
+- [ ] **PR 2. Search and profile (read)**. Built before #241 merged: the profile read is
+  cast to the generated `NameDto` until the route declares it (gap 10), and stored picklist
+  values are labelled from the agency's list until `GET /picklist-items` is on `master`. `web/src/features/names/`: the search-first list
   (`/app/names`) and the read-only profile (`/app/names/$nameId`); picklist labels; the
   navigation entry moves to `to: '/names'`; `nameWrite` and `nameDelete` in
-  `web/src/auth/permissions.ts`; picklist labels through `GET /lookups/picklist-items`
-  (from #241); Vitest, Playwright, the axe crawl.
-- [ ] **PR 3. Edit under the lock.** Modify, Save and Release on the profile; the SSN
+  `web/src/auth/permissions.ts`; Vitest, Playwright, the axe crawl.
+- [ ] **PR 3. Edit under the lock** (built; follows PR 2). Modify, Save and Release on the profile; the SSN
   "replace" field; Person/Business switch; the possible-duplicate review on save
   (409 `name.possible-duplicate` and `name.duplicate-blocked`); delete once
   `DELETE /api/v1/names/{id}` is on `master` (API slice A, #241).
-- [ ] **PR 4. Create with search before create.** `/app/names/new`: the live
+- [ ] **PR 4. Create with search before create** (built; waits for
+  `CreateNameResponse` in the OpenAPI document, gap 10). `/app/names/new`: the live
   possible-matches panel (`POST /api/v1/names/matches`), the duplicate review on submit,
   the "linked to an existing record" answer; "New name" from a search carries the search
   into the form. Needs `CreateNameResponse` in the OpenAPI document (see
@@ -74,7 +75,8 @@ Search-first (issue #211): the page opens on the search form, with the results b
   (`NameSearchCriteria`), so "Smith, John" finds nothing: the field's description says to
   type one name, and the screen does not split terms the server does not split (gap 13).
   Aliases are not searched, as on the Blazor list (gap 13).
-- **Refine** (always visible on desktop, a disclosure on phone width): type (All, Person,
+- **Refine** (a disclosure under the search box, "Refine", open by itself whenever a
+  refine filter is set, so the page stays search-first at every width): type (All, Person,
   Business), sex, race, hair, eye, date of birth from and to, **age from and to** (0 to
   120), height from and to (feet and inches), weight from and to (lb). Age is turned into a
   date-of-birth range exactly as the Blazor list does (min age sets "born on or before
@@ -134,12 +136,13 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
   Locations track has it, else the classic page; a 403 or 404 there affects that card only,
   saying "You cannot open this address" or "Address not found"); Record (created and updated, in the
   agency zone and clock). A business shows no person-only section.
-- **Picklist values** are shown by label, read by id through
-  `GET /lookups/picklist-items?ids=` (#241), which covers the whole jurisdiction and
-  inactive items, as the Blazor page reads them (`GetPicklistItemsByIdsQuery`). Names are
-  shared by every agency in the jurisdiction, and `GET /picklists/{type}` lists only the
-  caller's agency's active items, so it is used for the options of a select, never for a
-  stored value's label. A failed label read shows "Unknown value" for that field only.
+- **Picklist values** are shown by label. Names are shared by every agency in the
+  jurisdiction, and `GET /picklists/{type}` lists only the caller's agency's active items,
+  so a stored value may not be in it. Until `GET /picklist-items?ids=` (#241) is on
+  `master`, such a value shows "Not in your agency's list" (never blank, never hidden);
+  then labels are read by id, inactive and other agencies' items included, as the Blazor
+  page reads them (`GetPicklistItemsByIdsQuery`). The swap is local to
+  `web/src/features/names/picklists.ts`.
 - **Not yet in the API** (gaps 2 to 9): aliases, other dates of birth, identifiers, scars
   and tattoos, address history, emails, employers, description history, the mugshot
   gallery, proposed updates, merge history, linked records, relationships, print. One card
