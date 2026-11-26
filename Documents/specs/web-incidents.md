@@ -59,6 +59,7 @@ PRs 3 to 6 follow whichever endpoints merge first; the order above is the prefer
 | The case on an incident | 1.25 slice D | planned |
 | NIBRS view, administrative segment, clearance | 1.2 PR 6 (NIBRS track) | planned |
 | Submit, approve, return, amend, the frozen state | 1.1 PR 4 (Incidents track) | planned |
+| Whether the agency requires report approval (`ReportApprovalRequired`) | asked of the conductor on 2026-11-26: one field on `GET /agency/settings` (`ClientSettingsDto`) | not planned yet |
 
 ## Screens
 
@@ -267,6 +268,7 @@ way, this item leaves the hooks 1.1 needs, so it does not edit this item's compo
 
 | Question | Decision | Why |
 |---|---|---|
+| How the editor knows whether the agency requires approval, which a report's `reviewStatus` cannot say (a new draft is `NotSubmitted` either way) | One place, `review/approval.ts`, answers `required`, `off` or `unknown`. The API cannot say yet, so it answers `unknown`: the offers follow the recommended default (Open never on a draft, Close once approved or opened without review), the banners and the readiness heading say only what is true either way, and the classic view, which reads the setting, is one link away for opening a draft where review is off | Showing Open in every default agency would offer what the server refuses on every draft; hiding it where review is off is the smaller gap and has a way through. When `/agency/settings` carries the setting, `incidentApproval` reads it and nothing else changes (#282 review) |
 | Create page or the editor in a "new" state | A create screen with the first page of the report, handing over to the editor, which takes the lock | The API creates a draft without time, place or charges; one screen for both states would mix a record that does not exist with its lock |
 | Time, place and charges on create | Entered on create, saved by an unlocked `PUT` right after the `POST` (a Draft needs no lock) | Enter once |
 | A failure after the create | Never repeat the create; open the report, hand the values over in memory | Never create twice, never lose typed values, nothing in browser storage |

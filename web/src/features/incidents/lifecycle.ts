@@ -8,6 +8,7 @@
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, type CurrentUser } from '../../auth/session';
 import type { Incident } from './api';
+import { followsApproval, type ApprovalPolicy } from './review/approval';
 
 export type LifecycleActionId = 'open' | 'close' | 'archive' | 'reopen' | 'void' | 'delete' | 'restore';
 
@@ -118,13 +119,15 @@ const action = (id: LifecycleActionId): LifecycleAction => ({ id, request: id, .
 /**
  * The actions the bar offers for this record, user and mode, in the page's order. `editing` is whether this user holds
  * the lock and is editing; `heldByOther` is whether another user holds it, when the classic page offers no status
- * action (it shows the lock and the takeover instead).
+ * action (it shows the lock and the takeover instead). `approval` is whether the agency requires report approval
+ * (review/approval.ts).
  */
 export function lifecycleActions(
   incident: Incident,
   user: CurrentUser,
   editing: boolean,
   heldByOther = false,
+  approval: ApprovalPolicy = 'unknown',
 ): LifecycleAction[] {
   const may = (permission: string) => hasPermission(user, permission);
   if (incident.isDeleted) return may(Permissions.incidentDelete) ? [action('restore')] : [];
@@ -133,13 +136,20 @@ export function lifecycleActions(
   const list: LifecycleAction[] = [];
   const s = incident.status;
   // Report approval (1.1): where the agency requires it, a draft is opened by a reviewer's approval, never directly
-  // (OpenIncidentHandler refuses `incident.review.required`), and a report is closed only once approved. Nothing changes
-  // while it waits for review. The review actions themselves are the approval screens' (review/ReviewSlot.tsx).
+  // (OpenIncidentHandler refuses `incident.review.required` for every draft), and a report that awaits approval again
+  // (reopened, returned, amended) closes only once approved (Incident.Close). Where review is off, both follow the
+  // record's status alone. Nothing changes while a report waits for review, whatever the setting. The review actions
+  // themselves are the approval screens' (review/ReviewSlot.tsx).
   const review = incident.reviewStatus;
+  const reviewed = followsApproval(approval);
   if (review === 'Pending') editing = false;
   if (editing) {
-    if (s === 'Draft' && review === 'NotRequired' && may(Permissions.incidentWrite)) list.push(action('open'));
-    if (s === 'Open' && (review === 'NotRequired' || review === 'Approved') && may(Permissions.incidentWrite))
+    if (s === 'Draft' && !reviewed && may(Permissions.incidentWrite)) list.push(action('open'));
+    if (
+      s === 'Open' &&
+      (!reviewed || review === 'NotRequired' || review === 'Approved') &&
+      may(Permissions.incidentWrite)
+    )
       list.push(action('close'));
     if (s === 'Draft' && may(Permissions.incidentDelete)) list.push(action('delete'));
   } else {
@@ -148,4 +158,19 @@ export function lifecycleActions(
     if (['Open', 'Closed', 'Archived'].includes(s) && may(Permissions.incidentVoid)) list.push(action('void'));
   }
   return list;
+}
+
+/**
+ * What the readiness list checks the report for, in its heading ("Before you …"): the next step the bar or the review
+ * offers. Where the agency requires approval, the required fields are checked when the report is submitted for review;
+ * where the API cannot say whether it does, the heading names both steps.
+ */
+export function readinessStep(incident: Incident, approval: ApprovalPolicy = 'unknown'): string {
+  const own = incident.status === 'Draft' ? 'open' : 'close';
+  const settled =
+    approval === 'off' ||
+    (incident.status === 'Open' && (incident.reviewStatus === 'NotRequired' || incident.reviewStatus === 'Approved'));
+  if (settled) return `${own} this report`;
+  if (approval === 'required') return 'submit this report for review';
+  return `${own} this report or submit it for review`;
 }

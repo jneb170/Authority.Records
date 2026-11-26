@@ -81,7 +81,8 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   (GUIDs); client paths never contain a dot (the host's fallback is `{**path:nonfile}`).
 - **List state lives in the URL**: filters, sort, page and page size are search parameters validated by a Zod schema
   in which every value is optional and a bad value falls back to its default (`listSearch` and `withDefaults` in
-  `routes.tsx`). A list can be bookmarked, shared and restored with Back.
+  `web/src/features/incidents/listSearch.ts`, kept out of `routes.tsx` so the screen can type its search callbacks
+  without a circular import). A list can be bookmarked, shared and restored with Back.
 - **A filter form keeps its focus.** Do not key it on the URL's filters: every search would remount it and drop the
   keyboard focus to the page. Remount it only when the filters change from outside it (Back, Forward, a link), and
   after Clear put the focus back in the form (`formKey` and `filterKey` in

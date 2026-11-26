@@ -162,6 +162,7 @@ function StartReportForm({ settings }: { settings: AgencySettings }) {
   const duplicatesConfirmed = useRef(false);
   const [askDuplicates, setAskDuplicates] = useState(false);
   const inFlight = useRef(false);
+  const createRef = useRef<HTMLButtonElement>(null);
   const submit = handleSubmit(
     async (values) => {
       if (inFlight.current || busy || uncertain || noId !== undefined || leaving || destination) return;
@@ -383,6 +384,9 @@ function StartReportForm({ settings }: { settings: AgencySettings }) {
               <Button
                 onPress={() => {
                   duplicatesConfirmed.current = true;
+                  // This button leaves with the warning: hand the focus to Create first, so a refusal does not drop it
+                  // at the top of the page.
+                  createRef.current?.focus();
                   setAskDuplicates(false);
                   void submit();
                 }}
@@ -396,6 +400,7 @@ function StartReportForm({ settings }: { settings: AgencySettings }) {
         )}
         <div className={styles.formActions}>
           <Button
+            ref={createRef}
             type="submit"
             variant="primary"
             isDisabled={busy || uncertain || noId !== undefined || leaving || Boolean(destination)}
