@@ -201,6 +201,26 @@ internal static class AuditLogEntryFactory
                 $"Incident voided (was {voided.PreviousStatus}). Reason: {voided.Reason}");
         }
 
+        // Supervisor review (roadmap 1.1). No comments or notes: they stay on the report, for its authors and reviewers.
+        switch (domainEvent)
+        {
+            case IncidentReviewSubmittedDomainEvent submitted:
+                return new AuditLogMetadata("Information", "Incident", "ReviewSubmitted",
+                    $"Submitted for review (NIBRS: {submitted.NibrsErrorCount} errors, {submitted.NibrsWarningCount} warnings).");
+            case IncidentReviewWithdrawnDomainEvent withdrawn:
+                return new AuditLogMetadata("Information", "Incident", "ReviewWithdrawn",
+                    withdrawn.OnVoid ? "Submission for review withdrawn when the report was voided." : "Submission for review withdrawn.");
+            case IncidentReviewApprovedDomainEvent approved:
+                var what = approved.IsSelfApproval ? "Self-approved" : "Approved";
+                var opened = approved.OpenedReport ? " and opened" : string.Empty;
+                var nibrsNote = approved.NibrsErrorCount > 0 ? $" with {approved.NibrsErrorCount} NIBRS error(s)" : string.Empty;
+                return new AuditLogMetadata(approved.IsSelfApproval ? "Warning" : "Information", "Incident", "ReviewApproved",
+                    $"{what}{opened}{nibrsNote}.");
+            case IncidentReviewReturnedDomainEvent:
+                return new AuditLogMetadata("Information", "Incident", "ReviewReturned",
+                    "Returned to the author with comments.");
+        }
+
         // Settings changes name the key and both values, e.g. TimeZoneId (#125).
         if (domainEvent is AgencyConfigurationSetDomainEvent set)
         {

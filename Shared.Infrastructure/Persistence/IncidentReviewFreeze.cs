@@ -1,0 +1,212 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Primitives;
+using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.Audit;
+
+namespace Shared.Infrastructure.Persistence;
+
+/// <summary>
+/// The pending-review freeze and contributor tracking of roadmap 1.1, enforced once at save time ("The freeze
+/// and contributor tracking" in <c>Documents/specs/1.1-report-approval.md</c>). Most commands that change an
+/// incident's children never load the incident, so a check in each handler would leak; every save passes here.
+/// <list type="bullet">
+/// <item>A save that changes an incident report, or one of its children, while the report waits for review is
+/// refused (<c>incident.review.pending</c>), except the review transition itself.</item>
+/// <item>Each incident it touches in the review flow has its concurrency token moved, so a child write racing a
+/// submit fails on one side instead of slipping past it.</item>
+/// <item>The acting user is recorded as a contributor to each report whose content the save changes: the
+/// contributors since the last approval are among the report's authors, who may not decide its review.</item>
+/// </list>
+/// Exempt: saves with no signed-in user (backfills, rebuilds, lock cleanup) and the saves listed in
+/// <see cref="ReviewFreezeExemptions"/>. Linking an arrest or citation counts as a touch (frozen while pending)
+/// but not as a change to what the report says.
+/// </summary>
+internal static class IncidentReviewFreeze
+{
+    /// <summary>The child entity types mapped to an incident that this freeze covers. A test checks the EF model against it.</summary>
+    internal static readonly IReadOnlyList<Type> CoveredChildTypes =
+    [
+        typeof(IncidentOffense), typeof(IncidentVictim), typeof(IncidentOffender), typeof(IncidentReview),
+        typeof(IncidentChargeLink), typeof(IncidentArrestLink), typeof(IncidentCitationLink),
+        typeof(NameInvolvement), typeof(LocationInvolvement), typeof(NarrativeLink), typeof(Narrative),
+        typeof(IncidentContributor),
+    ];
+
+    private static readonly HashSet<Type> ReviewTransitionEvents =
+    [
+        typeof(IncidentReviewSubmittedDomainEvent), typeof(IncidentReviewApprovedDomainEvent),
+        typeof(IncidentReviewReturnedDomainEvent), typeof(IncidentReviewWithdrawnDomainEvent),
+    ];
+
+    private static readonly HashSet<Type> StatusChangeEvents =
+    [
+        typeof(LifecycleStatusChangedDomainEvent<Incident>), typeof(IncidentReopenedDomainEvent),
+        typeof(IncidentVoidedDomainEvent), typeof(IncidentSoftDeletedDomainEvent), typeof(IncidentRestoredDomainEvent),
+        typeof(LockAcquiredDomainEvent<Incident>), typeof(LockReleasedDomainEvent<Incident>), typeof(LockOverriddenDomainEvent<Incident>),
+    ];
+
+    /// <summary>The save only moves the report's status (and its lock), changing nothing it says.</summary>
+    private static bool IsStatusChangeOnly(Incident incident) =>
+        incident.DomainEvents.Count > 0 &&
+        incident.DomainEvents.Any(e => e is LifecycleStatusChangedDomainEvent<Incident> or IncidentReopenedDomainEvent
+                                       or IncidentVoidedDomainEvent or IncidentSoftDeletedDomainEvent or IncidentRestoredDomainEvent) &&
+        incident.DomainEvents.All(e => StatusChangeEvents.Contains(e.GetType()));
+
+    public static async Task ApplyAsync(AppDbContext db, Guid? actorUserId, string? exemption, CancellationToken cancellationToken)
+    {
+        if (actorUserId is not { } actor || exemption is not null)
+            return;
+
+        var content = new HashSet<Guid>();
+        var links = new HashSet<Guid>();
+        var transitions = new HashSet<Guid>();
+        var changedNarratives = new HashSet<Guid>();
+        var lockedNarratives = new HashSet<Guid>();
+
+        foreach (var entry in db.ChangeTracker.Entries()
+                     .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted))
+        {
+            switch (entry.Entity)
+            {
+                case Incident incident when entry.State != EntityState.Added:
+                    if (incident.DomainEvents.Any(e => ReviewTransitionEvents.Contains(e.GetType())))
+                        transitions.Add(incident.Id);
+                    else if (IsStatusChangeOnly(incident))
+                        // Closing, reopening, archiving, voiding or deleting the report is a supervisory act, not
+                        // authorship: still frozen while pending (the aggregate refuses it first), but the actor
+                        // doesn't become an author who may not approve.
+                        links.Add(incident.Id);
+                    else if (!AuditInterceptor.IsLockOnlyChange(db.Entry<AggregateRoot>(incident)))
+                        content.Add(incident.Id);
+                    break;
+
+                case IncidentOffense or IncidentVictim or IncidentOffender:
+                    content.Add((Guid)entry.Property(nameof(IncidentOffense.IncidentId)).CurrentValue!);
+                    break;
+
+                case IncidentChargeLink charge:
+                    content.Add(charge.IncidentId);
+                    break;
+
+                case IncidentArrestLink arrestLink:
+                    links.Add(arrestLink.IncidentId);
+                    break;
+
+                case IncidentCitationLink citationLink:
+                    links.Add(citationLink.IncidentId);
+                    break;
+
+                case Arrest when entry.State == EntityState.Modified:
+                    // The arrest page's primary incident is a link to that incident, old and new.
+                    var primary = entry.Property(nameof(Arrest.PrimaryIncidentId));
+                    if (primary.IsModified)
+                    {
+                        if (primary.OriginalValue is Guid before) links.Add(before);
+                        if (primary.CurrentValue is Guid after) links.Add(after);
+                    }
+                    break;
+
+                case InvolvementLink involvement when involvement.OwnerType == InvolvementOwnerTypes.Incident:
+                    content.Add(involvement.OwnerId);
+                    break;
+
+                case NarrativeLink narrativeLink when narrativeLink.OwnerType == NarrativeOwnerTypes.Incident && !narrativeLink.IsSupplement:
+                    content.Add(narrativeLink.OwnerId);
+                    break;
+
+                case Narrative narrative when entry.State != EntityState.Added:
+                    // Taking or releasing a narrative's lock is not a change to what the report says: frozen while
+                    // pending, but not counted as authorship, as for the incident row itself.
+                    if (AuditInterceptor.IsLockOnlyChange(db.Entry<AggregateRoot>(narrative)))
+                        lockedNarratives.Add(narrative.Id);
+                    else
+                        changedNarratives.Add(narrative.Id);
+                    break;
+            }
+        }
+
+        // A narrative's own row doesn't name its report: its links do. Supplements are reports of their own.
+        if (changedNarratives.Count > 0 || lockedNarratives.Count > 0)
+        {
+            var owners = await db.NarrativeLinks.AsNoTracking().IgnoreQueryFilters()
+                .Where(l => (changedNarratives.Contains(l.NarrativeId) || lockedNarratives.Contains(l.NarrativeId))
+                            && l.OwnerType == NarrativeOwnerTypes.Incident && !l.IsSupplement)
+                .Select(l => new { l.NarrativeId, l.OwnerId })
+                .ToListAsync(cancellationToken);
+            content.UnionWith(owners.Where(o => changedNarratives.Contains(o.NarrativeId)).Select(o => o.OwnerId));
+            links.UnionWith(owners.Where(o => lockedNarratives.Contains(o.NarrativeId)).Select(o => o.OwnerId));
+        }
+
+        content.ExceptWith(transitions);
+        links.ExceptWith(transitions);
+        var touched = content.Union(links).ToList();
+        if (touched.Count == 0)
+            return;
+
+        var incidents = await db.Incidents.AsNoTracking().IgnoreQueryFilters()
+            .Where(i => touched.Contains(i.Id))
+            .Select(i => new { i.Id, i.ReviewStatus, i.JurisdictionId, i.AgencyId })
+            .ToListAsync(cancellationToken);
+
+        foreach (var incident in incidents)
+        {
+            // The state before this save: a tracked incident may already carry this save's change.
+            var tracked = db.ChangeTracker.Entries<Incident>().FirstOrDefault(e => e.Entity.Id == incident.Id);
+            var statusBefore = tracked is null
+                ? incident.ReviewStatus
+                : (string)tracked.Property(nameof(Incident.ReviewStatus)).OriginalValue!;
+
+            if (statusBefore == ReviewStatuses.Pending)
+            {
+                throw new DomainException(
+                    "incident.review.pending",
+                    "This report is waiting for review, so it can't be changed. Its author can withdraw the submission.");
+            }
+
+            if (statusBefore != ReviewStatuses.NotRequired)
+                await MoveConcurrencyTokenAsync(db, tracked, incident.Id, cancellationToken);
+        }
+
+        await RecordContributorsAsync(db, actor, incidents.Where(i => content.Contains(i.Id))
+            .Select(i => (i.Id, i.JurisdictionId, i.AgencyId)).ToList(), cancellationToken);
+    }
+
+    private static async Task MoveConcurrencyTokenAsync(
+        AppDbContext db, EntityEntry<Incident>? tracked, Guid incidentId, CancellationToken cancellationToken)
+    {
+        if (tracked is null)
+        {
+            var incident = await db.Incidents.IgnoreQueryFilters().FirstAsync(i => i.Id == incidentId, cancellationToken);
+            tracked = db.Entry(incident);
+        }
+
+        // UpdateRowVersions gives every modified row a new token; marking it modified is enough.
+        tracked.Property(nameof(Incident.RowVersion)).IsModified = true;
+    }
+
+    private static async Task RecordContributorsAsync(
+        AppDbContext db, Guid actor, IReadOnlyList<(Guid Id, Guid JurisdictionId, Guid AgencyId)> incidents, CancellationToken cancellationToken)
+    {
+        if (incidents.Count == 0)
+            return;
+
+        var ids = incidents.Select(i => i.Id).ToList();
+        var existing = await db.IncidentContributors.IgnoreQueryFilters()
+            .Where(c => ids.Contains(c.IncidentId) && c.UserId == actor)
+            .ToListAsync(cancellationToken);
+
+        var now = DateTime.UtcNow;
+        foreach (var (id, jurisdictionId, agencyId) in incidents)
+        {
+            if (existing.FirstOrDefault(c => c.IncidentId == id) is { } row)
+                row.Touch(now);
+            else
+                db.IncidentContributors.Add(new IncidentContributor(jurisdictionId, agencyId, id, actor, now));
+        }
+    }
+}

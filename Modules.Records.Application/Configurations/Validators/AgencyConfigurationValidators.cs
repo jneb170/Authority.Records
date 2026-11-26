@@ -120,6 +120,28 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .When(x => x.Key == ConfigurationKeys.CaseClosureApproval)
             .WithMessage($"CaseClosureApproval must be one of: {string.Join(", ", CaseClosureApprovalModes.All)}.");
 
+        // Report approval (roadmap 1.1).
+        RuleFor(x => x.Value)
+            .Must(v => string.Equals(v?.Trim(), ReportApprovalTypes.None, StringComparison.OrdinalIgnoreCase)
+                       || ReportApprovalTypes.Parse(v) is not null)
+            .When(x => x.Key == ConfigurationKeys.ReportApprovalRequired)
+            .WithMessage($"ReportApprovalRequired must be \"{ReportApprovalTypes.None}\" or a comma-separated list of: {string.Join(", ", ReportApprovalTypes.All)}.");
+
+        RuleFor(x => x.Value)
+            .Must(v => ReportApprovalModes.All.Contains(v?.Trim()))
+            .When(x => x.Key == ConfigurationKeys.ReportApprovalMode)
+            .WithMessage($"ReportApprovalMode must be one of: {string.Join(", ", ReportApprovalModes.All)}.");
+
+        RuleFor(x => x.Value)
+            .Must(v => ReportApprovalNibrsModes.All.Contains(v?.Trim()))
+            .When(x => x.Key == ConfigurationKeys.ReportApprovalNibrsErrors)
+            .WithMessage($"ReportApprovalNibrsErrors must be one of: {string.Join(", ", ReportApprovalNibrsModes.All)}.");
+
+        RuleFor(x => x.Value)
+            .Must(v => ReportAmendmentModes.All.Contains(v?.Trim()))
+            .When(x => x.Key == ConfigurationKeys.ReportAmendmentMode)
+            .WithMessage($"ReportAmendmentMode must be one of: {string.Join(", ", ReportAmendmentModes.All)}.");
+
         RuleFor(x => x.Value)
             .Must(v => CaseFilingChecklistModes.All.Contains(v?.Trim()))
             .When(x => x.Key == ConfigurationKeys.CaseFilingChecklistMode)

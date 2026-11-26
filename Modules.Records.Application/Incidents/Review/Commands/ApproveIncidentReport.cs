@@ -1,0 +1,66 @@
+using FluentValidation;
+using MediatR;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases;
+using Modules.Records.Application.Incidents.Commands.OpenIncident;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Incidents.Review.Commands;
+
+/// <summary>
+/// Approves the pending submission <paramref name="ReviewId"/> of an incident report (roadmap 1.1). A draft is
+/// opened by it, with its case, in the same save. Refused for the report's authors unless the agency allows
+/// self-approval, for a submission other than the pending one, and (where the agency says so) with NIBRS errors.
+/// </summary>
+[RequiresPermission(Permissions.IncidentApprove)]
+public sealed record ApproveIncidentReportCommand(Guid IncidentId, Guid ReviewId, string? Note = null) : IRequest;
+
+public sealed class ApproveIncidentReportValidator : AbstractValidator<ApproveIncidentReportCommand>
+{
+    public ApproveIncidentReportValidator()
+    {
+        RuleFor(x => x.IncidentId).NotEmpty();
+        RuleFor(x => x.ReviewId).NotEmpty();
+        RuleFor(x => x.Note)
+            .Must(n => n is null || n.Trim().Length <= ReportReviewRules.MaxCommentsLength)
+            .WithMessage($"A note can't be longer than {ReportReviewRules.MaxCommentsLength} characters.");
+    }
+}
+
+public sealed class ApproveIncidentReportHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenantProvider,
+    IModificationContext modificationContext,
+    ILifecyclePolicy<Incident> lifecyclePolicy,
+    ICaseAssigneeDirectory caseAssignees,
+    IReportReviewerScope reviewerScope)
+    : IRequestHandler<ApproveIncidentReportCommand>
+{
+    public async Task Handle(ApproveIncidentReportCommand request, CancellationToken cancellationToken)
+    {
+        var incident = await IncidentReviewSupport.LoadAsync(db, tenantProvider, request.IncidentId, cancellationToken);
+        var policy = await IncidentReviewSupport.GetPolicyAsync(db, incident.AgencyId, ReportApprovalTypes.Incident, cancellationToken);
+        var authors = await IncidentReviewSupport.GetAuthorsAsync(db, incident, cancellationToken);
+
+        if (!await reviewerScope.MayReviewAsync(modificationContext.UserId, incident.AgencyId, authors, incident.CreatedAt, cancellationToken))
+            throw new DomainException("incident.review.out-of-scope", "You can't review reports for this author.");
+
+        // What the reviewer approves must still be complete: the required fields, and no report narrative open
+        // for editing (none can be while the report waits, but a stale lock from before the submit could remain).
+        var wasDraft = incident.Status == RecordStatus.Draft;
+        if (wasDraft)
+            await IncidentReportReadiness.EnsureCompleteAsync(db, incident, "approve", cancellationToken);
+        await Narratives.IncidentNarrativeGuard.EnsureNoReportNarrativeBeingEditedAsync(db, incident.Id, cancellationToken);
+
+        var (errors, _) = IncidentReviewSupport.CountNibrsFindings(incident);
+        incident.ApproveReport(request.ReviewId, modificationContext, policy, lifecyclePolicy, authors, errors, request.Note);
+
+        if (wasDraft)
+            await IncidentOpening.StartCaseIntakeAsync(db, caseAssignees, incident, modificationContext.UserId, cancellationToken);
+
+        await db.SaveChangesAsync(cancellationToken);
+    }
+}

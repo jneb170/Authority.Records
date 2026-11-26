@@ -1,0 +1,210 @@
+namespace Modules.Records.Domain.Common;
+
+/// <summary>
+/// Where a report stands in supervisor review (roadmap 1.1, <c>Documents/specs/1.1-report-approval.md</c>).
+/// Kept beside <see cref="RecordStatus"/>, not inside it: review happens before a report is opened (the first
+/// approval opens it) and again after a reopen, so it is not one more step of Draft, Open, Closed.
+/// </summary>
+public static class ReviewStatuses
+{
+    /// <summary>A draft never submitted, or whose submission was withdrawn.</summary>
+    public const string NotSubmitted = "NotSubmitted";
+
+    /// <summary>Submitted and waiting for a reviewer. Nothing about the report changes meanwhile.</summary>
+    public const string Pending = "Pending";
+
+    /// <summary>Sent back to its authors with comments to address before it is submitted again.</summary>
+    public const string Returned = "Returned";
+
+    /// <summary>Approved by a reviewer (or self-approved where the agency allows it).</summary>
+    public const string Approved = "Approved";
+
+    /// <summary>Reopened after it was closed while its type needs approval: it must be approved again before it closes.</summary>
+    public const string Reopened = "Reopened";
+
+    /// <summary>Changed after approval where the agency asks for re-approval (PR 3): approved again before it closes.</summary>
+    public const string Amended = "Amended";
+
+    /// <summary>Left Draft while its type needed no approval, or before review existed. Behaves as before 1.1.</summary>
+    public const string NotRequired = "NotRequired";
+
+    public const int MaxLength = 20;
+
+    public static readonly IReadOnlyList<string> All =
+        [NotSubmitted, Pending, Returned, Approved, Reopened, Amended, NotRequired];
+
+    /// <summary>The states from which a report can be submitted, whatever the setting says now.</summary>
+    public static bool CanSubmitFrom(string status) =>
+        status is NotSubmitted or Returned or Reopened or Amended;
+
+    /// <summary>States that still need an approval before the report may close, while approval is required.</summary>
+    public static bool AwaitsApproval(string status) =>
+        status is NotSubmitted or Pending or Returned or Reopened or Amended;
+
+    public static string Label(string? status) => status switch
+    {
+        NotSubmitted => "Not submitted",
+        Pending      => "Waiting for review",
+        Returned     => "Returned",
+        Approved     => "Approved",
+        Reopened     => "Reopened, needs approval",
+        Amended      => "Amended, needs approval",
+        NotRequired  => "No review required",
+        _            => status ?? string.Empty,
+    };
+}
+
+/// <summary>How a submission for review ended. Each submission is one <c>IncidentReview</c> row, never removed.</summary>
+public static class ReviewOutcomes
+{
+    public const string Pending   = "Pending";
+    public const string Approved  = "Approved";
+    public const string Returned  = "Returned";
+    public const string Withdrawn = "Withdrawn";
+
+    public const int MaxLength = 20;
+
+    public static string Label(string? outcome) => outcome switch
+    {
+        Pending   => "Waiting for review",
+        Approved  => "Approved",
+        Returned  => "Returned",
+        Withdrawn => "Withdrawn",
+        _         => outcome ?? string.Empty,
+    };
+}
+
+/// <summary>The report types an agency can route for approval, the values of <see cref="ConfigurationKeys.ReportApprovalRequired"/>.</summary>
+public static class ReportApprovalTypes
+{
+    public const string Incident   = "Incident";
+    public const string Supplement = "Supplement";
+    public const string Arrest     = "Arrest";
+
+    /// <summary>The setting's value for "no report type needs approval".</summary>
+    public const string None = "None";
+
+    public static readonly IReadOnlyList<string> All = [Incident, Supplement, Arrest];
+
+    /// <summary>The roadmap's default: every incident report and its supplements.</summary>
+    public const string Default = "Incident,Supplement";
+
+    /// <summary>
+    /// The types the setting names, or the default when it is unset or holds anything that is not a known type
+    /// (so a typo never turns approval off). "None" is the only way to require nothing.
+    /// </summary>
+    public static IReadOnlySet<string> FromConfigValue(string? value)
+    {
+        var trimmed = value?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+            return Parse(Default)!;
+        if (string.Equals(trimmed, None, StringComparison.OrdinalIgnoreCase))
+            return new HashSet<string>(StringComparer.Ordinal);
+        return Parse(trimmed) ?? Parse(Default)!;
+    }
+
+    /// <summary>The types in <paramref name="value"/>, or null when any part is not a known type or none is given.</summary>
+    public static IReadOnlySet<string>? Parse(string? value)
+    {
+        var parts = (value ?? string.Empty)
+            .Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length == 0)
+            return null;
+
+        var result = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var part in parts)
+        {
+            var known = All.FirstOrDefault(t => string.Equals(t, part, StringComparison.OrdinalIgnoreCase));
+            if (known is null)
+                return null;
+            result.Add(known);
+        }
+
+        return result;
+    }
+}
+
+/// <summary>Values for <see cref="ConfigurationKeys.ReportApprovalMode"/>.</summary>
+public static class ReportApprovalModes
+{
+    /// <summary>Someone who did not write or change the report approves it. The roadmap's default.</summary>
+    public const string Supervisor = "Supervisor";
+
+    /// <summary>An author who holds the approve permission may approve their own report, recorded as a self-approval.</summary>
+    public const string SelfApproval = "SelfApproval";
+
+    public const string Default = Supervisor;
+
+    public static readonly IReadOnlyList<string> All = [Supervisor, SelfApproval];
+
+    public static string FromConfigValue(string? value)
+    {
+        var trimmed = value?.Trim();
+        return trimmed is not null && All.Contains(trimmed) ? trimmed : Default;
+    }
+}
+
+/// <summary>Values for <see cref="ConfigurationKeys.ReportApprovalNibrsErrors"/>.</summary>
+public static class ReportApprovalNibrsModes
+{
+    /// <summary>NIBRS errors are shown to the reviewer and recorded with the approval, but do not stop it.</summary>
+    public const string Warn = "Warn";
+
+    /// <summary>A report with NIBRS errors cannot be approved until they are fixed.</summary>
+    public const string Block = "Block";
+
+    public const string Default = Warn;
+
+    public static readonly IReadOnlyList<string> All = [Warn, Block];
+
+    public static string FromConfigValue(string? value)
+    {
+        var trimmed = value?.Trim();
+        return trimmed is not null && All.Contains(trimmed) ? trimmed : Default;
+    }
+}
+
+/// <summary>Values for <see cref="ConfigurationKeys.ReportAmendmentMode"/> (used from PR 3).</summary>
+public static class ReportAmendmentModes
+{
+    /// <summary>A change to an approved report is an amendment with a reason, kept in the audit trail.</summary>
+    public const string Audited = "Audited";
+
+    /// <summary>As <see cref="Audited"/>, and the amended report must be approved again before it closes.</summary>
+    public const string RequiresReapproval = "RequiresReapproval";
+
+    public const string Default = Audited;
+
+    public static readonly IReadOnlyList<string> All = [Audited, RequiresReapproval];
+
+    public static string FromConfigValue(string? value)
+    {
+        var trimmed = value?.Trim();
+        return trimmed is not null && All.Contains(trimmed) ? trimmed : Default;
+    }
+}
+
+/// <summary>
+/// The agency's review settings for one report type, read when a command runs (never cached on the record).
+/// Built by the application layer from <c>AgencyConfiguration</c>.
+/// </summary>
+public sealed record ReportReviewPolicy(bool ApprovalRequired, string Mode, string NibrsMode)
+{
+    public bool AllowsSelfApproval => Mode == ReportApprovalModes.SelfApproval;
+    public bool BlocksOnNibrsErrors => NibrsMode == ReportApprovalNibrsModes.Block;
+
+    /// <summary>No approval needed; the behaviour before 1.1.</summary>
+    public static ReportReviewPolicy NotRequired { get; } =
+        new(false, ReportApprovalModes.Default, ReportApprovalNibrsModes.Default);
+
+    /// <summary>The roadmap's defaults for a type that needs approval.</summary>
+    public static ReportReviewPolicy Defaults { get; } =
+        new(true, ReportApprovalModes.Default, ReportApprovalNibrsModes.Default);
+}
+
+/// <summary>Limits on review text.</summary>
+public static class ReportReviewRules
+{
+    /// <summary>Longest return comment or approval note.</summary>
+    public const int MaxCommentsLength = 2000;
+}

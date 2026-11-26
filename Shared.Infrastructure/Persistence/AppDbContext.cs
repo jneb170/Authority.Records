@@ -118,6 +118,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<AgencyRole> AgencyRoles => Set<AgencyRole>();
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => Set<AgencySequenceCounter>();
 
+    public DbSet<IncidentContributor> IncidentContributors => Set<IncidentContributor>();
+
     public DbSet<PicklistItem> PicklistItems => Set<PicklistItem>();
     public DbSet<PicklistSetting> PicklistSettings => Set<PicklistSetting>();
 
@@ -158,6 +160,16 @@ public class AppDbContext : DbContext, IApplicationDbContext
         return SaveChangesAsync().GetAwaiter().GetResult();
     }
 
+    private string? _reviewFreezeExemption;
+
+    /// <inheritdoc />
+    public void ExemptNextSaveFromReviewFreeze(string exemption)
+    {
+        if (!ReviewFreezeExemptions.All.Contains(exemption))
+            throw new ArgumentException($"Unknown review freeze exemption: {exemption}.", nameof(exemption));
+        _reviewFreezeExemption = exemption;
+    }
+
     /// <summary>
     /// Asynchronously saves all changes made in this context to the underlying database, while collecting
     /// domain events from aggregate roots and storing them in the outbox for reliable processing.
@@ -179,6 +191,12 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// written to the database.</returns>
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
+        // Roadmap 1.1: refuse changes to a report waiting for review and record who changed each report. First,
+        // so the concurrency tokens it moves get new values below.
+        var exemption = _reviewFreezeExemption;
+        _reviewFreezeExemption = null;
+        await IncidentReviewFreeze.ApplyAsync(this, TryGetCurrentUserId(), exemption, cancellationToken);
+
         UpdateRowVersions();
         AssignSqliteRecordNumbers();
         Guid? tenantId = null;

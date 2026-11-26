@@ -218,6 +218,10 @@ and audit them.
   (`permission-model.md`): list, count, search, involvement list, read model after
   rebuild, export, audit viewer.
 - Separation of duties: author cannot approve; relaxed only when the agency setting is on.
+  Built for incident reports (roadmap 1.1): `incident.approve` (Supervisor, Admin), authors are
+  the creator, submitter and anyone who changed the report since its last approval, and
+  `ReportApprovalMode` = `SelfApproval` is the agency setting. Scope is agency-wide through
+  `IReportReviewerScope` until units exist; 1.3 replaces that registration.
 - Deactivated user and changed role take effect on a live circuit within the validation
   interval.
 - Demo account: can do what the demo script needs and is refused `admin.*`.

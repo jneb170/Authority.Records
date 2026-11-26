@@ -103,15 +103,35 @@ public sealed partial class Incident
     // -------------------------------------------------------
     // State transition methods
     // -------------------------------------------------------
+    /// <summary>
+    /// Opens the report without review: the caller has checked that the agency needs no approval for incidents
+    /// (roadmap 1.1). Where it does, the report is opened by <see cref="ApproveReport"/> instead.
+    /// </summary>
     public void Open(
         IModificationContext context,
         ILifecyclePolicy<Incident> lifecyclePolicy)
-        => ChangeStatus(RecordStatus.Open, context, lifecyclePolicy);
+    {
+        EnsureNotAwaitingReview("opened");
+        var wasDraft = Status == RecordStatus.Draft;
+        ChangeStatus(RecordStatus.Open, context, lifecyclePolicy);
+        if (wasDraft)
+            ReviewStatus = ReviewStatuses.NotRequired;
+    }
+
+    /// <param name="approvalRequiredNow">
+    /// Whether the agency requires approval for incidents now (roadmap 1.1). While it does, a report that still
+    /// awaits approval (reopened, returned, amended) can't close; <paramref name="force"/> never skips this. A
+    /// report waiting for review never closes.
+    /// </param>
     public void Close(
         IModificationContext context,
         ILifecyclePolicy<Incident> lifecyclePolicy,
-        bool force = false)
-        => ChangeStatus(RecordStatus.Closed, context, lifecyclePolicy, force);
+        bool force = false,
+        bool approvalRequiredNow = true)
+    {
+        EnsureReviewAllowsClose(approvalRequiredNow);
+        ChangeStatus(RecordStatus.Closed, context, lifecyclePolicy, force);
+    }
     public void Archive(
         IModificationContext context,
         ILifecyclePolicy<Incident> lifecyclePolicy)
@@ -193,6 +213,8 @@ public sealed partial class Incident
     {
         if (IsDeleted)
             return;
+
+        EnsureNotAwaitingReview("deleted");
 
         if (Status != RecordStatus.Draft)
         {
@@ -281,6 +303,9 @@ public sealed partial class Incident
             AddDomainEvent(new LockReleasedDomainEvent<Incident>(Id, context.UserId));
         }
 
+        // Voiding is a supervisory act, so it ends a pending review rather than waiting for one (1.1).
+        WithdrawPendingOnVoid(context);
+
         var previousStatus = Status;
 
         Status         = RecordStatus.Voided;
@@ -302,7 +327,12 @@ public sealed partial class Incident
     /// reopen. Archived incidents are final and are not reopened. Like voiding, reopening
     /// respects another user's active lock.
     /// </summary>
-    public void Reopen(string reason, IModificationContext context, TimeSpan lockTimeout)
+    /// <param name="approvalRequired">
+    /// Whether the agency requires approval for incidents now (roadmap 1.1). The reopened report then needs
+    /// re-approval before it closes again (<see cref="ReviewStatuses.Reopened"/>); otherwise it behaves as before
+    /// review existed. Either way its own narratives can be changed again.
+    /// </param>
+    public void Reopen(string reason, IModificationContext context, TimeSpan lockTimeout, bool approvalRequired = false)
     {
         if (IsDeleted)
         {
@@ -348,6 +378,7 @@ public sealed partial class Incident
         var previousStatus = Status;
 
         Status           = RecordStatus.Open;
+        ReviewStatus     = approvalRequired ? ReviewStatuses.Reopened : ReviewStatuses.NotRequired;
         ReopenReason     = trimmedReason;
         ReopenedAtUtc    = Clock.UtcNow;
         ReopenedByUserId = context.UserId;

@@ -1,0 +1,154 @@
+using Modules.Records.Domain.Abstractions;
+using FluentValidation;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.Application.Incidents.Review.Queries;
+
+/// <summary>
+/// An incident report's review (roadmap 1.1): where it stands, its history, and what the current user may do
+/// with it. Pages and the API show the buttons these flags allow, never role names; the commands enforce the
+/// same rules. Return comments and approval notes are given only to the report's authors and to holders of
+/// <c>incident.approve</c>; other readers see that a decision happened, by whom and when.
+/// </summary>
+[RequiresPermission(Permissions.IncidentRead)]
+public sealed record GetIncidentReviewQuery(Guid IncidentId) : IRequest<IncidentReviewDto>;
+
+public sealed record IncidentReviewDto(
+    Guid IncidentId,
+    string ReviewStatus,
+    string ReviewStatusLabel,
+    bool ApprovalRequired,
+    string ApprovalMode,
+    DateTime? ApprovedAtUtc,
+    Guid? ApprovedByUserId,
+    string? ApprovedByName,
+    bool ApprovalWasSelf,
+    Guid? PendingReviewId,
+    IReadOnlyList<IncidentReviewEntryDto> History,
+    IncidentReviewActionsDto Actions);
+
+public sealed record IncidentReviewEntryDto(
+    Guid ReviewId,
+    Guid SubmittedByUserId,
+    string? SubmittedByName,
+    DateTime SubmittedAtUtc,
+    string Outcome,
+    string OutcomeLabel,
+    Guid? DecidedByUserId,
+    string? DecidedByName,
+    DateTime? DecidedAtUtc,
+    bool IsSelfApproval,
+    int NibrsErrorCount,
+    int NibrsWarningCount,
+    /// <summary>Null when the viewer may not read it, or there is none.</summary>
+    string? Comments,
+    bool CommentsHidden);
+
+/// <summary>What the current user may do now, each with the reason when not (null when allowed).</summary>
+public sealed record IncidentReviewActionsDto(
+    bool CanSubmit, string? CannotSubmitReason,
+    bool CanApproveNow,
+    bool CanWithdraw,
+    bool CanApprove, string? CannotApproveReason,
+    bool CanReturn, string? CannotReturnReason,
+    bool IsAuthor);
+
+public sealed class GetIncidentReviewValidator : AbstractValidator<GetIncidentReviewQuery>
+{
+    public GetIncidentReviewValidator() => RuleFor(x => x.IncidentId).NotEmpty();
+}
+
+public sealed class GetIncidentReviewHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenantProvider,
+    ICurrentUserContext currentUser,
+    Domain.Abstractions.IModificationContext modificationContext,
+    IUserLookupService users,
+    IReportReviewerScope reviewerScope)
+    : IRequestHandler<GetIncidentReviewQuery, IncidentReviewDto>
+{
+    public async Task<IncidentReviewDto> Handle(GetIncidentReviewQuery request, CancellationToken cancellationToken)
+    {
+        var incident = await db.Incidents.AsNoTracking()
+                           .FirstOrDefaultAsync(i => i.Id == request.IncidentId && i.JurisdictionId == tenantProvider.GetJurisdictionId(), cancellationToken)
+                       ?? throw new InvalidOperationException("Incident not found.");
+
+        var policy = await IncidentReviewSupport.GetPolicyAsync(db, incident.AgencyId, ReportApprovalTypes.Incident, cancellationToken);
+        var authors = await IncidentReviewSupport.GetAuthorsAsync(db, incident, cancellationToken);
+        var me = modificationContext.UserId;
+        var isAuthor = authors.Contains(me);
+        var canWrite = currentUser.HasPermission(Permissions.IncidentWrite);
+        var canApprove = currentUser.HasPermission(Permissions.IncidentApprove);
+        var mayReadComments = isAuthor || canApprove;
+
+        var pending = incident.PendingReview;
+        var live = !incident.IsDeleted && incident.Status is RecordStatus.Draft or RecordStatus.Open;
+        var inScope = pending is not null && canApprove &&
+                      await reviewerScope.MayReviewAsync(me, incident.AgencyId, authors, incident.CreatedAt, cancellationToken);
+
+        // Submit: a report already in the flow can always finish it; a draft that needs no approval is opened instead.
+        string? cannotSubmit =
+            !canWrite ? "You can't change incident reports."
+            : !live ? "Only draft and open reports are reviewed."
+            : incident.ReviewStatus == ReviewStatuses.Pending ? "The report is already waiting for review."
+            : !ReviewStatuses.CanSubmitFrom(incident.ReviewStatus) ? "This report doesn't need review."
+            : incident.ReviewStatus == ReviewStatuses.NotSubmitted && !policy.ApprovalRequired ? "This agency doesn't review incident reports; open it instead."
+            : null;
+
+        string? cannotApprove =
+            pending is null ? "The report isn't waiting for review."
+            : !live ? "Only draft and open reports are reviewed."
+            : !canApprove ? "You can't approve incident reports."
+            : isAuthor && !policy.AllowsSelfApproval ? "You wrote or changed this report, so someone else must approve it."
+            : !inScope ? "You can't review reports for this author."
+            : null;
+
+        string? cannotReturn =
+            pending is null ? "The report isn't waiting for review."
+            : !live ? "Only draft and open reports are reviewed."
+            : !canApprove ? "You can't return incident reports."
+            : isAuthor ? "You wrote or changed this report. Withdraw it instead."
+            : !inScope ? "You can't review reports for this author."
+            : null;
+
+        // Submit and approve: the command checks the reviewer scope against the authors the submit leaves, the
+        // current ones plus this user as the submitter, so the button follows the same check.
+        var canApproveNow = cannotSubmit is null && policy.AllowsSelfApproval && canApprove &&
+                            await reviewerScope.MayReviewAsync(me, incident.AgencyId, authors.Append(me).ToHashSet(), incident.CreatedAt, cancellationToken);
+
+        var actions = new IncidentReviewActionsDto(
+            CanSubmit: cannotSubmit is null, CannotSubmitReason: cannotSubmit,
+            CanApproveNow: canApproveNow,
+            CanWithdraw: pending is not null && canWrite && (me == incident.CreatedBy || me == pending.SubmittedByUserId),
+            CanApprove: cannotApprove is null, CannotApproveReason: cannotApprove,
+            CanReturn: cannotReturn is null, CannotReturnReason: cannotReturn,
+            IsAuthor: isAuthor);
+
+        var userIds = incident.Reviews.Select(r => r.SubmittedByUserId)
+            .Concat(incident.Reviews.Where(r => r.DecidedByUserId.HasValue).Select(r => r.DecidedByUserId!.Value))
+            .Concat(incident.ApprovedByUserId is { } a ? [a] : [])
+            .Distinct().ToList();
+        var names = userIds.Count == 0 ? new Dictionary<Guid, string>() : await users.GetDisplayNamesAsync(userIds, cancellationToken);
+        string? NameOf(Guid? id) => id is { } key && names.TryGetValue(key, out var n) ? n : null;
+
+        var history = incident.Reviews
+            .OrderByDescending(r => r.SubmittedAtUtc)
+            .Select(r => new IncidentReviewEntryDto(
+                r.Id, r.SubmittedByUserId, NameOf(r.SubmittedByUserId), r.SubmittedAtUtc,
+                r.Outcome, ReviewOutcomes.Label(r.Outcome),
+                r.DecidedByUserId, NameOf(r.DecidedByUserId), r.DecidedAtUtc,
+                r.IsSelfApproval, r.NibrsErrorCount, r.NibrsWarningCount,
+                mayReadComments ? r.Comments : null,
+                CommentsHidden: !mayReadComments && r.Comments is not null))
+            .ToList();
+
+        return new IncidentReviewDto(
+            incident.Id, incident.ReviewStatus, ReviewStatuses.Label(incident.ReviewStatus),
+            policy.ApprovalRequired, policy.Mode,
+            incident.ApprovedAtUtc, incident.ApprovedByUserId, NameOf(incident.ApprovedByUserId), incident.ApprovalWasSelf,
+            pending?.Id, history, actions);
+    }
+}

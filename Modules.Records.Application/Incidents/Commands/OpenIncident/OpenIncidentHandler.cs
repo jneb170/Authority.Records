@@ -41,6 +41,20 @@ public sealed class OpenIncidentHandler : IRequestHandler<OpenIncidentCommand>
 
         var wasDraft = incident.Status == RecordStatus.Draft;
 
+        // Where the agency routes incident reports for approval, a draft leaves Draft only when a reviewer
+        // approves it (roadmap 1.1). The rule is here, in the handler every caller goes through.
+        if (wasDraft)
+        {
+            var review = await Review.IncidentReviewSupport.GetPolicyAsync(
+                _dbContext, incident.AgencyId, ReportApprovalTypes.Incident, cancellationToken);
+            if (review.ApprovalRequired)
+            {
+                throw new Domain.Common.Exceptions.DomainException(
+                    "incident.review.required",
+                    "This agency reviews incident reports before they are opened. Submit the report for review.");
+            }
+        }
+
         // The agency's required fields (issue #123). Checked here rather than in the lifecycle
         // policy because it reads the agency's setting and the incident's narratives and charges.
         if (wasDraft)
@@ -51,16 +65,7 @@ public sealed class OpenIncidentHandler : IRequestHandler<OpenIncidentCommand>
         // Case intake: opening the report starts the follow-up record in the same save, so an
         // opened incident is never left without its case because a later step failed.
         if (wasDraft)
-        {
-            var intakeMode = await CaseCommandSupport.GetIntakeModeAsync(_dbContext, incident.AgencyId, cancellationToken);
-            var hasCase = await _dbContext.Cases.AnyAsync(c => c.IncidentId == incident.Id, cancellationToken);
-            if (intakeMode != CaseIntakeModes.Manual && !hasCase)
-            {
-                await CaseCommandSupport.OpenAsync(
-                    _dbContext, _caseAssignees, incident, _modificationContext.UserId, intakeMode,
-                    DateTime.UtcNow, cancellationToken);
-            }
-        }
+            await IncidentOpening.StartCaseIntakeAsync(_dbContext, _caseAssignees, incident, _modificationContext.UserId, cancellationToken);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
