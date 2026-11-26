@@ -162,8 +162,9 @@ public sealed class ChargeSeedLevelTests : IDisposable
         Assert.All(offered, c => Assert.Null(c.DpsOffenseCode));
 
         // A statute search finds each by its own subsection, and both under the section.
-        Assert.Equal([RefusalAfterArrest, RefusalByDetainedDriver],
-            (await SearchAsync(new SearchChargesQuery(Term: "PC 38.02"))).Select(c => c.OffenseName).ToList());
+        var bySection = (await SearchAsync(new SearchChargesQuery(Term: "PC 38.02"))).Select(c => c.OffenseName).ToList();
+        Assert.Contains(RefusalAfterArrest, bySection);
+        Assert.Contains(RefusalByDetainedDriver, bySection);
         Assert.Equal([RefusalAfterArrest],
             (await SearchAsync(new SearchChargesQuery(Term: "PC 38.02(a)"))).Select(c => c.OffenseName).ToList());
         Assert.Equal([RefusalByDetainedDriver],

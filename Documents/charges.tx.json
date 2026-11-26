@@ -382,6 +382,9 @@
        as it does a fugitive's refusal under (d)(1), and the DPS list has 48990031 for 38.02(d-1).
        Under (f), conduct under (b-1) that is also another offense may be prosecuted under either or
        both, so the other offense is a charge of its own beside this row.
+       S.B. 1551 (88th Legislature) added (b-1), (b-2), (d-1) and (f), effective 2023-09-01 (enrolled
+       text read 2026-11-26), so the driver's refusal is no offense before that date. Seed rows carry
+       no effective date, so pickers offer the row for any offense date.
        Neither refusal row has a DPS offense code. The DPS list (version 20) itemises no Class C
        offense: its 43 Class C codes are generic, by subject, with no statute. The owner chose rows
        without a code over 48999999 OBSTRUCT POLICE CLASS C, which the Texas UCR Offense Code Table

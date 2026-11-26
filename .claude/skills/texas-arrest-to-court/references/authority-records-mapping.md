@@ -69,15 +69,19 @@ catalog row needs"). Migration approach:
   OBSTRUCT POLICE CLASS C`. On 2026-11-26 the owner decided the same for a detained driver's
   refusal, the traffic-stop case: Failure to Identify (Refusal by Detained Driver), PC
   38.02(b-1), Class C, citation eligible, NIBRS 90Z (the Texas UCR table maps its Class B grade,
-  48990031, to 90Z), no DPS code. Neither refusal row has a row of its own for its Class B grade
+  48990031, to 90Z), no DPS code. (b-1) took effect 2023-09-01 (S.B. 1551), but seed rows carry
+  no effective date, so pickers offer the row for an earlier offense date too; effective dates on
+  agency-defined rows are a follow-up. Neither refusal row has a row of its own for its Class B grade
   ((d)(1) for a fugitive, (d-1) for a driver who gave a false name): those depend on facts shown
   at trial, the Class B row covers them, and the DPS list has codes for both. The Class B
   "Failure to Identify" row (no statute; Class B is the grade of false information,
   38.02(b)) keeps its name and its links; pickers tell the three apart by their names and by
-  the level and statute shown beside each. Where a row has no DPS code, nothing prints one:
-  pickers and record pages leave it out, the printed incident and arrest reports leave its
-  DPS code cell empty, the filing packet shows "—" in its DPS column (or drops the column
-  when no charge has a code), and the citation prints only the statute. The seed now has 33
+  the level and statute shown beside each. It names no statute, so a statute search ("PC
+  38.02") does not find it, while a name search finds all three. Where a row has no DPS code,
+  nothing prints one: pickers and record pages leave it out, the printed incident and arrest
+  reports leave its DPS code cell empty, the filing packet shows "—" in its DPS column (or
+  drops the column when no charge has a code), and the citation prints only the statute. The
+  seed now has 33
   rows, one of them retired. It runs once on an empty catalog in the demo; an agency seeded
   earlier gets the change only when the seed is run again (Admin > Test Data).
 - **Pickers search by literal, statute citation and code,** show the level, and hide

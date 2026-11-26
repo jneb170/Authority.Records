@@ -52,7 +52,9 @@ Points for the data model:
 Sections 38.01 and 38.02 read on statutes.capitol.texas.gov on 2026-11-26 (the site says it
 is current through the 89th Legislature's 2nd called session, 2025; the section was last
 amended by S.B. 1551, 88th Legislature, effective September 1, 2023). Subsections (b-1), (b-2),
-(c), (d-1) and (f) were read again the same day, for the detained driver's row. One statute,
+(c), (d-1) and (f) were read again the same day, for the detained driver's row, with the
+enrolled text of S.B. 1551 on capitol.texas.gov: it added (b-1), (b-2), (d-1) and (f) and amended
+(c), so the detained driver's refusal is an offense only from September 1, 2023 (V). One statute,
 several offenses and grades, so the charge catalog needs a row per offense at its base grade
 (issue #210 and the owner's decision of 2026-11-26 on (b-1)).
 
