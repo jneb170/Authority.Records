@@ -61,7 +61,7 @@ public sealed class RecordReportPdfDocument : IDocument
             page.Footer().Element(Footer);
 
             if (_r.Watermark is { } mark)
-                page.Foreground().AlignCenter().AlignMiddle().Rotate(-30).Text(mark).FontSize(72).Bold().FontColor("#D1D5DB");
+                page.Foreground().AlignCenter().AlignMiddle().Rotate(-30).Text(mark).FontSize(56).Bold().FontColor("#D1D5DB");
         });
     }
 

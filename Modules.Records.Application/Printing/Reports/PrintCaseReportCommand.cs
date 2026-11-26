@@ -3,6 +3,7 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
 using Modules.Records.Application.Cases.Queries.GetCaseFilings;
 using Modules.Records.Domain.Abstractions;
@@ -58,12 +59,15 @@ public sealed class PrintCaseReportHandler(
             throw new UnauthorizedAccessException("Printing a case needs permission to read cases.");
 
         // The case page reads a case by its incident; the API names the case itself. Either way through the incidents
-        // table, whose agency and soft-delete filters apply: a deleted incident's case is not printable.
+        // the user can see (roadmap 1.3), whose soft-delete filter applies: a deleted incident's case is not printable.
+        var access = db.Access;
+        if (!access.CanReadCases)
+            throw new InvalidOperationException("Case record not found.");
         var incidentRecordNumber = request.IncidentRecordNumber is { } byNumber
-            ? await db.Incidents.AsNoTracking().Where(i => i.RecordNumber == byNumber)
+            ? await db.Incidents.AsNoTracking().WhereVisibleTo(access).Where(i => i.RecordNumber == byNumber)
                 .Select(i => (long?)i.RecordNumber).FirstOrDefaultAsync(cancellationToken)
             : await (from c in db.Cases.AsNoTracking()
-                     join i in db.Incidents.AsNoTracking() on c.IncidentId equals i.Id
+                     join i in db.Incidents.AsNoTracking().WhereVisibleTo(access) on c.IncidentId equals i.Id
                      where c.Id == request.CaseId
                      select (long?)i.RecordNumber).FirstOrDefaultAsync(cancellationToken);
         if (incidentRecordNumber is null)
