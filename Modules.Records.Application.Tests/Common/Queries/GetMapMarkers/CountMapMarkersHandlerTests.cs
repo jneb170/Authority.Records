@@ -219,6 +219,8 @@ public sealed class CountMapMarkersHandlerTests
         public DbSet<Charge>                        Charges                        => throw new NotImplementedException();
         public DbSet<Name>                          Names                          => throw new NotImplementedException();
         public DbSet<Location>                      Locations                      => throw new NotImplementedException();
+        public DbSet<PropertyItem> PropertyItems => throw new NotImplementedException();
+        public DbSet<PropertyItemReadModel> PropertyItemReadModels => throw new NotImplementedException();
         public DbSet<Mugshot>                       Mugshots                       => throw new NotImplementedException();
         public DbSet<MugshotLink>                   MugshotLinks                   => throw new NotImplementedException();
     public DbSet<Narrative> Narratives => throw new NotImplementedException();
