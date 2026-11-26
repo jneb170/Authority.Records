@@ -29,7 +29,7 @@ public static class LocationApiEndpoints
             .WithSummary("One page of the jurisdiction's locations, filtered and sorted as on the Locations list")
             .WithDescription($"Every filter is optional and ignores case: addressContains matches the street, \"number street\" or the common place name, "
                 + $"city and commonPlaceName are contains, zip is starts-with. pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400.");
-        locations.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName)
+        locations.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<LocationDto>()
             .WithSummary("One location");
         locations.MapPost("/", CreateAsync)
             .WithSummary("Create a location");

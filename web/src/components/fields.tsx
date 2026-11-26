@@ -1,3 +1,4 @@
+import type React from 'react';
 import type { ReactNode } from 'react';
 import {
   Button as AriaButton,
@@ -48,6 +49,11 @@ export interface TextFieldProps extends FieldChrome {
   value?: string;
   defaultValue?: string;
   onChange?: (value: string) => void;
+  onBlur?: () => void;
+  /** For React Hook Form: focus moves here when the field is invalid. */
+  inputRef?: React.Ref<HTMLInputElement & HTMLTextAreaElement>;
+  isReadOnly?: boolean;
+  isDisabled?: boolean;
   type?: 'text' | 'search' | 'date' | 'datetime-local' | 'email' | 'password';
   placeholder?: string;
   autoComplete?: string;
@@ -71,6 +77,7 @@ export function TextField({
   placeholder,
   autoComplete,
   id,
+  inputRef,
   ...props
 }: TextFieldProps) {
   return (
@@ -84,9 +91,16 @@ export function TextField({
     >
       <FieldLabel label={label} isRequired={isRequired} />
       {multiline ? (
-        <TextArea id={id} className={`${styles.control} ${styles.textarea}`} rows={rows} placeholder={placeholder} />
+        <TextArea
+          ref={inputRef}
+          id={id}
+          className={`${styles.control} ${styles.textarea}`}
+          rows={rows}
+          placeholder={placeholder}
+        />
       ) : (
         <Input
+          ref={inputRef}
           id={id}
           className={[styles.control, mono ? styles.mono : ''].join(' ')}
           placeholder={placeholder}
