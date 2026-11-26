@@ -11,7 +11,7 @@ namespace Modules.Records.Domain.Entities;
 /// Agencies can add, edit, activate, and deactivate items. System-provided defaults are seeded on first use.
 /// Items are never hard-deleted — deactivation preserves FK integrity for existing records.
 /// </summary>
-public sealed class PicklistItem : AggregateRoot, IMultiTenant
+public sealed class PicklistItem : AggregateRoot, IMultiTenant, IAgencyAudited
 {
     public Guid JurisdictionId { get; private set; }
     public Guid AgencyId { get; private set; }

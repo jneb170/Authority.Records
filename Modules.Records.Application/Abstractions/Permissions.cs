@@ -118,8 +118,19 @@ public static class Permissions
     public const string SuperAuditRead = "super.audit-read";
     public const string SuperJurisdictions = "super.jurisdictions";
 
-    /// <summary>True for the jurisdiction-level powers of the Super role, which no agency role can hold.</summary>
-    public static bool IsJurisdictionLevel(string permission) => permission.StartsWith("super.", StringComparison.Ordinal);
+    /// <summary>
+    /// Set up a new agency in the jurisdiction and apply its defaults (roadmap 1.26). Held by a jurisdiction admin (the Admin
+    /// role of a user with no agency of their own, made on the Super pages), never by an agency's roles: see
+    /// <see cref="RolePermissions.IsGrantedInJurisdiction"/>.
+    /// </summary>
+    public const string AgencySetUp = "jurisdiction.agency-setup";
+
+    /// <summary>
+    /// True for the jurisdiction-level powers (the Super role's, and a jurisdiction admin's), which no agency role can hold:
+    /// they are decided by the user's own roles and home agency, never by the agency they are working in.
+    /// </summary>
+    public static bool IsJurisdictionLevel(string permission) =>
+        permission.StartsWith("super.", StringComparison.Ordinal) || permission.StartsWith("jurisdiction.", StringComparison.Ordinal);
 
     /// <summary>Every permission, in catalogue order.</summary>
     public static readonly IReadOnlyList<string> All =
@@ -136,9 +147,9 @@ public static class Permissions
         AdminCharges, AdminPicklists, AdminCodeTables, AdminConfig, AdminNameIndex, AdminMaintenance, AdminUsers, AdminAgencies, AdminRoles,
         AuditRead,
         DemoTestData,
-        SuperAuditRead, SuperJurisdictions,
+        SuperAuditRead, SuperJurisdictions, AgencySetUp,
     ];
 
-    /// <summary>The permissions an agency may give its roles: every one but the Super role's.</summary>
+    /// <summary>The permissions an agency may give its roles: every one but the jurisdiction-level ones.</summary>
     public static readonly IReadOnlyList<string> Agency = All.Where(p => !IsJurisdictionLevel(p)).ToArray();
 }

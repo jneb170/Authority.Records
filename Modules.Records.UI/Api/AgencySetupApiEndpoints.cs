@@ -1,0 +1,52 @@
+using MediatR;
+using Modules.Records.Application.Configurations.Setup;
+
+namespace Modules.Records.UI.Api;
+
+/// <summary>
+/// Setting up a new agency from the defaults (roadmap 1.26), the same requests as the Agencies page. Held by a
+/// jurisdiction admin (<c>jurisdiction.agency-setup</c>): the Admin of no agency, made on the Super pages. An agency's own
+/// Admin does not hold it. The jurisdiction is the caller's; an agency of another is not found.
+/// </summary>
+public static class AgencySetupApiEndpoints
+{
+    public static RouteGroupBuilder MapAgencySetupApi(this RouteGroupBuilder api)
+    {
+        var agencies = api.MapGroup("/agencies").WithTags("Agencies");
+
+        agencies.MapGet("/setup-defaults", (ISender sender, CancellationToken ct) => sender.Send(new GetAgencySetupDefaultsQuery(), ct))
+            .WithSummary("What setting up an agency asks for, with each value's default, and what setup applies and leaves to the agency")
+            .WithDescription("fields lists the values POST /agencies takes besides name and code: the state (the jurisdiction's by default), the time "
+                + "zone, the clock and the three number formats, each with its default and allowed values from the settings catalog. applies says "
+                + "what setup writes; stillToAdd what has no sensible default (the first administrator, courts, official code tables, Texas DPS charges).");
+
+        agencies.MapPost("/", SetUpAsync)
+            .Produces<AgencySetUpResult>(StatusCodes.Status201Created)
+            .WithSummary("Set up a new agency in the caller's jurisdiction from the defaults")
+            .WithDescription("Checks every value against the settings catalog's rules for the chosen state (a refusal is a 400 under the setting's "
+                + "key, or state; a code another agency of the jurisdiction uses is a 400 under code), stores the state, the time zone and any "
+                + "chosen value that is not the default, gives every picklist that is not an official code table its default items, and creates "
+                + "the agency, active, with the caller as a member. Roles keep their defaults and no charges are loaded. Audited, under the new agency.");
+
+        agencies.MapPost("/{id:guid}/apply-defaults", ApplyDefaultsAsync)
+            .WithSummary("Apply the defaults an existing agency of the jurisdiction is missing")
+            .WithDescription("Writes only what is missing (a setting reset to its default counts as present, and a picklist with any item is "
+                + "left as it is), so running it again, or after the agency changed something, changes nothing; a stored state or time zone wins "
+                + "over the one sent. The response lists what was written, empty when nothing was. A 404 for an agency of another jurisdiction.");
+
+        return agencies;
+    }
+
+    private static async Task<IResult> SetUpAsync(SetUpAgencyCommand request, ISender sender, CancellationToken ct)
+    {
+        var result = await sender.Send(request, ct);
+        return TypedResults.Created((string?)null, result);
+    }
+
+    private static async Task<IResult> ApplyDefaultsAsync(Guid id, ApplyAgencyDefaultsRequest request, ISender sender, CancellationToken ct)
+    {
+        var result = await sender.Send(new ApplyAgencyDefaultsCommand(
+            id, request.State, request.TimeZoneId, request.TimeDisplayFormat, request.IncidentFormat, request.ArrestFormat, request.CitationFormat), ct);
+        return result is null ? ApiProblems.NotFound("agency", "jurisdiction") : TypedResults.Ok(result);
+    }
+}

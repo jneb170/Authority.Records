@@ -26,3 +26,17 @@ public interface IAgencyRolePermissions
     /// <summary>Forgets the cached roles of <paramref name="agencyId"/>, after one of them changed.</summary>
     void Invalidate(Guid agencyId);
 }
+
+public static class AgencyRolePermissionsExtensions
+{
+    /// <summary>
+    /// True when the user holds <paramref name="permission"/>: a jurisdiction-level one through their own roles and home
+    /// agency (<see cref="RolePermissions.IsGrantedInJurisdiction"/>), any other in <paramref name="agencyId"/>, the agency
+    /// they are working in. Every check that has the user's principal goes through this.
+    /// </summary>
+    public static bool IsGranted(
+        this IAgencyRolePermissions roles, Guid agencyId, Guid homeAgencyId, string permission, Func<string, bool> isInRole)
+        => Permissions.IsJurisdictionLevel(permission)
+            ? RolePermissions.IsGrantedInJurisdiction(permission, homeAgencyId, isInRole)
+            : roles.IsGranted(agencyId, permission, isInRole);
+}

@@ -32,7 +32,8 @@ public sealed class PermissionAuthorizationHandler(
 
         await EnsureActiveAgencyLoadedAsync();
         var agencyId = AgencyId();
-        if (requirement.AnyOf.Any(p => rolePermissions.IsGranted(agencyId, p, context.User.IsInRole)))
+        var homeAgencyId = BlazorCurrentUserContext.HomeAgencyOf(context.User);
+        if (requirement.AnyOf.Any(p => rolePermissions.IsGranted(agencyId, homeAgencyId, p, context.User.IsInRole)))
             context.Succeed(requirement);
     }
 

@@ -1,4 +1,6 @@
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Setup;
+using Modules.Records.Domain.Common;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -101,6 +103,17 @@ public static class DemoSeeder
                 logger.LogWarning(ex, "Demo sample record seeding failed; demo user can still sign in.");
             }
 
+            // The nightly reset empties app.db and keeps auth.db, so an agency a jurisdiction admin set up on the demo
+            // (roadmap 1.26) has lost its settings: it gets its defaults again, on the jurisdiction's state.
+            try
+            {
+                await ApplyMissingAgencyDefaultsAsync(sp, authDb, jurisdiction, agency.Id, logger);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Demo: the defaults of the other agencies could not be applied.");
+            }
+
             logger.LogInformation(
                 "Demo account ready: user={Email}, admin={AdminEmail}, agency={Agency}, jurisdiction={Jurisdiction}.",
                 DemoUserDefaults.Email, DemoUserDefaults.AdminEmail, agency.Name, jurisdiction.Name);
@@ -108,6 +121,37 @@ public static class DemoSeeder
         catch (Exception ex)
         {
             logger.LogError(ex, "Demo seeding failed; the Try-the-demo button will not work until this is resolved.");
+        }
+    }
+
+    /// <summary>
+    /// Applies the defaults (roadmap 1.26) to each active agency of the demo jurisdiction, other than the demo agency,
+    /// that has no state stored: the jurisdiction's state and the default time zone. Writes only what is missing.
+    /// Runs as the demo admin, whom <see cref="DemoDataset.SeedAsync"/> made the scope's user.
+    /// </summary>
+    private static async Task ApplyMissingAgencyDefaultsAsync(
+        IServiceProvider sp, AuthDbContext authDb, Jurisdiction jurisdiction, Guid demoAgencyId, ILogger logger)
+    {
+        var agencyIds = await authDb.Agencies.AsNoTracking()
+            .Where(a => a.JurisdictionId == jurisdiction.Id && a.IsActive && a.Id != demoAgencyId)
+            .Select(a => a.Id)
+            .ToListAsync();
+        if (agencyIds.Count == 0)
+            return;
+
+        var db = sp.GetRequiredService<AppDbContext>();
+        var withState = await db.AgencyConfigurations
+            .IgnoreQueryFilters()
+            .Where(c => c.JurisdictionId == jurisdiction.Id && c.Key == ConfigurationKeys.AgencyState)
+            .Select(c => c.AgencyId)
+            .ToListAsync();
+        var state = UsStates.Normalize(jurisdiction.State) ?? ConfigurationKeys.DefaultAgencyState;
+        foreach (var agencyId in agencyIds.Except(withState))
+        {
+            var applied = await AgencyDefaults.ApplyAsync(db, jurisdiction.Id, agencyId,
+                new AgencySetupChoices(state, ConfigurationKeys.DefaultTimeZoneId), newAgency: false, CancellationToken.None);
+            logger.LogInformation("Demo: applied the defaults of agency {AgencyId} ({Settings} settings, {Picklists} picklists).",
+                agencyId, applied.SettingsWritten.Count, applied.PicklistsSeeded.Count);
         }
     }
 

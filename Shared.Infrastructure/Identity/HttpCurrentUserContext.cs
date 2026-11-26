@@ -32,7 +32,7 @@ public sealed class HttpCurrentUserContext : ICurrentUserContext
     {
         var user = _httpContextAccessor.HttpContext?.User;
         return user?.Identity?.IsAuthenticated == true
-            && _rolePermissions.IsGranted(AgencyOf(user), permission, user.IsInRole);
+            && _rolePermissions.IsGranted(AgencyOf(user), AgencyOf(user), permission, user.IsInRole);
     }
 
     // The agency claim, not HttpTenantProvider, which throws for a user without one (Super).

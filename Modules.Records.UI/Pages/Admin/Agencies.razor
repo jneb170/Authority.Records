@@ -4,7 +4,10 @@
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
 @inject IAgencyManagementService AgencyService
+@inject IAgencySetupService SetupService
+@inject ICurrentUserContext CurrentUser
 @inject AuthenticationStateProvider AuthStateProvider
+@using Modules.Records.Application.Configurations.Setup
 
 <AppPageTitle Title="Agencies" />
 
@@ -12,8 +15,31 @@
     <div>
         <h2 class="page-header-title"><i class="bi bi-building-fill"></i> Agencies</h2>
     </div>
-    <button class="btn btn-primary btn-sm" @onclick="ShowCreateForm"><i class="bi bi-plus-lg me-1"></i>New Agency</button>
+    @if (_canSetUp)
+    {
+        <button class="btn btn-primary btn-sm" @onclick="ShowSetupFormAsync"><i class="bi bi-plus-lg me-1"></i>Set up an agency</button>
+    }
 </div>
+
+@if (_setUp is not null)
+{
+    <div class="alert alert-success" role="status">
+        <p class="mb-1"><strong>@_setUp.Name (@_setUp.Code) is set up.</strong>
+            Stored: @(_setUp.Defaults.SettingsWritten.Count == 0 ? "nothing" : string.Join(", ", _setUp.Defaults.SettingsWritten));
+            @_setUp.Defaults.PicklistsSeeded.Count picklists given their default items. Every other setting follows its default.</p>
+        @if (_defaults is not null)
+        {
+            <p class="mb-1">Still to add:</p>
+            <ul class="mb-1">
+                @foreach (var item in _defaults.StillToAdd)
+                {
+                    <li>@item</li>
+                }
+            </ul>
+        }
+        <a href="/admin/users">Add the agency's first administrator on the Users page</a>
+    </div>
+}
 
 @if (_error is not null)
 {
@@ -23,7 +49,7 @@
 @if (_showForm)
 {
     <div class="card mb-3">
-        <div class="card-header">@(_editId.HasValue ? "Edit Agency" : "New Agency")</div>
+        <div class="card-header">Edit Agency</div>
         <div class="card-body">
             <div class="row g-2">
                 <div class="col-md-6">
@@ -43,13 +69,84 @@
     </div>
 }
 
+@if (_showSetup && _defaults is not null)
+{
+    <div class="card mb-3">
+        <div class="card-header">Set up an agency</div>
+        <div class="card-body">
+            <p class="text-muted small mb-2">The new agency starts on the recommended defaults. Change any of them later on its settings page.</p>
+            @if (_setupErrors.Count > 0)
+            {
+                <div class="alert alert-danger" role="alert">
+                    <ul class="mb-0">
+                        @foreach (var e in _setupErrors)
+                        {
+                            <li>@e</li>
+                        }
+                    </ul>
+                </div>
+            }
+            <div class="row g-2">
+                <div class="col-md-6">
+                    <label for="agency-setup-name" class="form-label">Name <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
+                    <input id="agency-setup-name" class="form-control" @bind="_formName" placeholder="e.g. Main Police Department" maxlength="@SetUpAgencyCommand.MaxNameLength" />
+                </div>
+                <div class="col-md-3">
+                    <label for="agency-setup-code" class="form-label">Code <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
+                    <input id="agency-setup-code" class="form-control" @bind="_formCode" placeholder="e.g. MPD" maxlength="@SetUpAgencyCommand.MaxCodeLength" />
+                </div>
+                @foreach (var field in _defaults.Fields)
+                {
+                    var f = field;
+                    var id = $"agency-setup-{f.Field}";
+                    <div class="col-md-4">
+                        <label for="@id" class="form-label">@f.Title
+                            @if (f.Required)
+                            {
+                                <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span>
+                            }
+                        </label>
+                        @if (f.AllowedValues.Count > 0)
+                        {
+                            <select id="@id" class="form-select" value="@_values[f.Field]" @onchange="e => _values[f.Field] = e.Value?.ToString()">
+                                @foreach (var c in f.AllowedValues)
+                                {
+                                    <option value="@c.Code">@c.Label</option>
+                                }
+                            </select>
+                        }
+                        else
+                        {
+                            <input id="@id" class="form-control" value="@_values[f.Field]" list="@(f.Suggestions.Count > 0 ? id + "-list" : null)"
+                                   @onchange="e => _values[f.Field] = e.Value?.ToString()" />
+                            @if (f.Suggestions.Count > 0)
+                            {
+                                <datalist id="@(id + "-list")">
+                                    @foreach (var suggestion in f.Suggestions)
+                                    {
+                                        <option value="@suggestion"></option>
+                                    }
+                                </datalist>
+                            }
+                        }
+                    </div>
+                }
+            </div>
+            <div class="mt-3">
+                <button class="btn btn-success btn-sm me-2" @onclick="SetUpAsync" disabled="@_busy"><i class="bi bi-check-lg me-1"></i>Set up</button>
+                <button class="btn btn-secondary btn-sm" @onclick="CancelSetup">Cancel</button>
+            </div>
+        </div>
+    </div>
+}
+
 @if (_agencies is null)
 {
     <LoadingSpinner />
 }
 else if (_agencies.Count == 0)
 {
-    <p class="text-muted">No agencies found. Create the first one above.</p>
+    <p class="text-muted">No agencies yet.@(_canSetUp ? " Set up the first one above." : string.Empty)</p>
 }
 else
 {
@@ -98,6 +195,13 @@ else
     private bool _showDeleteConfirm;
     private Guid _deleteTargetId;
     private string _deleteTargetName = string.Empty;
+    private bool _canSetUp;
+    private bool _showSetup;
+    private bool _busy;
+    private AgencySetupDefaults? _defaults;
+    private AgencySetUpResult? _setUp;
+    private readonly Dictionary<string, string?> _values = new(StringComparer.Ordinal);
+    private List<string> _setupErrors = [];
 
     protected override async Task OnInitializedAsync()
     {
@@ -106,6 +210,8 @@ else
         if (claim is not null && Guid.TryParse(claim.Value, out var jid))
             _jurisdictionId = jid;
 
+        // Setting up an agency is a jurisdiction admin's (roadmap 1.26); an agency's own Admin manages its agency only.
+        _canSetUp = CurrentUser.HasPermission(Permissions.AgencySetUp);
         await LoadAsync();
     }
 
@@ -115,15 +221,52 @@ else
         _agencies = await AgencyService.GetByJurisdictionAsync(_jurisdictionId);
     }
 
-    private void ShowCreateForm()
+    private async Task ShowSetupFormAsync()
     {
-        _editId = null;
+        _showForm = false;
+        _setUp = null;
+        _setupErrors = [];
         _formName = _formCode = string.Empty;
-        _showForm = true;
+        _defaults ??= await SetupService.GetDefaultsAsync();
+        _values.Clear();
+        foreach (var f in _defaults.Fields)
+            _values[f.Field] = f.DefaultValue;
+        _showSetup = true;
+    }
+
+    private void CancelSetup() => _showSetup = false;
+
+    private string? Value(string field) => _values.TryGetValue(field, out var v) && !string.IsNullOrWhiteSpace(v) ? v.Trim() : null;
+
+    private async Task SetUpAsync()
+    {
+        _setupErrors = [];
+        _busy = true;
+        try
+        {
+            _setUp = await SetupService.SetUpAsync(new SetUpAgencyCommand(
+                _formName.Trim(), _formCode.Trim(), Value("state") ?? string.Empty, Value("timeZoneId") ?? string.Empty,
+                Value("timeDisplayFormat"), Value("incidentFormat"), Value("arrestFormat"), Value("citationFormat")));
+            _showSetup = false;
+            await LoadAsync();
+        }
+        catch (FluentValidation.ValidationException ex)
+        {
+            _setupErrors = ex.Errors.Select(e => e.ErrorMessage).Distinct().ToList();
+        }
+        catch (Modules.Records.Domain.Common.Exceptions.DomainException ex)
+        {
+            _setupErrors = [ex.Message];
+        }
+        finally
+        {
+            _busy = false;
+        }
     }
 
     private void EditAgency(Agency a)
     {
+        _showSetup = false;
         _editId = a.Id;
         _formName = a.Name;
         _formCode = a.Code;
@@ -137,16 +280,11 @@ else
         _error = null;
         if (string.IsNullOrWhiteSpace(_formName)) { _error = "Name is required."; return; }
 
-        if (_editId.HasValue)
+        if (_editId.HasValue && !await AgencyService.UpdateAsync(_editId.Value, _formName.Trim(), _formCode.Trim()))
         {
-            if (!await AgencyService.UpdateAsync(_editId.Value, _formName.Trim(), _formCode.Trim()))
-            {
-                _error = UserManagementService.OutsideYourAgencies;
-                return;
-            }
+            _error = UserManagementService.OutsideYourAgencies;
+            return;
         }
-        else
-            await AgencyService.CreateAsync(_jurisdictionId, _formName.Trim(), _formCode.Trim());
 
         _showForm = false;
         await LoadAsync();
