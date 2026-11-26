@@ -78,9 +78,10 @@
                         <tbody>
                             @foreach (var r in shown)
                             {
-                                <tr class="@(r.Kind == ImportRowKind.Refused ? "table-danger" : null)">
+                                <tr>
                                     <td class="text-break">@(r.Title ?? r.Key)<br /><small class="text-muted"><code>@r.Key</code></small></td>
-                                    <td>@KindText(r.Kind)</td>
+                                    @* The result in words, and for a refusal in bold red as well (not colour alone, nor a row colour that dims the key). *@
+                                    <td class="@(r.Kind == ImportRowKind.Refused ? "text-danger fw-semibold" : null)">@KindText(r.Kind)</td>
                                     <td class="text-break">@Shown(r.CurrentValue, "Default")</td>
                                     <td class="text-break">@Shown(r.IncomingValue, r.Kind == ImportRowKind.ResetToDefault ? "Default" : "")</td>
                                     <td class="text-break">@r.Reason</td>
