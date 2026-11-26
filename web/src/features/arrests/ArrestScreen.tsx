@@ -142,7 +142,10 @@ function ArrestEditor({
   });
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
-  const [blocked, setBlocked] = useState<'arrestee-changed' | undefined>();
+  const [blocked, setBlocked] = useState<'arrestee-changed' | 'version-conflict' | undefined>();
+  // A save refused because someone else saved first (409 `concurrency`) ends the edit as a lost lock does: the values
+  // stay on screen, read only, until the user shows the newest version (frontend-conventions, record locks).
+  const changeable = editing && blocked !== 'version-conflict';
   const [failedSubmits, setFailedSubmits] = useState(0);
   const [confirmBlankNumber, setConfirmBlankNumber] = useState(false);
 
@@ -153,6 +156,10 @@ function ArrestEditor({
   // While the user edits, a newer read changes `defaults` but not this, so the checks below compare what the user
   // typed with what they started from, as the save does.
   const [baseline, setBaseline] = useState(defaults);
+  // The version of the read the form was last reset to: the edit began from it, so a save over a newer one (someone
+  // saved while this user's lock had lapsed) is refused with a 409 `concurrency` rather than putting these values
+  // over theirs (record versions, #278). Not the newest read's version, which would let that save through.
+  const [baseVersion, setBaseVersion] = useState<string | null>(arrest.version ?? null);
   const schema = useMemo(
     () =>
       arrestFormSchema({
@@ -176,9 +183,10 @@ function ArrestEditor({
   });
   const { control, handleSubmit, reset: resetForm, formState, watch } = form;
   const reset = useCallback(
-    (values: ArrestFormValues) => {
+    (values: ArrestFormValues, version: string | null) => {
       resetForm(values);
       setBaseline(values);
+      setBaseVersion(version);
     },
     [resetForm],
   );
@@ -186,10 +194,10 @@ function ArrestEditor({
   // A fresh read (after a save, on focus) replaces the values unless the user has unsaved edits.
   useEffect(() => {
     if (!formState.isDirty) {
-      reset(defaults);
+      reset(defaults, arrest.version ?? null);
       setStartedNameId(arrest.nameId);
     }
-  }, [defaults, formState.isDirty, reset, arrest.nameId]);
+  }, [defaults, formState.isDirty, reset, arrest.nameId, arrest.version]);
 
   // Renew the lock on input, as the Blazor page does on activity. A typed time drops the choice made for the time
   // before it, so a repeated hour is answered for the time it belongs to and an old choice never overrides the
@@ -244,6 +252,8 @@ function ArrestEditor({
   }, [autoModify, autoStarted, canEdit, heldByOther, lock]);
 
   const save = async (values: ArrestFormValues) => {
+    // After a version conflict nothing is sent again from these values: only the newest version can be saved over.
+    if (blocked === 'version-conflict') return;
     setSaveError(undefined);
     setUnplaced([]);
     setSaved(false);
@@ -275,6 +285,7 @@ function ArrestEditor({
       (f) => Boolean(formState.dirtyFields[f]),
       { zone, modes },
       reconciled,
+      baseVersion,
     );
     if (built.kind === 'arrestee-changed') {
       setBlocked('arrestee-changed');
@@ -288,6 +299,17 @@ function ArrestEditor({
       const updated = await saveArrest(arrest.id, built.body);
       if (updated) queryClient.setQueryData(arrestKeys.detail(arrest.id), updated);
       await queryClient.invalidateQueries({ queryKey: arrestKeys.all });
+      // The version this save made, for the next save under the same lock: from the answer, or a 204's read after it.
+      // Unknown (the read failed), the next save sends none, which the server does not check, rather than a version
+      // this user's own save has already replaced.
+      let savedVersion: string | null = updated?.version ?? null;
+      if (!updated) {
+        try {
+          savedVersion = (await queryClient.fetchQuery({ ...arrestQuery(arrest.id), staleTime: 0 })).version ?? null;
+        } catch {
+          savedVersion = null;
+        }
+      }
       // A 204 (a role that may save but not read) has no masked copy to show: a typed SSN is not kept on screen.
       reset(
         updated
@@ -296,6 +318,7 @@ function ArrestEditor({
             ? // A 204 after another arrestee was chosen: the details on screen are the previous person's, so they go.
               { ...values, ...blankSnapshot }
             : { ...values, sSsn: values.sSsnMode === 'replace' ? '' : values.sSsn },
+        savedVersion,
       );
       // The arrestee just saved (a 204 has no arrest to read it from, and `arrest` is the read before the save).
       setStartedNameId(updated?.nameId ?? built.body.nameId);
@@ -304,6 +327,11 @@ function ArrestEditor({
       setLinkConflicts(reconciled.primaryConflicts);
       setSaved(true);
     } catch (e) {
+      // Someone else saved since this edit began (their save came while this user's lock had lapsed).
+      if (e instanceof ApiProblem && e.code === ProblemCodes.concurrency) {
+        setBlocked('version-conflict');
+        return;
+      }
       // An incident waiting for supervisor review refuses link changes (#250): shown on the incidents, all kept.
       if (e instanceof ApiProblem && e.code === 'incident.review.pending') {
         setLinkRefusal(e);
@@ -366,7 +394,7 @@ function ArrestEditor({
     await lock.stopEditing();
   };
   const showNewest = () => {
-    reset(defaults);
+    reset(defaults, arrest.version ?? null);
     setStartedNameId(arrest.nameId);
     setBlocked(undefined);
     setLinks(noLinks);
@@ -525,6 +553,15 @@ function ArrestEditor({
           </Button>
         </StatusMessage>
       )}
+      {blocked === 'version-conflict' && (
+        <StatusMessage kind="error" title="Someone else changed this arrest">
+          It was saved by another user after you began editing, so your changes were not saved. They stay below, read
+          only, so you can copy them.{' '}
+          <Button variant="quiet" onPress={showNewest}>
+            Show the newest version
+          </Button>
+        </StatusMessage>
+      )}
       {!mayWrite && <StatusMessage kind="info">You can read this arrest but not edit it.</StatusMessage>}
       {mayWrite && !editableStatuses.includes(arrest.status) && (
         <StatusMessage kind="info">
@@ -579,7 +616,7 @@ function ArrestEditor({
                   control={control}
                   name="arrestNum"
                   label="Arrest number"
-                  isReadOnly={!editing}
+                  isReadOnly={!changeable}
                   maxLength={50}
                   mono
                   description={editing ? 'A cleared number is not generated again.' : undefined}
@@ -613,7 +650,7 @@ function ArrestEditor({
                   name="arrestTypeId"
                   label="Arrest type"
                   picklist={ArrestPicklists.arrestType}
-                  isReadOnly={!editing}
+                  isReadOnly={!changeable}
                   loadedId={baseline.arrestTypeId}
                   isRequired={arrestTypeRequired}
                 />
@@ -632,7 +669,7 @@ function ArrestEditor({
                           recordNumber: arrest.nameRecordNumber,
                         }}
                         staged={links.arrestee}
-                        editing={editing}
+                        editing={changeable}
                         onChoose={chooseArrestee}
                         onUndo={() => stageLinks((l) => ({ ...l, arrestee: undefined }))}
                         onActivity={lock.noteActivity}
@@ -684,7 +721,7 @@ function ArrestEditor({
             <SnapshotSection
               formId={formId}
               control={control}
-              isReadOnly={!editing || Boolean(links.arrestee)}
+              isReadOnly={!changeable || Boolean(links.arrestee)}
               loaded={baseline}
               replacedBy={links.arrestee?.label}
               snapshot={snapshot}
@@ -700,7 +737,7 @@ function ArrestEditor({
             <IncidentLinks
               arrest={arrest}
               time={time}
-              editing={editing}
+              editing={changeable}
               staged={links}
               onActivity={lock.noteActivity}
               onStage={(next) => {

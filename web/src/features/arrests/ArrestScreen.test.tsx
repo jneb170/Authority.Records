@@ -167,6 +167,7 @@ const base: Arrest = {
   modifiedBy: null,
   createdAtUtc: '2026-11-20T20:31:00',
   updatedAtUtc: '2026-11-20T20:31:00',
+  version: 'version-1',
   atTimeOfName: {
     sourceNameId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
     sourceNameRecordNumber: 10001,
@@ -343,6 +344,64 @@ describe('the arrest record', () => {
     await userEvent.click(firstSave());
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toMatchObject({ arrestNum: 'AR-9', arrestTypeId: 'type-set-by-another-user' });
+  });
+
+  it("sends the version the edit began from, not a newer read's, so the server can refuse a save over another", async () => {
+    saved.length = 0;
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    const number = screen.getByRole('textbox', { name: 'Arrest number' });
+    await userEvent.clear(number);
+    await userEvent.type(number, 'AR-9');
+    // Another user saved meanwhile: a newer version arrives while this form has edits.
+    record = { ...base, arrestTypeId: 'type-set-by-another-user', version: 'version-2' };
+    client.setQueryData(['arrests', 'detail', id], record);
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ expectedVersion: 'version-1' });
+  });
+
+  it('after a save, the next save sends the version that save made', async () => {
+    saved.length = 0;
+    saveAnswer = { ...base, arrestNum: 'AR-9', version: 'version-2' };
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    const number = screen.getByRole('textbox', { name: 'Arrest number' });
+    await userEvent.clear(number);
+    await userEvent.type(number, 'AR-9');
+    record = saveAnswer as Arrest;
+    await userEvent.click(firstSave());
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    await userEvent.clear(number);
+    await userEvent.type(number, 'AR-10');
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(2));
+    expect(saved[0]).toMatchObject({ expectedVersion: 'version-1' });
+    expect(saved[1]).toMatchObject({ expectedVersion: 'version-2' });
+  });
+
+  it('shows a save refused for a newer version like a lost lock: read only, until the newest version is shown', async () => {
+    saved.length = 0;
+    saveAnswer = new ApiProblem(409, { status: 409, code: 'concurrency', title: 'Conflict', detail: 'Changed.' });
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    const number = screen.getByRole('textbox', { name: 'Arrest number' });
+    await userEvent.clear(number);
+    await userEvent.type(number, 'AR-9');
+    await userEvent.click(firstSave());
+    expect(await screen.findByText('Someone else changed this arrest')).toBeInTheDocument();
+    // What was typed stays, read only, so it can be copied; nothing is sent again from it.
+    expect(number).toHaveValue('AR-9');
+    expect(number).toHaveAttribute('readonly');
+    await userEvent.click(firstSave());
+    expect(saved).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Show the newest version' }));
+    expect(screen.getByRole('textbox', { name: 'Arrest number' })).toHaveValue('AR-1');
+    expect(screen.getByRole('textbox', { name: 'Arrest number' })).not.toHaveAttribute('readonly');
+    expect(screen.queryByText('Someone else changed this arrest')).toBeNull();
   });
 
   it('moves focus to the SSN field when the masked number is replaced or kept', async () => {
