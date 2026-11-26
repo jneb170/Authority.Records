@@ -17,7 +17,10 @@ public interface IAgencyRolePermissions
     /// </summary>
     IReadOnlySet<string> For(Guid agencyId, string role);
 
-    /// <summary>True when a role the user is in (asked through <paramref name="isInRole"/>) holds <paramref name="permission"/> in the agency.</summary>
+    /// <summary>
+    /// True when a role the user is in (asked through <paramref name="isInRole"/>) holds <paramref name="permission"/> in
+    /// the agency, and the permission's module is enabled there (<see cref="IAgencyModules"/>).
+    /// </summary>
     bool IsGranted(Guid agencyId, string permission, Func<string, bool> isInRole);
 
     /// <summary>Forgets the cached roles of <paramref name="agencyId"/>, after one of them changed.</summary>

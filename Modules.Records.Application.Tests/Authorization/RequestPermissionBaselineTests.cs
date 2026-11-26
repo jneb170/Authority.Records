@@ -7,14 +7,20 @@ namespace Modules.Records.Application.Tests.Authorization;
 /// it was. <c>RequestRolesBaseline.tsv</c> records, for each request, the roles its <c>[RequiresRole]</c>
 /// admitted before the change; the request's permission must resolve, through <see cref="RolePermissions"/>,
 /// to the same roles. Changing who may send a request is then a visible edit to this file, not a side effect.
+/// The third column is the module the request's permission belongs to (<see cref="ModuleCatalog"/>, roadmap 1.3):
+/// switching that module off refuses the request for everyone in the agency, so moving a request to another module
+/// is a visible edit too. <c>-</c> marks a jurisdiction-level request outside every module.
 /// </summary>
 public sealed class RequestPermissionBaselineTests
 {
-    private static readonly IReadOnlyDictionary<string, string> Baseline =
+    private static readonly IReadOnlyDictionary<string, string[]> Lines =
         File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Authorization", "RequestRolesBaseline.tsv"))
             .Where(l => !string.IsNullOrWhiteSpace(l))
             .Select(l => l.Split('\t'))
-            .ToDictionary(p => p[0], p => p[1], StringComparer.Ordinal);
+            .ToDictionary(p => p[0], p => p, StringComparer.Ordinal);
+
+    private static readonly IReadOnlyDictionary<string, string> Baseline =
+        Lines.ToDictionary(l => l.Key, l => l.Value[1], StringComparer.Ordinal);
 
     public static TheoryData<string> BaselineRequests()
     {
@@ -43,6 +49,19 @@ public sealed class RequestPermissionBaselineTests
         Assert.Equal(Baseline[requestName], roles);
     }
 
+    [Theory]
+    [MemberData(nameof(BaselineRequests))]
+    public void A_request_belongs_to_the_same_module_as_before(string requestName)
+    {
+        var request = typeof(DependencyInjection).Assembly.GetType(requestName);
+        Assert.True(request is not null, $"{requestName} is in the baseline but no longer exists; remove its line.");
+
+        var permission = CommandAuthorizationCoverageTests.PermissionOf(request!)!;
+        var line = Lines[requestName];
+        Assert.True(line.Length == 3, $"{requestName}: give the module (or -) as the third column.");
+        Assert.Equal(line[2], ModuleCatalog.ForPermission(permission)?.Key ?? "-");
+    }
+
     [Fact]
     public void A_new_request_is_added_to_the_baseline()
     {
@@ -51,7 +70,7 @@ public sealed class RequestPermissionBaselineTests
             .Where(n => !Baseline.ContainsKey(n))
             .ToList();
         Assert.True(missing.Count == 0,
-            "Add these requests to Authorization/RequestRolesBaseline.tsv with the roles their permission admits: " +
+            "Add these requests to Authorization/RequestRolesBaseline.tsv with the roles their permission admits and its module: " +
             string.Join(", ", missing));
     }
 }

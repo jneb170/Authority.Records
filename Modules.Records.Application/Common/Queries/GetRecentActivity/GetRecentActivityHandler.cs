@@ -27,12 +27,11 @@ public sealed class GetRecentActivityHandler
         var userId         = request.UserId;
         var allUsers       = request.IncludeAllUsers;
         var jurisdictionId = request.JurisdictionId;
-        var agencyId       = _tenantProvider.GetAgencyId();
 
         // EF Core DbContext is not thread-safe — execute queries sequentially.
         var incidents = await _dbContext.IncidentReadModels
             .AsNoTracking()
-            .WhereAgencyScoped(agencyId)
+            .WhereVisibleTo(_dbContext.Access)
             .Where(r => r.JurisdictionId == jurisdictionId
                      && !r.IsDeleted
                      && (allUsers || r.CreatedBy == userId || r.ModifiedBy == userId))
@@ -42,7 +41,7 @@ public sealed class GetRecentActivityHandler
 
         var arrests = await _dbContext.ArrestReadModels
             .AsNoTracking()
-            .WhereAgencyScoped(agencyId)
+            .WhereVisibleTo(_dbContext.Access)
             .Where(r => r.JurisdictionId == jurisdictionId
                      && (allUsers || r.CreatedBy == userId || r.ModifiedBy == userId))
             .OrderByDescending(r => r.UpdatedAtUtc)
@@ -51,7 +50,7 @@ public sealed class GetRecentActivityHandler
 
         var citations = await _dbContext.CitationReadModels
             .AsNoTracking()
-            .WhereAgencyScoped(agencyId)
+            .WhereVisibleTo(_dbContext.Access)
             .Where(r => r.JurisdictionId == jurisdictionId
                      && (allUsers || r.CreatedBy == userId || r.ModifiedBy == userId))
             .OrderByDescending(r => r.UpdatedAtUtc)
@@ -60,6 +59,7 @@ public sealed class GetRecentActivityHandler
 
         var names = await _dbContext.NameReadModels
             .AsNoTracking()
+            .WhereVisibleTo(_dbContext.Access)
             .Where(r => r.JurisdictionId == jurisdictionId
                      && (allUsers || r.CreatedBy == userId || r.ModifiedBy == userId))
             .OrderByDescending(r => r.UpdatedAtUtc)

@@ -10,8 +10,10 @@ namespace Modules.Records.Application.Common;
 /// <para>
 /// Incidents, arrests and citations belong to one agency; the agency query filter on
 /// <see cref="IApplicationDbContext"/> hides another agency's, so an owner that can't be found
-/// here is not accessible. Names (and anything else) are the shared master index and are
-/// accessible to every agency in the jurisdiction.
+/// here is not accessible. Names are the shared master index and are accessible to every agency
+/// in the jurisdiction. In every case the user must hold the owner's read permission
+/// (<see cref="RecordAccess.CanReadOwner"/>, roadmap 1.3). A narrative linked to no record is
+/// visible only to the person who wrote it; a photo linked to no record, only to its agency.
 /// </para>
 /// </summary>
 internal static class AgencyRecordAccess
@@ -22,6 +24,11 @@ internal static class AgencyRecordAccess
         Guid ownerId,
         CancellationToken cancellationToken)
     {
+        // The owner's read permission too (roadmap 1.3): a narrative or mugshot is part of its owner, so it goes
+        // when the owner's module is switched off or the user's roles cannot read that kind of record.
+        if (!db.Access.CanReadOwner(ownerType))
+            return Task.FromResult(false);
+
         // Deleted owners still count: access is about the agency, not about deletion, so a
         // narrative on a deleted incident can still be restored by that incident's agency.
         return ownerType switch
@@ -61,6 +68,16 @@ internal static class AgencyRecordAccess
             .Select(l => new { l.OwnerType, l.OwnerId })
             .ToListAsync(cancellationToken);
 
+        if (owners.Count == 0)
+        {
+            // An unattached narrative has no owning record to inherit from: only the person who wrote it may reach
+            // it (roadmap 1.3), so unlinking a narrative from a report never opens it to the jurisdiction.
+            var userId = db.Access.UserId;
+            return userId != Guid.Empty && await db.Narratives
+                .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .AnyAsync(n => n.Id == narrativeId && n.CreatedBy == userId, cancellationToken);
+        }
+
         return await AnyOwnerAccessibleAsync(db, owners.Select(o => (o.OwnerType, o.OwnerId)), cancellationToken);
     }
 
@@ -84,6 +101,14 @@ internal static class AgencyRecordAccess
             .Select(l => new { l.OwnerType, l.OwnerId })
             .ToListAsync(cancellationToken);
 
+        if (owners.Count == 0)
+        {
+            // An unattached photo stays with the agency that uploaded it.
+            var agencyId = db.Access.AgencyId;
+            return agencyId != Guid.Empty && await db.Mugshots
+                .AnyAsync(m => m.Id == mugshotId && m.AgencyId == agencyId, cancellationToken);
+        }
+
         return await AnyOwnerAccessibleAsync(db, owners.Select(o => (o.OwnerType, o.OwnerId)), cancellationToken);
     }
 
@@ -92,15 +117,12 @@ internal static class AgencyRecordAccess
         IEnumerable<(string OwnerType, Guid OwnerId)> owners,
         CancellationToken cancellationToken)
     {
-        var any = false;
         foreach (var (ownerType, ownerId) in owners)
         {
-            any = true;
             if (await CanAccessOwnerAsync(db, ownerType, ownerId, cancellationToken))
                 return true;
         }
 
-        // An unattached record has no owning agency to inherit; the jurisdiction filter still applies.
-        return !any;
+        return false;
     }
 }

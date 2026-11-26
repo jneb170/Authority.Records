@@ -61,6 +61,8 @@ public sealed class StartCaseFilingHandler(
         if (request.RefilesFilingId is { } refId && refId != Guid.Empty)
             refiles = await db.CaseFilings.FirstOrDefaultAsync(f => f.Id == refId && f.CaseId == caseRecord.Id, cancellationToken)
                       ?? throw new InvalidOperationException("Choose a filing on this case to refile.");
+        if (refiles is not null)
+            CaseFilingSupport.EnsureArrestReadable(db, refiles);
 
         // A refiling for the returned filing's defendant starts from its charges, so those may stay even if since
         // retired, as may the defendant's arrest's.

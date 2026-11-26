@@ -22,7 +22,7 @@ public sealed class GetCitationByRecordNumberHandler : IRequestHandler<GetCitati
     {
         var rm = await _dbContext.CitationReadModels
             .AsNoTracking()
-            .WhereAgencyScoped(_tenantProvider.GetAgencyId())
+            .WhereVisibleTo(_dbContext.Access)
             .FirstOrDefaultAsync(c => c.RecordNumber == request.RecordNumber, cancellationToken);
 
         if (rm is null)

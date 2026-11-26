@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Names.Merging;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -28,6 +29,21 @@ public static class CaseFilingSupport
                      ?? throw new InvalidOperationException("Filing not found.");
         var caseRecord = await CaseCommandSupport.LoadAsync(db, filing.CaseId, cancellationToken);
         return (caseRecord, filing);
+    }
+
+    /// <summary>Refusal for a filing naming an arrest the user cannot read (roadmap 1.3).</summary>
+    public const string HiddenArrest =
+        "This filing names an arrest, and you cannot read arrests. Ask someone who can to work on it.";
+
+    /// <summary>
+    /// A user who cannot read arrests (roadmap 1.3) cannot change, discard, refile, file or disclose a filing that names
+    /// an arrest: they cannot see what it says about the arrest, and the packet the prosecutor is given must never leave
+    /// the arrest out because of who built it.
+    /// </summary>
+    public static void EnsureArrestReadable(IApplicationDbContext db, CaseFiling filing)
+    {
+        if (filing.ArrestId is not null && !db.Access.CanReadArrests)
+            throw new InvalidOperationException(HiddenArrest);
     }
 
     /// <summary>Filing, deciding and disclosing are for the case's primary investigator, or a supervisor or admin.</summary>
@@ -81,7 +97,7 @@ public static class CaseFilingSupport
             var arrest = await (
                     from link in db.IncidentArrestLinks.AsNoTracking()
                     where link.IncidentId == caseRecord.IncidentId && link.ArrestId == aid
-                    join a in db.Arrests.AsNoTracking() on link.ArrestId equals a.Id
+                    join a in db.Arrests.AsNoTracking().WhereVisibleTo(db.Access) on link.ArrestId equals a.Id
                     select new { a.NameId })
                 .FirstOrDefaultAsync(cancellationToken)
                 ?? throw new InvalidOperationException("Choose an arrest linked to this case's incident.");
@@ -212,7 +228,7 @@ public static class CaseFilingSupport
         return await (
                 from link in db.IncidentArrestLinks.AsNoTracking()
                 where link.IncidentId == caseRecord.IncidentId
-                join a in db.Arrests.AsNoTracking() on link.ArrestId equals a.Id
+                join a in db.Arrests.AsNoTracking().WhereVisibleTo(db.Access) on link.ArrestId equals a.Id
                 where a.NameId == nameId
                 select a.Id)
             .AnyAsync(cancellationToken);
