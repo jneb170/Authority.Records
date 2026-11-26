@@ -21,6 +21,27 @@ async function createArrest(page: Page): Promise<{ id: string; recordNumber: num
   return (await response.json()) as { id: string; recordNumber: number };
 }
 
+/** A Draft incident of the test's own, so the link does not depend on the seeded reports or their review status. */
+async function createIncident(page: Page): Promise<{ id: string; recordNumber: number; label: string }> {
+  const anti = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
+    headerName: string;
+    requestToken: string;
+  };
+  const description = `Arrest link e2e ${Date.now()}`;
+  const response = await page.request.post('/api/v1/incidents', {
+    headers: { [anti.headerName]: anti.requestToken },
+    data: { incidentNum: '', localNum: '', cfsNum: '', description },
+  });
+  expect(response.status(), await response.text()).toBe(201);
+  const created = (await response.json()) as { id: string; recordNumber: number; details?: { incidentNum?: string } };
+  const incidentNum = created.details?.incidentNum ?? '';
+  return {
+    id: created.id,
+    recordNumber: created.recordNumber,
+    label: incidentNum || `Incident ${created.recordNumber}`,
+  };
+}
+
 async function openArrests(page: Page) {
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Arrests' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Arrests' })).toBeVisible();
@@ -169,6 +190,7 @@ test('links an incident and changes the arrestee in Modify, saved together and r
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
   const arrest = await createArrest(page);
+  const incident = await createIncident(page);
   await page.goto(`/app/arrests/${arrest.id}`);
   await page.getByRole('button', { name: /^Modify/ }).click();
   await expect(page.getByText('You are editing')).toBeVisible();
@@ -187,15 +209,11 @@ test('links an incident and changes the arrestee in Modify, saved together and r
   // Scrolled into view first: the page scrolling once the list is open would close it.
   await incidentSearch.scrollIntoViewIfNeeded();
   await incidentSearch.focus();
-  await page.keyboard.type('26-');
-  // An incident waiting for supervisor review refuses link changes (#250), and the option says so: pick another.
-  const option = page
-    .getByRole('option', { name: /26-\d+/ })
-    .filter({ hasNotText: 'Waiting for review' })
-    .first();
+  // By its ID: the test's own Draft incident, which no review holds (#250 refuses links to a report under review).
+  await page.keyboard.type(String(incident.recordNumber));
+  const option = page.getByRole('option').filter({ hasText: `ID ${incident.recordNumber}` });
   await expect(option).toBeVisible();
-  const incidentNum = /26-\d+/.exec((await option.textContent()) ?? '')?.[0] ?? '';
-  expect(incidentNum).not.toBe('');
+  await expect(option).not.toContainText('Waiting for review');
   // Chosen with a click, as the incident screens' tests do; the component tests choose with the keyboard.
   await option.click();
   await expect(page.getByText('To be linked on save')).toBeVisible();
@@ -205,7 +223,7 @@ test('links an incident and changes the arrestee in Modify, saved together and r
   await expect(page.getByText('Saved.')).toBeVisible();
   await page.reload();
   const linked = page.getByRole('list', { name: 'Incidents this arrest is linked to' });
-  await expect(linked.getByRole('link', { name: incidentNum })).toBeVisible();
+  await expect(linked.getByRole('link', { name: incident.label })).toBeVisible();
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Reyes');
   noErrors();
 });
