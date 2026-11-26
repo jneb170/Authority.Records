@@ -33,7 +33,7 @@ public static class ConfigurationApiEndpoints
             .Produces(StatusCodes.Status204NoContent)
             .WithSummary("Reset one setting to its recommended default")
             .WithDescription("Removes the agency's value, so the recommended default applies from then on. A required setting "
-                + "(AgencyState, TimeZoneId) cannot be reset: a 400. Resetting a setting already at its default does nothing. Audited.");
+                + "(required in the settings view) cannot be reset: a 400. Resetting a setting already at its default does nothing. Audited.");
 
         return configuration;
     }

@@ -231,9 +231,8 @@ internal static partial class DemoDataset
     // ------------------------------------------------------------------
 
     /// <summary>
-    /// Settings a working department would have. Without them the Configurations page was empty and
-    /// Generate produced "2026-000001" next to seeded numbers like "26-004102". Only keys that are missing are
-    /// written, so an admin's later changes are kept.
+    /// Settings a working department would have. Without them Generate produced "2026-000001" next to seeded
+    /// numbers like "26-004102". Only keys that are missing are written, so an admin's later changes are kept.
     /// </summary>
     internal static readonly (string Key, string Value)[] AgencyConfiguration =
     [

@@ -64,6 +64,13 @@
               "string"
             ]
           },
+          "maxLength": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "maximum": {
             "format": "int32",
             "type": [
@@ -113,6 +120,7 @@
           "kind",
           "minimum",
           "maximum",
+          "maxLength",
           "allowedValues",
           "legalBasis",
           "required",
@@ -2703,7 +2711,7 @@
   "paths": {
     "/api/v1/agency/settings": {
       "get": {
-        "description": "Each value is the agency's own when set, otherwise its default. Read-only; settings are changed on the Configurations page.",
+        "description": "Each value is the agency's own when set, otherwise its default. Read-only; an administrator changes settings on the Agency Settings page or through /configuration/settings.",
         "responses": {
           "200": {
             "content": {
@@ -2927,7 +2935,7 @@
     },
     "/api/v1/configuration/settings/{key}": {
       "delete": {
-        "description": "Removes the agency's value, so the recommended default applies from then on. A required setting (AgencyState, TimeZoneId) cannot be reset: a 400. Resetting a setting already at its default does nothing. Audited.",
+        "description": "Removes the agency's value, so the recommended default applies from then on. A required setting (required in the settings view) cannot be reset: a 400. Resetting a setting already at its default does nothing. Audited.",
         "parameters": [
           {
             "in": "path",

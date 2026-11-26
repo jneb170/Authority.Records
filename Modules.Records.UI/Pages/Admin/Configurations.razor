@@ -98,7 +98,11 @@ else if (_view is not null)
                                         }
                                         @if (s.Problem is not null)
                                         {
-                                            <br /><small class="text-danger">The stored value "@s.StoredValue" is no longer accepted: @s.Problem</small>
+                                            <br /><small class="text-danger">@s.Problem</small>
+                                        }
+                                        @if (s.ChangedAtUtc is not null && s.Status != SettingStatus.Default)
+                                        {
+                                            <br /><small class="text-muted">Changed @Clock.Format(s.ChangedAtUtc, Clock.DateTimePattern, withZone: true, empty: "")</small>
                                         }
                                     }
                                 </td>
@@ -310,6 +314,8 @@ else if (_view is not null)
     {
         if (value is null)
             return s.UnsetMeans ?? "Not used";
+        if (value.Length == 0)
+            return "(blank)";
         if (s.Kind == SettingKind.Choice)
             return s.AllowedValues.FirstOrDefault(c => c.Code == value)?.Label ?? value;
         if (s.Kind == SettingKind.ChoiceList)
@@ -339,12 +345,38 @@ else if (_view is not null)
         <span class="badge @css">@text</span>
     };
 
+    /// <summary>The ids that describe the editor: the server's message, the range or codes, the time zone warning.</summary>
+    private string? DescribedBy(AgencySettingDto s, bool hint = false)
+    {
+        var ids = new List<string>();
+        if (_fieldError is not null)
+            ids.Add($"{InputId(s)}-error");
+        if (hint)
+            ids.Add($"{InputId(s)}-hint");
+        if (s.Key == ConfigurationKeys.TimeZoneId)
+            ids.Add("configurations-time-zone-warning");
+        return ids.Count == 0 ? null : string.Join(' ', ids);
+    }
+
+    private string? Invalid => _fieldError is not null ? "true" : null;
+
+    /// <summary>
+    /// Enter saves; the inputs bind on input, so it saves what was typed. Escape is not used to cancel: the
+    /// jurisdiction's shortcuts (shortcuts.js) take it for releasing a record.
+    /// </summary>
+    private async Task OnEditorKeyAsync(KeyboardEventArgs e, AgencySettingDto s)
+    {
+        if (e.Key == "Enter")
+            await SaveEditAsync(s);
+    }
+
     private RenderFragment EditorFor(AgencySettingDto s) => __builder =>
     {
         switch (s.Kind)
         {
             case SettingKind.Choice:
-                <select id="@InputId(s)" class="form-select form-select-sm" aria-label="@s.Title" @bind="_editValue">
+                <select id="@InputId(s)" class="form-select form-select-sm" aria-label="@s.Title" @bind="_editValue"
+                        aria-invalid="@Invalid" aria-describedby="@DescribedBy(s)" @onkeydown="e => OnEditorKeyAsync(e, s)">
                     @foreach (var c in s.AllowedValues)
                     {
                         <option value="@c.Code">@c.Label</option>
@@ -352,7 +384,7 @@ else if (_view is not null)
                 </select>
                 break;
             case SettingKind.ChoiceList:
-                <fieldset>
+                <fieldset aria-invalid="@Invalid" aria-describedby="@DescribedBy(s, hint: true)">
                     <legend class="visually-hidden">@s.Title</legend>
                     @foreach (var c in s.AllowedValues)
                     {
@@ -363,20 +395,29 @@ else if (_view is not null)
                             <label class="form-check-label" for="@($"{InputId(s)}-{code}")">@c.Label</label>
                         </div>
                     }
-                    <small class="text-muted">Leave all unticked for none.</small>
+                    <small id="@($"{InputId(s)}-hint")" class="text-muted">Leave all unticked for none.</small>
                 </fieldset>
                 break;
             case SettingKind.WholeNumber:
                 <input id="@InputId(s)" type="number" class="form-control form-control-sm" aria-label="@s.Title"
-                       aria-invalid="@(_fieldError is not null ? "true" : null)" aria-describedby="@(_fieldError is not null ? $"{InputId(s)}-error" : null)"
-                       min="@s.Minimum" max="@s.Maximum" step="1" @bind="_editValue" />
-                <small class="text-muted">@s.Minimum to @s.Maximum</small>
+                       aria-invalid="@Invalid" aria-describedby="@DescribedBy(s, hint: true)"
+                       min="@s.Minimum" max="@s.Maximum" step="1" @bind="_editValue" @bind:event="oninput" @onkeydown="e => OnEditorKeyAsync(e, s)" />
+                <small id="@($"{InputId(s)}-hint")" class="text-muted">@s.Minimum to @s.Maximum</small>
+                break;
+            case SettingKind.Text when (s.MaxLength ?? ConfigurationKeys.MaxValueLength) > LongTextLength:
+                @* A long text, such as the citation's notice, in a box it fits; Enter is a new line here. *@
+                <textarea id="@InputId(s)" class="form-control form-control-sm" rows="4" aria-label="@s.Title" maxlength="@s.MaxLength"
+                          aria-invalid="@Invalid" aria-describedby="@DescribedBy(s)" @bind="_editValue" @bind:event="oninput"></textarea>
                 break;
             default:
-                <input id="@InputId(s)" class="form-control form-control-sm" aria-label="@s.Title" maxlength="@ConfigurationKeys.MaxValueLength"
-                       aria-invalid="@(_fieldError is not null ? "true" : null)"
-                       aria-describedby="@(_fieldError is not null ? $"{InputId(s)}-error" : s.Key == ConfigurationKeys.TimeZoneId ? "configurations-time-zone-warning" : null)"
-                       @bind="_editValue" @bind:event="oninput" />
+                var hasHint = s.Kind == SettingKind.Structured && s.AllowedValues.Count > 0;
+                <input id="@InputId(s)" class="form-control form-control-sm" aria-label="@s.Title" maxlength="@(s.MaxLength ?? ConfigurationKeys.MaxValueLength)"
+                       aria-invalid="@Invalid" aria-describedby="@DescribedBy(s, hint: hasHint)"
+                       @bind="_editValue" @bind:event="oninput" @onkeydown="e => OnEditorKeyAsync(e, s)" />
+                @if (hasHint)
+                {
+                    <small id="@($"{InputId(s)}-hint")" class="text-muted">Codes: @string.Join(", ", s.AllowedValues.Select(c => $"{c.Code} ({c.Label})"))</small>
+                }
                 @if (s.Kind == SettingKind.NumberFormat && !string.IsNullOrWhiteSpace(_editValue))
                 {
                     <small class="text-success">Preview: @TryPreview(_editValue)</small>
@@ -388,4 +429,7 @@ else if (_view is not null)
                 break;
         }
     };
+
+    /// <summary>Text settings longer than this are edited in a multi-line box.</summary>
+    private const int LongTextLength = 200;
 }

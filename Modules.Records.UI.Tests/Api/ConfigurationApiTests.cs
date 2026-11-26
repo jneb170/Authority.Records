@@ -135,17 +135,50 @@ public sealed class ConfigurationApiTests(ApiTestHost host) : IClassFixture<ApiT
     }
 
     [Fact]
-    public async Task TheRoutes_AreInTheOpenApiDocument()
+    public async Task AnEmptyList_IsStoredAsNone_AndABlankAllowedText_IsKept()
+    {
+        var admin = await host.CreateUserAsync(RoleNames.Admin, agencyId: ApiTestHost.AgencyB);
+        using var client = await host.SignedInAsync(admin);
+
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await client.PutAsync($"/api/v1/configuration/settings/{ConfigurationKeys.IncidentRequiredFields}", new { value = "none" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await client.PutAsync($"/api/v1/configuration/settings/{ConfigurationKeys.PrintMarking}", new { value = "" })).StatusCode);
+
+        var view = await ReadSettingsAsync(client);
+        Assert.Equal("None", Setting(view, ConfigurationKeys.IncidentRequiredFields).GetProperty("storedValue").GetString());
+        var marking = Setting(view, ConfigurationKeys.PrintMarking);
+        Assert.Equal("", marking.GetProperty("storedValue").GetString());
+        Assert.Equal(ConfigurationKeys.MaxPrintMarkingLength, marking.GetProperty("maxLength").GetInt32());
+    }
+
+    [Fact]
+    public async Task TakeoverRoles_OfferOnlyRolesThatEditRecords()
     {
         var admin = await host.CreateUserAsync(RoleNames.Admin);
         using var client = await host.SignedInAsync(admin);
 
-        var document = await (await client.GetAsync("/api/v1/openapi.json")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
-        var paths = document.GetProperty("paths");
-        Assert.True(paths.TryGetProperty("/api/v1/configuration/settings", out var list));
-        Assert.True(list.TryGetProperty("get", out _));
-        Assert.True(paths.TryGetProperty("/api/v1/configuration/settings/{key}", out var one));
-        Assert.True(one.TryGetProperty("put", out _));
-        Assert.True(one.TryGetProperty("delete", out _));
+        var codes = Setting(await ReadSettingsAsync(client), ConfigurationKeys.LockTakeoverRoles)
+            .GetProperty("allowedValues").EnumerateArray().Select(c => c.GetProperty("code").GetString()).ToList();
+        Assert.Contains(RoleNames.Supervisor, codes);
+        Assert.DoesNotContain(RoleNames.Analyst, codes);
+        Assert.DoesNotContain(RoleNames.Dispatcher, codes);
+    }
+
+    [Fact]
+    public async Task WithoutConfigRead_TheSettingsAre403_AndSignedOut401()
+    {
+        // Every default role reads the settings, so an agency's Dispatcher role is edited to lose config.read
+        // (a fresh agency, whose role permissions nothing has cached yet).
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Dispatcher,
+            RolePermissions.For(RoleNames.Dispatcher).Where(p => p != Permissions.ConfigRead).ToList());
+        var dispatcher = await host.CreateUserAsync(RoleNames.Dispatcher, agencyId: agency);
+        using var client = await host.SignedInAsync(dispatcher);
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await client.GetAsync("/api/v1/configuration/settings"), HttpStatusCode.Forbidden)));
+
+        using var anonymous = host.NewClient();
+        Assert.Equal("unauthenticated",
+            Problem.Code(await Problem.ReadAsync(await anonymous.GetAsync("/api/v1/configuration/settings"), HttpStatusCode.Unauthorized)));
     }
 }
