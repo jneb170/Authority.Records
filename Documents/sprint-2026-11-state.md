@@ -720,3 +720,24 @@ what other decisions are needed: none block the sprint (theme pick, required che
   conductor and the 1.6D plan session; 12 of 116 session-hours), 40% Opus `xhigh`, 50%
   Opus `high`; about 5 to 6% for the rest of the sprint; about 5% going forward under the
   CLAUDE.md rules. Estimates, no token meter.
+
+### 23:26 hourly check
+
+- `master` green on push runs through #294 (e28e4a1a); #299's run in progress. From #299
+  the Accessibility workflow also runs on pushes to `master`: check that run too.
+- Merged since 22:26: #290, #278, #283, #289, #298, #284 (23:10), #294 (23:18), #299
+  (23:24: `a11y.yml` push trigger, roadmap status fixes).
+- Open: ready #277, #285, #286, #292, #295, #297; draft or in review #274, #275, #281,
+  #287, #291, #293, #296 (citations API), #300 (D37 guard), #301 (Arrests web), #302
+  (narrative take-over).
+- No session stalled. Idle ones wait on CI.
+- QA reproduced the user-role hole on c7901bf9 (two cases; cause in
+  `UserManagementService.UpdateAsync` "Sync roles"; create may share it). Passed to
+  Permissions; #300 refuses both, covers create, rule in the application layer
+  (`UserRoleAssignmentRule`) with `UserRoleWriteCoverageTests`. QA re-runs on merge.
+- Incidents (web): #294 merged; shell PR builds `web/src/layout/areas.ts`
+  (`landingEntry`, `requireRead` in each area route's `beforeLoad`). **When it merges,
+  tell the other React tracks to add `requireRead` to their routes.**
+- **Before the 03:30 deploy, confirm on `master`: #295 (audit redaction) and #300 (role
+  guard).** If #281 (deploy plumbing) is in, read the db-healthy and memory lines and
+  hand-start one Demo reset afterwards.
