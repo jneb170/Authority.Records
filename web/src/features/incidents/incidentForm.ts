@@ -12,17 +12,48 @@ export const occurredOnChoices = [
 
 type TimeModes = Pick<AgencySettings, 'ambiguousLocalTime' | 'nonexistentLocalTime'> | undefined;
 
-// Column sizes (IncidentConfiguration, IncidentReadModelConfiguration) and CreateIncidentCommandValidator's 500 for
-// the description; IncidentDetails.razor marks the incident number required.
-export const incidentFormSchema = (zone: string, modes: TimeModes) =>
+/**
+ * The lengths the server allows (IncidentDetailsValidator): the incident number to its column, since the agency's
+ * numbering format may make it long (IncidentDetails.MaxIncidentNumLength); the CFS and local numbers to 30
+ * (IncidentDetails.MaxNumberLength); the description to 500 on create (CreateIncidentCommandValidator) and to the
+ * domain's limit on a save (IncidentDetails.MaxDescriptionLength).
+ */
+export const incidentLimits = {
+  incidentNum: 450,
+  number: 30,
+  createDescription: 500,
+  description: 50_000,
+} as const;
+
+const tooLong = (n: number) => `Must be ${n.toLocaleString('en-US')} characters or fewer.`;
+
+// IncidentDetails.razor marks the incident number required on a save. On create it may be blank: CreateIncidentHandler
+// then takes the agency's next number (`mode: 'create'`).
+export const incidentFormSchema = (
+  zone: string,
+  modes: TimeModes,
+  { mode = 'save' }: { mode?: 'create' | 'save' } = {},
+) =>
   z
     .object({
-      incidentNum: z.string().trim().min(1, 'Enter the incident number.').max(30, 'Must be 30 characters or fewer.'),
-      cfsNum: z.string().max(30, 'Must be 30 characters or fewer.'),
-      localNum: z.string().max(30, 'Must be 30 characters or fewer.'),
-      description: z.string().max(500, 'Must be 500 characters or fewer.'),
+      incidentNum:
+        mode === 'save'
+          ? z
+              .string()
+              .trim()
+              .min(1, 'Enter the incident number.')
+              .max(incidentLimits.incidentNum, tooLong(incidentLimits.incidentNum))
+          : z.string().trim().max(incidentLimits.incidentNum, tooLong(incidentLimits.incidentNum)),
+      cfsNum: z.string().max(incidentLimits.number, tooLong(incidentLimits.number)),
+      localNum: z.string().max(incidentLimits.number, tooLong(incidentLimits.number)),
+      description:
+        mode === 'save'
+          ? z.string().max(incidentLimits.description, tooLong(incidentLimits.description))
+          : z.string().max(incidentLimits.createDescription, tooLong(incidentLimits.createDescription)),
       occurredOn: z.string(),
       occurredOnChoice: z.enum(['earlier', 'later']).optional(),
+      /** The chosen location record, or null for none. */
+      locationId: z.string().nullable(),
     })
     .superRefine((v, ctx) => {
       if (!v.occurredOn) return;
@@ -76,9 +107,41 @@ export function occurredOnValues(
 }
 
 /**
+ * What a save sends: the fields the user edited (React Hook Form's dirty fields) as typed, every other field as the
+ * newest read of the record has it (`latest`). Without this, a field another user changed while this user's lock had
+ * lapsed with edits on screen would be sent back as this screen first loaded it, silently reverting their change.
+ * The editor also refreshes untouched fields from each newer read (`reset(latest, { keepDirtyValues: true })`); this
+ * covers a save sent before that read lands. Occurred-on and which-occurrence go together.
+ */
+export function withLatest(
+  values: IncidentFormValues,
+  latest: IncidentFormValues,
+  dirty: Partial<Record<keyof IncidentFormValues, unknown>>,
+): IncidentFormValues {
+  const edited = (k: keyof IncidentFormValues) => Boolean(dirty[k]);
+  const time = edited('occurredOn') || edited('occurredOnChoice');
+  return {
+    incidentNum: edited('incidentNum') ? values.incidentNum : latest.incidentNum,
+    cfsNum: edited('cfsNum') ? values.cfsNum : latest.cfsNum,
+    localNum: edited('localNum') ? values.localNum : latest.localNum,
+    description: edited('description') ? values.description : latest.description,
+    locationId: edited('locationId') ? values.locationId : latest.locationId,
+    occurredOn: time ? values.occurredOn : latest.occurredOn,
+    occurredOnChoice: time ? values.occurredOnChoice : latest.occurredOnChoice,
+  };
+}
+
+/** Charge links to add and remove with a save (staged on screen, as RecordChargesSection stages them). */
+export interface ChargeChanges {
+  add: string[];
+  remove: string[];
+}
+
+export const noChargeChanges: ChargeChanges = { add: [], remove: [] };
+
+/**
  * The PUT body. A save replaces every field (UpdateIncidentRequest), so what this screen does not edit is sent back
- * as the record has it: the location, no charge changes, and an occurred-on the user did not touch exactly as
- * stored (seconds included), in UTC.
+ * as the record has it, and an occurred-on the user did not touch exactly as stored (seconds included), in UTC.
  */
 export function toUpdateRequest(
   values: IncidentFormValues,
@@ -86,6 +149,7 @@ export function toUpdateRequest(
   zone: string,
   modes: TimeModes,
   loaded: Pick<IncidentFormValues, 'occurredOn' | 'occurredOnChoice'>,
+  charges: ChargeChanges = noChargeChanges,
 ): UpdateIncidentRequest {
   const unchanged = values.occurredOn === loaded.occurredOn && values.occurredOnChoice === loaded.occurredOnChoice;
   const occurredOn =
@@ -97,10 +161,10 @@ export function toUpdateRequest(
     cfsNum: values.cfsNum,
     localNum: values.localNum,
     description: values.description,
-    locationId: incident.locationId ?? null,
+    locationId: values.locationId,
     occurredOn,
     occurredOnTimeZoneId: zone,
-    chargeIdsToAdd: [],
-    chargeIdsToRemove: [],
+    chargeIdsToAdd: charges.add,
+    chargeIdsToRemove: charges.remove,
   } satisfies UpdateIncidentRequest;
 }
