@@ -674,3 +674,16 @@ what other decisions are needed: none block the sprint (theme pick, required che
   `report/build_report.py`; four pages: headline numbers and sprint clock, roadmap by
   tier, the go-live gate by slices, React and what to watch). Figures at 23:00: 56 PRs
   merged, 11 of 29 tier 1 items in work, gate slices 29 merged, 8 in review, 36 to build.
+- 22:54 to 23:00: QA #283 merged (ed0ca313), #298 open (charge search, nicknames
+  contrast); Config holding #292 (snapshot); Incidents (web) #294 narratives in CI, sends
+  `expectedVersion`, fixed a `useRecordLock` leak; Arrests (web) #289 merged (4549ed97:
+  change the arrestee, link incidents under the lock), one declined thread for the owner.
+- 23:00 API gap 13 (typed search text in URLs): API PR 9 adds POST forms for incident,
+  arrest, name and location searches. **Ruling 23:27:** the Audit track builds the
+  free-text audit mask (SSN- and phone-shaped runs replaced by tokens, term otherwise
+  readable), in #295 or 4b; API uses the attribute in PR 9 and does not wait for it.
+- 23:15 Owner asked for a second PDF, tiers 1G to 6: sent
+  (`report/authority-records-roadmap-later-tiers-2026-11-26.pdf`, generator
+  `report/build_later_tiers.py`), and the first re-issued with tier 2 and tier 5 counts
+  corrected (2.1 licence scan is partly built since #202; 5.2 and 5.4 partly delivered).
+  QA asked to correct the roadmap table's status column for 2.1, 2.6, 5.2, 5.4.
