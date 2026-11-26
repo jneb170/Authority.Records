@@ -103,15 +103,43 @@ public sealed partial class Incident
     // -------------------------------------------------------
     // State transition methods
     // -------------------------------------------------------
+    /// <param name="lockTimeout">
+    /// The agency's lock timeout. Given, the incident is not opened while another user holds a live lock on it: the
+    /// page offers Open only to the user editing the report, and opening it under someone else's edit would lose it.
+    /// </param>
     public void Open(
         IModificationContext context,
-        ILifecyclePolicy<Incident> lifecyclePolicy)
-        => ChangeStatus(RecordStatus.Open, context, lifecyclePolicy);
+        ILifecyclePolicy<Incident> lifecyclePolicy,
+        TimeSpan? lockTimeout = null)
+    {
+        EnsureNotBeingEditedByAnother(context, lockTimeout, "opened");
+        ChangeStatus(RecordStatus.Open, context, lifecyclePolicy);
+    }
+
+    /// <param name="lockTimeout">As for <see cref="Open"/>: not closed while another user holds a live lock on it.</param>
     public void Close(
         IModificationContext context,
         ILifecyclePolicy<Incident> lifecyclePolicy,
-        bool force = false)
-        => ChangeStatus(RecordStatus.Closed, context, lifecyclePolicy, force);
+        bool force = false,
+        TimeSpan? lockTimeout = null)
+    {
+        EnsureNotBeingEditedByAnother(context, lockTimeout, "closed");
+        ChangeStatus(RecordStatus.Closed, context, lifecyclePolicy, force);
+    }
+
+    private void EnsureNotBeingEditedByAnother(IModificationContext context, TimeSpan? lockTimeout, string done)
+    {
+        if (lockTimeout is { } timeout &&
+            IsLocked &&
+            LockedByUserId != context.UserId &&
+            !context.CanOverrideLocks &&
+            LockExpirationStrategy.IsLockActive(this, timeout, Clock))
+        {
+            throw new DomainException(
+                "record.locked",
+                $"This incident is being edited by another user. It can't be {done} until they release it.");
+        }
+    }
     public void Archive(
         IModificationContext context,
         ILifecyclePolicy<Incident> lifecyclePolicy)

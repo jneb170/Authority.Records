@@ -207,7 +207,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.6D | PostgreSQL for production and the demo, replacing SQLite and SQL Server | 1 | M | 5 | SQLite in the demo; SQL Server supported |
 | 1.6I | AWS platform as code, with development and production settings, deployed to development | 1 | L | 5 | Single Lightsail instance |
 | 1.6 | Production readiness for real criminal justice information, and the CJIS evidence package | 1 | L | 5 | Demo hosting |
-| 1.7 | Report prints and general data export | 1 | M | 4 | Citation and name prints only |
+| 1.7 | Report prints and general data export | 1 | M | 4 | In progress: output log, print and export permissions, settings (spec `Documents/specs/1.7-prints-and-export.md`) |
 | 1.8 | Attachments on any record | 1 | M | 4 | Mugshots only |
 | 1.9 | Vehicle index | 1 | L | 5 | Planned, master indices phase 4 |
 | 1.10 | Property index, with the NIBRS property segment | 1 | L | 5 | Planned, master indices phase 5 |
@@ -225,7 +225,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.22 | Booking record | 1 | L | 3 | Not built |
 | 1.23 | Field-usable layout on tablets and phones | 1 | M | 4 | Desktop-first |
 | 1.24 | Administrative modules: personnel, equipment, fleet, permits, civil process | 1 | L each | 2 | Not built |
-| 1.25 | Authenticated HTTP API over the MediatR requests | 1 | L | 4 | Sign-in, incidents, narratives, names, locations, lookups |
+| 1.25 | Authenticated HTTP API over the MediatR requests | 1 | L | 4 | In progress: sign-in, incidents with their lifecycle, narratives, names, locations, lock takeover, lookups |
 | 1.26 | Agency configuration and setup: settings catalog with defaults, new-agency setup, export and import | 1 | L | 5 | Key and value settings, editable picklists |
 | 1G.1 | NCIC, TCIC and TLETS queries | 1G | XL | 5 | Not built |
 | 1G.2 | CAD interface | 1G | L per vendor | 5 | `CFSNum` field only |
@@ -239,7 +239,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 2.4 | Narrative templates by offense | 2 | S | 3 | Not built |
 | 2.5 | Command palette and jump-to-record | 2 | S | 3 | Hotkeys exist |
 | 2.6 | Completeness checklist before submit | 2 | S | 4 | Needs 1.1 |
-| 2.7 | Possible-duplicate warning on incident create | 2 | S | 3 | Built on the pages: same CFS number on create; same CFS number, or same location within `IncidentDuplicateWindowMinutes` (default 60), while the draft is edited. Not in the HTTP API |
+| 2.7 | Possible-duplicate warning on incident create | 2 | S | 3 | Built on the pages: same CFS number on create; same CFS number, or same location within `IncidentDuplicateWindowMinutes` (default 60), while the draft is edited. In the HTTP API as `POST /api/v1/incidents/possible-duplicates` |
 | 2.8 | Hot-spot layer on the activity map | 2 | S | 3 | Map exists |
 | 2.9 | Maintenance banner and release notes | 2 | S | 3 | Not built |
 | 3.1 | Data portability guarantee | 3 | M | 5 | Not built |
@@ -482,7 +482,7 @@ restart.
 
 ### 1.4 Complete audit
 
-Effort M · Value 5 · Status: changes and prosecutor filing-packet exports audited; views, searches, prints, sign-ins and other exports not · Depends on: none
+Effort M · Value 5 · Status: being built (`Documents/specs/1.4-complete-audit.md`); changes, prosecutor filing-packet exports and a citation's court appearance and earlier-hearing demand audited; views, searches, prints, sign-ins and other exports not · Depends on: none
 
 **Why.** CJIS requires audit of access, not just change. Mark43 now markets in-app CJIS
 audit logs.
@@ -490,9 +490,9 @@ audit logs.
 **Scope.**
 - Audit record views (at least for restricted and person records), searches with their
   criteria, exports, prints, sign-in success and failure, and permission changes.
-- Audit changes to a citation's offense details, which raise no domain event today: the
-  court appearance time, and the earlier-hearing demand that waives the minimum days to
-  appearance (#219).
+- Audit changes to a citation's offense details: the court appearance time, and the
+  earlier-hearing demand that waives the minimum days to appearance (#219). Done:
+  `CitationCourtAppearanceChangedDomainEvent`.
 - Make audit tamper-evident (for example a hash chain), and alert if audit writing fails.
 - Set a stated audit retention, and keep cleanup jobs away from audit tables.
 - An audit search screen for the agency's security officer, filtered by user, record and
@@ -635,7 +635,7 @@ CJIS Systems Agency auditor.
 
 ### 1.7 Report prints and general data export
 
-Effort M · Value 4 · Status: Texas citation PDF and a name print · Depends on: before go-live, 1.3, 1.4
+Effort M · Value 4 · Status: in progress (`Documents/specs/1.7-prints-and-export.md`): the output log (`RecordOutput`), `records.print` and `records.export`, the print and export settings and the logo store are built; exports, prints, API and screens follow · Depends on: before go-live, 1.3, 1.4
 
 **Scope.** A printable, paginated PDF for incidents (front page, persons, offenses,
 narratives), arrests and cases; CSV export of any list view; every print and export audited
@@ -841,7 +841,7 @@ agency needs one. Personnel assignments needed by 1.3 are part of 1.3, not this 
 
 ### 1.25 Authenticated HTTP API
 
-Effort L · Value 4 · Status: first slices built: `/api/v1` in the UI host with cookie sign-in (same accounts and second factor, rate-limited), antiforgery on unsafe methods, problem-details errors, an OpenAPI document for signed-in users, incidents (list, search, read, create, save under the lock, narratives), names and locations (list, read, create, save under the lock, and name matching with the duplicate check's 409) and the picklist and charge lookups, the client settings (`/agency/settings`) and sign-in options (`/auth/options`) the React front end reads, and TypeScript types generated from a committed OpenAPI snapshot (`web/openapi/v1.json`). Conventions in `.claude/skills/http-api-conventions/SKILL.md`. Not yet: name profile items (aliases, identifiers, addresses), merging, mugshots, the other record types, per-agency client credentials, and auditing beyond what the commands already record · Depends on: nothing to build; 1.3, 1.4 and 1.6 before outside systems use it with real records
+Effort L · Value 4 · Status: in progress (sprint 2026-11, `Documents/specs/1.25-http-api-remaining.md`): `/api/v1` in the UI host with cookie sign-in (same accounts and second factor, rate-limited), antiforgery on unsafe methods, problem-details errors, an OpenAPI document for signed-in users, incidents (list, search, read, create, save under the lock, lifecycle transitions, delete and restore, the readiness and possible-duplicate checks, narratives), narratives on their own routes, names and locations (list, read, create, save under the lock, delete and restore, and name matching with the duplicate check's 409), lock takeover for every record in the API, the picklist and charge lookups, the client settings (`/agency/settings`) and sign-in options (`/auth/options`) the React front end reads, and TypeScript types generated from a committed OpenAPI snapshot (`web/openapi/v1.json`). Conventions in `.claude/skills/http-api-conventions/SKILL.md`. Not yet: arrests, citations, cases, name profile items, merging, mugshots, report persons and the home page (the specification's slices B to G), per-agency client credentials, and auditing beyond what the commands already record · Depends on: nothing to build; 1.3, 1.4 and 1.6 before outside systems use it with real records
 
 **Why.** RFPs ask for a full API. An offline field client (3.10), a native app (6.1), an
 inbound CAD interface (1G.2) and any replacement front end (decision D0) all need one.
