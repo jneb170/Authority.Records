@@ -7,25 +7,30 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Use the solution root as the working directory.
 
 ```bash
-dotnet restore
+dotnet restore -p:NuGetAuditMode=all -p:WarningsAsErrors="NU1903%3BNU1904"
 dotnet build ./Authority.Records.sln --no-restore -c Release
 dotnet test ./Authority.Records.sln --no-build -c Release
 ```
 
-Run an individual test project for faster feedback:
+The restore is the one CI runs (`.github/workflows/deploy.yml`, "Restore dependencies"), so a local run fails on the same high and critical NuGet advisories.
+
+Run an individual test project for faster feedback (`--no-build` reuses the Release build above, so rebuild after any edit):
 
 ```bash
-dotnet test ./Modules.Records.Domain.Tests/Modules.Records.Domain.Tests.csproj
-dotnet test ./Modules.Records.Application.Tests/Modules.Records.Application.Tests.csproj
-dotnet test ./Infrastructure.IntegrationTests/Infrastructure.IntegrationTests.csproj
-dotnet test ./Api.Tests/Api.Tests.csproj
+dotnet test ./Modules.Records.Domain.Tests/Modules.Records.Domain.Tests.csproj -c Release --no-build
+dotnet test ./Modules.Records.Application.Tests/Modules.Records.Application.Tests.csproj -c Release --no-build
+dotnet test ./Modules.Records.UI.Tests/Modules.Records.UI.Tests.csproj -c Release --no-build
+dotnet test ./Infrastructure.IntegrationTests/Infrastructure.IntegrationTests.csproj -c Release --no-build
+dotnet test ./Api.Tests/Api.Tests.csproj -c Release --no-build
 ```
 
 Run a single test using `FullyQualifiedName` filtering (more reliable than category filtering here):
 
 ```bash
-dotnet test ./Modules.Records.Domain.Tests/Modules.Records.Domain.Tests.csproj --filter "FullyQualifiedName~Modules.Records.Domain.Tests.Entities.NameTests.Constructor_CreatesPerson_WithAllRequiredFields"
+dotnet test ./Modules.Records.Domain.Tests/Modules.Records.Domain.Tests.csproj --filter "FullyQualifiedName~Modules.Records.Domain.Tests.Entities.NameTests.Constructor_CreatesPerson_WithAllRequiredFields" -c Release --no-build
 ```
+
+`Infrastructure.IntegrationTests` takes about a minute and is most of the full run. While iterating, run the affected test project with a `FullyQualifiedName` filter; run the full suite once before pushing.
 
 CI runs every test project, `Infrastructure.IntegrationTests` included (in-memory SQLite, no external services), and a failing test blocks publish and deploy. No tests carry a `Category` trait, so don't rely on category filters to select them. Check `.github/workflows/deploy.yml` before changing build, migration, publish, or deployment behavior.
 
@@ -54,7 +59,7 @@ Authority.Records is a law-enforcement records management system (RMS) for incid
 - `Modules.Records.Application` — CQRS use cases organized by aggregate area (`Incidents`, `Arrests`, `Citations`, etc.) with MediatR requests, handlers, and FluentValidation validators.
 - `Modules.Records.Domain` — Aggregates, factories, lifecycle/state rules, soft-delete, optimistic concurrency, and domain events.
 - `Shared.Infrastructure` — EF Core persistence, Identity, tenant resolution, audit, locking cleanup, outbox processing, and read-model background services.
-- `Api` — Lightweight worker host for infrastructure processing (outbox processor); not a primary application boundary.
+- `Api` — Skeleton web host (tenant and exception middleware, no endpoints, no services registered, not in the container image); not an application boundary. The outbox processor and other background services run in `Modules.Records.UI`.
 
 **Core flow:**
 
@@ -62,7 +67,7 @@ Authority.Records is a law-enforcement records management system (RMS) for incid
 UI service → MediatR command/query → domain aggregate(s) via IApplicationDbContext and factories → EF Core persistence → domain event dispatch → read-model/projector updates
 ```
 
-**Core aggregates:** `Incident` (Draft → Open → Closed → Archived, with supervisor reopen from Closed), `Arrest`, `Citation`, `Charge` (reference data). Cross-aggregate relationships are `IncidentArrestLink` and `IncidentCitationLink`.
+**Core aggregates:** `Incident` (Draft → Open → Closed → Archived, with supervisor reopen from Closed), `Arrest`, `Citation`, `Charge` (reference data), `Case` (the investigative file on an incident), and the master-index records `Name`, `Location` and `Narrative`. Cross-aggregate relationships are `IncidentArrestLink` and `IncidentCitationLink`.
 
 ## Key conventions
 
@@ -78,6 +83,7 @@ UI service → MediatR command/query → domain aggregate(s) via IApplicationDbC
 - **Pessimistic record locking** is a first-class feature. Check aggregate methods before bypassing lock ownership or lifecycle rules in handlers or UI flows.
 - **Configurable, with defaults.** Agencies differ, so any agency-specific choice a feature makes (routing, numbering, required fields, deadlines, templates, which roles can do what) is a per-agency setting or picklist with a recommended default, not a hard-coded rule. Today settings live in `AgencyConfiguration` (`ConfigurationKeys` plus a validator in `AgencyConfigurationValidators.cs`), read with a code default when unset. Only what law or the CJIS Security Policy fixes stays fixed, and configuration may be stricter than the law but never looser. See "Configurable, with defaults" in `Documents/rms-feature-roadmap.md`.
 - **Texas first, any state.** Texas is the first state supported and the default (`ConfigurationKeys.AgencyState` = `TX`), but the product must work in any state. Bake in state-specific logic only where it can't conflict with another state's law (a Texas form, the DPS code list, a Texas statute cited on a Texas document), and switch it on through `StateProfile` (`Modules.Records.Domain/Common/AgencyStates.cs`) rather than checking for Texas where it's used. Anything that differs between states, such as an age, deadline, statute citation or offense classification, is a per-agency setting whose default comes from the state profile. Agencies outside Texas must never see a Texas form or have a Texas statute cited for them. Server-side handlers enforce the gate, not just the UI (see `DpsListAvailability`).
+- **EF Core migrations:** to add one, follow the "Migrations" section of `.claude/skills/production-operations/references/runbook.md` (several migration sets, and a snapshot pitfall).
 - **No database credentials in tracked files.** The committed `DefaultConnection` uses integrated security. Developers supply SQL logins through user secrets (shared by `Modules.Records.UI` and `Shared.Infrastructure`) or `ConnectionStrings__DefaultConnection`. See the README's "SQL Server connection" section.
 - **Tests use xUnit.** Domain tests construct aggregates directly and assert on both state and raised domain events. Integration tests use in-memory SQLite with real DI wiring rather than heavy mocking.
 
