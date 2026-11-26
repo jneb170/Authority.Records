@@ -182,6 +182,73 @@ public sealed class PropertyOnReportsFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task ADeletedLocation_StillSavesOnTheReportThatNamesIt()
+    {
+        ActAs(UserA, AgencyA);
+        var incident = await CreateIncidentAsync();
+        var location = await CreateLocationAsync();
+        var recovered = await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, incident, await ItemAsync(Laptop()),
+            await Role("5"), LocalToday, new ReportPropertyFactsInput { LocationId = location }));
+        await using (var db = CreateDb())
+            await db.Locations.IgnoreQueryFilters().Where(l => l.Id == location)
+                .ExecuteUpdateAsync(s => s.SetProperty(l => l.IsDeleted, true));
+
+        await Send(new UpdatePropertyInvolvementCommand(recovered, new ReportPropertyFactsInput { LocationId = location, Value = 300 }));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await Send(new LinkPropertyInvolvementCommand(
+            InvolvementOwnerTypes.Incident, incident, await ItemAsync(Laptop("ZZZZ9999")), await Role("6"), null,
+            new ReportPropertyFactsInput { LocationId = location })));
+    }
+
+    [Fact]
+    public async Task ATheftCannotBeMovedToRecovered_ByWayOfAnotherRole()
+    {
+        ActAs(UserA, AgencyA);
+        var incident = await CreateIncidentAsync();
+        var stolen = await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, incident, await ItemAsync(Laptop()),
+            await Role("7"), null));
+
+        var seized = await Send(new UpdateInvolvementCommand(MasterIndexTypes.Property, stolen, await Role("6"), null));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await Send(new UpdateInvolvementCommand(
+            MasterIndexTypes.Property, seized, await Role("5"), LocalToday)));
+
+        // An item never stolen on the report can be moved into Recovered.
+        var found = await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, incident, await ItemAsync(Laptop("ZZZZ9999")),
+            await Role("FOUND"), null));
+        await Send(new UpdateInvolvementCommand(MasterIndexTypes.Property, found, await Role("5"), LocalToday));
+    }
+
+    [Fact]
+    public async Task ARoleMove_KeepsTheDrugLines()
+    {
+        ActAs(UserA, AgencyA);
+        var incident = await CreateIncidentAsync();
+        var cocaine = await RoleAsync(PicklistTypes.DrugType, "B");
+        var grams = await RoleAsync(PicklistTypes.DrugMeasurement, "GM");
+        var seized = await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, incident, await ItemAsync(Drugs()),
+            await Role("6"), null, new ReportPropertyFactsInput { DrugLines = [new(cocaine, 3.5m, grams)] }));
+
+        var moved = await Send(new UpdateInvolvementCommand(MasterIndexTypes.Property, seized, await Role("EVIDENCE"), null));
+
+        var entry = Assert.Single((await Send(new GetReportPropertyQuery(InvolvementOwnerTypes.Incident, incident)))!);
+        Assert.Equal(moved, entry.InvolvementId);
+        Assert.Equal(3.5m, Assert.Single(entry.DrugLines).Quantity);
+    }
+
+    [Fact]
+    public async Task AnItemOnOneReportOfItsOwnAgency_CanBeMadeOneThatCannotBeToldApart()
+    {
+        ActAs(UserA, AgencyA);
+        var incident = await CreateIncidentAsync();
+        var bag = Laptop() with { PropertyDescriptionCode = "25", SerialNumberState = PropertySerialStates.None, SerialNumber = null };
+        var item = await ItemAsync(bag);
+        await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, incident, item, await Role("7"), null));
+
+        await Send(new UpdatePropertyItemDetailsCommand(item, bag with { IsIdentifiable = false }));
+
+        Assert.Single((await Send(new GetReportPropertyQuery(InvolvementOwnerTypes.Incident, incident)))!);
+    }
+
+    [Fact]
     public async Task StolenCannotBeMovedToRecovered_ButAWrongRoleCanBeCorrected()
     {
         ActAs(UserA, AgencyA);

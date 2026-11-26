@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -66,7 +68,8 @@ public sealed class UpdateInvolvementHandler : IRequestHandler<UpdateInvolvement
             : await PropertyReportRules.RoleValueAsync(_dbContext, involvement.AgencyId, request.RoleId, cancellationToken);
 
         PropertyReportRules.EnsureItemRole(next);
-        if (PropertyInvolvementRoles.IsStolen(current) && PropertyInvolvementRoles.IsRecovered(next))
+        if (PropertyInvolvementRoles.IsRecovered(next) && !PropertyInvolvementRoles.IsRecovered(current)
+            && (PropertyInvolvementRoles.IsStolen(current) || await TheftWasMovedAwayAsync(involvement, cancellationToken)))
             throw new InvalidOperationException(
                 "Moving stolen property to recovered would erase the theft. Record the recovery as its own entry on the report.");
 
@@ -75,5 +78,24 @@ public sealed class UpdateInvolvementHandler : IRequestHandler<UpdateInvolvement
             fromRoleValue: current);
         await PropertyReportRules.EnsureDateAsync(
             _dbContext, involvement.AgencyId, involvement.OwnerType, involvement.OwnerId, next, request.InvolvedOn, cancellationToken);
+    }
+
+    /// <summary>
+    /// Whether the item was stolen on this report and is no longer: the theft was moved to another
+    /// role (or taken off), so moving that entry on into Recovered would erase it in two steps.
+    /// </summary>
+    private async Task<bool> TheftWasMovedAwayAsync(InvolvementLink involvement, CancellationToken cancellationToken)
+    {
+        var stolenRoleIds = _dbContext.PicklistItems.AsNoTracking()
+            .Where(p => p.AgencyId == involvement.AgencyId && p.PicklistType == PicklistTypes.PropertyInvolvementRole
+                        && p.Value == NibrsCodes.LossStolen)
+            .Select(p => p.Id);
+        var thefts = await _dbContext.PropertyInvolvements.AsNoTracking()
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(x => x.OwnerType == involvement.OwnerType && x.OwnerId == involvement.OwnerId
+                        && x.PropertyItemId == involvement.IndexEntryId && stolenRoleIds.Contains(x.RoleId))
+            .Select(x => x.IsDeleted)
+            .ToListAsync(cancellationToken);
+        return thefts.Count > 0 && thefts.All(deleted => deleted);
     }
 }

@@ -140,7 +140,9 @@ internal static class PropertyReportRules
         if (input.ValueSourceId is { } source && !kept.Contains(source)
             && !await IsActiveAsync(db, agencyId, PicklistTypes.PropertyValueSource, source, cancellationToken))
             throw new InvalidOperationException("Whose estimate the value is must be an active choice in this agency's picklist.");
-        if (input.LocationId is { } location && !await db.Locations.AsNoTracking().AnyAsync(l => l.Id == location, cancellationToken))
+        // A location the report already names stays, even if the shared record was since deleted.
+        if (input.LocationId is { } location && location != current?.LocationId
+            && !await db.Locations.AsNoTracking().AnyAsync(l => l.Id == location, cancellationToken))
             throw new InvalidOperationException("Location record not found.");
 
         var lines = input.DrugLines ?? [];
