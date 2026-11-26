@@ -73,6 +73,9 @@ const DEFAULT_PAGES = [
     { route: '/app/incidents', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'incident editing', dark },
     // Lock take-over between two visitors (crawlTakeOver): the dialog, editing after it, the former holder's notice.
     { route: '/app/incidents', takeOver: true, as: 'lock take-over', dark },
+    { route: '/app/names', dark },
+    { route: '/app/names', clicks: ['button:has-text("Refine")'], as: 'name search refine', dark },
+    { route: '/app/names', clicks: ['[role="row"][data-href]'], as: 'name profile', dark },
   ]),
 ];
 

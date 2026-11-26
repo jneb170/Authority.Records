@@ -230,3 +230,93 @@ what other decisions are needed: none block the sprint (theme pick, required che
 - 17:39 #243 merged (Data 1.7 PR 2), the first feature code PR; merges work with the
   conversation rule off. Routed Incidents-in-React's questions: allowed lifecycle actions
   with refusal reasons (API), charge in effect on the occurred-on date (NIBRS).
+- 17:50 API: #241 round 2 fixed, round 3 running; then its PR 3 (map settings behind
+  `location.read`, `GET /users/display-names`, date-of-birth rule), arrests, citations,
+  allowed actions. It will not add a location duplicate check: that is a matching rule
+  for 1.12 (Indices). Tell Names, Locations and Incidents web sessions when #241 merges,
+  and Locations when PR 3 merges.
+- 17:50 Started the QA track (`session_01NCKqUfc3V8L591jH9qin3J`, `claude/sprint-qa`,
+  Opus 5.5 `high`): round 1 is flaky tests (third one seen: `DebouncerTests.
+  ABurstOfCalls_RunsOnlyTheLast`), then repeating checks of `master`. It reads this file
+  for what merged, so keep the Merged PRs notes current.
+- 17:52 Owner made `Front end` and `Accessibility crawl` required checks on `master`.
+  So a PR's head commit must have all three checks green: after pushing any commit,
+  including a merge of `master`, wait for them. If `master` only gained documents, do not
+  merge it into the branch at all. Put this wording in the rule book at the next update.
+- 17:45 Lost-update bug in the React incident editor (`toUpdateRequest` sends untouched
+  fields as first loaded), found by Locations (web): assigned to Incidents (web), with a
+  test and a rule in the conventions skill; Names (web) told.
+- 18:00 Correction: the "three unverified Texas citations" are recorded as verified (V,
+  read 2026-11-22) in `.claude/skills/texas-arrest-to-court/references/`; only art.
+  39.14's later subsections are SC. The conductor had relayed the Configuration session's
+  claim without checking. Told that session to fix its spec's open item. Removed from the
+  owner's list.
+- 18:05 Owner decided issue #210: add the Class C PC 38.02(a) row with no DPS code; no
+  migration for the retired Fraud row. Started `session_01NCKqUhiuHuGjMaDihznrhm`
+  (`claude/sprint-charge-3802a`, Opus 5.5 `xhigh`); it verifies the statute first and its
+  PR closes #210. Nothing is left on the owner's list except declined threads to read.
+- 17:58 Hold for #244 announced and released within two minutes: its CI could not pull
+  the PostgreSQL image (ECR Public anonymous quota). Persistence is changing the image
+  source and will ask again after two green runs in a row.
+- 17:58 #246 merged (Audit PR 2: citation court-appearance audit on `/admin/logs`).
+- 18:10 Owner agrees with the declined findings on #239 (3), #241 (2) and #243 (4). Threads
+  left open on GitHub; not resolved by the conductor (not asked to). Do not treat this as
+  agreement with later declines: keep listing new ones.
+
+### 18:26 hourly check: merge queue
+
+- Cause of the merge refusals: the `master` ruleset requires branches to be up to date
+  (strict). Check names are fine. Asked the owner at 18:16 to untick it; no answer yet.
+- **Merge queue in force from 18:28** (told all 16 sessions): one merge at a time, in the
+  conductor's order; a session says "ready", waits for "your turn", then merges `master`,
+  waits for the three checks, merges, reports. Order: #258 (SSN test; turn given 18:28),
+  #259 (QA timing tests), #239 (Indices), #248 (Permissions), #245 (Config), #242 (NIBRS),
+  #261 (charge row), #257 (conductor's rule book). Put #262 (API PR 3) near the front
+  when it is ready: three React sessions wait on it. #244 (PostgreSQL) when it has two
+  green runs; its turn is its hold.
+- When the owner unticks the rule: tell all sessions the queue is off and the normal
+  merge step applies; update the rule book.
+- Merged since 17:26: #243, #246, #241 (API slice A; told Names, Locations, Incidents web
+  sessions), #255 (CSV exports; four declined threads for the owner).
+- Started 18:15: lock take-over in the React app (`session_01NCKqUjPBvxpLATpYiqoWDc`,
+  `claude/sprint-web-lock-takeover`, Opus 5.5 `xhigh`).
+- Open PRs: #262 API PR 3, #261 charge row, #260 Names (web), #259 QA, #258 SSN test,
+  #257 rule book, #256 Locations (web), #254 Incidents (web) spec, #250 Incidents,
+  #248 Permissions, #245 Config, #244 Persistence, #242 NIBRS, #239 Indices.
+- `master`: last push run green at #241; check #255's run at the next check.
+- State pushes are batched to hourly checks, because each push re-runs CI on the
+  conductor's open PR.
+- 18:35 Permissions answered (all its points are now in the rule book on this branch):
+  the edited-roles rule stands; shared master-index records are jurisdiction-wide; the
+  `WhereVisibleTo` and `ModuleCatalog` rule applies when #248 merges (broadcast it then).
+  #248 fixes three of the four API-found access gaps; the fourth (a deleted incident stays
+  readable, read-only, by incident readers) is its spec's default for an open question the
+  owner can overrule: list it for the owner. React navigation already follows
+  `GET /api/v1/auth/me`, so a switched-off module disappears from `/app` once #248 merges.
+- Ready and waiting for a turn: #245, #242, #244 (trial-merged the four model PRs: its
+  PostgreSQL checks pass), #261 (two declined threads for the owner), #239, #259, #248
+  (when CI on 4cc6e57 is green). Queue order: #258 (in turn since 18:28), #259, #239,
+  #248, #242, #245, #244, then #262 when ready, #261, #257.
+- Audit's pipeline PR is #263 (in review). When it merges: tell Data (1.7) to mark its
+  print commands; Audit itself marks the six export commands.
+
+### 19:20 Owner unticked "require branches to be up to date": queue over
+
+- Through the queue before that: #258 (18:41), #259 (18:52), #262 (19:02), #239 (19:16);
+  #254 was in its turn.
+- Told all 15 sessions: normal merge step; HOLD on model-changing PRs until #244
+  (PostgreSQL) reports merged, then release to Permissions (#248), NIBRS (#242), Config
+  (#245), Incidents (#250), Indices (property on reports), Audit (#263), API, with its
+  one-sentence rule. Free to merge now: #254, #256, #260, #264, #261, #257.
+- Backlog (not started): injectable clock for tests that cross agency midnight; Blazor
+  pages staying in Modify mode after a take-over (five pages; recommend not fixing in
+  Blazor); making `ExpectedVersion` required once all screens send it (API checklist).
+- For the owner: declined threads to read on #255 (4), #258 (2), #261 (2), #250 (3),
+  #248 (3), #260 (2), #239/#241/#243 already agreed and resolved; open question from
+  Permissions (a deleted incident stays readable, read-only, by incident readers); turn
+  "require conversation resolution" and "require branches to be up to date" back on when
+  the sprint ends.
+- QA rounds 1 and 2 clean apart from two old minor defects (raw validation text on
+  `/admin/configurations`, routed to Config; the Blazor Modify-mode one above).
+- API: record versions (optional `ExpectedVersion`, 409 on mismatch) is its PR 5, after
+  arrests; tell React sessions to send it when it is on `master`.

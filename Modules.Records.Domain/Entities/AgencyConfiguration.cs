@@ -31,6 +31,24 @@ public sealed class AgencyConfiguration : AggregateRoot, IMultiTenant
         AddDomainEvent(new AgencyConfigurationSetDomainEvent(Id, JurisdictionId, AgencyId, Key, Value, previous));
     }
 
+    /// <summary>
+    /// Sets a setting again after it was reset to its default (soft deleted). The unique index on
+    /// (JurisdictionId, AgencyId, Key) still holds the deleted row, so the row is restored rather than
+    /// a second one added (roadmap 1.26).
+    /// </summary>
+    public void RestoreWith(string newValue, Guid userId)
+    {
+        if (!IsDeleted)
+        {
+            Update(newValue);
+            return;
+        }
+
+        Restore(userId);
+        Value = newValue;
+        AddDomainEvent(new AgencyConfigurationSetDomainEvent(Id, JurisdictionId, AgencyId, Key, Value, Restored: true));
+    }
+
     public override void SoftDelete(Guid userId)
     {
         if (IsDeleted)

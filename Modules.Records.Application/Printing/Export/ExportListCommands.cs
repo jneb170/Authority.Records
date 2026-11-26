@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Cases.Queries.GetCases;
 using Modules.Records.Application.Citations.Queries.GetCitationsPage;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
@@ -99,7 +100,7 @@ internal static class ExportShapes
         // arrest date and the primary incident's occurred date, against every date of birth known for the person.
         (a, ctx) => ctx.WasJuvenile(
             [a.AtTimeOfName?.DateOfBirth, facts.BirthOf(a.NameId)],
-            [a.ArrestedAt.Date, facts.OccurredOn(a.PrimaryIncidentId)]),
+            [a.ArrestedAt.Date, facts.OccurredOn(a.PrimaryIncidentId, ctx.Zone)]),
         (rows, ct) => facts.LoadAsync(rows.Select(a => a.NameId), rows.Select(a => a.PrimaryIncidentId), ct));
 
     public static ExportShape<CitationDto> Citations(ExportContextHolder c, LinkedRecordFacts facts) => new(
@@ -168,7 +169,7 @@ internal static class ExportShapes
 internal sealed class LinkedRecordFacts(IApplicationDbContext db)
 {
     private Dictionary<Guid, DateTime?> _births = [];
-    private Dictionary<Guid, DateTime?> _occurred = [];
+    private Dictionary<Guid, (DateTime? On, short? Offset, string? ZoneId)> _occurred = [];
 
     public async Task LoadAsync(IEnumerable<Guid?> nameIds, IEnumerable<Guid?> incidentIds, CancellationToken cancellationToken)
     {
@@ -183,14 +184,17 @@ internal sealed class LinkedRecordFacts(IApplicationDbContext db)
         if (incidents.Count > 0)
             _occurred = await db.IncidentReadModels.AsNoTracking()
                 .Where(i => incidents.Contains(i.Id))
-                .Select(i => new { i.Id, i.OccurredOn })
-                .ToDictionaryAsync(i => i.Id, i => i.OccurredOn, cancellationToken);
+                .Select(i => new { i.Id, i.OccurredOn, i.OccurredOnOffsetMinutes, i.TimeZoneId })
+                .ToDictionaryAsync(i => i.Id, i => (i.OccurredOn, i.OccurredOnOffsetMinutes, i.TimeZoneId), cancellationToken);
     }
 
     public DateTime? BirthOf(Guid? nameId) => nameId is { } id && _births.TryGetValue(id, out var dob) ? dob : null;
 
-    public DateTime? OccurredOn(Guid? incidentId) =>
-        incidentId is { } id && _occurred.TryGetValue(id, out var on) && on is { } when ? when.Date : null;
+    /// <summary>The incident's occurred date in its own zone (else the agency's), as its page shows it.</summary>
+    public DateTime? OccurredOn(Guid? incidentId, TimeZoneInfo agencyZone) =>
+        incidentId is { } id && _occurred.TryGetValue(id, out var row) && row.On is { } when
+            ? RecordTimes.Incident(DateTime.SpecifyKind(when, DateTimeKind.Utc), row.Offset, row.ZoneId, agencyZone).Local.Date
+            : null;
 }
 
 /// <summary>Lets a shape's cells read the export context, which is only known once the export has started.</summary>

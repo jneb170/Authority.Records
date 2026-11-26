@@ -6,6 +6,7 @@ using Microsoft.Net.Http.Headers;
 using Modules.Records.UI.Printing;
 using MediatR;
 using Modules.Records.Application.Configurations.Queries.GetAgencyStateSettings;
+using Modules.Records.Application.Printing.Reports;
 using QuestPDF.Fluent;
 
 namespace Modules.Records.UI.Pages.Citations;
@@ -40,6 +41,9 @@ public class TexasCitationPdfModel : PageModel
         if (model is null)
             return NotFound();
 
+        // Every print of the form is logged (1.7) before the file is served; if it cannot be logged, nothing is.
+        await _sender.Send(new RecordCitationFormPrintCommand(recordNumber), cancellationToken);
+
         var printSize = ParseSize(size);
         var pdf = new CitationTexasPdfDocument(model, printSize).GeneratePdf();
         var suffix = printSize == CitationPrintSize.FourInch ? "-4in" : string.Empty;
@@ -53,6 +57,8 @@ public class TexasCitationPdfModel : PageModel
             FileName = fileName,
         };
         Response.Headers[HeaderNames.ContentDisposition] = disposition.ToString();
+        // The form holds the defendant's details: no browser or proxy keeps a copy.
+        Response.Headers[HeaderNames.CacheControl] = "no-store";
 
         return File(pdf, "application/pdf");
     }

@@ -254,26 +254,16 @@
 
     private async Task<(double lat, double lng)> GetStartingCoordinatesAsync()
     {
-        const double defaultLat = 39.8283;
-        const double defaultLng = -98.5795; // geographic center of the US
-
+        // The agency's point when it parses, otherwise the catalog's default (roadmap 1.26).
         try
         {
             var cfg = await AgencyConfig.GetAsync(ConfigurationKeys.MapStartCoordinates);
-            if (cfg?.Value is not null)
-            {
-                var parts = cfg.Value.Split(',');
-                if (parts.Length == 2
-                    && double.TryParse(parts[0].Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lat)
-                    && double.TryParse(parts[1].Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lng))
-                {
-                    return (lat, lng);
-                }
-            }
+            return MapCoordinates.FromConfigValue(cfg?.Value);
         }
-        catch { /* fall through to default */ }
-
-        return (defaultLat, defaultLng);
+        catch
+        {
+            return MapCoordinates.FromConfigValue(null);
+        }
     }
 
     [JSInvokable]

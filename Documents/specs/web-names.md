@@ -13,19 +13,16 @@ incident screens (`web/src/features/incidents/`) are the pattern; this item copi
 
 Keep this list current. A restarted session picks up from the first unchecked line.
 
-- [ ] **PR 1. This specification** (no code). Attacked by a fresh agent on 2026-11-26;
-  its 12 findings are folded in.
-- [ ] **PR 2. Search and profile (read)**, after #241 (API slice A) merges and the name
-  routes have response schemas (gap 10). `web/src/features/names/`: the search-first list
-  (`/app/names`) and the read-only profile (`/app/names/$nameId`); picklist labels; the
-  navigation entry moves to `to: '/names'`; `nameWrite` and `nameDelete` in
-  `web/src/auth/permissions.ts`; picklist labels through `GET /lookups/picklist-items`
-  (from #241); Vitest, Playwright, the axe crawl.
-- [ ] **PR 3. Edit under the lock.** Modify, Save and Release on the profile; the SSN
+- [x] **PR 1. This specification** (#251, merged 2026-11-26). Attacked by a fresh agent
+  on 2026-11-26; its 12 findings are folded in.
+- [ ] **PR 2. Search and profile (read)** (#260). On `master` after #241: the name routes are
+  typed, and stored picklist values are labelled through `GET /picklist-items`.
+- [ ] **PR 3. Edit under the lock** (built; follows PR 2). Modify, Save and Release on the profile; the SSN
   "replace" field; Person/Business switch; the possible-duplicate review on save
   (409 `name.possible-duplicate` and `name.duplicate-blocked`); delete once
   `DELETE /api/v1/names/{id}` is on `master` (API slice A, #241).
-- [ ] **PR 4. Create with search before create.** `/app/names/new`: the live
+- [ ] **PR 4. Create with search before create** (built; waits for
+  `CreateNameResponse` in the OpenAPI document, gap 10). `/app/names/new`: the live
   possible-matches panel (`POST /api/v1/names/matches`), the duplicate review on submit,
   the "linked to an existing record" answer; "New name" from a search carries the search
   into the form. Needs `CreateNameResponse` in the OpenAPI document (see
@@ -74,7 +71,13 @@ Search-first (issue #211): the page opens on the search form, with the results b
   (`NameSearchCriteria`), so "Smith, John" finds nothing: the field's description says to
   type one name, and the screen does not split terms the server does not split (gap 13).
   Aliases are not searched, as on the Blazor list (gap 13).
-- **Refine** (always visible on desktop, a disclosure on phone width): type (All, Person,
+- **No identifier in the name box.** An SSN shape, or a run of five or more digits (a
+  licence, FBI or local number), typed into the wrong box would go into the address: the
+  screen refuses it as an error on the field and points to the classic view. Business
+  names with digits (7-Eleven, Route 66 Diner) search as usual. A bad age, height or
+  weight is an error on its field too; nothing typed is dropped silently.
+- **Refine** (a disclosure under the search box, "Refine", open by itself whenever a
+  refine filter is set, so the page stays search-first at every width): type (All, Person,
   Business), sex, race, hair, eye, date of birth from and to, **age from and to** (0 to
   120), height from and to (feet and inches), weight from and to (lb). Age is turned into a
   date-of-birth range exactly as the Blazor list does (min age sets "born on or before
@@ -92,8 +95,8 @@ Search-first (issue #211): the page opens on the search form, with the results b
   Blazor list's default), titled "Recently added". Decision 1 explains why this is not
   hidden.
 - **Columns:** photo (the primary mugshot thumbnail when `primaryMugshotUrl` is set,
-  `alt` naming the person; nothing when unset), record number, type, last or business
-  name, first, middle, date of birth, age, lock ("Locked by you" or "Locked"; the API
+  `alt` naming the person; "None" when unset), last or business name, first, middle,
+  type, date of birth, age, record number, lock ("Locked by you" or "Locked"; the API
   carries the holder's id only, gap 9). Sort by record number (default,
   descending), type, last name, first name, date of birth, age (`NameListSortFields`).
   Page sizes from `Pager` (25, 50, 100, 200; default 50). A summary line says the total and how
@@ -115,10 +118,12 @@ Search-first (issue #211): the page opens on the search form, with the results b
 
 Everything the Blazor details page shows that `/api/v1` returns, read-only in PR 2:
 
-- **Header:** breadcrumb to the search (with the search it came from, through router
-  history), the name ("Last, First Middle Suffix", or the business name), the type, age
-  (from date of birth, today in the agency zone) or "Deceased", the primary mugshot, the
-  record number, the lock badge, "Open in the classic view" (`/names/{recordNumber}`).
+- **Header:** breadcrumb to the search (with the last search shown, kept in memory only
+  and only for the user who made it), the name ("Last, First Middle Suffix", or the
+  business name), the type, age (from date of birth, today in the agency zone, as .NET
+  counts a 29 February birthday) and "Deceased" with the date, as the Blazor page, and
+  "Open in the classic view" (`/names/{recordNumber}`). The side card holds the record
+  number, the created and updated times and the primary mugshot.
 - **Merged-away banner:** a name with `mergedIntoNameId` says "Merged into name
   No. {mergedIntoRecordNumber}" (or "another name" when the number is missing, as the
   Blazor page) with a link to that name in this app, and offers no edit.
@@ -128,26 +133,28 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
   date, US citizen, unidentified); Phones (primary, work or "secondary" for a business,
   other, with extensions); Physical description (sex, race, ethnicity, height as ft and in,
   weight, hair, eye, skin tone); Identification (SSN exactly as the API returns it, FBI
-  number, local number, fingerprint classification); Driver's licence (number and state);
+  number, local number, fingerprint classification, driver's licence number and state);
   Modus operandi; Addresses (primary and secondary location lines from
   `GET /locations/{id}`, each linking to the location: the React location screen once the
   Locations track has it, else the classic page; a 403 or 404 there affects that card only,
   saying "You cannot open this address" or "Address not found"); Record (created and updated, in the
   agency zone and clock). A business shows no person-only section.
-- **Picklist values** are shown by label, read by id through
-  `GET /lookups/picklist-items?ids=` (#241), which covers the whole jurisdiction and
-  inactive items, as the Blazor page reads them (`GetPicklistItemsByIdsQuery`). Names are
-  shared by every agency in the jurisdiction, and `GET /picklists/{type}` lists only the
-  caller's agency's active items, so it is used for the options of a select, never for a
-  stored value's label. A failed label read shows "Unknown value" for that field only.
+- **Picklist values** are shown by label, read by id through `GET /picklist-items?ids=`,
+  which covers the whole jurisdiction and inactive items, as the Blazor page reads them
+  (`GetPicklistItemsByIdsQuery`). Names are shared by every agency in the jurisdiction,
+  and `GET /picklists/{type}` lists only the caller's agency's active items, so it gives a
+  select's options, never a stored value's label. An id with no label shows "Unknown
+  value", and labels that could not be read show "Could not load this value": never blank,
+  never hidden (`labelFor` in `picklists.ts`).
 - **Not yet in the API** (gaps 2 to 9): aliases, other dates of birth, identifiers, scars
   and tattoos, address history, emails, employers, description history, the mugshot
   gallery, proposed updates, merge history, linked records, relationships, print. One card
   "More in the classic view" lists them with a link to `/names/{recordNumber}` (and
   `/names/{recordNumber}/relationships`, `/names/{recordNumber}/print`), shown only to
   users the classic page would show each to (merge history and links: `name.merge`).
-- **Merge** ("Merge with another name", `name.merge`) is a link to the classic
-  `/names/merge?first={recordNumber}` (gap 7).
+- **Merge** ("Merge with another name", `name.merge`, not while another user holds the
+  lock, as the Blazor page) is a link to the classic `/names/merge?first={recordNumber}`
+  (gap 7). Relationships shows with `records.read`, which its query needs.
 
 ### Edit under the lock (PR 3)
 
