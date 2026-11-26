@@ -519,6 +519,25 @@ recorded as the agency's responsibility.
 
 Effort M · Value 5 · Status: SQLite in the demo; SQL Server supported; two SQLite-only branches in `AppDbContext` and `SqliteRecordNumberRepair` · Depends on: builds on decision D2
 
+**Before starting.** Plan this item in a session of its own before any provider code is
+written, at the model and effort `CLAUDE.md`'s "Suggesting next steps" gives for planning
+1.6D. No skill or reference file covers PostgreSQL or Npgsql yet. That session changes
+nothing under `Shared.Infrastructure`, `deploy/` or `.github/workflows/`, and delivers:
+- `.claude/skills/production-operations/references/postgresql.md`, linked from that
+  skill, whose description then mentions PostgreSQL and Npgsql. It lists every place
+  behavior differs between SQLite, SQL Server and PostgreSQL in this codebase, with the
+  file each affects: case-insensitive comparison, timestamp types and the UTC-only rule,
+  record numbers from sequences, the `RowVersion` concurrency token and its SQLite seeding
+  in `AppDbContext`, raw SQL, and the provider branches. It also says what the in-memory
+  SQLite tests hide, and what CI, `scripts/run-local-demo.sh`, the cloud setup script, the
+  compose file and the nightly demo reset each need. Every statement is marked verified in
+  the code, verified in Npgsql or PostgreSQL documentation (page cited), or unverified.
+- The PRs in order: what each proves, what keeps `master` demo-ready after it, how it is
+  rolled back, and the model and effort for it.
+- The decisions the owner must make before the first PR, each with a recommendation.
+
+Delete this paragraph and list when that plan has merged.
+
 **Why.** SQLite allows one writer at a time, cannot be shared by more than one app server,
 and has no replication or failover, so no agency can run on it. PostgreSQL is chosen over
 SQL Server (decision D2) for hosted cost, PostGIS for maps and beats (1.12, 2.8, 4.1),
@@ -546,6 +565,16 @@ SQLite and SQL Server migration folders are deleted.
 ### 1.6I AWS platform as code, deployed to development
 
 Effort L · Value 5 · Status: single Lightsail instance running Docker Compose behind Caddy · Depends on: builds on decision D3, 1.6D
+
+**Before starting.** Planning this item also adds
+`.claude/skills/production-operations/references/terraform-aws.md`, linked from that
+skill: module layout, state storage and locking, how GitHub Actions authenticates through
+OIDC, how the development setting differs from production, and what CJIS hosting evidence
+each resource gives. Every statement is marked verified in this repository, verified in
+AWS or Terraform documentation (page cited), or unverified. The plan also says whether a
+Terraform plugin or MCP server would help and which network hosts the cloud environment
+would have to allow for it; enabling it is the owner's decision. Delete this paragraph
+when the reference exists.
 
 **Why.** Lightsail suits the demo, not real records: it is not offered in GovCloud, gives
 little control over networking, keys and audit, and runs everything on one host. This
@@ -829,6 +858,17 @@ agency needs one. Personnel assignments needed by 1.3 are part of 1.3, not this 
 ### 1.25 Authenticated HTTP API
 
 Effort L · Value 4 · Status: first slice built: `/api/v1` in the UI host with cookie sign-in (same accounts and second factor, rate-limited), antiforgery on unsafe methods, problem-details errors, an OpenAPI document for signed-in users, and incidents (list, search, read, create, save under the lock, narratives) with the picklist and charge lookups. Not yet: persons, locations, the other record types, per-agency client credentials, TypeScript types, and auditing beyond what the commands already record · Depends on: nothing to build; 1.3, 1.4 and 1.6 before outside systems use it with real records
+
+**Before the next PR on this item.** The first slice set the API's conventions, but no
+skill records them, so the next 1.25 PR also adds
+`.claude/skills/http-api-conventions/SKILL.md`. It covers how a request is authenticated;
+how the permission checks on MediatR requests are reused, and where an endpoint must not
+add its own; how tenant and agency are resolved outside a Blazor circuit; the
+problem-details and validation error shape; versioning; how the OpenAPI document is
+produced, and how TypeScript types are generated from it once that exists; and how an
+endpoint is tested. Each statement names the file that implements it, and the skill's
+description triggers on adding or changing an endpoint. Delete this paragraph when the
+skill exists.
 
 **Why.** RFPs ask for a full API. An offline field client (3.10), a native app (6.1), an
 inbound CAD interface (1G.2) and any replacement front end (decision D0) all need one.
