@@ -31,26 +31,32 @@
     </div>
     <div class="dashboard-metrics">
         @* Real counts for the agency (issue #100), not a breakdown of the 20-row activity feed. *@
-        <div class="dashboard-metric-card">
-            <span class="dashboard-metric-label">New incidents</span>
-            <strong>@(_counts?.NewIncidents ?? 0)</strong>
-            <span class="dashboard-metric-detail">@CountsWindowLabel</span>
-            <span class="dashboard-metric-detail">@(_counts?.OpenIncidents ?? 0) open in total</span>
-        </div>
-        <div class="dashboard-metric-card">
-            <span class="dashboard-metric-label">New arrests</span>
-            <strong>@(_counts?.NewArrests ?? 0)</strong>
-            <span class="dashboard-metric-detail">@CountsWindowLabel</span>
-        </div>
-        <div class="dashboard-metric-card">
-            <span class="dashboard-metric-label">New citations</span>
-            <strong>@(_counts?.NewCitations ?? 0)</strong>
-            <span class="dashboard-metric-detail">@CountsWindowLabel</span>
-            @if (_counts?.CitationsNeedingCorrection > 0)
-            {
-                <a class="dashboard-metric-detail" href="/citations?issued=correction" data-testid="citations-needing-correction">@_counts!.CitationsNeedingCorrection issued need correction</a>
-            }
-        </div>
+        <AuthorizeView Policy="@Permissions.IncidentRead" Context="incidentCountsAuth">
+            <div class="dashboard-metric-card">
+                <span class="dashboard-metric-label">New incidents</span>
+                <strong>@(_counts?.NewIncidents ?? 0)</strong>
+                <span class="dashboard-metric-detail">@CountsWindowLabel</span>
+                <span class="dashboard-metric-detail">@(_counts?.OpenIncidents ?? 0) open in total</span>
+            </div>
+        </AuthorizeView>
+        <AuthorizeView Policy="@Permissions.ArrestRead" Context="arrestCountsAuth">
+            <div class="dashboard-metric-card">
+                <span class="dashboard-metric-label">New arrests</span>
+                <strong>@(_counts?.NewArrests ?? 0)</strong>
+                <span class="dashboard-metric-detail">@CountsWindowLabel</span>
+            </div>
+        </AuthorizeView>
+        <AuthorizeView Policy="@Permissions.CitationRead" Context="citationCountsAuth">
+            <div class="dashboard-metric-card">
+                <span class="dashboard-metric-label">New citations</span>
+                <strong>@(_counts?.NewCitations ?? 0)</strong>
+                <span class="dashboard-metric-detail">@CountsWindowLabel</span>
+                @if (_counts?.CitationsNeedingCorrection > 0)
+                {
+                    <a class="dashboard-metric-detail" href="/citations?issued=correction" data-testid="citations-needing-correction">@_counts!.CitationsNeedingCorrection issued need correction</a>
+                }
+            </div>
+        </AuthorizeView>
         <div class="dashboard-metric-card">
             <span class="dashboard-metric-label">Mapped events</span>
             <strong>@(_mapMarkers?.Count ?? 0)</strong>
@@ -60,74 +66,82 @@
 </section>
 
 <section class="dashboard-grid mb-4">
-    <div class="dashboard-grid-card">
-        <div class="dashboard-grid-card-body">
-            <div class="dashboard-grid-card-icon bg-primary-subtle text-primary">
-                <i class="bi bi-clipboard2-pulse-fill"></i>
+    <AuthorizeView Policy="@Permissions.IncidentRead" Context="incidentsTileAuth">
+        <div class="dashboard-grid-card">
+            <div class="dashboard-grid-card-body">
+                <div class="dashboard-grid-card-icon bg-primary-subtle text-primary">
+                    <i class="bi bi-clipboard2-pulse-fill"></i>
+                </div>
+                <div>
+                    <h5>Incidents</h5>
+                    <p>Capture, review, and update incident reports from a single records workspace.</p>
+                </div>
             </div>
-            <div>
-                <h5>Incidents</h5>
-                <p>Capture, review, and update incident reports from a single records workspace.</p>
-            </div>
-        </div>
-        <div class="dashboard-grid-card-footer">
-            <a href="/incidents" class="btn btn-sm btn-outline-secondary flex-fill">View All</a>
-            <AuthorizeView Policy="@Permissions.IncidentWrite" Context="createIncidentsAuth">
-                <a href="/incidents/create" class="btn btn-sm btn-primary flex-fill"><i class="bi bi-plus-lg me-1"></i>New</a>
-            </AuthorizeView>
-        </div>
-    </div>
-    <div class="dashboard-grid-card">
-        <div class="dashboard-grid-card-body">
-            <div class="dashboard-grid-card-icon bg-danger-subtle text-danger">
-                <i class="bi bi-person-badge-fill"></i>
-            </div>
-            <div>
-                <h5>Arrests</h5>
-                <p>Review booking details, status changes, and follow-up activity for arrest records.</p>
+            <div class="dashboard-grid-card-footer">
+                <a href="/incidents" class="btn btn-sm btn-outline-secondary flex-fill">View All</a>
+                <AuthorizeView Policy="@Permissions.IncidentWrite" Context="createIncidentsAuth">
+                    <a href="/incidents/create" class="btn btn-sm btn-primary flex-fill"><i class="bi bi-plus-lg me-1"></i>New</a>
+                </AuthorizeView>
             </div>
         </div>
-        <div class="dashboard-grid-card-footer">
-            <a href="/arrests" class="btn btn-sm btn-outline-secondary flex-fill">View All</a>
-            <AuthorizeView Policy="@Permissions.ArrestWrite" Context="createArrestsAuth">
-                <a href="/arrests/create" class="btn btn-sm btn-primary flex-fill"><i class="bi bi-plus-lg me-1"></i>New</a>
-            </AuthorizeView>
-        </div>
-    </div>
-    <div class="dashboard-grid-card">
-        <div class="dashboard-grid-card-body">
-            <div class="dashboard-grid-card-icon bg-warning-subtle text-warning-emphasis">
-                <i class="bi bi-file-earmark-text-fill"></i>
+    </AuthorizeView>
+    <AuthorizeView Policy="@Permissions.ArrestRead" Context="arrestsTileAuth">
+        <div class="dashboard-grid-card">
+            <div class="dashboard-grid-card-body">
+                <div class="dashboard-grid-card-icon bg-danger-subtle text-danger">
+                    <i class="bi bi-person-badge-fill"></i>
+                </div>
+                <div>
+                    <h5>Arrests</h5>
+                    <p>Review booking details, status changes, and follow-up activity for arrest records.</p>
+                </div>
             </div>
-            <div>
-                <h5>Citations</h5>
-                <p>Issue, review, and track citation records with direct access to updates and history.</p>
-            </div>
-        </div>
-        <div class="dashboard-grid-card-footer">
-            <a href="/citations" class="btn btn-sm btn-outline-secondary flex-fill">View All</a>
-            <AuthorizeView Policy="@Permissions.CitationWrite" Context="createCitationsAuth">
-                <a href="/citations/create" class="btn btn-sm btn-primary flex-fill"><i class="bi bi-plus-lg me-1"></i>New</a>
-            </AuthorizeView>
-        </div>
-    </div>
-    <div class="dashboard-grid-card">
-        <div class="dashboard-grid-card-body">
-            <div class="dashboard-grid-card-icon bg-success-subtle text-success">
-                <i class="bi bi-people-fill"></i>
-            </div>
-            <div>
-                <h5>Names</h5>
-                <p>Search the Master Name Index for cross-record lookups and subject history review.</p>
+            <div class="dashboard-grid-card-footer">
+                <a href="/arrests" class="btn btn-sm btn-outline-secondary flex-fill">View All</a>
+                <AuthorizeView Policy="@Permissions.ArrestWrite" Context="createArrestsAuth">
+                    <a href="/arrests/create" class="btn btn-sm btn-primary flex-fill"><i class="bi bi-plus-lg me-1"></i>New</a>
+                </AuthorizeView>
             </div>
         </div>
-        <div class="dashboard-grid-card-footer">
-            <a href="/names" class="btn btn-sm btn-outline-secondary flex-fill">View All</a>
-            <AuthorizeView Policy="@Permissions.NameWrite" Context="createNamesAuth">
-                <a href="/names/create" class="btn btn-sm btn-primary flex-fill"><i class="bi bi-plus-lg me-1"></i>New</a>
-            </AuthorizeView>
+    </AuthorizeView>
+    <AuthorizeView Policy="@Permissions.CitationRead" Context="citationsTileAuth">
+        <div class="dashboard-grid-card">
+            <div class="dashboard-grid-card-body">
+                <div class="dashboard-grid-card-icon bg-warning-subtle text-warning-emphasis">
+                    <i class="bi bi-file-earmark-text-fill"></i>
+                </div>
+                <div>
+                    <h5>Citations</h5>
+                    <p>Issue, review, and track citation records with direct access to updates and history.</p>
+                </div>
+            </div>
+            <div class="dashboard-grid-card-footer">
+                <a href="/citations" class="btn btn-sm btn-outline-secondary flex-fill">View All</a>
+                <AuthorizeView Policy="@Permissions.CitationWrite" Context="createCitationsAuth">
+                    <a href="/citations/create" class="btn btn-sm btn-primary flex-fill"><i class="bi bi-plus-lg me-1"></i>New</a>
+                </AuthorizeView>
+            </div>
         </div>
-    </div>
+    </AuthorizeView>
+    <AuthorizeView Policy="@Permissions.NameRead" Context="namesTileAuth">
+        <div class="dashboard-grid-card">
+            <div class="dashboard-grid-card-body">
+                <div class="dashboard-grid-card-icon bg-success-subtle text-success">
+                    <i class="bi bi-people-fill"></i>
+                </div>
+                <div>
+                    <h5>Names</h5>
+                    <p>Search the Master Name Index for cross-record lookups and subject history review.</p>
+                </div>
+            </div>
+            <div class="dashboard-grid-card-footer">
+                <a href="/names" class="btn btn-sm btn-outline-secondary flex-fill">View All</a>
+                <AuthorizeView Policy="@Permissions.NameWrite" Context="createNamesAuth">
+                    <a href="/names/create" class="btn btn-sm btn-primary flex-fill"><i class="bi bi-plus-lg me-1"></i>New</a>
+                </AuthorizeView>
+            </div>
+        </div>
+    </AuthorizeView>
 </section>
 
 <section class="dashboard-section mb-4">

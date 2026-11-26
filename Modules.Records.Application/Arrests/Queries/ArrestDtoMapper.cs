@@ -41,7 +41,10 @@ internal static class ArrestDtoMapper
                 .ToDictionaryAsync(n => n.Id, cancellationToken)
             : new Dictionary<Guid, NameReadModel>();
 
-        var incidents = incidentIds.Count > 0
+        // The primary incident's number only for a reader who can read incidents (roadmap 1.3), so an agency with
+        // the incidents module switched off does not see them on its arrests.
+        var canReadIncidents = dbContext.Access.CanReadIncidents;
+        var incidents = incidentIds.Count > 0 && canReadIncidents
             ? await dbContext.IncidentReadModels
                 .AsNoTracking()
                 .Where(i => incidentIds.Contains(i.Id))
@@ -69,13 +72,15 @@ internal static class ArrestDtoMapper
                 incidents.TryGetValue(a.PrimaryIncidentId ?? Guid.Empty, out var incident);
                 snapshots.TryGetValue(a.Id, out var snapshot);
 
-                return a.ToDto(
+                var dto = a.ToDto(
                     suspectName: FormatName(name),
                     nameRecordNumber: name?.RecordNumber,
                     primaryIncidentRecordNumber: incident?.RecordNumber,
                     primaryIncidentNum: incident?.IncidentNum,
                     atTimeOfName: snapshot is null ? null : ArrestNameSnapshotBuilder.ToDto(snapshot))
                     with { IsFinalized = finalized.Contains(a.Id) };
+                // Nor that there is one: the saves keep the arrest's primary incident for such a reader.
+                return canReadIncidents ? dto : dto with { PrimaryIncidentId = null };
             })
             .ToList();
     }

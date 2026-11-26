@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common.Extensions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -133,16 +134,18 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
     {
         var result = new List<Arrestee>();
 
+        // Only the record types the reader can read (roadmap 1.3); the agency filter keeps to their agency.
+        var access = _dbContext.Access;
         var arrests = await (
                 from link in _dbContext.IncidentArrestLinks.AsNoTracking()
-                join arrest in _dbContext.Arrests.AsNoTracking() on link.ArrestId equals arrest.Id
+                join arrest in _dbContext.Arrests.AsNoTracking().WhereVisibleTo(access) on link.ArrestId equals arrest.Id
                 where link.IncidentId == incidentId
                 select new { arrest.Id, arrest.RecordNumber, arrest.ArrestNum, arrest.ArrestedAt, arrest.NameId })
             .ToListAsync(cancellationToken);
 
         var citations = await (
                 from link in _dbContext.IncidentCitationLinks.AsNoTracking()
-                join citation in _dbContext.Citations.AsNoTracking() on link.CitationId equals citation.Id
+                join citation in _dbContext.Citations.AsNoTracking().WhereVisibleTo(access) on link.CitationId equals citation.Id
                 where link.IncidentId == incidentId
                 select new { citation.Id, citation.RecordNumber, citation.CitationNum, citation.IssueDate, citation.DefendantNameId })
             .ToListAsync(cancellationToken);
