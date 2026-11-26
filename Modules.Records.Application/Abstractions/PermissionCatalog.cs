@@ -18,6 +18,7 @@ public static class PermissionCatalog
         new(Permissions.IncidentReopen, "Incidents", "Reopen a closed report"),
         new(Permissions.IncidentArchive, "Incidents", "Archive a closed report"),
         new(Permissions.IncidentVoid, "Incidents", "Void a report that should never have existed"),
+        new(Permissions.IncidentClear, "Incidents", "Clear an incident by exceptional means for NIBRS, or remove that clearance"),
 
         new(Permissions.ArrestRead, "Arrests", "View arrests"),
         new(Permissions.ArrestWrite, "Arrests", "Create and edit arrests"),

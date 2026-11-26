@@ -11,6 +11,9 @@ public static class NibrsOffenseFields
     public static IReadOnlyList<NibrsOffense> IncidentOffenses { get; } =
         NibrsOffenses.All.Where(o => o.Group == NibrsOffenseGroup.GroupA && !o.FederalOnly).ToList();
 
+    /// <summary>DE 2A Cargo Theft applies to an incident reporting any of the codes (edits 119, 122).</summary>
+    public static bool UsesCargoTheft(IEnumerable<string> codes) => codes.Any(NibrsCodes.CargoTheftOffenses.Contains);
+
     /// <summary>DE 7 must be C = Completed (edit 256).</summary>
     public static bool MustBeCompleted(string code) => NibrsIncidentCheck.MustBeCompleted.Contains(code);
 

@@ -38,6 +38,17 @@ public sealed class CaseClosureRequest
     /// <summary>The approver's comment, or what still has to be done when the request was returned.</summary>
     public string? DecisionNote { get; private set; }
 
+    /// <summary>
+    /// With <see cref="CaseDispositions.ClearedExceptionally"/>: the NIBRS DE 4 reason (A to E) and
+    /// DE 5 date asked for, so the approver approves exactly that. Null for any other disposition.
+    /// </summary>
+    public string? ExceptionalClearanceCode { get; private set; }
+
+    public DateOnly? ExceptionalClearanceDate { get; private set; }
+
+    public CaseExceptionalClearance? ExceptionalClearance =>
+        ExceptionalClearanceCode is { } code && ExceptionalClearanceDate is { } date ? new CaseExceptionalClearance(code, date) : null;
+
     public bool IsPending => Outcome == CaseClosureRequests.Pending;
 
     /// <summary>Approved by whoever asked, at once: a one-step suspension or closure.</summary>
@@ -46,7 +57,8 @@ public sealed class CaseClosureRequest
 
     private CaseClosureRequest() { } // EF
 
-    internal CaseClosureRequest(Guid caseId, string kind, string disposition, string reason, Guid byUserId, DateTime nowUtc)
+    internal CaseClosureRequest(Guid caseId, string kind, string disposition, string reason, Guid byUserId, DateTime nowUtc,
+        CaseExceptionalClearance? exceptionalClearance = null)
     {
         Id                = Guid.NewGuid();
         CaseId            = caseId;
@@ -56,6 +68,8 @@ public sealed class CaseClosureRequest
         RequestedByUserId = byUserId;
         RequestedAtUtc    = nowUtc;
         Outcome           = CaseClosureRequests.Pending;
+        ExceptionalClearanceCode = exceptionalClearance?.Code;
+        ExceptionalClearanceDate = exceptionalClearance?.Date;
     }
 
     internal void Decide(string outcome, Guid byUserId, DateTime nowUtc, string? note)

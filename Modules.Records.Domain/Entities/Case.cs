@@ -243,13 +243,18 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
     /// investigator has to use <see cref="RequestClosure"/>.
     /// </param>
     /// <param name="openFilingCount">Filings still a draft or waiting for the prosecutor's decision (<see cref="CaseFiling.IsOpen"/>).</param>
-    public void Close(string disposition, string reason, bool incidentHasLinkedArrest, Guid byUserId, DateTime nowUtc, int openTaskCount, bool selfApprovalAllowed = false, int openFilingCount = 0)
+    /// <param name="exceptionalClearance">
+    /// Required with <see cref="CaseDispositions.ClearedExceptionally"/> and refused with any other
+    /// disposition. The caller applies it to the incident in the same save.
+    /// </param>
+    public void Close(string disposition, string reason, bool incidentHasLinkedArrest, Guid byUserId, DateTime nowUtc, int openTaskCount, bool selfApprovalAllowed = false, int openFilingCount = 0,
+        CaseExceptionalClearance? exceptionalClearance = null)
     {
-        var text = ValidateClosure(disposition, reason, incidentHasLinkedArrest, openTaskCount, openFilingCount);
+        var text = ValidateClosure(disposition, reason, incidentHasLinkedArrest, openTaskCount, openFilingCount, exceptionalClearance);
         EnsureNoPendingRequest();
         EnsureMayApprove(requestedByUserId: null, approverUserId: byUserId, selfApprovalAllowed);
 
-        var request = new CaseClosureRequest(Id, CaseClosureRequests.Close, disposition, text, byUserId, nowUtc);
+        var request = new CaseClosureRequest(Id, CaseClosureRequests.Close, disposition, text, byUserId, nowUtc, exceptionalClearance);
         request.Decide(CaseClosureRequests.Approved, byUserId, nowUtc, note: null);
         _closureRequests.Add(request);
 
@@ -275,14 +280,15 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
     /// The investigator asks for the case to be closed with <paramref name="disposition"/>. The same
     /// rules as closing apply now, and again when the request is approved.
     /// </summary>
-    public CaseClosureRequest RequestClosure(string disposition, string reason, bool incidentHasLinkedArrest, Guid byUserId, DateTime nowUtc, int openTaskCount, int openFilingCount = 0)
+    public CaseClosureRequest RequestClosure(string disposition, string reason, bool incidentHasLinkedArrest, Guid byUserId, DateTime nowUtc, int openTaskCount, int openFilingCount = 0,
+        CaseExceptionalClearance? exceptionalClearance = null)
     {
-        var text = ValidateClosure(disposition, reason, incidentHasLinkedArrest, openTaskCount, openFilingCount);
+        var text = ValidateClosure(disposition, reason, incidentHasLinkedArrest, openTaskCount, openFilingCount, exceptionalClearance);
         if (PrimaryInvestigatorUserId is null)
             throw new DomainException(
                 "case.request.no-investigator",
                 "Only a case with an investigator takes a closure request. A supervisor closes an unassigned case.");
-        return AddRequest(CaseClosureRequests.Close, disposition, text, byUserId, nowUtc);
+        return AddRequest(CaseClosureRequests.Close, disposition, text, byUserId, nowUtc, exceptionalClearance);
     }
 
     /// <summary>
@@ -312,7 +318,7 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
         }
         else
         {
-            ValidateClosure(request.Disposition, request.Reason, incidentHasLinkedArrest, openTaskCount, openFilingCount);
+            ValidateClosure(request.Disposition, request.Reason, incidentHasLinkedArrest, openTaskCount, openFilingCount, request.ExceptionalClearance);
             Decide(request, CaseClosureRequests.Approved, approverUserId, nowUtc, text);
             CloseWith(request.Disposition, request.Reason, approverUserId, nowUtc);
         }
@@ -336,11 +342,12 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
     public void WithdrawClosureRequest(Guid byUserId, DateTime nowUtc)
         => Decide(RequirePendingRequest(), CaseClosureRequests.Withdrawn, byUserId, nowUtc, note: null);
 
-    private CaseClosureRequest AddRequest(string kind, string disposition, string text, Guid byUserId, DateTime nowUtc)
+    private CaseClosureRequest AddRequest(string kind, string disposition, string text, Guid byUserId, DateTime nowUtc,
+        CaseExceptionalClearance? exceptionalClearance = null)
     {
         EnsureNoPendingRequest();
 
-        var request = new CaseClosureRequest(Id, kind, disposition, text, byUserId, nowUtc);
+        var request = new CaseClosureRequest(Id, kind, disposition, text, byUserId, nowUtc, exceptionalClearance);
         _closureRequests.Add(request);
         AddDomainEvent(new CaseClosureRequestedDomainEvent(Id, IncidentId, request.Id, kind, disposition, byUserId));
         return request;
@@ -408,7 +415,8 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
         return RequireReason(reason, "Describe what was done before suspending the case.");
     }
 
-    private string ValidateClosure(string disposition, string reason, bool incidentHasLinkedArrest, int openTaskCount, int openFilingCount)
+    private string ValidateClosure(string disposition, string reason, bool incidentHasLinkedArrest, int openTaskCount, int openFilingCount,
+        CaseExceptionalClearance? exceptionalClearance)
     {
         if (Status == CaseStatus.Closed)
             throw new DomainException("case.close.already-closed", "The case is already closed.");
@@ -428,6 +436,16 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
             throw new DomainException(
                 "case.close.no-arrest",
                 "\"Cleared by arrest\" needs an arrest linked to the incident.");
+
+        if (disposition == CaseDispositions.ClearedExceptionally && exceptionalClearance is null)
+            throw new DomainException(
+                "case.close.clearance-required",
+                "\"Cleared by exceptional means\" needs the reason (A to E) and the date the incident was cleared.");
+
+        if (disposition != CaseDispositions.ClearedExceptionally && exceptionalClearance is not null)
+            throw new DomainException(
+                "case.close.clearance-disposition",
+                "An exceptional clearance goes only with the disposition \"Cleared by exceptional means\".");
 
         return RequireReason(reason, "Describe the outcome before closing the case.");
     }

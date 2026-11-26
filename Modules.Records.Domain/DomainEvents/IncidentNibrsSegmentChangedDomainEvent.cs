@@ -6,6 +6,9 @@ public static class IncidentNibrsSegments
     public const string Offense = "Offense";
     public const string Victim = "Victim";
     public const string Offender = "Offender";
+
+    /// <summary>The Administrative Segment's own fields, such as DE 2A Cargo Theft.</summary>
+    public const string Administrative = "Administrative";
 }
 
 /// <summary>How a NIBRS segment of an incident changed.</summary>

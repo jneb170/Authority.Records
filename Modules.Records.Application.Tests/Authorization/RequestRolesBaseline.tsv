@@ -250,6 +250,9 @@ Modules.Records.Application.Picklists.Queries.GetPicklistTypes.GetPicklistTypesQ
 Modules.Records.Application.Relationships.Queries.GetRecordRelationships.GetRecordRelationshipsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
 Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions.SetAgencyRolePermissionsCommand	Admin
 Modules.Records.Application.Roles.Queries.GetAgencyRoles.GetAgencyRolesQuery	Admin
+Modules.Records.Application.Incidents.Nibrs.Commands.SetIncidentCargoTheftCommand	Admin,Investigator,Officer,Records,Supervisor
+Modules.Records.Application.Incidents.Nibrs.Commands.SetExceptionalClearanceCommand	Admin,Records,Supervisor
+Modules.Records.Application.Incidents.Nibrs.Commands.RemoveExceptionalClearanceCommand	Admin,Records,Supervisor
 Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem.CreatePropertyItemCommand	Admin,Investigator,Officer,Records,Supervisor
 Modules.Records.Application.PropertyItems.Commands.UpdatePropertyItemDetails.UpdatePropertyItemDetailsCommand	Admin,Investigator,Officer,Records,Supervisor
 Modules.Records.Application.PropertyItems.Commands.PropertyItemLocks.AcquirePropertyItemLockCommand	Admin,Investigator,Officer,Records,Supervisor
