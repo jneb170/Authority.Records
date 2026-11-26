@@ -21,6 +21,7 @@ import {
   LocationPicklists,
   LocationSort,
   displayNamesQuery,
+  isLocation,
   locationKeys,
   restoreLocation,
   locationListQuery,
@@ -263,8 +264,12 @@ function DeletedMessage() {
     setState('restoring');
     setError(undefined);
     try {
-      await restoreLocation(deleted.id);
-      await queryClient.invalidateQueries({ queryKey: locationKeys.all });
+      const restored = await restoreLocation(deleted.id);
+      // Open the record as restore answers it: a read of the record that ended after the delete may have left "not
+      // found" in the cache (releasing the lock first re-reads it), and must not be what the record opens with.
+      if (isLocation(restored)) queryClient.setQueryData(locationKeys.detail(deleted.id), restored);
+      else queryClient.removeQueries({ queryKey: locationKeys.detail(deleted.id) });
+      await queryClient.invalidateQueries({ queryKey: locationKeys.all, refetchType: 'none' });
       setState('done');
       await navigate({ to: '/locations/$locationId', params: { locationId: deleted.id } });
     } catch (e) {
