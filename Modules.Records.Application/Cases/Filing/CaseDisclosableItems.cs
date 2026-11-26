@@ -78,12 +78,18 @@ public static class CaseDisclosableItems
     public static string ActivityFingerprint(CaseActivity a) => Hash(
         "A",
         a.TypeCode,
-        a.PerformedOnUtc.ToString("O"),
+        Instant(a.PerformedOnUtc),
         a.PerformedByUserId.ToString(),
         a.Summary,
         a.NarrativeId?.ToString() ?? string.Empty,
-        a.StruckOnUtc?.ToString("O") ?? string.Empty,
+        a.StruckOnUtc is { } struck ? Instant(struck) : string.Empty,
         a.StrikeReason ?? string.Empty);
+
+    // The "O" format ends in "Z" for a DateTime of kind Utc and in nothing for Unspecified. Fingerprints
+    // already stored on filings were made from values read back as Unspecified (before
+    // DateTimeKindConvention, roadmap 1.6D), so the kind is dropped: the same instant gives the same
+    // fingerprint whatever its kind, and the stored ones stay valid.
+    private static string Instant(DateTime utc) => DateTime.SpecifyKind(utc, DateTimeKind.Unspecified).ToString("O");
 
     private static string Hash(params string[] parts)
     {

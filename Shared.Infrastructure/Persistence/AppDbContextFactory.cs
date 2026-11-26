@@ -29,6 +29,12 @@ namespace Shared.Infrastructure.Persistence
                     sql => sql.MigrationsAssembly(migrationsAssembly));
                 optionsBuilder.ReplaceService<IMigrationsAssembly, SqlServerMigrationsAssembly>();
             }
+            else if (provider == DatabaseProvider.Postgres)
+            {
+                optionsBuilder.UseNpgsql(connectionString,
+                    npgsql => npgsql.MigrationsAssembly(migrationsAssembly));
+                optionsBuilder.ReplaceService<IMigrationsAssembly, PostgresMigrationsAssembly>();
+            }
             else
             {
                 optionsBuilder.UseSqlite(connectionString,

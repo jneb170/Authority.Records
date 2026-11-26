@@ -214,6 +214,15 @@ if (dbProvider == DatabaseProvider.Sqlite)
         .CreateLogger(nameof(SqliteRecordNumberRepair));
     await SqliteRecordNumberRepair.RepairAsync(app.Services, repairLogger);
 }
+else if (dbProvider == DatabaseProvider.Postgres)
+{
+    // Roadmap 1.6D. The provider and the model work on PostgreSQL and are tested there, but this host
+    // cannot start on it yet: the startup path that creates and migrates the databases is the next
+    // step in Documents/specs/1.6D-postgresql.md. Stopping here beats starting on an empty database.
+    throw new InvalidOperationException(
+        "DefaultDatabaseProvider=Postgres cannot start this host yet (roadmap 1.6D is in progress; " +
+        "see Documents/specs/1.6D-postgresql.md). Use Sqlite.");
+}
 else if (app.Environment.IsDevelopment())
 {
     await EnsureAppDbMigrationsAppliedAsync(app.Services);

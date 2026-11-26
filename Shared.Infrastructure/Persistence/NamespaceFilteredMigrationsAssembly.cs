@@ -82,3 +82,19 @@ internal sealed class SqliteMigrationsAssembly : NamespaceFilteredMigrationsAsse
     {
     }
 }
+
+/// <summary>
+/// The PostgreSQL set (roadmap 1.6D). It has no migrations until the cutover: until then a
+/// PostgreSQL schema is built with <c>EnsureCreated()</c>, in tests only.
+/// </summary>
+internal sealed class PostgresMigrationsAssembly : NamespaceFilteredMigrationsAssembly
+{
+    public PostgresMigrationsAssembly(
+        ICurrentDbContext currentContext,
+        IDbContextOptions options,
+        IMigrationsIdGenerator idGenerator,
+        IDiagnosticsLogger<DbLoggerCategory.Migrations> logger)
+        : base(currentContext, options, idGenerator, logger, ".Postgres")
+    {
+    }
+}

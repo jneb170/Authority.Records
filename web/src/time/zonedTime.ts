@@ -4,9 +4,10 @@
 // NonexistentLocalTime; LocalTimeEntryModes.cs), never by a hard-coded rule.
 
 /**
- * An instant from the API. The DTOs carry UTC as a DateTime, written without a zone designator
- * ("2026-11-26T13:17:40.4438632"), which Date.parse would read as the browser's local time. Read it as UTC; a value
- * with a "Z" or an offset is taken as it says.
+ * An instant from the API. The DTOs carry UTC as a DateTime. One read from the database is written with a "Z"
+ * ("2026-11-26T13:17:40.4438632Z"); one that never was, or that an older server wrote, may have no zone designator,
+ * which Date.parse would read as the browser's local time. Read that as UTC; a value with a "Z" or an offset is
+ * taken as it says.
  */
 export function utcInstant(value: string): number {
   return Date.parse(/(Z|[+-]\d{2}:?\d{2})$/i.test(value) ? value : `${value}Z`);

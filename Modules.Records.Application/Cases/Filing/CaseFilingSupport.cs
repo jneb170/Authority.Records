@@ -301,7 +301,7 @@ public static class CaseFilingSupport
             .ToListAsync(cancellationToken);
         string? Value(string key) => values.FirstOrDefault(v => v.Key == key)?.Value?.Trim();
 
-        var days = int.TryParse(Value(ConfigurationKeys.CaseFilingInCustodyDays), out var d) && d is >= 0 and <= 30 ? d : 0;
+        var days = int.TryParse(Value(ConfigurationKeys.CaseFilingInCustodyDays), out var d) && d is >= 0 and <= 30 ? d : ConfigurationKeys.DefaultCaseFilingInCustodyDays;
         return (CaseFilingChecklistModes.Blocks(Value(ConfigurationKeys.CaseFilingChecklistMode)), days);
     }
 

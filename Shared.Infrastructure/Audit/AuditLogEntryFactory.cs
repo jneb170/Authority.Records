@@ -214,6 +214,8 @@ internal static class AuditLogEntryFactory
         // Settings changes name the key and both values, e.g. TimeZoneId (#125).
         if (domainEvent is AgencyConfigurationSetDomainEvent set)
         {
+            if (set.Restored)
+                return new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} set to \"{set.Value}\" (was the default).");
             return set.PreviousValue is null
                 ? new AuditLogMetadata("Information", "Configuration", "Created", $"Configuration {set.Key} set to \"{set.Value}\".")
                 : new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} changed from \"{set.PreviousValue}\" to \"{set.Value}\".");
@@ -259,8 +261,11 @@ internal static class AuditLogEntryFactory
 
         if (domainEvent is AgencyConfigurationDeletedDomainEvent deleted)
         {
+            // A key the settings catalog does not declare has no default to go back to (roadmap 1.26).
             return new AuditLogMetadata("Warning", "Configuration", "Deleted",
-                $"Configuration {deleted.Key} deleted (was \"{deleted.PreviousValue}\"); the default now applies.");
+                Modules.Records.Application.Configurations.Settings.SettingsCatalog.Find(deleted.Key) is null
+                    ? $"Configuration {deleted.Key} deleted (was \"{deleted.PreviousValue}\"); it is not a setting."
+                    : $"Configuration {deleted.Key} reset to the default (was \"{deleted.PreviousValue}\").");
         }
 
         // NIBRS segments: the label names the offense code or the victim or offender number, never a descriptor.
