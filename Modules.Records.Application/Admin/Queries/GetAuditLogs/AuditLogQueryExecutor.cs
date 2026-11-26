@@ -50,22 +50,27 @@ internal static class AuditLogQueryExecutor
         var recordLinks = await LoadRecordLinksAsync(db, rows, cancellationToken);
 
         var items = rows
-            .Select(x => new AuditLogEntryDto(
-                x.Id,
-                x.OccurredOnUtc,
-                x.Severity,
-                x.RecordType,
-                recordLinks.TryGetValue(x.AggregateId, out var link) ? link.RecordNumber : null,
-                recordLinks.TryGetValue(x.AggregateId, out link) ? link.NavigationUrl : null,
-                x.ActionType,
-                AuditEventTypeFormatter.Format(x.EventType, x.RecordType),
-                x.JurisdictionId,
-                x.AggregateId,
-                x.AggregateVersion,
-                x.UserId,
-                ResolveActorDisplayName(x.UserId, x.UserDisplayName, actorNames),
-                x.Message,
-                x.Payload))
+            .Select(x =>
+            {
+                var link = recordLinks.GetValueOrDefault(x.AggregateId);
+                return new AuditLogEntryDto(
+                    x.Id,
+                    x.OccurredOnUtc,
+                    x.Severity,
+                    x.RecordType,
+                    link?.RecordNumber,
+                    link?.NavigationUrl,
+                    x.ActionType,
+                    AuditEventTypeFormatter.Format(x.EventType, x.RecordType),
+                    x.JurisdictionId,
+                    x.AggregateId,
+                    x.AggregateVersion,
+                    x.UserId,
+                    ResolveActorDisplayName(x.UserId, x.UserDisplayName, actorNames),
+                    x.Message,
+                    x.Payload,
+                    link?.Deleted ?? false);
+            })
             .ToList();
 
         return new AuditLogQueryResult(
@@ -143,8 +148,12 @@ internal static class AuditLogQueryExecutor
     {
         var ids = new HashSet<Guid>();
 
+        // A deleted incident's number is withheld from a reader who may not see deleted incidents (D30), so it finds
+        // nothing, like a number that does not exist. Deleted arrests, citations, names and locations leave their read
+        // models, so their numbers find nothing for anyone.
+        var seeDeletedIncidents = db.Access.CanSeeDeletedIncidents;
         await AddAggregateIdsAsync(
-            db.IncidentReadModels.Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
+            db.IncidentReadModels.Where(x => x.RecordNumber == recordNumber && (seeDeletedIncidents || !x.IsDeleted)).Select(x => x.Id),
             ids,
             cancellationToken);
 
@@ -226,27 +235,31 @@ internal static class AuditLogQueryExecutor
             : storedDisplayName;
     }
 
-    private static async Task<Dictionary<Guid, (long RecordNumber, string NavigationUrl)>> LoadRecordLinksAsync(
+    private static async Task<Dictionary<Guid, RecordLink>> LoadRecordLinksAsync(
         IApplicationDbContext db,
         IReadOnlyList<AuditLogReadModel> rows,
         CancellationToken cancellationToken)
     {
-        var links = new Dictionary<Guid, (long RecordNumber, string NavigationUrl)>();
+        var links = new Dictionary<Guid, RecordLink>();
 
+        // The incident read model keeps deleted incidents (D30): their rows stay, but their number and link only for a
+        // reader who may see deleted incidents; anyone else is told the record was deleted. The other read models drop
+        // their deleted records, so those rows have no link for anyone, as before.
         await AddLinksAsync(
             rows, "Incident",
             ids => db.IncidentReadModels
                 .Where(x => ids.Contains(x.Id))
-                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber)),
+                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.IsDeleted)),
             "/incidents/",
             links,
-            cancellationToken);
+            cancellationToken,
+            seeDeleted: db.Access.CanSeeDeletedIncidents);
 
         await AddLinksAsync(
             rows, "Arrest",
             ids => db.ArrestReadModels
                 .Where(x => ids.Contains(x.Id))
-                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber)),
+                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, false)),
             "/arrests/",
             links,
             cancellationToken);
@@ -255,7 +268,7 @@ internal static class AuditLogQueryExecutor
             rows, "Citation",
             ids => db.CitationReadModels
                 .Where(x => ids.Contains(x.Id))
-                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber)),
+                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, false)),
             "/citations/",
             links,
             cancellationToken);
@@ -264,7 +277,7 @@ internal static class AuditLogQueryExecutor
             rows, "Name",
             ids => db.NameReadModels
                 .Where(x => ids.Contains(x.Id))
-                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber)),
+                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, false)),
             "/names/",
             links,
             cancellationToken);
@@ -273,7 +286,7 @@ internal static class AuditLogQueryExecutor
             rows, "Location",
             ids => db.LocationReadModels
                 .Where(x => ids.Contains(x.Id))
-                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber)),
+                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, false)),
             "/locations/",
             links,
             cancellationToken);
@@ -286,8 +299,9 @@ internal static class AuditLogQueryExecutor
         string recordType,
         Func<List<Guid>, IQueryable<RecordLinkProjection>> queryFactory,
         string routePrefix,
-        IDictionary<Guid, (long RecordNumber, string NavigationUrl)> links,
-        CancellationToken cancellationToken)
+        IDictionary<Guid, RecordLink> links,
+        CancellationToken cancellationToken,
+        bool seeDeleted = true)
     {
         var ids = rows
             .Where(x => x.RecordType == recordType)
@@ -301,9 +315,17 @@ internal static class AuditLogQueryExecutor
         var matches = await queryFactory(ids).ToListAsync(cancellationToken);
         foreach (var match in matches)
         {
-            links[match.Id] = (match.RecordNumber, $"{routePrefix}{match.RecordNumber}");
+            links[match.Id] = match.IsDeleted && !seeDeleted
+                ? new RecordLink(null, null, Deleted: true)
+                : new RecordLink(match.RecordNumber, $"{routePrefix}{match.RecordNumber}", match.IsDeleted);
         }
     }
 
-    private sealed record RecordLinkProjection(Guid Id, long RecordNumber);
+    private sealed record RecordLinkProjection(Guid Id, long RecordNumber, bool IsDeleted);
+
+    /// <summary>
+    /// An audited record's number and link; both null when the record is deleted (<see cref="Deleted"/>) and the reader
+    /// may not see it.
+    /// </summary>
+    private sealed record RecordLink(long? RecordNumber, string? NavigationUrl, bool Deleted);
 }

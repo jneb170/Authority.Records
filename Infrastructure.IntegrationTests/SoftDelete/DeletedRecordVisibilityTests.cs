@@ -1,6 +1,7 @@
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Arrests.Queries.GetArrestsByIncident;
 using Modules.Records.Application.Arrests.Queries.GetIncidentsByArrest;
@@ -149,6 +150,34 @@ public sealed class DeletedRecordVisibilityTests : MasterIndexHarness
         ActWith(Supervisor);
         Assert.NotNull(await Send(new GetCaseByIncidentQuery(incidentNumber)));
         Assert.NotNull(await Send(new GetCaseFilingsQuery(caseId)));
+    }
+
+    [Fact]
+    public async Task The_audit_trail_keeps_a_deleted_incidents_rows_but_names_and_links_it_only_for_holders()
+    {
+        // D30: the audit trail is never filtered by deletion, but a deleted incident's number and link are withheld from
+        // an audit reader without incident.delete, who is told the record was deleted; its number finds nothing for them.
+        var (incidentId, recordNumber) = await DeletedIncidentWithChildrenAsync();
+        var auditor = new HashSet<string>(Officer) { Permissions.AuditRead };
+
+        ActWith(auditor);
+        var rows = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items
+            .Where(x => x.AggregateId == incidentId)
+            .ToList();
+        Assert.NotEmpty(rows);
+        Assert.All(rows, x => Assert.Equal(((long?)null, (string?)null, true), (x.RecordNumber, x.NavigationUrl, x.RecordDeleted)));
+        // Record numbers are per type, so the search may find another type's record of the same number, not this one.
+        Assert.DoesNotContain((await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(RecordNumber: recordNumber, PageSize: 200)))).Items,
+            x => x.AggregateId == incidentId);
+
+        ActWith(Supervisor.Append(Permissions.AuditRead).ToHashSet());
+        rows = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items
+            .Where(x => x.AggregateId == incidentId)
+            .ToList();
+        Assert.NotEmpty(rows);
+        Assert.All(rows, x => Assert.Equal(((long?)recordNumber, $"/incidents/{recordNumber}", true), (x.RecordNumber, x.NavigationUrl, x.RecordDeleted)));
+        Assert.Contains((await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(RecordNumber: recordNumber, PageSize: 200)))).Items,
+            x => x.AggregateId == incidentId);
     }
 
     /// <summary>A draft incident with a narrative, a charge and a person on it, then deleted.</summary>
