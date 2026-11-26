@@ -1,4 +1,5 @@
 using MediatR;
+using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Incidents.Commands.ArchiveIncident;
@@ -85,8 +86,8 @@ public sealed class IncidentService : IIncidentService
     public Task ReleaseLockAsync(Guid id) =>
         _sender.Send(new ReleaseIncidentLockCommand(id));
 
-    public Task<IReadOnlyList<IncidentDto>> SearchAsync(string? term) =>
-        _sender.Send(new SearchIncidentsQuery(term));
+    public Task<IncidentsPage> SearchAsync(string? term, int pageNumber = 1, int pageSize = ListPaging.DefaultPageSize, CancellationToken cancellationToken = default) =>
+        _sender.Send(new SearchIncidentsQuery(term, pageNumber, pageSize), cancellationToken);
 
     public Task SoftDeleteAsync(Guid id) =>
         _sender.Send(new SoftDeleteIncidentCommand(id));

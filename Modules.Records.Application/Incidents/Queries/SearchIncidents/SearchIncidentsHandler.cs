@@ -2,12 +2,14 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Incidents.Queries.SearchIncidents;
 
-public sealed class SearchIncidentsHandler : IRequestHandler<SearchIncidentsQuery, IReadOnlyList<IncidentDto>>
+public sealed class SearchIncidentsHandler : IRequestHandler<SearchIncidentsQuery, IncidentsPage>
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
@@ -18,14 +20,15 @@ public sealed class SearchIncidentsHandler : IRequestHandler<SearchIncidentsQuer
         _tenantProvider = tenantProvider;
     }
 
-    public async Task<IReadOnlyList<IncidentDto>> Handle(
+    public async Task<IncidentsPage> Handle(
         SearchIncidentsQuery request,
         CancellationToken cancellationToken)
     {
+        var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var query = _dbContext.IncidentReadModels
             .AsNoTracking()
             .WhereAgencyScoped(_tenantProvider.GetAgencyId())
-            .Where(i => i.JurisdictionId == _tenantProvider.GetJurisdictionId() && !i.IsDeleted);
+            .Where(i => i.JurisdictionId == jurisdictionId && !i.IsDeleted);
 
         if (!string.IsNullOrWhiteSpace(request.Term))
         {
@@ -38,10 +41,15 @@ public sealed class SearchIncidentsHandler : IRequestHandler<SearchIncidentsQuer
                 (i.LocalNum != null && i.LocalNum.Contains(term)));
         }
 
-        var results = await query
+        // Id breaks a tie in record number, so every match lands on exactly one page.
+        var (items, totalCount, page) = await query
             .OrderByDescending(i => i.RecordNumber)
-            .ToListAsync(cancellationToken);
+            .ThenBy(i => i.Id)
+            .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
 
-        return results.Select(r => r.ToDto()).ToList();
+        var dtos = items.Select(r => r.ToDto()).ToList();
+        return new IncidentsPage(
+            new PagedResult<IncidentDto>(dtos, totalCount, page, request.PageSize),
+            HiddenArchivedCount: 0);
     }
 }

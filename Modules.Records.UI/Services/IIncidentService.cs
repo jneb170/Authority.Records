@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Incidents.Queries.GetIncidentReadiness;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 using Modules.Records.Application.DTOs;
@@ -12,7 +13,11 @@ public interface IIncidentService
     Task<IncidentsPage> GetPageAsync(GetIncidentsPageQuery query, CancellationToken cancellationToken = default);
     /// <summary>One page of the deleted incidents a supervisor can restore (issues #122, #130).</summary>
     Task<IncidentsPage> GetDeletedPageAsync(GetDeletedIncidentsPageQuery query, CancellationToken cancellationToken = default);
-    Task<IReadOnlyList<IncidentDto>> SearchAsync(string? term);
+    /// <summary>
+    /// One page of the incidents matching <paramref name="term"/>, newest first. An empty term lists the newest
+    /// incidents. The page size is capped by the query's validator, as for the API.
+    /// </summary>
+    Task<IncidentsPage> SearchAsync(string? term, int pageNumber = 1, int pageSize = ListPaging.DefaultPageSize, CancellationToken cancellationToken = default);
     Task<IncidentDto?> GetByIdAsync(Guid id);
     Task<IncidentDto?> GetByRecordNumberAsync(long recordNumber);
     Task<long> CreateAsync(IncidentDetails details);
