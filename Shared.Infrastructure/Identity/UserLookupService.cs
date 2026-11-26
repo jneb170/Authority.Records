@@ -29,6 +29,23 @@ public sealed class UserLookupService : IUserLookupService
         return user is null || user.AgencyId == Guid.Empty ? null : user.AgencyId;
     }
 
+    public async Task<Dictionary<Guid, string>> GetNamesInJurisdictionAsync(
+        IEnumerable<Guid> userIds, Guid jurisdictionId, CancellationToken cancellationToken = default)
+    {
+        var ids = userIds.Where(id => id != Guid.Empty).Distinct().Select(id => id.ToString()).ToList();
+        if (ids.Count == 0 || jurisdictionId == Guid.Empty) return [];
+
+        var users = await _userManager.Users
+            .Where(u => ids.Contains(u.Id) && u.JurisdictionId == jurisdictionId)
+            .Select(u => new { u.Id, u.FirstName, u.LastName })
+            .ToListAsync(cancellationToken);
+
+        return users
+            .Select(u => (u.Id, Name: $"{u.FirstName} {u.LastName}".Trim()))
+            .Where(u => u.Name.Length > 0)
+            .ToDictionary(u => Guid.Parse(u.Id), u => u.Name);
+    }
+
     public async Task<Dictionary<Guid, string>> GetDisplayNamesAsync(
         IEnumerable<Guid> userIds, CancellationToken cancellationToken = default)
     {

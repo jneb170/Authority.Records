@@ -83,8 +83,10 @@ public static class TestDataFakeNameGenerator
             maxAge = 100;
         }
 
-        var ageDays = Random.Shared.Next(minAge * 365, maxAge * 365 + 364);
-        return DateTime.Today.AddDays(-ageDays);
+        // At least a day before today in UTC, which is on or before today in every agency's zone (UTC-12 at the
+        // latest), so a name create's "not in the future" rule never refuses it, wherever the server's clock is.
+        var ageDays = Random.Shared.Next(Math.Max(1, minAge * 365), maxAge * 365 + 364);
+        return DateTime.UtcNow.Date.AddDays(-ageDays);
     }
 
     public static int GetAge(DateTime dob)
