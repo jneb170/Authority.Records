@@ -109,7 +109,8 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
             + await CountSince(_db.Citations, userId, cutoff, cancellationToken)
             + await CountSince(_db.Names, userId, cutoff, cancellationToken)
             + await CountSince(_db.Locations, userId, cutoff, cancellationToken)
-            + await CountSince(_db.Mugshots, userId, cutoff, cancellationToken);
+            + await CountSince(_db.Mugshots, userId, cutoff, cancellationToken)
+            + await CountSince(_db.PropertyItems, userId, cutoff, cancellationToken);
 
         if (created >= limit)
             throw new DemoLimitExceededException(
@@ -131,6 +132,7 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
         await AddCountsByCreator(_db.Names, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.Locations, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.Mugshots, jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddCountsByCreator(_db.PropertyItems, jurisdictionId, cutoff, perCreator, cancellationToken);
 
         // Under the cap even counting everyone: no need to ask who the creators are.
         if (perCreator.Values.Sum() < sharedLimit)
