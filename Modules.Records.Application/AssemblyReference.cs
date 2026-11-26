@@ -15,7 +15,8 @@ namespace Modules.Records.Application
             {
                 cfg.RegisterServicesFromAssembly(typeof(DependencyInjection).Assembly);
                 // Outermost: every request is audited, the ones the checks below refuse included (roadmap 1.4,
-                // CJIS AU-2 c: unsuccessful attempts). Nothing a handler or page does can skip it.
+                // CJIS AU-2 c: unsuccessful attempts), and nothing a handler does can skip it. A page or endpoint whose
+                // [Authorize] policy refuses before any request is sent is recorded from PR 4 of the 1.4 spec.
                 cfg.AddOpenBehavior(typeof(AuditBehavior<,>));
                 // Role and demo-mode checks run next, so an unauthorized request does no
                 // work at all (issue #125). Demo abuse limits run next, so an over-limit demo
