@@ -39,7 +39,11 @@ export function IncidentLinks({ arrest, time, editing, staged, onStage, conflict
   }));
   const linkedIds = linked.map((l) => l.id);
   const primaryId = staged.primaryIncidentId ?? arrest.primaryIncidentId ?? undefined;
-  const rows = [...linked, ...staged.addIncidents.map((i) => ({ ...i, linkedAtUtc: undefined }))];
+  // A staged add someone else linked meanwhile is shown once, as linked (the save drops it too: reconcileLinks).
+  const rows = [
+    ...linked,
+    ...staged.addIncidents.filter((i) => !linkedIds.includes(i.id)).map((i) => ({ ...i, linkedAtUtc: undefined })),
+  ];
 
   return (
     <section className={styles.card} aria-labelledby="arrest-sec-incidents">

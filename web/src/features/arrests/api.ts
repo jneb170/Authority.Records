@@ -189,7 +189,8 @@ export const nameSearchQuery = (term: string) =>
           },
         }),
       ),
-    enabled: term.length > 0,
+    // The picker's minimum (SearchComboBox minLength 2): a shorter term is never sent.
+    enabled: term.length >= 2,
     staleTime: 30_000,
   });
 

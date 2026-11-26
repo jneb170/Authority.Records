@@ -24,6 +24,13 @@ describe('staged links', () => {
     expect(hasLinkChanges(s)).toBe(true);
   });
 
+  it('no longer counts an add or remove that someone else made meanwhile', () => {
+    const s = stageRemove(stageAdd(noLinks, inc('b'), ['a']), 'a');
+    expect(hasLinkChanges(s, ['a'])).toBe(true);
+    // Meanwhile b was linked and a unlinked by another user.
+    expect(hasLinkChanges(s, ['b'])).toBe(false);
+  });
+
   it('drops a staged add on remove, and undoes a removal', () => {
     const s = stageRemove(stageAdd(noLinks, inc('b'), []), 'b');
     expect(s.addIncidents).toEqual([]);

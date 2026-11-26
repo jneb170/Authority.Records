@@ -22,10 +22,14 @@ export interface StagedLinks {
 
 export const noLinks: StagedLinks = { addIncidents: [], removeIncidentIds: [] };
 
-export function hasLinkChanges(s: StagedLinks): boolean {
-  return Boolean(
-    s.arrestee || s.primaryIncidentId !== undefined || s.addIncidents.length > 0 || s.removeIncidentIds.length > 0,
-  );
+/**
+ * Whether anything staged would still change the arrest. With `linkedIds` (the linked incidents as last read), an add
+ * someone else has linked meanwhile and a remove someone else has unlinked no longer count.
+ */
+export function hasLinkChanges(s: StagedLinks, linkedIds?: readonly string[]): boolean {
+  const adds = linkedIds ? s.addIncidents.filter((i) => !linkedIds.includes(i.id)) : s.addIncidents;
+  const removes = linkedIds ? s.removeIncidentIds.filter((id) => linkedIds.includes(id)) : s.removeIncidentIds;
+  return Boolean(s.arrestee || s.primaryIncidentId !== undefined || adds.length > 0 || removes.length > 0);
 }
 
 /** Stage an incident to link. Choosing one staged for removal undoes the removal instead. */

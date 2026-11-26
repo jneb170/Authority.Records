@@ -167,7 +167,7 @@ test('links an incident and changes the arrestee in Modify, saved together and r
   await page.getByRole('button', { name: /^Modify/ }).click();
   await expect(page.getByText('You are editing')).toBeVisible();
 
-  // Link an incident from the search, keyboard only.
+  // Link an incident from the search.
   // Focus, then type as a user does: fill() can scroll the page, and React Aria closes a popover when it scrolls.
   await page.getByRole('combobox', { name: 'Link an incident' }).focus();
   await page.keyboard.type('26-');
@@ -178,6 +178,7 @@ test('links an incident and changes the arrestee in Modify, saved together and r
     .first();
   await expect(option).toBeVisible();
   const incidentNum = /26-\d+/.exec((await option.textContent()) ?? '')?.[0] ?? '';
+  expect(incidentNum).not.toBe('');
   // Chosen with a click, as the incident screens' tests do; the component tests choose with the keyboard.
   await option.click();
   await expect(page.getByText('To be linked on save')).toBeVisible();

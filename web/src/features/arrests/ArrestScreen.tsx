@@ -263,7 +263,8 @@ function ArrestEditor({
       reset(
         updated ? arrestValues(updated, zone) : { ...values, sSsn: values.sSsnMode === 'replace' ? '' : values.sSsn },
       );
-      setStartedNameId(updated?.nameId ?? arrest.nameId);
+      // The arrestee just saved (a 204 has no arrest to read it from, and `arrest` is the read before the save).
+      setStartedNameId(updated?.nameId ?? built.body.nameId);
       setLinks(noLinks);
       setSaved(true);
     } catch (e) {
@@ -299,7 +300,12 @@ function ArrestEditor({
   );
 
   const [confirmRelease, setConfirmRelease] = useState(false);
-  const dirty = formState.isDirty || hasLinkChanges(links);
+  const dirty =
+    formState.isDirty ||
+    hasLinkChanges(
+      links,
+      linkedIncidents.data?.map((l) => l.incidentId),
+    );
   const release = async () => {
     if (dirty) setConfirmRelease(true);
     else await lock.stopEditing();
