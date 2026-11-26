@@ -17,6 +17,21 @@ export interface ProblemDetails {
   errors?: Record<string, string[]>;
   /** With a lock conflict (409 `record.lock*`), who holds the lock. */
   lockedBy?: LockHolder | null;
+  /**
+   * With `lockedBy`: whether the agency's `LockTakeoverRoles` includes one of the caller's roles. Advice for showing
+   * a take-over button, not a permission: the take-over still needs the record's write permission, and checks both.
+   */
+  canTakeOver?: boolean;
+  /** With a refused save, renew or release (409 `record.lock*`): the caller's own lock was taken over. */
+  takenOver?: LockTakenOver | null;
+}
+
+/** Who took the caller's lock over, when (UTC, with its offset) and the reason they gave (`LockTakenOverResponse`). */
+export interface LockTakenOver {
+  userId: string;
+  displayName?: string | null;
+  takenAt: string;
+  reason: string;
 }
 
 /** The codes the shell acts on. Others are shown as they come. */
@@ -32,6 +47,12 @@ export const ProblemCodes = {
   demoLimit: 'demo-limit',
   rateLimited: 'rate-limited',
   serverError: 'server-error',
+  /** A lock take-over that lost a race with another take-over or a save (409). */
+  lockTakeoverConflict: 'record.lock.takeover.conflict',
+  /** A lock take-over of a lock that had already been released or had lapsed (422). */
+  lockTakeoverFree: 'record.lock.takeover.free',
+  /** A lock take-over of the caller's own lock (422). */
+  lockTakeoverOwn: 'record.lock.takeover.own',
 } as const;
 
 /** An API error. Thrown by `unwrap` and by the query and mutation hooks. */
