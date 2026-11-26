@@ -39,7 +39,7 @@ gives it the merge, release or sealing duties the permission model assigns to it
 
 **Permissions (fixed catalogue; which role holds each is per-agency data).** `Permissions`
 (`Modules.Records.Application/Abstractions/Permissions.cs`) is the catalogue, named `area.action`:
-`incident.read`/`write`/`delete`/`reopen`/`archive`/`void`, the same read, write and delete for
+`incident.read`/`write`/`delete`/`reopen`/`archive`/`void`/`clear` (`clear`: the NIBRS exceptional clearance, roadmap 1.2), the same read, write and delete for
 arrests, citations, names and locations, `name.merge`, `records.read`/`write`/`delete` for what hangs off
 any record (narratives, people on reports, mugshots, related records, dashboard and map),
 `records.print` and `records.export` for printing a record and exporting a list (1.7; each one is also
@@ -136,7 +136,7 @@ tamper evidence and retention are later slices of `Documents/specs/1.4-complete-
 | No scope: no "own", no unit | A supervisor is a supervisor of the whole agency |
 | No organisation structure | No routing of approvals, no unit queues |
 | No record-level restriction | Juvenile, sensitive and internal records are visible to every user in the agency |
-| No separation of duties | Nothing stops approving one's own work once approval exists |
+| Separation of duties only where approval exists | Cases bar the investigator and the requester from approving a suspension or closure, and the case's own investigator from changing the incident's exceptional clearance directly (roadmap 1.2), each relaxed only by the agency's self-approval setting, which the audit trail marks. Report review (1.1) and other approvals have none yet |
 | Closed-record amendment is unreachable | A closed record can only be reopened, not corrected in place (lock takeover now exists, #127) |
 | No sign-in or account-change auditing yet (1.4 PR 4) | Failed sign-ins and role grants leave no trace; views, searches and exports are audited since 1.4 PR 3 |
 | `Admin` doubles as "sees everything" | Privileged administration is not separated from record access |
@@ -232,7 +232,9 @@ and audit them.
 - Restriction tests per surface in "Where a restricted record can leak"
   (`permission-model.md`): list, count, search, involvement list, read model after
   rebuild, export, audit viewer.
-- Separation of duties: author cannot approve; relaxed only when the agency setting is on.
+- Separation of duties: author cannot approve; relaxed only when the agency setting is on. Today:
+  case closure approval, and the direct exceptional clearance by the case's own investigator
+  (`CaseExceptionalClearanceFlowTests`).
 - Deactivated user and changed role take effect on a live circuit within the validation
   interval.
 - Demo account: can do what the demo script needs and is refused `admin.*`.

@@ -1,0 +1,34 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.Application.Configurations;
+
+/// <summary>
+/// The agency settings NIBRS reporting reads, resolved with their defaults: the state, the ORI
+/// (null when unset or invalid), whether the agency reports cargo theft, and its time zone, for
+/// agency-local dates.
+/// </summary>
+public sealed record AgencyNibrsSettings(StateProfile State, string? Ori, bool ReportsCargoTheft, TimeZoneInfo TimeZone)
+{
+    /// <summary>The agency's date now.</summary>
+    public DateOnly Today(DateTime utcNow) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utcNow, DateTimeKind.Utc), TimeZone));
+
+    /// <summary>Reads the agency's NIBRS settings in one query.</summary>
+    public static async Task<AgencyNibrsSettings> GetAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
+    {
+        string[] keys = [ConfigurationKeys.AgencyState, ConfigurationKeys.AgencyOri, ConfigurationKeys.NibrsReportsCargoTheft, ConfigurationKeys.TimeZoneId];
+        var values = await db.AgencyConfigurations.AsNoTracking()
+            .Where(c => c.AgencyId == agencyId && keys.Contains(c.Key))
+            .Select(c => new { c.Key, c.Value })
+            .ToListAsync(cancellationToken);
+        string? Value(string key) => values.FirstOrDefault(v => v.Key == key)?.Value;
+
+        return new AgencyNibrsSettings(
+            StateProfile.FromConfigValue(Value(ConfigurationKeys.AgencyState)),
+            NibrsSettings.Ori(Value(ConfigurationKeys.AgencyOri)),
+            NibrsSettings.ReportsCargoTheft(Value(ConfigurationKeys.NibrsReportsCargoTheft)),
+            AgencyTimeZone.FromConfigValue(Value(ConfigurationKeys.TimeZoneId)));
+    }
+}

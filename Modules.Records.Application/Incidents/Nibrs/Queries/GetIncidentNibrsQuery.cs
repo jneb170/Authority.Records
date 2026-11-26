@@ -22,7 +22,8 @@ public sealed record IncidentNibrsDto(
     IReadOnlyList<IncidentVictimDto> Victims,
     IReadOnlyList<IncidentOffenderDto> Offenders,
     IReadOnlyList<NibrsFinding> Findings,
-    IReadOnlyList<IncidentChargeNibrs> Charges)
+    IReadOnlyList<IncidentChargeNibrs> Charges,
+    IncidentNibrsAdministrativeDto Administrative)
 {
     public int ErrorCount => Findings.Count(f => f.Severity == NibrsFindingSeverity.Error);
     public int WarningCount => Findings.Count(f => f.Severity == NibrsFindingSeverity.Warning);
@@ -39,6 +40,27 @@ public sealed record IncidentNibrsDto(
             .Where(code => Offenses.All(o => o.OffenseCode != code))
             .Take(Math.Max(0, IncidentOffense.MaxPerIncident - Offenses.Count))
             .ToList();
+}
+
+/// <summary>
+/// The incident's Administrative Segment as reported (roadmap 1.2): the agency's ORI (DE 1) and
+/// state, cargo theft (DE 2A), and the exceptional clearance (DE 4, DE 5).
+/// </summary>
+/// <param name="Ori">The agency's ORI, or null when it is not set.</param>
+/// <param name="ReportsCargoTheft">The agency reports DE 2A (setting <c>NibrsReportsCargoTheft</c>).</param>
+/// <param name="UsesCargoTheft">An offense on the incident is one DE 2A applies to, and the agency reports it.</param>
+/// <param name="ExceptionalClearance">A to E, or null for N = Not Applicable.</param>
+public sealed record IncidentNibrsAdministrativeDto(
+    string? Ori,
+    string StateCode,
+    bool ReportsCargoTheft,
+    bool UsesCargoTheft,
+    bool? CargoTheft,
+    string? ExceptionalClearance,
+    DateOnly? ExceptionalClearanceDate)
+{
+    public string? ExceptionalClearanceLabel =>
+        ExceptionalClearance is null ? null : NibrsCodes.ClearedExceptionally.Describe(ExceptionalClearance);
 }
 
 public sealed record IncidentOffenseDto(Guid Id, string OffenseCode, string OffenseName, string CrimeAgainst, IncidentOffenseDetails Details);
@@ -117,7 +139,8 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
                 survivors[id] = (survivor.Id, survivor.RecordNumber);
         }
 
-        var findings = NibrsIncidentCheck.Run(incident).ToList();
+        var context = await IncidentNibrsContext.BuildAsync(db, incident, cancellationToken);
+        var findings = NibrsIncidentCheck.Run(incident, context).ToList();
         if (survivors.Count > 0)
         {
             long? NumberOf(Guid id) => names.TryGetValue(id, out var n) ? n.RecordNumber : null;
@@ -125,7 +148,16 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
             findings.AddRange(SamePersonFindings("Offender", incident.Offenders.Select(o => (o.Id, o.SequenceLabel, o.NameId)), survivors, NumberOf));
         }
 
-        return new IncidentNibrsDto(incident.Id, offenses, victims, offenders, findings, charges);
+        var administrative = new IncidentNibrsAdministrativeDto(
+            context.Ori,
+            context.State.Code,
+            context.ReportsCargoTheft,
+            context.ReportsCargoTheft && NibrsOffenseFields.UsesCargoTheft(incident.Offenses.Select(o => o.OffenseCode)),
+            incident.CargoTheft,
+            incident.ExceptionalClearance,
+            incident.ExceptionalClearanceDate);
+
+        return new IncidentNibrsDto(incident.Id, offenses, victims, offenders, findings, charges, administrative);
     }
 
     /// <summary>

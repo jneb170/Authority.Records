@@ -10,11 +10,13 @@ namespace Modules.Records.Application.Cases.Commands.RequestCaseClosure;
 
 /// <summary>
 /// The case's investigator asks for it to be closed with a disposition. The closing rules apply
-/// now and again on approval. Returns the request id.
+/// now and again on approval. With <see cref="CaseDispositions.ClearedExceptionally"/> the request
+/// carries the exceptional clearance, which the approver applies to the incident. Returns the
+/// request id.
 /// </summary>
 [RequiresPermission(Permissions.CaseWork)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId))]
-public sealed record RequestCaseClosureCommand(Guid CaseId, string Disposition, string Reason) : IRequest<Guid>;
+public sealed record RequestCaseClosureCommand(Guid CaseId, string Disposition, string Reason, CaseClearanceInput? ExceptionalClearance = null) : IRequest<Guid>;
 
 public sealed class RequestCaseClosureValidator : AbstractValidator<RequestCaseClosureCommand>
 {
@@ -25,6 +27,7 @@ public sealed class RequestCaseClosureValidator : AbstractValidator<RequestCaseC
             .WithMessage("Choose a closing disposition.");
         RuleFor(x => x.Reason).NotEmpty().WithMessage("Describe the outcome before closing the case.")
             .MaximumLength(Case.MaxReasonLength);
+        CaseClearanceValidation.Add(this, x => x.Disposition, x => x.ExceptionalClearance);
     }
 }
 
@@ -40,7 +43,12 @@ public sealed class RequestCaseClosureHandler(IApplicationDbContext db, ITenantP
         var hasArrest = await CaseCommandSupport.HasLinkedArrestAsync(db, caseRecord, cancellationToken);
         var openTasks = await CaseCommandSupport.CountOpenTasksAsync(db, caseRecord.Id, cancellationToken);
         var openFilings = await Filing.CaseFilingSupport.CountOpenFilingsAsync(db, caseRecord.Id, cancellationToken);
-        var created = caseRecord.RequestClosure(request.Disposition, request.Reason, hasArrest, userId, DateTime.UtcNow, openTasks, openFilings);
+        var clearance = CaseClearance.From(request.ExceptionalClearance);
+        if (clearance is not null)
+            await CaseClearance.EnsureDateNotInFutureAsync(db, caseRecord, clearance, cancellationToken);
+
+        var created = caseRecord.RequestClosure(request.Disposition, request.Reason, hasArrest, userId, DateTime.UtcNow, openTasks, openFilings,
+            clearance);
         await db.SaveChangesAsync(cancellationToken);
         return created.Id;
     }

@@ -254,6 +254,39 @@ public sealed partial class CaseTests
     }
 
     [Fact]
+    public void Close_ClearedExceptionally_NeedsTheClearance_AndOnlyThatDispositionTakesOne()
+    {
+        var clearance = CaseExceptionalClearance.Create("b", new DateOnly(2026, 11, 19));
+        Assert.Equal("B", clearance.Code);
+
+        var missing = Assert.Throws<DomainException>(() =>
+            AssignedCase().Close(CaseDispositions.ClearedExceptionally, "The DA declined.", false, Sergeant, Now, openTaskCount: 0));
+        Assert.Equal("case.close.clearance-required", missing.Code);
+
+        var wrong = Assert.Throws<DomainException>(() =>
+            AssignedCase().Close(CaseDispositions.ProsecutionDeclined, "The DA declined.", false, Sergeant, Now, openTaskCount: 0, exceptionalClearance: clearance));
+        Assert.Equal("case.close.clearance-disposition", wrong.Code);
+
+        var request = Assert.Throws<DomainException>(() =>
+            AssignedCase(DetectiveA).RequestClosure(CaseDispositions.ClearedExceptionally, "The DA declined.", false, DetectiveA, Now, openTaskCount: 0));
+        Assert.Equal("case.close.clearance-required", request.Code);
+
+        var c = AssignedCase();
+        c.Close(CaseDispositions.ClearedExceptionally, "The DA declined.", false, Sergeant, Now, openTaskCount: 0, exceptionalClearance: clearance);
+        Assert.Equal(CaseStatus.Closed, c.Status);
+        Assert.Equal(clearance, Assert.Single(c.ClosureRequests).ExceptionalClearance);
+    }
+
+    [Theory]
+    [InlineData("N")]
+    [InlineData("F")]
+    public void CaseExceptionalClearance_RefusesACodeOtherThanAToE(string code)
+    {
+        var ex = Assert.Throws<DomainException>(() => CaseExceptionalClearance.Create(code, new DateOnly(2026, 11, 19)));
+        Assert.Equal("case.close.clearance-code", ex.Code);
+    }
+
+    [Fact]
     public void Close_AtIntake_IsLeftToScreening()
     {
         var ex = Assert.Throws<DomainException>(() =>
