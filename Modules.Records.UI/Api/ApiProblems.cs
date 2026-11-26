@@ -45,6 +45,8 @@ public static class ApiProblems
     public const string RateLimitedCode = "rate-limited";
     public const string AntiforgeryCode = "antiforgery";
     public const string BadRequestCode = "bad-request";
+    public const string MethodNotAllowedCode = "method-not-allowed";
+    public const string UnsupportedMediaTypeCode = "unsupported-media-type";
     public const string SignInFailedCode = "sign-in-failed";
     public const string ServerErrorCode = "server-error";
 
@@ -77,7 +79,11 @@ public static class ApiProblems
         StatusCodes.Status400BadRequest => Problem(status, BadRequestCode, "Bad request",
             "The request could not be read. Check the JSON body and the route and query values."),
         StatusCodes.Status429TooManyRequests => Problem(status, RateLimitedCode, "Too many requests", "Wait a minute and try again."),
-        _ => Problem(status, status >= 500 ? ServerErrorCode : BadRequestCode,
+        StatusCodes.Status405MethodNotAllowed => Problem(status, MethodNotAllowedCode, "Method not allowed",
+            "This route does not accept that HTTP method."),
+        StatusCodes.Status415UnsupportedMediaType => Problem(status, UnsupportedMediaTypeCode, "Unsupported media type",
+            "Send the body as application/json."),
+        _ => Problem(status, status >= 500 ? ServerErrorCode : $"http-{status}",
             ReasonPhrases.GetReasonPhrase(status) is { Length: > 0 } phrase ? phrase : "Error"),
     };
 

@@ -308,6 +308,46 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
     }
 
     [Fact]
+    public async Task WrongMethodOrMediaType_HaveTheirOwnCodes()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = await host.SignedInAsync(officer);
+
+        var wrongMethod = await client.DeleteAsync("/api/v1/incidents");
+        var notJson = await client.Http.SendAsync(new HttpRequestMessage(HttpMethod.Post, "/api/v1/incidents")
+        {
+            Content = new StringContent("description=x", System.Text.Encoding.UTF8, "application/x-www-form-urlencoded"),
+            Headers = { { "RequestVerificationToken", client.AntiforgeryToken } },
+        });
+
+        Assert.Equal("method-not-allowed", Problem.Code(await Problem.ReadAsync(wrongMethod, HttpStatusCode.MethodNotAllowed)));
+        Assert.Equal("unsupported-media-type", Problem.Code(await Problem.ReadAsync(notJson, HttpStatusCode.UnsupportedMediaType)));
+    }
+
+    [Fact]
+    public async Task SuperUser_WithNoAgency_IsForbidden_NotAServerError()
+    {
+        // Super has no agency or jurisdiction claim and only jurisdiction-level permissions: every API route that would
+        // read a tenant is refused by AuthorizationBehavior before its handler asks for one.
+        var super = await host.CreateUserAsync(RoleNames.Super);
+        using var client = await host.SignedInAsync(super);
+
+        foreach (var response in new[]
+                 {
+                     await client.GetAsync("/api/v1/incidents"),
+                     await client.GetAsync("/api/v1/incidents/search?q=x"),
+                     await client.GetAsync($"/api/v1/incidents/{Guid.NewGuid()}"),
+                     await client.GetAsync("/api/v1/picklists"),
+                     await client.GetAsync("/api/v1/charges"),
+                     await client.PostAsync("/api/v1/incidents", new { description = "x" }),
+                 })
+        {
+            Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.Forbidden)));
+        }
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
+    }
+
+    [Fact]
     public async Task Lookups_ServeThePicklistsAndCharges()
     {
         var officer = await host.CreateUserAsync(RoleNames.Officer);
