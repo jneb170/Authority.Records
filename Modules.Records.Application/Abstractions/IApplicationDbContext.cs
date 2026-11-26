@@ -53,6 +53,8 @@ public interface IApplicationDbContext
     DbSet<AgencyPrintLogo> AgencyPrintLogos { get; }
     DbSet<NameInvolvement> NameInvolvements { get; }
     DbSet<LocationInvolvement> LocationInvolvements { get; }
+    DbSet<PropertyInvolvement> PropertyInvolvements { get; }
+    DbSet<PropertyReportItemNumber> PropertyReportItemNumbers { get; }
 
     DbSet<IncidentReadModel> IncidentReadModels { get; }
     DbSet<ArrestReadModel> ArrestReadModels { get; }

@@ -61,6 +61,165 @@
         ],
         "type": "object"
       },
+      "AgencySettingAreaDto": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/AgencySettingDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "settings"
+        ],
+        "type": "object"
+      },
+      "AgencySettingDto": {
+        "properties": {
+          "allowedValues": {
+            "items": {
+              "$ref": "#/components/schemas/SettingChoice"
+            },
+            "type": "array"
+          },
+          "canChange": {
+            "type": "boolean"
+          },
+          "changedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "defaultValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "effectiveValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SettingKind"
+          },
+          "legalBasis": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "maxLength": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "maximum": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "minimum": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "problem": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SettingStatus"
+          },
+          "storedValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "unsetMeans": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "description",
+          "kind",
+          "minimum",
+          "maximum",
+          "maxLength",
+          "allowedValues",
+          "legalBasis",
+          "required",
+          "canChange",
+          "defaultValue",
+          "unsetMeans",
+          "storedValue",
+          "effectiveValue",
+          "status",
+          "problem",
+          "changedAtUtc"
+        ],
+        "type": "object"
+      },
+      "AgencySettingsView": {
+        "properties": {
+          "areas": {
+            "items": {
+              "$ref": "#/components/schemas/AgencySettingAreaDto"
+            },
+            "type": "array"
+          },
+          "state": {
+            "type": "string"
+          },
+          "unrecognisedKeys": {
+            "items": {
+              "$ref": "#/components/schemas/UnrecognisedSettingDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "state",
+          "areas",
+          "unrecognisedKeys"
+        ],
+        "type": "object"
+      },
       "AmbiguousTimeChoice": {
         "type": "integer"
       },
@@ -4048,6 +4207,56 @@
         ],
         "type": "object"
       },
+      "SetSettingRequest": {
+        "properties": {
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "type": "object"
+      },
+      "SettingChoice": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "label"
+        ],
+        "type": "object"
+      },
+      "SettingKind": {
+        "enum": [
+          "Text",
+          "WholeNumber",
+          "Choice",
+          "ChoiceList",
+          "NumberFormat",
+          "TimeZone",
+          "StateCode",
+          "Coordinates",
+          "Structured"
+        ]
+      },
+      "SettingStatus": {
+        "enum": [
+          "Default",
+          "Changed",
+          "SetToDefault",
+          "Refused"
+        ]
+      },
       "ShiftDto": {
         "properties": {
           "crossesMidnight": {
@@ -4271,6 +4480,21 @@
           "userId",
           "displayName",
           "assignment"
+        ],
+        "type": "object"
+      },
+      "UnrecognisedSettingDto": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "value"
         ],
         "type": "object"
       },
@@ -4824,7 +5048,7 @@
   "paths": {
     "/api/v1/agency/settings": {
       "get": {
-        "description": "Each value is the agency's own when set, otherwise its default. Read-only; settings are changed on the Configurations page.",
+        "description": "Each value is the agency's own when set, otherwise its default. Read-only; an administrator changes settings on the Agency Settings page or through /configuration/settings.",
         "responses": {
           "200": {
             "content": {
@@ -5995,6 +6219,83 @@
         "summary": "Export the citations list, as filtered and sorted, to CSV",
         "tags": [
           "Prints and exports"
+        ]
+      }
+    },
+    "/api/v1/configuration/settings": {
+      "get": {
+        "description": "status is Default (no value stored), Changed, SetToDefault (stored, equal to the default) or Refused (a stored value the rules now refuse; effectiveValue is what is used instead). canChange says whether the caller may change it. unrecognisedKeys lists stored keys that are not settings, for information: the API does not delete them (DELETE /settings/{key} refuses a key that is not a setting); an administrator removes them on the Agency Settings page.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgencySettingsView"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Every setting the agency can change, by area, with its default, the agency's value and whether it changed it",
+        "tags": [
+          "Configuration"
+        ]
+      }
+    },
+    "/api/v1/configuration/settings/{key}": {
+      "delete": {
+        "description": "Removes the agency's value, so the recommended default applies from then on. A required setting (required in the settings view) cannot be reset: a 400. Resetting a setting already at its default does nothing. Audited.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Reset one setting to its recommended default",
+        "tags": [
+          "Configuration"
+        ]
+      },
+      "put": {
+        "description": "The value is checked against the setting's kind, range and legal floor for the agency's state; a refusal is a 400 with the reason under errors.Value, and an unknown key is a 400 under errors.Key. The change is audited with the old and new value.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSettingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Change one setting",
+        "tags": [
+          "Configuration"
         ]
       }
     },
@@ -9380,6 +9681,9 @@
     },
     {
       "name": "Agency"
+    },
+    {
+      "name": "Configuration"
     }
   ]
 }

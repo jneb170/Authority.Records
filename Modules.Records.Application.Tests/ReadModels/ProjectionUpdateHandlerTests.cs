@@ -417,6 +417,8 @@ internal sealed class ProjectionUpdateTestDbContext(DbContextOptions<ProjectionU
     public DbSet<LocationReadModel> LocationReadModels => throw new NotImplementedException();
     public DbSet<PropertyItemReadModel> PropertyItemReadModels => throw new NotImplementedException();
     public DbSet<PropertyItem> PropertyItems => throw new NotImplementedException();
+    public DbSet<PropertyInvolvement> PropertyInvolvements => throw new NotImplementedException();
+    public DbSet<PropertyReportItemNumber> PropertyReportItemNumbers => throw new NotImplementedException();
     public DbSet<MugshotReadModel> MugshotReadModels => throw new NotImplementedException();
     public DbSet<MugshotLinkReadModel> MugshotLinkReadModels => throw new NotImplementedException();
     public DbSet<IncidentArrestLinkReadModel> IncidentArrestLinkReadModels => throw new NotImplementedException();
@@ -450,6 +452,7 @@ internal sealed class ProjectionUpdateTestDbContext(DbContextOptions<ProjectionU
     {
         // The report's copy of a person is an owned value of the involvement, as in AppDbContext.
         modelBuilder.Entity<NameInvolvement>().OwnsOne(x => x.Snapshot);
+        modelBuilder.Entity<PropertyInvolvement>().OwnsOne(x => x.Snapshot);
 
         // Unused here, and its JSON-converted values need the production mapping.
 

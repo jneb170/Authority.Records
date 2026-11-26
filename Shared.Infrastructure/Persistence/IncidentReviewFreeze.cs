@@ -36,6 +36,7 @@ internal static class IncidentReviewFreeze
         typeof(IncidentOffense), typeof(IncidentVictim), typeof(IncidentOffender),
         typeof(IncidentChargeLink), typeof(IncidentArrestLink), typeof(IncidentCitationLink), typeof(Arrest),
         typeof(InvolvementLink), typeof(NarrativeLink), typeof(Narrative),
+        typeof(PropertyInvolvementDrug), typeof(PropertyReportItemNumber),
     ];
 
     private static readonly HashSet<Type> ReviewTransitionEvents =
@@ -71,6 +72,7 @@ internal static class IncidentReviewFreeze
         var transitions = new HashSet<Guid>();
         var changedNarratives = new HashSet<Guid>();
         var lockedNarratives = new HashSet<Guid>();
+        var drugInvolvements = new HashSet<Guid>();
 
         foreach (var entry in db.ChangeTracker.Entries()
                      .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted))
@@ -119,6 +121,17 @@ internal static class IncidentReviewFreeze
                     content.Add(involvement.OwnerId);
                     break;
 
+                // Property on the report (roadmap 1.10). A drug-line change marks its involvement changed
+                // today, but the line finds its report through the involvement all the same, so a save
+                // that touches only the line can never slip past.
+                case PropertyInvolvementDrug drug:
+                    drugInvolvements.Add(drug.PropertyInvolvementId);
+                    break;
+
+                case PropertyReportItemNumber number when number.OwnerType == InvolvementOwnerTypes.Incident:
+                    content.Add(number.OwnerId);
+                    break;
+
                 case NarrativeLink narrativeLink when narrativeLink.OwnerType == NarrativeOwnerTypes.Incident && !narrativeLink.IsSupplement:
                     content.Add(narrativeLink.OwnerId);
                     break;
@@ -144,6 +157,14 @@ internal static class IncidentReviewFreeze
                 .ToListAsync(cancellationToken);
             content.UnionWith(owners.Where(o => changedNarratives.Contains(o.NarrativeId)).Select(o => o.OwnerId));
             links.UnionWith(owners.Where(o => lockedNarratives.Contains(o.NarrativeId)).Select(o => o.OwnerId));
+        }
+
+        if (drugInvolvements.Count > 0)
+        {
+            content.UnionWith(await db.PropertyInvolvements.AsNoTracking().IgnoreQueryFilters()
+                .Where(p => drugInvolvements.Contains(p.Id) && p.OwnerType == InvolvementOwnerTypes.Incident)
+                .Select(p => p.OwnerId)
+                .ToListAsync(cancellationToken));
         }
 
         content.ExceptWith(transitions);

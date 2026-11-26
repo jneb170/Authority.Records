@@ -21,3 +21,20 @@ public sealed record PropertyItemSoftDeletedDomainEvent(
 public sealed record PropertyItemRestoredDomainEvent(
     Guid PropertyItemId,
     Guid UserId) : DomainEvent;
+
+/// <summary>What a report says about a property item changed. Field names only, never values or remarks.</summary>
+public sealed record PropertyInvolvementDetailsUpdatedDomainEvent(
+    Guid InvolvementId,
+    Guid PropertyItemId,
+    string OwnerType,
+    Guid OwnerId,
+    IReadOnlyList<string> ChangedFields,
+    Guid UserId) : DomainEvent;
+
+/// <summary>The report's copy of a property item was replaced with the item as it is now.</summary>
+public sealed record ReportPropertySnapshotRefreshedDomainEvent(
+    Guid InvolvementId,
+    Guid PropertyItemId,
+    string OwnerType,
+    Guid OwnerId,
+    Guid UserId) : DomainEvent;
