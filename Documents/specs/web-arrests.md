@@ -25,13 +25,15 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
     SSN keep-or-replace.
   - The charges, incidents and narratives shown read-only.
   - Navigation entry, router line, permission names, Vitest, Playwright and axe crawl entries.
-- [ ] **PR 3. The arrestee and the incidents, under the lock** (in review).
+- [x] **PR 3. The arrestee and the incidents, under the lock** (#289, merged 2026-11-26). One open thread for the
+  owner: the incident search sends the start of an SSN typed without separators (API gap 13).
   - Change the arrestee (name search, `SearchComboBox`); the server copies the snapshot on save.
   - Link and unlink incidents (incident search), make one primary; staged and sent in the one save, reconciled with
     the newest read; a refusal for an incident under review shown on the Incidents section, naming the staged
     incidents that wait for review.
-- [ ] **PR 3b. Location and charges, under the lock**, once the incident session's PR 3 has moved `LocationPicker`,
-  `ChargePicker` and `useDebounced` to `web/src/components/` (until then nothing is imported from `features/incidents`).
+- [ ] **PR 3b. Location and charges, under the lock**, with the shared `LocationPicker`, `ChargePicker` and
+  `useDebounced` now in `web/src/components/` (#282). Also: send `expectedVersion` from the read taken at Modify
+  (#278) and show a 409 `concurrency` as a lost lock; replace the local `useDebouncedValue` with the shared hook.
   - Charges staged as adds and removes, with undo, filtered to the arrest date, marked when not in effect.
 - [ ] **PR 4. New arrest.**
   - `/app/arrests/new`, and `?incident=<id>` from an incident.
