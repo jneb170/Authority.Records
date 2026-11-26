@@ -175,7 +175,7 @@ public static class IncidentApiEndpoints
     /// Reads a record back after a write. Null when the caller's roles may write it but not read it (agencies edit
     /// their roles): the write stands, so the answer must still report success rather than a 403.
     /// </summary>
-    private static async Task<T?> ReadBackAsync<T>(Func<Task<T>> read) where T : class
+    private static async Task<T?> ReadBackAsync<T>(Func<Task<T>> read) where T : class?
     {
         try
         {

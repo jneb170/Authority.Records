@@ -123,9 +123,19 @@ public static class ApiProblems
         _ => null,
     };
 
-    /// <summary>The domain's lock refusals: held by another user, or not held by the caller.</summary>
-    public static bool IsLockConflict(DomainException exception) =>
-        exception.Code == "record.locked" || exception.Code.StartsWith("record.lock.", StringComparison.Ordinal);
+    /// <summary>
+    /// The domain's lock refusals: held by another user, or not held by the caller. Not the takeover codes
+    /// (<c>record.lock.takeover.*</c>), which are a missing reason or a permission refusal, not a conflict.
+    /// </summary>
+    public static bool IsLockConflict(DomainException exception) => LockConflictCodes.Contains(exception.Code);
+
+    private static readonly HashSet<string> LockConflictCodes = new(StringComparer.Ordinal)
+    {
+        "record.locked",
+        "record.lock.required",
+        "record.lock.ownership",
+        "record.lock.release.denied",
+    };
 
     public static IResult ServerError() => Problem(StatusCodes.Status500InternalServerError, ServerErrorCode,
         "Something went wrong", "The request failed on the server. Quote the trace id if you report it.");

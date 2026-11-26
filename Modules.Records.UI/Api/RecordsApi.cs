@@ -40,7 +40,7 @@ public static class RecordsApi
             {
                 var limits = http.RequestServices.GetRequiredService<IOptions<ApiOptions>>().Value.SignIn;
                 return RateLimitPartition.GetFixedWindowLimiter(
-                    http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    ClientAddressKey(http.Connection.RemoteIpAddress),
                     _ => new FixedWindowRateLimiterOptions
                     {
                         PermitLimit = Math.Max(1, limits.PermitLimit),
@@ -68,6 +68,12 @@ public static class RecordsApi
 
         return services;
     }
+
+    /// <summary>One key per client: an IPv4 address and its IPv4-mapped IPv6 form are the same client.</summary>
+    internal static string ClientAddressKey(System.Net.IPAddress? address) =>
+        address is null ? "unknown"
+        : address.IsIPv4MappedToIPv6 ? address.MapToIPv4().ToString()
+        : address.ToString();
 
     /// <summary>
     /// For API requests the tenant and the user come from the authenticated principal alone (its agency and

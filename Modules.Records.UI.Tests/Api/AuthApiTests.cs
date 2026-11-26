@@ -103,6 +103,22 @@ public sealed class AuthApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Single(details.Distinct());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeactivatedAccount_WithTheRightPassword_GetsTheGenericRefusal(bool enrolled)
+    {
+        var deactivated = await host.CreateUserAsync(RoleNames.Officer, enrolMfa: enrolled, active: false);
+        using var client = host.NewClient();
+        await client.RefreshAntiforgeryTokenAsync();
+
+        var response = await client.PostAsync("/api/v1/auth/sign-in", new { email = deactivated.Email, password = ApiTestHost.Password });
+
+        // Not "second-factor-required" or "mfa-required": either would confirm the account and its password.
+        var problem = await Problem.ReadAsync(response, HttpStatusCode.Unauthorized);
+        Assert.Equal("sign-in-failed", Problem.Code(problem));
+    }
+
     [Fact]
     public async Task SignIn_NeedsTheAntiforgeryToken()
     {

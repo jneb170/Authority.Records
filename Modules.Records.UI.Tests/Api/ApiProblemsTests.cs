@@ -37,6 +37,8 @@ public sealed class ApiProblemsTests
     [InlineData("record.lock.release.denied", StatusCodes.Status409Conflict)]
     [InlineData("incident.incidentnum.empty", StatusCodes.Status422UnprocessableEntity)]
     [InlineData("record.closed.lock", StatusCodes.Status422UnprocessableEntity)]
+    [InlineData("record.lock.takeover.reason", StatusCodes.Status422UnprocessableEntity)]
+    [InlineData("record.lock.takeover.denied", StatusCodes.Status422UnprocessableEntity)]
     public void DomainRefusal_IsLockConflictOrUnprocessable(string code, int status)
     {
         var problem = Assert.IsType<ProblemHttpResult>(ApiProblems.ForException(new DomainException(code, "Refused.")));
@@ -92,6 +94,15 @@ public sealed class ApiProblemsTests
 
         Assert.Null(ApiProblems.ForException(framework));
         Assert.Null(ApiProblems.ForException(new NullReferenceException()));
+    }
+
+    [Fact]
+    public void SignInRateLimit_TreatsAnIPv4MappedAddressAsTheSameClient()
+    {
+        Assert.Equal("203.0.113.7", RecordsApi.ClientAddressKey(System.Net.IPAddress.Parse("::ffff:203.0.113.7")));
+        Assert.Equal("203.0.113.7", RecordsApi.ClientAddressKey(System.Net.IPAddress.Parse("203.0.113.7")));
+        Assert.Equal("2001:db8::1", RecordsApi.ClientAddressKey(System.Net.IPAddress.Parse("2001:db8::1")));
+        Assert.Equal("unknown", RecordsApi.ClientAddressKey(null));
     }
 
     private static int? StatusOf(Exception exception) =>

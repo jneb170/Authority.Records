@@ -86,7 +86,7 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     /// <summary>A new account in <paramref name="agencyId"/>. With an authenticator key unless <paramref name="enrolMfa"/> is false.</summary>
-    public async Task<TestAccount> CreateUserAsync(string role, Guid? agencyId = null, bool enrolMfa = true, bool demoVisitor = false)
+    public async Task<TestAccount> CreateUserAsync(string role, Guid? agencyId = null, bool enrolMfa = true, bool demoVisitor = false, bool active = true)
     {
         using var scope = Services.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
@@ -99,7 +99,7 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
             EmailConfirmed = true,
             FirstName = role,
             LastName = "Tester",
-            IsActive = true,
+            IsActive = active,
             JurisdictionId = JurisdictionId,
             AgencyId = agencyId ?? AgencyA,
         };
