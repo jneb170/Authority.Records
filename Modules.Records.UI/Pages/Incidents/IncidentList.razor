@@ -24,7 +24,7 @@
         }
         @if (!_showDeleted)
         {
-            <ExportCsvButton Command="@(() => new Modules.Records.Application.Printing.Export.ExportIncidentListCommand(new GetIncidentsPageQuery(_appliedFilter, _sortColumn, !_sortAscending)))" />
+            <ExportCsvButton ReadPolicy="@Modules.Records.Application.Abstractions.Permissions.IncidentRead" Command="@(() => new Modules.Records.Application.Printing.Export.ExportIncidentListCommand(new GetIncidentsPageQuery(_appliedFilter, _sortColumn, !_sortAscending)))" />
         }
         <AuthorizeView Policy="@Permissions.IncidentWrite" Context="createAuth">
             <a class="btn btn-primary" href="/incidents/create"><i class="bi bi-plus-lg me-1"></i>New Incident</a>

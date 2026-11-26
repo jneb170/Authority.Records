@@ -1,15 +1,18 @@
 @* Print report (1.7): asks which sections and who the copy is for, then prints the record's report as a PDF. The
    print command checks records.print, the record's read permission and each section's own; it logs the print before
-   the file is made. The button shows only with records.print, but the command is the check. *@
+   the file is made. The button shows only with records.print and the record's read permission (ReadPolicy), so a record type whose
+   module is switched off offers no print; the command is the check. *@
 @using MediatR
 @using Microsoft.JSInterop
 @using Modules.Records.Application.Printing.Reports
 @inject IRecordOutputService Output
 
+<AuthorizeView Policy="@ReadPolicy" Context="readAuth">
 <AuthorizeView Policy="@Permissions.RecordsPrint" Context="printAuth">
     <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="Open" aria-haspopup="dialog" @ref="_trigger">
         <i class="bi bi-printer" aria-hidden="true"></i> Print report
     </button>
+</AuthorizeView>
 </AuthorizeView>
 
 @if (_open)
@@ -81,6 +84,9 @@
 }
 
 @code {
+    /// <summary>The record type's read permission: without it (or with its module off) the button is not offered.</summary>
+    [Parameter, EditorRequired] public string ReadPolicy { get; set; } = "";
+
     /// <summary>What is printed, for the dialog's title: "incident report".</summary>
     [Parameter, EditorRequired] public string Title { get; set; } = "";
 

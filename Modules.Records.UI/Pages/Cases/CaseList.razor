@@ -37,7 +37,7 @@
             <div class="small text-muted me-auto">@QueueDescription</div>
             @if (!_showTasks)
             {
-                <ExportCsvButton Command="@(() => new Modules.Records.Application.Printing.Export.ExportCaseListCommand(new GetCasesQuery(_queue, null, string.IsNullOrWhiteSpace(_lastSearch) ? null : _lastSearch)))" />
+                <ExportCsvButton ReadPolicy="@Modules.Records.Application.Abstractions.Permissions.CaseRead" Command="@(() => new Modules.Records.Application.Printing.Export.ExportCaseListCommand(new GetCasesQuery(_queue, null, string.IsNullOrWhiteSpace(_lastSearch) ? null : _lastSearch)))" />
             }
             <input class="form-control form-control-sm case-queue-search" placeholder="Case # or summary…"
                    aria-label="Search cases" @bind="_search" @bind:event="oninput" @onkeyup="OnSearchKey" />

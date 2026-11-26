@@ -14,7 +14,7 @@
 <PageHeader Icon="bi-person-badge-fill" Title="Arrests" Subtitle="Arrest Records">
     <Actions>
         <div class="d-flex flex-wrap gap-2 page-header-actions">
-            <ExportCsvButton Command="@(() => new Modules.Records.Application.Printing.Export.ExportArrestListCommand(_appliedFilters with { SortField = _sortColumn, SortDescending = !_sortAscending }))" />
+            <ExportCsvButton ReadPolicy="@Modules.Records.Application.Abstractions.Permissions.ArrestRead" Command="@(() => new Modules.Records.Application.Printing.Export.ExportArrestListCommand(_appliedFilters with { SortField = _sortColumn, SortDescending = !_sortAscending }))" />
             <AuthorizeView Policy="@Permissions.ArrestWrite" Context="createAuth">
                 <a class="btn btn-primary" href="/arrests/create"><i class="bi bi-plus-lg me-1"></i>New Arrest</a>
             </AuthorizeView>

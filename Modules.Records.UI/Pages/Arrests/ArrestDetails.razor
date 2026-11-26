@@ -60,7 +60,7 @@ else if (_arrest is not null)
             </div>
         </div>
         <div class="d-flex gap-2 record-header-meta">
-            <PrintReportButton Title="arrest report" Sections="@PrintSections.Arrest"
+            <PrintReportButton ReadPolicy="@Modules.Records.Application.Abstractions.Permissions.ArrestRead" Title="arrest report" Sections="@PrintSections.Arrest"
                                Command="@((sections, recipient) => new Modules.Records.Application.Printing.Reports.PrintArrestReportCommand(_arrest.Id, null, sections, recipient))" />
             <div class="record-header-thumb" title="Primary mugshot">
                 <MugshotThumbnail ImageUrl="@_arrest.PrimaryMugshotUrl"

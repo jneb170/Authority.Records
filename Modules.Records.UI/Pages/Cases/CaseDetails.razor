@@ -43,7 +43,7 @@ else
         @if (_case is not null)
         {
             <div class="d-flex gap-2 record-header-meta">
-                <PrintReportButton Title="case report" Sections="@PrintSections.CaseReport"
+                <PrintReportButton ReadPolicy="@Modules.Records.Application.Abstractions.Permissions.CaseRead" Title="case report" Sections="@PrintSections.CaseReport"
                                    Command="@((sections, recipient) => new Modules.Records.Application.Printing.Reports.PrintCaseReportCommand(_case.Summary.Id, null, sections, recipient))" />
                 <CaseStatusBadge Status="@_case.Summary.Status" />
                 @if (_case.Approval?.Pending is not null)

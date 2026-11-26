@@ -60,7 +60,7 @@ else if (_incident is not null)
             <LockBadge IsLocked="@_incident.IsLocked" LockedByName="@_lockedByName" />
             @if (!_incident.IsDeleted)
             {
-                <PrintReportButton Title="incident report" Sections="@PrintSections.Incident"
+                <PrintReportButton ReadPolicy="@Modules.Records.Application.Abstractions.Permissions.IncidentRead" Title="incident report" Sections="@PrintSections.Incident"
                                    Command="@((sections, recipient) => new Modules.Records.Application.Printing.Reports.PrintIncidentReportCommand(null, RecordNumber, sections, recipient))" />
             }
         </div>

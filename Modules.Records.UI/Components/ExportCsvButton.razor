@@ -1,11 +1,13 @@
 @* Export CSV (1.7): exports the list as it is filtered and sorted, every page. The export command checks
    records.export and the list's own read permission, withholds juvenile rows, refuses (and logs) a list over the
-   agency's row cap, and logs the export. The button shows only with records.export, but the command is the check. *@
+   agency's row cap, and logs the export. The button shows only with records.export and the list's read permission (ReadPolicy), so a list whose module is
+   switched off offers no export; the command is the check. *@
 @using MediatR
 @using Microsoft.JSInterop
 @using Modules.Records.Application.Printing.Export
 @inject IRecordOutputService Output
 
+<AuthorizeView Policy="@ReadPolicy" Context="readAuth">
 <AuthorizeView Policy="@Permissions.RecordsExport" Context="exportAuth">
     <span class="position-relative d-inline-block">
     <button type="button" class="btn btn-outline-secondary" @onclick="ExportAsync" disabled="@_busy"
@@ -30,8 +32,12 @@
     }
     </span>
 </AuthorizeView>
+</AuthorizeView>
 
 @code {
+    /// <summary>The record type's read permission: without it (or with its module off) the button is not offered.</summary>
+    [Parameter, EditorRequired] public string ReadPolicy { get; set; } = "";
+
     /// <summary>Builds the export command from the list's current filter and sort.</summary>
     [Parameter, EditorRequired] public Func<IRequest<CsvExport>> Command { get; set; } = null!;
 
