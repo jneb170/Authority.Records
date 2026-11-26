@@ -157,6 +157,68 @@ public sealed class PropertyOwnerFlowTests : MasterIndexHarness
         Assert.Empty((await Send(new GetPropertyItemByIdQuery(laptop)))!.ReportedStolenBy!);
     }
 
+    [Fact]
+    public async Task TheStolenNotice_IgnoresAVoidedReport_AndARecoveryEnteredBeforeTheTheft()
+    {
+        await SetNoticeAsync(AgencyA, PropertyStolenNoticeModes.AgencyName);
+        ActAs(UserA, AgencyA);
+        var bike = await ItemAsync(Laptop() with { PropertyDescriptionCode = "05", Make = "Trek", SerialNumber = "WTU123456" });
+        var laptop = await ItemAsync(Laptop());
+
+        // Found and recovered first, reported stolen (with the earlier theft date) the next day.
+        var found = await CreateIncidentAsync();
+        await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, found, bike, await Role("5"), DateTime.UtcNow.Date.AddDays(-1)));
+        var theft = await CreateIncidentAsync();
+        await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, theft, bike, await Role("7"), DateTime.UtcNow.Date.AddDays(-3)));
+
+        // A theft on a report later voided as entered in error.
+        var voided = await CreateIncidentAsync();
+        await StolenAsync(voided, laptop);
+        await using (var db = CreateDb())
+            await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == voided)
+                .ExecuteUpdateAsync(u => u.SetProperty(i => i.Status, RecordStatus.Voided));
+
+        ActAs(UserB, AgencyB);
+        Assert.Empty((await Send(new GetPropertyItemByIdQuery(bike)))!.ReportedStolenBy!);
+        Assert.Empty((await Send(new GetPropertyItemByIdQuery(laptop)))!.ReportedStolenBy!);
+    }
+
+    [Fact]
+    public async Task TheStolenNotice_IsOnTheCandidatesThatStopACreate()
+    {
+        await SetNoticeAsync(AgencyA, PropertyStolenNoticeModes.AgencyName);
+        ActAs(UserA, AgencyA);
+        var laptop = await ItemAsync(Laptop());
+        await StolenAsync(await CreateIncidentAsync(), laptop);
+
+        ActAs(UserB, AgencyB);
+        var stop = await Assert.ThrowsAsync<PossibleDuplicatePropertyException>(() => Send(new CreatePropertyItemCommand(Laptop())));
+        Assert.Single(stop.Matches.Single(m => m.PropertyItemId == laptop).ReportedStolenBy!);
+    }
+
+    [Fact]
+    public async Task AnArchivedReportsOwner_IsNotRelinked_AndSearchByOwnerFindsCash()
+    {
+        ActAs(UserA, AgencyA);
+        var owner = await CreateNameAsync("Reyes", "Ana");
+        var other = await CreateNameAsync("Okafor", "Chidi");
+        var incident = await CreateIncidentAsync();
+        var cash = await ItemAsync(new PropertyItemDetails
+        {
+            PropertyDescriptionCode = "20", IsIdentifiable = false, SerialNumberState = PropertySerialStates.None
+        });
+        var stolen = await StolenAsync(incident, cash, owner);
+
+        Assert.Equal(cash, Assert.Single((await Send(new GetPropertyItemsPageQuery(OwnerNameId: owner))).Items).Id);
+
+        await using (var db = CreateDb())
+            await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incident)
+                .ExecuteUpdateAsync(u => u.SetProperty(i => i.Status, RecordStatus.Archived));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RelinkNameRecordCommand(
+            NameLinkRecordTypes.PropertyOwner, stolen, owner, other, "Wrong owner")));
+        Assert.Equal(owner, await OwnerOfAsync(stolen));
+    }
+
     private async Task<Guid?> OwnerOfAsync(Guid involvementId)
     {
         await using var db = CreateDb();

@@ -40,9 +40,8 @@ public sealed class GetPropertyCrossReferencesHandler
 
         var scored = await new PropertyMatchFinder(_dbContext).FindAsync(
             jurisdictionId, PropertyMatchFinder.ProfileOf(item), item.Id, cancellationToken);
-        var candidates = scored.Take(PropertyMatchFinder.MaxCandidatesReturned).Select(PropertyMatchFinder.ToDto).ToList();
-        var notices = await PropertyStolenNotices.ForItemsAsync(
-            _dbContext, _directory, candidates.Select(c => c.PropertyItemId).ToList(), _tenantProvider.GetAgencyId(), cancellationToken);
-        return candidates.Select(c => c with { ReportedStolenBy = notices.GetValueOrDefault(c.PropertyItemId) ?? [] }).ToList();
+        return await PropertyStolenNotices.WithNoticesAsync(_dbContext, _directory,
+            scored.Take(PropertyMatchFinder.MaxCandidatesReturned).Select(PropertyMatchFinder.ToDto),
+            _tenantProvider.GetAgencyId(), cancellationToken);
     }
 }

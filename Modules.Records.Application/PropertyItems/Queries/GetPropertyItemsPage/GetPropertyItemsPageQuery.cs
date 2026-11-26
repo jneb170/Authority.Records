@@ -23,8 +23,9 @@ namespace Modules.Records.Application.PropertyItems.Queries.GetPropertyItemsPage
 /// <param name="Model">Contains on the model.</param>
 /// <param name="DescriptionContains">Contains on the description.</param>
 /// <param name="OwnerNameId">
-/// Items whose involvements on the caller's agency's reports name this owner (D11). Another
-/// agency's reports never answer: the owner is what each report recorded.
+/// Items whose involvements on the caller's agency's reports name this owner (D11), the agency's
+/// own items that cannot be told apart included whatever <paramref name="IdentifiableOnly"/> says.
+/// Another agency's reports never answer: the owner is what each report recorded.
 /// </param>
 [RequiresPermission(Permissions.PropertyRead)]
 public sealed record GetPropertyItemsPageQuery(
@@ -86,7 +87,9 @@ public sealed class GetPropertyItemsPageHandler
             .AsNoTracking()
             .Where(r => r.JurisdictionId == jurisdictionId);
 
-        if (request.IdentifiableOnly)
+        // A search by owner lists the agency's own items that cannot be told apart too (cash, loose
+        // drugs): its reports name their owner, and the agency filter keeps other agencies' out.
+        if (request.IdentifiableOnly && request.OwnerNameId is null)
             query = query.Where(r => r.IsIdentifiable);
         if (Code(request.PropertyDescriptionCode) is { } description)
             query = query.Where(r => r.PropertyDescriptionCode == description);

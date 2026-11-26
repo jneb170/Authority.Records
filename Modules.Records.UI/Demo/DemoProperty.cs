@@ -27,8 +27,6 @@ namespace Modules.Records.UI.Demo;
 /// </summary>
 internal static class DemoProperty
 {
-    private sealed record Link(string Role, DateTime? On = null, ReportPropertyFactsInput? Facts = null);
-
     public static async Task EnsureSafelyAsync(IServiceProvider sp, AppDbContext db, Guid jurisdictionId, ILogger logger)
     {
         try
@@ -55,8 +53,13 @@ internal static class DemoProperty
     {
         public async Task RunAsync(ILogger logger)
         {
+            // Each step looks up every picklist item and name it needs before it creates its item,
+            // so a missing one leaves nothing half made.
             await TryAsync(logger, "26-004583", "the laptop", async incident =>
             {
+                var stolen = await RoleAsync("7", incident);
+                var owner = await PicklistIdAsync(PicklistTypes.PropertyValueSource, "Owner", incident.AgencyId);
+                var alvarez = await NameAsync("Alvarez", "Sofia");
                 var laptop = await CreateAsync(new PropertyItemDetails
                 {
                     PropertyDescriptionCode = "07",
@@ -67,33 +70,44 @@ internal static class DemoProperty
                     Color = "BLK",
                     Description = "Black 14-inch laptop in a black nylon laptop bag."
                 });
-                await LinkAsync(incident, laptop, new Link("7", Facts: new()
+                await LinkAsync(incident, laptop, stolen, null, new()
                 {
-                    Value = 900, ValueSourceId = await PicklistIdAsync(PicklistTypes.PropertyValueSource, "Owner", incident.AgencyId), OwnerNameId = await NameAsync("Alvarez", "Sofia"),
+                    Value = 900, ValueSourceId = owner, OwnerNameId = alvarez,
                     Remarks = "Serial number from the purchase receipt."
-                }));
+                });
             });
 
             await TryAsync(logger, "26-004595", "the pickup truck", async incident =>
             {
+                var stolen = await RoleAsync("7", incident);
+                var owner = await PicklistIdAsync(PicklistTypes.PropertyValueSource, "Owner", incident.AgencyId);
+                var kim = await NameAsync("Kim", "Jason");
+                // A pickup is a truck in NIBRS (37), not an automobile.
                 var truck = await CreateAsync(new PropertyItemDetails
                 {
-                    PropertyDescriptionCode = "03",
+                    PropertyDescriptionCode = "37",
                     Make = "Ford",
                     Model = "F-150",
                     SerialNumberState = PropertySerialStates.Known,
                     SerialNumber = "1FTEW1E50KFA12345",
                     Color = "WHI",
-                    Description = "2019 Ford F-150 XLT crew cab, white."
+                    Description = "2019 Ford F-150 XLT crew cab pickup, white."
                 });
-                await LinkAsync(incident, truck, new Link("7", Facts: new()
+                await LinkAsync(incident, truck, stolen, null, new()
                 {
-                    Quantity = 1, Value = 31500, ValueSourceId = await PicklistIdAsync(PicklistTypes.PropertyValueSource, "Owner", incident.AgencyId), OwnerNameId = await NameAsync("Kim", "Jason")
-                }));
+                    Quantity = 1, Value = 31500, ValueSourceId = owner, OwnerNameId = kim
+                });
             });
 
             await TryAsync(logger, "26-004588", "the robbery cash", async incident =>
             {
+                var stolen = await RoleAsync("7", incident);
+                var recovered = await RoleAsync("5", incident);
+                var owner = await PicklistIdAsync(PicklistTypes.PropertyValueSource, "Owner", incident.AgencyId);
+                var officer = await PicklistIdAsync(PicklistTypes.PropertyValueSource, "Officer", incident.AgencyId);
+                // Recovered the same day, from the suspect detained two blocks away.
+                var recoveredOn = await IncidentNibrsSupport.IncidentLocalDateAsync(db, incident, CancellationToken.None)
+                    ?? DateTime.UtcNow.Date;
                 var cash = await CreateAsync(new PropertyItemDetails
                 {
                     PropertyDescriptionCode = "20",
@@ -101,21 +115,18 @@ internal static class DemoProperty
                     SerialNumberState = PropertySerialStates.None,
                     Description = "Cash from the register."
                 });
-                // Recovered the same day, from the suspect detained two blocks away.
-                var recoveredOn = await IncidentNibrsSupport.IncidentLocalDateAsync(db, incident, CancellationToken.None)
-                    ?? DateTime.UtcNow.Date;
-                await LinkAsync(incident, cash, new Link("7", Facts: new()
+                await LinkAsync(incident, cash, stolen, null, new() { Value = 180, ValueSourceId = owner });
+                await LinkAsync(incident, cash, recovered, recoveredOn, new()
                 {
-                    Value = 180, ValueSourceId = await PicklistIdAsync(PicklistTypes.PropertyValueSource, "Owner", incident.AgencyId)
-                }));
-                await LinkAsync(incident, cash, new Link("5", recoveredOn, new()
-                {
-                    Value = 180, ValueSourceId = await PicklistIdAsync(PicklistTypes.PropertyValueSource, "Officer", incident.AgencyId), Remarks = "Recovered from the suspect's jacket."
-                }));
+                    Value = 180, ValueSourceId = officer, Remarks = "Recovered from the suspect's jacket."
+                });
             });
 
             await TryAsync(logger, "26-004102", "the seized marijuana", async incident =>
             {
+                var seized = await RoleAsync("6", incident);
+                var marijuana = await PicklistIdAsync(PicklistTypes.DrugType, "E", incident.AgencyId);
+                var ounces = await PicklistIdAsync(PicklistTypes.DrugMeasurement, "OZ", incident.AgencyId);
                 var drugs = await CreateAsync(new PropertyItemDetails
                 {
                     PropertyDescriptionCode = "10",
@@ -123,17 +134,16 @@ internal static class DemoProperty
                     SerialNumberState = PropertySerialStates.None,
                     Description = "Plastic bag of a green leafy substance."
                 });
-                var marijuana = await PicklistIdAsync(PicklistTypes.DrugType, "E", incident.AgencyId);
-                var ounces = await PicklistIdAsync(PicklistTypes.DrugMeasurement, "OZ", incident.AgencyId);
-                await LinkAsync(incident, drugs, new Link("6", Facts: new()
+                await LinkAsync(incident, drugs, seized, null, new()
                 {
                     DrugLines = [new ReportPropertyDrugLineInput(marijuana, 0.6m, ounces)],
                     Remarks = "Field weight. Tagged and submitted to the property room."
-                }));
+                });
             });
 
             await TryAsync(logger, "26-004512", "the duffel bag", async incident =>
             {
+                var evidence = await RoleAsync("EVIDENCE", incident);
                 var bag = await CreateAsync(new PropertyItemDetails
                 {
                     PropertyDescriptionCode = "25",
@@ -141,10 +151,7 @@ internal static class DemoProperty
                     Color = "BLK",
                     Description = "Black duffel bag matching the one in the store footage."
                 });
-                await LinkAsync(incident, bag, new Link("EVIDENCE", Facts: new()
-                {
-                    Remarks = "Seized when the burglary warrant was served."
-                }));
+                await LinkAsync(incident, bag, evidence, null, new() { Remarks = "Seized when the burglary warrant was served." });
             });
         }
 
@@ -166,11 +173,11 @@ internal static class DemoProperty
         private async Task<Guid> CreateAsync(PropertyItemDetails details) =>
             (await sender.Send(new CreatePropertyItemCommand(details))).Id;
 
-        private async Task LinkAsync(Incident incident, Guid itemId, Link link) =>
-            await sender.Send(new LinkPropertyInvolvementCommand(
-                InvolvementOwnerTypes.Incident, incident.Id, itemId,
-                await PicklistIdAsync(PicklistTypes.PropertyInvolvementRole, link.Role, incident.AgencyId),
-                link.On, link.Facts));
+        private Task<Guid> RoleAsync(string value, Incident incident) =>
+            PicklistIdAsync(PicklistTypes.PropertyInvolvementRole, value, incident.AgencyId);
+
+        private async Task LinkAsync(Incident incident, Guid itemId, Guid roleId, DateTime? on, ReportPropertyFactsInput facts) =>
+            await sender.Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, incident.Id, itemId, roleId, on, facts));
 
         private async Task<Guid> PicklistIdAsync(string type, string value, Guid agencyId) =>
             await db.PicklistItems.AsNoTracking()

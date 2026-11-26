@@ -42,13 +42,16 @@ public sealed class UpdatePropertyItemDetailsHandler
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly ICaseAssigneeDirectory _directory;
 
     public UpdatePropertyItemDetailsHandler(
-        IApplicationDbContext dbContext, ITenantProvider tenantProvider, IModificationContext modificationContext)
+        IApplicationDbContext dbContext, ITenantProvider tenantProvider, IModificationContext modificationContext,
+        ICaseAssigneeDirectory directory)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
+        _directory = directory;
     }
 
     public async Task<UpdatePropertyItemDetailsResult> Handle(
@@ -74,6 +77,8 @@ public sealed class UpdatePropertyItemDetailsHandler
             item.JurisdictionId, PropertyMatchFinder.ProfileOf(item), item.Id, cancellationToken);
         return new UpdatePropertyItemDetailsResult(
             changed,
-            scored.Take(PropertyMatchFinder.MaxCandidatesReturned).Select(PropertyMatchFinder.ToDto).ToList());
+            await PropertyStolenNotices.WithNoticesAsync(_dbContext, _directory,
+                scored.Take(PropertyMatchFinder.MaxCandidatesReturned).Select(PropertyMatchFinder.ToDto),
+                _tenantProvider.GetAgencyId(), cancellationToken));
     }
 }

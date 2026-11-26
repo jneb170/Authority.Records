@@ -82,6 +82,9 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
             .Where(i => i.JurisdictionId == name.JurisdictionId && i.IndexType == MasterIndexTypes.Name && i.IndexEntryId == name.Id)
             .WhereVisibleTo(access)
             .CountAsync(cancellationToken);
+        // Owners of property on reports are report involvements too, and the merge moves them (D11).
+        // The agency filter keeps the count to the reviewer's agency, like the others.
+        involvements += await _db.PropertyInvolvements.CountAsync(p => p.OwnerNameId == name.Id, cancellationToken);
         var nibrsSegments = await _db.Incidents
             .WhereVisibleTo(access)
             .Where(i => i.Victims.Any(v => v.NameId == name.Id) || i.Offenders.Any(o => o.NameId == name.Id))
