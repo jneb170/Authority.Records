@@ -171,3 +171,28 @@ Hourly check: scheduled task `trig_01D5NeotP29EVdjGzxYNErBC`.
   54cf35d) to verify the image build with the new Node stage. Check its result at the
   17:26 check; if the image build fails, the Front end shell session fixes it first.
   Rule-book PR is #249 (draft): add the rules that arrive, then merge.
+
+### 17:26 hourly check
+
+- All sessions working; none stalled. `master` green through #247; #249's run in progress.
+- **Early checkpoint deploy succeeded** (run 429, commit 54cf35d, 17:21): image built with
+  the Node stage, health and visitor checks passed. `/app/` is live on the demo.
+- Front end shell session finished (#247). Started Incidents in React
+  (`session_01NCKqUgKpT6NyyvhwXznFTw`, `claude/sprint-web-incidents`, Opus 5.5 `high`).
+- Started a fix for a second flaky test, `NameMatchingFlowTests.SsnMatch_IsStrong_...`
+  (`session_01NCKqUhaABb6FXPb5KkStwc`, `claude/sprint-flaky-ssn-test`, Opus 5.5 `xhigh`).
+- Code PRs in review: #239 Indices, #241 API, #242 NIBRS, #243 Data, #244 Persistence,
+  #245 Config, #246 Audit, #248 Permissions, #250 Incidents. Spec PRs: #251 Names (web),
+  #252 Locations (web).
+- **Blocking the React screens:** response types on every `/api/v1` route (API session,
+  top priority; tell Names and Incidents web sessions which PR carries it). Then its
+  small PR: map key and start point in agency settings, users' display names, picklist
+  labels for retired values (tell Locations web session when merged).
+- Lock takeover in `LockBanner`: give to an Opus 5.5 `xhigh` session once the API
+  endpoint (#241) is on `master`.
+- Persistence will ask for a short hold on model-changing merges before #244 merges.
+- The board's data now lives in `board_data.py` beside `sprint-board.html` in the
+  scratchpad: edit it, run it, publish. If the scratchpad is gone, read the artifact back
+  and rebuild the script from its `const SPRINT` block.
+- Lesson: do not fetch job logs with a long tail; ask for 60 lines and search for
+  "Failed" first.
