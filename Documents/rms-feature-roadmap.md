@@ -207,7 +207,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.6D | PostgreSQL for production and the demo, replacing SQLite and SQL Server | 1 | M | 5 | SQLite in the demo; SQL Server supported |
 | 1.6I | AWS platform as code, with development and production settings, deployed to development | 1 | L | 5 | Single Lightsail instance |
 | 1.6 | Production readiness for real criminal justice information, and the CJIS evidence package | 1 | L | 5 | Demo hosting |
-| 1.7 | Report prints and general data export | 1 | M | 4 | In progress: output log, print and export permissions, settings (spec `Documents/specs/1.7-prints-and-export.md`) |
+| 1.7 | Report prints and general data export | 1 | M | 4 | In progress: output log, permissions, settings, CSV exports (spec `Documents/specs/1.7-prints-and-export.md`) |
 | 1.8 | Attachments on any record | 1 | M | 4 | Mugshots only |
 | 1.9 | Vehicle index | 1 | L | 5 | Planned, master indices phase 4 |
 | 1.10 | Property index, with the NIBRS property segment | 1 | L | 5 | Planned, master indices phase 5 |
@@ -635,7 +635,7 @@ CJIS Systems Agency auditor.
 
 ### 1.7 Report prints and general data export
 
-Effort M · Value 4 · Status: in progress (`Documents/specs/1.7-prints-and-export.md`): the output log (`RecordOutput`), `records.print` and `records.export`, the print and export settings and the logo store are built; exports, prints, API and screens follow · Depends on: before go-live, 1.3, 1.4
+Effort M · Value 4 · Status: in progress (`Documents/specs/1.7-prints-and-export.md`): the output log (`RecordOutput`), `records.print` and `records.export`, the print and export settings, the logo store and the CSV exports (application layer) are built; prints, API and screens follow · Depends on: before go-live, 1.3, 1.4
 
 **Scope.** A printable, paginated PDF for incidents (front page, persons, offenses,
 narratives), arrests and cases; CSV export of any list view; every print and export audited
