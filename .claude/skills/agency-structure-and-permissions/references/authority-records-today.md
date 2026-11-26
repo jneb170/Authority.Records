@@ -107,7 +107,10 @@ locations, property) stay jurisdiction-wide; only their links to agency records 
 agency, the user, and which record types the user can read (a case needs `case.read` and `incident.read`). Every query
 over incidents, arrests, citations, cases and involvements applies it with `WhereVisibleTo`
 (`Common/Extensions/AgencyScopeExtensions.cs`), writes included (a write that links another record needs its read
-permission); `WhereAgencyScoped` is gone. Names and locations shown on another record's page (relationships,
+permission); `WhereAgencyScoped` is gone. A protective check that decides from a record the caller may not read (an
+export's juvenile withholding, a print's JUVENILE marking) reads through `ReadToDecide(access)` in the same file
+instead: the active agency (the jurisdiction for names), whatever the caller's read permissions and module switches,
+deleted rows included, its values used only to decide, never shown, and failing closed when it cannot decide (spec D36). Names and locations shown on another record's page (relationships,
 involvements) are limited by `name.read` and `location.read`. So a record type the user cannot read is absent from
 lists, counts, relationships, the name profile, name links and merge preview, report persons, the dashboard, map and
 activity feed, and the case queues. `AgencyRecordAccess.CanAccessOwnerAsync` asks the owner's read permission too, so
