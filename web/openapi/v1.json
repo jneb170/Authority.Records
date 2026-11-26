@@ -182,6 +182,80 @@
         ],
         "type": "object"
       },
+      "ArrestExportRequest": {
+        "properties": {
+          "arrestedFrom": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "arrestedTo": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "descending": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "sort": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "suspectContains": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "CaseExportRequest": {
+        "properties": {
+          "investigatorUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "queue": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CaseQueue"
+              }
+            ]
+          },
+          "search": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "CaseQueue": {
+        "type": "integer"
+      },
       "ChargeDto": {
         "properties": {
           "agencyId": {
@@ -331,6 +405,55 @@
           "isCitationEligible",
           "isActive"
         ],
+        "type": "object"
+      },
+      "CitationExportRequest": {
+        "properties": {
+          "descending": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "descriptionContains": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isIssued": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "issuedFrom": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "issuedTo": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "needsCorrection": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "sort": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
         "type": "object"
       },
       "ClientHotkeysDto": {
@@ -975,6 +1098,10 @@
         ],
         "type": "object"
       },
+      "IFormFile": {
+        "format": "binary",
+        "type": "string"
+      },
       "IncidentArrestLinkDto": {
         "properties": {
           "arrestId": {
@@ -1186,6 +1313,63 @@
         ],
         "type": "object"
       },
+      "IncidentListParameters": {
+        "properties": {
+          "createdFrom": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdTo": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "descending": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "incidentNum": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "page": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sort": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "IncidentReadinessDto": {
         "properties": {
           "isComplete": {
@@ -1381,6 +1565,68 @@
           "createdAtUtc",
           "updatedAtUtc"
         ],
+        "type": "object"
+      },
+      "LocationListParameters": {
+        "properties": {
+          "addressContains": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "city": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "commonPlaceName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "descending": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "page": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sort": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stateId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "zip": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
         "type": "object"
       },
       "LocationMapSettingsDto": {
@@ -1826,6 +2072,119 @@
           "createdAtUtc",
           "updatedAtUtc"
         ],
+        "type": "object"
+      },
+      "NameListParameters": {
+        "properties": {
+          "dateOfBirthFrom": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dateOfBirthTo": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "descending": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "eyeColorId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hairColorId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "heightInchesMax": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "heightInchesMin": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "nameContains": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "page": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "raceId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sexId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sort": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "weightLbsMax": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "weightLbsMin": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
         "type": "object"
       },
       "NameMatchCandidateDto": {
@@ -2722,6 +3081,26 @@
         },
         "type": "object"
       },
+      "PrintReportRequest": {
+        "properties": {
+          "recipient": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sections": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "ReasonRequest": {
         "properties": {
           "reason": {
@@ -3526,6 +3905,92 @@
         ]
       }
     },
+    "/api/v1/arrests/by-number/{recordNumber}/report": {
+      "post": {
+        "description": "Optional body: `sections`, the section codes to print (null for the agency's defaults, empty for the front page only), and `recipient`, who the copy is for. Needs records.print and the record's read permission; a section you may not read is left out and named on the front page. The print is logged under the output number it carries.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recordNumber",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PrintReportRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Print the arrest's report (PDF), by its record number",
+        "tags": [
+          "Prints and exports"
+        ]
+      }
+    },
+    "/api/v1/arrests/export": {
+      "post": {
+        "description": "Optional body: the list's filters and sort. Needs records.export and the list's read permission. Every matching row is exported, with only the columns the list shows; rows for a person under the agency's adult criminal age are withheld and counted in a note. A filter matching more rows than the agency's ExportMaxRows is a 422 `refused`, and the refusal is logged. The file ends with the agency's marking and the output number it is logged under.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ArrestExportRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv; charset=utf-8": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Export the arrests list, as filtered and sorted, to CSV",
+        "tags": [
+          "Prints and exports"
+        ]
+      }
+    },
     "/api/v1/arrests/{id}": {
       "delete": {
         "parameters": [
@@ -4007,6 +4472,54 @@
         ]
       }
     },
+    "/api/v1/arrests/{id}/report": {
+      "post": {
+        "description": "Optional body: `sections`, the section codes to print (null for the agency's defaults, empty for the front page only), and `recipient`, who the copy is for. Needs records.print and the record's read permission; a section you may not read is left out and named on the front page. The print is logged under the output number it carries.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PrintReportRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Print the arrest's report (PDF)",
+        "tags": [
+          "Prints and exports"
+        ]
+      }
+    },
     "/api/v1/arrests/{id}/restore": {
       "post": {
         "parameters": [
@@ -4176,6 +4689,91 @@
         ]
       }
     },
+    "/api/v1/cases/export": {
+      "post": {
+        "description": "`queue` is a number: 0 Mine, 1 Unassigned, 2 Open (the default), 3 Stalled, 4 Overdue, 5 Suspended, 6 Closed, 8 Screening, 9 Approvals, 10 Filing (7, all, is not offered: the page lists the tabs). At most 500 cases, as the queue shows them. Optional body: the list's filters and sort. Needs records.export and the list's read permission. Every matching row is exported, with only the columns the list shows; rows for a person under the agency's adult criminal age are withheld and counted in a note. A filter matching more rows than the agency's ExportMaxRows is a 422 `refused`, and the refusal is logged. The file ends with the agency's marking and the output number it is logged under.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CaseExportRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv; charset=utf-8": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Export a case queue to CSV",
+        "tags": [
+          "Prints and exports"
+        ]
+      }
+    },
+    "/api/v1/cases/{caseId}/report": {
+      "post": {
+        "description": "Optional body: `sections`, the section codes to print (null for the agency's defaults, empty for the front page only), and `recipient`, who the copy is for. Needs records.print and the record's read permission; a section you may not read is left out and named on the front page. The print is logged under the output number it carries.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "caseId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PrintReportRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Print the case's report (PDF)",
+        "tags": [
+          "Prints and exports"
+        ]
+      }
+    },
     "/api/v1/charges": {
       "get": {
         "parameters": [
@@ -4220,6 +4818,43 @@
         "summary": "Search the agency's active charges, as the charge picker does",
         "tags": [
           "Lookups"
+        ]
+      }
+    },
+    "/api/v1/citations/export": {
+      "post": {
+        "description": "Optional body: the list's filters and sort. Needs records.export and the list's read permission. Every matching row is exported, with only the columns the list shows; rows for a person under the agency's adult criminal age are withheld and counted in a note. A filter matching more rows than the agency's ExportMaxRows is a 422 `refused`, and the refusal is logged. The file ends with the agency's marking and the output number it is logged under.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CitationExportRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv; charset=utf-8": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Export the citations list, as filtered and sorted, to CSV",
+        "tags": [
+          "Prints and exports"
         ]
       }
     },
@@ -4366,6 +5001,104 @@
         ]
       }
     },
+    "/api/v1/incidents/by-number/{recordNumber}/case/report": {
+      "post": {
+        "description": "Optional body: `sections`, the section codes to print (null for the agency's defaults, empty for the front page only), and `recipient`, who the copy is for. Needs records.print and the record's read permission; a section you may not read is left out and named on the front page. The print is logged under the output number it carries.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recordNumber",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PrintReportRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Print the report of the case on an incident (PDF), by the incident's record number",
+        "tags": [
+          "Prints and exports"
+        ]
+      }
+    },
+    "/api/v1/incidents/by-number/{recordNumber}/report": {
+      "post": {
+        "description": "Optional body: `sections`, the section codes to print (null for the agency's defaults, empty for the front page only), and `recipient`, who the copy is for. Needs records.print and the record's read permission; a section you may not read is left out and named on the front page. The print is logged under the output number it carries.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recordNumber",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PrintReportRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Print the incident's report (PDF), by its record number",
+        "tags": [
+          "Prints and exports"
+        ]
+      }
+    },
     "/api/v1/incidents/deleted": {
       "get": {
         "parameters": [
@@ -4445,6 +5178,43 @@
         "summary": "One page of the agency's deleted incidents, filtered and sorted as the list, for finding one to restore",
         "tags": [
           "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/export": {
+      "post": {
+        "description": "Optional body: the list's filters and sort. Needs records.export and the list's read permission. Every matching row is exported, with only the columns the list shows; rows for a person under the agency's adult criminal age are withheld and counted in a note. A filter matching more rows than the agency's ExportMaxRows is a 422 `refused`, and the refusal is logged. The file ends with the agency's marking and the output number it is logged under. `page` and `pageSize` are ignored.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/IncidentListParameters"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv; charset=utf-8": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Export the incidents list, as filtered and sorted, to CSV",
+        "tags": [
+          "Prints and exports"
         ]
       }
     },
@@ -5049,6 +5819,54 @@
         ]
       }
     },
+    "/api/v1/incidents/{id}/report": {
+      "post": {
+        "description": "Optional body: `sections`, the section codes to print (null for the agency's defaults, empty for the front page only), and `recipient`, who the copy is for. Needs records.print and the record's read permission; a section you may not read is left out and named on the front page. The print is logged under the output number it carries.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PrintReportRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Print the incident's report (PDF)",
+        "tags": [
+          "Prints and exports"
+        ]
+      }
+    },
     "/api/v1/incidents/{id}/restore": {
       "post": {
         "parameters": [
@@ -5274,6 +6092,43 @@
         "summary": "One location, by its record number (the number in the Locations pages' addresses)",
         "tags": [
           "Locations"
+        ]
+      }
+    },
+    "/api/v1/locations/export": {
+      "post": {
+        "description": "Optional body: the list's filters and sort. Needs records.export and the list's read permission. Every matching row is exported, with only the columns the list shows; rows for a person under the agency's adult criminal age are withheld and counted in a note. A filter matching more rows than the agency's ExportMaxRows is a 422 `refused`, and the refusal is logged. The file ends with the agency's marking and the output number it is logged under. `page` and `pageSize` are ignored.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LocationListParameters"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv; charset=utf-8": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Export the locations list, as filtered and sorted, to CSV",
+        "tags": [
+          "Prints and exports"
         ]
       }
     },
@@ -5749,6 +6604,43 @@
         "summary": "One name, by its record number (the number in the Names pages' addresses)",
         "tags": [
           "Names"
+        ]
+      }
+    },
+    "/api/v1/names/export": {
+      "post": {
+        "description": "The names list's filters; like the list endpoint, no licence-number filter. No SSN or licence number is exported. Optional body: the list's filters and sort. Needs records.export and the list's read permission. Every matching row is exported, with only the columns the list shows; rows for a person under the agency's adult criminal age are withheld and counted in a note. A filter matching more rows than the agency's ExportMaxRows is a 422 `refused`, and the refusal is logged. The file ends with the agency's marking and the output number it is logged under. `page` and `pageSize` are ignored.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/NameListParameters"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv; charset=utf-8": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Export the names list, as filtered and sorted, to CSV",
+        "tags": [
+          "Prints and exports"
         ]
       }
     },
@@ -6430,6 +7322,9 @@
     },
     {
       "name": "Arrests"
+    },
+    {
+      "name": "Prints and exports"
     },
     {
       "name": "Names"
