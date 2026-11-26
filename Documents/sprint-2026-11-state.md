@@ -30,13 +30,15 @@ current copy. The copy on `master` is only as recent as that branch's last merge
 | Persistence | 1.6D plan and first PR | `session_01NCKqUgJXZSvrBz36RrLxPk` | `claude/sprint-postgres-16d` | Fable 5.2 `high` | Started 15:37. Rest of 1.6D goes to a new Opus 5.5 `xhigh` session |
 | Indices | 1.10 property index (back end and API) | `session_01NCKqUi3ZCWTQ1zRXndHbhB` | `claude/sprint-property-110` | Opus 5.5 `high` | Started 15:37 |
 | NIBRS | 1.2 NIBRS completion | `session_01NCKqUhVJEDW9Npox9xZwym` | `claude/sprint-nibrs-12` | Opus 5.5 `xhigh` | Started 15:37 |
-| Front end | Theme prototypes and React shell | `session_01NCKqUfqDVUHnRQkcjwsrUY` | `claude/sprint-frontend-shell` | Opus 5.5 `high` | Started 15:37 |
+| Front end | Theme prototypes and React shell | `session_01NCKqUfqDVUHnRQkcjwsrUY` | `claude/sprint-frontend-shell` | Opus 5.5 `high` | Shell merged 17:10 (#240); one docs PR left, then done |
 | Data | 1.7 prints and export | `session_01NCKqUg183zJbNoUrByRj27` | `claude/sprint-prints-17` | Opus 5.5 `high` | Started 16:01 |
 | Permissions | 1.3 remaining | `session_01NCKqUhhRUz7vUyfoB6F1LY` | `claude/sprint-permissions-13` | Opus 5.5 `xhigh` | Started 16:01 |
 | Audit | 1.4 complete audit | `session_01NCKqUjwzefAS5UFxHxf5Ni` | `claude/sprint-audit-14` | Opus 5.5 `xhigh` | Started 16:01 |
 | Configuration | 1.26 configuration and setup | `session_01NCKqUgv5DxgFfLwi2qpr2c` | `claude/sprint-config-126` | Opus 5.5 `high` | Started 16:01 |
 | Incidents | 1.1 report approval | `session_01NCKqUhUMvywEpP6JvdPhyX` | `claude/sprint-approval-11` | Opus 5.5 `high` | Started 16:01 |
-| QA (one-off) | Fix flaky licence-scan test, PR #236 | `session_01NCKqUh3EKjtGJev83WngGD` | `claude/sprint-flaky-scan-test` | Sonnet 5.5 `medium` | Started 16:11. Review clean, waiting for CI at 16:27; archive after merge |
+| QA (one-off) | Fix flaky licence-scan test, PR #236 | `session_01NCKqUh3EKjtGJev83WngGD` | `claude/sprint-flaky-scan-test` | Sonnet 5.5 `medium` | Done 16:39, merged; session stopped |
+| Front end | Names in React | `session_01NCKqUhhB7KoNJ4f7ipo1UK` | `claude/sprint-web-names` | Opus 5.5 `high` | Started 17:13 |
+| Front end | Locations in React | `session_01NCKqUgeJS1mmTmXjH1a7U9` | `claude/sprint-web-locations` | Opus 5.5 `high` | Started 17:13 |
 
 ## Queue (next item per track)
 
@@ -72,6 +74,11 @@ Hourly check: scheduled task `trig_01D5NeotP29EVdjGzxYNErBC`.
 | #227 | Front end | Specification: React shell | `Documents/specs/frontend-shell.md` |
 | #228 | Indices | Specification: 1.10 property index | `Documents/specs/1.10-property-index.md` |
 | #230 | API | Specification: 1.25 remaining endpoints | `Documents/specs/1.25-http-api-remaining.md` |
+| #229 | Front end | `web/` scaffold and three theme prototypes | `Documents/frontend-prototypes/` |
+| #231, #232, #233, #234, #235, #237, #238 | Data, Config, Audit, NIBRS, Incidents, Persistence, Permissions | Specifications | `Documents/specs/` |
+| #236 | QA | Flaky licence-scan test fixed | – |
+| #226 | Conductor | Rule book: first-hour rules | `Documents/sprint-2026-11.md` |
+| #240 | Front end | React shell at `/app`: sign-in, layout, incident list and editor under the lock; `GET /api/v1/agency/settings`, `GET /api/v1/auth/options`; conventions skill | `/app/` and the "New interface (preview)" link in the Blazor menu |
 
 ## Checkpoints
 
@@ -82,6 +89,15 @@ Hourly check: scheduled task `trig_01D5NeotP29EVdjGzxYNErBC`.
 
 | When | Track | Decision | How to change it |
 |---|---|---|---|
+| 11-26 16:31 | Persistence 1.6D | PostgreSQL 16; two databases mirroring `app.db` and `auth.db`; password generated on the host; demo accounts carried over once, records reseeded; SQL Server retired at the cutover | Spec `1.6D-postgresql.md` |
+| 11-26 16:45 | Configuration 1.26 | Required keys (state, time zone) cannot be reset; import never replaces them without opt-in, never imports official code tables, cannot grant a permission the importer lacks; setup writes no charges; "first administrator" step waits for 1.5 | Spec `1.26-agency-configuration.md` |
+| 11-26 16:52 | Incidents 1.1 | Approval opens the report; required for incidents and supplements by a supervisor, no self-approval; authors cannot decide; pending reports frozen; demo agency uses self-approval | Settings `ReportApprovalRequired`, `ReportApprovalMode`, `ReportApprovalNibrsErrors`, `ReportAmendmentMode` |
+| 11-26 16:53 | NIBRS 1.2 | Exceptional clearance on the incident with new permission `incident.clear`; arrest plus same-day citations is one apprehension; accepted reports marked for resubmission on change; acceptance recorded by hand (`nibrs.report`) until 1.15; Texas drug seizure moved to 1.10N | Spec `1.2-nibrs-completion.md` |
+| 11-26 16:55 | Audit 1.4 | Outermost pipeline step, fail-closed on reads; identifiers as keyed tokens; signed and chained rows; access rows kept 1095 days (floor 365), change rows never purged; `audit.manage` for Admin only | Setting `AuditAccessRetentionDays`; Roles page |
+| 11-26 16:55 | Permissions 1.3 | Modules can be switched off except core ones; unit scope only with `OrganizationScope=Units` (default agency-wide); juvenile computed at save; sealed deferred to 1.20; visibility as a global filter; existing agencies keep today's access | Settings and Roles page |
+| 11-26 16:56 | Data 1.7 | Prints are internal copies only; every print and export permission-checked and logged in `RecordOutput`; CSV only with a row cap, juvenile rows and identifiers left out | Settings in the spec |
+| 11-26 16:54 | Conductor | The NIBRS track builds the `/api/v1` write endpoints for the #181 offense, victim and offender segments | – |
+| 11-26 17:10 | Front end | Theme "Night shift"; code-based routes per area; Zod jitless for the CSP | One `data-direction` attribute |
 | 11-26 16:00 | Front end | App in `web/`, served at `/app/`; React Aria, CSS Modules, TanStack Router and Query; theme "Night shift" unless the owner picks another | Theme is one `data-direction` attribute |
 | 11-26 16:18 | Conductor, Data 1.7 | A data migration may grant a new permission to agency-edited roles only where it preserves what they can already do. `records.print` goes to roles that can read incidents, arrests, cases or names; `records.export` is not added to edited roles | Roles page, per agency |
 | 11-26 16:19 | Indices 1.10 | Identifiable property items shared across the jurisdiction, others agency-only; items store NIBRS and NCIC codes; role picklist with six fixed official values; settings `PropertyDuplicateMatch` (default Confirm) and `PropertyStolenNotice` (default None) | The two settings; sharing is a design choice in the spec |
@@ -137,3 +153,17 @@ Hourly check: scheduled task `trig_01D5NeotP29EVdjGzxYNErBC`.
   stops: start an Opus 5.5 `xhigh` session for PR 3 onward.
 - 16:30 API: resource paths sent to Data (1.7). Cases are keyed by case id. The filing
   packet stays with the API track.
+- 17:10 Shell merged (#240). Broadcast the OpenAPI snapshot rule and "React screens
+  released" to all nine other tracks; started Names and Locations in React. Front-end
+  queue after those: incidents to parity (narratives, persons, links, transitions, NIBRS
+  segments: needs API slice A and the NIBRS endpoints), arrests, citations, cases (API
+  slices B, C, D), home (slice F), administration pages. One session per module.
+  Image build with the new Node stage is unverified: run an early deploy.
+- For the owner: three Texas citations already in code have no recorded verification
+  (Family Code 51.02(2), CCP 39.14, CCP 14.06(b)(4)); make "Front end" a required check.
+- Waiting for one-sentence rules from: Permissions (edited roles; `WhereVisibleTo`;
+  `ModuleCatalog`), Incidents (opening an incident in tests; pending freeze),
+  Configuration (declaring a setting), Audit (what a request must do), Persistence (holds).
+- Tell Data (1.7) when Audit's pipeline PR (its PR 3) merges: `[Audited]` on print
+  commands, `IAuditSubjects` on export responses.
+- QA track: start at the 18:26 check, once code PRs beyond the shell have merged.
