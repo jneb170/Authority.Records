@@ -3,6 +3,7 @@
 @inject IAgencyConfigurationService ConfigService
 @inject IAgencyClock Clock
 @inject IAgencyStateService AgencyState
+@inject NavigationManager Nav
 @using Microsoft.AspNetCore.Authorization
 @using Modules.Records.Application.Configurations.Queries.GetAgencySettings
 @using Modules.Records.Application.Configurations.Settings
@@ -49,7 +50,7 @@ else if (_view is not null)
     {
         <section class="card mb-4" aria-labelledby="@AreaId(area.Name)">
             <div class="card-header">
-                <h3 class="h6 mb-0" id="@AreaId(area.Name)">@area.Name</h3>
+                <h3 class="h6 mb-0" id="@AreaId(area.Name)" tabindex="-1" @ref="_areaHeadings[area.Name]">@area.Name</h3>
             </div>
             <div class="card-body p-0">
                 <table class="table table-sm mb-0 align-middle" style="table-layout: fixed">
@@ -228,6 +229,25 @@ else if (_view is not null)
         {
             _loading = false;
         }
+    }
+
+    private readonly Dictionary<string, ElementReference> _areaHeadings = new();
+    private bool _wentToFragment;
+
+    /// <summary>
+    /// A link such as <c>/admin/configurations#area-maps</c> (from the location settings page) names a section that
+    /// exists only once the settings have loaded, after the browser looked for it; so the page goes there itself, by
+    /// moving focus to the area's heading, once.
+    /// </summary>
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_wentToFragment || _view is null)
+            return;
+        _wentToFragment = true;
+        var fragment = new Uri(Nav.Uri).Fragment.TrimStart('#');
+        var area = _view.Areas.FirstOrDefault(a => AreaId(a.Name) == fragment);
+        if (area is not null && _areaHeadings.TryGetValue(area.Name, out var heading))
+            await heading.FocusAsync(preventScroll: false);
     }
 
     private static string AreaId(string area) => "area-" + new string(area.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
