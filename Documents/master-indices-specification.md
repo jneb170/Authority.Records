@@ -244,7 +244,8 @@ values.
 
 One record per **identifiable** item. Items that cannot be told apart (cash, loose
 drugs, a box of unserialised tools) are recorded on the report with quantity and value
-and do not enter the index.
+and do not enter the index. (As built in 1.10 they are item rows marked not identifiable,
+visible only to the agency that entered them and never matched.)
 
 ### 6.1 Data
 
@@ -257,7 +258,7 @@ and do not enter the index.
 | Owner-applied number | Identity | NCIC OAN | |
 | Colour, size, description | Current | Text | |
 | Firearm fields | Identity | NCIC gun codes | Make, model, caliber or gauge, type, action, barrel length, finish, importer |
-| Owner | Current | Link to MNI | Dated |
+| Owner | Event | Link to MNI | On the property-to-report link, not the item (roadmap 1.10, decision D11 in `Documents/specs/1.10-property-index.md`): the owner a report records is that report's fact |
 | Photos and documents | Current | Attachments | |
 
 Quantity, unit, value, loss type and drug type and quantity are **event** facts. They
