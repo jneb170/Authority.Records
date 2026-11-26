@@ -100,27 +100,54 @@ export async function signInAsAdmin(page: Page) {
   await expect(page).not.toHaveURL(/\/account\//i);
 }
 
-function settingRow(page: Page, key: string) {
-  return page.getByRole('row').filter({ has: page.locator('small', { hasText: new RegExp(`^${key}$`) }) });
+/** One setting as `GET /api/v1/configuration/settings` lists it: `storedValue` is null while the agency uses the default. */
+export interface AgencySetting {
+  key: string;
+  storedValue: string | null;
+  effectiveValue: string | null;
 }
 
-/** One of the demo agency's settings, from the classic Agency Configurations page (the demo seeds the tests' ones). */
-export async function agencySetting(page: Page, key: string): Promise<string> {
-  await page.goto('/admin/configurations');
-  return (await settingRow(page, key).locator('code').innerText()).trim();
+/** The headers an unsafe /api/v1 request needs: the antiforgery token for the signed-in user. */
+async function antiforgery(page: Page): Promise<Record<string, string>> {
+  const token = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
+    headerName: string;
+    requestToken: string;
+  };
+  return { [token.headerName]: token.requestToken };
 }
 
-/** Changes one of the demo agency's settings on the classic Agency Configurations page, as its administrator would. */
+/**
+ * One of the agency's settings, through the settings API (roadmap 1.26) rather than the Agency Settings page, whose
+ * layout changes. Needs a user with config.read, such as the administrator.
+ */
+export async function agencySetting(page: Page, key: string): Promise<AgencySetting> {
+  const response = await page.request.get('/api/v1/configuration/settings');
+  expect(response.status(), await response.text()).toBe(200);
+  const body = (await response.json()) as { areas: { settings: AgencySetting[] }[] };
+  const setting = body.areas.flatMap((a) => a.settings).find((s) => s.key === key);
+  if (!setting) throw new Error(`The settings API lists no setting ${key}.`);
+  return setting;
+}
+
+/** Changes one of the agency's settings through the settings API, as its administrator (admin.config). */
 export async function setAgencySetting(page: Page, key: string, value: string): Promise<void> {
-  await page.goto('/admin/configurations');
-  const row = settingRow(page, key);
-  const input = row.getByRole('textbox');
-  // A Blazor page: the button works once its circuit is connected.
-  await expect(async () => {
-    await row.getByRole('button', { name: 'Edit' }).click();
-    await expect(input).toBeVisible({ timeout: 1_000 });
-  }).toPass();
-  await input.fill(value);
-  await row.getByRole('button', { name: 'Save' }).click();
-  await expect(row.locator('code')).toHaveText(value);
+  const response = await page.request.put(`/api/v1/configuration/settings/${encodeURIComponent(key)}`, {
+    headers: await antiforgery(page),
+    data: { value },
+  });
+  expect(response.status(), await response.text()).toBe(204);
+}
+
+/** Puts one of the agency's settings back to its default (removes the stored value), as its administrator. */
+export async function resetAgencySetting(page: Page, key: string): Promise<void> {
+  const response = await page.request.delete(`/api/v1/configuration/settings/${encodeURIComponent(key)}`, {
+    headers: await antiforgery(page),
+  });
+  expect(response.status(), await response.text()).toBe(204);
+}
+
+/** Puts a setting back as `agencySetting` read it: the stored value, or the default when none was stored. */
+export async function restoreAgencySetting(page: Page, setting: AgencySetting): Promise<void> {
+  if (setting.storedValue === null) await resetAgencySetting(page, setting.key);
+  else await setAgencySetting(page, setting.key, setting.storedValue);
 }
