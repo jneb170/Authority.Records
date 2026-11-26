@@ -54,7 +54,11 @@ exactly the access the old role lists gave (migration step 2); `Command` (the re
 goes to Admin, Command, Supervisor, Records and Analyst. The 1.7 migration `AddRecordOutputLog` added
 `records.print` to every role an agency had already edited that held `incident.read`, `arrest.read`,
 `case.read` or `name.read` (`RecordsPrintGrant`): a migration may grant a new permission to stored roles only
-where it keeps what they could already do. `records.export` was not added to edited roles. `RequestPermissionBaselineTests` checks every request against
+where it keeps what they could already do. `records.export` was not added to edited roles. From 1.7 PR 4 the
+name print page (`/names/{n}/print`) needs `records.print` as well as `name.read`; the citation form prints
+with `citation.read` alone (printing it is part of issuing it), and is logged all the same. A record print
+checks the record's read permission in its handler and each section's own permission, leaving out and naming a
+section the viewer may not see. `RequestPermissionBaselineTests` checks every request against
 `RequestRolesBaseline.tsv`, the roles each request admits by default, so changing who may send a request
 is a visible edit to that file.
 

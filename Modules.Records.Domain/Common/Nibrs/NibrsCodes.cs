@@ -10,7 +10,7 @@ namespace Modules.Records.Domain.Common.Nibrs;
 /// FBI would reject. Offense codes themselves are in <see cref="NibrsOffenses"/>.
 /// </para>
 /// </summary>
-public static class NibrsCodes
+public static partial class NibrsCodes
 {
     private static NibrsCode C(string code, string meaning) => new(code, meaning);
 

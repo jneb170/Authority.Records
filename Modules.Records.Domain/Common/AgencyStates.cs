@@ -154,7 +154,20 @@ public sealed record StateProfile(string Code)
     /// Penal Code 8.07). Other states default to 18; an agency whose state uses another age sets
     /// <see cref="ConfigurationKeys.AdultCriminalAge"/>.
     /// </summary>
-    public int DefaultAdultCriminalAge => IsTexas ? 17 : CommonAdultCriminalAge;
+    public int DefaultAdultCriminalAge => LegalAdultCriminalAge ?? CommonAdultCriminalAge;
+
+    /// <summary>
+    /// The age of adult criminal responsibility the state's law sets, where it is on file: 17 in Texas,
+    /// where a child is a person under 17 (Family Code 51.02(2)). Null elsewhere. The setting may not go
+    /// under it, which would treat a juvenile as an adult; it may go over it, which is stricter (roadmap 1.26).
+    /// </summary>
+    public int? LegalAdultCriminalAge => IsTexas ? 17 : null;
+
+    /// <summary>The law that sets <see cref="LegalAdultCriminalAge"/>, where it is on file.</summary>
+    public string? LegalAdultCriminalAgeAuthority => IsTexas ? "Family Code 51.02(2)" : null;
+
+    /// <summary>The law that requires the notice of alternatives to paying the fine on a citation, where it is on file.</summary>
+    public string? CitationFineAlternativesNoticeAuthority => IsTexas ? "Code of Criminal Procedure art. 14.06(b)(4)" : null;
 
     /// <summary>
     /// Default for the law the prosecutor-filing statement cites as the disclosure duty, as it reads in
@@ -197,10 +210,13 @@ public sealed record StateProfile(string Code)
     public static StateProfile FromConfigValue(string? value) =>
         UsStates.Normalize(value) is { } code ? new StateProfile(code) : new StateProfile(ConfigurationKeys.DefaultAgencyState);
 
-    /// <summary>The agency's adult age: its setting when valid, else the state default.</summary>
+    /// <summary>
+    /// The agency's adult age: its setting when valid, else the state default. Never under the state's legal age
+    /// (<see cref="LegalAdultCriminalAge"/>), even for a value stored before that floor was enforced: the law is the floor.
+    /// </summary>
     public int AdultCriminalAge(string? configured) =>
         int.TryParse(configured?.Trim(), out var age) && age is >= ConfigurationKeys.MinAdultCriminalAge and <= ConfigurationKeys.MaxAdultCriminalAge
-            ? age
+            ? Math.Max(age, LegalAdultCriminalAge ?? age)
             : DefaultAdultCriminalAge;
 
     /// <summary>The disclosure law the filing statement cites: the agency's setting when set, else the state default.</summary>

@@ -2,6 +2,7 @@
 @inject IAgencyClock Clock
 @layout PrintLayout
 @attribute [Authorize(Policy = Permissions.NameRead)]
+@attribute [Authorize(Policy = Permissions.RecordsPrint)]
 @inject INameService NameService
 @inject IPicklistService PicklistService
 @inject IJSRuntime JS
@@ -9,6 +10,7 @@
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.JSInterop
 @using Modules.Records.Application.DTOs
+@using Modules.Records.Application.Printing.Reports
 @using Modules.Records.Domain.Common
 @using Modules.Records.UI.Services
 @using Modules.Records.UI.Shared
@@ -202,7 +204,7 @@ else
         </div>
 
         <div class="report-footer">
-            Authority Records Management System &mdash; Confidential
+            @_print?.Marking Output @_print?.OutputNumber. Printed by @_print?.PrintedBy.
         </div>
     </div>
 }
@@ -320,6 +322,7 @@ else
     [Parameter] public long RecordNumber { get; set; }
 
     private NameDto? _name;
+    private RecordedPrint? _print;
     private bool _loading = true;
     private string? _error;
 
@@ -336,20 +339,41 @@ else
     {
         // PrintLayout doesn't load the agency time zone the way MainLayout does.
         await Clock.EnsureLoadedAsync();
+
+        // Prerendering runs this method a second time; log only once, when interactive, so one opening of the page
+        // is one print in the output log. The prerender only checks the record exists, so a missing one still gets
+        // its not-found page (and 404, #129); it never draws the record, and shows "Loading…" until interactive.
+        if (!RendererInfo.IsInteractive)
+        {
+            try
+            {
+                if (await NameService.GetByRecordNumberAsync(RecordNumber) is null)
+                    _loading = false;
+            }
+            catch (Exception ex) { _error = ex.Message; _loading = false; }
+            return;
+        }
+
         try
         {
             _name = await NameService.GetByRecordNumberAsync(RecordNumber);
             if (_name is null) return; // rendered by <RecordNotFound> (#129)
+            // Every print is logged (1.7) before the record is shown; if it cannot be logged, nothing is shown.
+            _print = await NameService.RecordPrintAsync(RecordNumber);
             await ResolvePicklistLabelsAsync();
         }
-        catch (Exception ex) { _error = ex.Message; }
+        catch (Exception ex) { _name = null; _error = ex.Message; }
         finally { _loading = false; }
     }
 
+    private bool _printTriggered;
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender && _name is not null && _error is null)
+        // Open the print dialog once the logged record has been drawn (the first render comes before it loads).
+        if (!_printTriggered && !_loading && _name is not null && _error is null)
         {
+            _printTriggered = true;
             try
             {
                 _printModule = await JS.InvokeAsync<IJSObjectReference>(

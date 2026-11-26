@@ -10,6 +10,7 @@ using Modules.Records.Application.Locations.Commands.RestoreLocation;
 using Modules.Records.Application.Locations.Commands.SoftDeleteLocation;
 using Modules.Records.Application.Locations.Commands.TakeOverLocationLock;
 using Modules.Records.Application.Locations.Queries.GetLocationById;
+using Modules.Records.Application.Locations.Queries.GetLocationMapSettings;
 using Modules.Records.Application.Locations.Queries.GetLocationByRecordNumber;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 
@@ -33,6 +34,9 @@ public static class LocationApiEndpoints
                 + $"city and commonPlaceName are contains, zip is starts-with. pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400.");
         locations.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<LocationDto>()
             .WithSummary("One location");
+        locations.MapGet("/map-settings", (ISender sender, CancellationToken ct) => sender.Send(new GetLocationMapSettingsQuery(), ct))
+            .WithSummary("What a location map needs: the jurisdiction's Google Maps browser key (null: no map), and where the map starts")
+            .WithDescription("For users who may read locations, as the location pages give it. The start point is the agency's MapStartCoordinates, else the center of the United States.");
         locations.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync).Produces<LocationDto>()
             .WithSummary("One location, by its record number (the number in the Locations pages' addresses)");
         locations.MapPost("/", CreateAsync).Produces<LocationDto>(StatusCodes.Status201Created)

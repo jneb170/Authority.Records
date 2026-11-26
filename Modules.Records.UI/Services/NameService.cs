@@ -30,6 +30,9 @@ public sealed class NameService : INameService
     public Task<NameDto?> GetByRecordNumberAsync(long recordNumber) =>
         _sender.Send(new GetNameByRecordNumberQuery(recordNumber));
 
+    public Task<Modules.Records.Application.Printing.Reports.RecordedPrint> RecordPrintAsync(long recordNumber) =>
+        _sender.Send(new Modules.Records.Application.Printing.Reports.RecordNamePrintCommand(recordNumber));
+
     public Task<IReadOnlyList<NameDto>> GetByJurisdictionAsync() =>
         _sender.Send(new GetNamesByJurisdictionQuery());
 

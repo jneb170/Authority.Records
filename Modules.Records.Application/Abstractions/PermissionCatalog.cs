@@ -37,6 +37,10 @@ public static class PermissionCatalog
         new(Permissions.LocationWrite, "Locations", "Add and edit locations"),
         new(Permissions.LocationDelete, "Locations", "Delete and restore locations"),
 
+        new(Permissions.PropertyRead, "Property", "View the property index"),
+        new(Permissions.PropertyWrite, "Property", "Add and edit property items"),
+        new(Permissions.PropertyDelete, "Property", "Delete and restore property items"),
+
         new(Permissions.RecordsRead, "On every record", "View narratives, people on reports, mugshots, related records, the dashboard and map"),
         new(Permissions.RecordsWrite, "On every record", "Add and edit narratives, people on reports, mugshots and related records"),
         new(Permissions.RecordsDelete, "On every record", "Delete and restore narratives"),

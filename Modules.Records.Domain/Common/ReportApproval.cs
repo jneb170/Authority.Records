@@ -164,26 +164,6 @@ public static class ReportApprovalNibrsModes
     }
 }
 
-/// <summary>Values for <see cref="ConfigurationKeys.ReportAmendmentMode"/> (used from PR 3).</summary>
-public static class ReportAmendmentModes
-{
-    /// <summary>A change to an approved report is an amendment with a reason, kept in the audit trail.</summary>
-    public const string Audited = "Audited";
-
-    /// <summary>As <see cref="Audited"/>, and the amended report must be approved again before it closes.</summary>
-    public const string RequiresReapproval = "RequiresReapproval";
-
-    public const string Default = Audited;
-
-    public static readonly IReadOnlyList<string> All = [Audited, RequiresReapproval];
-
-    public static string FromConfigValue(string? value)
-    {
-        var trimmed = value?.Trim();
-        return trimmed is not null && All.Contains(trimmed) ? trimmed : Default;
-    }
-}
-
 /// <summary>
 /// The agency's review settings for one report type, read when a command runs (never cached on the record).
 /// Built by the application layer from <c>AgencyConfiguration</c>.

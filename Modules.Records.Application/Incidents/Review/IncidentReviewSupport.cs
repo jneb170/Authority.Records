@@ -1,6 +1,7 @@
 using Modules.Records.Domain.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
@@ -13,32 +14,18 @@ namespace Modules.Records.Application.Incidents.Review;
 /// </summary>
 public static class IncidentReviewSupport
 {
-    private static readonly string[] Keys =
-    [
-        ConfigurationKeys.ReportApprovalRequired,
-        ConfigurationKeys.ReportApprovalMode,
-        ConfigurationKeys.ReportApprovalNibrsErrors,
-    ];
-
     /// <summary>
     /// The agency's review settings for <paramref name="reportType"/> (one of <see cref="ReportApprovalTypes"/>),
-    /// read now, with the defaults where a key is unset or invalid.
+    /// read now through the settings catalog, with the defaults where a key is unset or invalid.
     /// </summary>
     public static async Task<ReportReviewPolicy> GetPolicyAsync(
         IApplicationDbContext db, Guid agencyId, string reportType, CancellationToken cancellationToken)
     {
-        var values = await db.AgencyConfigurations
-            .AsNoTracking()
-            .Where(c => c.AgencyId == agencyId && Keys.Contains(c.Key))
-            .Select(c => new { c.Key, c.Value })
-            .ToListAsync(cancellationToken);
-
-        string? ValueOf(string key) => values.FirstOrDefault(v => v.Key == key)?.Value;
-
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         return new ReportReviewPolicy(
-            ReportApprovalTypes.FromConfigValue(ValueOf(ConfigurationKeys.ReportApprovalRequired)).Contains(reportType),
-            ReportApprovalModes.FromConfigValue(ValueOf(ConfigurationKeys.ReportApprovalMode)),
-            ReportApprovalNibrsModes.FromConfigValue(ValueOf(ConfigurationKeys.ReportApprovalNibrsErrors)));
+            ReportApprovalTypes.FromConfigValue(settings.Effective(ConfigurationKeys.ReportApprovalRequired)).Contains(reportType),
+            ReportApprovalModes.FromConfigValue(settings.Effective(ConfigurationKeys.ReportApprovalMode)),
+            ReportApprovalNibrsModes.FromConfigValue(settings.Effective(ConfigurationKeys.ReportApprovalNibrsErrors)));
     }
 
     /// <summary>

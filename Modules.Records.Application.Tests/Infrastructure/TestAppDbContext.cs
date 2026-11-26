@@ -17,6 +17,8 @@ internal sealed class TestAppDbContext : DbContext, IApplicationDbContext
 
     public DbSet<Location>          Locations          { get; set; } = null!;
     public DbSet<LocationReadModel> LocationReadModels { get; set; } = null!;
+    public DbSet<PropertyItemReadModel> PropertyItemReadModels { get; set; } = null!;
+    public DbSet<PropertyItem> PropertyItems { get; set; } = null!;
 
     // ---- unused members (stubs) ----
     public DbSet<Incident>                      Incidents                      => throw new NotImplementedException();

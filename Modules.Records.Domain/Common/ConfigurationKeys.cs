@@ -68,6 +68,11 @@ public static class ConfigurationKeys
     public const string MapStartCoordinates = "MapStartCoordinates";
 
     /// <summary>
+    /// Fallback for <see cref="MapStartCoordinates"/>: the geographic center of the contiguous United States.
+    /// </summary>
+    public const string DefaultMapStartCoordinates = "39.8283,-98.5795";
+
+    /// <summary>
     /// How long (in whole seconds) a pessimistic record lock is held before it is
     /// considered expired. Governs both lock acquisition (whether another user may
     /// take over a stale lock) and the background lock-cleanup sweep. Stored as a
@@ -171,9 +176,11 @@ public static class ConfigurationKeys
     /// <summary>
     /// Age from which a person is prosecuted as an adult: anyone younger on the offense date is a
     /// juvenile, and documents carrying their information say so. A whole number from
-    /// <see cref="MinAdultCriminalAge"/> to <see cref="MaxAdultCriminalAge"/>; defaults to the
-    /// state's age (<see cref="StateProfile.DefaultAdultCriminalAge"/>: 17 in Texas, otherwise 18)
-    /// when unset or invalid. Set it when the state's law differs or changes.
+    /// <see cref="MinAdultCriminalAge"/> to <see cref="MaxAdultCriminalAge"/>, never under the state's legal age
+    /// where <see cref="StateProfile.LegalAdultCriminalAge"/> knows it (17 in Texas): the set command refuses a lower
+    /// value, and a lower value stored earlier is read as the state's age. Defaults to the state's age
+    /// (<see cref="StateProfile.DefaultAdultCriminalAge"/>: 17 in Texas, otherwise 18) when unset or invalid. Set it
+    /// when the state's law differs or changes.
     /// </summary>
     public const string AdultCriminalAge = "AdultCriminalAge";
 
@@ -205,6 +212,15 @@ public static class ConfigurationKeys
     /// asks for a reason. The confirmation is audited either way.
     /// </summary>
     public const string NameDuplicateStrongMatch = "NameDuplicateStrongMatch";
+
+    /// <summary>
+    /// What creating a property item does when an existing item in the jurisdiction is a strong or
+    /// very strong match on serial number or owner-applied number (roadmap 1.10, D9). One of
+    /// <see cref="PropertyDuplicateMatchModes"/>: "Advise" creates and returns the candidates;
+    /// "Confirm" (default) creates only once the user has reviewed the candidates shown;
+    /// "RequireReason" also asks for a reason. Creating past a match is audited.
+    /// </summary>
+    public const string PropertyDuplicateMatch = "PropertyDuplicateMatch";
 
     /// <summary>
     /// How close in time, in minutes, an existing incident at the same location has to have occurred
@@ -268,6 +284,9 @@ public static class ConfigurationKeys
     /// </summary>
     public const string CaseSolvabilityThreshold = "CaseSolvabilityThreshold";
 
+    /// <summary>Fallback for <see cref="CaseSolvabilityThreshold"/>: 0, which turns the threshold off.</summary>
+    public const int DefaultCaseSolvabilityThreshold = 0;
+
     /// <summary>
     /// Who approves suspending or closing a case. One of <see cref="CaseClosureApprovalModes"/>:
     /// "Supervisor" (default) means the investigator asks and a supervisor who is not working the
@@ -291,6 +310,9 @@ public static class ConfigurationKeys
     /// receiving office's own rule, not the statutory release periods, so the agency sets it.
     /// </summary>
     public const string CaseFilingInCustodyDays = "CaseFilingInCustodyDays";
+
+    /// <summary>Fallback for <see cref="CaseFilingInCustodyDays"/>: 0, which shows the days in custody without flagging any.</summary>
+    public const int DefaultCaseFilingInCustodyDays = 0;
 
     /// <summary>
     /// Which citation elements, beyond the ones the law requires, must be filled in before a citation
@@ -371,12 +393,6 @@ public static class ConfigurationKeys
     /// approval until they are fixed. Findings never stop a submission.
     /// </summary>
     public const string ReportApprovalNibrsErrors = "ReportApprovalNibrsErrors";
-
-    /// <summary>
-    /// What a change to an approved report needs. One of <see cref="ReportAmendmentModes"/>: "Audited" (default)
-    /// records an amendment with a reason; "RequiresReapproval" also has the report approved again before it closes.
-    /// </summary>
-    public const string ReportAmendmentMode = "ReportAmendmentMode";
 
     // ---- Prints and exports (1.7) ----
 

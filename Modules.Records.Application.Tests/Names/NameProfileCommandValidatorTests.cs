@@ -9,6 +9,7 @@ using Modules.Records.Application.Names.Commands.SaveNameEmployer;
 using Modules.Records.Application.Names.Commands.SaveNameIdentifier;
 using Modules.Records.Application.Names.Commands.SaveNameScarMarkTattoo;
 using Modules.Records.Application.Names.Validators;
+using Modules.Records.Application.Tests.Common;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Tests.Names;
@@ -125,13 +126,13 @@ public sealed class NameProfileCommandValidatorTests
     public void CreateName_ChecksTheFingerprintClassification(string fpc, bool valid)
     {
         var command = Person() with { FingerprintClassification = fpc };
-        Assert.Equal(valid, new CreateNameCommandValidator().Validate(command).IsValid);
+        Assert.Equal(valid, new CreateNameCommandValidator(TestAgencyClocks.Central(DateTime.UtcNow)).Validate(command).IsValid);
     }
 
     [Fact]
     public void CreateName_OnlyAPersonCanBeUnidentified()
     {
-        var validator = new CreateNameCommandValidator();
+        var validator = new CreateNameCommandValidator(TestAgencyClocks.Central(DateTime.UtcNow));
         Assert.True(validator.Validate(Person() with { IsUnidentified = true }).IsValid);
         Assert.False(validator.Validate(Person() with { NameType = NameTypes.Business, IsUnidentified = true }).IsValid);
         Assert.False(validator.Validate(Person() with { ModusOperandi = new string('x', 2001) }).IsValid);

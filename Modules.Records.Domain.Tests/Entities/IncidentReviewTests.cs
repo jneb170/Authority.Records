@@ -425,7 +425,6 @@ public sealed class IncidentReviewTests
         Assert.Equal(ReportApprovalModes.SelfApproval, ReportApprovalModes.FromConfigValue(" SelfApproval "));
         Assert.Equal(ReportApprovalNibrsModes.Warn, ReportApprovalNibrsModes.FromConfigValue(null));
         Assert.Equal(ReportApprovalNibrsModes.Block, ReportApprovalNibrsModes.FromConfigValue("Block"));
-        Assert.Equal(ReportAmendmentModes.Audited, ReportAmendmentModes.FromConfigValue("x"));
     }
 
     // ---- Helpers ----

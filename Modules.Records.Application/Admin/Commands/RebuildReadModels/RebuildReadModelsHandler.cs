@@ -444,6 +444,21 @@ public sealed class RebuildReadModelsHandler
         _db.InvolvementReadModels.AddRange(involvementReadModels);
         await _db.SaveChangesAsync(cancellationToken);
 
+        // ── 11. Rebuild the property index (every agency's items) ────────────
+        // Agency filter off: an item that cannot be told apart is its agency's only (roadmap 1.10,
+        // D6), and the rebuild must keep every agency's. Deleted items have no row.
+        await _db.PropertyItemReadModels
+            .IgnoreQueryFilters([QueryFilterNames.Agency])
+            .Where(r => r.JurisdictionId == jid)
+            .ExecuteDeleteAsync(cancellationToken);
+        var propertyItems = await _db.PropertyItems
+            .IgnoreQueryFilters([QueryFilterNames.Agency])
+            .AsNoTracking()
+            .Where(p => p.JurisdictionId == jid)
+            .ToListAsync(cancellationToken);
+        _db.PropertyItemReadModels.AddRange(propertyItems.Select(PropertyItemReadModel.From));
+        await _db.SaveChangesAsync(cancellationToken);
+
         sw.Stop();
         return new RebuildReadModelsResult(
             NamesRebuilt:          nameReadModels.Count,
@@ -457,6 +472,7 @@ public sealed class RebuildReadModelsHandler
             CasesRebuilt:          caseReadModels.Count,
             InvolvementsRebuilt:   involvementReadModels.Count,
             NameMatchKeysRebuilt:  nameMatchKeys.Count,
+            PropertyItemsRebuilt:  propertyItems.Count,
             Elapsed:               sw.Elapsed);
     }
 }

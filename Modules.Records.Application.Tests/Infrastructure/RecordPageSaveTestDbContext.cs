@@ -54,6 +54,8 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<CitationReadModel> CitationReadModels => throw new NotImplementedException();
     public DbSet<NameReadModel> NameReadModels => throw new NotImplementedException();
     public DbSet<LocationReadModel> LocationReadModels { get; set; } = null!;
+    public DbSet<PropertyItemReadModel> PropertyItemReadModels { get; set; } = null!;
+    public DbSet<PropertyItem> PropertyItems { get; set; } = null!;
     public DbSet<MugshotReadModel> MugshotReadModels => throw new NotImplementedException();
     public DbSet<MugshotLinkReadModel> MugshotLinkReadModels => throw new NotImplementedException();
     public DbSet<IncidentArrestLinkReadModel> IncidentArrestLinkReadModels => throw new NotImplementedException();

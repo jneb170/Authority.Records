@@ -20,9 +20,6 @@ public sealed class ReportApprovalSettingsTests
     [InlineData(ConfigurationKeys.ReportApprovalNibrsErrors, "Warn", true)]
     [InlineData(ConfigurationKeys.ReportApprovalNibrsErrors, "Block", true)]
     [InlineData(ConfigurationKeys.ReportApprovalNibrsErrors, "Ignore", false)]
-    [InlineData(ConfigurationKeys.ReportAmendmentMode, "Audited", true)]
-    [InlineData(ConfigurationKeys.ReportAmendmentMode, "RequiresReapproval", true)]
-    [InlineData(ConfigurationKeys.ReportAmendmentMode, "Never", false)]
     public void Each_setting_accepts_only_its_values(string key, string value, bool valid)
     {
         var result = new SetAgencyConfigurationCommandValidator().Validate(new SetAgencyConfigurationCommand(key, value));
