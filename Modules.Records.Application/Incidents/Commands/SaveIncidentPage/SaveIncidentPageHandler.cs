@@ -82,6 +82,8 @@ public sealed class SaveIncidentPageHandler : IRequestHandler<SaveIncidentPageCo
                 throw new InvalidOperationException("Only active charges can be linked.");
 
             await ChargeAvailability.EnsureOfferedAsync(_dbContext, _tenantProvider.GetAgencyId(), newCharges, cancellationToken);
+            // Against the occurrence date this save sets (UpdateDetails ran above).
+            await ChargeAvailability.EnsureInEffectAsync(_dbContext, incident, newCharges, cancellationToken);
 
             foreach (var chargeId in chargeIdsToAdd.Except(existingChargeIds))
             {

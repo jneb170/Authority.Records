@@ -1,3 +1,4 @@
+using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Domain.Common;
 using Modules.Records.Application.Names.Merging;
 using MediatR;
@@ -47,6 +48,9 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
         var citation = await _dbContext.Citations
             .FirstOrDefaultAsync(c => c.Id == request.CitationId && c.JurisdictionId == jurisdictionId, cancellationToken)
             ?? throw new InvalidOperationException("Citation not found.");
+
+        // Roadmap 1.2: the NIBRS arrestee fields follow this save's person, type and charges.
+        var nibrsRefill = await NibrsArresteeRefill.CaptureAsync(_dbContext, citation, cancellationToken);
 
         Name? name = null;
         if (request.DefendantNameId.HasValue)
@@ -246,6 +250,7 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
             }
         }
 
+        await nibrsRefill.ApplyAsync(_dbContext, citation, _modificationContext, cancellationToken, chargeIdsToAdd, chargeIdsToRemove);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
 

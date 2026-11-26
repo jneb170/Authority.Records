@@ -1,3 +1,4 @@
+using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Domain.Common;
 using Modules.Records.Application.Names.Merging;
 using Modules.Records.Application.Names.Profile;
@@ -59,6 +60,9 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             ?? throw new InvalidOperationException("Arrest not found.");
         var storedArrestTypeId = arrest.ArrestTypeId;
         var storedLocationId = arrest.LocationId;
+
+        // Roadmap 1.2: the NIBRS arrestee fields follow this save's person, type and charges.
+        var nibrsRefill = await NibrsArresteeRefill.CaptureAsync(_dbContext, arrest, cancellationToken);
 
         // A retired name resolves to the record it was merged into.
         var name = await ActiveNames.FindAsync(_dbContext, request.NameId, jurisdictionId, cancellationToken)
@@ -223,6 +227,7 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             }
         }
 
+        await nibrsRefill.ApplyAsync(_dbContext, arrest, _modificationContext, cancellationToken, chargeIdsToAdd, chargeIdsToRemove);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
 

@@ -269,6 +269,12 @@ Modules.Records.Application.PropertyItems.Queries.SearchPropertyBySerial.SearchP
 Modules.Records.Application.Printing.Commands.SetAgencyPrintLogoCommand	Admin
 Modules.Records.Application.Printing.Commands.RemoveAgencyPrintLogoCommand	Admin
 Modules.Records.Application.Printing.Commands.GetAgencyPrintLogoQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
+Modules.Records.Application.Nibrs.Arrestees.GetArrestNibrsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
+Modules.Records.Application.Nibrs.Arrestees.GetCitationNibrsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
+Modules.Records.Application.Nibrs.Arrestees.SetArrestLinkReportingCommand	Admin,Investigator,Officer,Records,Supervisor
+Modules.Records.Application.Nibrs.Arrestees.SetCitationLinkReportingCommand	Admin,Investigator,Officer,Records,Supervisor
+Modules.Records.Application.Nibrs.Arrestees.UpdateArrestNibrsCommand	Admin,Investigator,Officer,Records,Supervisor
+Modules.Records.Application.Nibrs.Arrestees.UpdateCitationNibrsCommand	Admin,Investigator,Officer,Records,Supervisor
 Modules.Records.Application.Users.Queries.GetUserDisplayNames.GetUserDisplayNamesQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
 Modules.Records.Application.Printing.Export.ExportIncidentListCommand	Admin,Analyst,Command,Records,Supervisor
 Modules.Records.Application.Printing.Export.ExportArrestListCommand	Admin,Analyst,Command,Records,Supervisor

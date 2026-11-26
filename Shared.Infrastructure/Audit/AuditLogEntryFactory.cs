@@ -299,6 +299,26 @@ internal static class AuditLogEntryFactory
             return new AuditLogMetadata(severity, "Incident", "Nibrs" + nibrs.Segment + nibrs.Change, $"{what} {verb}.");
         }
 
+        // NIBRS arrestee fields (roadmap 1.2): the data elements that changed, never their values, as
+        // for the incident's victims and offenders. The link flag says whether the record clears the incident.
+        switch (domainEvent)
+        {
+            case ArrestNibrsArresteeUpdatedDomainEvent arrestNibrs:
+                return new AuditLogMetadata("Information", "Arrest", "NibrsArresteeUpdated",
+                    $"NIBRS arrestee fields updated: {string.Join(", ", arrestNibrs.ChangedElements)}.");
+            case CitationNibrsArresteeUpdatedDomainEvent citationNibrs:
+                return new AuditLogMetadata("Information", "Citation", "NibrsArresteeUpdated",
+                    $"NIBRS arrestee fields updated: {string.Join(", ", citationNibrs.ChangedElements)}.");
+            case IncidentArrestLinkReportingChangedDomainEvent arrestLink:
+                return new AuditLogMetadata("Information", "Arrest", "NibrsLinkReportingChanged", arrestLink.ReportAsArrestee
+                    ? "Arrest now reported as the linked incident's arrestee (NIBRS), which clears the incident."
+                    : "Arrest no longer reported as the linked incident's arrestee (NIBRS).");
+            case IncidentCitationLinkReportingChangedDomainEvent citationLink:
+                return new AuditLogMetadata("Information", "Citation", "NibrsLinkReportingChanged", citationLink.ReportAsArrestee
+                    ? "Citation now reported as the linked incident's arrestee (NIBRS), which clears the incident."
+                    : "Citation no longer reported as the linked incident's arrestee (NIBRS).");
+        }
+
         // Name detail rows: the event carries the kind and ids only, so the message names the kind (LEITSC section 2).
         switch (domainEvent)
         {

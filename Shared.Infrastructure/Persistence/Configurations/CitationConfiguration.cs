@@ -34,6 +34,17 @@ namespace Shared.Infrastructure.Persistence.Configurations
             builder.Property(x => x.TimeZoneId).HasMaxLength(RecordTimeZone.MaxIdLength).IsRequired(false);
             builder.Property(x => x.CourtAppearanceTimeZoneId).HasMaxLength(RecordTimeZone.MaxIdLength).IsRequired(false);
 
+            // NIBRS arrestee fields (roadmap 1.2), codes only: DE 45 to DE 52.
+            builder.Property(x => x.NibrsArrestOffenseCode).HasMaxLength(3);
+            builder.Property(x => x.NibrsArmedWith).HasMaxLength(16);
+            builder.Property(x => x.NibrsAge).HasMaxLength(4);
+            builder.Property(x => x.NibrsSex).HasMaxLength(1);
+            builder.Property(x => x.NibrsRace).HasMaxLength(1);
+            builder.Property(x => x.NibrsEthnicity).HasMaxLength(1);
+            builder.Property(x => x.NibrsResidentStatus).HasMaxLength(1);
+            builder.Property(x => x.NibrsJuvenileDisposition).HasMaxLength(1);
+            builder.Ignore(x => x.NibrsArrestee);
+
             builder.Property(x => x.Status)
                    .HasConversion<int>();
         }

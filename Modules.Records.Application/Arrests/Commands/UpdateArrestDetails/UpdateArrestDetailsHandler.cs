@@ -1,3 +1,4 @@
+using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Domain.Common;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Names.Merging;
@@ -43,6 +44,9 @@ public sealed class UpdateArrestDetailsHandler : IRequestHandler<UpdateArrestDet
                 a.JurisdictionId == jurisdictionId,
                 cancellationToken)
             ?? throw new InvalidOperationException("Arrest not found.");
+
+        // Roadmap 1.2: the NIBRS arrestee fields follow this save's person, type and charges.
+        var nibrsRefill = await NibrsArresteeRefill.CaptureAsync(_dbContext, arrest, cancellationToken);
 
         // A retired name resolves to the record it was merged into.
         var name = await ActiveNames.FindAsync(_dbContext, request.NameId, jurisdictionId, cancellationToken)
@@ -111,6 +115,7 @@ public sealed class UpdateArrestDetailsHandler : IRequestHandler<UpdateArrestDet
             }
         }
 
+        await nibrsRefill.ApplyAsync(_dbContext, arrest, _modificationContext, cancellationToken);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
 }
