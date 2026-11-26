@@ -29,6 +29,7 @@ public static class AgencySetupApiEndpoints
                 + "the agency, active, with the caller as a member. Roles keep their defaults and no charges are loaded. Audited, under the new agency.");
 
         agencies.MapPost("/{id:guid}/apply-defaults", ApplyDefaultsAsync)
+            .Produces<AgencyDefaultsResult>()
             .WithSummary("Apply the defaults an existing agency of the jurisdiction is missing")
             .WithDescription("Writes only what is missing (a setting reset to its default counts as present, and a picklist with any item is "
                 + "left as it is), so running it again, or after the agency changed something, changes nothing; a stored state or time zone wins "
