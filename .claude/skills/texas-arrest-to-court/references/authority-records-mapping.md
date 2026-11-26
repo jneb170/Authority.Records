@@ -63,7 +63,15 @@ catalog row needs"). Migration approach:
   Fraudulent Use or Possession of Identifying Information (Fewer Than 5 Items) (PC
   32.51(c)(1), DPS 26040042, state jail felony, NIBRS 26A),
   each the statute's base grade, from the DPS list and the Texas UCR Offense Code Table
-  (2026-11-26). The seed now has 31 rows, one of them retired. It runs once on an empty
+  (2026-11-26). The same issue added Failure to Identify (Refusal After Arrest): PC
+  38.02(a), Class C, citation eligible under CCP art. 14.06(b), NIBRS 90Z, and no DPS code,
+  because the DPS list has none for it and the owner chose that over the generic `48999999
+  OBSTRUCT POLICE CLASS C`. The Class B "Failure to Identify" row (no statute; Class B is the
+  grade of false information, 38.02(b)) keeps its name and its links; pickers tell the two apart by the level and statute shown
+  beside each name. Where a row has no DPS code, nothing prints one: pickers and record
+  pages leave it out, the filing packet shows "—" in its DPS column (or drops the column when
+  no charge has a code), and the citation prints only the statute. The seed now has 32 rows,
+  one of them retired. It runs once on an empty
   catalog in the demo; an agency seeded earlier gets the change only when the seed is run
   again (Admin > Test Data).
 - **Pickers search by literal, statute citation and code,** show the level, and hide

@@ -49,13 +49,17 @@ internal sealed record ExportContext(TimeZoneInfo Zone, DateTime TodayInAgency, 
     /// the birth (bad data about a known person: withheld rather than released). False only when every known date of
     /// birth makes them an adult on every date, or no date of birth or date is known.
     /// </summary>
-    public bool WasJuvenile(IEnumerable<DateTime?> datesOfBirth, IEnumerable<DateTime?> on)
+    public bool WasJuvenile(IEnumerable<DateTime?> datesOfBirth, IEnumerable<DateTime?> on) =>
+        WasJuvenile(datesOfBirth, on, AdultCriminalAge);
+
+    /// <inheritdoc cref="WasJuvenile(IEnumerable{DateTime?}, IEnumerable{DateTime?})"/>
+    public static bool WasJuvenile(IEnumerable<DateTime?> datesOfBirth, IEnumerable<DateTime?> on, int adultCriminalAge)
     {
         var births = datesOfBirth.OfType<DateTime>().Select(d => d.Date).Distinct().ToList();
         var dates = on.OfType<DateTime>().Select(d => d.Date).Distinct().ToList();
         foreach (var birth in births)
             foreach (var date in dates)
-                if (date < birth || PersonAge.On(birth, date) is not { } age || age < AdultCriminalAge)
+                if (date < birth || PersonAge.On(birth, date) is not { } age || age < adultCriminalAge)
                     return true;
         return false;
     }

@@ -376,6 +376,11 @@ public static class DependencyInjection
             options.UseSqlServer(connectionString, sql => sql.MigrationsAssembly(migrationsAssembly).UseQuerySplittingBehavior(splitting));
             options.ReplaceService<IMigrationsAssembly, SqlServerMigrationsAssembly>();
         }
+        else if (provider == DatabaseProvider.Postgres)
+        {
+            options.UseNpgsql(connectionString, npgsql => npgsql.MigrationsAssembly(migrationsAssembly).UseQuerySplittingBehavior(splitting));
+            options.ReplaceService<IMigrationsAssembly, PostgresMigrationsAssembly>();
+        }
         else
         {
             options.UseSqlite(connectionString, sqlite => sqlite.MigrationsAssembly(migrationsAssembly).UseQuerySplittingBehavior(splitting));

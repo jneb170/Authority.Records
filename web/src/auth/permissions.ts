@@ -8,6 +8,8 @@ export const Permissions = {
   arrestRead: 'arrest.read',
   citationRead: 'citation.read',
   nameRead: 'name.read',
+  nameWrite: 'name.write',
+  nameDelete: 'name.delete',
   nameMerge: 'name.merge',
   locationRead: 'location.read',
   adminPicklists: 'admin.picklists',
