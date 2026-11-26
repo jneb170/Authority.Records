@@ -14,6 +14,7 @@ import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { arrestIncidentsQuery, incidentSearchQuery, type Arrest, type IncidentResult } from './api';
 import { stageAdd, stagePrimary, stageRemove, undoRemove, type IncidentRef, type StagedLinks } from './links';
 import { looksLikeSsn } from './searchTerm';
+import { useAnnouncement } from './useAnnouncement';
 import { useDebouncedValue } from './useDebouncedValue';
 import styles from './arrests.module.css';
 
@@ -40,7 +41,7 @@ function focusRow(id: string) {
 
 export function IncidentLinks({ arrest, time, editing, staged, onStage, conflicts, refusal }: IncidentLinksProps) {
   const { data, error, isPending } = useQuery(arrestIncidentsQuery(arrest.id));
-  const [announcement, setAnnouncement] = useState('');
+  const [announcement, setAnnouncement] = useAnnouncement();
   const linked = (data ?? []).map((l) => ({
     id: l.incidentId,
     recordNumber: l.incidentRecordNumber,
@@ -81,12 +82,12 @@ export function IncidentLinks({ arrest, time, editing, staged, onStage, conflict
           }
         />
       )}
-      {error ? (
-        <ProblemMessage error={error} action="Could not load the incidents" />
-      ) : isPending ? (
+      {/* When the links cannot be read, what is staged is still listed: it is sent with the save. */}
+      {error && <ProblemMessage error={error} action="Could not load the incidents" />}
+      {isPending && !error ? (
         <p aria-busy="true">Loading the incidents…</p>
       ) : rows.length === 0 ? (
-        <p className={styles.muted}>Not linked to an incident.</p>
+        !error && <p className={styles.muted}>Not linked to an incident.</p>
       ) : (
         <ul className={styles.rows} aria-label="Incidents this arrest is linked to">
           {rows.map((row) => {

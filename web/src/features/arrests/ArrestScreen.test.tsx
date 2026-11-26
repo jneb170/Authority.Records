@@ -31,6 +31,8 @@ const incB = 'aaaa0000-0000-4000-8000-000000000002';
 let linkedIncidents: unknown[] = [];
 /** The next save's answer: undefined is a 204, an Error is a refusal. */
 let saveAnswer: unknown;
+/** The answer to Modify (the lock acquire): undefined takes the lock, an Error refuses it. */
+let acquireAnswer: unknown;
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
@@ -91,15 +93,17 @@ vi.mock('./api', async (original) => ({
     queryKey: ['names', 'search', term],
     queryFn: () =>
       Promise.resolve({
-        items: [
-          {
-            id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
-            recordNumber: 10050,
-            lastOrBusinessName: 'Roe',
-            firstName: 'Rick',
-            socialSecurityNumber: '***-**-9999',
-          },
-        ],
+        items: term.startsWith('Doe')
+          ? [{ id: base.nameId, recordNumber: 10001, lastOrBusinessName: 'Doe', firstName: 'John' }]
+          : [
+              {
+                id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+                recordNumber: 10050,
+                lastOrBusinessName: 'Roe',
+                firstName: 'Rick',
+                socialSecurityNumber: '***-**-9999',
+              },
+            ],
       }),
     enabled: term.length > 0,
   }),
@@ -114,14 +118,20 @@ vi.mock('./api', async (original) => ({
     queryFn: () => Promise.resolve({ picklistType: type, isRequired: false }),
   }),
   arrestLockRoutes: () => ({
-    acquire: () => Promise.resolve(),
+    acquire: () => (acquireAnswer instanceof Error ? Promise.reject(acquireAnswer) : Promise.resolve()),
     renew: () => Promise.resolve(),
     release: () => Promise.resolve(),
     releaseUrl: '/api/v1/arrests/x/lock',
   }),
-  saveArrest: (_id: string, body: unknown) => {
+  saveArrest: async (_id: string, body: unknown) => {
     saved.push(body);
-    return saveAnswer instanceof Error ? Promise.reject(saveAnswer) : Promise.resolve(saveAnswer);
+    if (!(saveAnswer instanceof Error)) return saveAnswer;
+    // As the HTTP client does (api/client.ts): every refusal is reported, so a lock refusal reaches the lock.
+    if (saveAnswer instanceof ApiProblem) {
+      const { lockEvents } = await import('../../locks/lockEvents');
+      lockEvents.reportProblem(saveAnswer, '/api/v1/arrests/x');
+    }
+    throw saveAnswer;
   },
   displayNamesQuery: (ids: string[]) => ({
     queryKey: ['users', ids],
@@ -181,6 +191,7 @@ function mount() {
 describe('the arrest record', () => {
   beforeEach(() => {
     saveAnswer = undefined;
+    acquireAnswer = undefined;
     linkedIncidents = [
       {
         linkId: 'l1',
@@ -304,11 +315,8 @@ describe('the arrest record', () => {
     await screen.findByText(/You are editing/);
     await userEvent.type(screen.getByRole('textbox', { name: 'Place of birth' }), 'Plano');
     // Another user links the arrest to someone else; the re-read arrives while this form is dirty.
-    client.setQueryData(['arrests', 'detail', id], {
-      ...base,
-      nameId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
-      suspectName: 'Roe, Rick',
-    });
+    record = { ...base, nameId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', suspectName: 'Roe, Rick' };
+    client.setQueryData(['arrests', 'detail', id], record);
     await userEvent.click(firstSave());
     expect(await screen.findByText('The arrestee changed while you were editing')).toBeInTheDocument();
     expect(saved).toHaveLength(0);
@@ -325,7 +333,8 @@ describe('the arrest record', () => {
     await userEvent.clear(number);
     await userEvent.type(number, 'AR-9');
     // The re-read arrives while this form is dirty: the type someone else set must survive this user's save.
-    client.setQueryData(['arrests', 'detail', id], { ...base, arrestTypeId: 'type-set-by-another-user' });
+    record = { ...base, arrestTypeId: 'type-set-by-another-user' };
+    client.setQueryData(['arrests', 'detail', id], record);
     await userEvent.click(firstSave());
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toMatchObject({ arrestNum: 'AR-9', arrestTypeId: 'type-set-by-another-user' });
@@ -465,8 +474,9 @@ describe('the arrest record', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
     await screen.findByText(/You are editing/);
     await userEvent.click(await screen.findByRole('button', { name: 'Unlink 26-000222' }));
-    // Another user makes 26-000222 the primary before this save.
-    client.setQueryData(['arrests', 'detail', id], { ...base, primaryIncidentId: incB });
+    // Another user makes 26-000222 the primary before this save. This screen has not read the arrest again (no
+    // refetch on focus yet): the save reads it, so the primary is not set back and the unlink is not sent.
+    record = { ...base, primaryIncidentId: incB };
     await userEvent.click(firstSave());
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toMatchObject({ primaryIncidentId: incB, incidentIdsToRemove: [] });
@@ -486,5 +496,120 @@ describe('the arrest record', () => {
     await userEvent.click(firstSave());
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toMatchObject({ nameId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', atTimeOfName: null });
+  });
+
+  it('offers to take over an arrest someone else holds, when the server says this user may', async () => {
+    record = { ...base, isLocked: true, lockedByUserId: 'other' };
+    acquireAnswer = new ApiProblem(409, {
+      status: 409,
+      code: 'record.locked',
+      title: 'Locked',
+      detail: 'Officer Diaz is editing this arrest. Try again when they release it.',
+      lockedBy: { userId: 'other', displayName: 'Officer Diaz' },
+      canTakeOver: true,
+    });
+    mount();
+    expect(await screen.findByText(/Read only while Officer Diaz edits it/)).toBeInTheDocument();
+    // Modify stays offered (#265): the server decides, and its refusal names the holder.
+    await userEvent.click(screen.getByRole('button', { name: /^Modify/ }));
+    expect(await screen.findByText('Could not lock the record')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Take over the lock/ })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Arrest number' })).toHaveAttribute('readonly');
+  });
+
+  it('leaves a save refused for the lock to the banner, keeping what was staged', async () => {
+    saveAnswer = new ApiProblem(409, {
+      status: 409,
+      code: 'record.lock.lost',
+      title: 'Lock lost',
+      detail: 'You no longer hold the lock on this arrest.',
+      takenOver: { userId: 'other', displayName: 'Officer Diaz', takenAt: '2026-11-26T20:00:00Z', reason: 'Court' },
+    });
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    await userEvent.type(screen.getByRole('combobox', { name: 'Link an incident' }), '222');
+    await screen.findByRole('option', { name: /26-000222/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    await userEvent.click(firstSave());
+    // The banner says who took the lock; the screen adds no error of its own.
+    expect(await screen.findByText(/Court/)).toBeInTheDocument();
+    expect(screen.queryByText('Could not save the arrest')).toBeNull();
+    expect(screen.queryByText(/You are editing/)).toBeNull();
+    expect(screen.getByText('To be linked on save')).toBeInTheDocument();
+    // Read only now: the staged change is shown, but nothing offers to change it.
+    expect(screen.queryByRole('button', { name: 'Unlink 26-000222' })).toBeNull();
+  });
+
+  it('keeps focus on the row when it is made primary, or its unlink undone', async () => {
+    linkedIncidents = [
+      ...linkedIncidents,
+      {
+        linkId: 'l2',
+        incidentId: incB,
+        incidentRecordNumber: 10022,
+        incidentNum: '26-000222',
+        arrestId: id,
+        linkedAtUtc: '2026-11-20T20:31:00',
+      },
+    ];
+    record = { ...base, primaryIncidentId: incA };
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    const row = () => document.getElementById(`arrest-incident-${incB}`);
+    await userEvent.click(await screen.findByRole('button', { name: 'Unlink 26-000222' }));
+    await waitFor(() => expect(row()).toHaveFocus());
+    await userEvent.click(screen.getByRole('button', { name: 'Undo unlink of 26-000222' }));
+    await waitFor(() => expect(row()).toHaveFocus());
+    await userEvent.click(screen.getByRole('button', { name: 'Make 26-000222 primary' }));
+    await waitFor(() => expect(row()).toHaveFocus());
+    expect(screen.getByText('26-000222 will be the primary incident on save.')).toBeInTheDocument();
+  });
+
+  it('clears a refusal for an incident under review once the links are staged again', async () => {
+    saveAnswer = new ApiProblem(422, {
+      status: 422,
+      code: 'incident.review.pending',
+      title: 'Incident under review',
+      detail: "This report is waiting for review, so it can't be changed.",
+    });
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    await userEvent.type(screen.getByRole('combobox', { name: 'Link an incident' }), '222');
+    await screen.findByRole('option', { name: /26-000222/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    await userEvent.click(firstSave());
+    expect(await screen.findByText(/Waiting for review: 26-000222/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Unlink 26-000222' }));
+    expect(screen.queryByText(/The incident links were not saved/)).toBeNull();
+  });
+
+  it("after a 204 that changed the arrestee, shows none of the previous person's details", async () => {
+    saved.length = 0;
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    expect(screen.getByRole('textbox', { name: /^Last name/ })).toHaveValue('Doe');
+    await userEvent.type(screen.getByRole('combobox', { name: 'Change the arrestee' }), 'Roe');
+    await screen.findByRole('option', { name: /Roe, Rick/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    // The save answered 204 (no arrest to read back): Doe's details are not left under Roe's name.
+    await waitFor(() => expect(screen.getByRole('textbox', { name: /^Last name/ })).toHaveValue(''));
+  });
+
+  it('says so when the person chosen is already the arrestee', async () => {
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    // The search finds the current arrestee (the name search mock answers "Doe" with them).
+    await userEvent.type(screen.getByRole('combobox', { name: 'Change the arrestee' }), 'Doe');
+    await screen.findByRole('option', { name: /Doe, John/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    expect(await screen.findByText(/Doe, John is already the arrestee\./)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Undo the change of arrestee' })).toBeNull();
   });
 });

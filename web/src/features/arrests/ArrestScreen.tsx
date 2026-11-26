@@ -242,25 +242,28 @@ function ArrestEditor({
     setSaved(false);
     setBlocked(undefined);
     setLinkRefusal(undefined);
-    // The staged links against the newest read of the arrest and of its incidents.
-    // The linked incidents read again now, so the save is reconciled with the newest read, never an empty list from
-    // a first load that failed.
+    setLinkConflicts([]);
+    // The arrest and its linked incidents are read again now, together, so untouched fields, the staged links and the
+    // primary are all reconciled with one newest read (never a cached read, or an empty list from a first load that
+    // failed). Another user's change meanwhile (a new primary, another arrestee) is then kept, not undone.
+    let latest: Arrest;
     let linkedIds: string[] = [];
-    if (hasPermission(user, Permissions.incidentRead) && hasLinkChanges(links)) {
-      try {
-        linkedIds = (await queryClient.fetchQuery({ ...arrestIncidentsQuery(arrest.id), staleTime: 0 })).map(
-          (l) => l.incidentId,
-        );
-      } catch (e) {
-        setSaveError(e);
-        return;
-      }
+    try {
+      const readLinks = hasPermission(user, Permissions.incidentRead) && hasLinkChanges(links);
+      const [fresh, linked] = await Promise.all([
+        queryClient.fetchQuery({ ...arrestQuery(arrest.id), staleTime: 0 }),
+        readLinks ? queryClient.fetchQuery({ ...arrestIncidentsQuery(arrest.id), staleTime: 0 }) : Promise.resolve([]),
+      ]);
+      latest = fresh;
+      linkedIds = linked.map((l) => l.incidentId);
+    } catch (e) {
+      setSaveError(e);
+      return;
     }
-    const reconciled = reconcileLinks(links, arrest, linkedIds);
-    setLinkConflicts(reconciled.primaryConflicts);
+    const reconciled = reconcileLinks(links, latest, linkedIds);
     const built = toUpdateRequest(
       values,
-      arrest,
+      latest,
       startedNameId,
       (f) => Boolean(formState.dirtyFields[f]),
       { zone, modes },
@@ -282,7 +285,7 @@ function ArrestEditor({
       reset(
         updated
           ? arrestValues(updated, zone)
-          : built.body.nameId !== arrest.nameId
+          : built.body.nameId !== latest.nameId
             ? // A 204 after another arrestee was chosen: the details on screen are the previous person's, so they go.
               { ...values, ...blankSnapshot }
             : { ...values, sSsn: values.sSsnMode === 'replace' ? '' : values.sSsn },
@@ -290,6 +293,8 @@ function ArrestEditor({
       // The arrestee just saved (a 204 has no arrest to read it from, and `arrest` is the read before the save).
       setStartedNameId(updated?.nameId ?? built.body.nameId);
       setLinks(noLinks);
+      // Only now: a save that failed or stopped sent nothing, so no unlink was "not sent".
+      setLinkConflicts(reconciled.primaryConflicts);
       setSaved(true);
     } catch (e) {
       // An incident waiting for supervisor review refuses link changes (#250): shown on the incidents, all kept.
@@ -358,13 +363,17 @@ function ArrestEditor({
   // first, with the user's word when there are any.
   const [pendingArrestee, setPendingArrestee] = useState<{ id: string; label: string }>();
   const snapshotDirty = snapshotFields.some((f) => formState.dirtyFields[f]);
-  const chooseArrestee = (name: { id: string; label: string }) => {
+  const chooseArrestee = (name: { id: string; label: string }): 'staged' | 'same' | 'asking' => {
     if (name.id === arrest.nameId) {
       setLinks((l) => ({ ...l, arrestee: undefined }));
-      return;
+      return 'same';
     }
-    if (snapshotDirty) setPendingArrestee(name);
-    else setLinks((l) => ({ ...l, arrestee: name }));
+    if (snapshotDirty) {
+      setPendingArrestee(name);
+      return 'asking';
+    }
+    setLinks((l) => ({ ...l, arrestee: name }));
+    return 'staged';
   };
   const discardSnapshotEdits = () => {
     for (const f of snapshotFields) form.resetField(f, { defaultValue: baseline[f] });

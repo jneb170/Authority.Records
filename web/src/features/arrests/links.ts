@@ -27,7 +27,7 @@ export const noLinks: StagedLinks = { addIncidents: [], removeIncidentIds: [] };
 /**
  * Whether anything staged would still change the arrest. With the newest read (`latest`, and `linkedIds`, its linked
  * incidents), what someone else has already done meanwhile no longer counts: an add they linked, a remove they
- * unlinked, an arrestee or a primary they chose too.
+ * unlinked, an arrestee or a primary they chose too. An unlink of the primary never counts: it is not sent.
  */
 export function hasLinkChanges(
   s: StagedLinks,
@@ -35,7 +35,9 @@ export function hasLinkChanges(
   latest?: { nameId: string | null; primaryIncidentId?: string | null | undefined },
 ): boolean {
   const adds = linkedIds ? s.addIncidents.filter((i) => !linkedIds.includes(i.id)) : s.addIncidents;
-  const removes = linkedIds ? s.removeIncidentIds.filter((id) => linkedIds.includes(id)) : s.removeIncidentIds;
+  // An unlink of the primary is never sent (reconcileLinks), so it changes nothing.
+  const primaryId = s.primaryIncidentId ?? latest?.primaryIncidentId;
+  const removes = s.removeIncidentIds.filter((id) => (!linkedIds || linkedIds.includes(id)) && id !== primaryId);
   const arrestee = s.arrestee !== undefined && s.arrestee.id !== latest?.nameId;
   const primary = s.primaryIncidentId !== undefined && s.primaryIncidentId !== latest?.primaryIncidentId;
   return arrestee || primary || adds.length > 0 || removes.length > 0;

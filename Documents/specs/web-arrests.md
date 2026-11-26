@@ -159,7 +159,9 @@ back to its default.
   - **No identifier in a URL.** A term shaped like an SSN (`^\d{3}-?\d{2}-?\d{4}$`, by shape only) is neither put in
     the app's URL nor sent; the field says "Search by name. An SSN is never searched here, because it would be kept in
     the address." The Names API takes its identifier searches as a POST for the same reason (`/names/matches`). The same
-    rule applies to every search box on these screens (the arrestee, incident, location and charge pickers).
+    rule applies to every search box on these screens (the arrestee, incident, location and charge pickers). Because a
+    search runs at each typing pause, the start of an SSN typed with its separators ("123-45", "123 45 67") is kept
+    back too, and a name search keeps back any term with four or more digits in all (`searchTerm.ts`).
 - **Columns:**
   - photo (the primary mugshot from `primaryMugshotUrl`, an `img` with alt "Mugshot of {suspect}", lazily loaded,
     hidden on phone width);

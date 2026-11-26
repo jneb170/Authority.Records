@@ -12,6 +12,7 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { SearchComboBox } from '../../components/SearchComboBox';
 import { nameSearchQuery, type NameResult } from './api';
 import { identifierNotSearched, looksLikeIdentifier, safeNameTerm } from './searchTerm';
+import { useAnnouncement } from './useAnnouncement';
 import { useDebouncedValue } from './useDebouncedValue';
 import { formatWallDate } from './wallClock';
 import styles from './arrests.module.css';
@@ -20,7 +21,8 @@ export interface ArresteePickerProps {
   current: { id: string | null | undefined; label: string | null | undefined; recordNumber: number | null | undefined };
   staged: { id: string; label: string } | undefined;
   editing: boolean;
-  onChoose: (name: { id: string; label: string }) => void;
+  /** Whether the choice is staged, is the current arrestee already, or waits for the user's word (a dialog). */
+  onChoose: (name: { id: string; label: string }) => 'staged' | 'same' | 'asking';
   onUndo: () => void;
 }
 
@@ -33,28 +35,34 @@ export function nameLabel(n: Pick<NameResult, 'lastOrBusinessName' | 'firstName'
 const searchId = 'arrest-arrestee-search';
 
 export function ArresteePicker({ current, staged, editing, onChoose, onUndo }: ArresteePickerProps) {
+  const [announcement, say] = useAnnouncement();
+  const currentLabel = current.label ?? 'No name linked';
   return (
     <div className={styles.arrestee}>
       <p className={styles.linkRow}>
         {staged ? (
           <>
             <span>
-              <del>{current.label ?? 'No name linked'}</del> → <strong>{staged.label}</strong>
+              <del>{currentLabel}</del> → <strong>{staged.label}</strong>
               <span className={styles.tag}>
                 Replaces the arrestee on save; their details are copied from the name record
               </span>
             </span>
-            <Button
-              variant="quiet"
-              onPress={() => {
-                onUndo();
-                // The button goes with the staged change: focus moves to the search, which stays.
-                requestAnimationFrame(() => document.getElementById(searchId)?.focus());
-              }}
-            >
-              <Undo2 aria-hidden="true" />
-              Undo the change of arrestee
-            </Button>
+            {/* Staging is for the editor: once the lock lapses or is lost the staged change stays shown, read only. */}
+            {editing && (
+              <Button
+                variant="quiet"
+                onPress={() => {
+                  onUndo();
+                  say(current.id ? `${currentLabel} stays the arrestee.` : 'No arrestee will be linked.');
+                  // The button goes with the staged change: focus moves to the search, which stays.
+                  requestAnimationFrame(() => document.getElementById(searchId)?.focus());
+                }}
+              >
+                <Undo2 aria-hidden="true" />
+                Undo the change of arrestee
+              </Button>
+            )}
           </>
         ) : current.id ? (
           <Link to="/names/$nameId" params={{ nameId: current.id }}>
@@ -64,12 +72,25 @@ export function ArresteePicker({ current, staged, editing, onChoose, onUndo }: A
           <span>None linked</span>
         )}
       </p>
-      {editing && <NameSearch onChoose={onChoose} />}
+      {editing && (
+        <NameSearch
+          onChoose={(n) => {
+            const outcome = onChoose(n);
+            // Choosing the current arrestee changes nothing (and drops a staged change): said, as the incidents say
+            // "already linked". A choice that asks first is said by its dialog.
+            if (outcome === 'same') say(`${n.label} is already the arrestee.`);
+            else if (outcome === 'staged') say(`${n.label} will be the arrestee on save.`);
+          }}
+        />
+      )}
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
     </div>
   );
 }
 
-function NameSearch({ onChoose }: { onChoose: ArresteePickerProps['onChoose'] }) {
+function NameSearch({ onChoose }: { onChoose: (name: { id: string; label: string }) => void }) {
   const [text, setText] = useState('');
   const blocked = looksLikeIdentifier(text);
   const term = useDebouncedValue(safeNameTerm(text)?.trim() ?? '');
