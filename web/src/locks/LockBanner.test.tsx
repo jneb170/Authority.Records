@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -47,15 +47,17 @@ type HarnessProps = Omit<LockBannerProps, 'lock'> & { routes: LockRoutes; change
 function Harness({ routes: r, changed, holder, ...props }: HarnessProps) {
   const [mine, setMine] = useState(false);
   // Calls the test's routes when used, so a test can swap one (`r.renew = …`) after rendering.
+  const ours = useRef(false);
   const routesSeen = useMemo<LockRoutes>(
     () => ({
-      acquire: () => r.acquire(),
+      acquire: () => (ours.current ? Promise.resolve() : r.acquire()), // after a take-over, the lock is ours
       renew: () => r.renew(),
       release: () => r.release(),
       releaseUrl: r.releaseUrl,
       takeOver: r.takeOver
         ? async (reason) => {
             await r.takeOver?.(reason);
+            ours.current = true;
             setMine(true);
           }
         : undefined,
@@ -366,7 +368,13 @@ describe('LockBanner take-over', () => {
   it('lets the lock go again when the record is not read again after a take-over, keeping the dialog and reason', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      const r = routes({ acquire: vi.fn(async () => Promise.reject(heldByReyes(true))) });
+      // Modify and the check before the take-over are refused; the lock after it is ours.
+      const acquire = vi
+        .fn<() => Promise<unknown>>()
+        .mockRejectedValueOnce(heldByReyes(true))
+        .mockRejectedValueOnce(heldByReyes(true))
+        .mockResolvedValue(undefined);
+      const r = routes({ acquire });
       // A screen whose re-read never lands: its record keeps showing D. Reyes.
       const client = new QueryClient();
       client.setQueryData(agencySettingsQuery.queryKey, {

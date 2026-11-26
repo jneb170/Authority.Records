@@ -190,12 +190,19 @@ describe('useRecordLock', () => {
   describe('take-over', () => {
     const heldBy = (userId: string) =>
       new ApiProblem(409, { code: 'record.locked', lockedBy: { userId }, canTakeOver: true });
-    /** Routes for a record u2 holds: Modify is refused naming u2, and the take-over goes through. */
-    const heldByU2 = () => ({
-      ...routes(),
-      acquire: vi.fn<() => Promise<unknown>>(async () => Promise.reject(heldBy('u2'))),
-      takeOver: vi.fn<(reason: string) => Promise<unknown>>(async () => undefined),
-    });
+    /** Routes for a record u2 holds: Modify is refused naming u2 until a take-over goes through; then it is ours. */
+    const heldByU2 = () => {
+      let ours = false;
+      return {
+        ...routes(),
+        acquire: vi.fn<() => Promise<unknown>>(async () => {
+          if (!ours) throw heldBy('u2');
+        }),
+        takeOver: vi.fn<(reason: string) => Promise<unknown>>(async () => {
+          ours = true;
+        }),
+      };
+    };
     const takenOver = new ApiProblem(409, {
       code: 'record.lock.ownership',
       takenOver: { userId: 'u3', displayName: 'S. Patel', takenAt: '2026-11-26T18:05:00+00:00', reason: 'Off shift' },
@@ -420,7 +427,19 @@ describe('useRecordLock', () => {
 
     it('starts waiting for the newest read only once the lock is this user’s', async () => {
       let answer: () => void = () => {};
-      const r = { ...heldByU2(), takeOver: vi.fn(() => new Promise<void>((resolve) => (answer = resolve))) };
+      const base = heldByU2();
+      const r = {
+        ...base,
+        takeOver: vi.fn(
+          () =>
+            new Promise<void>((resolve) => {
+              answer = () => {
+                void base.takeOver('x'); // the lock is ours from here
+                resolve();
+              };
+            }),
+        ),
+      };
       const { result } = renderHook(() => useRecordLock('thing:1', 600, r));
       const wait = vi.fn(async () => undefined);
       let sent: Promise<unknown> | undefined;
@@ -433,6 +452,25 @@ describe('useRecordLock', () => {
       await act(async () => sent);
       expect(wait).toHaveBeenCalledTimes(1);
       expect(result.current.mode).toBe('editing');
+    });
+
+    it('locks again as the holder right after a take-over, so an older take-over of this user’s lock is not reported', async () => {
+      const r = heldByU2();
+      const { result } = renderHook(() => useRecordLock('thing:1', 600, r));
+      await act(async () => expect(await result.current.takeOver?.('Off shift', 'u2')).toBe('taken-over'));
+      expect(r.acquire).toHaveBeenCalledTimes(2); // the check before, and the lock after
+      expect(result.current.mode).toBe('editing');
+    });
+
+    it('says so when the lock changes hands in the moment after the take-over', async () => {
+      const r = heldByU2();
+      r.takeOver.mockImplementationOnce(async () => {
+        r.acquire.mockRejectedValueOnce(heldBy('u9')); // u9 takes it over at once
+      });
+      const { result } = renderHook(() => useRecordLock('thing:1', 600, r));
+      await act(async () => expect(result.current.takeOver?.('Off shift', 'u2')).rejects.toBeInstanceOf(ApiProblem));
+      expect(result.current.mode).toBe('view');
+      expect(result.current.problem?.problem.lockedBy?.userId).toBe('u9');
     });
   });
 });

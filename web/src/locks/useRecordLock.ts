@@ -356,6 +356,17 @@ export function useRecordLock(
         void release().catch(() => undefined);
         return outcome;
       }
+      if (outcome === 'taken-over') {
+        // Lock again at once, as the holder now: the server counts only a lock acquired (not a take-over) as this
+        // user locking again, so an older take-over of their own lock would otherwise still be reported to them on a
+        // later refusal (GetLockTakeoverNoticeHandler). Refused, someone took the lock in that moment; no answer, the
+        // lock is this user's all the same.
+        try {
+          await acquire();
+        } catch (error) {
+          if (isRefusal(error)) throw refused(error);
+        }
+      }
       acquiredHere.current = true;
       announce('editing');
       setProblem(undefined);
