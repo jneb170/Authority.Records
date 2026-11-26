@@ -68,7 +68,7 @@ public sealed class IncidentService : IIncidentService
         }
 
         // The open command would refuse with "Submit the report for review", which this page can't do yet.
-        if (review.ApprovalRequired && review.Actions.CanSubmit)
+        if (review.Actions.OpenNeedsApproval)
         {
             throw new Domain.Common.Exceptions.DomainException(
                 "incident.review.required",

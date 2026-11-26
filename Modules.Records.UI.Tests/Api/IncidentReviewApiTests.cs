@@ -255,4 +255,29 @@ public sealed class IncidentReviewApiTests(ApiTestHost host) : IClassFixture<Api
         // incident.approve alone shows nothing of a report: no row, so no description or number.
         Assert.Empty((await JsonAsync(await supervisor.GetAsync("/api/v1/incidents/reviews/awaiting"))).GetProperty("items").EnumerateArray());
     }
+
+    [Fact]
+    public async Task The_review_read_says_whether_only_an_approval_opens_or_closes_the_report()
+    {
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        var id = await CreateCompleteIncidentAsync(officer);
+
+        var draft = (await JsonAsync(await officer.GetAsync($"/api/v1/incidents/{id}/review"))).GetProperty("actions");
+        Assert.True(draft.GetProperty("openNeedsApproval").GetBoolean());
+        Assert.False(draft.GetProperty("closeNeedsApproval").GetBoolean());
+
+        var reviewId = (await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{id}/review/submit", new { })))
+            .GetProperty("pendingReviewId").GetGuid();
+        var approved = (await JsonAsync(await supervisor.PostAsync($"/api/v1/incidents/{id}/review/approve", new { reviewId }))).GetProperty("actions");
+        Assert.False(approved.GetProperty("openNeedsApproval").GetBoolean());
+        Assert.False(approved.GetProperty("closeNeedsApproval").GetBoolean());
+
+        // An agency that doesn't review incident reports (the shared test agency): Open, as before review existed.
+        using var elsewhere = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var other = await CreateCompleteIncidentAsync(elsewhere);
+        var unreviewed = (await JsonAsync(await elsewhere.GetAsync($"/api/v1/incidents/{other}/review"))).GetProperty("actions");
+        Assert.False(unreviewed.GetProperty("openNeedsApproval").GetBoolean());
+    }
 }
