@@ -122,16 +122,16 @@ public sealed class GetProtectionOrderHandlers :
         if (order is null)
             return null;
 
-        var contacts = order.ProtectedParties
+        var contacts = order.GetProtectedParties()
             .Select(p => order.ProtectedContacts.FirstOrDefault(c => c.PartyId == p.Id) is { } c
-                ? new ProtectedContactDto(p.Id, c.Address, c.Phone, c.WorkplaceName, c.WorkplaceAddress, c.ChildCareOrSchool)
+                ? new ProtectedContactDto(p.Id, c.GetAddress(), c.Phone, c.WorkplaceName, c.GetWorkplaceAddress(), c.ChildCareOrSchool)
                 : new ProtectedContactDto(p.Id, null, null, null, null, null))
             .ToList();
         var places = order.Places.Select(p => new ProtectedPlaceDescriptionDto(p.Id, p.Description)).ToList();
 
         // D11: a shared residence (exclusive possession, PCO 03) is worth a second look.
         var advisories = new List<ProtectionOrderAdvisoryDto>();
-        if (order.RestrainedAddress is { Street: not null } restrained
+        if (order.GetRestrainedAddress() is { Street: not null } restrained
             && contacts.Any(c => c.Address is { Street: not null } a
                                  && string.Equals(a.Street, restrained.Street, StringComparison.OrdinalIgnoreCase)
                                  && string.Equals(a.City, restrained.City, StringComparison.OrdinalIgnoreCase)))

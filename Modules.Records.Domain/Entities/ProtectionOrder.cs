@@ -165,15 +165,16 @@ public sealed class ProtectionOrder : LockableAggregateRoot<ProtectionOrder>, IM
     private readonly List<ProtectionOrderPlace> _places = [];
     public IReadOnlyList<ProtectionOrderPlace> Places => _places.AsReadOnly();
 
-    public ProtectionOrderParty RestrainedParty => _parties.Single(p => p.Role == ProtectionOrderPartyRole.Restrained);
-    public IEnumerable<ProtectionOrderParty> ProtectedParties => _parties.Where(p => p.Role == ProtectionOrderPartyRole.Protected);
+    // Methods, not properties, so no model (including the tests' hand-built ones) takes them for navigations or owned types.
+    public ProtectionOrderParty GetRestrainedParty() => _parties.Single(p => p.Role == ProtectionOrderPartyRole.Restrained);
+    public IEnumerable<ProtectionOrderParty> GetProtectedParties() => _parties.Where(p => p.Role == ProtectionOrderPartyRole.Protected);
 
-    public PostalAddress? RestrainedAddress => PostalAddress.Normalize(new PostalAddress(
+    public PostalAddress? GetRestrainedAddress() => PostalAddress.Normalize(new PostalAddress(
         RestrainedStreet, RestrainedCity, RestrainedState, RestrainedZip, RestrainedCounty, RestrainedCountyCode));
 
     /// <summary>True when any confidential detail is recorded, so a reader without the permission can be told it exists.</summary>
-    public bool HasConfidentialDetails =>
-        _protectedContacts.Any(c => !c.IsEmpty) || _places.Any(p => !string.IsNullOrWhiteSpace(p.Description));
+    public bool HasConfidentialDetails() =>
+        _protectedContacts.Any(c => !c.IsEmpty()) || _places.Any(p => !string.IsNullOrWhiteSpace(p.Description));
 
     private static readonly DefaultAuthorizationPolicy<ProtectionOrder> _authorizationPolicy = new();
     protected override IAuthorizationPolicy<ProtectionOrder> AuthorizationPolicy => _authorizationPolicy;
@@ -251,7 +252,7 @@ public sealed class ProtectionOrder : LockableAggregateRoot<ProtectionOrder>, IM
         EnsureNotDeleted();
         EnsureCanModify(context);
 
-        var protectedIds = ProtectedParties.Select(p => p.Id).ToHashSet();
+        var protectedIds = GetProtectedParties().Select(p => p.Id).ToHashSet();
         if (contacts.Select(c => c.PartyId).Distinct().Count() != contacts.Count)
             throw Invalid("Each protected person's details may be given once.");
         if (contacts.Any(c => !protectedIds.Contains(c.PartyId)))
@@ -270,7 +271,7 @@ public sealed class ProtectionOrder : LockableAggregateRoot<ProtectionOrder>, IM
             var next = ProtectionOrderProtectedContact.From(Id, partyId, input);
             if (existing is null)
             {
-                if (next.IsEmpty)
+                if (next.IsEmpty())
                     continue;
                 _protectedContacts.Add(next);
                 foreach (var field in next.FieldsSet())
@@ -302,51 +303,31 @@ public sealed class ProtectionOrder : LockableAggregateRoot<ProtectionOrder>, IM
     public void SetRestrainedPersonIsJuvenile(bool isJuvenile) => RestrainedPersonIsJuvenile = isJuvenile;
 
     /// <summary>
-    /// Moves the party naming <paramref name="retiredNameId"/> to <paramref name="survivorNameId"/> for a name merge,
-    /// unmerge or relink (D28). Two protected parties for one person become one, keeping the survivor's contact details
-    /// (or the retired party's when the survivor has none). The two names on opposite sides of the order cannot be
-    /// merged. Index upkeep: it needs no lock, but refuses while another user is editing the order.
+    /// Moves the party naming <paramref name="fromNameId"/> to <paramref name="toNameId"/> for a name merge, unmerge or
+    /// relink (D28), so an order never stays on a merged-away name. When the other name is already on the order (the
+    /// same person entered twice, or on both sides) the move is refused without naming the order: the records unit
+    /// corrects the order first. Index upkeep: it needs no lock, but refuses while another user is editing the order.
     /// </summary>
-    /// <returns>The id of the party row removed by a collapse, or null when the party was moved.</returns>
-    public Guid? MoveNameLink(Guid retiredNameId, Guid survivorNameId, Guid userId, TimeSpan lockTimeout)
+    /// <returns>The moved party's id.</returns>
+    public Guid MoveNameLink(Guid fromNameId, Guid toNameId, Guid userId, TimeSpan lockTimeout)
     {
-        var retired = _parties.FirstOrDefault(p => p.NameId == retiredNameId)
+        var party = _parties.FirstOrDefault(p => p.NameId == fromNameId)
             ?? throw new InvalidOperationException("The order does not name that person.");
+        if (toNameId == Guid.Empty || toNameId == fromNameId)
+            throw new DomainException("name.link.target", "Choose the name to move the link to.");
         EnsureNotLockedByAnother(userId, lockTimeout, "A record linked to one of these names");
 
-        var survivor = _parties.FirstOrDefault(p => p.NameId == survivorNameId);
-        if (survivor is null)
-        {
-            retired.MoveTo(survivorNameId);
-            AddDomainEvent(new ProtectionOrderPartyNameMovedDomainEvent(Id, retired.Id, retiredNameId, survivorNameId, null, userId));
-            return null;
-        }
-
-        if (survivor.Role != retired.Role)
-            throw new DomainException("name.merge.linked-conflict",
+        if (_parties.Any(p => p.NameId == toNameId))
+            throw new DomainException(LinkedConflictCode,
                 "These names are linked in a way a merge cannot resolve. Ask the records unit.");
 
-        // Both protected: one person, one party. The survivor's details win; the retired row's move only when it has none.
-        var survivorContact = _protectedContacts.FirstOrDefault(c => c.PartyId == survivor.Id);
-        var retiredContact = _protectedContacts.FirstOrDefault(c => c.PartyId == retired.Id);
-        if (retiredContact is not null)
-        {
-            if (survivorContact is null || survivorContact.IsEmpty)
-            {
-                if (survivorContact is not null)
-                    _protectedContacts.Remove(survivorContact);
-                retiredContact.MoveToParty(survivor.Id);
-            }
-            else
-            {
-                _protectedContacts.Remove(retiredContact);
-            }
-        }
-
-        _parties.Remove(retired);
-        AddDomainEvent(new ProtectionOrderPartyNameMovedDomainEvent(Id, retired.Id, retiredNameId, survivorNameId, survivor.Id, userId));
-        return retired.Id;
+        party.MoveTo(toNameId);
+        AddDomainEvent(new ProtectionOrderPartyNameMovedDomainEvent(Id, party.Id, fromNameId, toNameId, userId));
+        return party.Id;
     }
+
+    /// <summary>The refusal of a name move that would put one person on an order twice.</summary>
+    public const string LinkedConflictCode = "name.merge.linked-conflict";
 
     /// <summary>Deletes an order entered in error, with a reason. A lock the deleter held goes with it.</summary>
     public void SoftDelete(Guid userId, string reason)
@@ -586,7 +567,7 @@ public sealed class ProtectionOrder : LockableAggregateRoot<ProtectionOrder>, IM
         [nameof(ReceivedOn)] = ReceivedOn.ToString("O"),
         [nameof(ReceivedFrom)] = ReceivedFrom.ToString(),
         [nameof(BradyIndicator)] = BradyIndicator.ToString(),
-        [nameof(RestrainedAddress)] = string.Join('|', RestrainedStreet, RestrainedCity, RestrainedState, RestrainedZip, RestrainedCounty, RestrainedCountyCode),
+        ["RestrainedAddress"] = string.Join('|', RestrainedStreet, RestrainedCity, RestrainedState, RestrainedZip, RestrainedCounty, RestrainedCountyCode),
         [nameof(OtherTerms)] = OtherTerms,
         [nameof(Parties)] = string.Join(';', _parties.OrderBy(p => p.Id).Select(p => p.Fingerprint())),
         [nameof(Conditions)] = string.Join(';', _conditions.OrderBy(c => c.ConditionId).Select(c => c.Fingerprint())),
@@ -715,12 +696,12 @@ public sealed class ProtectionOrderProtectedContact
 
     private ProtectionOrderProtectedContact() { } // EF
 
-    public PostalAddress? Address => PostalAddress.Normalize(new PostalAddress(Street, City, State, Zip, County, CountyCode));
+    public PostalAddress? GetAddress() => PostalAddress.Normalize(new PostalAddress(Street, City, State, Zip, County, CountyCode));
 
-    public PostalAddress? WorkplaceAddress => PostalAddress.Normalize(new PostalAddress(
+    public PostalAddress? GetWorkplaceAddress() => PostalAddress.Normalize(new PostalAddress(
         WorkplaceStreet, WorkplaceCity, WorkplaceState, WorkplaceZip, WorkplaceCounty, WorkplaceCountyCode));
 
-    public bool IsEmpty => Address is null && WorkplaceAddress is null && Phone is null && WorkplaceName is null && ChildCareOrSchool is null;
+    public bool IsEmpty() => GetAddress() is null && GetWorkplaceAddress() is null && Phone is null && WorkplaceName is null && ChildCareOrSchool is null;
 
     internal static ProtectionOrderProtectedContact From(Guid orderId, Guid partyId, ProtectedContactInput? input)
     {
@@ -756,9 +737,9 @@ public sealed class ProtectionOrderProtectedContact
     internal IEnumerable<string> Replace(ProtectionOrderProtectedContact next)
     {
         var changed = new List<string>();
-        if (!Equals(Address, next.Address)) changed.Add("ProtectedContacts.Address");
+        if (!Equals(GetAddress(), next.GetAddress())) changed.Add("ProtectedContacts.Address");
         if (Phone != next.Phone) changed.Add("ProtectedContacts.Phone");
-        if (WorkplaceName != next.WorkplaceName || !Equals(WorkplaceAddress, next.WorkplaceAddress)) changed.Add("ProtectedContacts.Workplace");
+        if (WorkplaceName != next.WorkplaceName || !Equals(GetWorkplaceAddress(), next.GetWorkplaceAddress())) changed.Add("ProtectedContacts.Workplace");
         if (ChildCareOrSchool != next.ChildCareOrSchool) changed.Add("ProtectedContacts.ChildCareOrSchool");
 
         Street = next.Street; City = next.City; State = next.State; Zip = next.Zip; County = next.County; CountyCode = next.CountyCode;
@@ -772,9 +753,9 @@ public sealed class ProtectionOrderProtectedContact
 
     internal IEnumerable<string> FieldsSet()
     {
-        if (Address is not null) yield return "ProtectedContacts.Address";
+        if (GetAddress() is not null) yield return "ProtectedContacts.Address";
         if (Phone is not null) yield return "ProtectedContacts.Phone";
-        if (WorkplaceName is not null || WorkplaceAddress is not null) yield return "ProtectedContacts.Workplace";
+        if (WorkplaceName is not null || GetWorkplaceAddress() is not null) yield return "ProtectedContacts.Workplace";
         if (ChildCareOrSchool is not null) yield return "ProtectedContacts.ChildCareOrSchool";
     }
 

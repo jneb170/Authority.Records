@@ -110,7 +110,7 @@ internal static class ProtectionOrderRules
     public static async Task<bool> RestrainedPersonIsJuvenileAsync(
         IApplicationDbContext db, ProtectionOrderAgency agency, ProtectionOrder order, CancellationToken cancellationToken)
     {
-        var nameId = order.RestrainedParty.NameId;
+        var nameId = order.GetRestrainedParty().NameId;
         var dateOfBirth = await db.Names.AsNoTracking()
             .Where(n => n.Id == nameId)
             .Select(n => n.DateOfBirth)

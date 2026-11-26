@@ -65,6 +65,20 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
                     f.DraftedAtUtc)));
         }
 
+        // Protection order parties (roadmap 1.18): the reader's agency's orders, for a reader who can read orders. A
+        // two-argument SelectMany keeps the query free of APPLY, which SQLite can't run.
+        var orderParties = await _db.ProtectionOrders
+            .AsNoTracking()
+            .WhereVisibleTo(access)
+            .SelectMany(o => o.Parties, (o, p) => new { p.Id, p.NameId, p.Role, o.RecordNumber, o.IssuedOn })
+            .Where(x => x.NameId == request.NameId)
+            .ToListAsync(cancellationToken);
+        links.AddRange(orderParties.Select(p => new NameLinkDto(
+            NameLinkRecordTypes.ProtectionOrderParty, p.Id,
+            $"{(p.Role == Domain.ProtectionOrders.ProtectionOrderPartyRole.Restrained ? "Restrained" : "Protected")} person on protection order {p.RecordNumber}",
+            $"/app/protection-orders/{p.RecordNumber}",
+            p.IssuedOn.ToDateTime(TimeOnly.MinValue))));
+
         // NIBRS victims and offenders. The agency filter limits them to the reader's agency, and they are part of an
         // incident (roadmap 1.3). A two-argument SelectMany keeps the query free of APPLY, which SQLite can't run.
         var victims = await _db.Incidents

@@ -19,16 +19,12 @@ public sealed record ProtectionOrderConfidentialDetailsUpdatedDomainEvent(
     IReadOnlyList<string> ChangedFields,
     Guid ChangedByUserId) : DomainEvent;
 
-/// <summary>
-/// A name merge, unmerge or relink moved a party from one name to another. <see cref="CollapsedIntoPartyId"/> is the
-/// party the moved one was merged into, when both names were protected on the order.
-/// </summary>
+/// <summary>A name merge, unmerge or relink moved a party from one name to another.</summary>
 public sealed record ProtectionOrderPartyNameMovedDomainEvent(
     Guid ProtectionOrderId,
     Guid PartyId,
     Guid FromNameId,
     Guid ToNameId,
-    Guid? CollapsedIntoPartyId,
     Guid ChangedByUserId) : DomainEvent;
 
 /// <summary>An order entered in error was deleted. The reason stays on the order.</summary>

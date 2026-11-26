@@ -104,7 +104,7 @@ public sealed class NameMerge : AggregateRoot, IMultiTenant
 
         AddDomainEvent(new NameMergedDomainEvent(
             Id, JurisdictionId, SurvivorNameId, RetiredNameId, DuplicateCandidateId,
-            Reason, EvidenceCodes, _entries.Count, MergedByUserId));
+            Reason, EvidenceCodes, _entries.Count(e => NameMergeEntryKinds.IsCounted(e.Kind)), MergedByUserId));
     }
 
     internal void MarkUndone(string reason, Guid userId, DateTime nowUtc)
@@ -224,10 +224,19 @@ public static class NameMergeEntryKinds
     /// <summary>Another name's employer row that pointed at the retired business.</summary>
     public const string EmployerReference = "EmployerReference";
 
+    /// <summary>
+    /// A protection order party moved to the survivor (roadmap 1.18, D28). Detail holds the order's id. Left out of every
+    /// count a user sees: the order may be another agency's, or of a type the user cannot read.
+    /// </summary>
+    public const string ProtectionOrderParty = "ProtectionOrderParty";
+
+    /// <summary>The kinds counted where a user sees how many changes a merge recorded.</summary>
+    public static bool IsCounted(string kind) => kind != ProtectionOrderParty;
+
     public static readonly IReadOnlyList<string> All =
     [
         Field, ProfileItem, AddedAlias, AddedDateOfBirth, RemovedDateOfBirth,
-        Arrest, Citation, CaseFiling, Involvement, IncidentVictim, IncidentOffender, Mugshot, EmployerReference
+        Arrest, Citation, CaseFiling, Involvement, IncidentVictim, IncidentOffender, Mugshot, EmployerReference, ProtectionOrderParty
     ];
 
     public static bool IsSupported(string? kind) => kind is not null && All.Contains(kind);

@@ -41,6 +41,11 @@ public static class PermissionCatalog
         new(Permissions.PropertyRead, "Property", "View the property index"),
         new(Permissions.PropertyWrite, "Property", "Add and edit property items"),
         new(Permissions.PropertyDelete, "Property", "Delete and restore property items"),
+        new(Permissions.ProtectionOrderRead, "Protection orders", "View protection orders, and the orders on a person's name record"),
+        new(Permissions.ProtectionOrderServe, "Protection orders", "Record that an order was served, or that service was attempted"),
+        new(Permissions.ProtectionOrderWrite, "Protection orders", "Enter and change protection orders and their history"),
+        new(Permissions.ProtectionOrderConfidential, "Protection orders", "See and change a protected person's contact details and the protected places"),
+        new(Permissions.ProtectionOrderDelete, "Protection orders", "Delete and restore a protection order entered in error"),
 
         new(Permissions.RecordsRead, "On every record", "View narratives, people on reports, mugshots, related records, the dashboard and map"),
         new(Permissions.RecordsWrite, "On every record", "Add and edit narratives, people on reports, mugshots and related records"),

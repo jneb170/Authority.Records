@@ -44,11 +44,6 @@ public sealed class ProtectionOrderConfiguration : IEntityTypeConfiguration<Prot
                .IsConcurrencyToken()
                .ValueGeneratedNever();
 
-        builder.Ignore(x => x.RestrainedAddress);
-        builder.Ignore(x => x.RestrainedParty);
-        builder.Ignore(x => x.ProtectedParties);
-        builder.Ignore(x => x.HasConfidentialDetails);
-
         builder.HasIndex(x => new { x.AgencyId, x.ExpiresOn });
         builder.HasIndex(x => new { x.AgencyId, x.ReceivedOn });
 
@@ -86,9 +81,6 @@ public sealed class ProtectionOrderConfiguration : IEntityTypeConfiguration<Prot
             c.Property(x => x.WorkplaceCounty).HasMaxLength(PostalAddress.CountyMaxLength);
             c.Property(x => x.WorkplaceCountyCode).HasMaxLength(PostalAddress.CountyCodeMaxLength);
             c.Property(x => x.ChildCareOrSchool).HasMaxLength(ProtectionOrder.ChildCareOrSchoolMaxLength);
-            c.Ignore(x => x.Address);
-            c.Ignore(x => x.WorkplaceAddress);
-            c.Ignore(x => x.IsEmpty);
         });
         builder.Navigation(x => x.ProtectedContacts).UsePropertyAccessMode(PropertyAccessMode.Field);
 

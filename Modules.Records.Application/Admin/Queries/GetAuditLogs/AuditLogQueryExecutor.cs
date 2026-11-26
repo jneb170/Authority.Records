@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
@@ -214,6 +215,13 @@ internal static class AuditLogQueryExecutor
         // front end. The read model's filters keep another agency's hidden items out.
         await AddAggregateIdsAsync(
             db.PropertyItemReadModels.Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
+            ids,
+            cancellationToken);
+
+        // Protection orders (roadmap 1.18): an agency record, so the agency filter keeps another agency's out.
+        await AddAggregateIdsAsync(
+            db.ProtectionOrders.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
             ids,
             cancellationToken);
 

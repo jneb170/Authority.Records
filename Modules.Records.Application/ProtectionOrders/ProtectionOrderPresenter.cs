@@ -103,7 +103,7 @@ internal sealed class ProtectionOrderPresenter
             order.ReceivedOn,
             order.ReceivedFrom,
             order.BradyIndicator,
-            order.RestrainedAddress,
+            order.GetRestrainedAddress(),
             order.OtherTerms,
             status,
             soon,
@@ -122,7 +122,7 @@ internal sealed class ProtectionOrderPresenter
                 c.Details)).ToList(),
             order.Places.Select(ToPlaceDto).ToList(),
             ProtectionOrderRules.Advisories(order, RuleFor(order)),
-            order.HasConfidentialDetails,
+            order.HasConfidentialDetails(),
             order.RestrainedPersonIsJuvenile,
             order.IsLocked,
             order.LockedByUserId,
@@ -147,8 +147,8 @@ internal sealed class ProtectionOrderPresenter
             status,
             soon,
             ProtectionOrderStatusRules.IsInForce(status),
-            Summary(order.RestrainedParty.NameId),
-            order.ProtectedParties.Select(p => Summary(p.NameId)).ToList());
+            Summary(order.GetRestrainedParty().NameId),
+            order.GetProtectedParties().Select(p => Summary(p.NameId)).ToList());
     }
 
     public ProtectionOrderOnNameDto ToOnName(ProtectionOrder order, ProtectionOrderPartyRole role)

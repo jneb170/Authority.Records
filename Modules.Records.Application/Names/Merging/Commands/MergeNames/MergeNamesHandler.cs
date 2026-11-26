@@ -81,6 +81,21 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
             reportLinks++;
         }
 
+        // Protection order parties in every agency (roadmap 1.18, D28), deleted orders too, so an order never stays on a
+        // merged-away name and drops off the survivor's record. Not counted in what the reviewer is told: the order may
+        // be another agency's. Both names on one order refuse the merge, naming no record.
+        var orders = await _db.ProtectionOrders
+            .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+            .Where(o => o.JurisdictionId == jurisdictionId && o.Parties.Any(p => p.NameId == retiredId))
+            .ToListAsync(cancellationToken);
+        foreach (var order in orders)
+        {
+            var timeout = await locks.TimeoutForAsync(order.AgencyId, cancellationToken);
+            var partyId = Guid.Empty;
+            locks.Move(order.AgencyId, () => partyId = order.MoveNameLink(retiredId, survivorId, userId, timeout));
+            merge.Record(NameMergeEntryKinds.ProtectionOrderParty, partyId, order.Id.ToString("D"));
+        }
+
         // Current involvements only: unlinked ones are history of what the report once said.
         var involvements = await _db.NameInvolvements
             .IgnoreQueryFilters([QueryFilterNames.Agency])

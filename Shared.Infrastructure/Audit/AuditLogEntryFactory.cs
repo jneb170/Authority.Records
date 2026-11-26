@@ -484,6 +484,17 @@ internal static class AuditLogEntryFactory
                     $"Case status changed from {CaseStatuses.Label(changed.PreviousStatus)} to {CaseStatuses.Label(changed.NewStatus)}{disposition}.");
         }
 
+        // Protection orders (roadmap 1.18). Field names only: the confidential details' values never reach the trail (D11).
+        switch (domainEvent)
+        {
+            case ProtectionOrderConfidentialDetailsUpdatedDomainEvent confidential:
+                return new AuditLogMetadata("Information", "ProtectionOrder", "ConfidentialDetailsUpdated",
+                    $"Protection order confidential details updated ({string.Join(", ", confidential.ChangedFields)}).");
+            case ProtectionOrderPartyNameMovedDomainEvent:
+                return new AuditLogMetadata("Information", "ProtectionOrder", "PartyNameMoved",
+                    "Protection order party moved to another name by a name merge, unmerge or relink.");
+        }
+
         var eventName = type.Name.EndsWith("DomainEvent", StringComparison.Ordinal)
             ? type.Name[..^"DomainEvent".Length]
             : type.Name;
