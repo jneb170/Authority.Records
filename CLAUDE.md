@@ -90,3 +90,15 @@ UI service → MediatR command/query → domain aggregate(s) via IApplicationDbC
 - `Shared.Infrastructure/DependencyInjection.cs`
 - `Modules.Records.Application/AssemblyReference.cs`
 - `Modules.Records.Application/Common/Behaviors/ValidationBehavior.cs`
+
+## Suggesting next steps
+
+Whenever you suggest a next step (a roadmap item, a follow-up fix, a PR to start), name the model and effort to run it with, plus a few words on why. Pick by the cost of a mistake, not the size of the change:
+
+- **Opus 5.5, `xhigh`:** legal, security or data-migration risk: permissions (1.3), audit (1.4), sessions (1.5), PostgreSQL (1.6D), production and CJIS readiness (1.6I, 1.6), NIBRS (1.2, 1.15), records release (1.19), sealing and expunction (1.20), evidence custody (1.11), and any migration that touches existing columns.
+- **Opus 5.5, `high`:** the default for other tier 1 features and anything of size M or L in `Documents/rms-feature-roadmap.md`.
+- **Fable 5.2, `high`:** planning or the first slice of the hardest cross-cutting designs (1.3, 1.6D, 3.2, 3.3); hand implementation back to Opus 5.5.
+- **Sonnet 5.5, `medium`:** size S work: tier 0 defects, tier 2 easy wins, doc updates, UI polish.
+- **Haiku 5.5 or Sonnet 5.5, `low`:** delegated search and summarizing subagents.
+
+`max` is for a single stubborn bug that `xhigh` didn't crack, not for planned work.
