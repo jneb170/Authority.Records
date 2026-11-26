@@ -258,6 +258,17 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         await db.SaveChangesAsync();
     }
 
+    /// <summary>An arrest's id by its record number, read from the table: for a role that may create but not read.</summary>
+    public async Task<Guid> ArrestIdAsync(long recordNumber)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Id FROM Arrests WHERE RecordNumber = $n";
+        command.Parameters.AddWithValue("$n", recordNumber);
+        return Guid.Parse((string)(await command.ExecuteScalarAsync())!);
+    }
+
     /// <summary>The SSN an arrest's arrestee snapshot stores, read from the table: what the API never answers in full.</summary>
     public async Task<string?> StoredArrestSnapshotSsnAsync(Guid arrestId)
     {

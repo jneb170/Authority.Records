@@ -1,6 +1,4 @@
 using System.Security.Claims;
-using FluentValidation;
-using FluentValidation.Results;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
@@ -151,8 +149,9 @@ public static class ArrestApiEndpoints
         var ssn = request.AtTimeOfName?.SocialSecurityNumber;
         if (ApiSnapshots.IsMasked(ssn))
         {
-            // The masked value a read returned, sent back: keep the stored number. A mask that is not this arrestee's,
-            // or that a role which may save but not read sends, cannot be turned back into a number.
+            // The masked value a read returned, sent back with the same arrestee: keep the stored number. Any other
+            // mask (another number's, sent with a different arrestee, whose stored number is the old person's, or by
+            // a role that may save but not read) goes on as it is, and the validator refuses it as not an SSN.
             ArrestDto? stored;
             try
             {
@@ -165,13 +164,8 @@ public static class ArrestApiEndpoints
                 stored = null;
             }
 
-            ssn = ApiSnapshots.Unmask(ssn, stored?.AtTimeOfName?.SocialSecurityNumber);
-            if (ssn is null)
-                return ApiProblems.ForException(new ValidationException(
-                [
-                    new ValidationFailure("AtTimeOfName.SocialSecurityNumber",
-                        "Send a new number, or the masked number a read of this arrest returned to keep the stored one."),
-                ]))!;
+            if (stored?.NameId == request.NameId && ApiSnapshots.Unmask(ssn, stored.AtTimeOfName?.SocialSecurityNumber) is { } kept)
+                ssn = kept;
         }
 
         return await ChangeAsync(request.ToCommand(id, ssn), id, sender, users, user, ct);

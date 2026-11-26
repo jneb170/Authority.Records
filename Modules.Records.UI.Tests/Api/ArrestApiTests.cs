@@ -64,7 +64,8 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.StartsWith("record.lock", Problem.Code(await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}", save), HttpStatusCode.Conflict)));
         Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
 
-        await JsonAsync(await officer.PostAsync($"/api/v1/arrests/{id}/finalize"));
+        Assert.False((await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}"))).GetProperty("isFinalized").GetBoolean());
+        Assert.True((await JsonAsync(await officer.PostAsync($"/api/v1/arrests/{id}/finalize"))).GetProperty("isFinalized").GetBoolean());
         Assert.Equal("Closed", (await JsonAsync(await officer.PostAsync($"/api/v1/arrests/{id}/close"))).GetProperty("status").GetString());
         Assert.Equal("Archived", (await JsonAsync(await officer.PostAsync($"/api/v1/arrests/{id}/archive"))).GetProperty("status").GetString());
 
@@ -101,6 +102,22 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         var dateOnly = await JsonAsync(await officer.PostAsync("/api/v1/arrests",
             new { nameId, arrestedAt = "2026-11-19", arrestedAtTimeUnknown = true }), HttpStatusCode.Created);
         Assert.True(dateOnly.GetProperty("arrestedAtTimeUnknown").GetBoolean());
+
+        // Read in New York, sent back as it was read: the arrest keeps its time and zone, though the agency's is Chicago.
+        var newYork = await JsonAsync(await officer.PostAsync("/api/v1/arrests",
+            new { nameId, arrestedAt = "2026-11-20T14:30:00", entryTimeZoneId = "America/New_York" }), HttpStatusCode.Created);
+        Assert.Equal("EST", newYork.GetProperty("arrestedAtZone").GetString());
+        var id = newYork.GetProperty("id").GetGuid();
+        var read = await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}"));
+        var resaved = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}",
+            new { nameId, arrestedAt = read.GetProperty("arrestedAt").GetString(), arrestNum = "NY-1" }));
+        Assert.Equal("2026-11-20T14:30:00", resaved.GetProperty("arrestedAt").GetString());
+        Assert.Equal("EST", resaved.GetProperty("arrestedAtZone").GetString());
+
+        // Only the published shape: a trailing dot or a space is not a time on the clock.
+        foreach (var malformed in new[] { "2026-11-20T14:30:00.", "2026-11-20 14:30:00", " 2026-11-20T14:30:00" })
+            Assert.Equal("bad-request", Problem.Code(await Problem.ReadAsync(
+                await officer.PostAsync("/api/v1/arrests", new { nameId, arrestedAt = malformed }), HttpStatusCode.BadRequest)));
     }
 
     [Fact]
@@ -139,6 +156,116 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         var wrongMask = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}", Save("***-**-0000")), HttpStatusCode.BadRequest);
         Assert.True(wrongMask.GetProperty("errors").TryGetProperty("AtTimeOfName.SocialSecurityNumber", out _), wrongMask.GetRawText());
         Assert.Equal("512-66-7393", await host.StoredArrestSnapshotSsnAsync(id));
+
+        // A mask is not an SSN: a look-alike is refused too.
+        await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}", Save("XXX-XX-7393")), HttpStatusCode.BadRequest);
+
+        // The mask stands for the arrestee it was read with: sent with another person, it keeps nothing.
+        var otherPerson = await CreatePersonAsync(officer);
+        var switched = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new
+        {
+            nameId = otherPerson,
+            arrestedAt = "2026-11-20T14:30:00",
+            primaryIncidentId = incidentId,
+            atTimeOfName = new { nameType = "Person", lastOrBusinessName = "Other", socialSecurityNumber = "***-**-7393" },
+        }), HttpStatusCode.BadRequest);
+        Assert.True(switched.GetProperty("errors").TryGetProperty("AtTimeOfName.SocialSecurityNumber", out _), switched.GetRawText());
+        Assert.Equal("512-66-7393", await host.StoredArrestSnapshotSsnAsync(id));
+    }
+
+    [Fact]
+    public async Task ANameWithAnSsn_IsMaskedInTheArrestsCreateReadAndTransitionAnswers()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var named = await JsonAsync(await officer.PostAsync("/api/v1/names", new
+        {
+            nameType = "Person", lastOrBusinessName = $"Masked{Guid.NewGuid():N}", firstName = "Kai", socialSecurityNumber = "512-66-7393",
+        }), HttpStatusCode.Created);
+        var nameId = named.GetProperty("name").GetProperty("id").GetGuid();
+
+        var created = await JsonAsync(await officer.PostAsync("/api/v1/arrests", new { nameId, arrestedAt = "2026-11-20T14:30:00" }), HttpStatusCode.Created);
+        var id = created.GetProperty("id").GetGuid();
+        Assert.Equal("512-66-7393", await host.StoredArrestSnapshotSsnAsync(id));
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
+
+        foreach (var body in new[]
+        {
+            created,
+            await JsonAsync(await officer.GetAsync($"/api/v1/arrests/by-number/{created.GetProperty("recordNumber").GetInt64()}")),
+            await JsonAsync(await officer.PostAsync($"/api/v1/arrests/{id}/open")),
+        })
+        {
+            Assert.DoesNotContain("512-66-7393", body.GetRawText());
+            Assert.Equal("***-**-7393", body.GetProperty("atTimeOfName").GetProperty("socialSecurityNumber").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task ARoleThatMaySaveButNotRead_CannotSendTheMaskBack()
+    {
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.ArrestRead).ToArray());
+        using var writer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var nameId = await CreatePersonAsync(writer);
+        var created = await JsonAsync(await writer.PostAsync("/api/v1/arrests", new { nameId, arrestedAt = "2026-11-20T14:30:00" }), HttpStatusCode.Created);
+        Assert.False(created.TryGetProperty("id", out _)); // may create, not read: only the record number
+        var recordNumber = created.GetProperty("recordNumber").GetInt64();
+        var id = await host.ArrestIdAsync(recordNumber);
+
+        object Save(string ssn) => new
+        {
+            nameId, arrestedAt = "2026-11-20T14:30:00",
+            atTimeOfName = new { nameType = "Person", lastOrBusinessName = "Okafor", socialSecurityNumber = ssn },
+        };
+        Assert.Equal(HttpStatusCode.NoContent, (await writer.PutAsync($"/api/v1/arrests/{id}", Save("512-66-7393"))).StatusCode);
+        var masked = await Problem.ReadAsync(await writer.PutAsync($"/api/v1/arrests/{id}", Save("***-**-7393")), HttpStatusCode.BadRequest);
+        Assert.True(masked.GetProperty("errors").TryGetProperty("AtTimeOfName.SocialSecurityNumber", out _), masked.GetRawText());
+        Assert.Equal("512-66-7393", await host.StoredArrestSnapshotSsnAsync(id));
+    }
+
+    [Fact]
+    public async Task TheArresteeSnapshot_IsCheckedAsANameIs()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var nameId = await CreatePersonAsync(officer);
+        var id = await CreateArrestAsync(officer, nameId);
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
+
+        object Save(object atTimeOfName) => new { nameId, arrestedAt = "2026-11-20T14:30:00", atTimeOfName };
+
+        foreach (var (snapshot, field) in new (object, string)[]
+        {
+            (new { nameType = "Robot", lastOrBusinessName = "Okafor" }, "AtTimeOfName.NameType"),
+            (new { nameType = "Person", lastOrBusinessName = "Okafor", heightInches = -5 }, "AtTimeOfName.HeightInches"),
+            (new { nameType = "Person", lastOrBusinessName = "Okafor", socialSecurityNumber = new string('1', 300) }, "AtTimeOfName.SocialSecurityNumber"),
+            (new { nameType = "Person", lastOrBusinessName = new string('a', 251) }, "AtTimeOfName.LastOrBusinessName"),
+            (new { nameType = "Person", lastOrBusinessName = "Okafor", dateOfBirth = DateTime.UtcNow.AddDays(3).ToString("yyyy-MM-dd") }, "AtTimeOfName.DateOfBirth"),
+        })
+        {
+            var problem = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}", Save(snapshot)), HttpStatusCode.BadRequest);
+            Assert.True(problem.GetProperty("errors").TryGetProperty(field, out _), problem.GetRawText());
+        }
+
+        // Picklist values and addresses are what the page's pickers offer: the agency's choices, the jurisdiction's locations.
+        await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}",
+            Save(new { nameType = "Person", lastOrBusinessName = "Okafor", sexId = Guid.NewGuid() })), HttpStatusCode.UnprocessableEntity);
+        await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}",
+            Save(new { nameType = "Person", lastOrBusinessName = "Okafor", primaryAddress = new { locationId = Guid.NewGuid(), address = "1 Main St" } })),
+            HttpStatusCode.UnprocessableEntity);
+        var locationId = await CreateLocationAsync(officer);
+        var location = await JsonAsync(await officer.GetAsync($"/api/v1/locations/{locationId}"));
+        await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}", Save(new
+        {
+            nameType = "Person", lastOrBusinessName = "Okafor",
+            primaryAddress = new { locationId, locationRecordNumber = location.GetProperty("recordNumber").GetInt64() + 1, address = "1 Main St" },
+        })), HttpStatusCode.UnprocessableEntity);
+        var saved = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", Save(new
+        {
+            nameType = "Person", lastOrBusinessName = "Okafor",
+            primaryAddress = new { locationId, locationRecordNumber = location.GetProperty("recordNumber").GetInt64(), address = "1 Main St" },
+        })));
+        Assert.Equal(locationId, saved.GetProperty("atTimeOfName").GetProperty("primaryAddress").GetProperty("locationId").GetGuid());
     }
 
     [Fact]
@@ -207,6 +334,14 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         await JsonAsync(await holder.PostAsync($"/api/v1/arrests/{id}/close"));
         await RefusedAsync("archive");
         Assert.Equal("Closed", (await JsonAsync(await holder.GetAsync($"/api/v1/arrests/{id}"))).GetProperty("status").GetString());
+
+        // Released, a closed arrest cannot be locked again, so the archive the page offers only its editor is refused
+        // to everyone else; it cannot be undone. Finalizing it is not: its incidents close only once it is final.
+        Assert.Equal(HttpStatusCode.NoContent, (await holder.DeleteAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
+        Assert.Equal("record.lock.required", Problem.Code(await Problem.ReadAsync(
+            await supervisor.PostAsync($"/api/v1/arrests/{id}/archive"), HttpStatusCode.Conflict)));
+        Assert.True((await JsonAsync(await supervisor.PostAsync($"/api/v1/arrests/{id}/finalize"))).GetProperty("isFinalized").GetBoolean());
+        Assert.Equal("Closed", (await JsonAsync(await holder.GetAsync($"/api/v1/arrests/{id}"))).GetProperty("status").GetString());
     }
 
     [Fact]
@@ -267,8 +402,35 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
             Assert.DoesNotContain(recordNumber.ToString(), text);
         }
 
+        foreach (var response in new[]
+        {
+            await otherAgency.GetAsync($"/api/v1/arrests/{id}/incidents"),
+            await otherAgency.GetAsync($"/api/v1/arrests/{id}/narratives"),
+            await otherAgency.PostAsync($"/api/v1/arrests/{id}/narratives", new { title = "x", content = "y" }),
+            await otherAgency.PostAsync($"/api/v1/arrests/{id}/open"),
+            await otherAgency.DeleteAsync($"/api/v1/arrests/{id}"),
+            await otherAgency.PostAsync($"/api/v1/arrests/{id}/lock/take-over", new { reason = "Records review" }),
+        })
+            Assert.True(response.StatusCode == HttpStatusCode.NotFound, $"{(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
+
         Assert.DoesNotContain(id.ToString(), (await otherAgency.GetAsync("/api/v1/arrests?pageSize=200")).Content.ReadAsStringAsync().Result,
             StringComparison.OrdinalIgnoreCase);
+
+        // Another agency's incident is not linked, by id or by record number, and its arrests are not listed.
+        var theirIncident = await CreateIncidentAsync(otherAgency);
+        var theirNumber = (await JsonAsync(await otherAgency.GetAsync($"/api/v1/incidents/{theirIncident}"))).GetProperty("recordNumber").GetInt64();
+        Assert.Equal(HttpStatusCode.NotFound, (await officer.GetAsync($"/api/v1/incidents/{theirIncident}/arrests")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
+        foreach (var save in new object[]
+        {
+            new { nameId, arrestedAt = "2026-11-20T14:30:00", primaryIncidentId = theirIncident },
+            new { nameId, arrestedAt = "2026-11-20T14:30:00", incidentIdsToAdd = new[] { theirIncident } },
+        })
+            await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}", save), HttpStatusCode.UnprocessableEntity);
+        var linkedByNumber = await JsonAsync(await officer.PostAsync("/api/v1/arrests",
+            new { nameId, arrestedAt = "2026-11-20T14:30:00", incidentRecordNumbers = new[] { theirNumber } }), HttpStatusCode.Created);
+        Assert.Empty((await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{linkedByNumber.GetProperty("id").GetGuid()}/incidents"))).EnumerateArray());
+        Assert.Empty((await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}/incidents"))).EnumerateArray());
     }
 
     [Fact]

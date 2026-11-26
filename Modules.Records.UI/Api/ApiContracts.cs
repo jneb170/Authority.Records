@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Queries.FindPossibleDuplicateIncidents;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
@@ -380,13 +381,19 @@ public sealed class CalendarDateJsonConverter : JsonConverter<DateTime?>
 /// </summary>
 public sealed class WallClockDateTimeJsonConverter : JsonConverter<DateTime>
 {
+    /// <summary>The shape accepted, which the OpenAPI document publishes as the field's pattern.</summary>
+    public const string Pattern = @"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,7})?)?)?$";
+
+    private static readonly Regex Shape = new(Pattern, RegexOptions.CultureInvariant);
+
     private static readonly string[] Formats =
         ["yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF", "yyyy-MM-dd"];
 
     public override DateTime Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         if (reader.TokenType == JsonTokenType.String
-            && DateTime.TryParseExact(reader.GetString(), Formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var value))
+            && reader.GetString() is { } text && Shape.IsMatch(text)
+            && DateTime.TryParseExact(text, Formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var value))
             return DateTime.SpecifyKind(value, DateTimeKind.Unspecified);
 
         throw new JsonException("Expected the time on the clock, such as 2026-11-26T14:30:00, with no offset or Z; name its zone in entryTimeZoneId.");

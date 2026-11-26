@@ -31,11 +31,13 @@ public sealed class FinalizeArrestHandler : IRequestHandler<FinalizeArrestComman
                 cancellationToken)
             ?? throw new InvalidOperationException("Arrest not found.");
 
-        // The arrest page offers Finalize only on an open arrest, to the user editing it (1.25 slice B: the page's rule).
-        if (arrest.Status != RecordStatus.Open)
-            throw new DomainException("arrest.finalize.status", "Only an open arrest can be finalized.");
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(_dbContext, arrest.AgencyId, cancellationToken);
         RecordLockRules.EnsureNotBeingEditedByAnother(arrest, _tenantProvider.GetUserId(), lockTimeout, "arrest", "finalized");
+        // The arrest page offers Finalize on an open arrest, to the user editing it (1.25 slice B: the page's rule). A
+        // closed one may be finalized too: an incident closes only once its arrests are final, and an arrest can be
+        // closed before it is, so refusing it would leave the incident unable to close.
+        if (arrest.Status is not (RecordStatus.Open or RecordStatus.Closed))
+            throw new DomainException("arrest.finalize.status", "Only an open or closed arrest can be finalized.");
 
         arrest.Finalize();
 

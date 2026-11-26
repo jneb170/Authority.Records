@@ -190,7 +190,10 @@ tighten or loosen that.
   page offers a transition or a delete only while the user edits the record, the command
   refuses it under another user's live lock (`RecordLockRules.EnsureNotBeingEditedByAnother`,
   `record.locked`): incidents' open and close, every arrest transition and delete, a
-  name's or location's delete.
+  name's or location's delete. Where the record's state leaves no lock to take (a closed
+  arrest cannot be locked) and the change cannot be undone, the command requires the
+  caller's own live lock instead (`RecordLockRules.EnsureHeldByCaller`,
+  `record.lock.required`): an arrest's archive.
 - **Soft delete is `DELETE /{id}`** (204), restore `POST /{id}/restore`, under the type's
   delete permission. A deleted incident still reads, with `isDeleted` set, because the
   incident page shows it read-only and its read model keeps it; a deleted arrest, name,
@@ -247,9 +250,14 @@ tighten or loosen that.
   the time-unknown flag. The schema transformer gives it a pattern and no `date-time` format.
 - **Name snapshots** (an arrest's arrestee as they were) are bound through
   `NameSnapshotRequest` (calendar dates) and answered masked through `ApiSnapshots`: a read
-  carries `***-**-1234`, and a save that sends that mask back keeps the stored number; a
-  mask that stands for no stored number is a 400 on `AtTimeOfName.SocialSecurityNumber`,
-  never stored.
+  carries `***-**-1234`, and a save that sends that mask back with the same arrestee keeps
+  the stored number. Any other mask goes on as it is and the validator refuses it as not an
+  SSN (400 on `AtTimeOfName.SocialSecurityNumber`), as for names. The save validator holds
+  the snapshot to the name's rules (type, lengths, SSN, height, weight, dates) and the
+  handler its picklist values and address locations to what the pickers offer.
+- **Wall-clock response fields** (`ArrestDto.arrestedAt`) are listed in
+  `RecordsApi.WallClockResponseFields`, so the document gives them the same pattern and no
+  `date-time` format: a client must not read them as an instant in its own zone.
 - **Enums** serialize as numbers today (System.Text.Json's default, for example
   `ChargeDto.NibrsMappingKind` and the duplicate `matches[].action`). Switching to strings
   changes existing responses, so it is a decision to make before the first outside
