@@ -626,3 +626,21 @@ what other decisions are needed: none block the sprint (theme pick, required che
   `web/src/components/`, told Arrests (web).
 - Owner's list: D37 (role grants), the declined findings (about 25 across twelve PRs; to
   recount exactly when asked), ruleset settings to re-enable at the end.
+- 22:39 QA rounds 5 and 6 on 2c2f2130: all pass (10,380 tests, e2e 42/41/1 skipped, crawl
+  clean; #276, #280, #271 confirmed; audit rows for every request kind). Finding: a name
+  search stores Phone in clear in the audit criteria. Ruling: redact (new Phone kind);
+  sent to Audit 22:41. Nit to Config: refusal message names the key, not the title.
+- 22:42 1.18 spec merged (#290). Routed: slot in `NameScreen.tsx` (Names web); `RecordAccess`,
+  juvenile masking never hiding an order, `protection-order.confidential` in the
+  separation rule (Permissions). Decision: the Blazor name page gets one read-only line
+  (count and most urgent status, link to `/app/names/{id}`), nothing more.
+- **22:45 Audit leak found by the 1.9 session:** identifiers inside Domain types reach the
+  trail in clear (`PropertyItemDetails.SerialNumber`, `OwnerAppliedNumber`); the coverage
+  test walks only Application types and its regex lacks Serial and Vin. **Asked Audit for a
+  small fix PR now, on master before the 03:30 deploy** (safe-by-construction walker,
+  wider regex, property requests with the 1.10 session, the phone fix, a marker test over
+  every request type). Audit to say by 02:00 if it cannot make 03:00. **At the 03:30
+  checkpoint: confirm that fix is on master before deploying, or decide.**
+- 1.9: spec #291 merging; D24 one property involvement names the vehicle
+  (`PropertyItem.VehicleId`); PR 2a next (aggregate, plates, VIN rules, permissions, module
+  `vehicles`). Vehicles will want a print and an export from Data later (its PR 5).
