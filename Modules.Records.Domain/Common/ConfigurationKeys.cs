@@ -377,6 +377,57 @@ public static class ConfigurationKeys
     /// records an amendment with a reason; "RequiresReapproval" also has the report approved again before it closes.
     /// </summary>
     public const string ReportAmendmentMode = "ReportAmendmentMode";
+
+    // ---- Prints and exports (1.7) ----
+
+    /// <summary>
+    /// The heading at the top of every printed report, e.g. "City of Example Police Department". Unset means the
+    /// agency's name. At most <see cref="MaxPrintHeaderTextLength"/> characters.
+    /// </summary>
+    public const string PrintHeaderText = "PrintHeaderText";
+
+    public const int MaxPrintHeaderTextLength = 120;
+
+    /// <summary>
+    /// The agency's handling caveat on every printed report, after the fixed <see cref="PrintInternalCopyLine"/>,
+    /// which it cannot remove. Unset means <see cref="DefaultPrintMarking"/>. Up to
+    /// <see cref="MaxPrintMarkingLength"/> characters; may be set blank to print only the fixed line. Not printed on
+    /// a citation form, which is handed to the defendant.
+    /// </summary>
+    public const string PrintMarking = "PrintMarking";
+
+    public const string DefaultPrintMarking = "Contains criminal justice information. For official use only.";
+
+    public const int MaxPrintMarkingLength = 200;
+
+    /// <summary>
+    /// Printed first in the marking of every internal print. A print in 1.7 is an internal copy for the agency,
+    /// prosecutors, courts and other criminal justice agencies; a public release is a different operation (1.19).
+    /// </summary>
+    public const string PrintInternalCopyLine = "Internal copy. Not a public release.";
+
+    /// <summary>
+    /// The incident report sections ticked by default when printing: a comma-separated list of
+    /// <see cref="PrintSections.Incident"/> codes, or "none". Unset or invalid means all of them.
+    /// </summary>
+    public const string IncidentPrintSections = "IncidentPrintSections";
+
+    /// <summary>As <see cref="IncidentPrintSections"/>, for the arrest report (<see cref="PrintSections.Arrest"/>).</summary>
+    public const string ArrestPrintSections = "ArrestPrintSections";
+
+    /// <summary>As <see cref="IncidentPrintSections"/>, for the case report (<see cref="PrintSections.CaseReport"/>).</summary>
+    public const string CasePrintSections = "CasePrintSections";
+
+    /// <summary>
+    /// The most rows one CSV export may hold. A filter that matches more is refused, and the refusal logged; the
+    /// file is never cut short. A whole number from <see cref="MinExportMaxRows"/> to <see cref="MaxExportMaxRows"/>;
+    /// defaults to <see cref="DefaultExportMaxRows"/> when unset or unparsable.
+    /// </summary>
+    public const string ExportMaxRows = "ExportMaxRows";
+
+    public const int DefaultExportMaxRows = 10_000;
+    public const int MinExportMaxRows = 100;
+    public const int MaxExportMaxRows = 50_000;
 }
 
 /// <summary>Values for <see cref="ConfigurationKeys.CaseIntakeMode"/>.</summary>

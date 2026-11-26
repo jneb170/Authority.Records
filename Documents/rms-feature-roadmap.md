@@ -207,7 +207,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.6D | PostgreSQL for production and the demo, replacing SQLite and SQL Server | 1 | M | 5 | SQLite in the demo; SQL Server supported |
 | 1.6I | AWS platform as code, with development and production settings, deployed to development | 1 | L | 5 | Single Lightsail instance |
 | 1.6 | Production readiness for real criminal justice information, and the CJIS evidence package | 1 | L | 5 | Demo hosting |
-| 1.7 | Report prints and general data export | 1 | M | 4 | Citation and name prints only |
+| 1.7 | Report prints and general data export | 1 | M | 4 | In progress: output log, print and export permissions, settings (spec `Documents/specs/1.7-prints-and-export.md`) |
 | 1.8 | Attachments on any record | 1 | M | 4 | Mugshots only |
 | 1.9 | Vehicle index | 1 | L | 5 | Planned, master indices phase 4 |
 | 1.10 | Property index, with the NIBRS property segment | 1 | L | 5 | Planned, master indices phase 5 |
@@ -482,7 +482,7 @@ restart.
 
 ### 1.4 Complete audit
 
-Effort M · Value 5 · Status: changes and prosecutor filing-packet exports audited; views, searches, prints, sign-ins and other exports not · Depends on: none
+Effort M · Value 5 · Status: being built (`Documents/specs/1.4-complete-audit.md`); changes, prosecutor filing-packet exports and a citation's court appearance and earlier-hearing demand audited; views, searches, prints, sign-ins and other exports not · Depends on: none
 
 **Why.** CJIS requires audit of access, not just change. Mark43 now markets in-app CJIS
 audit logs.
@@ -490,9 +490,9 @@ audit logs.
 **Scope.**
 - Audit record views (at least for restricted and person records), searches with their
   criteria, exports, prints, sign-in success and failure, and permission changes.
-- Audit changes to a citation's offense details, which raise no domain event today: the
-  court appearance time, and the earlier-hearing demand that waives the minimum days to
-  appearance (#219).
+- Audit changes to a citation's offense details: the court appearance time, and the
+  earlier-hearing demand that waives the minimum days to appearance (#219). Done:
+  `CitationCourtAppearanceChangedDomainEvent`.
 - Make audit tamper-evident (for example a hash chain), and alert if audit writing fails.
 - Set a stated audit retention, and keep cleanup jobs away from audit tables.
 - An audit search screen for the agency's security officer, filtered by user, record and
@@ -635,7 +635,7 @@ CJIS Systems Agency auditor.
 
 ### 1.7 Report prints and general data export
 
-Effort M · Value 4 · Status: Texas citation PDF and a name print · Depends on: before go-live, 1.3, 1.4
+Effort M · Value 4 · Status: in progress (`Documents/specs/1.7-prints-and-export.md`): the output log (`RecordOutput`), `records.print` and `records.export`, the print and export settings and the logo store are built; exports, prints, API and screens follow · Depends on: before go-live, 1.3, 1.4
 
 **Scope.** A printable, paginated PDF for incidents (front page, persons, offenses,
 narratives), arrests and cases; CSV export of any list view; every print and export audited

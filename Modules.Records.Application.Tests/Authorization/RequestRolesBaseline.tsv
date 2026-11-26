@@ -254,3 +254,6 @@ Modules.Records.Application.Incidents.Review.Commands.ReturnIncidentReportComman
 Modules.Records.Application.Incidents.Review.Queries.GetIncidentReviewQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
 Modules.Records.Application.Incidents.Review.Queries.GetReportsAwaitingReviewQuery	Admin,Supervisor
 Modules.Records.Application.Incidents.Review.Queries.GetReportsReturnedToMeQuery	Admin,Investigator,Officer,Records,Supervisor
+Modules.Records.Application.Printing.Commands.SetAgencyPrintLogoCommand	Admin
+Modules.Records.Application.Printing.Commands.RemoveAgencyPrintLogoCommand	Admin
+Modules.Records.Application.Printing.Commands.GetAgencyPrintLogoQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor

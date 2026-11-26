@@ -221,12 +221,33 @@ internal static class AuditLogEntryFactory
                     "Returned to the author with comments.");
         }
 
+        // The court appearance and the earlier-hearing demand live on the offense details, which raise no events of
+        // their own (#219): the message names the old and new values of both, so the log alone shows how the appearance
+        // time and the demand changed. The other offense details (the court location among them) are not covered.
+        if (domainEvent is CitationCourtAppearanceChangedDomainEvent appearance)
+        {
+            return new AuditLogMetadata("Information", "Citation", "CourtAppearanceChanged",
+                Truncate(DescribeCourtAppearanceChange(appearance), AuditMessageMaxLength));
+        }
+
         // Settings changes name the key and both values, e.g. TimeZoneId (#125).
         if (domainEvent is AgencyConfigurationSetDomainEvent set)
         {
             return set.PreviousValue is null
                 ? new AuditLogMetadata("Information", "Configuration", "Created", $"Configuration {set.Key} set to \"{set.Value}\".")
                 : new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} changed from \"{set.PreviousValue}\" to \"{set.Value}\".");
+        }
+
+        // A print or export of records (1.7): what, how, and the output number printed on the paper.
+        if (domainEvent is RecordOutputRecordedDomainEvent output)
+            return DescribeOutput(output);
+
+        if (domainEvent is AgencyPrintLogoChangedDomainEvent logo)
+        {
+            return logo.Removed
+                ? new AuditLogMetadata("Warning", "Configuration", "PrintLogoRemoved", "Print logo removed.")
+                : new AuditLogMetadata("Warning", "Configuration", "PrintLogoSet",
+                    $"Print logo set ({(logo.ContentType == "image/png" ? "PNG" : "JPEG")}, {(logo.SizeBytes + 1023) / 1024} KB).");
         }
 
         // A role change names what was added and removed, so the log alone shows who gave which powers (1.3).
@@ -441,6 +462,59 @@ internal static class AuditLogEntryFactory
             eventName);
     }
 
+    /// <summary>
+    /// "Court appearance changed from 2026-12-01 09:00 to 2026-12-08 09:00." and, when the demand changed,
+    /// "Defendant demanded an earlier hearing (minimum days to appearance waived)." or that it is no longer recorded.
+    /// "No longer recorded" rather than "withdrawn": it may also be dropped because the offense details were cleared, or
+    /// because the agency's state no longer lets the demand waive the minimum, and nobody withdrew it. The times are the
+    /// wall-clock times as entered, so they are written as stored, never converted, with the abbreviation of the zone
+    /// they are read in ("CST", "CDT"; time-handling decision, display rule 5). A time the zone does not resolve to one
+    /// offset (the repeated or skipped hour) names the zone instead.
+    /// </summary>
+    internal static string DescribeCourtAppearanceChange(CitationCourtAppearanceChangedDomainEvent change)
+    {
+        var parts = new List<string>(2);
+        var zone = AgencyTimeZone.TryFind(change.CourtAppearanceTimeZoneId, out var found) ? found : null;
+        // The old time in the zone it was read in, which a save that moved the zone leaves behind; with no zone known
+        // for it, the old time is shown as stored rather than in a zone it was never in.
+        var previousZone = AgencyTimeZone.TryFind(change.PreviousCourtAppearanceTimeZoneId, out var foundPrevious)
+            ? foundPrevious
+            : null;
+
+        if (change.PreviousAppearance != change.Appearance)
+        {
+            parts.Add((change.PreviousAppearance, change.Appearance) switch
+            {
+                (null, { } set) => $"Court appearance set to {FormatAppearance(set, zone)}.",
+                ({ } was, null) => $"Court appearance removed (was {FormatAppearance(was, previousZone)}).",
+                ({ } was, { } now) => $"Court appearance changed from {FormatAppearance(was, previousZone)} to {FormatAppearance(now, zone)}.",
+                _ => "Court appearance changed.",
+            });
+        }
+
+        if (change.PreviousDemandedEarlierHearing != change.DemandedEarlierHearing)
+        {
+            parts.Add(change.DemandedEarlierHearing
+                ? "Defendant demanded an earlier hearing (minimum days to appearance waived)."
+                : "Defendant's demand for an earlier hearing no longer recorded (minimum days to appearance apply).");
+        }
+
+        return parts.Count == 0 ? "Court appearance unchanged." : string.Join(" ", parts);
+    }
+
+    internal static string FormatAppearance(DateTime wallClock, TimeZoneInfo? zone)
+    {
+        var text = wallClock.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        if (zone is null)
+            return text;
+
+        var local = DateTime.SpecifyKind(wallClock, DateTimeKind.Unspecified);
+        if (zone.IsAmbiguousTime(local) || zone.IsInvalidTime(local))
+            return $"{text} ({AgencyTimeZone.IanaId(zone)})";
+
+        return $"{text} {AgencyTimeZone.Abbreviation(zone.IsDaylightSavingTime(local), zone.GetUtcOffset(local), zone)}";
+    }
+
     private static object? ReadProperty(object target, string propertyName) =>
         target.GetType().GetProperty(propertyName)?.GetValue(target);
 
@@ -466,6 +540,38 @@ internal static class AuditLogEntryFactory
             ["SoftDeleted"] = ("SoftDeleted", "soft deleted", "Warning"),
             ["Restored"] = ("Restored", "restored", "Information")
         };
+
+    /// <summary>
+    /// "Incident report (record 12) printed (PDF; front, persons, narratives) for Harris County DA. Output P-2026-000045."
+    /// or "Incident list exported (CSV, 214 rows, 3 juvenile rows withheld; status Open). Output P-2026-000046."
+    /// A refused export is a warning. Cut to the column, since the filter description and recipient are free-ish text.
+    /// </summary>
+    private static AuditLogMetadata DescribeOutput(RecordOutputRecordedDomainEvent e)
+    {
+        var label = RecordOutputs.Label(e.OutputType);
+        var format = RecordOutputs.FormatLabel(e.Format);
+        var number = RecordOutputs.FormatNumber(e.Year, e.Number);
+
+        if (e.Kind == RecordOutputs.Print)
+        {
+            var subject = e.SubjectRecordNumber is { } n ? $" (record {n})" : "";
+            var sections = string.IsNullOrEmpty(e.Sections) ? "" : "; " + e.Sections.Replace(",", ", ", StringComparison.Ordinal);
+            var recipient = string.IsNullOrEmpty(e.Recipient) ? "" : $" for {e.Recipient}";
+            return new AuditLogMetadata("Information", e.SubjectRecordType ?? "Record", "Printed",
+                Truncate($"{label}{subject} printed ({format}{sections}){recipient}. Output {number}.", AuditMessageMaxLength));
+        }
+
+        var filter = string.IsNullOrEmpty(e.FilterDescription) ? "" : "; " + e.FilterDescription;
+        if (e.Outcome == RecordOutputs.Refused)
+        {
+            return new AuditLogMetadata("Warning", "Export", "ExportRefused",
+                Truncate($"{label} export refused: {e.RowCount} rows is over the agency's limit ({format}{filter}). Output {number}.", AuditMessageMaxLength));
+        }
+
+        var withheld = e.WithheldCount is > 0 ? $", {e.WithheldCount} juvenile rows withheld" : "";
+        return new AuditLogMetadata("Information", "Export", "Exported",
+            Truncate($"{label} exported ({format}, {e.RowCount} rows{withheld}{filter}). Output {number}.", AuditMessageMaxLength));
+    }
 
     private sealed record AuditLogMetadata(
         string Severity,

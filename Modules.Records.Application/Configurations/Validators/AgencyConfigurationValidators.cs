@@ -191,7 +191,37 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
                     context.AddFailure($"IncidentRequiredFields: {error}");
             })
             .When(x => x.Key == ConfigurationKeys.IncidentRequiredFields);
+
+        // ---- Prints and exports (1.7) ----
+
+        RuleFor(x => x.Value)
+            .Must(v => !string.IsNullOrWhiteSpace(v) && v.Trim().Length <= ConfigurationKeys.MaxPrintHeaderTextLength)
+            .When(x => x.Key == ConfigurationKeys.PrintHeaderText)
+            .WithMessage($"PrintHeaderText is the heading printed on every report, from 1 to {ConfigurationKeys.MaxPrintHeaderTextLength} characters. Delete the setting to print the agency's name.");
+
+        RuleFor(x => x.Value)
+            .Must(v => v is not null && v.Trim().Length <= ConfigurationKeys.MaxPrintMarkingLength)
+            .When(x => x.Key == ConfigurationKeys.PrintMarking)
+            .WithMessage($"PrintMarking is printed after \"{ConfigurationKeys.PrintInternalCopyLine}\" on every report, at most {ConfigurationKeys.MaxPrintMarkingLength} characters. Leave it blank to print only that line.");
+
+        AddSectionsRule(ConfigurationKeys.IncidentPrintSections, PrintSections.Incident);
+        AddSectionsRule(ConfigurationKeys.ArrestPrintSections, PrintSections.Arrest);
+        AddSectionsRule(ConfigurationKeys.CasePrintSections, PrintSections.CaseReport);
+
+        RuleFor(x => x.Value)
+            .Must(v => int.TryParse(v?.Trim(), out var rows) && rows is >= ConfigurationKeys.MinExportMaxRows and <= ConfigurationKeys.MaxExportMaxRows)
+            .When(x => x.Key == ConfigurationKeys.ExportMaxRows)
+            .WithMessage($"ExportMaxRows must be a whole number of rows between {ConfigurationKeys.MinExportMaxRows:N0} and {ConfigurationKeys.MaxExportMaxRows:N0}.");
     }
+
+    private void AddSectionsRule(string key, IReadOnlyList<string> allowed) =>
+        RuleFor(x => x.Value)
+            .Custom((v, context) =>
+            {
+                if (!PrintSections.TryParse(v, allowed, out _, out var error))
+                    context.AddFailure($"{key}: {error}");
+            })
+            .When(x => x.Key == key);
 
     /// <summary>
     /// An IANA id, or a Windows id the handler can convert to one (the setting is stored as IANA only,
