@@ -5,6 +5,7 @@ using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
 using Modules.Records.Application.ProtectionOrders;
 using Modules.Records.Application.ProtectionOrders.Commands;
 using Modules.Records.Application.ProtectionOrders.Queries;
+using Modules.Records.Application.Common.Paging;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
@@ -33,10 +34,10 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
     private static DateOnly AgencyToday() =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, AgencyTimeZone.FromConfigValue(null)));
 
-    private async Task<Guid> OptionIdAsync(Func<ProtectionOrderOptionsDto, IReadOnlyList<ProtectionOrderOptionDto>> list, string value)
+    private async Task<long> NameNumberAsync(Guid nameId)
     {
-        var options = await Send(new GetProtectionOrderOptionsQuery());
-        return list(options).Single(o => o.Value == value).Id;
+        await using var db = CreateDb();
+        return await db.Names.Where(n => n.Id == nameId).Select(n => n.RecordNumber).SingleAsync();
     }
 
     private async Task<ProtectionOrderDetails> DetailsAsync(Guid restrained, Guid victim, string typeValue = TexasProtectionOrderTypes.EmergencyProtection)
@@ -130,8 +131,8 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         Assert.True(seenByOfficer.HasConfidentialDetails);
         Assert.True(seenByOfficer.Places.Single().HasDescription);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetProtectionOrderConfidentialDetailsQuery(created.Id)));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new UpdateProtectionOrderCommand(created.Id,
-            await DetailsAsync(restrained, victim))));
+        var officerEdit = await DetailsAsync(restrained, victim);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new UpdateProtectionOrderCommand(created.Id, officerEdit)));
 
         // A supervisor (write, not confidential) corrects the court; the details stay.
         ActWith(Supervisor);
@@ -171,8 +172,13 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetProtectionOrdersPageQuery()));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetProtectionOrdersForNameQuery(victim)));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetProtectionOrderByIdQuery(created.Id)));
-        var preview = await Send(new GetNameMergePreviewQuery(victim, restrained));
+        var preview = (await Send(new GetNameMergePreviewQuery(await NameNumberAsync(victim), await NameNumberAsync(restrained))))!;
         Assert.Null(preview.First.ProtectionOrders);
+        Assert.Null(preview.Second.ProtectionOrders);
+
+        ActWith(RecordsClerk);
+        preview = (await Send(new GetNameMergePreviewQuery(await NameNumberAsync(victim), await NameNumberAsync(restrained))))!;
+        Assert.Equal(1, preview.First.ProtectionOrders);
     }
 
     [Fact]
@@ -199,13 +205,21 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         await using (var db = CreateDb())
         {
             db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyB, ConfigurationKeys.AgencyState, "OK"));
-            db.PicklistItems.Add(new PicklistItem(JurisdictionId, AgencyB, PicklistTypes.ProtectionOrderType,
-                TexasProtectionOrderTypes.ProtectiveOrder, "Protective order (Family Code ch. 85)", 99));
             await db.SaveChangesAsync();
         }
 
         ActAs(UserB, AgencyB);
         ActWith(RecordsClerk);
+        await Send(new GetProtectionOrderOptionsQuery()); // seeds the generic lists
+
+        // An item marked for Texas that reached the agency anyway (an import, a state change) is never offered.
+        await using (var db = CreateDb())
+        {
+            db.PicklistItems.Add(new PicklistItem(JurisdictionId, AgencyB, PicklistTypes.ProtectionOrderType,
+                TexasProtectionOrderTypes.ProtectiveOrder, "Protective order (Family Code ch. 85)", 99));
+            await db.SaveChangesAsync();
+        }
+
         var options = await Send(new GetProtectionOrderOptionsQuery());
         Assert.DoesNotContain(options.Types, t => t.Value.StartsWith("TX:", StringComparison.Ordinal));
         Assert.DoesNotContain(options.Conditions, c => c.Value.StartsWith("TX:", StringComparison.Ordinal));
@@ -234,7 +248,7 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         var epoType = options.Types.Single(t => t.Value == TexasProtectionOrderTypes.EmergencyProtection).Id;
         var movableType = options.Types.Single(t => t.Value == TexasProtectionOrderTypes.ProtectiveOrder).Id;
         var today = AgencyToday();
-        var expected = new Dictionary<Guid, ProtectionOrderStatus>();
+        var expected = new Dictionary<Guid, (ProtectionOrderStatus Status, ProtectionOrderStatusFacts Facts)>();
         var restrained = await CreateNameAsync("Roe", "Filter");
         var victim = await CreateNameAsync("Doe", "Filter");
 
@@ -246,33 +260,35 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
                     ((string)row[0], (DateOnly)row[1], (ProtectionOrderExpiryKind)row[2], (DateOnly?)row[3], (DateOnly?)row[4], (bool)row[5], (ProtectionOrderStatus)row[6]);
                 if (terminatedOn is not null)
                     continue; // terminations come with the order's history (PR 3)
-                var issuedOn = new[] { effectiveOn, expiresOn?.AddDays(-1) ?? effectiveOn }.Min();
+                var issuedOn = new[] { effectiveOn, today, expiresOn?.AddDays(-1) ?? today }.Min();
                 var order = new ProtectionOrderFactory().Create(JurisdictionId, AgencyA, new ProtectionOrderDetails
                 {
                     TypeId = movable ? movableType : epoType,
                     IssuingCourtName = name,
                     IssuedOn = issuedOn,
                     EffectiveOn = effectiveOn,
-                    ReceivedOn = issuedOn > today ? today : issuedOn,
+                    ReceivedOn = issuedOn,
                     Parties = [new(null, ProtectionOrderPartyRole.Restrained, restrained), new(null, ProtectionOrderPartyRole.Protected, victim)],
                 }, new ProtectionOrderExpiry(kind, expiresOn), today, UserA);
                 db.ProtectionOrders.Add(order);
-                expected[order.Id] = status;
+                expected[order.Id] = (status, new ProtectionOrderStatusFacts(effectiveOn, kind, expiresOn, null, movable));
             }
             await db.SaveChangesAsync();
         }
 
+        Assert.True(expected.Count >= 10);
         foreach (var filter in Enum.GetValues<ProtectionOrderStatusFilter>())
         {
-            var page = await Send(new GetProtectionOrdersPageQuery(Statuses: [filter], PageSize: 200));
+            var page = await Send(new GetProtectionOrdersPageQuery(Statuses: [filter], PageSize: ListPaging.MaxPageSize));
             var want = expected.Where(e => filter switch
             {
-                ProtectionOrderStatusFilter.InForce => ProtectionOrderStatusRules.IsInForce(e.Value),
-                ProtectionOrderStatusFilter.ExpiringSoon => false, // none of the cases is within the window but in effect
-                _ => e.Value.ToString() == filter.ToString(),
+                ProtectionOrderStatusFilter.InForce => ProtectionOrderStatusRules.IsInForce(e.Value.Status),
+                ProtectionOrderStatusFilter.ExpiringSoon => ProtectionOrderStatusRules.IsExpiringSoon(
+                    e.Value.Facts, today, ProtectionOrderStatusRules.DefaultExpiringSoonDays),
+                _ => e.Value.Status.ToString() == filter.ToString(),
             }).Select(e => e.Key).Order().ToList();
-            Assert.True(want.SequenceEqual(page.Items.Select(i => i.Id).Where(expected.ContainsKey).Order()), $"Filter {filter}");
-            Assert.All(page.Items.Where(i => expected.ContainsKey(i.Id)), i => Assert.Equal(expected[i.Id], i.Status));
+            Assert.True(want.SequenceEqual(page.Items.Select(i => i.Id).Order()), $"Filter {filter}");
+            Assert.All(page.Items, i => Assert.Equal(expected[i.Id].Status, i.Status));
         }
     }
 
@@ -368,5 +384,32 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         ActWith(RecordsClerk);
         await Send(new ReleaseProtectionOrderLockCommand(created.Id));
         Assert.False((await Send(new GetProtectionOrderByIdQuery(created.Id)))!.IsLocked);
+    }
+
+    [Fact]
+    public async Task A_save_over_a_newer_version_is_refused_and_the_confidential_details_do_not_move_it()
+    {
+        var restrained = await CreateNameAsync("Roe", "Version");
+        var victim = await CreateNameAsync("Doe", "Version");
+        var created = await CreateOrderAsync(restrained, victim);
+        ActWith(RecordsClerk);
+        var read = (await Send(new GetProtectionOrderByIdQuery(created.Id)))!;
+        Assert.NotEqual(Guid.Empty, read.Version);
+
+        await AddConfidentialDetailsAsync(created.Id);
+        Assert.Equal(read.Version, (await Send(new GetProtectionOrderByIdQuery(created.Id)))!.Version);
+
+        // A party change alone (another table) moves the version.
+        var edit = await DetailsAsync(restrained, victim) with
+        {
+            Parties = read.Parties.Select(p => new ProtectionOrderPartyInput(p.Id, p.Role, p.NameId, p.Role == ProtectionOrderPartyRole.Protected ? "J. Doe" : null, p.RelationshipId)).ToList(),
+            Places = read.Places.Select(p => new ProtectionOrderPlaceInput(p.Id, p.Kind, p.MinimumDistance, p.DistanceUnit)).ToList(),
+        };
+        await Send(new UpdateProtectionOrderCommand(created.Id, edit, read.Version));
+        var after = (await Send(new GetProtectionOrderByIdQuery(created.Id)))!;
+        Assert.NotEqual(read.Version, after.Version);
+
+        var stale = await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(new UpdateProtectionOrderCommand(created.Id, edit, read.Version)));
+        Assert.Contains("protection order", stale.Message);
     }
 }

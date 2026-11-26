@@ -51,6 +51,7 @@ public sealed class UpdateProtectionOrderHandler : IRequestHandler<UpdateProtect
     public async Task<IReadOnlyList<ProtectionOrderAdvisoryDto>> Handle(UpdateProtectionOrderCommand request, CancellationToken cancellationToken)
     {
         var order = await ProtectionOrderRules.FindAsync(_db, request.ProtectionOrderId, cancellationToken);
+        order.EnsureVersion(request.ExpectedVersion, "protection order");
         var agency = await ProtectionOrderAgency.ReadAsync(_db, order.AgencyId, cancellationToken);
         var (details, typeValue) = await ProtectionOrderRules.ResolveAsync(_db, _tenant, agency, request.Details, order, cancellationToken);
 

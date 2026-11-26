@@ -5634,6 +5634,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
+                    b.Property<Guid>("ContentVersion")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("CourtCaseNumber")
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");

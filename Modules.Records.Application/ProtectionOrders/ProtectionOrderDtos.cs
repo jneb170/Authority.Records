@@ -41,7 +41,8 @@ public sealed record ProtectionOrderDto(
     bool RestrainedPersonIsJuvenile,
     bool IsLocked,
     Guid? LockedByUserId,
-    DateTime? CreatedAtUtc) : IAuditSubject
+    DateTime? CreatedAtUtc,
+    Guid Version) : IAuditSubject
 {
     public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.ProtectionOrder, Id);
 }

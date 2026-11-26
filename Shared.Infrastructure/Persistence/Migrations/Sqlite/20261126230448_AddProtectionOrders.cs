@@ -53,7 +53,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     RowVersion = table.Column<byte[]>(type: "BLOB", nullable: false),
                     Status = table.Column<int>(type: "INTEGER", nullable: false),
                     LockedByUserId = table.Column<Guid>(type: "TEXT", nullable: true),
-                    LockedAtUtc = table.Column<DateTime>(type: "TEXT", nullable: true)
+                    LockedAtUtc = table.Column<DateTime>(type: "TEXT", nullable: true),
+                    ContentVersion = table.Column<Guid>(type: "TEXT", nullable: false)
                 },
                 constraints: table =>
                 {

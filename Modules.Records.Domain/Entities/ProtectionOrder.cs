@@ -234,13 +234,20 @@ public sealed class ProtectionOrder : LockableAggregateRoot<ProtectionOrder>, IM
         var changed = ChangedFields(before, Snapshot());
 
         if (changed.Count > 0)
+        {
+            // The parties, conditions and places live in other tables, so the persistence layer does not see them
+            // change the order's own row (#278).
+            MarkContentChanged();
             AddDomainEvent(new ProtectionOrderDetailsUpdatedDomainEvent(Id, changed, context.UserId));
+        }
         return changed;
     }
 
     /// <summary>
     /// Writes the protected people's contact details and the places' descriptions (D11). Every protected party and
-    /// place of the order is replaced: one not named in the request is cleared. Names the changed fields only.
+    /// place of the order is replaced: one not named in the request is cleared. Names the changed fields only. It does
+    /// not move the order's version: these details are saved apart from the order, under the same lock, by people a
+    /// supervisor's edit of the order never touches (D11, D22).
     /// </summary>
     public IReadOnlyList<string> UpdateConfidentialDetails(
         IReadOnlyList<ProtectedContactInput> contacts,

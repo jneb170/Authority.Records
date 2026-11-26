@@ -54,7 +54,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     RowVersion = table.Column<byte[]>(type: "varbinary(max)", nullable: false),
                     Status = table.Column<int>(type: "int", nullable: false),
                     LockedByUserId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
-                    LockedAtUtc = table.Column<DateTime>(type: "datetime2", nullable: true)
+                    LockedAtUtc = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    ContentVersion = table.Column<Guid>(type: "uniqueidentifier", nullable: false)
                 },
                 constraints: table =>
                 {

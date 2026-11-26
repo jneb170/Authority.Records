@@ -31,7 +31,9 @@ public sealed record CreateProtectionOrderResult(Guid Id, long RecordNumber, IRe
 [Audited(AuditKind.Change, Subject = AuditSubjects.ProtectionOrder, SubjectKey = nameof(ProtectionOrderId))]
 public sealed record UpdateProtectionOrderCommand(
     Guid ProtectionOrderId,
-    [property: AuditRedact(AuditMask.Omit)] ProtectionOrderDetails Details) : IRequest<IReadOnlyList<ProtectionOrderAdvisoryDto>>
+    [property: AuditRedact(AuditMask.Omit)] ProtectionOrderDetails Details,
+    // The order's version the screen read when its edit began (#278); a save over a newer one is refused. Null: not checked.
+    Guid? ExpectedVersion = null) : IRequest<IReadOnlyList<ProtectionOrderAdvisoryDto>>
 {
     public override string ToString() => $"{nameof(UpdateProtectionOrderCommand)} {{ ProtectionOrderId = {ProtectionOrderId} }}";
 }

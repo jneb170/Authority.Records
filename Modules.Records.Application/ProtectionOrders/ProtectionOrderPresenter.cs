@@ -126,7 +126,8 @@ internal sealed class ProtectionOrderPresenter
             order.RestrainedPersonIsJuvenile,
             order.IsLocked,
             order.LockedByUserId,
-            order.CreatedAt);
+            order.CreatedAt,
+            order.ContentVersion);
     }
 
     public ProtectionOrderListItemDto ToListItem(ProtectionOrder order)

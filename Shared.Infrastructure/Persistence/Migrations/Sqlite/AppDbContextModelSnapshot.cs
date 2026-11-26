@@ -5649,6 +5649,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .HasMaxLength(20)
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid>("ContentVersion")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("CourtCaseNumber")
                         .HasMaxLength(50)
                         .HasColumnType("TEXT");
