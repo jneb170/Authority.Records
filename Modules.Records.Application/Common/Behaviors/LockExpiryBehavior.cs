@@ -58,6 +58,7 @@ public sealed class LockExpiryBehavior<TRequest, TResponse>(IServiceProvider ser
             PagedResult<NameDto> p => await resolver.ApplyAsync(p, cancellationToken),
             PagedResult<LocationDto> p => await resolver.ApplyAsync(p, cancellationToken),
             PagedResult<NarrativeDto> p => await resolver.ApplyAsync(p, cancellationToken),
+            PagedResult<PropertyItemListItemDto> p => await resolver.ApplyAsync(p, cancellationToken),
             _ => response,
         };
 

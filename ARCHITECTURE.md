@@ -133,6 +133,14 @@ Entity
 #### `Name`, `Location` and `Narrative`
 - Master-index aggregates shared across an agency's reports. Each inherits `LockableAggregateRoot<T>`, so each is edited under the same pessimistic lock as an incident. `Narrative` is attached to a record through `NarrativeLink`.
 
+#### `PropertyItem` (Master Property Index, roadmap 1.10)
+- One row per identifiable item of property, shared by the agencies of a jurisdiction like `Name` and `Location` (`IMultiTenant`, not agency-owned); `AgencyId` is the entering agency. Specification: `Documents/specs/1.10-property-index.md`.
+- Holds codes, not picklist ids, because each agency has its own picklists: the NIBRS property description (DE 15, checked against `NibrsCodes.PropertyDescription`) and the NCIC article type, gun type and gun make (checked, when entered or changed, against the acting user's agency's loaded NCIC table). Serial and owner-applied numbers are kept as marked and normalised (`PropertyNumbers`: upper case, letters and digits), with the serial's state `Known`, `None` or `Unknown`. Firearm fields only on description 13.
+- An item that cannot be told apart (`IsIdentifiable = false`: cash, loose drugs) is the entering agency's only: a query filter named `Agency` on `PropertyItem` and `PropertyItemReadModel` hides it from other agencies, and its audit entries carry its agency.
+- Matching (`Matching/PropertyMatcher.cs`) is by serial (with or without the same make, a gun make code conflict, characters often misread) and owner-applied number; numbers under four characters never match. Creating an item returns its cross-references; under the agency's `PropertyDuplicateMatch` setting (`Advise`, `Confirm` default, `RequireReason`) a strong candidate stops the create until reviewed, and the override is audited by evidence code. Cross-references are computed on read, never stored.
+- What another agency sees: the item's own fields, not who entered or changed it (`PropertyItemDto.EnteredByYourAgency`). Events carry ids and changed field names only.
+- Draft-only and lockable like a location (`LockedByAgencyId`, take-over, lock cleanup). Read model `PropertyItemReadModel` is copied whole from the aggregate on every event and rebuilt by `RebuildReadModelsHandler` for every agency. Property on reports (involvements) follows in the item's next PR.
+
 #### `Charge`
 - Reference-data aggregate used by incidents, arrests, and citations through explicit link records.
 - Tracks charge catalog fields such as `OffenseName`, `UcrCode`, `ChargeLevel`, `IsCitationEligible`, and activation state.
