@@ -19,8 +19,9 @@ public sealed record IncidentCloseContext(
 /// <summary>
 /// Which linked record types the user closing an incident can read (roadmap 1.3: a module the agency switched off, or
 /// a read permission the user's roles lack). The checks still count every linked record, because closing finalises
-/// the report whoever closes it; a record type the closer cannot read is then named by neither its type nor a count
-/// (<see cref="WithheldLinkedRecords"/>), so the refusal does not tell them such records exist.
+/// the report whoever closes it. While the closer cannot read a linked type, no unfinished linked record is named by its
+/// type or a count, the readable type's included (<see cref="WithheldLinkedRecords"/>, once), so the refusal tells them
+/// neither that the unreadable records exist nor, by elimination, which type it is about.
 /// </summary>
 public sealed record IncidentCloseReader(bool CanReadArrests, bool CanReadCitations)
 {

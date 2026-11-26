@@ -27,7 +27,8 @@ public sealed class IncidentCloseDomainService
 
     /// <summary>
     /// Refuses the close while a linked arrest or citation is unfinished. Every linked record counts, whatever
-    /// <paramref name="reader"/> can read; a type the closer cannot read is reported without its type or a count.
+    /// <paramref name="reader"/> can read; while the closer cannot read a linked type, the refusal names no type and no
+    /// count, the readable type's included.
     /// </summary>
     public async Task ValidateCanCloseAsync(
         Incident incident,
