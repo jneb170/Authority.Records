@@ -188,6 +188,48 @@ tighten or loosen that.
   release; the 409 then carries `takenOver` (who, `takenAt` in UTC, the reason they gave)
   from `GetLockTakeoverNoticeQuery`, which answers only the user the lock was taken from.
 
+## Record versions (optimistic concurrency)
+
+The lock keeps two users apart while both hold it; a version catches what it cannot: a
+save from a client whose lock lapsed and was taken again, after someone else saved in
+between (1.25 PR 5).
+
+- **Every record answer carries `version`** (incidents, arrests, names, locations,
+  narratives; citations from slice C): a list item, a read, a create, a save, a
+  transition. It is opaque (a GUID today). `RecordVersionBehavior` reads it from the record
+  itself (`LockableAggregateRoot.ContentVersion`), not from its read model, so a projection
+  or a rebuild can never hand a client a version that refuses its own save. Add a new
+  record DTO's shapes (alone, a list, a page) to that behavior.
+- **Every record save takes `expectedVersion`** in its body (not `If-Match`: a list item
+  carries its version too, and no header could): the `version` the client read. The
+  command checks it once the lock is checked (`EnsureVersion`), and a save over a newer
+  one is the 409 `concurrency` (`RecordVersionConflictException`), the answer a conflict
+  the database reports gets. Left out it is not checked: optional until every client
+  sends it, then required (a final step of 1.25).
+- **What moves it.** `AppDbContext` gives a record a new version when it is added or a
+  column of its own row changes, except the lock columns, the audit stamps and the
+  concurrency tokens (`AuditInterceptor.LockColumns`, `.ConcurrencyColumns`), and the
+  columns the record says are saved separately (`IContentVersioned.IsSavedSeparately`: an
+  incident's NIBRS administrative segment, cargo theft and exceptional clearance, which the
+  NIBRS section saves by its own commands and the incident save never writes). A save
+  handler that changes what the record keeps in other tables calls `MarkContentChanged`
+  only when it changed something there (an incident's charges; an arrest's incident links,
+  charges and snapshot). A bulk `ExecuteUpdate` of a record's content columns sets
+  `ContentVersion` itself (`ConvertLegacyDescriptorCodesHandler`); one that writes only
+  derived or lock columns does not. Lock steps (acquire, renew, release, take over),
+  read-model rebuilds and event replays never move it; `RecordVersionApiTests` proves each.
+- **What does not.** Rows a screen saves by their own commands, not with the record (a
+  name's profile items, an incident's NIBRS offense, victim and offender segments), do not
+  move the record's version, so a screen that saves one mid-edit does not collide with
+  itself; they have no version of their own yet. A command that writes the record's own
+  columns does move it: a description recorded in a name's profile panel changes the
+  name's current descriptors, which the name's save also writes.
+- **Blazor pages** keep the version the edit began with (`_editVersion`, set when Modify
+  fills the form and after each of the page's own saves and transitions), not the one the
+  last reload brought, so a second Save after a 409 is refused again instead of
+  overwriting. A page that changes the record itself mid-edit (the name's profile
+  descriptors) moves its edit version on only when nothing else had moved it first.
+
 ## Record lifecycle, deletes and lookups by number
 
 - **Transitions are `POST /{id}/{transition}`** (`open`, `close`, `archive`, `void`,

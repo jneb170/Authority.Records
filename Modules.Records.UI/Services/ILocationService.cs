@@ -47,7 +47,9 @@ public interface ILocationService
         string? coordinates     = null,
         string? commonPlaceName = null,
         string? comments        = null,
-        string? address         = null);
+        string? address         = null,
+        // 1.25 PR 5: the version the page loaded the record with; a save over a newer one is refused.
+        Guid? expectedVersion = null);
     Task AcquireLockAsync(Guid id);
     Task RenewLockAsync(Guid id);
     Task ReleaseLockAsync(Guid id);
