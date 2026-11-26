@@ -9,6 +9,8 @@ using Modules.Records.Application.Charges.Commands.SeedCharges;
 using Modules.Records.Application.Charges.Queries.GetChargesByIncident;
 using Modules.Records.Application.Charges.Queries.SearchCharges;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
+using Modules.Records.Application.Citations.Commands.SaveCitationPage;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -25,6 +27,7 @@ namespace Infrastructure.IntegrationTests.Charges;
 /// Offense levels and citation eligibility in the charge catalog seed (<c>Documents/charges.tx.json</c>),
 /// checked against the Texas Penal Code and the DPS offense code list (version 20) on 2026-11-25,
 /// the specific fraud rows that replace the retired generic "Fraud" row (#210, checked 2026-11-26),
+/// how an incident, arrest or citation keeps a retired row it carries but links none anew,
 /// and the state gate that keeps the Texas seed to Texas agencies.
 /// </summary>
 public sealed class ChargeSeedLevelTests : IDisposable
@@ -229,6 +232,74 @@ public sealed class ChargeSeedLevelTests : IDisposable
     }
 
     [Fact]
+    public async Task SaveArrestPage_KeepsTheRetiredFraudRowAnArrestCarries_ButLinksItToNoNewArrest()
+    {
+        await SeedAsync(File.ReadAllText(SeedFilePath()));
+        var nameId = await AddNameAsync();
+        var arrestId = await AddArrestAsync(nameId, "A26-0001");
+        Guid fraudId, cardAbuseId;
+        await using (var db = NewDb())
+        {
+            // An arrest charged with the generic Fraud row before it was retired.
+            fraudId = (await db.Charges.SingleAsync(c => c.OffenseName == "Fraud")).Id;
+            cardAbuseId = (await db.Charges.SingleAsync(c => c.OffenseName == "Credit Card or Debit Card Abuse")).Id;
+            db.ArrestChargeLinks.Add(new ArrestChargeLink(_jurisdictionId, arrestId, fraudId, Guid.NewGuid()));
+            await db.SaveChangesAsync();
+        }
+
+        // Saving the arrest again with the charge it already carries, and a new active one, refuses neither.
+        await SaveArrestAsync(arrestId, [fraudId, cardAbuseId]);
+
+        var otherArrest = await AddArrestAsync(nameId, "A26-0002");
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => SaveArrestAsync(otherArrest, [fraudId]));
+        Assert.Equal("Only active charges can be linked.", ex.Message);
+
+        await using var check = NewDb();
+        Assert.Equal([arrestId], await check.ArrestChargeLinks.Where(l => l.ChargeId == fraudId).Select(l => l.ArrestId).ToListAsync());
+        Assert.Equal(2, await check.ArrestChargeLinks.CountAsync(l => l.ArrestId == arrestId));
+        Assert.False(await check.ArrestChargeLinks.AnyAsync(l => l.ArrestId == otherArrest));
+    }
+
+    [Fact]
+    public async Task SaveCitationPage_KeepsARetiredOrUncitableChargeACitationCarries_ButLinksNeitherToANewCitation()
+    {
+        await SeedAsync(File.ReadAllText(SeedFilePath()));
+        var citationId = await AddCitationAsync("CT-1");
+        Guid disorderlyId, badChecksId;
+        await using (var db = NewDb())
+        {
+            // A citation written for two Class C charges. The agency has since retired the first row and taken the
+            // second off citation use; the first is still citation eligible, the second still active.
+            var disorderly = await db.Charges.SingleAsync(c => c.OffenseName == "Disorderly Conduct");
+            var badChecks = await db.Charges.SingleAsync(c => c.OffenseName == "Bad Checks");
+            db.CitationChargeLinks.Add(new CitationChargeLink(_jurisdictionId, citationId, disorderly.Id, Guid.NewGuid()));
+            db.CitationChargeLinks.Add(new CitationChargeLink(_jurisdictionId, citationId, badChecks.Id, Guid.NewGuid()));
+            await db.SaveChangesAsync();
+
+            disorderly.Deactivate();
+            badChecks.Update(badChecks.OffenseName, badChecks.UcrCategory, badChecks.NibrsGroup, badChecks.CrimeAgainst,
+                badChecks.UcrCode, badChecks.OffenseLevel!.Value, isCitationEligible: false,
+                badChecks.StatuteCode, badChecks.StatuteCitation, badChecks.DpsOffenseCode);
+            await db.SaveChangesAsync();
+            (disorderlyId, badChecksId) = (disorderly.Id, badChecks.Id);
+        }
+
+        // Saving the citation again with the charges it already carries makes no new link, so neither is refused.
+        await SaveCitationAsync(citationId, [disorderlyId, badChecksId]);
+
+        // On another citation each is a new link: one to a retired row, one to a row not eligible for citation use.
+        var otherCitation = await AddCitationAsync("CT-2");
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => SaveCitationAsync(otherCitation, [disorderlyId]));
+        Assert.Equal("Only active charges can be linked.", ex.Message);
+        ex = await Assert.ThrowsAsync<InvalidOperationException>(() => SaveCitationAsync(otherCitation, [badChecksId]));
+        Assert.Equal("This charge is not eligible for citation use.", ex.Message);
+
+        await using var check = NewDb();
+        Assert.Equal(2, await check.CitationChargeLinks.CountAsync(l => l.CitationId == citationId));
+        Assert.False(await check.CitationChargeLinks.AnyAsync(l => l.CitationId == otherCitation));
+    }
+
+    [Fact]
     public async Task Reseed_UpdatesARowSeededAtTheOldLevel_InPlace()
     {
         Guid id;
@@ -382,6 +453,26 @@ public sealed class ChargeSeedLevelTests : IDisposable
             ChargeIdsToAdd: add), CancellationToken.None);
     }
 
+    private async Task SaveArrestAsync(Guid arrestId, IReadOnlyCollection<Guid> add)
+    {
+        await using var db = NewDb();
+        var arrest = await db.Arrests.SingleAsync(a => a.Id == arrestId);
+        var tenant = new UserTenantProvider(_jurisdictionId, _agencyId);
+        var handler = new SaveArrestPageHandler(db, tenant, new UserModificationContext(tenant.GetUserId()));
+        await handler.Handle(new SaveArrestPageCommand(arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId,
+            arrest.ArrestNum, ChargeIdsToAdd: add), CancellationToken.None);
+    }
+
+    private async Task SaveCitationAsync(Guid citationId, IReadOnlyCollection<Guid> add)
+    {
+        await using var db = NewDb();
+        var citation = await db.Citations.SingleAsync(c => c.Id == citationId);
+        var tenant = new UserTenantProvider(_jurisdictionId, _agencyId);
+        var handler = new SaveCitationPageHandler(db, tenant, new UserModificationContext(tenant.GetUserId()));
+        await handler.Handle(new SaveCitationPageCommand(citationId, citation.DefendantNameId, citation.Description, citation.IssueDate,
+            citation.CourtId, citation.CitationNum, ChargeIdsToAdd: add), CancellationToken.None);
+    }
+
     private async Task<IReadOnlyList<Modules.Records.Application.DTOs.ChargeDto>> SearchAsync(SearchChargesQuery query)
     {
         await using var db = NewDb();
@@ -400,6 +491,34 @@ public sealed class ChargeSeedLevelTests : IDisposable
         db.Incidents.Add(incident);
         await db.SaveChangesAsync();
         return incident.Id;
+    }
+
+    private async Task<Guid> AddNameAsync()
+    {
+        await using var db = NewDb();
+        var name = new Name(_jurisdictionId, _agencyId, NameTypes.Person, "DOYLE", "MARTY", null, null, null,
+            new DateTime(1990, 4, 2), null, null, null, null, null, null, null, null, null, null, null, true, null);
+        db.Names.Add(name);
+        await db.SaveChangesAsync();
+        return name.Id;
+    }
+
+    private async Task<Guid> AddArrestAsync(Guid nameId, string number)
+    {
+        await using var db = NewDb();
+        var arrest = new ArrestFactory().Create(_jurisdictionId, _agencyId, nameId, new DateTime(2026, 6, 1, 14, 30, 0), number);
+        db.Arrests.Add(arrest);
+        await db.SaveChangesAsync();
+        return arrest.Id;
+    }
+
+    private async Task<Guid> AddCitationAsync(string number)
+    {
+        await using var db = NewDb();
+        var citation = new Citation(_jurisdictionId, _agencyId, "Disturbance outside a bar", new DateTime(2026, 6, 2, 22, 15, 0), number);
+        db.Citations.Add(citation);
+        await db.SaveChangesAsync();
+        return citation.Id;
     }
 
     private AppDbContext NewDb() => _provider.CreateScope().ServiceProvider.GetRequiredService<AppDbContext>();

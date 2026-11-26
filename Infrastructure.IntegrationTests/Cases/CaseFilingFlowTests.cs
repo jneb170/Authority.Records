@@ -479,13 +479,17 @@ public sealed partial class CaseManagementFlowTests
             await db.SaveChangesAsync();
             (fraud, embezzlement) = (onArrest.Id, other.Id);
         }
-        const string NotActive = "Choose each charge from the active charge catalog.";
         ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
 
-        // Without the arrest that carries it, the retired charge is a new addition, and is refused.
+        // Without the arrest that carries it, the retired charge is a new addition, and is refused by name.
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new StartCaseFilingCommand(
             s.CaseId, s.DefendantId, null, s.OfficeId, CaseFilings.AtLargeNoWarrant, [new FilingChargeInput(fraud)])));
-        Assert.Equal(NotActive, ex.Message);
+        Assert.Equal(Retired("Fraud"), ex.Message);
+
+        // A charge not in the catalog at all is not named.
+        ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new StartCaseFilingCommand(
+            s.CaseId, s.DefendantId, null, s.OfficeId, CaseFilings.AtLargeNoWarrant, [new FilingChargeInput(Guid.NewGuid())])));
+        Assert.Equal("Choose each charge from the active charge catalog.", ex.Message);
 
         // The form starts a filing from the arrest's charges, the retired one among them, and the case can be filed on them.
         var arrest = Assert.Single((await FilingsAsync(s.CaseId)).Arrests);
@@ -496,7 +500,7 @@ public sealed partial class CaseManagementFlowTests
         // A retired charge neither the filing nor the arrest carries is not added.
         ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new UpdateCaseFilingCommand(draft, s.DefendantId, s.ArrestId,
             s.OfficeId, CaseFilings.InCustody, [new FilingChargeInput(fraud), new FilingChargeInput(embezzlement)], [])));
-        Assert.Equal(NotActive, ex.Message);
+        Assert.Equal(Retired("Embezzlement"), ex.Message);
 
         // The draft keeps the charge it carries when saved, even with the arrest taken off, and files with it.
         await Send(new UpdateCaseFilingCommand(draft, s.DefendantId, null, s.OfficeId, CaseFilings.OnBond,
@@ -513,6 +517,100 @@ public sealed partial class CaseManagementFlowTests
         var filings = (await FilingsAsync(s.CaseId)).Filings;
         Assert.Equal(["BURGLARY OF BUILDING", "Fraud"], filings.Single(f => f.Id == draft).Charges.Select(c => c.OffenseName));
         Assert.Equal(["BURGLARY OF BUILDING", "Fraud"], filings.Single(f => f.Id == refiled).Charges.Select(c => c.OffenseName));
+    }
+
+    [Fact]
+    public async Task A_refiling_for_another_defendant_takes_no_retired_charge_from_the_returned_filing()
+    {
+        var s = await FilingSetupAsync();
+        var fraud = await RetiredChargeAsync("Fraud", onArrest: s.ArrestId);
+        var accomplice = await AddSuspectAsync(s.Incident, "KEENE", "ROBERT");
+
+        // Doyle's filing, started from his arrest, carries the retired charge, and the prosecutor returns it.
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var returned = await Send(new StartCaseFilingCommand(s.CaseId, s.DefendantId, s.ArrestId, s.OfficeId, CaseFilings.InCustody,
+            [new FilingChargeInput(s.ChargeId), new FilingChargeInput(fraud)]));
+        await Send(new FileCaseCommand(returned, CaseFilings.Portal, true));
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        await Send(new RecordFilingDecisionCommand(returned, CaseFilings.Returned, Note: "Need the bank records."));
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+
+        // The returned filing is Doyle's record, not his accomplice's: refiled for the accomplice, the retired charge is new.
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new StartCaseFilingCommand(
+            s.CaseId, accomplice, null, s.OfficeId, CaseFilings.AtLargeNoWarrant,
+            [new FilingChargeInput(s.ChargeId), new FilingChargeInput(fraud)], returned)));
+        Assert.Equal(Retired("Fraud"), ex.Message);
+
+        // Refiled for Doyle, without the arrest, it keeps the charge.
+        var refiled = await Send(new StartCaseFilingCommand(s.CaseId, s.DefendantId, null, s.OfficeId, CaseFilings.OnBond,
+            [new FilingChargeInput(s.ChargeId), new FilingChargeInput(fraud)], returned));
+
+        var filing = (await FilingsAsync(s.CaseId)).Filings.Single(f => f.Id == refiled);
+        Assert.Equal(("DOYLE, MARTIN J", (int?)1), (filing.DefendantName, filing.RefilesNumber));
+        Assert.Equal(["BURGLARY OF BUILDING", "Fraud"], filing.Charges.Select(c => c.OffenseName));
+    }
+
+    [Fact]
+    public async Task A_filing_takes_no_retired_charge_from_an_arrest_that_names_no_one()
+    {
+        var s = await FilingSetupAsync();
+        Guid unnamedArrest;
+        await using (var db = CreateDb())
+        {
+            // A second arrest on the incident, of a person not recorded.
+            var arrestedAt = DateTime.SpecifyKind(
+                TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow.AddDays(-1), AgencyTimeZone.FromConfigValue(null)), DateTimeKind.Unspecified);
+            var arrest = new Arrest(JurisdictionId, AgencyA, null, arrestedAt, "A26-0100", s.Incident.Id);
+            db.Arrests.Add(arrest);
+            db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, s.Incident.Id, arrest.Id, ReportingOfficer));
+            await db.SaveChangesAsync();
+            unnamedArrest = arrest.Id;
+        }
+        var fraud = await RetiredChargeAsync("Fraud", onArrest: unnamedArrest);
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+
+        // The arrest is still accepted for the defendant, but its charges are not on his record.
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new StartCaseFilingCommand(
+            s.CaseId, s.DefendantId, unnamedArrest, s.OfficeId, CaseFilings.InCustody,
+            [new FilingChargeInput(s.ChargeId), new FilingChargeInput(fraud)])));
+        Assert.Equal(Retired("Fraud"), ex.Message);
+
+        var filingId = await Send(new StartCaseFilingCommand(s.CaseId, s.DefendantId, unnamedArrest, s.OfficeId, CaseFilings.InCustody,
+            [new FilingChargeInput(s.ChargeId)]));
+        await using var check = CreateDb();
+        Assert.Equal(unnamedArrest, (await check.CaseFilings.SingleAsync(f => f.Id == filingId)).ArrestId);
+    }
+
+    private static string Retired(string offenseName) =>
+        $"\"{offenseName}\" is retired from the charge catalog. Remove it or choose an active charge.";
+
+    /// <summary>A Texas catalog row since retired (#210), charged on <paramref name="onArrest"/> when given.</summary>
+    private async Task<Guid> RetiredChargeAsync(string offenseName, Guid? onArrest = null)
+    {
+        await using var db = CreateDb();
+        var charge = new Charge(JurisdictionId, AgencyA, UsStates.Texas, offenseName, "Part II", "Group A", "Property", "26A",
+            OffenseLevel.MisdemeanorUnspecified, false);
+        charge.Deactivate();
+        db.Charges.Add(charge);
+        if (onArrest is { } arrestId)
+            db.ArrestChargeLinks.Add(new ArrestChargeLink(JurisdictionId, arrestId, charge.Id, ReportingOfficer));
+        await db.SaveChangesAsync();
+        return charge.Id;
+    }
+
+    /// <summary>Another suspect on the report, so another possible defendant on the case.</summary>
+    private async Task<Guid> AddSuspectAsync(Incident incident, string lastName, string firstName)
+    {
+        await using var db = CreateDb();
+        var suspectRole = await db.PicklistItems.SingleAsync(p =>
+            p.AgencyId == AgencyA && p.PicklistType == PicklistTypes.NameInvolvementRole && p.Value == "Suspect");
+        var name = new Name(JurisdictionId, AgencyA, NameTypes.Person, lastName, firstName, null, null, null,
+            new DateTime(1992, 8, 14), null, null, null, null, null, null, null, null, null, null, null, true, null);
+        db.Names.Add(name);
+        db.NameInvolvements.Add(new NameInvolvement(JurisdictionId, AgencyA, InvolvementOwnerTypes.Incident, incident.Id,
+            name.Id, suspectRole.Id, incident.OccurredOn, 2, ReportingOfficer));
+        await db.SaveChangesAsync();
+        return name.Id;
     }
 
     [Fact]

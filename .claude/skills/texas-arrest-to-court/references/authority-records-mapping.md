@@ -56,7 +56,8 @@ catalog row needs"). Migration approach:
   `Documents/charges.tx.json` with `"isActive": false`, so the seed writes it (or, on a
   re-seed, turns it) inactive and records linked to it still resolve, while pickers and the
   link handlers no longer offer it for a new link. A record keeps it when saved again, and a
-  case filing may carry it over from the arrest (or the filing it refiles). Since issue #210
+  case filing may carry it over from the defendant's own arrest or from a returned filing
+  against the same defendant that it refiles. Since issue #210
   the generic "Fraud" row (no statute, NIBRS 26A) is retired this way and replaced by Credit
   Card or Debit Card Abuse (PC 32.31, DPS 26050014, state jail felony, NIBRS 26B) and
   Fraudulent Use or Possession of Identifying Information (Fewer Than 5 Items) (PC

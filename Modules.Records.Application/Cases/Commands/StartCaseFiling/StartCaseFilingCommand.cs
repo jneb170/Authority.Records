@@ -62,11 +62,11 @@ public sealed class StartCaseFilingHandler(
             refiles = await db.CaseFilings.FirstOrDefaultAsync(f => f.Id == refId && f.CaseId == caseRecord.Id, cancellationToken)
                       ?? throw new InvalidOperationException("Choose a filing on this case to refile.");
 
-        // A refiling starts from the returned filing's charges, so those may stay even if since retired, as may the arrest's.
+        // A refiling for the returned filing's defendant starts from its charges, so those may stay even if since
+        // retired, as may the defendant's arrest's.
         var details = await CaseFilingSupport.ResolveDetailsAsync(
             db, caseRecord, request.DefendantNameId, request.ArrestId, request.ProsecutorOfficeId,
-            request.CustodyStatus, request.Charges, cancellationToken,
-            onRecord: refiles?.FiledCharges.Select(c => c.ChargeId).ToHashSet());
+            request.CustodyStatus, request.Charges, cancellationToken, refiles: refiles);
 
         var now = DateTime.UtcNow;
         var number = await CaseFilingSupport.NextNumberAsync(db, caseRecord.Id, cancellationToken);
