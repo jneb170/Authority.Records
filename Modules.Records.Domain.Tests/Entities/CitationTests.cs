@@ -90,6 +90,22 @@ public sealed class CitationTests
         Assert.Equal(now, evt.Appearance);
         Assert.False(evt.PreviousDemandedEarlierHearing);
         Assert.True(evt.DemandedEarlierHearing);
+        // Without a previous zone, both times are read in the citation's zone.
+        Assert.Equal(evt.CourtAppearanceTimeZoneId, evt.PreviousCourtAppearanceTimeZoneId);
+    }
+
+    [Fact]
+    public void RecordCourtAppearanceChange_CarriesTheZoneTheOldTimeWasReadIn()
+    {
+        var citation = CreateCitation();
+        citation.ClearDomainEvents();
+
+        citation.RecordCourtAppearanceChange(
+            new DateTime(2026, 12, 1, 9, 0, 0), new DateTime(2026, 12, 8, 9, 0, 0), false, false, previousTimeZoneId: "America/Chicago");
+
+        var evt = Assert.Single(citation.DomainEvents.OfType<CitationCourtAppearanceChangedDomainEvent>());
+        Assert.Equal("America/Chicago", evt.PreviousCourtAppearanceTimeZoneId);
+        Assert.Equal(citation.CourtAppearanceTimeZoneId ?? citation.TimeZoneId, evt.CourtAppearanceTimeZoneId);
     }
 
     [Theory]

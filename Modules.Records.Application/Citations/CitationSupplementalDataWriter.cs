@@ -136,10 +136,15 @@ internal static class CitationSupplementalDataWriter
             input.PageNumber);
     }
 
+    /// <param name="previousCourtAppearanceZone">
+    /// The zone the stored appearance time was read in before this save (the citation's court appearance zone, else its
+    /// own), so the audit entry names the old time in its own zone when this save moved the zone (#219).
+    /// </param>
     public static async Task ApplyOffenseDetailsAsync(
         IApplicationDbContext dbContext,
         Citation citation,
         CitationOffenseDetailsInput? input,
+        string? previousCourtAppearanceZone,
         CancellationToken cancellationToken)
     {
         var existing = await dbContext.CitationOffenseDetails
@@ -150,7 +155,8 @@ internal static class CitationSupplementalDataWriter
             if (existing is not null)
             {
                 citation.RecordCourtAppearanceChange(
-                    existing.CourtAppearanceDateTime, null, existing.DefendantDemandedEarlierHearing, false);
+                    existing.CourtAppearanceDateTime, null, existing.DefendantDemandedEarlierHearing, false,
+                    previousCourtAppearanceZone);
                 dbContext.CitationOffenseDetails.Remove(existing);
             }
 
@@ -169,7 +175,8 @@ internal static class CitationSupplementalDataWriter
             existing?.CourtAppearanceDateTime,
             input.CourtAppearanceDateTime,
             existing?.DefendantDemandedEarlierHearing ?? false,
-            demandedEarlierHearing);
+            demandedEarlierHearing,
+            previousCourtAppearanceZone);
 
         if (existing is null)
         {

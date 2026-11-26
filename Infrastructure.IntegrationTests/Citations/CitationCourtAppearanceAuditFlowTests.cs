@@ -82,6 +82,24 @@ public sealed class CitationCourtAppearanceAuditFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task WhenTheSaveMovesTheZone_TheOldTimeKeepsItsOwnZone()
+    {
+        var citationId = await CreateCitationAsync();
+        await Send(Save(citationId, FirstAppearance));
+
+        // The agency moves to Mountain time: the next appearance typed is read there, and the citation's court zone
+        // moves with it, but the old time was set in Central and is shown as it was.
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.TimeZoneId, "America/Denver"));
+        await Send(Save(citationId, SecondAppearance));
+
+        var rows = await AppearanceRowsAsync(citationId);
+        Assert.Equal(2, rows.Count);
+        Assert.Equal(
+            $"Court appearance changed from {Central(FirstAppearance)} to {InZone(SecondAppearance, "America/Denver", "MDT", "MST")}.",
+            rows[1].Message);
+    }
+
+    [Fact]
     public async Task SavingTheSameAppearanceAgain_WritesNoAppearanceRow()
     {
         var citationId = await CreateCitationAsync();
@@ -206,10 +224,12 @@ public sealed class CitationCourtAppearanceAuditFlowTests : IDisposable
     /// The appearance as the audit entry shows it for an agency in the default zone, US Central: the wall-clock time as
     /// stored, then "CST" or "CDT" for that date.
     /// </summary>
-    private static string Central(DateTime wallClock)
+    private static string Central(DateTime wallClock) => InZone(wallClock, "America/Chicago", "CDT", "CST");
+
+    private static string InZone(DateTime wallClock, string zoneId, string daylight, string standard)
     {
-        var zone = TimeZoneInfo.FindSystemTimeZoneById("America/Chicago");
-        var abbreviation = zone.IsDaylightSavingTime(DateTime.SpecifyKind(wallClock, DateTimeKind.Unspecified)) ? "CDT" : "CST";
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(zoneId);
+        var abbreviation = zone.IsDaylightSavingTime(DateTime.SpecifyKind(wallClock, DateTimeKind.Unspecified)) ? daylight : standard;
         return $"{wallClock.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)} {abbreviation}";
     }
 

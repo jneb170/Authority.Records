@@ -443,14 +443,18 @@ internal static class AuditLogEntryFactory
     {
         var parts = new List<string>(2);
         var zone = AgencyTimeZone.TryFind(change.CourtAppearanceTimeZoneId, out var found) ? found : null;
+        // The old time in the zone it was read in, which a save that moved the zone leaves behind.
+        var previousZone = AgencyTimeZone.TryFind(change.PreviousCourtAppearanceTimeZoneId ?? change.CourtAppearanceTimeZoneId, out var foundPrevious)
+            ? foundPrevious
+            : null;
 
         if (change.PreviousAppearance != change.Appearance)
         {
             parts.Add((change.PreviousAppearance, change.Appearance) switch
             {
                 (null, { } set) => $"Court appearance set to {FormatAppearance(set, zone)}.",
-                ({ } was, null) => $"Court appearance removed (was {FormatAppearance(was, zone)}).",
-                ({ } was, { } now) => $"Court appearance changed from {FormatAppearance(was, zone)} to {FormatAppearance(now, zone)}.",
+                ({ } was, null) => $"Court appearance removed (was {FormatAppearance(was, previousZone)}).",
+                ({ } was, { } now) => $"Court appearance changed from {FormatAppearance(was, previousZone)} to {FormatAppearance(now, zone)}.",
                 _ => "Court appearance changed.",
             });
         }

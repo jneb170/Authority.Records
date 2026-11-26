@@ -38,6 +38,27 @@ public sealed class CourtAppearanceAuditMessageTests
     }
 
     [Fact]
+    public void ATimeInTheSkippedHour_NamesTheZone()
+    {
+        // 14 March 2027: US Central jumps from 02:00 CST to 03:00 CDT, so 02:30 does not exist there.
+        var message = Describe(null, new DateTime(2027, 3, 14, 2, 30, 0), Central);
+
+        Assert.Equal("Court appearance set to 2027-03-14 02:30 (America/Chicago).", message);
+    }
+
+    [Fact]
+    public void WhenTheZoneMoved_EachTimeIsShownInItsOwn()
+    {
+        var change = new CitationCourtAppearanceChangedDomainEvent(
+            Guid.NewGuid(), new DateTime(2026, 12, 1, 9, 0, 0), new DateTime(2026, 12, 8, 9, 0, 0), false, false,
+            CourtAppearanceTimeZoneId: "America/Denver", PreviousCourtAppearanceTimeZoneId: Central);
+
+        Assert.Equal(
+            "Court appearance changed from 2026-12-01 09:00 CST to 2026-12-08 09:00 MST.",
+            AuditLogEntryFactory.DescribeCourtAppearanceChange(change));
+    }
+
+    [Fact]
     public void WithoutAZone_TheTimeIsShownAsStored()
     {
         var message = Describe(null, new DateTime(2026, 12, 1, 9, 0, 0), null);
