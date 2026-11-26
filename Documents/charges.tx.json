@@ -369,6 +369,21 @@
       "stateClass": "Class C",
       "isCitationEligible": true
     },
+    /* PC 38.02, Failure to Identify, read on statutes.capitol.texas.gov on 2026-11-26 (#210):
+       refusing to give name, residence address or date of birth to an officer after a lawful arrest,
+       38.02(a), is Class C under (c)(1); giving false or fictitious information, 38.02(b), is Class B
+       under (c)(2), the grade of the "Failure to Identify" row, which names no statute. A fugitive
+       from justice raises each a class, under (d). A detained driver's refusal, 38.02(b-1), is also
+       Class C and has no row here.
+       The refusal row has no DPS offense code. The DPS list (version 20) itemises no Class C offense:
+       its 43 Class C codes are generic, by subject, with no statute. The owner chose a row without a
+       code over 48999999 OBSTRUCT POLICE CLASS C, which the Texas UCR Offense Code Table leaves to the
+       agency (LAD). NIBRS 90Z, as the table maps the fugitive refusal, 48990008, PC 38.02(d)(1).
+       The Class B row keeps 90Z too, although the table maps the false-information codes 48990015
+       and 48990009 to "26A, 26C": the owner decided in #196 to keep 90Z, because 26A and 26C are
+       fraud codes and need something of value obtained.
+       Citation eligible: CCP art. 14.06(b) allows a citation for any Class C misdemeanor except
+       public intoxication. */
     {
       "offenseName": "Failure to Identify",
       "ucrCategory": "Part II",
@@ -378,6 +393,18 @@
       "chargeLevel": "Misdemeanor",
       "stateClass": "Class B",
       "isCitationEligible": false
+    },
+    {
+      "offenseName": "Failure to Identify (Refusal After Arrest)",
+      "ucrCategory": "Part II",
+      "nibrsGroup": "Group B",
+      "crimeAgainst": "Society",
+      "ucrCode": "90Z",
+      "chargeLevel": "Misdemeanor",
+      "stateClass": "Class C",
+      "isCitationEligible": true,
+      "statuteCode": "PC",
+      "statuteCitation": "38.02(a)"
     }
   ]
 }

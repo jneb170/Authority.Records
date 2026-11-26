@@ -1,0 +1,85 @@
+using MediatR;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Configurations.Commands.GenerateArrestNum;
+using Modules.Records.Application.Configurations.Commands.GenerateCitationNum;
+using Modules.Records.Application.Configurations.Commands.GenerateIncidentNum;
+using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.Entities;
+using Infrastructure.IntegrationTests.Common;
+using Infrastructure.IntegrationTests.TestInfrastructure;
+
+namespace Infrastructure.IntegrationTests.Configurations;
+
+/// <summary>
+/// The record-number generators read <see cref="ConfigurationKeys.IncidentFormat"/>, <see cref="ConfigurationKeys.ArrestFormat"/>
+/// and <see cref="ConfigurationKeys.CitationFormat"/> as the settings catalog says they do (roadmap 1.26): the stored format
+/// as it is, or the default when unset. Run against the real <c>AppDbContext</c> on SQLite, with its sequence counters.
+/// </summary>
+public sealed class RecordNumberFormatReaderTests : IDisposable
+{
+    private static readonly Guid JurisdictionId = Guid.NewGuid();
+    private static readonly Guid AgencyId = Guid.NewGuid();
+
+    private readonly SqliteConnection _connection;
+    private readonly DbContextOptions<SqliteTestAppDbContext> _options;
+    private readonly Tenant _tenant = new();
+
+    public RecordNumberFormatReaderTests()
+    {
+        _connection = new SqliteConnection("DataSource=:memory:");
+        _connection.Open();
+        _options = new DbContextOptionsBuilder<SqliteTestAppDbContext>().UseSqlite(_connection).Options;
+        using var context = CreateContext();
+        context.Database.EnsureCreated();
+    }
+
+    [Theory]
+    [InlineData(ConfigurationKeys.IncidentFormat, null)]
+    [InlineData(ConfigurationKeys.IncidentFormat, "INC-yy-xxxx")]
+    [InlineData(ConfigurationKeys.ArrestFormat, null)]
+    [InlineData(ConfigurationKeys.ArrestFormat, "B-yyyy-xxxxx")]
+    [InlineData(ConfigurationKeys.CitationFormat, null)]
+    [InlineData(ConfigurationKeys.CitationFormat, "C-yy-xxx")]
+    public async Task The_generator_numbers_with_the_format_the_catalog_resolves(string key, string? stored)
+    {
+        if (stored is not null)
+        {
+            await using var seed = CreateContext();
+            seed.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyId, key, stored));
+            await seed.SaveChangesAsync();
+        }
+
+        var format = SettingsCatalog.Get(key).Resolve(stored, StateProfile.Texas)!;
+        var now = DateTime.UtcNow;
+        var number = await GenerateAsync(key);
+
+        Assert.Equal(IncidentNumFormatter.Format(format, now.Year, now.Month, now.Day, 1), number);
+    }
+
+    private async Task<string> GenerateAsync(string key)
+    {
+        await using var db = CreateContext();
+        return key switch
+        {
+            ConfigurationKeys.IncidentFormat => await new GenerateIncidentNumHandler(db, _tenant).Handle(new GenerateIncidentNumCommand(), CancellationToken.None),
+            ConfigurationKeys.ArrestFormat => await new GenerateArrestNumHandler(db, _tenant).Handle(new GenerateArrestNumCommand(), CancellationToken.None),
+            _ => await new GenerateCitationNumHandler(db, _tenant).Handle(new GenerateCitationNumCommand(), CancellationToken.None),
+        };
+    }
+
+    private SqliteTestAppDbContext CreateContext() => new(_options, _tenant, new TestDomainEventDispatcher());
+
+    public void Dispose() => _connection.Dispose();
+
+    private sealed class Tenant : ITenantProvider
+    {
+        public Guid GetJurisdictionId() => JurisdictionId;
+        public Guid GetAgencyId() => AgencyId;
+        public Guid GetUserId() => Guid.Empty;
+        public void SetJurisdictionId(Guid id) { }
+    }
+}

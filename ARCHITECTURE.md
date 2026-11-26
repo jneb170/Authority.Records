@@ -2,7 +2,7 @@
 
 ## Overview
 
-Authority.Records is a law-enforcement records management system built with **.NET 10**, **EF Core** (SQLite in production, SQL Server supported), and a server-hosted **Blazor UI implemented with Razor Components using Interactive Server render mode**. It follows a **Domain-Driven Design (DDD)** architecture with clean-layer separation, **CQRS** (Command/Query Responsibility Segregation) via MediatR, and an **Outbox pattern** for reliable domain event delivery.
+Authority.Records is a law-enforcement records management system built with **.NET 10**, **EF Core** (SQLite in production, SQL Server supported; PostgreSQL is being brought in to replace both, roadmap 1.6D), and a server-hosted **Blazor UI implemented with Razor Components using Interactive Server render mode**. It follows a **Domain-Driven Design (DDD)** architecture with clean-layer separation, **CQRS** (Command/Query Responsibility Segregation) via MediatR, and an **Outbox pattern** for reliable domain event delivery.
 
 The system manages **Incidents**, **Arrests**, **Citations** and the **Cases** investigated from incidents, on top of shared master-index records (**Names**, **Locations**, **Narratives**) and **Charge** reference data. They support a multi-jurisdiction tenancy model, soft deletes and optimistic concurrency. Incidents, Arrests and Citations also have a lifecycle state machine, and those three plus Names, Locations and Narratives use pessimistic record locking. `Case` has its own status lifecycle and no lock.
 
@@ -318,6 +318,30 @@ Arrest and citation links to incidents are projected to `IncidentArrestLinkReadM
 
 `IncidentDto`, `ArrestDto`, `CitationDto` — returned from query handlers to the UI layer. Mapped directly from read models.
 
+### Agency settings (`Configurations/Settings/`, roadmap 1.26)
+
+Each agency setting is declared once in `SettingsCatalog`, as a `SettingDefinition`. The definition holds:
+
+- the key (a `ConfigurationKeys` constant whose value is its name);
+- the area, title and description;
+- the kind (whole number, choice, list, number format and so on), with its range or allowed values;
+- the default, which can depend on the agency's state (`StateProfile`);
+- the rules (`Check`, plus `CheckForAgency` for rules that need the state or the agency's roles);
+- the canonical stored form;
+- `Resolve`, which mirrors exactly what the key's reader does with a stored value;
+- whether the setting is required (`AgencyState`, `TimeZoneId`: changed, never unset), a legal basis, the permission needed to change it, and a scope (`Agency`, or `System` for values the application writes).
+
+`SetAgencyConfigurationCommandValidator` refuses keys the catalog does not declare and runs each definition's `Check`. `SetAgencyConfigurationHandler` runs `CheckForAgency`. When the key's row was soft-deleted, the handler restores it (`AgencyConfiguration.RestoreWith`), because the unique index still holds the deleted row.
+
+`ResetAgencySettingCommand` returns an optional setting to its default by soft-deleting the row; a required setting can't be reset. `GetAgencySettingsQuery` lists every setting by area with its default, stored value, effective value and status (`Default`, `Changed`, `SetToDefault` or `Refused`), plus any stored keys the catalog does not know.
+
+New code reads settings through `AgencySettings` (`ReadAsync`, then `Effective(key)`), which throws for an undeclared key. The older read sites still query `AgencyConfigurations` directly. `SettingsCatalogTests` keeps them honest:
+
+- every key is declared;
+- no production code names a key by a string literal;
+- every default is valid in every state;
+- each reader returns what `Resolve` says.
+
 ### Pipeline Behaviors (`Common/Behaviors/`)
 
 `AddApplication()` registers four open behaviors, outermost first: `AuthorizationBehavior` (the permission check, see Authorization), `DemoRateLimitBehavior` (demo abuse limits), `ValidationBehavior` and `LockExpiryBehavior`.
@@ -354,6 +378,9 @@ Central EF Core `DbContext` for all domain entities and read models. Key design 
   5. Calls `base.SaveChangesAsync` — commits entity changes, outbox messages and audit rows atomically
   6. Clears domain events from entities
   7. Calls `_domainEventDispatcher.DispatchAsync` — synchronous in-process dispatch for immediate projection consistency
+
+- **Every `DateTime` property has a kind, decided by its name** (`DateTimeKindConvention`, called from `OnModelCreating` of both contexts on every provider). A name ending in `Utc`, or one of `CreatedAt`, `ModifiedAt`, `OccurredOn` and `IncidentOccurredOn`, is a UTC instant and is read back as `DateTimeKind.Utc`. A name in the convention's `LocalNames` (agency wall-clock times such as `ArrestedAt`, and calendar dates such as `DateOfBirth`) is read back as `Unspecified`. Any other name stops the model from building, so a new timestamp has to be put in one group. PostgreSQL stores the two in different column types and refuses the wrong kind.
+- **Provider differences live in two methods.** The entity configurations are written for SQL Server. `ApplySqliteOverrides` restates what SQLite needs (application-assigned record numbers, no filtered `IncidentNum` index, `RowVersion` as a plain concurrency token), and `ApplyPostgresOverrides` what PostgreSQL needs (identity start values copied from the SQL Server seeds, index filters in PostgreSQL syntax from `PostgresIndexFilters`, the same `RowVersion` treatment as SQLite). PostgreSQL (`DefaultDatabaseProvider=Postgres`) is tested in CI on a real server but is not what the image runs yet, and has no migration set until the cutover; see `Documents/specs/1.6D-postgresql.md`.
 
 - **Global query filters** applied automatically to all `AggregateRoot`-derived entities:
   - Soft delete: `WHERE IsDeleted = false`
@@ -404,7 +431,7 @@ Rows are written in two places, both through `AuditLogEntryFactory`:
 - **`LockCleanupService`** writes a system row for each lock it releases on expiry (`CreateSystemLockExpired`), since that sweep raises no domain events.
 
 #### Output log (prints and exports, roadmap 1.7)
-Every print and export of records is one `RecordOutput` row (`RecordOutputs` table; the CSV exports write to it from 1.7 PR 3; the record prints, the name print and the citation form from PR 4), added through `Modules.Records.Application/Printing/RecordOutputLog.cs` in the same save as the command that hands the output out. The row is numbered per agency and year in the agency's time zone (`P-2026-000045`, from `AgencySequenceCounter` key `RecordOutput`), and that number is printed on the paper. Its `RecordOutputRecordedDomainEvent` becomes the audit row like any other event (actions `Printed`, `Exported`, `ExportRefused`); there is no handler. It generalises the filing packet's `CaseFilingExport`, which keeps its own table. CSV exports (`Printing/Export/`) send the list's own page query page by page through MediatR, so the list's permission and visibility rules apply unchanged; they write only the columns the list shows, withhold juvenile rows and refuse, logged, a filter over the agency's `ExportMaxRows`. `AgencyPrintLogo` holds the image an agency prints at the top of its reports, stored in the mugshot storage under a key only the server chooses. See `Documents/specs/1.7-prints-and-export.md`.
+Every print and export of records is one `RecordOutput` row (`RecordOutputs` table; the CSV exports write to it from 1.7 PR 3; the record prints, the name print and the citation form from PR 4), added through `Modules.Records.Application/Printing/RecordOutputLog.cs` in the same save as the command that hands the output out. The row is numbered per agency and year in the agency's time zone (`P-2026-000045`, from `AgencySequenceCounter` key `RecordOutput`), and that number is printed on the paper. Its `RecordOutputRecordedDomainEvent` becomes the audit row like any other event (actions `Printed`, `Exported`, `ExportRefused`); there is no handler. It generalises the filing packet's `CaseFilingExport`, which keeps its own table. CSV exports (`Printing/Export/`) send the list's own page query page by page through MediatR, so the list's permission and visibility rules apply unchanged; they write only the columns the list shows, withhold juvenile rows and refuse, logged, a filter over the agency's `ExportMaxRows`. Record prints (`Printing/Reports/`: the incident, arrest and case reports) read the record and each section through the queries the record's page uses, leave out and name any section the viewer lacks the permission for, log the print, then return one model, `RecordReport`, with every word formatted; `Modules.Records.UI/Printing/RecordReportPdfDocument.cs` draws it. The name print page (browser print) and the Texas citation form log their print through `RecordNamePrintCommand` and `RecordCitationFormPrintCommand` before showing anything. `AgencyPrintLogo` holds the image an agency prints at the top of its reports, stored in the mugshot storage under a key only the server chooses. See `Documents/specs/1.7-prints-and-export.md`.
 
 #### `AuditInterceptor`
 EF Core `SaveChangesInterceptor`, registered scoped and added to `AppDbContext`. It does **not** write audit rows: it stamps `CreatedBy`/`CreatedAt` (and the modified pair) on added `AggregateRoot` entities and `ModifiedBy`/`ModifiedAt` on modified ones, except for a save that only takes, renews, releases or takes over a lock (opening a record for editing is not an edit).

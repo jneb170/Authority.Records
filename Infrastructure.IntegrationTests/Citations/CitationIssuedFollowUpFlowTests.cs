@@ -301,7 +301,9 @@ public sealed class CitationIssuedFollowUpFlowTests : IDisposable
     [Fact]
     public async Task EverySetting_IsCappedAtWhatTheValueColumnHolds()
     {
-        var tooLong = string.Join(",", Enumerable.Repeat(IncidentReportRequirements.Location, 100));
+        // The cap is measured on the stored form, and a valid list is stored de-duplicated (roadmap 1.26), so the
+        // value has to stay long once stored: distinct tokens, which are not codes and so are kept as entered.
+        var tooLong = string.Join(",", Enumerable.Range(0, 100).Select(i => IncidentReportRequirements.Location + i));
         Assert.True(tooLong.Length > ConfigurationKeys.MaxValueLength);
 
         var error = await Assert.ThrowsAsync<FluentValidation.ValidationException>(

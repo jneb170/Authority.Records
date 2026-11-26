@@ -1,0 +1,275 @@
+using FluentValidation;
+using MediatR;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Queries.GetArrestsByIncident;
+using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
+using Modules.Records.Application.Charges.Queries.GetChargesByIncident;
+using Modules.Records.Application.Citations.Queries.GetCitationsByIncident;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Incidents.Nibrs.Queries;
+using Modules.Records.Application.Incidents.Queries.GetIncidentById;
+using Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber;
+using Modules.Records.Application.Involvements.Queries.GetReportPersons;
+using Modules.Records.Application.Locations;
+using Modules.Records.Application.Locations.Queries.GetLocationById;
+using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
+
+namespace Modules.Records.Application.Printing.Reports;
+
+/// <summary>
+/// Prints an incident report for court, the prosecutor or the file (1.7): front page, persons, offenses and
+/// charges, narratives, linked arrests and citations, and the case. Each section is read through the query the
+/// incident page uses, so its permission and visibility apply; a section the viewer may not see is left out and
+/// named on the front page. The print is recorded in the output log before it is returned. Pass the incident's id
+/// (the API) or its record number (the pages).
+/// </summary>
+/// <param name="Sections">Section codes to print (<see cref="PrintSections.Incident"/>); null for the agency's defaults.</param>
+/// <param name="Recipient">Who the copy is for, printed on the front page and logged, e.g. "Harris County DA".</param>
+[RequiresPermission(Permissions.RecordsPrint)]
+public sealed record PrintIncidentReportCommand(
+    Guid? Id = null, long? RecordNumber = null, IReadOnlyList<string>? Sections = null, string? Recipient = null)
+    : IRequest<RecordReport>;
+
+public sealed class PrintIncidentReportValidator : AbstractValidator<PrintIncidentReportCommand>
+{
+    public PrintIncidentReportValidator()
+    {
+        RuleFor(x => x).Must(x => (x.Id is not null) ^ (x.RecordNumber is not null))
+            .WithMessage("Name the incident by its id or its record number, not both.");
+        RuleForEach(x => x.Sections).Must(code => PrintSections.Incident.Contains(code, StringComparer.OrdinalIgnoreCase))
+            .WithMessage(code => $"'{code}' is not a section of the incident report. Use {string.Join(", ", PrintSections.Incident)}.");
+        RuleFor(x => x.Recipient).MaximumLength(RecordOutputs.RecipientMaxLength);
+    }
+}
+
+public sealed class PrintIncidentReportHandler(
+    ISender sender,
+    IApplicationDbContext db,
+    ITenantProvider tenant,
+    ICurrentUserContext currentUser,
+    IAgencyTimeZoneProvider timeZones,
+    ICaseAssigneeDirectory directory,
+    IUserLookupService users,
+    IMugshotStorageService storage) : IRequestHandler<PrintIncidentReportCommand, RecordReport>
+{
+    private static readonly IReadOnlyDictionary<string, string[]> Needs = new Dictionary<string, string[]>
+    {
+        [PrintSections.Persons] = [Permissions.RecordsRead],
+        [PrintSections.Narratives] = [Permissions.RecordsRead],
+        [PrintSections.Case] = [Permissions.CaseRead],
+    };
+
+    public async Task<RecordReport> Handle(PrintIncidentReportCommand request, CancellationToken cancellationToken)
+    {
+        if (!currentUser.HasPermission(Permissions.IncidentRead))
+            throw new UnauthorizedAccessException("Printing an incident needs permission to read incidents.");
+
+        var incident = request.Id is { } id
+            ? await sender.Send(new GetIncidentByIdQuery(id), cancellationToken)
+            : await sender.Send(new GetIncidentByRecordNumberQuery(request.RecordNumber!.Value), cancellationToken);
+        // The read model keeps deleted incidents (only holders of incident.delete list them); a deleted record is not printable.
+        if (incident is null || incident.IsDeleted)
+            throw new InvalidOperationException("Incident record not found.");
+
+        var p = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
+        await p.LoadAsync(cancellationToken);
+        var notIncluded = new List<string>();
+        var sections = p.Sections(request.Sections, p.Settings.IncidentSections, PrintSections.Incident, Needs, notIncluded);
+
+        var built = new List<ReportSection>();
+        var printed = new List<string>();
+        var juvenile = false;
+        // The conduct date for the juvenile rule: the incident's occurred date in its own zone.
+        DateTime? occurredDate = incident.OccurredOn is { } occurredUtc
+            ? p.LocalDate(occurredUtc, incident.OccurredOnOffsetMinutes, incident.OccurredOnTimeZoneId)
+            : null;
+        var number = string.IsNullOrWhiteSpace(incident.Details.IncidentNum) ? $"#{incident.RecordNumber}" : incident.Details.IncidentNum;
+
+        // Front page
+        string? location = null;
+        if (incident.LocationId is { } locationId && p.Can(Permissions.LocationRead)
+            && await sender.Send(new GetLocationByIdQuery(locationId), cancellationToken) is { } loc)
+            location = $"{LocationAddressFormatter.StreetLine(loc)}, {loc.City}";
+        var names = await p.NamesAsync([incident.CreatedBy], cancellationToken);
+        built.Add(new ReportSection(PrintSections.Front, "Incident", [
+            new ReportFields([
+                new("Incident number", number),
+                new("Record", incident.RecordNumber.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                new("Status", incident.Status),
+                new("Occurred", incident.OccurredOn is { } on ? p.RecordTime(on, incident.OccurredOnOffsetMinutes, incident.OccurredOnTimeZoneId) : "Not recorded"),
+                new("Location", location ?? (incident.LocationId is null ? "Not recorded" : "Not shown")),
+                new("Entered by", names.GetValueOrDefault(incident.CreatedBy, "Unknown")),
+                new("Report created", p.Time(incident.CreatedAtUtc)),
+                new("CFS number", incident.Details.CFSNum),
+                new("Local number", incident.Details.LocalNum),
+                .. incident.VoidReason is { } reason ? [new ReportField("Voided", reason)] : Array.Empty<ReportField>(),
+            ]),
+            new ReportText("Description", null, string.IsNullOrWhiteSpace(incident.Details.Description) ? "None entered." : incident.Details.Description),
+        ]));
+
+        if (sections.Contains(PrintSections.Persons))
+        {
+            var persons = await sender.Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, incident.Id), cancellationToken);
+            // In the query's order (by role, then number within the role), as the incident page lists them.
+            var rows = persons.People.Select(x =>
+            {
+                var isJuvenile = p.IsJuvenile(x.AgeAtTime, x.EstimatedAgeLow, x.EstimatedAgeHigh);
+                juvenile |= isJuvenile;
+                var s = x.Snapshot;
+                return (IReadOnlyList<string?>)[
+                    $"{x.RoleLabel ?? "Person"} {x.SequenceNumber}",
+                    (s?.DisplayName ?? $"Name No. {x.NameRecordNumber}") + (isJuvenile ? " (JUVENILE)" : ""),
+                    ReportPrinter.Date(s?.DateOfBirth), AgeText(x), s?.Sex, s?.Race, s?.Address,
+                    s?.Phone is null ? null : s.Phone + (s.PhoneExtension is null ? "" : " x" + s.PhoneExtension)];
+            }).ToList();
+            List<ReportBlock> blocks = [
+                new ReportTable(["Role", "Name", "Date of birth", "Age", "Sex", "Race", "Address", "Phone"], rows, "No persons on this report."),
+            ];
+            if (persons.Arrestees.Count > 0)
+            {
+                blocks.Add(new ReportNote("From the linked arrests and citations:"));
+                blocks.Add(new ReportTable(["Role", "Name", "Date of birth", "Age", "Sex", "Race", "Record"],
+                    persons.Arrestees.Select(a =>
+                    {
+                        // The exports' rule: the date of birth at the arrest or issue, or at the incident (the conduct).
+                        var isJuvenile = p.IsJuvenile(a.AgeAtTime, null, null)
+                            || Export.ExportContext.WasJuvenile([a.DateOfBirth], [a.Date.Date, occurredDate], p.AdultCriminalAge);
+                        juvenile |= isJuvenile;
+                        return (IReadOnlyList<string?>)[
+                            a.RecordType == "Citation" ? "Arrestee (cited)" : "Arrestee",
+                            a.DisplayName + (isJuvenile ? " (JUVENILE)" : ""),
+                            ReportPrinter.Date(a.DateOfBirth), a.AgeAtTime?.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                            a.Sex, a.Race, $"{a.RecordType} {OrHash(a.RecordNum, a.RecordNumber)}, {ReportPrinter.Date(a.Date)}"];
+                    }).ToList()));
+            }
+            built.Add(new ReportSection(PrintSections.Persons, "Persons", blocks));
+            printed.Add(PrintSections.Persons);
+        }
+
+        if (sections.Contains(PrintSections.Offenses))
+        {
+            var blocks = new List<ReportBlock>();
+            if (p.Can(Permissions.ChargeRead))
+            {
+                var charges = await sender.Send(new GetChargesByIncidentQuery(incident.Id), cancellationToken);
+                var dps = p.State.HasDpsOffenseCodeList;
+                IReadOnlyList<string> headers = dps ? ["Charge", "Statute", "Level", "DPS code"] : ["Charge", "Statute", "Level"];
+                blocks.Add(new ReportTable(headers, charges.Select(c => (IReadOnlyList<string?>)(dps
+                    ? [c.OffenseName, c.StatuteLabel, c.LevelLabel, c.DpsOffenseCode]
+                    : [c.OffenseName, c.StatuteLabel, c.LevelLabel])).ToList(), "No charges linked."));
+            }
+            else
+                notIncluded.Add("Charges (no permission)");
+
+            var nibrs = await sender.Send(new GetIncidentNibrsQuery(incident.Id), cancellationToken);
+            blocks.Add(new ReportTable(["NIBRS offense", "Code", "Attempted or completed"],
+                nibrs.Offenses.Select(o => (IReadOnlyList<string?>)[o.OffenseName, o.OffenseCode,
+                    NibrsCodes.AttemptedCompleted.MeaningOf(o.Details.AttemptedCompleted)]).ToList(), "No NIBRS offenses entered."));
+            built.Add(new ReportSection(PrintSections.Offenses, "Offenses and charges", blocks));
+            // Logged as it was printed: without charges it held the NIBRS offenses only.
+            printed.Add(p.Can(Permissions.ChargeRead) ? PrintSections.Offenses : PrintSections.Offenses + ":nibrs");
+        }
+
+        if (sections.Contains(PrintSections.Narratives))
+        {
+            var narratives = await sender.Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id), cancellationToken);
+            var authors = await p.NamesAsync(narratives.Select(n => n.CreatedBy), cancellationToken);
+            // In the narratives' display order, as on the incident page.
+            var blocks = narratives.Select(n => (ReportBlock)new ReportText(
+                $"{(n.IsSupplement ? "Supplement" : "Narrative")}: {n.Title}",
+                $"{authors.GetValueOrDefault(n.CreatedBy, "Unknown")}, {p.Time(n.CreatedAtUtc)}",
+                n.Content)).ToList();
+            built.Add(new ReportSection(PrintSections.Narratives, "Narratives", blocks.Count > 0 ? blocks : [new ReportNote("No narratives.")]));
+            printed.Add(PrintSections.Narratives);
+        }
+
+        if (sections.Contains(PrintSections.Links))
+        {
+            var blocks = new List<ReportBlock>();
+            if (p.Can(Permissions.ArrestRead))
+            {
+                var arrests = await sender.Send(new GetArrestsByIncidentQuery(incident.Id), cancellationToken);
+                var facts = new Export.LinkedRecordFacts(db);
+                await facts.LoadAsync(arrests.Select(a => a.NameId), [], cancellationToken);
+                blocks.Add(new ReportTable(["Arrest", "Person", "Arrested", "Status"],
+                    arrests.Select(a =>
+                    {
+                        // The exports' rule: either known date of birth, at the arrest or at the incident.
+                        var isJuvenile = Export.ExportContext.WasJuvenile(
+                            [a.AtTimeOfName?.DateOfBirth, facts.BirthOf(a.NameId)], [a.ArrestedAt.Date, occurredDate], p.AdultCriminalAge);
+                        juvenile |= isJuvenile;
+                        return (IReadOnlyList<string?>)[OrHash(a.ArrestNum, a.RecordNumber),
+                            ReportPrinter.PersonName(a.AtTimeOfName, a.SuspectName) + (isJuvenile ? " (JUVENILE)" : ""),
+                            p.WallClock(a.ArrestedAt, a.ArrestedAtZone, a.ArrestedAtTimeUnknown), a.Status];
+                    }).ToList(), "No arrests linked."));
+            }
+            else
+                notIncluded.Add("Arrests (no permission)");
+
+            if (p.Can(Permissions.CitationRead))
+            {
+                var citations = await sender.Send(new GetCitationsByIncidentQuery(incident.Id), cancellationToken);
+                var facts = new Export.LinkedRecordFacts(db);
+                await facts.LoadAsync(citations.Select(c => c.DefendantNameId), [], cancellationToken);
+                blocks.Add(new ReportTable(["Citation", "Person", "Issued", "Status"],
+                    citations.Select(c =>
+                    {
+                        var isJuvenile = Export.ExportContext.WasJuvenile(
+                            [c.AtTimeOfName?.DateOfBirth, facts.BirthOf(c.DefendantNameId)], [c.IssueDate.Date, occurredDate], p.AdultCriminalAge);
+                        juvenile |= isJuvenile;
+                        return (IReadOnlyList<string?>)[OrHash(c.CitationNum, c.RecordNumber),
+                            ReportPrinter.PersonName(c.AtTimeOfName, c.DefendantName) + (isJuvenile ? " (JUVENILE)" : ""),
+                            p.WallClock(c.IssueDate, c.IssuedAtZone, c.IssuedAtTimeUnknown), c.IsIssued ? "Issued" : "Pending"];
+                    }).ToList(), "No citations linked."));
+            }
+            else
+                notIncluded.Add("Citations (no permission)");
+
+            if (blocks.Count > 0)
+            {
+                built.Add(new ReportSection(PrintSections.Links, "Arrests and citations", blocks));
+                printed.Add((p.Can(Permissions.ArrestRead), p.Can(Permissions.CitationRead)) switch
+                {
+                    (true, true) => PrintSections.Links,
+                    (true, false) => PrintSections.Links + ":arrests",
+                    _ => PrintSections.Links + ":citations",
+                });
+            }
+        }
+
+        if (sections.Contains(PrintSections.Case))
+        {
+            var detail = await sender.Send(new GetCaseByIncidentQuery(incident.RecordNumber), cancellationToken);
+            built.Add(new ReportSection(PrintSections.Case, "Case", detail is null
+                ? [new ReportNote("No case has been opened on this incident.")]
+                : [new ReportFields([
+                    new("Status", CaseStatuses.Label(detail.Summary.Status)),
+                    new("Disposition", detail.Summary.Disposition is null ? null : CaseDispositions.Label(detail.Summary.Disposition)),
+                    new("Investigator", detail.Summary.PrimaryInvestigatorName ?? "Unassigned"),
+                    new("Unit", detail.Summary.AssignedUnitName),
+                    new("Opened", p.Time(detail.Summary.OpenedAtUtc)),
+                ])]));
+            printed.Add(PrintSections.Case);
+        }
+
+        var reservation = await p.LogAsync(RecordOutputs.IncidentReport, "Incident", incident.Id, incident.RecordNumber,
+            printed, request.Recipient, cancellationToken);
+        var header = await p.HeaderAsync(reservation, request.Recipient, juvenile, cancellationToken);
+
+        return new RecordReport(header, "Incident report", $"Incident {number}",
+            incident.IsVoided ? "VOID" : incident.Status == nameof(RecordStatus.Draft) ? "DRAFT" : null,
+            built, notIncluded);
+    }
+
+    private static string OrHash(string? number, long recordNumber) => string.IsNullOrWhiteSpace(number) ? $"#{recordNumber}" : number;
+
+    private static string? AgeText(ReportPersonDto x) =>
+        x.AgeAtTime is { } age ? age.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        : x.EstimatedAgeLow is { } low
+            ? x.EstimatedAgeHigh is { } high && high != low ? $"{low}-{high} (est.)" : $"{low} (est.)"
+        : x.EstimatedAgeHigh is { } onlyHigh ? $"up to {onlyHigh} (est.)"
+        : null;
+}
