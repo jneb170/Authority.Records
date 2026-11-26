@@ -1,0 +1,366 @@
+# Incidents in the React app
+
+Sprint track: Front end (`Documents/sprint-2026-11.md`). Takes the incident list and editor, the shell's reference
+screens (`Documents/specs/frontend-shell.md`), to parity with the Blazor incident pages
+(`Modules.Records.UI/Pages/Incidents/`), and improves the report-writing workflow on the way. Model and effort:
+Opus 5.5 `high` (tier 1 front-end work that adds no permission, audit or API change), except PR 6, which is NIBRS
+work and runs at Opus 5.5 `xhigh` (`CLAUDE.md`).
+
+## Progress
+
+Keep this list current. A restarted session picks up from the first unchecked line. Each PR goes through `/ship`
+with the rule book's changes, and re-checks `web/openapi/v1.json` after every merge of `master`.
+
+- [ ] **PR 1. This specification** (no code), by itself. Attacked by a fresh agent on 2026-11-26; its findings are
+      folded in (see [Review of this specification](#review-of-this-specification)).
+- [ ] **PR 2. Start a report, location and charges.** `/app/incidents/new`; the location picker with search
+      before create; the charge picker; both on the editor too; New (button and hotkey) opens the React screen;
+      Escape inside a picker no longer triggers Release. Needs #241 (1.25 slice A) on `master` for the response
+      schemas of `POST /locations` and `GET /incidents/{id}/charges`.
+- [ ] **PR 3. Lifecycle and readiness.** Open, close, archive, void, reopen, delete and restore; the readiness
+      checklist; the status banners; the deleted list; the possible-duplicate warning on create and on a draft;
+      `/app/incidents/by-number/{n}`; the Relationships view if slice F has landed, else a classic link. Needs #241.
+- [ ] **PR 4. Narratives.** List, add, edit under the narrative's own lock, delete; supplements shown, never
+      edited here (they belong to the case page). Needs #241's narrative routes.
+- [ ] **PR 5. People, arrests and citations on the report.** Report persons (find or create a name, role, the
+      details at the time, refresh, remove); the linked arrests and citations with "Add arrest" and "Add citation".
+      Needs 1.25 slices B, C and F; until each lands its section shows the count and links to the classic page.
+- [ ] **PR 6. NIBRS segments** (Opus 5.5 `xhigh`). Offenses (with "Add from charges"), victims, offenders, the
+      check findings, and the administrative segment and clearance. Needs the NIBRS track's `/incidents/{id}/nibrs`
+      routes and the offense, victim and offender writes, whose owner is not yet decided (see
+      [What the API cannot do yet](#what-the-api-cannot-do-yet)).
+- [ ] **Item finished**: `ARCHITECTURE.md`, the conventions skill if a pattern changed, report.
+
+PRs 3 to 6 follow whichever endpoints merge first; the order above is the preferred one.
+
+## Who it is for
+
+- **Patrol officer** (`Documents/personas.md`): the incident report is the main entry screen. Finish it fast,
+  keyboard only, never type a place or an offense twice, and see before opening the report what is still missing.
+- **Sergeant and records clerk**: read the report and its state at a glance; the lifecycle actions their
+  permissions hold, each with what it does spelled out; the deleted list.
+- **The Incidents track (1.1)**: a place in the editor for the approval screens (see
+  [Room for report approval](#room-for-report-approval)).
+
+## What is on `master` and what this item uses
+
+| Need | Route | State |
+|---|---|---|
+| List, search, read, save | `GET /incidents`, `GET /incidents/search`, `GET`/`PUT /incidents/{id}`, lock steps | on `master`, used by the shell |
+| Create a draft | `POST /incidents` (numbers and description only) | on `master` |
+| Locations: search, read, create | `GET /locations`, `GET /locations/{id}`, `POST /locations` | on `master`; `POST` has no response schema until #241 |
+| Charge search | `GET /charges?q=&effectiveOn=` (`charge.read`) | on `master` |
+| Charges on the incident | `GET /incidents/{id}/charges` (`RecordChargeDto[]`); changes go in the `PUT` | on `master`; schema in #241 |
+| Narratives | `GET`/`POST /incidents/{id}/narratives`, and `/narratives/{id}` with its lock steps | list and add on `master`; the rest and every schema in #241 |
+| Picklists | `GET /picklists/{type}` (active items); labels by id, inactive included, `GET /picklist-items?ids=` | first on `master`; second in #241 |
+| Lifecycle, delete, restore, deleted list, readiness, duplicates, by number, lock takeover | 1.25 slice A | #241, in review |
+| User display names (voided by, reopened by, narrative authors) | a small 1.25 PR after slice A | planned |
+| Arrests, citations and their links to incidents | 1.25 slices B and C | planned |
+| Report persons, relationships, the map key | 1.25 slice F | planned |
+| The case on an incident | 1.25 slice D | planned |
+| NIBRS view, administrative segment, clearance | 1.2 PR 6 (NIBRS track) | planned |
+| Submit, approve, return, amend, the frozen state | 1.1 PR 4 (Incidents track) | planned |
+
+## Screens
+
+### Start a report (`/app/incidents/new`, PR 2)
+
+The Blazor create page takes the numbers, a description and charges, and leaves time and place to the details page.
+Here the officer enters the whole first page of the report once, in the order of the paper form:
+
+1. **Report numbers**: incident number (blank takes the agency's next number, which `CreateIncidentHandler`
+   generates; the field's description says so), CFS number, local number.
+2. **When and where**: occurred on (agency zone, the editor's clock-change handling) and the location picker.
+3. **What happened**: description, and the offenses as charges (the charge picker).
+
+**Create report** (button and the agency's Save hotkey):
+
+1. Both are disabled while a create is in flight, so one press creates one report. `POST /incidents` with the
+   numbers and description.
+2. Only when time, place or charges were entered, `PUT /incidents/{id}` with them. A Draft saves without the lock
+   (`Incident.UpdateDetails` checks lock ownership only past Draft), so no lock is taken here. The body is built
+   from the `IncidentDto` the `POST` answered (which carries the generated number) plus the time, place and
+   charges, never from the form's blank number: the `PUT` replaces every field and refuses a blank number.
+3. Navigate to `/app/incidents/{id}?edit=1` past the unsaved-changes blocker. The editor acquires the lock on
+   mount (`startEditing()`), so the officer lands editing with nothing typed twice. The focus goes to the page's
+   `h1`, as on every navigation; the report rail (below) shows what is still missing.
+
+Failures:
+
+- **The `POST` answers with no id** (`CreatedRecordResponse`, when its read-back failed): the report exists. Say
+  "Created as ID n" with a link to it (by number once PR 3 adds that route, the classic page before) and keep the
+  values on screen with a note that time, place and charges were not saved; the create button is not offered
+  again.
+- **The `PUT` fails** after a created `POST`: open the new report anyway, with the values the server did not take
+  handed to the editor as unsaved changes and the problem shown; Save sends them once the editor holds the lock.
+  The hand-over is a dedicated in-memory store (`features/incidents/handover.ts`), cleared on sign-in, sign-out
+  and change of user with the query cache and read once. It is not a query key (invalidation and garbage
+  collection would touch it), and never router history state or browser storage (the browser keeps those).
+  If the editor cannot get the lock, the handed-over values stay on screen as unsaved changes with the lock
+  banner's refusal, as after a lapsed lock.
+- **A network error or a 5xx from the `POST`**: the create may have happened. Do not retry; say so and show the
+  user's newest drafts (`GET /incidents?Status=Draft`, newest first) with a link to each, before offering Create
+  again.
+- A 400 puts its errors on the fields (`applyServerErrors`); a 403, the demo limit (`demo-limit`) and a 422 "no
+  active agency" are a `ProblemMessage`.
+- Leaving with anything typed asks first (`useBlocker`), as the editor does.
+- Needs `incident.write` (the page's `[Authorize]`); without it the route says so and links back to the list.
+- The possible-duplicate warning joins in PR 3 (below).
+
+### The incident editor (`/app/incidents/$incidentId`)
+
+One page, sections in report order, with a **report rail** beside it on desktop (a `nav` of in-page links, above
+the sections on phone width): Details, Offenses, People, Arrests and citations, Narratives, NIBRS, Record. Each
+link shows the section's count or state in text ("2 charges", "Missing: location"), never colour alone.
+`?edit=1` acquires the lock on mount when the record can be edited, then drops the parameter.
+
+| Section | Content | PR |
+|---|---|---|
+| Header and banners | Status, lock, and a banner per state: deleted (read only, Restore), voided (when, why, and who once display names land), closed, archived, reopened (when, why, who) | 3 |
+| Lifecycle bar | See [Lifecycle](#lifecycle-pr-3) | 3 |
+| Readiness | What the agency requires before Open and Close (`GET /readiness`), each missing item a link that moves focus to the field that supplies it | 3 |
+| Details | Numbers, occurred on, location (picker in edit mode), description (as in the shell) | 2 for the location |
+| Offenses | Linked charges (`RecordChargeDto`): offense, level, statute, the codes the charge carries, "Retired" in text for an inactive one; add and remove in edit mode, staged and sent with Save, as the page does | 2 |
+| People | Report persons with role and sequence ("Victim 1"), the snapshot at the time, arrestees from linked arrests and citations | 5 |
+| Arrests and citations | Linked records with status and lock, links to their pages (classic until those move); "Add arrest" and "Add citation" in edit mode for `arrest.write` and `citation.write`, opening the classic create page that pre-links the incident | 5 (count and link before) |
+| Narratives | See [Narratives](#narratives-pr-4) | 4 |
+| NIBRS | See [NIBRS](#nibrs-pr-6) | 6 |
+| Case | The case's status, a link to the case page (classic), "Open case" for `case.supervise` | with 1.25 slice D |
+| Record | Created, updated, by whom; Relationships (slice F, classic link before); the classic view link | 3 |
+
+Until a section's endpoints exist it shows what the record already carries (`arrestCount`, `citationCount`) and a
+link to the classic page, never an empty list that looks like "none".
+
+### Location picker (PR 2)
+
+A combobox labelled "Location". Typing searches `GET /locations?AddressContains=` (which also matches the common
+place name; debounced; the first page of 25), each option showing the street line, city and ZIP and the record
+number. Enter chooses; a chosen location can be cleared; read mode shows the address.
+
+**Search before create**, for `location.write` only (the server's permission; the Blazor modal does not gate it,
+the server refuses with 403): the last option is "New location…", which opens a dialog prefilled from the typed
+text (street number and street as typed), with street and city required (`CreateLocationCommandValidator`), state
+defaulting to the agency's state through the `State` picklist's values, ZIP and common place name. Before the
+`POST /locations` the dialog searches again on street and city and shows any match to choose instead. A location
+created this way stays in the index if the report is not saved, and counts as a create against the demo quota; the
+dialog says the first. No map: the map key comes with 1.25 slice F.
+
+### Charge picker (PR 2)
+
+Shown for `charge.read` (the search's permission). A combobox labelled "Add an offense": type words, a statute or
+a code. It searches `GET /charges` with `effectiveOn` set to the occurred-on date in the field's own zone (the
+record's zone for an unchanged stored time, as the page's offense date is), and without it when no time is entered
+(the server then answers the charges in effect today). Each option shows the offense, level, statute and the codes
+the charge carries. Enter adds the charge to the list and clears the box for the next one; a charge already on the
+report is marked and not added twice.
+
+**No Texas content for other states.** The screen labels a code by the field that carries it (`dpsOffenseCode` as
+"DPS code") and shows it only when the charge has one; the DPS list exists only for agencies whose `StateProfile`
+has it (`HasDpsOffenseCodeList`, `DpsListAvailability`), so another state's charges never carry one. The picker's
+hint names no state's code list. The screen checks no state.
+
+**Effective dates.** The `PUT` checks only that a charge is active and of the agency's state, not its effective
+dates. When occurred-on changes, the screen warns beside each staged or linked charge whose `effectiveFrom` or
+`effectiveTo` excludes the new date ("Not in effect on that date"); it does not block. A server rule is asked for
+(below).
+
+### Lifecycle (PR 3)
+
+The bar shows, per action, what the Blazor page offers, so nothing it hides appears here: Open, Close and Delete
+while editing; Reopen, Archive and Void in read mode (`IncidentDetails.razor:147-208`).
+
+| Action | Offered when | Permission | Asks | Request | After |
+|---|---|---|---|---|---|
+| Open report | Draft, editing | `incident.write` | Confirm: becomes part of the record, can no longer be deleted, only voided by someone who holds `incident.void`; may open a case where the agency's case intake does so | `POST /open` | re-read |
+| Close report | Open, editing | `incident.write` | Confirm: details and narratives become read only; follow-up goes in supplements on the case page; reopening needs `incident.reopen` | `POST /close` | leave edit mode |
+| Archive | Closed, read mode | `incident.archive` | Confirm: final, leaves the list | `POST /archive` | re-read |
+| Reopen | Closed, read mode | `incident.reopen` | Reason (required, 500) | `POST /reopen` | re-read |
+| Void | Open, Closed or Archived, read mode | `incident.void` | Reason (required, 500); cannot be undone | `POST /void` | lock released (`markReleased`) |
+| Delete draft | Draft, editing | `incident.delete` | Confirm: can be restored | `DELETE` | lock released |
+| Restore | Deleted | `incident.delete` | None | `POST /restore` | re-read |
+
+The server decides the rest, and it refuses more than the page shows: Close also needs the linked arrests
+finalized and citations issued (and, where the jurisdiction requires it, arrests closed), no narrative being
+edited, and no other user's live lock; approval (1.1) will refuse a direct Open or Close where review is required.
+Copying those rules into the client would drift, so:
+
+- **Asked of the API track:** server-computed allowed actions on the incident (each lifecycle action with
+  whether it is allowed and, if not, the reason the domain would give), from the same rules the handlers apply.
+  When it lands, the bar renders from it and the table above becomes only the order and the wording.
+- **Until then** the bar follows the table, and a refusal (422 with the domain's code and its `detail`, 409 for
+  the lock, 403) is a `ProblemMessage` beside the bar, written for users by the server.
+
+Workflow improvements over the page:
+
+- **No dead ends.** With readiness incomplete, Open and Close stay visible and list what is missing, each item a
+  link to its field, instead of a disabled button with a hint.
+- **Save and open in one step.** With unsaved edits the page refuses ("Save your changes first"); here the confirm
+  dialog offers "Save and open" (or "Save and close"): save, re-read readiness, send the transition, stop at the
+  first refusal and say which step failed.
+- After each transition the record and readiness are read again, and a success message that names what happened
+  ("Report opened.") takes the focus.
+- **The deleted list**: a "Show deleted" toggle on the list for `incident.delete` (`?deleted=true` in the URL,
+  `GET /incidents/deleted`), with Restore on each row.
+- **The possible-duplicate warning** (`POST /incidents/possible-duplicates`) runs on create (CFS number, location,
+  occurred on) and on a draft in edit mode, as `IncidentDuplicateWarning` does, after the input settles. It warns
+  and never blocks, except that Create report with matches on screen asks once ("It is a different call, or I have
+  checked"), as the page does. Its matches link to each report.
+- `/app/incidents/by-number/{n}` reads `GET /incidents/by-number/{n}` and replaces itself with the id URL, so
+  links built from record numbers work (and a create that answered only a number can be opened).
+
+### Narratives (PR 4)
+
+The list in display order; each narrative shows its title, time and (once display names land) its author, and a
+"Supplement" badge where it is one. **Supplements are the case page's**: on a supplement row there is no Edit or
+Delete, whatever the report's status.
+
+In edit mode, for the permissions the server checks (`incident.write` and `records.write` to add and edit,
+`records.delete` to delete, after #241):
+
+- **Add narrative** (title 200, content `NarrativeContent`'s limit, from the validator) saves at once, as the page
+  does, and refreshes readiness.
+- **Edit** acquires the narrative's own lock (`narrativeLockTimeoutSeconds`, `useRecordLock` with the narrative's
+  lock routes), saves with `PUT /narratives/{id}`, and releases. **Save and keep editing** saves without releasing.
+  Typing in a narrative also renews the incident's lock (`noteActivity`), so a long narrative does not let the
+  report's lock lapse.
+- **Lost text is the worst failure** (`rms-data-entry`): on a lapsed or lost lock, a refused save or the demo
+  limit (`demo-limit`, the demo caps a write well below the content limit) the text stays in the box with the
+  problem beside it; leaving with an unsaved narrative asks first. Nothing goes into browser storage.
+- **Delete** confirms first.
+- "Save and close" on the report handles `incident.close.narrative-being-edited` by naming the narrative.
+
+### People, arrests and citations (PR 5)
+
+As the Blazor sections (see the table above): find or create a name through the name search the Names track
+builds (`features/names/`, reused, not copied), the role picklist (`NameInvolvementRole`, required), and the
+details at the time (statement taken, estimated age when there is no date of birth, description). Remove confirms
+and says the sequence number is not reused. Permissions as the server checks them for each request. Identifiers
+stay masked as the API sends them.
+
+### NIBRS (PR 6)
+
+The segments the Blazor `IncidentNibrsSection` edits (offenses with "Add from charges", victims, offenders with
+"Nothing known (00)"), the findings with their source, and, from 1.2, the administrative segment and exceptional
+clearance. Fields appear only where they apply, as the API's view says, and a non-Texas agency never sees a Texas
+panel: the screen draws what the response contains and holds no NIBRS rule of its own. 1.2's PR 7 changes the
+Blazor section at the same time; this PR follows the same API view so both show the same thing.
+
+## Room for report approval
+
+The conductor's brief says the Incidents track (1.1) builds its approval screens in React; `1.1-report-approval.md`
+still plans PR 5 in Blazor and says the incident pages stay in Blazor. The conductor is asked to settle it. Either
+way, this item leaves the hooks 1.1 needs, so it does not edit this item's components:
+
+- `IncidentScreen` renders a `ReviewSlot` between the header and the lifecycle bar, empty in this item; 1.1 fills
+  it from `features/incidents/review/` with one line.
+- Editability is one function, `incidentEditability(incident, user)` in `features/incidents/editability.ts`,
+  returning a structure, not a boolean: whether Modify is offered, whether it needs a reason (an approved report
+  is edited through an amendment, `POST /{id}/amendments`, which answers with the lock), and per section whether
+  it can change (details, offenses, people, narratives, supplements, NIBRS). Every control reads it. 1.1 extends
+  it with the review state once `IncidentDto` carries one (it does not yet).
+- `useRecordLock` takes its lock routes from the area; 1.1 can pass an acquire that sends the amendment's reason.
+- The lifecycle bar takes its actions from a list, so 1.1 adds Submit and Withdraw beside Open, and removes Open
+  where review is required.
+
+## Decisions taken
+
+| Question | Decision | Why |
+|---|---|---|
+| Create page or the editor in a "new" state | A create screen with the first page of the report, handing over to the editor, which takes the lock | The API creates a draft without time, place or charges; one screen for both states would mix a record that does not exist with its lock |
+| Time, place and charges on create | Entered on create, saved by an unlocked `PUT` right after the `POST` (a Draft needs no lock) | Enter once |
+| A failure after the create | Never repeat the create; open the report, hand the values over in memory | Never create twice, never lose typed values, nothing in browser storage |
+| Charges | Staged and sent with Save, as the page does | The `PUT` takes them; one save, one lock |
+| Lifecycle rules | Ask the server for allowed actions; until then mirror the page's offers and show the server's refusal | The server is the authority, and its close rules are more than a client can copy |
+| Readiness with items missing | Actions stay visible and list what is missing as links | No dead ends (`rms-data-entry`, "Warn, then block") |
+| Save before a transition | "Save and open" in the confirm dialog | The page's refusal sends the officer back for one more press |
+| Arrest and citation creation | The classic create pages, which pre-link the incident, until those modules move | No Blazor page is deleted or copied; the links keep the workflow whole |
+| Narratives | Saved on Add, edited under their own lock, with Save and keep editing | As the server models them; protect long text |
+| Focus after create | The `h1`, as after every navigation (conventions); the rail shows what is missing | One focus rule across the app |
+| URLs | Record ids, plus a by-number route that redirects | The conventions use ids; the classic pages and people use numbers |
+| Section navigation | A report rail of in-page links with each section's state in text | Long report; no new global hotkeys that could clash with the agency's |
+| State-specific codes | Shown when the charge carries them, labelled by field; no state check in the client | `StateProfile` decides on the server which charges carry a DPS code |
+| Escape in a picker | Left to the picker (`shortcuts.ts` skips `[role="combobox"]`) | The default Release key is Escape; closing a list must not release the lock |
+| Map on the location | None until slice F gives the map key | Nothing guessed |
+
+## What the API cannot do yet
+
+Asked of the conductor:
+
+1. **Response schemas** for every route the screens read (asked 2026-11-26): in #241 (`OpenApiContractTests`).
+   PRs 2 to 4 wait for it to merge.
+2. **Allowed lifecycle actions** computed by the server, with the refusal reason, on the incident or its
+   readiness (see [Lifecycle](#lifecycle-pr-3)). PR 3 ships without it if it is not planned.
+3. **Charge effective dates on save**: the `PUT` does not check that a charge was in effect on the occurred-on
+   date. A rule for the Incidents or NIBRS track (refuse, or flag at Open); the screen warns meanwhile.
+4. **Who owns the NIBRS offense, victim and offender write endpoints**: 1.2 leaves them out
+   (`1.2-nibrs-completion.md`, "API changes") and 1.25 gives NIBRS to 1.2. PR 6 needs them.
+5. **Who owns users' display names**: the conductor says a small 1.25 PR after #241.
+6. **React or Blazor for 1.1's approval screens** (see [Room for report approval](#room-for-report-approval)).
+7. The incident number the agency would generate (the create page's "Generate" button) has no endpoint. Not
+   needed: a blank number is generated by the create handler.
+
+## Accessibility and keyboard
+
+- Everything in the conventions skill applies. The pickers are React Aria `ComboBox`, wrapped once in
+  `web/src/components/SearchComboBox.tsx`: bound label, the option count announced, Escape closes the list (and
+  is not the Release hotkey there), Enter chooses, the "New location…" option reachable by arrow keys.
+- The agency's hotkeys: New opens `/app/incidents/new` from the list and the editor (asking first with unsaved
+  changes), Save creates on the create screen, Modify, Save and Release on the editor as in the shell.
+- Confirm and reason dialogs are `ConfirmDialog` (the reason a bound, required `TextField` with its error tied to
+  it); focus goes to the safe choice.
+- After a transition the success or refusal message takes the focus.
+- The axe crawl covers `/app/incidents/new`, an editor in read and in edit mode, and the deleted list.
+
+## Testing
+
+- **Vitest**: the create sequence (`createIncident.test.ts`: the `PUT` body from the `POST`'s answer, no `PUT`
+  when nothing beyond the numbers was entered, the hand-over after a failed `PUT`, the no-id answer); the charge
+  staging (add, remove, re-add, the effective-date warning); `incidentEditability`; the lifecycle action list per
+  status, mode and permission; `shortcuts.ts` ignoring Escape in a combobox; the pickers with a stubbed client and
+  an axe check.
+- **Playwright** (`web/e2e/incidents.spec.ts`, against the local demo): create a report with time, place and a
+  charge by keyboard only and land editing; add and remove a charge; quick-create a location; open with readiness
+  incomplete, follow the missing link, save and open; void with a reason; delete and restore a draft; a lock
+  conflict between two visitors; no console errors or CSP violations.
+- `npm run lint`, `typecheck`, `test`, `build` on every PR; the `Front end` job and the `Accessibility` workflow in
+  CI.
+
+## Out of scope
+
+- Lock takeover in `LockBanner` (another session; it touches access control).
+- The approval screens (1.1; this item leaves room).
+- Arrest, citation, case and name screens themselves (their own items).
+- Printing (the Data track, 1.7).
+- Changes to `/api/v1` (asked of the tracks that own them, above) and to Blazor pages.
+
+## Review of this specification
+
+A fresh agent attacked the first draft on 2026-11-26. What it found, and what changed:
+
+1. The create sequence would fail with a blank (generated) number and needed no lock: the `PUT` is now built
+   from the `POST`'s answer and sent without the lock, the editor takes the lock, the no-id answer, a network
+   failure and the hand-over store are specified.
+2. The lifecycle table copied server rules and missed the close checks and the read and edit mode split: the
+   table now mirrors the page's offers, and server-computed allowed actions are asked for.
+3. The approval hooks were too thin and the two specs disagree on React: editability is a structure with
+   amendments in mind, and the conductor is asked.
+4. PR 2 needed schemas `master` lacks: PRs 2 to 4 wait for #241.
+5. "DPS" would reach other states: codes are shown only when a charge carries them.
+6. Charge effective dates are not checked by the server: the screen warns, and a rule is asked for; the date uses
+   the field's own zone; the picker needs `charge.read`.
+7. Location quick-create: street and city required, state through the picklist, `location.write`, a search
+   before the `POST`, the demo quota; the search size corrected.
+8. Narratives: permissions named, supplements never edited here, the incident lock renewed while typing, Save and
+   keep editing, text kept on every failure.
+9. Escape is the default Release key: pickers keep it.
+10. Focus after create follows the conventions (the `h1`).
+11. Slicing: PR 6 at `xhigh`; the NIBRS writes' owner asked; picklist labels are in #241.
+12. Smaller points: lock release after delete and void, the case intake note on Open, permissions named instead
+    of roles, the Relationships view, retired charges in text, no active agency.
+
+## Notes
+
+- The Blazor pages stay; the classic links stay until the React screen of the linked record lands.
+- Shared edits with the Names and Locations tracks: one line in `web/src/router.tsx` and one in
+  `web/src/layout/navigation.tsx`. A shared component added here gets its own file (`SearchComboBox.tsx`) so
+  parallel tracks do not edit the same one; `shortcuts.ts`'s one-line combobox exception is announced to them.
