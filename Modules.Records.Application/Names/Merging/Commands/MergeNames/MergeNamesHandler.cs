@@ -14,12 +14,14 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly ICurrentUserContext _currentUser;
 
-    public MergeNamesHandler(IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext)
+    public MergeNamesHandler(IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext, ICurrentUserContext currentUser)
     {
         _db = db;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
+        _currentUser = currentUser;
     }
 
     public async Task<MergeNamesResult> Handle(MergeNamesCommand request, CancellationToken cancellationToken)
@@ -122,7 +124,7 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
         {
             involvement.MoveOwnerLink(retiredId, survivorId, merge.Id, null, userId);
             merge.Record(NameMergeEntryKinds.PropertyOwner, involvement.Id);
-            if (involvement.AgencyId == reviewerAgencyId)
+            if (involvement.AgencyId == reviewerAgencyId && _currentUser.HasPermission(Permissions.PropertyRead))
                 reportLinks++;
         }
 

@@ -17,12 +17,14 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly ICurrentUserContext _currentUser;
 
-    public RelinkNameRecordHandler(IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext)
+    public RelinkNameRecordHandler(IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext, ICurrentUserContext currentUser)
     {
         _db = db;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
+        _currentUser = currentUser;
     }
 
     public async Task<RelinkNameRecordResult> Handle(RelinkNameRecordCommand request, CancellationToken cancellationToken)
@@ -91,6 +93,9 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                 break;
 
             case NameLinkRecordTypes.PropertyOwner:
+                // Property on a report is the property index's too: no property read, no owner to move.
+                if (!_currentUser.HasPermission(Permissions.PropertyRead))
+                    throw NotFound();
                 var property = await _db.PropertyInvolvements.FirstOrDefaultAsync(i => i.Id == request.RecordId, cancellationToken)
                     ?? throw NotFound();
                 // A relink corrects which name record the owner is, as for a person on the report, so

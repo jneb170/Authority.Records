@@ -13,11 +13,13 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
 {
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
 
-    public GetNameLinksHandler(IApplicationDbContext db, ITenantProvider tenantProvider)
+    public GetNameLinksHandler(IApplicationDbContext db, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
     {
         _db = db;
         _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
     }
 
     public async Task<IReadOnlyList<NameLinkDto>> Handle(GetNameLinksQuery request, CancellationToken cancellationToken)
@@ -106,20 +108,24 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
                 i.InvolvedOn ?? i.LinkedAtUtc)));
 
         // Owners recorded on property involvements (D11). The agency filter limits them to the
-        // reader's agency; the involvement read model gives the report's number and path.
-        var ownedIds = await _db.PropertyInvolvements
-            .AsNoTracking()
-            .Where(p => p.OwnerNameId == request.NameId)
-            .Select(p => p.Id)
-            .ToListAsync(cancellationToken);
+        // reader's agency; the involvement read model, filtered by what the reader may see, gives the
+        // report's number and path, so an owner on a report type the reader cannot read is left out.
+        // Not listed without property read: a record type the user cannot read is left out, never shown empty.
+        var ownedIds = _currentUser.HasPermission(Permissions.PropertyRead)
+            ? await _db.PropertyInvolvements
+                .AsNoTracking()
+                .Where(p => p.OwnerNameId == request.NameId)
+                .Select(p => p.Id)
+                .ToListAsync(cancellationToken)
+            : new List<Guid>();
         if (ownedIds.Count > 0)
         {
             var ownedRows = await _db.InvolvementReadModels
                 .AsNoTracking()
                 .Where(i => ownedIds.Contains(i.Id))
-                .WhereAgencyScoped(agencyId)
+                .WhereVisibleTo(access)
                 .ToListAsync(cancellationToken);
-            var owned = await InvolvementDtoMapper.ToDtosAsync(_db, ownedRows, agencyId, cancellationToken);
+            var owned = await InvolvementDtoMapper.ToDtosAsync(_db, ownedRows, cancellationToken);
             links.AddRange(owned
                 .Where(i => i.OwnerRecordNumber is not null)
                 .Select(i => new NameLinkDto(

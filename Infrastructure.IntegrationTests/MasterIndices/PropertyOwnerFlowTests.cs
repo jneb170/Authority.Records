@@ -283,6 +283,25 @@ public sealed class PropertyOwnerFlowTests : MasterIndexHarness
         Assert.Empty((await Send(new GetPropertyItemByIdQuery(laptop)))!.ReportedStolenBy!);
     }
 
+    [Fact]
+    public async Task WithoutPropertyRead_OwnerLinksAreNeitherListedNorMoved()
+    {
+        ActAs(UserA, AgencyA);
+        var owner = await CreateNameAsync("Reyes", "Ana");
+        var other = await CreateNameAsync("Okafor", "Chidi");
+        var stolen = await StolenAsync(await CreateIncidentAsync(), await ItemAsync(Laptop()), owner);
+
+        ActWith(Modules.Records.Application.Abstractions.Permissions.All
+            .Where(p => p != Modules.Records.Application.Abstractions.Permissions.PropertyRead).ToHashSet());
+        Assert.DoesNotContain(await Send(new GetNameLinksQuery(owner)), l => l.RecordType == NameLinkRecordTypes.PropertyOwner);
+        await Assert.ThrowsAnyAsync<Exception>(() => Send(new RelinkNameRecordCommand(
+            NameLinkRecordTypes.PropertyOwner, stolen, owner, other, "Wrong owner")));
+
+        ActWith(null);
+        Assert.Equal(owner, await OwnerOfAsync(stolen));
+        Assert.Contains(await Send(new GetNameLinksQuery(owner)), l => l.RecordType == NameLinkRecordTypes.PropertyOwner);
+    }
+
     private async Task<Guid?> OwnerOfAsync(Guid involvementId)
     {
         await using var db = CreateDb();
