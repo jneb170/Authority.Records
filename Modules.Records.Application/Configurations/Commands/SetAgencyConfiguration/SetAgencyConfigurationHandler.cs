@@ -36,7 +36,7 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
 
         var value = definition.Canonical(request.Value);
         var state = (await AgencyStateSettings.GetAsync(_dbContext, agencyId, cancellationToken)).State;
-        if (definition.CheckForAgency?.Invoke(value, new SettingContext(state, agencyId, _agencyRoles)) is { } error)
+        if ((definition.NotApplicable(state) ?? definition.CheckForAgency?.Invoke(value, new SettingContext(state, agencyId, _agencyRoles))) is { } error)
             throw new ValidationException([new ValidationFailure(nameof(SetAgencyConfigurationCommand.Value), error)]);
         // Saving the state the agency already has changes no floor.
         if (request.Key == ConfigurationKeys.AgencyState && StateProfile.FromConfigValue(value).Code != state.Code)

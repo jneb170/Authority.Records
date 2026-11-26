@@ -105,6 +105,14 @@ public sealed record SettingDefinition
 
     public SettingScope Scope { get; init; } = SettingScope.Agency;
 
+    /// <summary>
+    /// Whether the setting means anything for an agency in the state (null: everywhere). A setting for one state's
+    /// form, such as the Texas citation's notice, is not shown to, and cannot be set by, an agency elsewhere.
+    /// </summary>
+    public Func<StateProfile, bool>? AppliesIn { get; init; }
+
+    public bool Applies(StateProfile state) => AppliesIn?.Invoke(state) ?? true;
+
     public string? Default(StateProfile state) => DefaultFor(state);
 
     public string Canonical(string value) => ToCanonical(value);
@@ -116,8 +124,12 @@ public sealed record SettingDefinition
     public string? Validate(string value, SettingContext context)
     {
         var canonical = Canonical(value);
-        return Check(canonical) ?? CheckForAgency?.Invoke(canonical, context);
+        return Check(canonical) ?? NotApplicable(context.State) ?? CheckForAgency?.Invoke(canonical, context);
     }
+
+    /// <summary>Why the setting cannot be set in the state, or null when it applies there.</summary>
+    public string? NotApplicable(StateProfile state) =>
+        Applies(state) ? null : $"{Key} is not used by an agency in {state.Name}, so it cannot be set.";
 
     /// <summary>The value the application uses, given the stored value (null when unset).</summary>
     public string? Resolve(string? stored, StateProfile state)

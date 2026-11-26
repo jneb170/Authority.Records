@@ -495,9 +495,11 @@ public static class SettingsCatalog
         {
             Key = ConfigurationKeys.CitationFineAlternativesNotice,
             Area = SettingAreas.Citations,
+            // Printed only on the citation of a state whose law requires the notice (Texas today).
+            AppliesIn = st => st.DefaultCitationFineAlternativesNotice is not null,
             Title = "Notice of alternatives to paying the fine",
-            Description = "The agency's wording of the notice a citation carries about alternatives to paying the full fine and costs for " +
-                          "a person unable to pay. Unset, the state's wording. The notice is required, so a set value cannot be blank.",
+            Description = "The agency's wording of the notice the state's citation carries about alternatives to paying the full fine and " +
+                          "costs for a person unable to pay. Unset, the state's wording. The state requires the notice, so a set value cannot be blank.",
             Kind = SettingKind.Text,
             DefaultFor = s => s.DefaultCitationFineAlternativesNotice,
             ToCanonical = Trim,
@@ -522,7 +524,7 @@ public static class SettingsCatalog
             Check = v => MapCoordinates.IsValid(v) ? null
                 : "MapStartCoordinates must be latitude,longitude in decimal degrees, latitude -90 to 90 and longitude -180 to 180, for example 30.2672,-97.7431.",
             // The map pages use any two numbers that parse.
-            ResolveWith = (stored, _state) => MapCoordinates.TryParse(stored, out _, out _) ? stored!.Trim() : ConfigurationKeys.DefaultMapStartCoordinates,
+            ResolveWith = (stored, _state) => MapCoordinates.TryParse(stored, out _, out _) ? MapCoordinates.Canonical(stored!) : ConfigurationKeys.DefaultMapStartCoordinates,
         },
 
         // ---- System: written by the application, never by an administrator ----

@@ -481,4 +481,51 @@ public sealed class SettingsCatalogTests
 
         await handler.Handle(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "tx"), CancellationToken.None);
     }
+
+    [Fact]
+    public async Task A_number_format_stored_with_spaces_shows_as_refused_with_the_form_it_is_used_in()
+    {
+        await using var db = RecordPageSaveTestDbContextFactory.Create();
+        var agencyId = Guid.NewGuid();
+        // Saved before formats were trimmed: the generators would write the spaces into every number.
+        db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, ConfigurationKeys.IncidentFormat, " yyyy-xxxxxx "));
+        await db.SaveChangesAsync();
+
+        var view = await new Modules.Records.Application.Configurations.Queries.GetAgencySettings.GetAgencySettingsHandler(
+                db, new TestTenantProvider(Guid.NewGuid(), agencyId, Guid.NewGuid()), new DefaultAgencyRoles())
+            .Handle(new Modules.Records.Application.Configurations.Queries.GetAgencySettings.GetAgencySettingsQuery(), CancellationToken.None);
+        var format = view.Areas.SelectMany(a => a.Settings).Single(s => s.Key == ConfigurationKeys.IncidentFormat);
+
+        Assert.Equal(Modules.Records.Application.Configurations.Queries.GetAgencySettings.SettingStatus.Refused, format.Status);
+        Assert.Equal(" yyyy-xxxxxx ", format.EffectiveValue);
+        Assert.Contains("Save the setting again", format.Problem);
+    }
+
+    [Fact]
+    public async Task A_setting_for_another_states_form_is_not_shown_and_cannot_be_set()
+    {
+        await using var db = RecordPageSaveTestDbContextFactory.Create();
+        var agencyId = Guid.NewGuid();
+        db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, ConfigurationKeys.AgencyState, "CO"));
+        await db.SaveChangesAsync();
+        var tenant = new TestTenantProvider(Guid.NewGuid(), agencyId, Guid.NewGuid());
+
+        var view = await new Modules.Records.Application.Configurations.Queries.GetAgencySettings.GetAgencySettingsHandler(db, tenant, new DefaultAgencyRoles())
+            .Handle(new Modules.Records.Application.Configurations.Queries.GetAgencySettings.GetAgencySettingsQuery(), CancellationToken.None);
+        Assert.DoesNotContain(view.Areas.SelectMany(a => a.Settings), s => s.Key == ConfigurationKeys.CitationFineAlternativesNotice);
+
+        var error = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            new SetAgencyConfigurationHandler(db, tenant, new DefaultAgencyRoles())
+                .Handle(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationFineAlternativesNotice, "Ask about payment plans."), CancellationToken.None));
+        Assert.Contains("not used by an agency in Colorado", error.Message);
+
+        // A value stored before the agency moved state shows, refused, so it can be seen and reset.
+        db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, ConfigurationKeys.CitationFineAlternativesNotice, "Old Texas wording."));
+        await db.SaveChangesAsync();
+        view = await new Modules.Records.Application.Configurations.Queries.GetAgencySettings.GetAgencySettingsHandler(db, tenant, new DefaultAgencyRoles())
+            .Handle(new Modules.Records.Application.Configurations.Queries.GetAgencySettings.GetAgencySettingsQuery(), CancellationToken.None);
+        var notice = view.Areas.SelectMany(a => a.Settings).Single(s => s.Key == ConfigurationKeys.CitationFineAlternativesNotice);
+        Assert.Equal(Modules.Records.Application.Configurations.Queries.GetAgencySettings.SettingStatus.Refused, notice.Status);
+        Assert.Null(notice.EffectiveValue);
+    }
 }

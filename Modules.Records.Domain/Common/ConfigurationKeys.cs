@@ -176,9 +176,11 @@ public static class ConfigurationKeys
     /// <summary>
     /// Age from which a person is prosecuted as an adult: anyone younger on the offense date is a
     /// juvenile, and documents carrying their information say so. A whole number from
-    /// <see cref="MinAdultCriminalAge"/> to <see cref="MaxAdultCriminalAge"/>; defaults to the
-    /// state's age (<see cref="StateProfile.DefaultAdultCriminalAge"/>: 17 in Texas, otherwise 18)
-    /// when unset or invalid. Set it when the state's law differs or changes.
+    /// <see cref="MinAdultCriminalAge"/> to <see cref="MaxAdultCriminalAge"/>, never under the state's legal age
+    /// where <see cref="StateProfile.LegalAdultCriminalAge"/> knows it (17 in Texas): the set command refuses a lower
+    /// value, and a lower value stored earlier is read as the state's age. Defaults to the state's age
+    /// (<see cref="StateProfile.DefaultAdultCriminalAge"/>: 17 in Texas, otherwise 18) when unset or invalid. Set it
+    /// when the state's law differs or changes.
     /// </summary>
     public const string AdultCriminalAge = "AdultCriminalAge";
 

@@ -81,6 +81,8 @@ public sealed class GetAgencySettingsHandler : IRequestHandler<GetAgencySettings
 
         var areas = SettingsCatalog.All
             .Where(d => d.Scope == SettingScope.Agency)
+            // A setting for another state's form is not shown, unless a value is stored (then it shows as refused).
+            .Where(d => d.Applies(settings.State) || settings.StoredValue(d.Key) is not null)
             .GroupBy(d => d.Area)
             .OrderBy(g => IndexOf(g.Key))
             .Select(g => new AgencySettingAreaDto(g.Key, g.Select(d => Describe(d, settings, context)).ToList()))
@@ -101,12 +103,24 @@ public sealed class GetAgencySettingsHandler : IRequestHandler<GetAgencySettings
         return index < 0 ? int.MaxValue : index;
     }
 
+    /// <summary>
+    /// A stored value the rules accept in its saved form but whose reader takes it as stored, differently: a number
+    /// format saved with spaces around it, before formats were trimmed, puts the spaces into every number.
+    /// </summary>
+    private static string? StoredFormProblem(SettingDefinition d, string stored, Domain.Common.StateProfile state)
+    {
+        var canonical = d.Canonical(stored);
+        return d.Resolve(stored, state) == d.Resolve(canonical, state)
+            ? null
+            : $"It is stored as \"{stored}\", which is used exactly as it is. Save the setting again to store it as \"{canonical}\".";
+    }
+
     private AgencySettingDto Describe(SettingDefinition d, AgencySettings settings, SettingContext context)
     {
         var state = settings.State;
         var stored = settings.StoredValue(d.Key);
         var defaultValue = d.Default(state);
-        var problem = stored is null ? null : d.Validate(stored, context);
+        var problem = stored is null ? null : d.Validate(stored, context) ?? StoredFormProblem(d, stored, state);
         var status = stored is null ? SettingStatus.Default
             : problem is not null ? SettingStatus.Refused
             : d.IsDefault(stored, state) ? SettingStatus.SetToDefault
