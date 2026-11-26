@@ -1,5 +1,4 @@
 using MediatR;
-using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Common;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -11,13 +10,16 @@ public sealed class SoftDeleteArrestHandler : IRequestHandler<SoftDeleteArrestCo
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly IModificationContext _modificationContext;
 
     public SoftDeleteArrestHandler(
         IApplicationDbContext dbContext,
-        ITenantProvider tenantProvider)
+        ITenantProvider tenantProvider,
+        IModificationContext modificationContext)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _modificationContext = modificationContext;
     }
 
     public async Task Handle(SoftDeleteArrestCommand request, CancellationToken cancellationToken)
@@ -29,11 +31,9 @@ public sealed class SoftDeleteArrestHandler : IRequestHandler<SoftDeleteArrestCo
                 cancellationToken)
             ?? throw new InvalidOperationException("Arrest not found.");
 
-        // The arrest page offers this only to the user editing the arrest; refused under another user's live lock.
+        // Drafts only (roadmap 1.3, D31), and never under another user's live lock.
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(_dbContext, arrest.AgencyId, cancellationToken);
-        RecordLockRules.EnsureNotBeingEditedByAnother(arrest, _tenantProvider.GetUserId(), lockTimeout, "arrest", "deleted");
-
-        arrest.SoftDelete(_tenantProvider.GetUserId());
+        arrest.Delete(_modificationContext, lockTimeout);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

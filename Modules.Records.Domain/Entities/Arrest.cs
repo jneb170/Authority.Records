@@ -274,6 +274,42 @@ namespace Modules.Records.Domain.Entities
         }
 
         // -------------------------------------------------------
+        // Delete (roadmap 1.3, D31)
+        // -------------------------------------------------------
+
+        /// <summary>
+        /// Deletes a draft arrest. Once an arrest is opened it is part of the record and is corrected, not deleted, as
+        /// an incident is (<c>incident.delete.not-draft</c>). Fixed, not a setting: deleting a record that has entered
+        /// the record is a records-retention question. Deleting respects another user's active lock, so a record can't
+        /// disappear from under someone who is working on it.
+        /// </summary>
+        public void Delete(IModificationContext context, TimeSpan lockTimeout)
+        {
+            if (IsDeleted)
+                return;
+
+            if (Status != RecordStatus.Draft)
+            {
+                throw new DomainException(
+                    "arrest.delete.not-draft",
+                    "Only draft arrests can be deleted. Open, closed and archived arrests are part of the record.");
+            }
+
+            if (IsLockedByAnother(context.UserId, lockTimeout) && !context.CanOverrideLocks)
+            {
+                throw new DomainException(
+                    "record.locked",
+                    "This arrest is being edited by another user. It can't be deleted until they release it.");
+            }
+
+            // Don't leave the deleter's own lock behind on the deleted record.
+            if (IsLocked && LockedByUserId == context.UserId)
+                ReleaseLock(context);
+
+            SoftDelete(context.UserId);
+        }
+
+        // -------------------------------------------------------
         // Soft delete overrides
         // -------------------------------------------------------
         public override void SoftDelete(Guid userId)

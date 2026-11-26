@@ -349,6 +349,42 @@ namespace Modules.Records.Domain.Entities
         }
 
         // -------------------------------------------------------
+        // Delete (roadmap 1.3, D31)
+        // -------------------------------------------------------
+
+        /// <summary>
+        /// Deletes a draft citation: one not yet issued, still in draft status. Once a citation is issued (it is then the
+        /// charging document the defendant holds) or opened, it is part of the record and is corrected, not deleted, as
+        /// an incident is (<c>incident.delete.not-draft</c>). Fixed, not a setting: deleting a record that has entered
+        /// the record is a records-retention question. Deleting respects another user's active lock.
+        /// </summary>
+        public void Delete(IModificationContext context, TimeSpan lockTimeout)
+        {
+            if (IsDeleted)
+                return;
+
+            if (IsIssued || Status != RecordStatus.Draft)
+            {
+                throw new DomainException(
+                    "citation.delete.not-draft",
+                    "Only draft citations can be deleted. Issued, closed and archived citations are part of the record.");
+            }
+
+            if (IsLockedByAnother(context.UserId, lockTimeout) && !context.CanOverrideLocks)
+            {
+                throw new DomainException(
+                    "record.locked",
+                    "This citation is being edited by another user. It can't be deleted until they release it.");
+            }
+
+            // Don't leave the deleter's own lock behind on the deleted record.
+            if (IsLocked && LockedByUserId == context.UserId)
+                ReleaseLock(context);
+
+            SoftDelete(context.UserId);
+        }
+
+        // -------------------------------------------------------
         // Soft delete overrides
         // -------------------------------------------------------
         public override void SoftDelete(Guid userId)

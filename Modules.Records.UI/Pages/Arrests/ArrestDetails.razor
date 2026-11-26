@@ -111,10 +111,11 @@ else if (_arrest is not null)
     <!-- Action Bar (only in modify mode) -->
     @if (_modifyMode)
     {
-        @* Status changes and Delete are kept apart, and each asks for confirmation (#132). *@
+        @* Status changes and Delete are kept apart, and each asks for confirmation (#132). Only a draft can be
+           deleted (roadmap 1.3, D31); an opened arrest is part of the record. *@
         <RecordActionBar StatusLabel="Arrest status"
                          ShowStatusActions="@(_arrest.Status is "Draft" or "Open" or "Closed")"
-                         ShowDeleteActions="@_canDelete">
+                         ShowDeleteActions="@(_canDelete && _arrest.Status == "Draft")">
             <StatusActions>
                 @if (_arrest.Status == "Draft")
                 {
