@@ -8,7 +8,7 @@ import { currentReturnPath } from '../auth/returnPath';
 import { sessionQuery } from '../auth/session';
 import { SignInScreen } from '../features/auth/SignInScreen';
 import { AppShell } from '../layout/AppShell';
-import { NotFoundScreen } from '../layout/NotFoundScreen';
+import { NotFoundScreen, RootNotFoundScreen } from '../layout/NotFoundScreen';
 import { requestHeadingFocus } from '../layout/focusHeading';
 
 export interface RouterContext {
@@ -17,7 +17,7 @@ export interface RouterContext {
 
 export const rootRoute = createRootRouteWithContext<RouterContext>()({
   component: Root,
-  notFoundComponent: NotFoundScreen,
+  notFoundComponent: RootNotFoundScreen,
 });
 
 function Root() {
@@ -67,6 +67,12 @@ export const signedInRoute = createRoute({
   component: () => (
     <AppShell>
       <Outlet />
+    </AppShell>
+  ),
+  // A screen of a type the user cannot read (requireRead, layout/areas.ts) answers inside the layout.
+  notFoundComponent: () => (
+    <AppShell>
+      <NotFoundScreen />
     </AppShell>
   ),
 });
