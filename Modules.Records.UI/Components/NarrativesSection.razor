@@ -225,8 +225,11 @@
         catch (DomainException ex) when (ex.Code == "record.locked")
         {
             _error = ex.Message;
-            _lockedNarrative = n;
-            _lockedByName = (await NarrativeService.GetByIdAsync(n.Id))?.LockedByUserId is { } holder
+            // The narrative as it is now, not the list's row: the holder named and the one a takeover expects
+            // (1.25 PR 7) are the same user.
+            var fresh = await NarrativeService.GetByIdAsync(n.Id);
+            _lockedNarrative = fresh ?? n;
+            _lockedByName = fresh?.LockedByUserId is { } holder
                 ? await UserLookupService.GetDisplayNameAsync(holder)
                 : null;
         }

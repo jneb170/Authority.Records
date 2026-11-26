@@ -116,9 +116,10 @@ internal static class ApiRecordWrites
         // and, since 1.25 PR 7, the refusal to lock it again while the user who took it still holds it.
         var lockLoss = RecordLockService.LockLossCodes.Contains(refusal.Code);
         if ((lockLoss || refusal.Code == RecordLockedCode)
-            && await TakenOverAsync(record.Id, sender, nameOf, ct) is { } takenOver
-            && (lockLoss || IsHeldBy(state, takenOver.UserId)))
+            && await TakenOverAsync(record.Id, sender, nameOf, ct) is { } notice
+            && (lockLoss || StillTheTakenLock(state, notice)))
         {
+            var takenOver = notice.Response;
             extensions["takenOver"] = takenOver;
             detail = $"{takenOver.DisplayName ?? "Another user"} took over your lock on this {record.What}. " +
                 $"Reason: \"{takenOver.Reason.TrimEnd('.')}\". Changes you made since your last save were not saved.";
@@ -167,15 +168,23 @@ internal static class ApiRecordWrites
             canTakeOver = holder != me && await CanTakeOverAsync(record, sender, ct);
         }
 
-        // Only while the user who took it still holds it: once they let it go, an old takeover explains nothing.
-        var takenOver = await TakenOverAsync(record.Id, sender, nameOf, ct) is { } notice && IsHeldBy(state, notice.UserId) ? notice : null;
+        // Only while the user who took it still holds the lock they took: once it has moved on (released, taken again,
+        // expired), an old takeover explains nothing.
+        var takenOver = await TakenOverAsync(record.Id, sender, nameOf, ct) is { } notice && StillTheTakenLock(state, notice)
+            ? notice.Response
+            : null;
         return TypedResults.Ok(new RecordLockResponse(state.IsLocked, lockedBy, canTakeOver, takenOver));
     }
 
     /// <summary>The code of the refusal to change or lock a record another user holds a live lock on.</summary>
     private const string RecordLockedCode = "record.locked";
 
-    private static bool IsHeldBy(LockState state, Guid userId) => state is { IsLocked: true } && state.LockedByUserId == userId;
+    /// <summary>The lock is live, held by the user who took it over, and nothing has happened to it since the takeover.</summary>
+    private static bool StillTheTakenLock(LockState state, TakenOverNotice notice) =>
+        notice.LockUnchangedSince && state is { IsLocked: true } && state.LockedByUserId == notice.Response.UserId;
+
+    /// <summary>A takeover of the caller's lock, and whether the lock is still the one taken.</summary>
+    private sealed record TakenOverNotice(LockTakenOverResponse Response, bool LockUnchangedSince);
 
     private static Guid CallerOf(ClaimsPrincipal user) =>
         Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) ? userId : Guid.Empty;
@@ -195,17 +204,19 @@ internal static class ApiRecordWrites
     /// notice's name is the audit entry's, which falls back to the e-mail address); null when the read fails, as on
     /// the page.
     /// </summary>
-    private static async Task<LockTakenOverResponse?> TakenOverAsync(
+    private static async Task<TakenOverNotice?> TakenOverAsync(
         Guid recordId, ISender sender, Func<Guid, Task<string?>> nameOf, CancellationToken ct)
     {
         try
         {
             return await sender.Send(new GetLockTakeoverNoticeQuery(recordId), ct) is { } notice
-                ? new LockTakenOverResponse(
-                    notice.TakenByUserId,
-                    await nameOf(notice.TakenByUserId),
-                    new DateTimeOffset(DateTime.SpecifyKind(notice.TakenAtUtc, DateTimeKind.Utc)),
-                    notice.Reason)
+                ? new TakenOverNotice(
+                    new LockTakenOverResponse(
+                        notice.TakenByUserId,
+                        await nameOf(notice.TakenByUserId),
+                        new DateTimeOffset(DateTime.SpecifyKind(notice.TakenAtUtc, DateTimeKind.Utc)),
+                        notice.Reason),
+                    notice.LockUnchangedSince)
                 : null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

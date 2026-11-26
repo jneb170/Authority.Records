@@ -69,6 +69,14 @@ internal static class LockTakeover
                 db, agencyId, ConfigurationKeys.NarrativeLockTimeoutSeconds, ConfigurationKeys.DefaultNarrativeLockTimeoutSeconds, cancellationToken)
             : await LockTimeoutResolver.ResolveAsync(db, agencyId, cancellationToken);
 
+        // The holder the caller was shown, checked before the rules that depend on who holds the lock (their agency),
+        // so a screen that named another holder is told to reload, not refused for a holder it never showed. A lock
+        // that is free by now is left to the record's own rule (record.lock.takeover.free).
+        if (expectedHolderUserId is { } expected && record.GetActiveLockHolder(lockTimeout) is { } holderNow && holderNow != expected)
+            throw new DomainException(
+                ConflictCode,
+                "Someone else holds this lock now, not the user you were shown. Reload to see who holds it, then try again.");
+
         switch (record)
         {
             case Name name:
@@ -83,12 +91,6 @@ internal static class LockTakeover
         }
 
         record.EnsureCanTakeOverLock(context, lockTimeout);
-
-        if (expectedHolderUserId is { } expected && record.LockedByUserId != expected)
-            throw new DomainException(
-                ConflictCode,
-                "Someone else holds this lock now, not the user you were shown. Reload to see who holds it, then try again.");
-
         return new LockTakeoverGrant(context, lockTimeout, agencyId);
     }
 
