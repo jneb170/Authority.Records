@@ -92,7 +92,8 @@ public sealed record UpdateIncidentRequest(
     DateTimeOffset? OccurredOn = null,
     string? OccurredOnTimeZoneId = null,
     IReadOnlyList<Guid>? ChargeIdsToAdd = null,
-    IReadOnlyList<Guid>? ChargeIdsToRemove = null)
+    IReadOnlyList<Guid>? ChargeIdsToRemove = null,
+    Guid? ExpectedVersion = null)
 {
     public IncidentDetails ToDetails() => new CreateIncidentRequest(IncidentNum, LocalNum, Description, CfsNum).ToDetails();
 }
@@ -208,7 +209,8 @@ public sealed record UpdateNameRequest(
     string? FingerprintClassification = null,
     string? ModusOperandi = null,
     IReadOnlyList<Guid>? ReviewedMatchNameIds = null,
-    string? NotDuplicateReason = null)
+    string? NotDuplicateReason = null,
+    Guid? ExpectedVersion = null)
 {
     public UpdateNameDetailsCommand ToCommand(Guid id) => new(
         id, NameType ?? string.Empty, LastOrBusinessName ?? string.Empty, FirstName, MiddleName,
@@ -220,7 +222,7 @@ public sealed record UpdateNameRequest(
         PrimaryLocationId, SecondaryLocationId,
         PrimaryPhone, PrimaryPhoneExtension, WorkPhone, WorkPhoneExtension, OtherPhone, OtherPhoneExtension,
         EthnicityId, SkinToneId, IsUnidentified, FingerprintClassification, ModusOperandi,
-        ReviewedMatchNameIds, NotDuplicateReason);
+        ReviewedMatchNameIds, NotDuplicateReason, ExpectedVersion);
 
     /// <summary>Never prints the SSN, licence or FBI number, so the request is safe in a log or exception message.</summary>
     public override string ToString() => $"{nameof(UpdateNameRequest)} {{ NameType = {NameType} }}";
@@ -267,8 +269,8 @@ public sealed record FindNameMatchesRequest(
 }
 
 /// <summary>
-/// An address for the Master Location Index, as on the Locations pages: the body of a create, and of a save, which
-/// like the incident save replaces every field (a field left out is cleared). <see cref="StreetAddress"/> (the street
+/// An address for the Master Location Index, as on the Locations pages: the body of a create (a save's is
+/// <see cref="UpdateLocationRequest"/>, the same fields and the version read). <see cref="StreetAddress"/> (the street
 /// name) and <see cref="City"/> are required; the directions, street type, state and country are picklist item ids
 /// (<c>GET /api/v1/picklists/{type}</c>).
 /// </summary>
@@ -295,12 +297,36 @@ public sealed record LocationRequest(
         PreDirectionId, StreetTypeId, PostDirectionId,
         StateId, CountryId, Zip, AptSuite,
         Coordinates, CommonPlaceName, Comments, Address);
+}
 
-    public UpdateLocationDetailsCommand ToUpdateCommand(Guid id) => new(
+/// <summary>
+/// A save of a location, sent while holding its lock: the fields of <see cref="LocationRequest"/>, every one replaced
+/// (a field left out is cleared), and the version the location was read with.
+/// </summary>
+/// <param name="ExpectedVersion">The <c>version</c> the location was read with. A save over a newer version is a 409
+/// <c>concurrency</c>; left out, the save is not checked.</param>
+public sealed record UpdateLocationRequest(
+    string? StreetAddress,
+    string? City,
+    string? StreetNumber = null,
+    Guid? PreDirectionId = null,
+    Guid? StreetTypeId = null,
+    Guid? PostDirectionId = null,
+    Guid? StateId = null,
+    Guid? CountryId = null,
+    string? Zip = null,
+    string? AptSuite = null,
+    string? Coordinates = null,
+    string? CommonPlaceName = null,
+    string? Comments = null,
+    string? Address = null,
+    Guid? ExpectedVersion = null)
+{
+    public UpdateLocationDetailsCommand ToCommand(Guid id) => new(
         id, StreetAddress ?? string.Empty, City ?? string.Empty, StreetNumber,
         PreDirectionId, StreetTypeId, PostDirectionId,
         StateId, CountryId, Zip, AptSuite,
-        Coordinates, CommonPlaceName, Comments, Address);
+        Coordinates, CommonPlaceName, Comments, Address, ExpectedVersion);
 }
 
 /// <summary>
@@ -347,7 +373,9 @@ public sealed record PossibleDuplicateIncidentsRequest(
 /// A save of a narrative's title and text, sent while holding its lock. Like the page's Save it replaces both: the
 /// title is required, and text left out is cleared.
 /// </summary>
-public sealed record UpdateNarrativeRequest(string? Title, string? Content);
+/// <param name="ExpectedVersion">The <c>version</c> the narrative was read with. A save over a newer version is a 409
+/// <c>concurrency</c>; left out, the save is not checked.</param>
+public sealed record UpdateNarrativeRequest(string? Title, string? Content, Guid? ExpectedVersion = null);
 
 /// <summary>Whether a picklist must be filled in on the record pages that use it. A picklist with no setting is not required.</summary>
 public sealed record PicklistSettingResponse(string PicklistType, bool IsRequired);
@@ -474,12 +502,13 @@ public sealed record UpdateArrestRequest(
     IReadOnlyList<Guid>? ChargeIdsToRemove = null,
     NameSnapshotRequest? AtTimeOfName = null,
     string? EntryTimeZoneId = null,
-    Modules.Records.Domain.Common.AmbiguousTimeChoice? ArrestedAtChoice = null)
+    Modules.Records.Domain.Common.AmbiguousTimeChoice? ArrestedAtChoice = null,
+    Guid? ExpectedVersion = null)
 {
     public Modules.Records.Application.Arrests.Commands.SaveArrestPage.SaveArrestPageCommand ToCommand(Guid arrestId, string? socialSecurityNumber) => new(
         arrestId, NameId, ArrestedAt, ArrestTypeId, ArrestNum ?? string.Empty, LocationId, PrimaryIncidentId,
         IncidentIdsToAdd, IncidentIdsToRemove, ChargeIdsToAdd, ChargeIdsToRemove,
-        AtTimeOfName?.ToInput(socialSecurityNumber), EntryTimeZoneId, ArrestedAtChoice);
+        AtTimeOfName?.ToInput(socialSecurityNumber), EntryTimeZoneId, ArrestedAtChoice, ExpectedVersion);
 }
 
 /// <summary>

@@ -100,7 +100,9 @@ public interface INameService
         string? fingerprintClassification = null,
         string? modusOperandi = null,
         IReadOnlyList<Guid>? reviewedMatchNameIds = null,
-        string? notDuplicateReason = null);
+        string? notDuplicateReason = null,
+        // 1.25 PR 5: the version the page loaded the record with; a save over a newer one is refused.
+        Guid? expectedVersion = null);
     Task AcquireLockAsync(Guid id);
     Task RenewLockAsync(Guid id);
     Task ReleaseLockAsync(Guid id);

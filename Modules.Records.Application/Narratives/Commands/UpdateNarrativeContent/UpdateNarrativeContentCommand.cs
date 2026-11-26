@@ -7,4 +7,6 @@ namespace Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent
 public sealed record UpdateNarrativeContentCommand(
     Guid NarrativeId,
     string Title,
-    string Content) : IRequest;
+    string Content,
+    // 1.25 PR 5: the version of the narrative the screen read; a save over a newer one is refused. Null: not checked.
+    Guid? ExpectedVersion = null) : IRequest;
