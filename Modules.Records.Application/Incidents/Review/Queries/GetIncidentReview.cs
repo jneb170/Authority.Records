@@ -56,7 +56,11 @@ public sealed record IncidentReviewActionsDto(
     bool CanWithdraw,
     bool CanApprove, string? CannotApproveReason,
     bool CanReturn, string? CannotReturnReason,
-    bool IsAuthor);
+    bool IsAuthor,
+    /// <summary>Only an approval opens this draft: offer Submit, not Open (Open is refused with incident.review.required).</summary>
+    bool OpenNeedsApproval,
+    /// <summary>The report must be approved, or its pending review decided, before it closes (Close is refused).</summary>
+    bool CloseNeedsApproval);
 
 public sealed class GetIncidentReviewValidator : AbstractValidator<GetIncidentReviewQuery>
 {
@@ -138,7 +142,9 @@ public sealed class GetIncidentReviewHandler(
             CanWithdraw: pending is not null && canWrite && (me == incident.CreatedBy || me == pending.SubmittedByUserId),
             CanApprove: cannotApprove is null, CannotApproveReason: cannotApprove,
             CanReturn: cannotReturn is null, CannotReturnReason: cannotReturn,
-            IsAuthor: isAuthor);
+            IsAuthor: isAuthor,
+            OpenNeedsApproval: incident.OpenNeedsApproval(policy.ApprovalRequired),
+            CloseNeedsApproval: incident.CloseNeedsApproval(policy.ApprovalRequired));
 
         var userIds = incident.Reviews.Select(r => r.SubmittedByUserId)
             .Concat(incident.Reviews.Where(r => r.DecidedByUserId.HasValue).Select(r => r.DecidedByUserId!.Value))
