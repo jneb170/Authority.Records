@@ -233,12 +233,12 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1G.4 | Criminal history reporting to DPS (TRN, fingerprints) | 1G | XL | 4 | Not built |
 | 1G.5 | Crash reports through TxDOT CRIS | 1G | XL | 3 | Not built |
 | 1G.6 | Electronic filing with the prosecutor | 1G | L per county | 4 | Packet export exists |
-| 2.1 | Driver's licence barcode scan to prefill | 2 | S | 4 | Not built |
+| 2.1 | Driver's licence barcode scan to prefill | 2 | S | 4 | Built on the classic new-name page: a scan prefills a new name (#202). Not on citations or in the React app |
 | 2.2 | "My work" queue | 2 | S | 4 | Dashboard exists |
-| 2.3 | Per-record access log ("who viewed this") | 2 | S | 4 | Needs 1.4 |
+| 2.3 | Per-record access log ("who viewed this") | 2 | S | 4 | Unblocked: the 1.4 audit records the records each request touched (`AuditEntrySubjects`); no per-record tab yet |
 | 2.4 | Narrative templates by offense | 2 | S | 3 | Not built |
-| 2.5 | Command palette and jump-to-record | 2 | S | 3 | Hotkeys exist |
-| 2.6 | Completeness checklist before submit | 2 | S | 4 | Needs 1.1 |
+| 2.5 | Command palette and jump-to-record | 2 | S | 3 | Hotkeys exist; the React app opens an incident by its number (`/app/incidents/by-number/{n}`); no palette |
+| 2.6 | Completeness checklist before submit | 2 | S | 4 | Incidents: a readiness list (`GET /readiness`) on the classic page and in the React editor, where each missing item links to its field; other record types not yet |
 | 2.7 | Possible-duplicate warning on incident create | 2 | S | 3 | Built on the pages: same CFS number on create; same CFS number, or same location within `IncidentDuplicateWindowMinutes` (default 60), while the draft is edited. In the HTTP API as `POST /api/v1/incidents/possible-duplicates` |
 | 2.8 | Hot-spot layer on the activity map | 2 | S | 3 | Map exists |
 | 2.9 | Maintenance banner and release notes | 2 | S | 3 | Not built |
@@ -263,10 +263,10 @@ Short version of the market research behind this roadmap (sources at the end):
 | 4.9 | Public transparency portal and open data | 4 | M | 3 | Not built |
 | 4.10 | Explicit cross-agency sharing | 4 | L | 3 | Shared names and locations only |
 | 4.11 | Agency-defined custom fields | 4 | L | 4 | Not built |
-| 5.1 | Recently viewed records | 5 | S | 2 | Not built |
-| 5.2 | Agency logo and header on prints | 5 | S | 2 | Not built |
+| 5.1 | Recently viewed records | 5 | S | 2 | Not built (the dashboard's recent activity lists records changed, not viewed) |
+| 5.2 | Agency logo and header on prints | 5 | S | 2 | Header text is an agency setting (`PrintHeaderText`, 1.7) and a stored logo prints on reports; no screen or route uploads a logo yet |
 | 5.3 | Per-user hotkey overrides | 5 | S | 1 | Jurisdiction hotkeys only |
-| 5.4 | Dark theme | 5 | S | 1 | Not built |
+| 5.4 | Dark theme | 5 | S | 1 | In the React app (system, light or dark); not on the classic pages |
 | 5.5 | Pinned or favourite records | 5 | S | 1 | Not built |
 | 5.6 | Weather lookup on incidents | 5 | S | 1 | Not built |
 | 5.7 | Spanish user interface | 5 | M | 2 | Not built |
