@@ -262,6 +262,8 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
         Assert.Equal(ImportRowKind.Deactivate, preview.Rows.Single(r => r.Key == "ArrestType: OLD").Kind);
         var result = await ImportAsync(document, preview.BaseFingerprint, false, document.Sections);
         Assert.Equal(1, result.Deactivated);
+        // The roles changed, so the agency's cached role permissions are dropped.
+        lock (DefaultRoles.Invalidated) Assert.Contains(AgencyB, DefaultRoles.Invalidated);
 
         await using var read = CreateContext();
         var items = await read.PicklistItems.Where(i => i.AgencyId == AgencyB && i.PicklistType == PicklistTypes.ArrestType).ToListAsync();
@@ -340,9 +342,10 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
 
     private sealed class DefaultRoles : IAgencyRolePermissions
     {
+        public static readonly List<Guid> Invalidated = [];
         public IReadOnlySet<string> For(Guid agencyId, string role) => RolePermissions.For(role);
         public bool IsGranted(Guid agencyId, string permission, Func<string, bool> isInRole) => RolePermissions.IsGranted(permission, isInRole);
-        public void Invalidate(Guid agencyId) { }
+        public void Invalidate(Guid agencyId) { lock (Invalidated) Invalidated.Add(agencyId); }
     }
 
     private sealed class AdminUser : ICurrentUserContext
