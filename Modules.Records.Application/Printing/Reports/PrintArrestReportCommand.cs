@@ -83,7 +83,7 @@ public sealed class PrintArrestReportHandler(
         var facts = new Export.LinkedRecordFacts(db);
         await facts.LoadAsync([arrest.NameId], [arrest.PrimaryIncidentId], cancellationToken);
         var juvenile = Export.ExportContext.WasJuvenile(
-            [person?.DateOfBirth, facts.BirthOf(arrest.NameId)], [arrest.ArrestedAt.Date, facts.OccurredOn(arrest.PrimaryIncidentId)],
+            [person?.DateOfBirth, facts.BirthOf(arrest.NameId)], [arrest.ArrestedAt.Date, facts.OccurredOn(arrest.PrimaryIncidentId, p.Zone)],
             p.AdultCriminalAge);
         string? location = null;
         if (arrest.LocationId is { } locationId && p.Can(Permissions.LocationRead)
@@ -91,9 +91,7 @@ public sealed class PrintArrestReportHandler(
             location = $"{LocationAddressFormatter.StreetLine(loc)}, {loc.City}";
         var names = await p.NamesAsync([arrest.CreatedBy], cancellationToken);
         // The person as at the arrest: the name the arrest copied, not the name record as it reads today.
-        var personName = person is null ? arrest.SuspectName
-            : person.NameType == NameTypes.Business || string.IsNullOrWhiteSpace(person.FirstName) ? person.LastOrBusinessName
-            : $"{person.LastOrBusinessName}, {string.Join(" ", new[] { person.FirstName, person.MiddleName }.Where(x => !string.IsNullOrWhiteSpace(x)))}";
+        var personName = ReportPrinter.PersonName(person, arrest.SuspectName);
 
         var built = new List<ReportSection>
         {
@@ -108,7 +106,7 @@ public sealed class PrintArrestReportHandler(
                     new("Primary incident", arrest.PrimaryIncidentNum),
                 ]),
                 new ReportFields([
-                    new("Person", (personName ?? "Unknown") + (juvenile ? " (JUVENILE)" : "")),
+                    new("Person", personName + (juvenile ? " (JUVENILE)" : "")),
                     new("Date of birth", ReportPrinter.Date(person?.DateOfBirth)),
                     new("Age at arrest", age?.ToString(CultureInfo.InvariantCulture)),
                     new("Height", person?.HeightInches is { } h ? $"{h / 12}' {h % 12}\"" : null),

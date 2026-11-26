@@ -113,6 +113,15 @@ internal sealed class ReportPrinter(
         }
     }
 
+    /// <summary>
+    /// A person as a record copied them ("Last, First Middle", or a business name), else the name record's current
+    /// name, else "Unknown": an arrest or citation prints the person it was made against.
+    /// </summary>
+    public static string PersonName(DTOs.NameSnapshotDto? copy, string? current) =>
+        copy is null || string.IsNullOrWhiteSpace(copy.LastOrBusinessName) ? (string.IsNullOrWhiteSpace(current) ? "Unknown" : current)
+        : copy.NameType == NameTypes.Business || string.IsNullOrWhiteSpace(copy.FirstName) ? copy.LastOrBusinessName
+        : $"{copy.LastOrBusinessName}, {string.Join(" ", new[] { copy.FirstName, copy.MiddleName }.Where(x => !string.IsNullOrWhiteSpace(x)))}";
+
     public static string Date(DateTime? value) => value?.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture) ?? "";
 
     public async Task<IReadOnlyDictionary<Guid, string>> NamesAsync(IEnumerable<Guid> userIds, CancellationToken cancellationToken)

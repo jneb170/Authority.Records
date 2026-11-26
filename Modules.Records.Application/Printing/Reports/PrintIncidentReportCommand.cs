@@ -134,7 +134,9 @@ public sealed class PrintIncidentReportHandler(
                 blocks.Add(new ReportTable(["Role", "Name", "Date of birth", "Age", "Sex", "Race", "Record"],
                     persons.Arrestees.Select(a =>
                     {
-                        var isJuvenile = p.IsJuvenile(a.AgeAtTime, null, null);
+                        // The exports' rule: the date of birth at the arrest or issue, or at the incident (the conduct).
+                        var isJuvenile = p.IsJuvenile(a.AgeAtTime, null, null)
+                            || Export.ExportContext.WasJuvenile([a.DateOfBirth], [a.Date.Date, occurredDate], p.AdultCriminalAge);
                         juvenile |= isJuvenile;
                         return (IReadOnlyList<string?>)[
                             a.RecordType == "Citation" ? "Arrestee (cited)" : "Arrestee",
@@ -199,7 +201,8 @@ public sealed class PrintIncidentReportHandler(
                         var isJuvenile = Export.ExportContext.WasJuvenile(
                             [a.AtTimeOfName?.DateOfBirth, facts.BirthOf(a.NameId)], [a.ArrestedAt.Date, occurredDate], p.AdultCriminalAge);
                         juvenile |= isJuvenile;
-                        return (IReadOnlyList<string?>)[OrHash(a.ArrestNum, a.RecordNumber), a.SuspectName + (isJuvenile ? " (JUVENILE)" : ""),
+                        return (IReadOnlyList<string?>)[OrHash(a.ArrestNum, a.RecordNumber),
+                            ReportPrinter.PersonName(a.AtTimeOfName, a.SuspectName) + (isJuvenile ? " (JUVENILE)" : ""),
                             p.WallClock(a.ArrestedAt, a.ArrestedAtZone, a.ArrestedAtTimeUnknown), a.Status];
                     }).ToList(), "No arrests linked."));
             }
@@ -215,9 +218,10 @@ public sealed class PrintIncidentReportHandler(
                     citations.Select(c =>
                     {
                         var isJuvenile = Export.ExportContext.WasJuvenile(
-                            [facts.BirthOf(c.DefendantNameId)], [c.IssueDate.Date, occurredDate], p.AdultCriminalAge);
+                            [c.AtTimeOfName?.DateOfBirth, facts.BirthOf(c.DefendantNameId)], [c.IssueDate.Date, occurredDate], p.AdultCriminalAge);
                         juvenile |= isJuvenile;
-                        return (IReadOnlyList<string?>)[OrHash(c.CitationNum, c.RecordNumber), c.DefendantName + (isJuvenile ? " (JUVENILE)" : ""),
+                        return (IReadOnlyList<string?>)[OrHash(c.CitationNum, c.RecordNumber),
+                            ReportPrinter.PersonName(c.AtTimeOfName, c.DefendantName) + (isJuvenile ? " (JUVENILE)" : ""),
                             p.WallClock(c.IssueDate, c.IssuedAtZone, c.IssuedAtTimeUnknown), c.IsIssued ? "Issued" : "Pending"];
                     }).ToList(), "No citations linked."));
             }

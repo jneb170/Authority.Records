@@ -348,4 +348,32 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
         await using var check = CreateDb();
         Assert.Single(await check.RecordOutputs.IgnoreQueryFilters().ToListAsync());
     }
+
+    [Fact]
+    public async Task An_arrest_is_marked_juvenile_by_the_age_at_the_incident_though_an_adult_at_arrest()
+    {
+        // Seventeen (an adult in Texas) at the arrest, sixteen when the incident occurred.
+        var nameId = await CreateNameAsync("Printconduct", "Lee", DateTime.Today.AddYears(-17).AddDays(-20));
+        var incidentId = await CreateIncidentAsync(number: "26-PRINTCOND");
+        var arrest = new Arrest(JurisdictionId, AgencyA, nameId, DateTime.Today.AddDays(-1).AddHours(9), "AR-PRINTCOND", incidentId);
+        await using (var db = CreateDb())
+        {
+            var incident = await db.Incidents.SingleAsync(i => i.Id == incidentId);
+            var context = new Modules.Records.Domain.Common.Implementations.UserModificationContext(UserA);
+            incident.AcquireLock(context, TimeSpan.FromMinutes(5));
+            incident.UpdateDetails(incident.Details, DateTime.SpecifyKind(DateTime.Today.AddDays(-40), DateTimeKind.Utc), context);
+            db.Arrests.Add(arrest);
+            await db.SaveChangesAsync();
+        }
+
+        await Send(new Modules.Records.Application.Arrests.Commands.LinkArrestToIncident.LinkArrestToIncidentCommand(arrest.Id, incidentId));
+
+        var arrestReport = await Send(new PrintArrestReportCommand(arrest.Id, Sections: []));
+        var incidentReport = await Send(new PrintIncidentReportCommand(incidentId, Sections: [PrintSections.Links]));
+
+        Assert.True(arrestReport.Header.ContainsJuvenile);
+        Assert.True(incidentReport.Header.ContainsJuvenile);
+        var links = (ReportTable)incidentReport.Sections.Single(x => x.Code == PrintSections.Links).Blocks[0];
+        Assert.Equal("Printconduct, Lee (JUVENILE)", Assert.Single(links.Rows)[1]);
+    }
 }

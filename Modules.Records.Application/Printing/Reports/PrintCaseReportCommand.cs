@@ -87,7 +87,8 @@ public sealed class PrintCaseReportHandler(
                     new("Top offense", s.TopOffense),
                 ]),
                 new ReportTable(["When", "What", "Detail", "By"],
-                    detail.History.OrderBy(h => h.OnUtc).Select(h => (IReadOnlyList<string?>)[
+                    // Oldest first: the query's newest-first order (with its tie-breaker for events at one instant), reversed.
+                    Enumerable.Reverse(detail.History).Select(h => (IReadOnlyList<string?>)[
                         p.Time(h.OnUtc), h.Title, Join(h.Detail, h.Reason), h.ByName]).ToList(), "No history."),
             ]),
         };
@@ -114,7 +115,7 @@ public sealed class PrintCaseReportHandler(
         if (sections.Contains(PrintSections.Activities))
             built.Add(new ReportSection(PrintSections.Activities, "Activity log", [
                 new ReportTable(["Performed", "Activity", "Summary", "By"],
-                    detail.Activities.OrderBy(a => a.PerformedOnUtc).Select(a => (IReadOnlyList<string?>)[
+                    Enumerable.Reverse(detail.Activities).Select(a => (IReadOnlyList<string?>)[
                         p.Time(a.PerformedOnUtc), a.TypeLabel + (a.IsStruck ? " (struck)" : ""), a.Summary, a.PerformedByName]).ToList(),
                     "No activity logged."),
             ]));
@@ -135,7 +136,8 @@ public sealed class PrintCaseReportHandler(
             // A defendant is marked by the exports' rule, at the incident's occurred date (else the case's opening).
             var facts = new Export.LinkedRecordFacts(db);
             await facts.LoadAsync((filings?.Filings ?? []).Select(f => (Guid?)f.DefendantNameId), [s.IncidentId], cancellationToken);
-            var conduct = facts.OccurredOn(s.IncidentId) ?? s.OpenedAtUtc.Date;
+            var conduct = facts.OccurredOn(s.IncidentId, p.Zone)
+                ?? TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(s.OpenedAtUtc, DateTimeKind.Utc), p.Zone).Date;
             bool IsJuvenile(Guid nameId) => Export.ExportContext.WasJuvenile([facts.BirthOf(nameId)], [conduct], p.AdultCriminalAge);
             juvenile = (filings?.Filings ?? []).Any(f => IsJuvenile(f.DefendantNameId));
             built.Add(new ReportSection(PrintSections.Filings, "Prosecutor filings", [
