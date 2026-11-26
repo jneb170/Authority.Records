@@ -1900,7 +1900,11 @@ else if (_citation is not null)
         || !string.IsNullOrWhiteSpace(_editTexasDefendantSignatureText)
         || !string.IsNullOrWhiteSpace(_editTexasAcceptedBondNotes)
         || !string.IsNullOrWhiteSpace(_editTexasReceiptNumber)
-        || _editDefendantDemandedEarlierHearing;
+        || DemandedEarlierHearingToSave;
+
+    // The demand only means something where the state's law lets it lift the minimum (the checkbox is shown only
+    // there). A flag stored before the agency's state changed is neither kept alive nor sent back.
+    private bool DemandedEarlierHearingToSave => _editDefendantDemandedEarlierHearing && _earlierHearingDemandWaivesMinimum;
 
     // Whether the citation has any offense/Texas/flag data worth showing the section for.
     private bool HasCitationFormData =>
@@ -2015,7 +2019,7 @@ else if (_citation is not null)
             NullIfWhiteSpace(_editTexasDefendantSignatureText),
             NullIfWhiteSpace(_editTexasAcceptedBondNotes),
             NullIfWhiteSpace(_editTexasReceiptNumber),
-            _editDefendantDemandedEarlierHearing);
+            DemandedEarlierHearingToSave);
     }
 
     // The full manual flag set sent on save (non-null replaces the manual set; empty clears it).

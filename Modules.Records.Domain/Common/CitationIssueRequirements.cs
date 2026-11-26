@@ -202,7 +202,9 @@ public static class CitationIssueRequirements
     /// (<see cref="StateProfile.MinimumCitationDaysToAppearance"/>). Issuing refuses such a citation unless
     /// the defendant demanded an earlier hearing, but one issued before the floor was enforced may carry it.
     /// It is a warning, not a problem: the citation the defendant holds stays as issued. Recording that the
-    /// defendant demanded an earlier hearing (<paramref name="defendantDemandedEarlierHearing"/>) clears it.
+    /// defendant demanded an earlier hearing (<paramref name="defendantDemandedEarlierHearing"/>) clears it where
+    /// the state's law makes that exception (<see cref="StateProfile.CitationMinimumWaivedOnEarlierHearingDemand"/>);
+    /// elsewhere the warning neither clears nor suggests recording it.
     /// An appearance at or before the issue time is a problem (<see cref="Evaluate"/>), so it is not repeated
     /// here.
     /// </summary>
@@ -210,7 +212,8 @@ public static class CitationIssueRequirements
         DateTime issueDate, DateTime? appearance, StateProfile state, bool defendantDemandedEarlierHearing)
     {
         var floor = state.MinimumCitationDaysToAppearance;
-        if (defendantDemandedEarlierHearing
+        var demandWaives = state.CitationMinimumWaivedOnEarlierHearingDemand;
+        if ((defendantDemandedEarlierHearing && demandWaives)
             || issueDate == default || appearance is not { } at || at <= issueDate || !IsAppearanceUnderMinimum(issueDate, at, floor))
             return [];
 
@@ -220,8 +223,8 @@ public static class CitationIssueRequirements
         [
             new CitationIssueProblem(AppearanceUnderStateFloor,
                 $"The court appearance is {days} day{(days == 1 ? "" : "s")} after the issue date, sooner than the {floor} days " +
-                $"{state.Name} law requires{authority} unless the defendant demanded an earlier hearing. " +
-                "If the defendant did, record it on the citation."),
+                $"{state.Name} law requires{authority}" +
+                (demandWaives ? " unless the defendant demanded an earlier hearing. If the defendant did, record it on the citation." : ".")),
         ];
     }
 }
