@@ -57,14 +57,16 @@ internal sealed class AgencyRolePermissions(IApplicationDbContextFactory context
 /// change (<see cref="Invalidate"/>, called by the command that changes them) and expires after
 /// <see cref="Lifetime"/> as a backstop for a change made by another process.
 /// </summary>
-internal sealed class AgencyRoleCache
+internal sealed class AgencyRoleCache(TimeProvider time)
 {
+    public AgencyRoleCache() : this(TimeProvider.System) { }
+
     internal static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(5);
 
     private readonly ConcurrentDictionary<Guid, Entry> _entries = new();
     private readonly ConcurrentDictionary<Guid, long> _generations = new();
 
-    private sealed record Entry(IReadOnlyDictionary<string, IReadOnlySet<string>> Roles, long Generation, long LoadedAt);
+    private sealed record Entry(IReadOnlyDictionary<string, IReadOnlySet<string>> Roles, long Generation, DateTimeOffset LoadedAt);
 
     public IReadOnlyDictionary<string, IReadOnlySet<string>> Get(
         Guid agencyId, Func<Guid, IReadOnlyDictionary<string, IReadOnlySet<string>>> load)
@@ -72,14 +74,14 @@ internal sealed class AgencyRoleCache
         var generation = _generations.GetValueOrDefault(agencyId);
         if (_entries.TryGetValue(agencyId, out var entry)
             && entry.Generation == generation
-            && Environment.TickCount64 - entry.LoadedAt < Lifetime.TotalMilliseconds)
+            && time.GetUtcNow() - entry.LoadedAt < Lifetime)
             return entry.Roles;
 
         var roles = load(agencyId);
 
         // Keep it only if no change was saved while it loaded; otherwise the next check loads again.
         if (_generations.GetValueOrDefault(agencyId) == generation)
-            _entries[agencyId] = new Entry(roles, generation, Environment.TickCount64);
+            _entries[agencyId] = new Entry(roles, generation, time.GetUtcNow());
         return roles;
     }
 
