@@ -1,5 +1,6 @@
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Audit;
 using System.Diagnostics;
-using System.Text.RegularExpressions;
 using FluentValidation;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
@@ -51,6 +52,9 @@ public static class ApiProblems
     public const string UnsupportedMediaTypeCode = "unsupported-media-type";
     public const string SignInFailedCode = "sign-in-failed";
     public const string ServerErrorCode = "server-error";
+
+    /// <summary>The audit row for a read could not be written, so the read was refused (roadmap 1.4, D9). Retry later.</summary>
+    public const string AuditUnavailableCode = "audit-unavailable";
     public const string NamePossibleDuplicateCode = "name.possible-duplicate";
     public const string NameDuplicateBlockedCode = "name.duplicate-blocked";
 
@@ -116,6 +120,10 @@ public static class ApiProblems
         UnauthorizedAccessException denied => Problem(StatusCodes.Status403Forbidden, ForbiddenCode, "Forbidden",
             IsOurs(denied) ? denied.Message : "You don't have permission to do this."),
 
+        // Not the client's fault and not a server bug: the audit trail could not record the read (CJIS AU-2, AU-12).
+        AuditUnavailableException unavailable => Problem(StatusCodes.Status503ServiceUnavailable, AuditUnavailableCode,
+            "Audit log unavailable", unavailable.Message),
+
         DemoLimitExceededException limit => Problem(StatusCodes.Status429TooManyRequests, DemoLimitCode, "Demo limit reached", limit.Message),
 
         DbUpdateConcurrencyException => Problem(StatusCodes.Status409Conflict, ConcurrencyCode, "Changed by someone else",
@@ -178,8 +186,7 @@ public static class ApiProblems
     /// Handlers throw <see cref="InvalidOperationException"/> with a message written for the user (the UI shows it).
     /// Only those are passed on: one thrown by the framework (EF Core, the container) may name internals.
     /// </summary>
-    private static bool IsOurs(Exception exception) =>
-        exception.TargetSite?.DeclaringType?.Assembly.GetName().Name?.StartsWith("Modules.Records.", StringComparison.Ordinal) == true;
+    private static bool IsOurs(Exception exception) => RequestExceptionClassifier.IsOurs(exception);
 
     /// <summary>
     /// The 404 for a handler's "Name record not found.": the record named, looked up in the caller's agency, or in
@@ -187,13 +194,11 @@ public static class ApiProblems
     /// </summary>
     private static IResult NotFoundFrom(string message)
     {
-        var what = NotFoundMessage.Match(message).Groups["what"].Value.ToLowerInvariant();
+        var what = RequestExceptionClassifier.NotFoundRecordType(message);
         return NotFound(what, what is "name" or "location" ? "jurisdiction" : "agency");
     }
 
     /// <summary>"Incident not found.", "Incident record not found.": the record is gone or in another agency.</summary>
     /// <remarks>Not "One or more charges were not found.", which is about the request, not the record addressed.</remarks>
-    private static bool IsNotFound(Exception exception) => NotFoundMessage.IsMatch(exception.Message);
-
-    private static readonly Regex NotFoundMessage = new(@"^(?<what>\w+)( record)? not found\.$", RegexOptions.CultureInvariant);
+    private static bool IsNotFound(Exception exception) => RequestExceptionClassifier.IsNotFound(exception.Message);
 }
