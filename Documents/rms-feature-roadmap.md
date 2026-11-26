@@ -196,7 +196,7 @@ Short version of the market research behind this roadmap (sources at the end):
 
 | ID | Feature | Tier | Effort | Value | Status |
 |---|---|---|---|---|---|
-| 0.x | The twelve open defects from #123 to #135 | 0 | S each | 4 | Open issues |
+| 0.x | Open defects: #124, #132, #134, #210, #211 | 0 | S each | 4 | Five open: three of the twelve first listed, each partly fixed, and two follow-ups from #196 |
 | 0.1 | Always-on public demo: automatic rollback, uptime alerts, nightly reset, feature switches, landing page | 0 | M | 4 | In progress: health endpoint, automatic rollback, hourly check and nightly reset done |
 | 1.1 | Supervisor report review and approval | 1 | M | 5 | Not built |
 | 1.2 | NIBRS completion: clearance, arrestee, Group B, Texas segments, resubmission | 1 | L | 5 | Partly in #181 |
@@ -282,23 +282,18 @@ Short version of the market research behind this roadmap (sources at the end):
 
 Fix these before demonstrating to an agency. An evaluator who finds an empty incident that
 can be closed or a citation issued without a court date will stop looking at features.
-Some may already be partly fixed by later work (for example `CorrectChargeCodes` for
-#126 and name matching for #128); check, then close or finish each.
+Nine of the twelve defects first listed here are fixed and closed (#123, #126, #127, #128,
+#129, #130, #131, #133 and #135). The three still open are partly fixed, and #210 and #211
+are follow-ups the owner agreed in #196. Each row says what is left; the issue's latest
+status comment has the detail.
 
-| Issue | Problem | Why it matters |
-|---|---|---|
-| [#126](https://github.com/jneb170/Authority.Records/issues/126) | Seed charge catalog has wrong NIBRS codes | Every NIBRS item depends on correct codes |
-| [#124](https://github.com/jneb170/Authority.Records/issues/124) | Citations can be issued without court, officer, statute or appearance date; the PDF truncates the offense | A citation is a legal document |
-| [#123](https://github.com/jneb170/Authority.Records/issues/123) | Empty incidents can be opened, closed and archived; narratives can be added after close | Lifecycle integrity, and a prerequisite for 1.1 |
-| [#128](https://github.com/jneb170/Authority.Records/issues/128) | No duplicate check on name create | Duplicate master records are the costliest data problem |
-| [#134](https://github.com/jneb170/Authority.Records/issues/134) | Time handling inconsistencies and daylight-saving ambiguity | NIBRS dates, deadlines and statistics depend on it |
-| [#133](https://github.com/jneb170/Authority.Records/issues/133) | Missing security headers; CDN without integrity checks | CJIS reviewers check this |
-| [#127](https://github.com/jneb170/Authority.Records/issues/127) | Expired locks still show as held | Officers locked out of their own reports |
-| [#129](https://github.com/jneb170/Authority.Records/issues/129) | Missing records return HTTP 200; `/Error` returns 500 | Looks broken in a demo |
-| [#130](https://github.com/jneb170/Authority.Records/issues/130) | Names and arrests lists have no paging | Fails at real agency volumes |
-| [#132](https://github.com/jneb170/Authority.Records/issues/132) | Accessibility and phone layout problems | Public-sector procurement often requires accessibility; feeds 1.23 |
-| [#135](https://github.com/jneb170/Authority.Records/issues/135) | Location chip drops street type; dashboard "open" count is wrong | Small, visible |
-| [#131](https://github.com/jneb170/Authority.Records/issues/131) | Test-data generation uses up the demo visitor quota | Demo only |
+| Issue | Problem | What is left | Why it matters |
+|---|---|---|---|
+| [#124](https://github.com/jneb170/Authority.Records/issues/124) | Citations could be issued without court, officer, statute or appearance date; the PDF truncated the offense | A way to record that the defendant demanded an earlier hearing, so the 10-day appearance warning can be cleared. Deferred by the owner: a "traffic citation" flag in place of the floor on every citation | A citation is a legal document |
+| [#132](https://github.com/jneb170/Authority.Records/issues/132) | Accessibility and phone layout problems | Running the axe-core crawl (`scripts/demo-browser/a11y.js`) on pull requests and failing on violations beyond its baseline | Public-sector procurement often requires accessibility; feeds 1.23 |
+| [#134](https://github.com/jneb170/Authority.Records/issues/134) | Time handling inconsistencies and daylight-saving ambiguity | Step 5 of `Documents/time-handling-decision.md`: dropping the old wall-clock columns once a deploy snapshot holds the finished backfill. Steps 1 to 4 (zone labels, the UTC, offset and zone columns, the backfill, and the daylight-saving prompts) are done | NIBRS dates, deadlines and statistics depend on it |
+| [#211](https://github.com/jneb170/Authority.Records/issues/211) | Deferred from #196: rename `Charge.UcrCode`, a search-first Names list, keyset paging | Nothing to do yet: each waits for other work (1.26, a real agency's data, 3.2) | Bundled so none is lost |
+| [#210](https://github.com/jneb170/Authority.Records/issues/210) | Charge catalog follow-ups from #196 | A Class C row for refusing to identify after arrest (PC 38.02(a)), and rows for specific fraud statutes in place of the generic Fraud row, which is retired rather than deleted | Every NIBRS item depends on correct codes |
 
 ### 0.1 Always-on public demo
 
