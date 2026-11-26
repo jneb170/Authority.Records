@@ -67,6 +67,7 @@ public abstract class MasterIndexHarness : IDisposable
         services.AddApplication();
         services.AddScoped<ArrestFactory>(); // CreateArrestHandler needs it; AddApplication() doesn't register domain factories
         services.AddSingleton<IUserLookupService>(new TestUserNames(UserNames));
+        services.AddSingleton<ICaseAssigneeDirectory>(new NoCaseAssignees()); // OpenCaseCommand needs one
 
         Provider = services.BuildServiceProvider();
 
@@ -251,6 +252,14 @@ public abstract class MasterIndexHarness : IDisposable
 
     /// <summary>Acts with exactly <paramref name="permissions"/>: <c>null</c> restores the default Admin.</summary>
     protected void ActWith(IReadOnlySet<string>? permissions) => _actor.Permissions = permissions;
+
+    private sealed class NoCaseAssignees : ICaseAssigneeDirectory
+    {
+        public Task<IReadOnlyList<CaseAssigneeDto>> GetAssigneesAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<CaseAssigneeDto>>([]);
+        public Task<bool> CanHoldCasesAsync(Guid userId, Guid agencyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+    }
 
     private sealed class PermissionSetUser(IReadOnlySet<string> held) : ICurrentUserContext
     {

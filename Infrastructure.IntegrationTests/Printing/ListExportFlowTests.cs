@@ -253,4 +253,28 @@ public sealed class ListExportFlowTests : MasterIndexHarness
         Assert.Equal("Record,Citation number,Description,Issue date,Status", lines[0]);
         Assert.Contains(lines, l => l.Contains(",CT-0001,Speeding 45 in a 30,2026-03-04,Pending"));
     }
+
+    [Fact]
+    public async Task A_case_export_holds_the_queues_rows()
+    {
+        var incidentId = await CreateIncidentAsync(number: "26-CASE001");
+        await Send(new Modules.Records.Application.Cases.Commands.OpenCase.OpenCaseCommand(incidentId));
+
+        var query = new Modules.Records.Application.Cases.Queries.GetCases.GetCasesQuery(
+            Modules.Records.Application.Cases.Queries.GetCases.CaseQueue.All);
+        var listed = await Send(query);
+        var export = await Send(new ExportCaseListCommand(query));
+
+        Assert.Equal(listed.Select(c => c.Id), export.Records.Select(r => r.Id));
+        Assert.All(export.Records, r => Assert.Equal("Case", r.RecordType));
+        var lines = Lines(export);
+        Assert.StartsWith("Incident record,Incident number,Summary,Status,", lines[0]);
+        Assert.Contains(lines, l => l.Contains(",26-CASE001,"));
+        Assert.DoesNotContain(lines, l => l.Contains("at most"));
+
+        await using var db = CreateDb();
+        var output = await db.RecordOutputs.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal(RecordOutputs.CaseList, output.OutputType);
+        Assert.Contains("queue \"All\"", output.FilterDescription);
+    }
 }
