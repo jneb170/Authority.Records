@@ -27,6 +27,8 @@ export interface LocationFieldsProps {
   mapTitle: string;
   /** Values picked on the map, for the form to take (each one marked as edited). */
   onPlace?: (fields: Partial<LocationFormValues>) => void;
+  /** Changes when the form starts over ("Save and new"), so the map closes and forgets the last pick and search. */
+  mapResetKey?: number;
 }
 
 export function LocationFields({
@@ -37,6 +39,7 @@ export function LocationFields({
   afterCity,
   mapTitle,
   onPlace,
+  mapResetKey,
 }: LocationFieldsProps) {
   // The agency's picklists, for matching a place picked on the map to its items.
   const lists = {
@@ -161,6 +164,7 @@ export function LocationFields({
       </section>
 
       <LocationMapSection
+        key={mapResetKey}
         formId={formId}
         isReadOnly={isReadOnly}
         coordinates={coordinates}

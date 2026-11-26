@@ -172,15 +172,23 @@ function LocationEditor({
   const [confirmRelease, setConfirmRelease] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteError, setDeleteError] = useState<unknown>();
+  const [deleting, setDeleting] = useState(false);
   const leaving = useRef(false);
   const remove = async () => {
+    if (deleting) return;
+    setDeleting(true);
     setConfirmDelete(false);
     setSaveError(undefined);
     setDeleteError(undefined);
     try {
       // SoftDeleteLocationCommand leaves a lock in place, and a deleted record cannot be released (it reads as 404),
       // so let this user's own lock go first; otherwise an Undo brings the record back locked until the timeout.
+      // Held here, or by this user in another tab (the record says so): either way it is this user's lock to let go.
       if (editing) await lock.stopEditing().catch(() => undefined);
+      else if (location.isLocked && location.lockedByUserId === user.userId)
+        await locationLockRoutes(location.id)
+          .release()
+          .catch(() => undefined);
       await deleteLocation(location.id);
       leaving.current = true;
       setDeletedNotice({ id: location.id, recordNumber: location.recordNumber });
@@ -199,6 +207,8 @@ function LocationEditor({
       setDeleteError(e);
       reset(defaults);
       await queryClient.invalidateQueries({ queryKey: locationKeys.detail(location.id) });
+    } finally {
+      setDeleting(false);
     }
   };
   const release = async () => {
@@ -374,7 +384,12 @@ function LocationEditor({
           </dl>
           {/* SoftDeleteLocationCommand needs location.delete and refuses while another user holds the lock. */}
           {canDelete && !heldByOther && (
-            <Button variant="danger" className={styles.asideAction} onPress={() => setConfirmDelete(true)}>
+            <Button
+              variant="danger"
+              className={styles.asideAction}
+              isDisabled={deleting || formState.isSubmitting}
+              onPress={() => setConfirmDelete(true)}
+            >
               <Trash2 aria-hidden="true" />
               Delete location
             </Button>

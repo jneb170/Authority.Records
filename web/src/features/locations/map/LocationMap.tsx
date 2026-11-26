@@ -73,7 +73,8 @@ function LocationMap({
 }: LocationMapProps & { apiKey: string; start: { lat: number; lng: number } }) {
   const [open, setOpen] = useState(false);
   // Why the map is not shown, when it failed; a new attempt (Try again) loads it afresh.
-  const [failure, setFailure] = useState<string>();
+  // `retry` is false where loading again cannot help (a refused key, a key from another sign-in): then a reload.
+  const [failure, setFailure] = useState<{ message: string; retry: boolean }>();
   const [attempt, setAttempt] = useState(0);
   const [announcement, setAnnouncement] = useState('');
   const [query, setQuery] = useState('');
@@ -125,7 +126,10 @@ function LocationMap({
     const stopAuth = onMapsAuthFailure(
       () =>
         !cancelled &&
-        setFailure("Google refused this jurisdiction's Maps key. The address fields work without the map."),
+        setFailure({
+          message: "Google refused this jurisdiction's Maps key. The address fields work without the map.",
+          retry: false,
+        }),
     );
     void loadGoogleMaps(apiKey)
       .then((g) => {
@@ -161,8 +165,8 @@ function LocationMap({
         if (cancelled) return;
         setFailure(
           e instanceof MapsKeyChangedError
-            ? 'Reload the page to see the map: it was loaded for another sign-in.'
-            : 'The map could not be loaded. The address fields work without it.',
+            ? { message: 'Reload the page to see the map: it was loaded for another sign-in.', retry: false }
+            : { message: 'The map could not be loaded. The address fields work without it.', retry: true },
         );
       });
     return () => {
@@ -240,16 +244,28 @@ function LocationMap({
       area?.removeEventListener('keydown', onEnter);
       whole?.removeEventListener('keydown', onEscape);
     };
-  }, [open]);
+    // The search box is a new element whenever the map reappears (after a failure, or reopened): listen on that one.
+  }, [open, failure]);
+
+  // The map's own button, which takes focus back when Try again removes the message holding it.
+  const focusToggle = () => block.current?.querySelector<HTMLElement>('button[aria-expanded]')?.focus();
 
   return (
     <div ref={block} className={styles.mapBlock}>
       <p className={styles.mapNote}>
         {isReadOnly
           ? 'Opening the map sends these coordinates to Google.'
-          : 'Search, click the map or drag the pin to fill the address. Opening the map sends these coordinates to Google, as do what you search for and the point you pick.'}
+          : 'Search, click the map or drag the pin to fill the address. While the map is open, Google receives its coordinates, what you search for, the point you pick and coordinates you type.'}
       </p>
-      <Button variant="secondary" aria-expanded={open} onPress={() => setOpen((o) => !o)}>
+      <Button
+        variant="secondary"
+        aria-expanded={open}
+        onPress={() => {
+          // Closing or reopening starts afresh: an earlier failure does not keep the map hidden.
+          setFailure(undefined);
+          setOpen((o) => !o);
+        }}
+      >
         {open ? <X aria-hidden="true" /> : <MapPin aria-hidden="true" />}
         {open ? 'Close map' : isReadOnly ? 'Show map' : 'Pick from map'}
       </Button>
@@ -258,19 +274,26 @@ function LocationMap({
         <StatusMessage
           kind="error"
           actions={
-            <Button
-              variant="secondary"
-              onPress={() => {
-                setFailure(undefined);
-                setOpen(true);
-                setAttempt((n) => n + 1);
-              }}
-            >
-              Try again
-            </Button>
+            failure.retry ? (
+              <Button
+                variant="secondary"
+                onPress={() => {
+                  setFailure(undefined);
+                  setOpen(true);
+                  setAttempt((n) => n + 1);
+                  focusToggle();
+                }}
+              >
+                Try again
+              </Button>
+            ) : (
+              <Button variant="secondary" onPress={() => window.location.reload()}>
+                Reload the page
+              </Button>
+            )
           }
         >
-          {failure}
+          {failure.message}
         </StatusMessage>
       )}
       {open && !failure && (

@@ -201,6 +201,42 @@ describe('the location map', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('region', { name: 'Map of 909 E 14th St' })).toBeInTheDocument();
     await waitFor(() => expect(calls.maps).toHaveLength(1));
+    expect(screen.getByRole('button', { name: 'Close map' })).toHaveFocus();
+  });
+
+  it('after Try again, Enter in the search box searches and does not submit the location form', async () => {
+    loadResult = () => Promise.reject(new Error('blocked'));
+    const submitted = vi.fn((e: React.FormEvent) => e.preventDefault());
+    const client = new QueryClient();
+    client.setQueryData(['map-settings'], { mapsApiKey: 'k', startLatitude: 32.7, startLongitude: -96.7 });
+    render(
+      <QueryClientProvider client={client}>
+        <form onSubmit={submitted}>
+          <LocationMapSection formId="loc" isReadOnly={false} coordinates="" title="x" onPlace={() => undefined} />
+          <button type="submit">Save</button>
+        </form>
+      </QueryClientProvider>,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Pick from map' }));
+    await screen.findByRole('alert');
+    loadResult = () => Promise.resolve(stub);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(calls.maps).toHaveLength(1));
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search for an address' }), '909 e 14th{Enter}');
+    await waitFor(() => expect(calls.geocodes).toHaveLength(1));
+    expect(submitted).not.toHaveBeenCalled();
+  });
+
+  it('closing the map after a failure and opening it again tries afresh', async () => {
+    loadResult = () => Promise.reject(new Error('blocked'));
+    renderMap({ coordinates: '33.0191, -96.6983' });
+    await userEvent.click(screen.getByRole('button', { name: 'Show map' }));
+    await screen.findByRole('alert');
+    loadResult = () => Promise.resolve(stub);
+    await userEvent.click(screen.getByRole('button', { name: 'Close map' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Show map' }));
+    expect(await screen.findByRole('region', { name: 'Map of 909 E 14th St' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it("says so when Google refuses the jurisdiction's key after loading", async () => {
@@ -209,5 +245,8 @@ describe('the location map', () => {
     await waitFor(() => expect(authFailure).toBeDefined());
     act(() => authFailure?.());
     expect(await screen.findByRole('alert')).toHaveTextContent("Google refused this jurisdiction's Maps key");
+    // Loading again would reuse the refused key, so only a reload is offered.
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reload the page' })).toBeInTheDocument();
   });
 });

@@ -79,6 +79,8 @@ test('a location another user is editing is read only and says so', async ({ bro
   await expect(b.getByText(/Read only while/)).toBeVisible();
   // Named, not "another user": the lock badge reads the holder's display name.
   await expect(b.getByText(/Locked · Demo Visitor/).first()).toBeVisible();
+  // The server refuses a delete while another user holds the lock, so it is not offered.
+  await expect(b.getByRole('button', { name: 'Delete location' })).toHaveCount(0);
   await expect(b.getByRole('button', { name: /^Modify/ })).toHaveCount(0);
   await expect(b.getByRole('textbox', { name: 'Comments' })).toHaveAttribute('readonly', '');
 
@@ -202,6 +204,7 @@ test('deleting a location returns to the list, where Undo restores it', async ({
   await page.getByRole('textbox', { name: /^City/ }).fill('Plano');
   await page.keyboard.press('Alt+s');
   await expect(page.getByRole('heading', { level: 1, name: street })).toBeVisible();
+  await expect(page.getByText('by you')).toBeVisible();
 
   // Deleted while editing: the lock is released first, so the restored record is not left locked.
   await page.keyboard.press('F2');

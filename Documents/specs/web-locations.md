@@ -110,7 +110,8 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
 - **Count** in the header meta ("1,204 locations"); the empty state says whether filters
   are applied and offers to clear them.
 - **New location** (header action, Alt+N) for `location.write` only, to `/app/locations/new`.
-- **Lock column**: "Locked by you" or "Locked" (`LockBadge`); the holder's name is a gap.
+- **Lock column**: "Locked by you", or "Locked · {name}" (`LockBadge`) with the holder's name from
+  `GET /users/display-names` for `records.read` holders (PR 3), else "Locked".
 
 ### Record: `/app/locations/$locationId`
 
@@ -130,16 +131,18 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
   with its part of the Zod schema, its labels and its server-field map; `locationForm.ts`
   merges them, and `LocationFields.tsx` lays them out. Rules that cross sections (1.12's
   "an intersection has no street number but two streets") go in one form-level
-  `superRefine` in `locationForm.ts`, not in a section. The map fills fields through one
-  function per section (`fromPlace(place)`), so a new section says what it takes from a
-  map pick and the map does not know every field.
+  `superRefine` in `locationForm.ts`, not in a section. A map pick becomes form values in
+  one pure function, `map/placeFields.ts`; a section that 1.12 adds and that a map pick
+  should fill (an intersection's second street, a beat) adds its fields there.
 - **Record facts** aside: record #, created, and updated only when the record has been
   modified (agency zone and clock, `formatInstant`), each "by you" when the id is the
-  signed-in user, else "by another user" until names can be read (gap).
+  signed-in user, else by name from `GET /users/display-names` for `records.read` holders
+  (PR 3), else "by another user".
 - **Picklists**: read mode shows the item's label in a read-only field; edit mode is a select
   with "Not set" first. An item id that is not in the user's agency's active list (retired,
-  or a sibling agency's) reads "Not in your agency's list" and stays an option in edit
-  mode, so a save sends it back unchanged unless the user picks another. Without
+  or a sibling agency's) is named from `GET /picklist-items` ("Ter (not in your agency's
+  list)", PR 3; "Not in your agency's list" when that label cannot be read) and stays an
+  option in edit mode, so a save sends it back unchanged unless the user picks another. Without
   `picklist.read` (a 403) the fields read "Not available" and are not editable, and the
   save sends the loaded ids.
 - **Delete** (PR 3): a "Delete location" button for `location.delete`, hidden while another
@@ -239,16 +242,21 @@ address: keyboard and screen-reader users type the fields.
   follow if agencies ask (default off).
 - **Edit and new**: "Pick from map" opens a map centred on the record's coordinates, else
   the agency's start point. A labelled "Search for an address" box, a click on the map, or
-  a dragged marker fills the fields through each section's `fromPlace`: a value Google
-  returns replaces the field, one it does not keeps what is there. The route is parsed into
+  a dragged marker fills the fields (`map/placeFields.ts`): a value Google returns replaces
+  the field, and one it does not return keeps what is there, except that a new street (a
+  route) replaces the whole street, so a street number, unit, direction or type Google does
+  not give is cleared rather than kept from the old street. A picklist field is never
+  touched while its list is unavailable. The route is parsed into
   pre-direction, street name, post-direction and street type by `parseStreet.ts`, a port of
   `Modules.Records.Application/Locations/StreetParser.cs` with its test cases
   (`StreetParserTests.cs`), which handles post-directions; the state and country match the
   agency's picklist items by value. Filled fields are marked dirty and announced ("Address
   filled from the map") in a polite live region. Coordinates typed into the field move the
   marker.
-- **What reaches Google**: the coordinates of a map that is opened, and what is typed into
-  the map's search box. Nothing typed into the form's own fields.
+- **What reaches Google**: while a map is open, its coordinates, what is typed into the
+  map's search box, the point picked, and coordinates typed into the form's GPS field (the
+  map pans there). Nothing typed into the form's other fields, and nothing while the map
+  is closed. The note above the map says so.
 - **Keyboard**: Escape inside the map's search box and its suggestions is left to them (the
   Release and Cancel shortcuts ignore it there); the map container has a label; Google's
   own axe findings, if any, go into the crawl's baseline with a reason.
@@ -277,8 +285,8 @@ change `/api/v1`; each goes to the conductor for the API track.
 | The map key and start point. Blazor gives the key only to the location pages and the location search modal, while `GET /agency/settings` needs only `config.read`, which every role holds. So: served to `location.read` holders only (its own route, such as `GET /locations/map-settings`, or a field filled only for them), `null` when the jurisdiction has none; the start point from `MapStartCoordinates`, code default 39.8283, -98.5795, whose validation 1.26 owns; and the map id `AdvancedMarkerElement` needs | `IGoogleMapsConfigService`, `ConfigurationKeys.MapStartCoordinates` | the map (PR 3) | On `master` (#262): `GET /locations/map-settings`; used by the map (PR 3) |
 | Response schemas on `POST /locations` (201 `LocationDto` or `CreatedRecordResponse`) and `PUT /locations/{id}` (200 `LocationDto`, 204), as `IncidentApiEndpoints.cs` has them | – | typed create and save answers; until then `api.ts` checks the answer at run time | On `master` (#241); the 201 that carries only `{ recordNumber }` is still undocumented, so `api.ts` keeps its run-time check |
 | Soft delete `DELETE /locations/{id}` and `POST /{id}/restore` | `SoftDeleteLocationCommand`, `RestoreLocationCommand` | Delete on the record | On `master` (#241); used in PR 3 |
-| Lock takeover `POST /locations/{id}/lock/take-over` | `TakeOverLocationLockCommand` | takeover in the lock banner | On `master` (#241); used in PR 3 |
-| Read by record number `GET /locations/by-number/{n}` | `GetLocationByRecordNumberQuery` | a typed record # or a classic URL | On `master` (#241); used in PR 3 |
+| Lock takeover `POST /locations/{id}/lock/take-over` | `TakeOverLocationLockCommand` | takeover in the lock banner | On `master` (#241); the shared lock banner's (another session), not this item's |
+| Read by record number `GET /locations/by-number/{n}` | `GetLocationByRecordNumberQuery` | a typed record # or a classic URL | On `master` (#241); not used yet: the screens address a location by id |
 | Relationships `GET /locations/by-number/{n}/relationships` | `GetRecordRelationshipsQuery` | the Relationships tab | 1.25 slice F |
 | A possible-duplicate check for an unsaved location (a POST, as the 1.25 spec chose for checks on unsaved forms, so typed addresses stay out of URLs and logs), matching on normalised parts | – (Blazor has none) | the search before create | Declined by the API track: what counts as the same address is a new matching rule, so it belongs to roadmap 1.12 (Indices track). The `GET /locations` contains-match stays until then |
 | Users' display names: the lock holder on list rows, created by and modified by | `IUserLookupService` | names instead of "another user" | On `master` (#262): `GET /users/display-names`; used in PR 3 |
@@ -330,5 +338,5 @@ at desktop and phone width, light and dark.
 ## Not in this item
 
 The location picker on other screens (incident, name), the relationships view in React,
-delete, restore and takeover (until the API has them), the location index upgrade (1.12),
-removing the Blazor pages.
+lock takeover (the shared lock banner's), opening a location by record number, the location
+index upgrade (1.12), removing the Blazor pages.
