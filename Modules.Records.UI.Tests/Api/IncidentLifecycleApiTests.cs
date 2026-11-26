@@ -37,8 +37,9 @@ public sealed class IncidentLifecycleApiTests(ApiTestHost host) : IClassFixture<
             await officer.PostAsync($"/api/v1/incidents/{id}/reopen", new { reason = "More to add" }), HttpStatusCode.Forbidden)));
         var noReason = await officer.PostAsync($"/api/v1/incidents/{id}/reopen", new { reason = "" });
         Assert.Equal(HttpStatusCode.Forbidden, noReason.StatusCode); // the permission is checked before the reason
-        var missingReason = await supervisor.PostAsync($"/api/v1/incidents/{id}/reopen", new { reason = " " });
-        Assert.True(missingReason.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity, await missingReason.Content.ReadAsStringAsync());
+        var missingReason = await Problem.ReadAsync(await supervisor.PostAsync($"/api/v1/incidents/{id}/reopen", new { reason = " " }),
+            HttpStatusCode.BadRequest);
+        Assert.Equal("A reason is required to reopen an incident.", missingReason.GetProperty("errors").GetProperty("Reason")[0].GetString());
 
         var reopened = await JsonAsync(await supervisor.PostAsync($"/api/v1/incidents/{id}/reopen", new { reason = "Witness came forward" }));
         Assert.Equal("Open", reopened.GetProperty("status").GetString());
@@ -46,6 +47,29 @@ public sealed class IncidentLifecycleApiTests(ApiTestHost host) : IClassFixture<
         await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{id}/close"));
         Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await officer.PostAsync($"/api/v1/incidents/{id}/archive"), HttpStatusCode.Forbidden)));
         Assert.Equal("Archived", (await JsonAsync(await supervisor.PostAsync($"/api/v1/incidents/{id}/archive"))).GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task OpenAndClose_WhileAnotherUserEditsTheReport_Are409NamingThem()
+    {
+        // The page offers Open and Close only to the user editing the report; nobody opens or closes it under them.
+        var holderAccount = await host.CreateUserAsync(RoleNames.Officer);
+        using var holder = await host.SignedInAsync(holderAccount);
+        using var other = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var id = await CreateCompleteIncidentAsync(holder);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await holder.PostAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
+        var open = await Problem.ReadAsync(await other.PostAsync($"/api/v1/incidents/{id}/open"), HttpStatusCode.Conflict);
+        Assert.Equal("record.locked", Problem.Code(open));
+        Assert.Equal(holderAccount.UserId, open.GetProperty("lockedBy").GetProperty("userId").GetGuid());
+
+        await JsonAsync(await holder.PostAsync($"/api/v1/incidents/{id}/open"));
+        var close = await Problem.ReadAsync(await other.PostAsync($"/api/v1/incidents/{id}/close"), HttpStatusCode.Conflict);
+        Assert.Equal("record.locked", Problem.Code(close));
+        Assert.Equal("Open", (await JsonAsync(await other.GetAsync($"/api/v1/incidents/{id}"))).GetProperty("status").GetString());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await holder.DeleteAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
+        Assert.Equal("Closed", (await JsonAsync(await other.PostAsync($"/api/v1/incidents/{id}/close"))).GetProperty("status").GetString());
     }
 
     [Fact]
@@ -100,8 +124,9 @@ public sealed class IncidentLifecycleApiTests(ApiTestHost host) : IClassFixture<
         var list = await JsonAsync(await supervisor.GetAsync("/api/v1/incidents?pageSize=100"));
         Assert.DoesNotContain(list.GetProperty("page").GetProperty("items").EnumerateArray(), i => i.GetProperty("id").GetGuid() == id);
 
-        // Nothing but restore changes it.
-        Assert.NotEqual(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
+        // Nothing but restore changes it: the commands do not find a deleted incident.
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(
+            await officer.PostAsync($"/api/v1/incidents/{id}/lock"), HttpStatusCode.NotFound)));
 
         Assert.Equal(HttpStatusCode.Forbidden, (await officer.PostAsync($"/api/v1/incidents/{id}/restore")).StatusCode);
         var restored = await JsonAsync(await supervisor.PostAsync($"/api/v1/incidents/{id}/restore"));

@@ -14,6 +14,7 @@ using Modules.Records.Application.Narratives.Commands.RestoreNarrative;
 using Modules.Records.Application.Narratives.Commands.SoftDeleteNarrative;
 using Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent;
 using Modules.Records.Application.Cases.Commands.OpenCase;
+using Modules.Records.Application.Cases.Commands.AssignCase;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
 using Modules.Records.Domain.Common;
@@ -162,6 +163,34 @@ public sealed partial class CaseManagementFlowTests
     }
 
     [Fact]
+    public async Task The_cases_primary_investigator_writes_supplements_and_another_investigator_does_not()
+    {
+        var incident = await CreateDraftIncidentAsync();
+        await CompleteAsync(incident.Id);
+        await Send(new OpenIncidentCommand(incident.Id));
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        var caseId = await Send(new OpenCaseCommand(incident.Id));
+        await Send(new AssignCaseCommand(caseId, DetectiveA, null, "Property crimes rotation"));
+
+        // Neither investigator holds case.supervise: only the case's primary investigator may write a supplement.
+        ActAs(DetectiveB, AgencyA, RoleNames.Investigator);
+        Assert.Equal("incident.supplement.case", (await Assert.ThrowsAsync<DomainException>(() => Send(
+            new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Follow-up", "Not my case", AsSupplement: true)))).Code);
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Follow-up", "Canvass done", AsSupplement: true));
+        var supplement = (await Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id))).Single(n => n.IsSupplement);
+
+        // Once the report is closed, the primary investigator keeps editing their own supplement; the other does not.
+        ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
+        await Send(new CloseIncidentCommand(incident.Id));
+        ActAs(DetectiveB, AgencyA, RoleNames.Investigator);
+        Assert.Equal("incident.supplement.case", (await Assert.ThrowsAsync<DomainException>(() => Send(
+            new UpdateNarrativeContentCommand(supplement.Id, "Follow-up", "Rewritten")))).Code);
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        await Send(new UpdateNarrativeContentCommand(supplement.Id, "Follow-up", "Canvass done; no witnesses"));
+    }
+
+    [Fact]
     public async Task A_supplement_on_a_closed_report_is_changed_only_by_its_author_and_never_deleted()
     {
         var incident = await CreateClosedIncidentAsync();
@@ -275,9 +304,13 @@ public sealed partial class CaseManagementFlowTests
         Assert.Equal("incident.close.narrative-being-edited", ex.Code);
         Assert.Equal(RecordStatus.Open, await StatusAsync(incident.Id));
 
-        // Once they're done, it closes; a supplement being written doesn't hold it up.
+        // Once they're done, it closes; a supplement being written doesn't hold it up. Supplements are the case's:
+        // the officer, not on the case, may not write one; a supervisor, who works the queue's case, may.
         ActAs(DetectiveA, AgencyA, RoleNames.Officer);
         await Send(new ReleaseNarrativeLockCommand(narrative.Id));
+        Assert.Equal("incident.supplement.case", (await Assert.ThrowsAsync<DomainException>(() => Send(
+            new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Follow-up", "Text", AsSupplement: true)))).Code);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Follow-up", "Text", AsSupplement: true));
         var supplement = (await Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id))).Single(n => n.IsSupplement);
         await Send(new AcquireNarrativeLockCommand(supplement.Id));

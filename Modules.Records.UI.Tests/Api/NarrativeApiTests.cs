@@ -143,6 +143,29 @@ public sealed class NarrativeApiTests(ApiTestHost host) : IClassFixture<ApiTestH
     }
 
     [Fact]
+    public async Task ARoleThatMayWriteRecordsButNotIncidents_CannotChangeAnIncidentsNarratives()
+    {
+        // The incident page needs incident.write to edit a report; records.write alone is not enough there or here.
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.IncidentWrite).ToArray());
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var id = await AddNarrativeAsync(supervisor, await CreateIncidentAsync(supervisor));
+
+        foreach (var response in new[]
+        {
+            await clerk.PostAsync($"/api/v1/narratives/{id}/lock"),
+            await clerk.PutAsync($"/api/v1/narratives/{id}", new { title = "Statement", content = "Rewritten" }),
+        })
+        {
+            Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.Forbidden)));
+        }
+
+        Assert.Equal("The witness saw a car.", (await JsonAsync(await clerk.GetAsync($"/api/v1/narratives/{id}"))).GetProperty("content").GetString());
+    }
+
+    [Fact]
     public async Task OpenApiDocument_DescribesTheNarrativeRoutes()
     {
         using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));

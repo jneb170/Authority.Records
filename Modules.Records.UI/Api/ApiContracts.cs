@@ -326,8 +326,8 @@ public sealed record PossibleDuplicateIncidentsRequest(
 }
 
 /// <summary>
-/// A save of a narrative's title and text, sent while holding its lock. Like the page's Save it replaces both: one
-/// left out is cleared.
+/// A save of a narrative's title and text, sent while holding its lock. Like the page's Save it replaces both: the
+/// title is required, and text left out is cleared.
 /// </summary>
 public sealed record UpdateNarrativeRequest(string? Title, string? Content);
 

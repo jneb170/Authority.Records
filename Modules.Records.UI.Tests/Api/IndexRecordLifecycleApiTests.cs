@@ -35,6 +35,41 @@ public sealed class IndexRecordLifecycleApiTests(ApiTestHost host) : IClassFixtu
         Assert.Equal(HttpStatusCode.OK, (await officer.GetAsync($"/api/v1/{area}/{id}")).StatusCode);
     }
 
+    [Theory]
+    [InlineData("names")]
+    [InlineData("locations")]
+    public async Task Delete_WhileAnotherUserEditsTheRecord_Is409NamingThem(string area)
+    {
+        // The pages offer Delete only to the user editing the record.
+        var holderAccount = await host.CreateUserAsync(RoleNames.Officer);
+        using var holder = await host.SignedInAsync(holderAccount);
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, ApiTestHost.AgencyB));
+        var id = area == "names" ? await CreatePersonAsync(holder) : await CreateLocationAsync(holder);
+        Assert.Equal(HttpStatusCode.NoContent, (await holder.PostAsync($"/api/v1/{area}/{id}/lock")).StatusCode);
+
+        var problem = await Problem.ReadAsync(await supervisor.DeleteAsync($"/api/v1/{area}/{id}"), HttpStatusCode.Conflict);
+
+        Assert.Equal("record.locked", Problem.Code(problem));
+        Assert.Equal(holderAccount.UserId, problem.GetProperty("lockedBy").GetProperty("userId").GetGuid());
+        Assert.Equal(HttpStatusCode.OK, (await holder.GetAsync($"/api/v1/{area}/{id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task OpenApiDocument_DescribesTheIndexAndLookupRoutes()
+    {
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var paths = (await JsonAsync(await client.GetAsync("/api/v1/openapi.json"))).GetProperty("paths");
+
+        foreach (var area in new[] { "names", "locations" })
+        {
+            Assert.True(paths.TryGetProperty($"/api/v1/{area}/by-number/{{recordNumber}}", out _), area);
+            Assert.True(paths.TryGetProperty($"/api/v1/{area}/{{id}}/restore", out _), area);
+            Assert.True(paths.GetProperty($"/api/v1/{area}/{{id}}").TryGetProperty("delete", out _), area);
+        }
+        Assert.True(paths.TryGetProperty("/api/v1/picklists/{type}/setting", out _));
+        Assert.True(paths.TryGetProperty("/api/v1/picklist-items", out _));
+    }
+
     [Fact]
     public async Task ARestoredName_StillHasItsSsnMasked()
     {

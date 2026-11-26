@@ -120,7 +120,6 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
             incidentNum = new string('1', 31),
             localNum = new string('2', 31),
             cfsNum = new string('3', 31),
-            description = new string('x', 50_001),
         });
 
         var problem = await Problem.ReadAsync(response, HttpStatusCode.BadRequest);
@@ -129,7 +128,14 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal("IncidentNum must not exceed 30 characters.", errors.GetProperty("Details.IncidentNum")[0].GetString());
         Assert.Equal("LocalNum must not exceed 30 characters.", errors.GetProperty("Details.LocalNum")[0].GetString());
         Assert.Equal("CFSNum must not exceed 30 characters.", errors.GetProperty("Details.CFSNum")[0].GetString());
-        Assert.Equal("Description must not exceed 50000 characters.", errors.GetProperty("Details.Description")[0].GetString());
+
+        // The description's limit is the domain's, a refusal the incident page shows at the field.
+        var description = await Problem.ReadAsync(await client.PutAsync($"/api/v1/incidents/{id}", new
+        {
+            incidentNum = "26-LEN-1",
+            description = new string('x', 50_001),
+        }), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("incident.description.length", Problem.Code(description));
     }
 
     [Fact]

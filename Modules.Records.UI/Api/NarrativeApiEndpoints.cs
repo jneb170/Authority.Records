@@ -33,7 +33,7 @@ public static class NarrativeApiEndpoints
             .WithSummary("One narrative");
         narratives.MapPut("/{id:guid}", SaveAsync)
             .WithSummary("Save the narrative's title and text (requires the lock)")
-            .WithDescription("Replaces both; one left out is cleared.");
+            .WithDescription("Replaces both. The title is required; text left out is cleared.");
         narratives.MapDelete("/{id:guid}", DeleteAsync)
             .WithSummary("Delete the narrative (it can be restored)");
         narratives.MapPost("/{id:guid}/restore", RestoreAsync)

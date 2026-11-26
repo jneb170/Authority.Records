@@ -230,12 +230,11 @@ public static class IncidentApiEndpoints
         var recordNumber = await sender.Send(new CreateNarrativeCommand(
             NarrativeOwnerTypes.Incident, id, request.Title ?? string.Empty, request.Content ?? string.Empty, request.AsSupplement), ct);
 
-        // The Location is the incident's narrative list; narratives have no route of their own yet.
+        // The Location is the narrative's own route when it can be read back, else the incident's narrative list.
         var narratives = await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, id), ct));
-        object body = narratives?.FirstOrDefault(n => n.RecordNumber == recordNumber) is { } narrative
-            ? narrative
-            : new CreatedRecordResponse(recordNumber);
-        return TypedResults.Created($"{ApiRoutes.V1}/incidents/{id}/narratives", body);
+        return narratives?.FirstOrDefault(n => n.RecordNumber == recordNumber) is { } narrative
+            ? TypedResults.Created($"{ApiRoutes.V1}/narratives/{narrative.Id}", narrative)
+            : TypedResults.Created($"{ApiRoutes.V1}/incidents/{id}/narratives", new CreatedRecordResponse(recordNumber));
     }
 
     private static async Task<IResult> ListChargesAsync(Guid id, ISender sender, CancellationToken ct)
