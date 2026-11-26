@@ -112,6 +112,37 @@ internal static class OrgUnitRules
             .Any(a => unitIds.Contains(a.UnitId) && !a.IsCancelled && (a.EndsOn is null || a.EndsOn >= today));
     }
 
+    /// <summary>
+    /// The units whose members would newly reach <paramref name="unit"/> by its move under <paramref name="parent"/>: the
+    /// units the move newly places above it (unit scope covers a unit's subtree), and, for each of those that is a
+    /// division or a top-level unit, everything beneath it (division scope, as <c>UserOrganizationResolver.DivisionOf</c>
+    /// finds a user's division). Units already above it before the move are left out: their members' reach does not
+    /// change. A superset where divisions nest, which fails closed.
+    /// </summary>
+    public static async Task<IReadOnlyCollection<Guid>> NewlyReachingAsync(
+        IApplicationDbContext db, Guid agencyId, OrgUnit unit, OrgUnit parent, CancellationToken cancellationToken)
+    {
+        var above = unit.AncestorsAndSelf().Where(id => id != unit.Id).ToHashSet();
+        var newlyAbove = parent.AncestorsAndSelf().Where(id => !above.Contains(id)).ToList();
+        if (newlyAbove.Count == 0)
+            return [];
+
+        var chain = await db.OrgUnits.AsNoTracking()
+            .Where(u => u.AgencyId == agencyId && newlyAbove.Contains(u.Id))
+            .Select(u => new { u.Kind, u.ParentId, u.Path })
+            .ToListAsync(cancellationToken);
+        var reaching = newlyAbove.ToHashSet();
+        foreach (var division in chain.Where(u => u.Kind == OrgUnitKind.Division || u.ParentId is null))
+        {
+            var prefix = division.Path;
+            reaching.UnionWith(await db.OrgUnits.AsNoTracking()
+                .Where(u => u.AgencyId == agencyId && u.Path.StartsWith(prefix))
+                .Select(u => u.Id)
+                .ToListAsync(cancellationToken));
+        }
+        return reaching;
+    }
+
     public static async Task<bool> HasCurrentOrFutureAssignmentsAsync(
         IApplicationDbContext db, Guid agencyId, Guid unitId, DateOnly today, CancellationToken cancellationToken)
     {
@@ -167,18 +198,26 @@ public sealed class UpdateOrgUnitHandler(IApplicationDbContext db, ITenantProvid
 
         // Separation of duties (D27): moving a unit, or changing whether it is a division, changes what its members can
         // reach (modules limited to units, and unit and division scopes), so nobody may do it to a unit they are, or will
-        // be, assigned to, or to one above such a unit.
+        // be, assigned to, or to one above such a unit; nor move a unit where it would come within their own unit or
+        // division scope.
         if (moved || request.Kind != unit.Kind)
         {
             var affected = descendants.Select(d => d.Id).Append(unit.Id).ToHashSet();
+            if (moved && parent is not null)
+                affected.UnionWith(await OrgUnitRules.NewlyReachingAsync(db, agencyId, unit, parent, cancellationToken));
             if (await OrgUnitRules.IsAssignedToAnyAsync(db, agencyId, tenant.GetUserId(), affected, organization.TodayIn(agencyId), cancellationToken))
                 throw new UnauthorizedAccessException(
-                    "You are assigned to this unit or a unit beneath it, so someone else must move it or change its kind.");
+                    "You are assigned to this unit or a unit beneath it, or the move would bring it within your own unit or division, so someone else must move it or change its kind.");
         }
 
         unit.Update(request.Name, request.Code, request.Kind, request.TypeLabel);
         if (moved)
-            unit.MoveTo(parent, descendants);
+        {
+            var previousParent = unit.ParentId is { } oldParentId
+                ? await db.OrgUnits.AsNoTracking().Where(u => u.Id == oldParentId).Select(u => u.Name).FirstOrDefaultAsync(cancellationToken)
+                : null;
+            unit.MoveTo(parent, descendants, previousParent);
+        }
 
         try
         {

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Queries.FindPossibleDuplicateIncidents;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
@@ -308,6 +309,18 @@ public sealed record LocationRequest(
 /// </summary>
 public sealed record ReasonRequest(string? Reason);
 
+/// <summary>Submitting a report for review (roadmap 1.1). approveNow: approve it in the same action, where the agency allows self-approval.</summary>
+public sealed record SubmitForReviewRequest(bool? ApproveNow);
+
+/// <summary>
+/// A decision on, or the withdrawal of, the pending submission <c>reviewId</c> (roadmap 1.1): the id the client read,
+/// so a resubmission it never saw is refused (<c>incident.review.stale</c>). The note goes with an approval only.
+/// </summary>
+public sealed record ReviewDecisionRequest(Guid? ReviewId, string? Note);
+
+/// <summary>Returning the pending submission <c>reviewId</c> with the comments its authors must address (roadmap 1.1).</summary>
+public sealed record ReturnReviewRequest(Guid? ReviewId, string? Comments);
+
 /// <summary>
 /// Sent with a 409 when the caller's own lock was taken over (issue #127): who took it, when, and the reason they
 /// gave. Changes the caller made since their last save were not saved.
@@ -373,6 +386,12 @@ public sealed class CalendarDateJsonConverter : JsonConverter<DateTime?>
     }
 }
 
+/// <summary>The new value of the setting named in the route.</summary>
+public sealed record SetSettingRequest(string? Value)
+{
+    public SetAgencyConfigurationCommand ToCommand(string key) => new(key, Value!);
+}
+
 /// <summary>Body of <c>PUT /api/v1/modules/{key}</c>. <paramref name="ExpectedVersion"/> is the version the list returned.</summary>
 public sealed record SetAgencyModuleRequest(bool Enabled, long ExpectedVersion);
 
@@ -381,11 +400,11 @@ public sealed record SetAgencyModuleResponse(string Key, long Version);
 
 /// <summary>Body of <c>POST /api/v1/units</c>.</summary>
 public sealed record CreateOrgUnitRequest(
-    string? Name, string? Code, Modules.Records.Domain.Entities.Organization.OrgUnitKind Kind, string? TypeLabel, Guid? ParentId);
+    string? Name, string? Code, Modules.Records.Domain.Entities.Organization.OrgUnitKind? Kind, string? TypeLabel, Guid? ParentId);
 
 /// <summary>Body of <c>PUT /api/v1/units/{id}</c>: every field, and the version the list returned.</summary>
 public sealed record UpdateOrgUnitRequest(
-    string? Name, string? Code, Modules.Records.Domain.Entities.Organization.OrgUnitKind Kind, string? TypeLabel, Guid? ParentId, long ExpectedVersion);
+    string? Name, string? Code, Modules.Records.Domain.Entities.Organization.OrgUnitKind? Kind, string? TypeLabel, Guid? ParentId, long ExpectedVersion);
 
 /// <summary>Body of <c>POST /api/v1/shifts</c>: agency-local times (<c>HH:mm:ss</c>).</summary>
 public sealed record ShiftRequest(string? Name, TimeOnly? StartsAt, TimeOnly? EndsAt);
@@ -396,8 +415,8 @@ public sealed record UpdateShiftRequest(string? Name, TimeOnly? StartsAt, TimeOn
 /// <summary>Body of <c>POST /api/v1/personnel/{userId}/assignments</c>: agency-local dates; <c>endsOn</c> is the last day.</summary>
 public sealed record AssignUserRequest(
     Guid UnitId,
-    Modules.Records.Domain.Entities.Organization.AssignmentPosition Position,
-    Modules.Records.Domain.Entities.Organization.AssignmentKind Kind,
+    Modules.Records.Domain.Entities.Organization.AssignmentPosition? Position,
+    Modules.Records.Domain.Entities.Organization.AssignmentKind? Kind,
     Guid? ShiftId,
     DateOnly? StartsOn,
     DateOnly? EndsOn);
@@ -406,7 +425,7 @@ public sealed record AssignUserRequest(
 public sealed record EndAssignmentRequest(DateOnly? EndsOn);
 
 /// <summary>Body of <c>PUT /api/v1/modules/{key}/units</c>.</summary>
-public sealed record SetModuleUnitsRequest(bool Limited, IReadOnlyList<Guid>? UnitIds, long ExpectedVersion);
+public sealed record SetModuleUnitsRequest(bool? Limited, IReadOnlyList<Guid>? UnitIds, long ExpectedVersion);
 
 /// <summary>The unit to move a record to (roadmap 1.3).</summary>
 public sealed record SetOwningUnitRequest(Guid UnitId);

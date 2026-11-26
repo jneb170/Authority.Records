@@ -36,6 +36,7 @@ internal static class IncidentReviewFreeze
         typeof(IncidentOffense), typeof(IncidentVictim), typeof(IncidentOffender),
         typeof(IncidentChargeLink), typeof(IncidentArrestLink), typeof(IncidentCitationLink), typeof(Arrest),
         typeof(InvolvementLink), typeof(NarrativeLink), typeof(Narrative),
+        typeof(PropertyInvolvementDrug), typeof(PropertyReportItemNumber),
     ];
 
     private static readonly HashSet<Type> ReviewTransitionEvents =
@@ -49,13 +50,16 @@ internal static class IncidentReviewFreeze
         typeof(LifecycleStatusChangedDomainEvent<Incident>), typeof(IncidentReopenedDomainEvent),
         typeof(IncidentVoidedDomainEvent), typeof(IncidentSoftDeletedDomainEvent), typeof(IncidentRestoredDomainEvent),
         typeof(LockAcquiredDomainEvent<Incident>), typeof(LockReleasedDomainEvent<Incident>), typeof(LockOverriddenDomainEvent<Incident>),
+        // Moving the report to another unit (roadmap 1.3) is routing, not authorship.
+        typeof(RecordOwningUnitChangedDomainEvent),
     ];
 
     /// <summary>The save only moves the report's status (and its lock), changing nothing it says.</summary>
     private static bool IsStatusChangeOnly(Incident incident) =>
         incident.DomainEvents.Count > 0 &&
         incident.DomainEvents.Any(e => e is LifecycleStatusChangedDomainEvent<Incident> or IncidentReopenedDomainEvent
-                                       or IncidentVoidedDomainEvent or IncidentSoftDeletedDomainEvent or IncidentRestoredDomainEvent) &&
+                                       or IncidentVoidedDomainEvent or IncidentSoftDeletedDomainEvent or IncidentRestoredDomainEvent
+                                       or RecordOwningUnitChangedDomainEvent) &&
         incident.DomainEvents.All(e => StatusChangeEvents.Contains(e.GetType()));
 
     public static async Task ApplyAsync(AppDbContext db, Guid? actorUserId, string? exemption, CancellationToken cancellationToken)
@@ -68,6 +72,7 @@ internal static class IncidentReviewFreeze
         var transitions = new HashSet<Guid>();
         var changedNarratives = new HashSet<Guid>();
         var lockedNarratives = new HashSet<Guid>();
+        var drugInvolvements = new HashSet<Guid>();
 
         foreach (var entry in db.ChangeTracker.Entries()
                      .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted))
@@ -78,7 +83,7 @@ internal static class IncidentReviewFreeze
                     if (incident.DomainEvents.Any(e => ReviewTransitionEvents.Contains(e.GetType())))
                         transitions.Add(incident.Id);
                     else if (IsStatusChangeOnly(incident))
-                        // Closing, reopening, archiving, voiding or deleting the report is a supervisory act, not
+                        // Closing, reopening, archiving, voiding, deleting or re-routing the report is a supervisory act, not
                         // authorship: still frozen while pending (the aggregate refuses it first), but the actor
                         // doesn't become an author who may not approve.
                         links.Add(incident.Id);
@@ -116,6 +121,17 @@ internal static class IncidentReviewFreeze
                     content.Add(involvement.OwnerId);
                     break;
 
+                // Property on the report (roadmap 1.10). A drug-line change marks its involvement changed
+                // today, but the line finds its report through the involvement all the same, so a save
+                // that touches only the line can never slip past.
+                case PropertyInvolvementDrug drug:
+                    drugInvolvements.Add(drug.PropertyInvolvementId);
+                    break;
+
+                case PropertyReportItemNumber number when number.OwnerType == InvolvementOwnerTypes.Incident:
+                    content.Add(number.OwnerId);
+                    break;
+
                 case NarrativeLink narrativeLink when narrativeLink.OwnerType == NarrativeOwnerTypes.Incident && !narrativeLink.IsSupplement:
                     content.Add(narrativeLink.OwnerId);
                     break;
@@ -141,6 +157,14 @@ internal static class IncidentReviewFreeze
                 .ToListAsync(cancellationToken);
             content.UnionWith(owners.Where(o => changedNarratives.Contains(o.NarrativeId)).Select(o => o.OwnerId));
             links.UnionWith(owners.Where(o => lockedNarratives.Contains(o.NarrativeId)).Select(o => o.OwnerId));
+        }
+
+        if (drugInvolvements.Count > 0)
+        {
+            content.UnionWith(await db.PropertyInvolvements.AsNoTracking().IgnoreQueryFilters()
+                .Where(p => drugInvolvements.Contains(p.Id) && p.OwnerType == InvolvementOwnerTypes.Incident)
+                .Select(p => p.OwnerId)
+                .ToListAsync(cancellationToken));
         }
 
         content.ExceptWith(transitions);

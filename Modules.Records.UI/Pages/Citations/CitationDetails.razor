@@ -1,5 +1,7 @@
 @page "/citations/{RecordNumber:long}"
 @page "/incidents/{IncidentRecordNumber:long}/citations/{RecordNumber:long}"
+@* Roadmap 1.3: a user who cannot read citations is answered by PageNotAuthorized (module switched off, or not found), never this page. *@
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Modules.Records.Application.Abstractions.Permissions.CitationRead)]
 @inject ICurrentUserContext CurrentUser
 @inject IAgencyClock Clock
 @inject IRecordLockService RecordLocks
@@ -45,7 +47,7 @@ else if (_citation is not null)
     <nav aria-label="breadcrumb" class="record-breadcrumb">
         <ol class="breadcrumb">
             <li class="breadcrumb-item"><a href="/citations">Citations</a></li>
-            @if (IncidentRecordNumber.HasValue)
+            @if (IncidentRecordNumber.HasValue && _canReadIncidents)
             {
                 <li class="breadcrumb-item"><a href="/incidents/@IncidentRecordNumber">Incident</a></li>
             }
@@ -917,8 +919,10 @@ else if (_citation is not null)
                           OnChargeSelected="LinkChargeAsync"
                           OnChargeRemoved="UnlinkChargeAsync" />
 
-    <!-- Linked Incidents -->
-    <div class="record-related-section">
+    @* Not rendered for a user who cannot read incidents, never shown empty (roadmap 1.3). *@
+    @if (_canReadIncidents)
+    {
+    <div class="record-related-section" data-section="incidents">
         <div class="record-related-header">
             <h4 class="record-related-title">Linked Incidents</h4>
         </div>
@@ -984,6 +988,7 @@ else if (_citation is not null)
         }
         </div>
     </div>
+    }
 
     @if (_modifyMode)
     {
@@ -1021,6 +1026,8 @@ else if (_citation is not null)
     private IReadOnlyList<CitationIssueProblem>? _issueProblems;
     private IReadOnlyList<CitationIssueProblem>? _issueWarnings;
     private IReadOnlyList<IncidentCitationLinkDto>? _linkedIncidents;
+    // Whether the user can read incidents; if not, the linked incidents are not shown (roadmap 1.3).
+    private bool _canReadIncidents;
     private IReadOnlyList<RecordChargeDto>? _charges;
     private IReadOnlyList<IncidentDto>? _allIncidents;
     private Guid _linkIncidentId = Guid.Empty;
@@ -1168,6 +1175,7 @@ else if (_citation is not null)
     {
         _editContext = new EditContext(_editVm);
         await ActiveAgencyContext.EnsureLoadedAsync();
+        _canReadIncidents = CurrentUser.HasPermission(Permissions.IncidentRead);
         // After the active agency is known, so the tenant provider answers for the selected agency.
         var agencyState = (await AgencyState.GetAsync()).State;
         _hasTexasCitationForm = agencyState.HasTexasCitationForm;
@@ -1272,7 +1280,8 @@ else if (_citation is not null)
                     ? await UserLookupService.GetDisplayNameAsync(_citation.LockedByUserId.Value)
                     : null;
 
-                _linkedIncidents = await CitationService.GetLinkedIncidentsAsync(_citationId);
+                // Refused to a user who cannot read incidents; their section is not rendered.
+                _linkedIncidents = _canReadIncidents ? await CitationService.GetLinkedIncidentsAsync(_citationId) : [];
                 _charges = await ChargeService.GetByCitationAsync(_citationId);
                 _issueProblems = await CitationService.GetIssueProblemsAsync(_citationId);
                 _issueWarnings = await CitationService.GetIssueWarningsAsync(_citationId);

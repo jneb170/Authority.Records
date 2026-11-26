@@ -1,0 +1,73 @@
+using FluentValidation;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
+using Modules.Records.Application.Involvements.ReportProperty;
+using Modules.Records.Domain.Abstractions;
+
+namespace Modules.Records.Application.Involvements.Commands.UpdatePropertyInvolvement;
+
+/// <summary>
+/// Saves what a report says about a property item: quantity, total value or unknown, whose estimate,
+/// where, remarks and drug lines. A save replaces every fact it carries, drug lines included. The
+/// role and date change through <c>UpdateInvolvementCommand</c>.
+/// </summary>
+[RequiresPermission(Permissions.RecordsWrite)]
+public sealed record UpdatePropertyInvolvementCommand(Guid InvolvementId, ReportPropertyFactsInput Facts) : IRequest
+{
+    // The remarks and value stay out of logs.
+    public override string ToString() => $"{nameof(UpdatePropertyInvolvementCommand)} {{ InvolvementId = {InvolvementId} }}";
+}
+
+public sealed class UpdatePropertyInvolvementCommandValidator : AbstractValidator<UpdatePropertyInvolvementCommand>
+{
+    public UpdatePropertyInvolvementCommandValidator()
+    {
+        RuleFor(x => x.InvolvementId).NotEmpty();
+        RuleFor(x => x.Facts).NotNull().SetValidator(new ReportPropertyFactsInputValidator());
+    }
+}
+
+public sealed class UpdatePropertyInvolvementHandler : IRequestHandler<UpdatePropertyInvolvementCommand>
+{
+    private readonly IApplicationDbContext _dbContext;
+    private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
+
+    public UpdatePropertyInvolvementHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
+    {
+        _dbContext = dbContext;
+        _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
+    }
+
+    public async Task Handle(UpdatePropertyInvolvementCommand request, CancellationToken cancellationToken)
+    {
+        PropertyReportRules.EnsureCanReadProperty(_currentUser);
+        // Through the agency filter: another agency's involvement is not found.
+        var involvement = await _dbContext.PropertyInvolvements
+            .Include(x => x.DrugLines)
+            .FirstOrDefaultAsync(x => x.Id == request.InvolvementId, cancellationToken)
+            ?? throw new InvalidOperationException("The property is not on this report.");
+
+        var roleValue = await PropertyReportRules.RoleValueAsync(_dbContext, involvement.AgencyId, involvement.RoleId, cancellationToken);
+        await PropertyReportRules.EnsureReportMayChangeAsync(
+            _dbContext, involvement.OwnerType, involvement.OwnerId, roleValue, refreshingCopy: false, cancellationToken);
+
+        // Only the description code, which the report's copy already holds: the agency filter is
+        // lifted too, so the report stays saveable if the item was made one that cannot be told
+        // apart by its agency in the moment this report linked it.
+        var descriptionCode = await _dbContext.PropertyItems
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
+            .Where(p => p.Id == involvement.PropertyItemId)
+            .Select(p => p.PropertyDescriptionCode)
+            .FirstOrDefaultAsync(cancellationToken)
+            ?? throw new InvalidOperationException("The property item is not in the index.");
+
+        var facts = await PropertyReportRules.ResolveFactsAsync(
+            _dbContext, involvement.AgencyId, request.Facts, cancellationToken, current: involvement);
+        involvement.UpdatePropertyDetails(facts, descriptionCode, _tenantProvider.GetUserId());
+        await InvolvementRules.SaveAsync(_dbContext, cancellationToken);
+    }
+}

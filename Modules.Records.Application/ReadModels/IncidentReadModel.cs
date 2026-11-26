@@ -79,13 +79,14 @@ public sealed class IncidentReadModel
     }
 
     /// <summary>
-    /// The incident as the reader may see it: the counts of linked arrests and citations are 0 for a reader who
-    /// cannot read that record type (roadmap 1.3), so the list does not tell them what they cannot open.
+    /// The incident as the reader may see it: the counts of linked arrests and citations are withheld (null) from a
+    /// reader who cannot read that record type (roadmap 1.3), so the list neither tells them what they cannot open
+    /// nor says "none" when there are some.
     /// </summary>
     public IncidentDto ToDto(Abstractions.RecordAccess access) => ToDto() with
     {
-        ArrestCount = access.CanReadArrests ? ArrestCount : 0,
-        CitationCount = access.CanReadCitations ? CitationCount : 0,
+        ArrestCount = access.CanReadArrests ? ArrestCount : null,
+        CitationCount = access.CanReadCitations ? CitationCount : null,
     };
 
     /// <summary>

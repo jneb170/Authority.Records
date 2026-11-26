@@ -16,7 +16,7 @@ namespace Infrastructure.IntegrationTests.Organization;
 /// </summary>
 public sealed class AgencyStructureMigrationTests : IDisposable
 {
-    private const string Before = "20261126202022_AddAgencyModules";
+    private const string Before = "20261126204131_AddPropertyInvolvements";
 
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
     private readonly Guid _jurisdictionId = Guid.NewGuid();

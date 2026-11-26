@@ -13,5 +13,5 @@ public interface IUnitOwned : IAgencyOwned
     void StampOwningUnit(Guid unitId);
 
     /// <summary>Moves the record to another unit, refused while another user has it open; raises the change event.</summary>
-    void ChangeOwningUnit(Guid unitId, string unitName, IModificationContext context, TimeSpan lockTimeout);
+    void ChangeOwningUnit(Guid unitId, string unitName, IModificationContext context, TimeSpan lockTimeout, string? previousUnitName = null);
 }

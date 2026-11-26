@@ -119,8 +119,12 @@ public sealed class OrganizationApiTests(ApiTestHost host) : IClassFixture<ApiTe
         var patrol = await CreateUnitAsync(admin, "Patrol");
         var squad = await CreateUnitAsync(admin, "Squad A", patrol);
 
-        var taken = await Problem.ReadAsync(await admin.PostAsync("/api/v1/units", new { name = "squad a", parentId = patrol }), (HttpStatusCode)422);
+        var taken = await Problem.ReadAsync(await admin.PostAsync("/api/v1/units", new { name = "squad a", kind = Unit, parentId = patrol }), (HttpStatusCode)422);
         Assert.Equal("unit.name-taken", Problem.Code(taken));
+
+        // The kind decides division scope, so it is never assumed.
+        var noKind = await Problem.ReadAsync(await admin.PostAsync("/api/v1/units", new { name = "Squad C", parentId = patrol }), HttpStatusCode.BadRequest);
+        Assert.True(noKind.GetProperty("errors").TryGetProperty("kind", out _), noKind.GetRawText());
 
         var children = await Problem.ReadAsync(await admin.PostAsync($"/api/v1/units/{patrol}/deactivate"), (HttpStatusCode)422);
         Assert.Equal("unit.active-children", Problem.Code(children));

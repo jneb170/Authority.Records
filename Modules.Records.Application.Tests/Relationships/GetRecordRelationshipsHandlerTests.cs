@@ -563,6 +563,8 @@ public sealed class GetRecordRelationshipsHandlerTests
         public DbSet<LocationReadModel> LocationReadModels { get; set; } = null!;
         public DbSet<PropertyItemReadModel> PropertyItemReadModels { get; set; } = null!;
         public DbSet<PropertyItem> PropertyItems { get; set; } = null!;
+        public DbSet<PropertyInvolvement> PropertyInvolvements { get; set; } = null!;
+        public DbSet<PropertyReportItemNumber> PropertyReportItemNumbers { get; set; } = null!;
         public DbSet<MugshotReadModel> MugshotReadModels => throw new NotImplementedException();
         public DbSet<MugshotLinkReadModel> MugshotLinkReadModels => throw new NotImplementedException();
         public DbSet<IncidentArrestLinkReadModel> IncidentArrestLinkReadModels { get; set; } = null!;
@@ -596,6 +598,7 @@ public sealed class GetRecordRelationshipsHandlerTests
         {
             // The report's copy of a person is an owned value of the involvement, as in AppDbContext.
             modelBuilder.Entity<NameInvolvement>().OwnsOne(x => x.Snapshot);
+            modelBuilder.Entity<PropertyInvolvement>().OwnsOne(x => x.Snapshot);
 
             // Unused here, and its JSON-converted values need the production mapping.
 

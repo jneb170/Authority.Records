@@ -61,6 +61,165 @@
         ],
         "type": "object"
       },
+      "AgencySettingAreaDto": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/AgencySettingDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "settings"
+        ],
+        "type": "object"
+      },
+      "AgencySettingDto": {
+        "properties": {
+          "allowedValues": {
+            "items": {
+              "$ref": "#/components/schemas/SettingChoice"
+            },
+            "type": "array"
+          },
+          "canChange": {
+            "type": "boolean"
+          },
+          "changedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "defaultValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "effectiveValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SettingKind"
+          },
+          "legalBasis": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "maxLength": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "maximum": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "minimum": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "problem": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SettingStatus"
+          },
+          "storedValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "unsetMeans": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "description",
+          "kind",
+          "minimum",
+          "maximum",
+          "maxLength",
+          "allowedValues",
+          "legalBasis",
+          "required",
+          "canChange",
+          "defaultValue",
+          "unsetMeans",
+          "storedValue",
+          "effectiveValue",
+          "status",
+          "problem",
+          "changedAtUtc"
+        ],
+        "type": "object"
+      },
+      "AgencySettingsView": {
+        "properties": {
+          "areas": {
+            "items": {
+              "$ref": "#/components/schemas/AgencySettingAreaDto"
+            },
+            "type": "array"
+          },
+          "state": {
+            "type": "string"
+          },
+          "unrecognisedKeys": {
+            "items": {
+              "$ref": "#/components/schemas/UnrecognisedSettingDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "state",
+          "areas",
+          "unrecognisedKeys"
+        ],
+        "type": "object"
+      },
       "AmbiguousTimeChoice": {
         "type": "integer"
       },
@@ -295,10 +454,24 @@
             ]
           },
           "kind": {
-            "$ref": "#/components/schemas/AssignmentKind"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AssignmentKind"
+              }
+            ]
           },
           "position": {
-            "$ref": "#/components/schemas/AssignmentPosition"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AssignmentPosition"
+              }
+            ]
           },
           "shiftId": {
             "format": "uuid",
@@ -1039,7 +1212,14 @@
             ]
           },
           "kind": {
-            "$ref": "#/components/schemas/OrgUnitKind"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OrgUnitKind"
+              }
+            ]
           },
           "name": {
             "type": [
@@ -1344,11 +1524,17 @@
           },
           "arrestCount": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "citationCount": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "createdAtUtc": {
             "format": "date-time",
@@ -1569,6 +1755,217 @@
         "required": [
           "missing",
           "missingText"
+        ],
+        "type": "object"
+      },
+      "IncidentReviewActionsDto": {
+        "properties": {
+          "canApprove": {
+            "type": "boolean"
+          },
+          "canApproveNow": {
+            "type": "boolean"
+          },
+          "canReturn": {
+            "type": "boolean"
+          },
+          "canSubmit": {
+            "type": "boolean"
+          },
+          "canWithdraw": {
+            "type": "boolean"
+          },
+          "cannotApproveReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cannotReturnReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cannotSubmitReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isAuthor": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "canSubmit",
+          "cannotSubmitReason",
+          "canApproveNow",
+          "canWithdraw",
+          "canApprove",
+          "cannotApproveReason",
+          "canReturn",
+          "cannotReturnReason",
+          "isAuthor"
+        ],
+        "type": "object"
+      },
+      "IncidentReviewDto": {
+        "properties": {
+          "actions": {
+            "$ref": "#/components/schemas/IncidentReviewActionsDto"
+          },
+          "approvalMode": {
+            "type": "string"
+          },
+          "approvalRequired": {
+            "type": "boolean"
+          },
+          "approvalWasSelf": {
+            "type": "boolean"
+          },
+          "approvedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "approvedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "approvedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/IncidentReviewEntryDto"
+            },
+            "type": "array"
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "pendingReviewId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewStatus": {
+            "type": "string"
+          },
+          "reviewStatusLabel": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "incidentId",
+          "reviewStatus",
+          "reviewStatusLabel",
+          "approvalRequired",
+          "approvalMode",
+          "approvedAtUtc",
+          "approvedByUserId",
+          "approvedByName",
+          "approvalWasSelf",
+          "pendingReviewId",
+          "history",
+          "actions"
+        ],
+        "type": "object"
+      },
+      "IncidentReviewEntryDto": {
+        "properties": {
+          "comments": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "commentsHidden": {
+            "type": "boolean"
+          },
+          "decidedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "decidedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "decidedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isSelfApproval": {
+            "type": "boolean"
+          },
+          "nibrsErrorCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "nibrsWarningCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "outcomeLabel": {
+            "type": "string"
+          },
+          "reviewId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "submittedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "submittedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "submittedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reviewId",
+          "submittedByUserId",
+          "submittedByName",
+          "submittedAtUtc",
+          "outcome",
+          "outcomeLabel",
+          "decidedByUserId",
+          "decidedByName",
+          "decidedAtUtc",
+          "isSelfApproval",
+          "nibrsErrorCount",
+          "nibrsWarningCount",
+          "comments",
+          "commentsHidden"
         ],
         "type": "object"
       },
@@ -3167,6 +3564,47 @@
         ],
         "type": "object"
       },
+      "PagedResultOfReviewQueueItemDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewQueueItemDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
       "PersonnelDto": {
         "properties": {
           "displayName": {
@@ -3510,6 +3948,161 @@
         ],
         "type": "object"
       },
+      "ReturnReviewRequest": {
+        "properties": {
+          "comments": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "reviewId",
+          "comments"
+        ],
+        "type": "object"
+      },
+      "ReviewDecisionRequest": {
+        "properties": {
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "reviewId",
+          "note"
+        ],
+        "type": "object"
+      },
+      "ReviewQueueItemDto": {
+        "properties": {
+          "createdByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "incidentNum": {
+            "type": "string"
+          },
+          "nibrsErrorCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "nibrsWarningCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "occurredOn": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "recordStatus": {
+            "type": "string"
+          },
+          "returnComments": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "returnedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "returnedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "returnedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "submittedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "submittedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "submittedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "incidentId",
+          "recordNumber",
+          "incidentNum",
+          "description",
+          "occurredOn",
+          "recordStatus",
+          "reviewId",
+          "createdByUserId",
+          "createdByName",
+          "submittedByUserId",
+          "submittedByName",
+          "submittedAtUtc",
+          "nibrsErrorCount",
+          "nibrsWarningCount",
+          "returnedByUserId",
+          "returnedByName",
+          "returnedAtUtc",
+          "returnComments"
+        ],
+        "type": "object"
+      },
       "SecondFactorRequest": {
         "properties": {
           "code": {
@@ -3579,7 +4172,10 @@
             "type": "integer"
           },
           "limited": {
-            "type": "boolean"
+            "type": [
+              "null",
+              "boolean"
+            ]
           },
           "unitIds": {
             "items": {
@@ -3610,6 +4206,56 @@
           "unitId"
         ],
         "type": "object"
+      },
+      "SetSettingRequest": {
+        "properties": {
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "type": "object"
+      },
+      "SettingChoice": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "label"
+        ],
+        "type": "object"
+      },
+      "SettingKind": {
+        "enum": [
+          "Text",
+          "WholeNumber",
+          "Choice",
+          "ChoiceList",
+          "NumberFormat",
+          "TimeZone",
+          "StateCode",
+          "Coordinates",
+          "Structured"
+        ]
+      },
+      "SettingStatus": {
+        "enum": [
+          "Default",
+          "Changed",
+          "SetToDefault",
+          "Refused"
+        ]
       },
       "ShiftDto": {
         "properties": {
@@ -3733,6 +4379,20 @@
         ],
         "type": "object"
       },
+      "SubmitForReviewRequest": {
+        "properties": {
+          "approveNow": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "approveNow"
+        ],
+        "type": "object"
+      },
       "UnitAssignmentDto": {
         "properties": {
           "endsOn": {
@@ -3820,6 +4480,21 @@
           "userId",
           "displayName",
           "assignment"
+        ],
+        "type": "object"
+      },
+      "UnrecognisedSettingDto": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "value"
         ],
         "type": "object"
       },
@@ -4276,7 +4951,14 @@
             "type": "integer"
           },
           "kind": {
-            "$ref": "#/components/schemas/OrgUnitKind"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OrgUnitKind"
+              }
+            ]
           },
           "name": {
             "type": [
@@ -4366,7 +5048,7 @@
   "paths": {
     "/api/v1/agency/settings": {
       "get": {
-        "description": "Each value is the agency's own when set, otherwise its default. Read-only; settings are changed on the Configurations page.",
+        "description": "Each value is the agency's own when set, otherwise its default. Read-only; an administrator changes settings on the Agency Settings page or through /configuration/settings.",
         "responses": {
           "200": {
             "content": {
@@ -4850,6 +5532,7 @@
     },
     "/api/v1/arrests/{id}/incidents": {
       "get": {
+        "description": "Refused (403) when your roles cannot read incidents, or the agency switched incidents off: the list is withheld rather than returned empty.",
         "parameters": [
           {
             "in": "path",
@@ -5539,6 +6222,83 @@
         ]
       }
     },
+    "/api/v1/configuration/settings": {
+      "get": {
+        "description": "status is Default (no value stored), Changed, SetToDefault (stored, equal to the default) or Refused (a stored value the rules now refuse; effectiveValue is what is used instead). canChange says whether the caller may change it. unrecognisedKeys lists stored keys that are not settings, for information: the API does not delete them (DELETE /settings/{key} refuses a key that is not a setting); an administrator removes them on the Agency Settings page.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgencySettingsView"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Every setting the agency can change, by area, with its default, the agency's value and whether it changed it",
+        "tags": [
+          "Configuration"
+        ]
+      }
+    },
+    "/api/v1/configuration/settings/{key}": {
+      "delete": {
+        "description": "Removes the agency's value, so the recommended default applies from then on. A required setting (required in the settings view) cannot be reset: a 400. Resetting a setting already at its default does nothing. Audited.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Reset one setting to its recommended default",
+        "tags": [
+          "Configuration"
+        ]
+      },
+      "put": {
+        "description": "The value is checked against the setting's kind, range and legal floor for the agency's state; a refusal is a 400 with the reason under errors.Value, and an unknown key is a 400 under errors.Key. The change is audited with the old and new value.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSettingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Change one setting",
+        "tags": [
+          "Configuration"
+        ]
+      }
+    },
     "/api/v1/incidents": {
       "get": {
         "parameters": [
@@ -5928,6 +6688,83 @@
           }
         },
         "summary": "Incidents that may be a report of the same call: the same CFS number, or the same location close in time",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/reviews/awaiting": {
+      "get": {
+        "description": "Needs incident.approve. Leaves out reports you wrote, changed or submitted, unless the agency allows self-approval and you wrote them.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfReviewQueueItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Reports waiting for review that you may decide, oldest first",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/reviews/returned": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfReviewQueueItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Reports returned to you (as creator or last submitter), newest return first, with the comments",
         "tags": [
           "Incidents"
         ]
@@ -6577,6 +7414,210 @@
           }
         },
         "summary": "Restore a deleted incident",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/review": {
+      "get": {
+        "description": "Return comments and approval notes are given only to the report's authors, those who submitted it and holders of incident.approve.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentReviewDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The incident report's review: its state, history and what you may do now",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/review/approve": {
+      "post": {
+        "description": "Needs incident.approve. Refused (422) for the report's authors unless the agency allows self-approval, for a reviewId that is no longer the pending one (incident.review.stale), and with NIBRS errors where the agency blocks them.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentReviewDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Approve the pending submission reviewId; a draft is opened by it",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/review/return": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReturnReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentReviewDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Return the pending submission reviewId to its authors, with the comments they must address",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/review/submit": {
+      "post": {
+        "description": "Refused (422) while required fields are missing or a report narrative is being edited. approveNow approves in the same action, only where the agency allows self-approval and only for someone who wrote the report.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SubmitForReviewRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentReviewDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Submit the report for supervisor review",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/review/withdraw": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentReviewDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Withdraw the pending submission (its creator or submitter only)",
         "tags": [
           "Incidents"
         ]
@@ -8640,6 +9681,9 @@
     },
     {
       "name": "Agency"
+    },
+    {
+      "name": "Configuration"
     }
   ]
 }

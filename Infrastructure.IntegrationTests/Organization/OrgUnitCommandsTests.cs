@@ -178,8 +178,34 @@ public sealed class OrgUnitCommandsTests : OrganizationHarness
 
         var audit = await db.AuditLogReadModels.AsNoTracking().Where(a => a.RecordType == "Unit" && a.ActionType == OrgUnitChanges.Moved).SingleAsync();
         Assert.Equal(squad, audit.AggregateId);
-        Assert.Equal("Unit moved: Squad A moved under Investigations.", audit.Message);
+        Assert.Equal("Unit moved: Squad A moved under Investigations, from under Patrol.", audit.Message);
         Assert.Equal(AgencyA, audit.AgencyId);
+    }
+
+    [Fact]
+    public async Task An_administrator_moves_units_within_the_tree_they_work_in_but_not_a_unit_into_it()
+    {
+        // One top-level unit and no divisions: its whole subtree is the division of everyone in it (D27, DivisionOf).
+        var department = await CreateUnitAsync("Department");
+        var administration = await CreateUnitAsync("Administration", department);
+        var patrol = await CreateUnitAsync("Patrol", department);
+        var traffic = await CreateUnitAsync("Traffic", department);
+        var squad = await CreateUnitAsync("Squad B", patrol);
+        var reserve = await CreateUnitAsync("Reserve");
+        await AssignAsync(OfficerA, administration, Today.AddDays(-10));
+
+        // Within the department, nobody in Administration newly reaches Squad B, so OfficerA may move it.
+        var squadUnit = await UnitAsync(squad);
+        ActAs(OfficerA, AgencyA, RoleNames.Admin);
+        await Send(new UpdateOrgUnitCommand(squad, squadUnit.Name, squadUnit.Code, squadUnit.Kind, squadUnit.TypeLabel, traffic, squadUnit.Version));
+        Assert.Equal(traffic, (await UnitAsync(squad)).ParentId);
+
+        // Into the department, Reserve would come within the division scope of everyone there, OfficerA included.
+        var reserveUnit = await UnitAsync(reserve);
+        ActAs(OfficerA, AgencyA, RoleNames.Admin);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new UpdateOrgUnitCommand(
+            reserve, reserveUnit.Name, reserveUnit.Code, reserveUnit.Kind, reserveUnit.TypeLabel, traffic, reserveUnit.Version)));
+        Assert.Null((await UnitAsync(reserve)).ParentId);
     }
 
     [Fact]

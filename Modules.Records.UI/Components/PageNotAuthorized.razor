@@ -1,0 +1,50 @@
+@* Rendered by Routes.razor for a signed-in user whom a page's [Authorize] policy refuses (signed-out visitors get
+   RedirectToLogin). It says why, as Authorization/PageRefusal decides (roadmap 1.3): a module the agency switched off
+   says so; a record type the user cannot read at all reads as the app's not-found page; anything else gets the role
+   message. A full page load is answered the same way before it gets here (PageRefusalResultHandler). *@
+@using Modules.Records.UI.Authorization
+@inject PageRefusalExplainer Explainer
+
+@if (_refusal is null)
+{
+    <LoadingSpinner />
+}
+else if (_refusal.Kind == PageRefusalKind.ModuleSwitchedOff)
+{
+    <ModuleSwitchedOff Text="@(new ModuleSwitchedOffText(_refusal.Module!, _refusal.SwitchedOff ?? _refusal.Module!))" />
+}
+else if (_refusal.Kind == PageRefusalKind.NotFound)
+{
+    <Modules.Records.UI.Pages.NotFound />
+}
+else
+{
+    <AppPageTitle Title="Access denied" />
+    <div class="card border-0 shadow-sm mx-auto mt-4" style="max-width: 36rem;" data-page-refused="role">
+        <div class="card-body p-4 text-center">
+            <i class="bi bi-shield-lock fs-1 text-secondary" aria-hidden="true"></i>
+            <h1 class="h4 mt-3">You don't have access to this page</h1>
+            <p class="text-muted mb-4">
+                Your role doesn't include this area. An administrator can change your permissions in User Management.
+            </p>
+            <a href="/" class="btn btn-primary">Back to the dashboard</a>
+        </div>
+    </div>
+}
+
+@code {
+    /// <summary>The refused page's component type, whose [Authorize] policies say what it needs.</summary>
+    [Parameter, EditorRequired] public Type PageType { get; set; } = default!;
+
+    private PageRefusal? _refusal;
+    private Type? _explainedFor;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_explainedFor == PageType)
+            return;
+        _explainedFor = PageType;
+        _refusal = null;
+        _refusal = await Explainer.ExplainAsync(PageType);
+    }
+}

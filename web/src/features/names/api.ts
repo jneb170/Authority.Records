@@ -87,11 +87,17 @@ export const nameListQuery = (params: NameListParams, dobFrom: string | undefine
 export const nameQuery = (id: string) =>
   queryOptions({
     queryKey: nameKeys.detail(id),
-    queryFn: ({ signal }) =>
-      unwrap(() =>
-        api.GET('/api/v1/names/{id}', { signal, params: { path: { id } } }),
-      ) as Promise<unknown> as Promise<Name>,
+    queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/names/{id}', { signal, params: { path: { id } } })),
   });
+
+export type UpdateNameRequest = components['schemas']['UpdateNameRequest'];
+
+/** Saves the details. Answers the name read back, or undefined (204) for a role that may save but not read. */
+export const saveName = (id: string, body: UpdateNameRequest) =>
+  unwrap(() => api.PUT('/api/v1/names/{id}', { params: { path: { id } }, body }));
+
+/** Deletes the name (it can be restored). Refused under another user's live lock (409). */
+export const deleteName = (id: string) => unwrap(() => api.DELETE('/api/v1/names/{id}', { params: { path: { id } } }));
 
 export const nameLockRoutes = (id: string) => ({
   acquire: () => unwrap(() => api.POST('/api/v1/names/{id}/lock', { params: { path: { id } } })),
@@ -132,6 +138,19 @@ export const picklistLabelsQuery = (ids: string[]) =>
         Record<string, string>
       >,
     staleTime: 10 * 60_000,
+    enabled: ids.length > 0,
+  });
+
+/**
+ * Users' display names by id (GET /api/v1/users/display-names, which needs records.read): who holds a lock. Names
+ * only, the caller's jurisdiction only, at most 100 ids.
+ */
+export const displayNamesQuery = (ids: string[]) =>
+  queryOptions({
+    queryKey: ['users', 'display-names', ids],
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/users/display-names', { signal, params: { query: { ids } } })),
+    staleTime: 5 * 60_000,
     enabled: ids.length > 0,
   });
 

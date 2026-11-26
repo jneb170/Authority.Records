@@ -23,6 +23,8 @@ using Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber;
 using Modules.Records.Application.Incidents.Queries.GetIncidentReadiness;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 using Modules.Records.Application.Incidents.Queries.SearchIncidents;
+using Modules.Records.Application.Incidents.Review.Commands;
+using Modules.Records.Application.Incidents.Review.Queries;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
 using Modules.Records.Domain.Common;
@@ -91,6 +93,29 @@ public static class IncidentApiEndpoints
             .WithSummary("Void the incident, with the reason");
         incidents.MapPost("/{id:guid}/reopen", ReopenAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Reopen a closed incident, with the reason");
+
+        // Supervisor review (roadmap 1.1). Each change answers with the review as it now stands, so a client has the
+        // new pendingReviewId and what the caller may do next.
+        incidents.MapGet("/{id:guid}/review", GetReviewAsync).Produces<IncidentReviewDto>()
+            .WithSummary("The incident report's review: its state, history and what you may do now")
+            .WithDescription("Return comments and approval notes are given only to the report's authors, those who submitted it and holders of incident.approve.");
+        incidents.MapPost("/{id:guid}/review/submit", SubmitForReviewAsync).Produces<IncidentReviewDto>()
+            .WithSummary("Submit the report for supervisor review")
+            .WithDescription("Refused (422) while required fields are missing or a report narrative is being edited. approveNow approves in the same action, "
+                + "only where the agency allows self-approval and only for someone who wrote the report.");
+        incidents.MapPost("/{id:guid}/review/withdraw", WithdrawReviewAsync).Produces<IncidentReviewDto>()
+            .WithSummary("Withdraw the pending submission (its creator or submitter only)");
+        incidents.MapPost("/{id:guid}/review/approve", ApproveReviewAsync).Produces<IncidentReviewDto>()
+            .WithSummary("Approve the pending submission reviewId; a draft is opened by it")
+            .WithDescription("Needs incident.approve. Refused (422) for the report's authors unless the agency allows self-approval, for a reviewId that is no longer the pending one (incident.review.stale), "
+                + "and with NIBRS errors where the agency blocks them.");
+        incidents.MapPost("/{id:guid}/review/return", ReturnReviewAsync).Produces<IncidentReviewDto>()
+            .WithSummary("Return the pending submission reviewId to its authors, with the comments they must address");
+        incidents.MapGet("/reviews/awaiting", AwaitingReviewAsync).Produces<PagedResult<ReviewQueueItemDto>>()
+            .WithSummary("Reports waiting for review that you may decide, oldest first")
+            .WithDescription("Needs incident.approve. Leaves out reports you wrote, changed or submitted, unless the agency allows self-approval and you wrote them.");
+        incidents.MapGet("/reviews/returned", ReturnedToMeAsync).Produces<PagedResult<ReviewQueueItemDto>>()
+            .WithSummary("Reports returned to you (as creator or last submitter), newest return first, with the comments");
 
         incidents.MapPost("/{id:guid}/lock", AcquireLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Acquire the incident's edit lock");
@@ -216,6 +241,48 @@ public static class IncidentApiEndpoints
     private static Task<IResult> TakeOverLockAsync(Guid id, ReasonRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ApiRecordWrites.SendAsync(new TakeOverIncidentLockCommand(id, request.Reason ?? string.Empty), Locked(id, sender), sender, users, user, ct);
 
+    private static Task<IncidentReviewDto> GetReviewAsync(Guid id, ISender sender, CancellationToken ct) =>
+        sender.Send(new GetIncidentReviewQuery(id), ct);
+
+    private static Task<IResult> SubmitForReviewAsync(Guid id, SubmitForReviewRequest? request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ReviewChangeAsync(c => sender.Send(new SubmitIncidentForReviewCommand(id, request?.ApproveNow ?? false), c), id, sender, users, user, ct);
+
+    private static Task<IResult> WithdrawReviewAsync(Guid id, ReviewDecisionRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ReviewChangeAsync(c => sender.Send(new WithdrawIncidentReviewCommand(id, request.ReviewId ?? Guid.Empty), c), id, sender, users, user, ct);
+
+    private static Task<IResult> ApproveReviewAsync(Guid id, ReviewDecisionRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ReviewChangeAsync(c => sender.Send(new ApproveIncidentReportCommand(id, request.ReviewId ?? Guid.Empty, request.Note), c), id, sender, users, user, ct);
+
+    private static Task<IResult> ReturnReviewAsync(Guid id, ReturnReviewRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ReviewChangeAsync(c => sender.Send(new ReturnIncidentReportCommand(id, request.ReviewId ?? Guid.Empty, request.Comments ?? string.Empty), c), id, sender, users, user, ct);
+
+    private static Task<PagedResult<ReviewQueueItemDto>> AwaitingReviewAsync([AsParameters] ReviewQueueParameters parameters, ISender sender, CancellationToken ct) =>
+        sender.Send(new GetReportsAwaitingReviewQuery(parameters.Page ?? 1, parameters.PageSize ?? 25), ct);
+
+    private static Task<PagedResult<ReviewQueueItemDto>> ReturnedToMeAsync([AsParameters] ReviewQueueParameters parameters, ISender sender, CancellationToken ct) =>
+        sender.Send(new GetReportsReturnedToMeQuery(parameters.Page ?? 1, parameters.PageSize ?? 25), ct);
+
+    /// <summary>
+    /// A review step, then the review read back (204 for a role that may take the step but not read the report). A lock
+    /// refusal (another user editing when the report is submitted) is the lock conflict, as for any change.
+    /// </summary>
+    private static async Task<IResult> ReviewChangeAsync(
+        Func<CancellationToken, Task> send, Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct)
+    {
+        try
+        {
+            await send(ct);
+        }
+        catch (Modules.Records.Domain.Common.Exceptions.DomainException ex) when (ApiProblems.IsLockConflict(ex))
+        {
+            return await ApiRecordWrites.LockConflictAsync(ex, Locked(id, sender), sender, users, user, ct);
+        }
+
+        return await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetIncidentReviewQuery(id), ct)) is { } review
+            ? TypedResults.Ok(review)
+            : TypedResults.NoContent();
+    }
+
     private static LockedRecord Locked(Guid id, ISender sender) => new("incident", id, async ct =>
         await sender.Send(new GetIncidentByIdQuery(id), ct) is { } incident
             ? new LockState(incident.IsLocked, incident.LockedByUserId)
@@ -271,3 +338,6 @@ public sealed record IncidentSearchParameters(
     string? Q = null,
     int? Page = null,
     int? PageSize = null);
+
+/// <summary>Paging for the review queues (roadmap 1.1). pageSize defaults to 25.</summary>
+public sealed record ReviewQueueParameters(int? Page = null, int? PageSize = null);

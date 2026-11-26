@@ -22,7 +22,7 @@ namespace Modules.Records.Domain.Entities
         /// Moves the record to another of the agency's units (roadmap 1.3). It changes nothing the record says, so it needs no
         /// lock, but it is refused while another user has the record open, so their save cannot race it.
         /// </summary>
-        public void ChangeOwningUnit(Guid unitId, string unitName, IModificationContext context, TimeSpan lockTimeout)
+        public void ChangeOwningUnit(Guid unitId, string unitName, IModificationContext context, TimeSpan lockTimeout, string? previousUnitName = null)
         {
             if (OwningUnitId == unitId)
                 return;
@@ -33,7 +33,7 @@ namespace Modules.Records.Domain.Entities
 
             var previous = OwningUnitId;
             OwningUnitId = unitId;
-            AddDomainEvent(new RecordOwningUnitChangedDomainEvent(Id, JurisdictionId, AgencyId, InvolvementOwnerTypes.Arrest, RecordNumber, previous, unitId, unitName));
+            AddDomainEvent(new RecordOwningUnitChangedDomainEvent(Id, JurisdictionId, AgencyId, InvolvementOwnerTypes.Arrest, RecordNumber, previous, unitId, unitName, previousUnitName));
         }
         public Guid? NameId { get; private set; }
         /// <summary>When the arrest was made, as the wall-clock time in the arrest's own zone (<see cref="TimeZoneId"/>). Kept beside the #134 columns until step 5 drops it; readers use <see cref="ArrestedAtUtc"/> and its offset, which name the same time.</summary>

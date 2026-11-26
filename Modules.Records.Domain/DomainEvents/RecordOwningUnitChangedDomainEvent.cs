@@ -13,5 +13,6 @@ public sealed record RecordOwningUnitChangedDomainEvent(
     long RecordNumber,
     Guid? PreviousUnitId,
     Guid UnitId,
-    string UnitName)
+    string UnitName,
+    string? PreviousUnitName = null)
     : DomainEvent;
