@@ -83,7 +83,14 @@ public sealed class AuditLogReadModel
     private AuditLogReadModel() { }
 
     /// <summary>An access row (roadmap 1.4): what <see cref="IAuditWriter"/> writes for an audited attempt.</summary>
-    public static AuditLogReadModel CreateAccess(AuditAccessEntry entry, string? userDisplayName)
+    public static AuditLogReadModel CreateAccess(AuditAccessEntry entry, string? userDisplayName) =>
+        CreateAccess(entry, userDisplayName, includeSubjects: true);
+
+    /// <param name="includeSubjects">
+    /// False when the writer inserts the listed subjects itself, set-based (<c>AppDbContextAuditWriter</c>): a search or
+    /// export can name tens of thousands of records, which one tracked entity each would take seconds to save.
+    /// </param>
+    public static AuditLogReadModel CreateAccess(AuditAccessEntry entry, string? userDisplayName, bool includeSubjects)
     {
         var first = entry.Subjects.Count > 0 ? entry.Subjects[0] : (AuditSubject?)null;
         var row = new AuditLogReadModel
@@ -117,7 +124,7 @@ public sealed class AuditLogReadModel
         };
 
         // One subject lives on the row; several are listed in full.
-        if (entry.Subjects.Count > 1)
+        if (includeSubjects && entry.Subjects.Count > 1)
         {
             for (var i = 0; i < entry.Subjects.Count; i++)
                 row._subjects.Add(AuditEntrySubjectReadModel.Create(row.Id, i, entry.Subjects[i]));

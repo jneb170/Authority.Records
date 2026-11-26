@@ -6,6 +6,7 @@ using Modules.Records.Application;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.DomainEvents;
 using Shared.Infrastructure.Audit;
@@ -65,6 +66,29 @@ public sealed class AuditWriterBusyTests : IDisposable
         Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<AppDbContext>().AuditLogReadModels.CountAsync());
     }
 
+    [Fact]
+    public async Task A_row_naming_as_many_records_as_an_export_may_hold_is_written_inside_the_write_timeout()
+    {
+        // The largest export an agency may allow, every record named (D12), on the production provider.
+        await using var provider = await BuildAsync();
+        var subjects = Enumerable.Range(1, ConfigurationKeys.MaxExportMaxRows)
+            .Select(n => new AuditSubject(AuditSubjects.Name, Guid.NewGuid(), n))
+            .ToList();
+
+        var watch = Stopwatch.StartNew();
+        var id = await WriteAsync(provider, subjects);
+        watch.Stop();
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(4), $"took {watch.Elapsed}");
+        using var scope = provider.CreateScope();
+        var row = await scope.ServiceProvider.GetRequiredService<AppDbContext>().AuditLogReadModels
+            .Include(a => a.Subjects).AsNoTracking().SingleAsync(a => a.Id == id);
+        Assert.Equal(subjects.Count, row.Subjects.Count);
+        var stored = row.Subjects.OrderBy(x => x.Ordinal).ToList();
+        Assert.Equal(subjects.Select(x => (x.RecordId, x.RecordNumber)), stored.Select(x => (x.RecordId, x.RecordNumber)));
+        Assert.All(stored, x => Assert.Equal(AuditSubjects.Name, x.RecordType));
+    }
+
     private async Task<ServiceProvider> BuildAsync()
     {
         var services = new ServiceCollection();
@@ -100,13 +124,21 @@ public sealed class AuditWriterBusyTests : IDisposable
         return new SqliteTransactionHolder(connection, transaction);
     }
 
-    private static async Task WriteAsync(IServiceProvider provider, int subjects = 0)
+    private static Task WriteAsync(IServiceProvider provider, int subjects = 0) =>
+        WriteAsync(provider, Enumerable.Range(1, subjects).Select(n => AuditSubject.ByNumber(AuditSubjects.Name, n)).ToList());
+
+    private static async Task<Guid> WriteAsync(IServiceProvider provider, IReadOnlyList<AuditSubject> subjects)
     {
+        var entry = Entry(subjects);
         using var scope = provider.CreateScope();
         // The behavior's own token: what AuditBehavior passes.
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        await scope.ServiceProvider.GetRequiredService<IAuditWriter>().WriteAsync(new AuditAccessEntry
-        {
+        await scope.ServiceProvider.GetRequiredService<IAuditWriter>().WriteAsync(entry, timeout.Token);
+        return entry.Id;
+    }
+
+    private static AuditAccessEntry Entry(IReadOnlyList<AuditSubject> subjects) => new()
+    {
             Category = AuditCategories.Of(AuditKind.View),
             ActionType = nameof(AuditKind.View),
             EventType = "ViewThing",
@@ -115,9 +147,8 @@ public sealed class AuditWriterBusyTests : IDisposable
             OccurredOnUtc = DateTime.UtcNow,
             Source = AuditSources.Web,
             Message = "Viewed a thing.",
-            Subjects = Enumerable.Range(1, subjects).Select(n => AuditSubject.ByNumber(AuditSubjects.Name, n)).ToList(),
-        }, timeout.Token);
-    }
+            Subjects = subjects,
+        };
 
     public void Dispose()
     {

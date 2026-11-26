@@ -1,5 +1,8 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
@@ -49,6 +52,12 @@ internal sealed class AppDbContextAuditWriter(
             {
                 await using var lease = contexts.Create();
                 BoundOnSqlite(lease.Context);
+                if (entry.Subjects.Count > 1 && lease.Context is DbContext context)
+                {
+                    await WriteWithSubjectsAsync(context, entry, displayName, cancellationToken);
+                    return;
+                }
+
                 lease.Context.AuditLogReadModels.Add(AuditLogReadModel.CreateAccess(entry, displayName));
                 await lease.Context.SaveChangesAsync(cancellationToken);
                 return;
@@ -58,6 +67,91 @@ internal sealed class AppDbContextAuditWriter(
                 await Task.Delay(BusyRetryDelay, cancellationToken);
             }
         }
+    }
+
+    /// <summary>
+    /// The row, then its listed subjects in multi-row inserts, in one transaction. A search or export may name up to
+    /// <c>AuditBehavior.MaxSubjects</c> records, and a tracked entity each would not save inside the write timeout.
+    /// Table and column names come from the model and are quoted by the provider, so the same code runs on SQLite,
+    /// SQL Server and PostgreSQL.
+    /// </summary>
+    private static async Task WriteWithSubjectsAsync(
+        DbContext context, AuditAccessEntry entry, string? displayName, CancellationToken cancellationToken)
+    {
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+
+        var row = AuditLogReadModel.CreateAccess(entry, displayName, includeSubjects: false);
+        context.Set<AuditLogReadModel>().Add(row);
+        await context.SaveChangesAsync(cancellationToken);
+
+        await InsertSubjectsAsync(context, row.Id, entry.Subjects, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    /// <summary>Rows per insert: few enough parameters for every provider, and for SQLite's lookup of each by name.</summary>
+    private const int RowsPerInsert = 40;
+
+    /// <summary>
+    /// Multi-row inserts through one reused ADO.NET command in the context's transaction, each value bound through the
+    /// provider's own type mapping, so a Guid or a null is stored exactly as EF Core stores it.
+    /// </summary>
+    private static async Task InsertSubjectsAsync(
+        DbContext context, Guid entryId, IReadOnlyList<AuditSubject> subjects, CancellationToken cancellationToken)
+    {
+        var mappings = context.GetService<IRelationalTypeMappingSource>();
+        RelationalTypeMapping Map(Type type) => mappings.FindMapping(type)
+            ?? throw new InvalidOperationException($"No type mapping for {type}.");
+        var guid = Map(typeof(Guid));
+        var integer = Map(typeof(int));
+        var text = Map(typeof(string));
+        var number = Map(typeof(long));
+
+        var head = SubjectInsert(context);
+        var connection = context.Database.GetDbConnection();
+        await using var command = connection.CreateCommand();
+        command.Transaction = context.Database.CurrentTransaction?.GetDbTransaction();
+        if (context.Database.GetCommandTimeout() is { } seconds)
+            command.CommandTimeout = seconds;
+
+        var rowsInText = 0;
+        for (var start = 0; start < subjects.Count; start += RowsPerInsert)
+        {
+            var count = Math.Min(RowsPerInsert, subjects.Count - start);
+            if (count != rowsInText)
+            {
+                command.CommandText = head + string.Join(", ", Enumerable.Range(0, count).Select(i =>
+                    $"(@p{i * 5}, @p{i * 5 + 1}, @p{i * 5 + 2}, @p{i * 5 + 3}, @p{i * 5 + 4})"));
+                rowsInText = count;
+            }
+
+            command.Parameters.Clear();
+            for (var i = 0; i < count; i++)
+            {
+                var subject = subjects[start + i];
+                var p = i * 5;
+                command.Parameters.Add(guid.CreateParameter(command, $"@p{p}", entryId));
+                command.Parameters.Add(integer.CreateParameter(command, $"@p{p + 1}", start + i));
+                command.Parameters.Add(text.CreateParameter(command, $"@p{p + 2}", AuditEntrySubjectReadModel.BoundRecordType(subject.RecordType)));
+                command.Parameters.Add(guid.CreateParameter(command, $"@p{p + 3}", subject.RecordId, nullable: true));
+                command.Parameters.Add(number.CreateParameter(command, $"@p{p + 4}", subject.RecordNumber, nullable: true));
+            }
+
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+    }
+
+    private static string SubjectInsert(DbContext context)
+    {
+        var entity = context.Model.FindEntityType(typeof(AuditEntrySubjectReadModel))
+            ?? throw new InvalidOperationException("AuditEntrySubjectReadModel is not in the model.");
+        var table = StoreObjectIdentifier.Table(entity.GetTableName()!, entity.GetSchema());
+        var sql = context.GetService<ISqlGenerationHelper>();
+        string Column(string property) => sql.DelimitIdentifier(entity.FindProperty(property)!.GetColumnName(table)!);
+
+        return $"INSERT INTO {sql.DelimitIdentifier(table.Name, table.Schema)} (" +
+            $"{Column(nameof(AuditEntrySubjectReadModel.AuditEntryId))}, {Column(nameof(AuditEntrySubjectReadModel.Ordinal))}, " +
+            $"{Column(nameof(AuditEntrySubjectReadModel.RecordType))}, {Column(nameof(AuditEntrySubjectReadModel.RecordId))}, " +
+            $"{Column(nameof(AuditEntrySubjectReadModel.RecordNumber))}) VALUES ";
     }
 
     /// <summary>

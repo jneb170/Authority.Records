@@ -20,11 +20,14 @@ public sealed class AuditEntrySubjectReadModel
 
     private AuditEntrySubjectReadModel() { }
 
+    /// <summary>The record type as its column holds it (64 characters).</summary>
+    public static string BoundRecordType(string recordType) => recordType.Length <= 64 ? recordType : recordType[..64];
+
     internal static AuditEntrySubjectReadModel Create(Guid auditEntryId, int ordinal, AuditSubject subject) => new()
     {
         AuditEntryId = auditEntryId,
         Ordinal = ordinal,
-        RecordType = subject.RecordType.Length <= 64 ? subject.RecordType : subject.RecordType[..64],
+        RecordType = BoundRecordType(subject.RecordType),
         RecordId = subject.RecordId,
         RecordNumber = subject.RecordNumber,
     };
