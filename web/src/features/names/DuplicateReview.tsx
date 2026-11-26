@@ -107,7 +107,9 @@ export function DuplicateReviewPanel({ problem, mode, isSending, onOpen, onConfi
   const heading = useRef<HTMLHeadingElement>(null);
   const [checked, setChecked] = useState(false);
   const [reason, setReason] = useState('');
-  const [error, setError] = useState<string>();
+  // What stops the override: the box not ticked, or the reason the agency requires not given.
+  const [error, setError] = useState<'box' | 'reason'>();
+  const section = useRef<HTMLElement>(null);
   useEffect(() => heading.current?.focus(), [problem]);
   // A new review listing other records starts unconfirmed: the tick and the reason were for the records listed before.
   // The same records again (a reason was missing) keep what was entered.
@@ -124,8 +126,18 @@ export function DuplicateReviewPanel({ problem, mode, isSending, onOpen, onConfi
   }
 
   const confirm = () => {
-    if (!checked) return setError('Tick the box to confirm you have checked these records.');
-    if (problem.reasonRequired && reason.trim() === '') return setError('Give the reason this is a different one.');
+    // Focus goes to the control to fix. The box has no message of its own, so its message is announced (role="alert");
+    // the reason field's error is announced with the field.
+    if (!checked) {
+      setError('box');
+      section.current?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.focus();
+      return;
+    }
+    if (problem.reasonRequired && reason.trim() === '') {
+      setError('reason');
+      section.current?.querySelector<HTMLTextAreaElement>('textarea')?.focus();
+      return;
+    }
     setError(undefined);
     onConfirm({
       reviewedMatchNameIds: problem.matches.map((m) => m.candidate.nameId),
@@ -134,7 +146,7 @@ export function DuplicateReviewPanel({ problem, mode, isSending, onOpen, onConfi
   };
 
   return (
-    <section className={styles.review} aria-labelledby="duplicate-review-title">
+    <section ref={section} className={styles.review} aria-labelledby="duplicate-review-title">
       <h2 id="duplicate-review-title" ref={heading} tabIndex={-1} className={styles.cardTitle}>
         {problem.blocked
           ? 'This one is already in the index'
@@ -164,7 +176,7 @@ export function DuplicateReviewPanel({ problem, mode, isSending, onOpen, onConfi
             label="I have checked these records and this is a different person or business"
             isSelected={checked}
             onChange={setChecked}
-            isInvalid={Boolean(error) && !checked}
+            isInvalid={error === 'box' && !checked}
           />
           <TextField
             label={problem.reasonRequired ? 'Why it is a different one' : 'Why it is a different one (optional)'}
@@ -174,8 +186,15 @@ export function DuplicateReviewPanel({ problem, mode, isSending, onOpen, onConfi
             maxLength={notDuplicateReasonMaxLength}
             value={reason}
             onChange={setReason}
-            error={error ?? (problem.reasonMissing && reason.trim() === '' ? 'A reason is required.' : undefined)}
+            error={
+              (error === 'reason' || problem.reasonMissing) && reason.trim() === ''
+                ? 'Give the reason this is a different one.'
+                : undefined
+            }
           />
+          <p role="alert" className={styles.reviewError}>
+            {error === 'box' && !checked ? 'Tick the box to confirm you have checked these records.' : ''}
+          </p>
           <div>
             <Button variant="primary" isDisabled={isSending} onPress={confirm}>
               {mode === 'save' ? 'Save anyway' : 'Create new record anyway'}

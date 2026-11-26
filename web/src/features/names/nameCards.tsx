@@ -100,11 +100,16 @@ export function NameFields({
       <Card id="name-phones" title="Phone numbers">
         <div className={styles.phoneGrid}>
           <FormText {...b} name="primaryPhone" label="Primary phone" maxLength={25} />
-          <FormText {...b} name="primaryPhoneExtension" label="Primary ext." maxLength={10} />
+          <FormText {...b} name="primaryPhoneExtension" label={nameFormLabels.primaryPhoneExtension} maxLength={10} />
           <FormText {...b} name="workPhone" label={isPerson ? 'Work phone' : 'Secondary phone'} maxLength={25} />
-          <FormText {...b} name="workPhoneExtension" label={isPerson ? 'Work ext.' : 'Secondary ext.'} maxLength={10} />
+          <FormText
+            {...b}
+            name="workPhoneExtension"
+            label={isPerson ? nameFormLabels.workPhoneExtension : 'Secondary ext.'}
+            maxLength={10}
+          />
           <FormText {...b} name="otherPhone" label="Other phone" maxLength={25} />
-          <FormText {...b} name="otherPhoneExtension" label="Other ext." maxLength={10} />
+          <FormText {...b} name="otherPhoneExtension" label={nameFormLabels.otherPhoneExtension} maxLength={10} />
         </div>
       </Card>
 
@@ -119,10 +124,10 @@ export function NameFields({
                 options={ethnicities}
               />
               <div className={styles.pair}>
-                <FormText {...b} name="heightFeet" label="Height (ft)" maxLength={2} />
-                <FormText {...b} name="heightInches" label="Height (in)" maxLength={2} />
+                <FormText {...b} name="heightFeet" label={nameFormLabels.heightFeet} maxLength={2} />
+                <FormText {...b} name="heightInches" label={nameFormLabels.heightInches} maxLength={2} />
               </div>
-              <FormText {...b} name="weightLbs" label="Weight (lb)" maxLength={4} />
+              <FormText {...b} name="weightLbs" label={nameFormLabels.weightLbs} maxLength={4} />
               <FormPicklist {...pick(NamePicklists.hairColor, 'hairColorId', name?.hairColorId)} options={hairs} />
               <FormPicklist {...pick(NamePicklists.eyeColor, 'eyeColorId', name?.eyeColorId)} options={eyes} />
               <FormPicklist {...pick(NamePicklists.skinTone, 'skinToneId', name?.skinToneId)} options={skins} />

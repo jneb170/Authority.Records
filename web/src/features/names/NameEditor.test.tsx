@@ -19,7 +19,10 @@ const settings = {
   narrativeLockTimeoutSeconds: 600,
   hotkeys: { new: 'Alt+N', modify: 'Alt+M', save: 'Alt+S', release: 'Alt+R' },
 };
-const user = { userId: 'me', permissions: ['name.read', 'name.write', 'name.delete', 'records.read'] };
+const allPermissions = ['name.read', 'name.write', 'name.delete', 'records.read'];
+const user = { userId: 'me', permissions: allPermissions };
+// The leave guard the screen asked for, last render.
+const blocker: { shouldBlock: () => boolean } = { shouldBlock: () => false };
 let record: Name;
 
 const saveName = vi.fn();
@@ -34,7 +37,10 @@ const lock = {
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/names">{children}</a>,
-  useBlocker: () => ({ status: 'idle' }),
+  useBlocker: ({ shouldBlockFn }: { shouldBlockFn: () => boolean }) => {
+    blocker.shouldBlock = shouldBlockFn;
+    return { status: 'idle' };
+  },
   useNavigate: () => navigate,
   useRouterState: () => undefined,
 }));
@@ -118,7 +124,7 @@ const candidate = {
   evidence: [],
 };
 
-async function open() {
+async function show() {
   record = base;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
@@ -127,6 +133,10 @@ async function open() {
     </QueryClientProvider>,
   );
   await screen.findByRole('heading', { level: 1, name: 'Carter, Marcus' });
+}
+
+async function open() {
+  await show();
   const u = userEvent.setup();
   await u.click(screen.getByRole('button', { name: /^Modify/ }));
   return u;
@@ -140,6 +150,7 @@ beforeEach(() => {
   navigate.mockReset();
   lock.stopEditing.mockReset();
   lock.startResult = 'editing';
+  user.permissions = allPermissions;
 });
 
 describe('the name editor', () => {
@@ -241,5 +252,77 @@ describe('the name editor', () => {
     expect(screen.getByRole('textbox', { name: 'SSN' })).toHaveFocus();
     await u.click(screen.getByRole('button', { name: 'Keep current' }));
     expect(screen.getByRole('button', { name: 'Replace' })).toHaveFocus();
+  });
+
+  it('asks before leaving with unsaved changes, and not once the name is deleted', async () => {
+    deleteName.mockResolvedValue(undefined);
+    // Asked as the router would, when the screen navigates away after the delete.
+    let blocksLeaving: boolean | undefined;
+    navigate.mockImplementation(() => {
+      blocksLeaving = blocker.shouldBlock();
+      return Promise.resolve();
+    });
+    const u = await open();
+    expect(blocker.shouldBlock()).toBe(false);
+    await u.type(lastName(), 'x');
+    expect(blocker.shouldBlock()).toBe(true);
+    await u.click(screen.getByRole('button', { name: 'Delete name' }));
+    await u.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(blocksLeaving).toBe(false);
+  });
+
+  it('offers no Modify without name.write, and no Delete without name.delete', async () => {
+    user.permissions = ['name.read', 'records.read'];
+    await show();
+    expect(screen.queryByRole('button', { name: /^Modify/ })).toBeNull();
+    expect(screen.getByText('You can read this name but not change it.')).toBeInTheDocument();
+  });
+
+  it('offers no Delete while editing without name.delete', async () => {
+    user.permissions = ['name.read', 'name.write', 'records.read'];
+    await open();
+    expect(lastName()).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete name' })).toBeNull();
+  });
+
+  it('asks before turning a person into a business, and keeps the person if cancelled', async () => {
+    const u = await open();
+    const type = () => screen.getByRole('button', { name: /Name type/ });
+    await u.click(type());
+    await u.click(screen.getByRole('option', { name: 'Business' }));
+    expect(screen.getByRole('alertdialog', { name: 'Change this name to a business?' })).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('textbox', { name: /First name/ })).toBeInTheDocument();
+    await u.click(type());
+    await u.click(screen.getByRole('option', { name: 'Business' }));
+    await u.click(screen.getByRole('button', { name: 'Change to a business' }));
+    expect(screen.queryByRole('textbox', { name: /First name/ })).toBeNull();
+    expect(screen.getByRole('textbox', { name: /Business name/ })).toBeInTheDocument();
+  });
+
+  it('puts a server validation error on its field', async () => {
+    saveName.mockRejectedValueOnce(
+      new ApiProblem(400, { code: 'validation', errors: { FirstName: ['First name is too long.'] } } as never),
+    );
+    const u = await open();
+    await u.type(lastName(), 'x');
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    expect(await screen.findByRole('textbox', { name: /First name/ })).toHaveAccessibleDescription(
+      /First name is too long\./,
+    );
+    expect(screen.getByRole('link', { name: /First name is too long/ })).toBeInTheDocument();
+  });
+
+  it('shows a refused delete as a problem and stays on the name', async () => {
+    deleteName.mockRejectedValueOnce(
+      new ApiProblem(409, { code: 'lock.held', title: 'Locked', detail: 'Another user holds the lock.' } as never),
+    );
+    const u = await open();
+    await u.click(screen.getByRole('button', { name: 'Delete name' }));
+    await u.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText(/Could not delete the name/)).toBeInTheDocument();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(lastName()).toBeInTheDocument();
   });
 });

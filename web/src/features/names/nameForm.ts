@@ -99,7 +99,10 @@ export function nameFormSchema(today: string) {
 
 export type NameFormValues = z.infer<ReturnType<typeof nameFormSchema>>;
 
-/** The fields a business does not hold: hidden for a business, and sent as null (details). */
+/**
+ * The fields a business holds: its type, its name and the phones. Every other field is person-only, hidden for a
+ * business and sent as null (details).
+ */
 const businessFields = new Set<string>([
   'nameType',
   'lastOrBusinessName',
@@ -123,10 +126,12 @@ export function nameFormResolver(today: string): Resolver<NameFormValues> {
     const errors = Object.fromEntries(Object.entries(result.errors).filter(([f]) => businessFields.has(f)));
     return Object.keys(errors).length > 0
       ? { values: {}, errors: errors as FieldErrors<NameFormValues> }
-      : { values, errors: {} };
+      : // The raw values: details() trims and drops the person-only fields itself.
+        { values, errors: {} };
   };
 }
 
+/** The error summary's names for the fields: the fields' own labels (nameCards.tsx), so a link names its control. */
 export const nameFormLabels: Record<keyof NameFormValues, string> = {
   nameType: 'Name type',
   lastOrBusinessName: 'Last or business name',
@@ -139,16 +144,16 @@ export const nameFormLabels: Record<keyof NameFormValues, string> = {
   isCitizen: 'US citizen',
   isUnidentified: 'Unidentified person',
   primaryPhone: 'Primary phone',
-  primaryPhoneExtension: 'Primary phone extension',
+  primaryPhoneExtension: 'Primary ext.',
   workPhone: 'Work phone',
-  workPhoneExtension: 'Work phone extension',
+  workPhoneExtension: 'Work ext.',
   otherPhone: 'Other phone',
-  otherPhoneExtension: 'Other phone extension',
+  otherPhoneExtension: 'Other ext.',
   sexId: 'Sex',
   raceId: 'Race',
   ethnicityId: 'Ethnicity',
-  heightFeet: 'Height (feet)',
-  heightInches: 'Height (inches)',
+  heightFeet: 'Height (ft)',
+  heightInches: 'Height (in)',
   weightLbs: 'Weight (lb)',
   hairColorId: 'Hair',
   eyeColorId: 'Eyes',

@@ -72,9 +72,19 @@ describe('DuplicateReviewPanel', () => {
         onConfirm={onConfirm}
       />,
     );
+    // Unticked: the message is announced and focus goes to the box; the reason field is not blamed.
+    await userEvent.click(screen.getByRole('button', { name: 'Create new record anyway' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Tick the box to confirm you have checked these records.');
+    expect(screen.getByRole('checkbox')).toHaveFocus();
+    expect(screen.getByRole('textbox', { name: /Why it is a different one/ })).not.toHaveAttribute('aria-invalid');
     await userEvent.click(screen.getByRole('checkbox'));
+    expect(screen.getByRole('alert')).toHaveTextContent('');
+    // Ticked without the reason: focus goes to the reason field, which says why.
     await userEvent.click(screen.getByRole('button', { name: 'Create new record anyway' }));
     expect(onConfirm).not.toHaveBeenCalled();
+    const why = screen.getByRole('textbox', { name: /Why it is a different one/ });
+    expect(why).toHaveFocus();
+    expect(why).toHaveAccessibleDescription(/Give the reason this is a different one/);
     await userEvent.type(screen.getByRole('textbox', { name: /Why it is a different one/ }), 'Twin brother');
     await userEvent.click(screen.getByRole('button', { name: 'Create new record anyway' }));
     expect(onConfirm).toHaveBeenCalledWith({

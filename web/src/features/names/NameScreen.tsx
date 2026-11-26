@@ -190,7 +190,9 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
       setDuplicate(undefined);
       if (updated) queryClient.setQueryData(nameKeys.detail(name.id), updated);
       await queryClient.invalidateQueries({ queryKey: nameKeys.all });
-      reset(updated ? valuesOf(updated) : values);
+      // The form takes the record as now read, never what was typed: a replaced SSN does not stay in it.
+      const fresh = updated ?? queryClient.getQueryData<Name>(nameKeys.detail(name.id));
+      reset(fresh ? valuesOf(fresh) : { ...values, ssn: '', ssnReplace: false });
       setSaved(true);
       // The save is done; a failed release only leaves the lock to lapse, and is not a failed save.
       await lock.stopEditing().catch(() => undefined);
