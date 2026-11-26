@@ -133,6 +133,9 @@ public sealed class CaseAssigneeDirectoryTests : IDisposable
                 ? RolePermissions.For(role).Where(p => p != Permissions.CaseWork).ToHashSet()
                 : RolePermissions.For(role);
 
+        public bool IsGranted(Guid agencyId, Guid userId, string permission, Func<string, bool> isInRole) => IsGranted(agencyId, permission, isInRole);
+
+
         public bool IsGranted(Guid agencyId, string permission, Func<string, bool> isInRole) =>
             RoleNames.All.Any(r => isInRole(r) && For(agencyId, r).Contains(permission));
 

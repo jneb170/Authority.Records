@@ -1,0 +1,16 @@
+@* A page of a module the agency switched off (roadmap 1.3), inside the layout: the agency's choice, said plainly,
+   never the role message and never the page's own heading or filters. See Helpers/ModuleSwitchedOffText.cs; a full
+   page load shows the same words on the access-denied page. *@
+
+<AppPageTitle Title="@Text.Title" />
+
+<div class="empty-state" role="alert" data-module-switched-off="@Text.Module.Key">
+    <i class="bi bi-toggle-off" aria-hidden="true"></i>
+    <h1 class="h4">@Text.Title</h1>
+    <p>@Text.Message</p>
+    <a href="/" class="btn btn-primary">Back to the dashboard</a>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ModuleSwitchedOffText Text { get; set; } = default!;
+}

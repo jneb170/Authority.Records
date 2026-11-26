@@ -1,0 +1,148 @@
+using Modules.Records.Application.Abstractions;
+using Modules.Records.UI.Authorization;
+using Modules.Records.UI.Helpers;
+
+namespace Modules.Records.UI.Tests.Authorization;
+
+/// <summary>
+/// Roadmap 1.3: what a signed-in user refused a page is told. A page of a module the agency switched off (or of one
+/// that depends on a switched-off module) says the module is switched off, never that their role lacks access; a page
+/// of a record type their role cannot read at all reads as not found; anything else keeps the role message.
+/// </summary>
+public sealed class PageRefusalTests
+{
+    private static readonly HashSet<string> Supervisor = [.. RolePermissions.For(RoleNames.Supervisor)];
+
+    /// <summary>The agency's own switches; a module it depends on being off disables it too, as IAgencyModules does.</summary>
+    private static PageRefusal Decide(IEnumerable<string?> policies, ISet<string> holds, params string[] switchedOff)
+    {
+        bool SwitchedOn(string key) => !switchedOff.Contains(key);
+        bool Enabled(string key) => SwitchedOn(key) && ModuleCatalog.DependenciesOf(key).All(SwitchedOn);
+        // A module that is off takes its permissions from everyone, as IAgencyRolePermissions does.
+        bool Holds(string permission) => holds.Contains(permission)
+            && (ModuleCatalog.ForPermission(permission) is not { } module || Enabled(module.Key));
+        return PageRefusal.Decide(policies, Holds, Enabled, SwitchedOn);
+    }
+
+    [Theory]
+    [InlineData(typeof(Pages.Citations.CitationList), ModuleCatalog.Citations)]
+    [InlineData(typeof(Pages.Citations.CitationDetails), ModuleCatalog.Citations)]
+    [InlineData(typeof(Pages.Citations.CitationRelationships), ModuleCatalog.Citations)]
+    [InlineData(typeof(Pages.Citations.CitationCreate), ModuleCatalog.Citations)]
+    [InlineData(typeof(Pages.Arrests.ArrestList), ModuleCatalog.Arrests)]
+    [InlineData(typeof(Pages.Arrests.ArrestDetails), ModuleCatalog.Arrests)]
+    [InlineData(typeof(Pages.Incidents.IncidentList), ModuleCatalog.Incidents)]
+    [InlineData(typeof(Pages.Incidents.IncidentDetails), ModuleCatalog.Incidents)]
+    [InlineData(typeof(Pages.Cases.CaseList), ModuleCatalog.Cases)]
+    [InlineData(typeof(Pages.Cases.CaseDetails), ModuleCatalog.Cases)]
+    public void A_page_of_a_switched_off_module_says_so(Type page, string module)
+    {
+        var refusal = Decide(PageRefusal.PoliciesOf(page), Supervisor, module);
+
+        Assert.Equal(PageRefusalKind.ModuleSwitchedOff, refusal.Kind);
+        Assert.Equal(module, refusal.Module!.Key);
+        Assert.Equal(module, refusal.SwitchedOff!.Key);
+    }
+
+    [Theory]
+    [InlineData(typeof(Pages.Cases.CaseList))]
+    [InlineData(typeof(Pages.Cases.CaseDetails))]
+    public void A_case_page_says_cases_is_off_and_names_incidents_when_incidents_are_switched_off(Type page)
+    {
+        var refusal = Decide(PageRefusal.PoliciesOf(page), Supervisor, ModuleCatalog.Incidents);
+
+        Assert.Equal(PageRefusalKind.ModuleSwitchedOff, refusal.Kind);
+        Assert.Equal(ModuleCatalog.Cases, refusal.Module!.Key);
+        Assert.Equal(ModuleCatalog.Incidents, refusal.SwitchedOff!.Key);
+        var text = new ModuleSwitchedOffText(refusal.Module, refusal.SwitchedOff);
+        Assert.Equal("Cases is switched off for this agency", text.Title);
+        Assert.Contains("Incidents", text.Message);
+    }
+
+    [Fact]
+    public void The_switched_off_text_names_the_module_and_never_the_role()
+    {
+        var citations = ModuleCatalog.Find(ModuleCatalog.Citations)!;
+        var text = new ModuleSwitchedOffText(citations, citations);
+
+        Assert.Equal("Citations is switched off for this agency", text.Title);
+        Assert.DoesNotContain("role", text.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData(typeof(Pages.Citations.CitationList), Permissions.CitationRead)]
+    [InlineData(typeof(Pages.Citations.CitationDetails), Permissions.CitationRead)]
+    [InlineData(typeof(Pages.Arrests.ArrestList), Permissions.ArrestRead)]
+    [InlineData(typeof(Pages.Arrests.ArrestDetails), Permissions.ArrestRead)]
+    [InlineData(typeof(Pages.Incidents.IncidentList), Permissions.IncidentRead)]
+    [InlineData(typeof(Pages.Incidents.IncidentDetails), Permissions.IncidentRead)]
+    [InlineData(typeof(Pages.Cases.CaseList), Permissions.CaseRead)]
+    [InlineData(typeof(Pages.Cases.CaseDetails), Permissions.CaseRead)]
+    public void A_page_of_a_record_type_the_role_cannot_read_is_not_found(Type page, string read)
+    {
+        var refusal = Decide(PageRefusal.PoliciesOf(page), Supervisor.Where(p => p != read).ToHashSet());
+
+        Assert.Equal(PageRefusalKind.NotFound, refusal.Kind);
+    }
+
+    [Fact]
+    public void A_role_that_reads_the_record_type_but_may_not_write_it_keeps_the_role_message()
+    {
+        var reader = new HashSet<string>([Permissions.CitationRead]);
+
+        Assert.Equal(PageRefusalKind.Role, Decide(PageRefusal.PoliciesOf(typeof(Pages.Citations.CitationCreate)), reader).Kind);
+    }
+
+    [Fact]
+    public void A_role_with_no_permission_in_the_module_finds_its_create_page_not_found()
+    {
+        Assert.Equal(PageRefusalKind.NotFound,
+            Decide(PageRefusal.PoliciesOf(typeof(Pages.Citations.CitationCreate)), new HashSet<string>()).Kind);
+    }
+
+    [Theory]
+    [InlineData(typeof(Pages.Admin.Roles))]
+    [InlineData(typeof(Pages.Names.NameMerge))]
+    [InlineData(typeof(Pages.Names.NamePrint))]
+    public void A_page_of_a_core_module_keeps_the_role_message(Type page)
+    {
+        // Core modules cannot be switched off: whatever an agency switched off, the cause is the role.
+        var refusal = Decide(PageRefusal.PoliciesOf(page), new HashSet<string>(), ModuleCatalog.Incidents, ModuleCatalog.Citations);
+
+        Assert.Equal(PageRefusalKind.Role, refusal.Kind);
+    }
+
+    [Fact]
+    public void A_policy_the_user_meets_is_not_the_cause()
+    {
+        // Name print needs name.read and records.print; the user holds name.read only.
+        var refusal = Decide(PageRefusal.PoliciesOf(typeof(Pages.Names.NamePrint)), new HashSet<string>([Permissions.NameRead]));
+
+        Assert.Equal(PageRefusalKind.Role, refusal.Kind);
+    }
+
+    [Fact]
+    public void A_policy_of_several_permissions_is_switched_off_only_when_every_module_it_names_is()
+    {
+        var anyOf = PermissionPolicyProvider.AnyOf(Permissions.ArrestRead, Permissions.CitationRead);
+
+        Assert.Equal(PageRefusalKind.ModuleSwitchedOff,
+            Decide([anyOf], Supervisor, ModuleCatalog.Arrests, ModuleCatalog.Citations).Kind);
+        // One of them is on: the user's role is what refuses them.
+        Assert.NotEqual(PageRefusalKind.ModuleSwitchedOff,
+            Decide([anyOf], Supervisor.Where(p => p != Permissions.CitationRead).ToHashSet(), ModuleCatalog.Arrests).Kind);
+    }
+
+    [Fact]
+    public void The_record_pages_name_their_read_permission_as_their_policy()
+    {
+        // Pinned so the refusal above has something to decide from: without the policy the page rendered its heading
+        // and filters, then "You don't have permission to do this." from the request guard (QA, roadmap 1.3).
+        Assert.Contains(Permissions.IncidentRead, PageRefusal.PoliciesOf(typeof(Pages.Incidents.IncidentList)));
+        Assert.Contains(Permissions.IncidentRead, PageRefusal.PoliciesOf(typeof(Pages.Incidents.IncidentRelationships)));
+        Assert.Contains(Permissions.ArrestRead, PageRefusal.PoliciesOf(typeof(Pages.Arrests.ArrestRelationships)));
+        Assert.Contains(Permissions.CitationRead, PageRefusal.PoliciesOf(typeof(Pages.Citations.CitationList)));
+        Assert.Contains(Permissions.CitationRead, PageRefusal.PoliciesOf(typeof(Pages.Citations.CitationDetails)));
+        Assert.Contains(Permissions.CitationRead, PageRefusal.PoliciesOf(typeof(Pages.Citations.CitationRelationships)));
+    }
+}
