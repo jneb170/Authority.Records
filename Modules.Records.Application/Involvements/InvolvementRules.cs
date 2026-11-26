@@ -12,7 +12,8 @@ internal static class InvolvementRules
     /// <summary>
     /// The agency of the report an involvement is written against. The agency query filter hides
     /// another agency's reports, so a report that can't be found here is not the user's to link
-    /// (issue #118). A voided incident is read-only and refuses changes.
+    /// (issue #118), and a report the user cannot read is treated the same (roadmap 1.3). A voided
+    /// incident is read-only and refuses changes.
     /// </summary>
     public static async Task<Guid> ResolveWritableOwnerAgencyAsync(
         IApplicationDbContext db,
@@ -20,6 +21,12 @@ internal static class InvolvementRules
         Guid ownerId,
         CancellationToken cancellationToken)
     {
+        // The report's read permission too (roadmap 1.3): people on a report of a module switched off, or of a type
+        // the user's roles cannot read, cannot be changed through the core records permissions. Same answer as a
+        // report that does not exist.
+        if (InvolvementOwnerTypes.IsSupported(ownerType) && !db.Access.CanReadOwner(ownerType))
+            throw new InvalidOperationException($"{ownerType} record not found.");
+
         Guid? agencyId;
         switch (ownerType)
         {

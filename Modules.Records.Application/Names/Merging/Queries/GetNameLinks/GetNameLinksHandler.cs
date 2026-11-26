@@ -23,12 +23,12 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
     public async Task<IReadOnlyList<NameLinkDto>> Handle(GetNameLinksQuery request, CancellationToken cancellationToken)
     {
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
-        var agencyId = _tenantProvider.GetAgencyId();
+        var access = _db.Access;
         var links = new List<NameLinkDto>();
 
         links.AddRange((await _db.ArrestReadModels
                 .AsNoTracking()
-                .WhereAgencyScoped(agencyId)
+                .WhereVisibleTo(access)
                 .Where(a => a.JurisdictionId == jurisdictionId && a.NameId == request.NameId)
                 .Select(a => new { a.Id, a.RecordNumber, a.ArrestNum, a.ArrestedAt })
                 .ToListAsync(cancellationToken))
@@ -36,14 +36,14 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
 
         links.AddRange((await _db.CitationReadModels
                 .AsNoTracking()
-                .WhereAgencyScoped(agencyId)
+                .WhereVisibleTo(access)
                 .Where(c => c.JurisdictionId == jurisdictionId && c.DefendantNameId == request.NameId)
                 .Select(c => new { c.Id, c.RecordNumber, c.CitationNum, c.IssueDate })
                 .ToListAsync(cancellationToken))
             .Select(c => new NameLinkDto(NameLinkRecordTypes.Citation, c.Id, $"Citation {c.CitationNum}", $"/citations/{c.RecordNumber}", c.IssueDate)));
 
-        // The agency filter limits filings to the reader's agency.
-        var filings = await _db.CaseFilings
+        // The agency filter limits filings to the reader's agency; a filing is part of a case (roadmap 1.3).
+        var filings = !access.CanReadCases ? [] : await _db.CaseFilings
             .AsNoTracking()
             .Where(f => f.DefendantNameId == request.NameId)
             .Select(f => new { f.Id, f.IncidentId, f.Number, f.DraftedAtUtc })
@@ -53,7 +53,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
             var incidentIds = filings.Select(f => f.IncidentId).Distinct().ToList();
             var incidents = await _db.IncidentReadModels
                 .AsNoTracking()
-                .WhereAgencyScoped(agencyId)
+                .WhereVisibleTo(access)
                 .Where(i => incidentIds.Contains(i.Id))
                 .ToDictionaryAsync(i => i.Id, i => new { i.RecordNumber, i.IncidentNum }, cancellationToken);
             links.AddRange(filings
@@ -65,10 +65,11 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
                     f.DraftedAtUtc)));
         }
 
-        // NIBRS victims and offenders. The agency filter limits them to the reader's agency. A
-        // two-argument SelectMany keeps the query free of APPLY, which SQLite can't run.
+        // NIBRS victims and offenders. The agency filter limits them to the reader's agency, and they are part of an
+        // incident (roadmap 1.3). A two-argument SelectMany keeps the query free of APPLY, which SQLite can't run.
         var victims = await _db.Incidents
             .AsNoTracking()
+            .WhereVisibleTo(access)
             .SelectMany(i => i.Victims, (i, v) => new { v.Id, v.NameId, v.SequenceNumber, i.RecordNumber, i.IncidentNum, i.OccurredOn })
             .Where(x => x.NameId == request.NameId)
             .ToListAsync(cancellationToken);
@@ -80,6 +81,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
 
         var offenders = await _db.Incidents
             .AsNoTracking()
+            .WhereVisibleTo(access)
             .SelectMany(i => i.Offenders, (i, o) => new { o.Id, o.NameId, o.SequenceNumber, i.RecordNumber, i.IncidentNum, i.OccurredOn })
             .Where(x => x.NameId == request.NameId)
             .ToListAsync(cancellationToken);
@@ -92,9 +94,9 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
         var involvementRows = await _db.InvolvementReadModels
             .AsNoTracking()
             .Where(i => i.JurisdictionId == jurisdictionId && i.IndexType == MasterIndexTypes.Name && i.IndexEntryId == request.NameId)
-            .WhereAgencyScoped(agencyId)
+            .WhereVisibleTo(access)
             .ToListAsync(cancellationToken);
-        var involvements = await InvolvementDtoMapper.ToDtosAsync(_db, involvementRows, agencyId, cancellationToken);
+        var involvements = await InvolvementDtoMapper.ToDtosAsync(_db, involvementRows, cancellationToken);
         links.AddRange(involvements
             .Where(i => i.OwnerRecordNumber is not null)
             .Select(i => new NameLinkDto(

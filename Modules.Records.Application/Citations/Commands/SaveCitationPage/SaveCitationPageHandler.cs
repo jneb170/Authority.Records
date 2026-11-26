@@ -3,6 +3,7 @@ using Modules.Records.Application.Names.Merging;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Charges;
 using Modules.Records.Application.Citations;
 using Modules.Records.Application.Common;
@@ -47,6 +48,11 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
         var citation = await _dbContext.Citations
             .FirstOrDefaultAsync(c => c.Id == request.CitationId && c.JurisdictionId == jurisdictionId, cancellationToken)
             ?? throw new InvalidOperationException("Citation not found.");
+
+        // A reader who cannot read incidents (roadmap 1.3) is shown none on the citation, so asking to change its
+        // incident links is refused.
+        if (!_dbContext.Access.CanReadIncidents && (incidentIdsToAdd.Count > 0 || incidentIdsToRemove.Count > 0))
+            throw new InvalidOperationException("One or more linked incidents were not found.");
 
         Name? name = null;
         if (request.DefendantNameId.HasValue)
@@ -180,7 +186,10 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
 
         if (incidentIdsToAdd.Count > 0)
         {
+            // Linking an incident needs its read permission (roadmap 1.3), as LinkArrestToIncident and
+            // LinkCitationToIncident do.
             var incidents = await _dbContext.Incidents
+                .WhereVisibleTo(_dbContext.Access)
                 .Where(i => incidentIdsToAdd.Contains(i.Id))
                 .Select(i => i.Id)
                 .ToListAsync(cancellationToken);

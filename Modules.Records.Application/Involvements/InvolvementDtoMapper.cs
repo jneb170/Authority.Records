@@ -19,7 +19,6 @@ internal static class InvolvementDtoMapper
     public static async Task<IReadOnlyList<InvolvementDto>> ToDtosAsync(
         IApplicationDbContext db,
         IReadOnlyList<InvolvementReadModel> rows,
-        Guid agencyId,
         CancellationToken cancellationToken)
     {
         if (rows.Count == 0)
@@ -30,7 +29,7 @@ internal static class InvolvementDtoMapper
         var incidentIds = OwnerIds(rows, InvolvementOwnerTypes.Incident);
         if (incidentIds.Count > 0)
         {
-            foreach (var x in await db.IncidentReadModels.AsNoTracking().WhereAgencyScoped(agencyId)
+            foreach (var x in await db.IncidentReadModels.AsNoTracking().WhereVisibleTo(db.Access)
                          .Where(i => incidentIds.Contains(i.Id) && !i.IsDeleted)
                          .Select(i => new { i.Id, i.RecordNumber, i.IncidentNum })
                          .ToListAsync(cancellationToken))
@@ -40,7 +39,7 @@ internal static class InvolvementDtoMapper
         var arrestIds = OwnerIds(rows, InvolvementOwnerTypes.Arrest);
         if (arrestIds.Count > 0)
         {
-            foreach (var x in await db.ArrestReadModels.AsNoTracking().WhereAgencyScoped(agencyId)
+            foreach (var x in await db.ArrestReadModels.AsNoTracking().WhereVisibleTo(db.Access)
                          .Where(a => arrestIds.Contains(a.Id))
                          .Select(a => new { a.Id, a.RecordNumber, a.ArrestNum })
                          .ToListAsync(cancellationToken))
@@ -50,7 +49,7 @@ internal static class InvolvementDtoMapper
         var citationIds = OwnerIds(rows, InvolvementOwnerTypes.Citation);
         if (citationIds.Count > 0)
         {
-            foreach (var x in await db.CitationReadModels.AsNoTracking().WhereAgencyScoped(agencyId)
+            foreach (var x in await db.CitationReadModels.AsNoTracking().WhereVisibleTo(db.Access)
                          .Where(c => citationIds.Contains(c.Id))
                          .Select(c => new { c.Id, c.RecordNumber, c.CitationNum })
                          .ToListAsync(cancellationToken))

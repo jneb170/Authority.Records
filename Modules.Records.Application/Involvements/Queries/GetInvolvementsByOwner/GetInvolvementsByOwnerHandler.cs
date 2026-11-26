@@ -30,21 +30,20 @@ public sealed class GetInvolvementsByOwnerHandler
             return [];
 
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
-        var agencyId = _tenantProvider.GetAgencyId();
 
         var query = _dbContext.InvolvementReadModels
             .AsNoTracking()
             .Where(x => x.JurisdictionId == jurisdictionId
                         && x.OwnerType == request.OwnerType
                         && x.OwnerId == request.OwnerId)
-            .WhereAgencyScoped(agencyId);
+            .WhereVisibleTo(_dbContext.Access);
 
         if (!string.IsNullOrWhiteSpace(request.IndexType))
             query = query.Where(x => x.IndexType == request.IndexType);
 
         var rows = await query.ToListAsync(cancellationToken);
         rows = await WithoutDeletedEntriesAsync(rows, cancellationToken);
-        var dtos = await InvolvementDtoMapper.ToDtosAsync(_dbContext, rows, agencyId, cancellationToken);
+        var dtos = await InvolvementDtoMapper.ToDtosAsync(_dbContext, rows, cancellationToken);
 
         return dtos
             .OrderBy(x => x.IndexType, StringComparer.Ordinal)
