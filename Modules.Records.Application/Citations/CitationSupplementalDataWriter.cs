@@ -136,10 +136,15 @@ internal static class CitationSupplementalDataWriter
             input.PageNumber);
     }
 
+    /// <param name="previousCourtAppearanceZone">
+    /// The zone the stored appearance time was read in before this save (the citation's court appearance zone, else its
+    /// own), so the audit entry names the old time in its own zone when this save moved the zone (#219).
+    /// </param>
     public static async Task ApplyOffenseDetailsAsync(
         IApplicationDbContext dbContext,
         Citation citation,
         CitationOffenseDetailsInput? input,
+        string? previousCourtAppearanceZone,
         CancellationToken cancellationToken)
     {
         var existing = await dbContext.CitationOffenseDetails
@@ -148,7 +153,12 @@ internal static class CitationSupplementalDataWriter
         if (input is null)
         {
             if (existing is not null)
+            {
+                citation.RecordCourtAppearanceChange(
+                    existing.CourtAppearanceDateTime, null, existing.DefendantDemandedEarlierHearing, false,
+                    previousCourtAppearanceZone);
                 dbContext.CitationOffenseDetails.Remove(existing);
+            }
 
             return;
         }
@@ -158,6 +168,15 @@ internal static class CitationSupplementalDataWriter
         // start waiving the minimum if the agency's state were later changed.
         var demandedEarlierHearing = input.DefendantDemandedEarlierHearing
             && (await AgencyStateSettings.GetAsync(dbContext, citation.AgencyId, cancellationToken)).State.CitationMinimumWaivedOnEarlierHearingDemand;
+
+        // Neither the appearance time nor the demand raises an event on the offense details, so the citation records
+        // the change for the audit trail (#219). Nothing is raised when both are unchanged.
+        citation.RecordCourtAppearanceChange(
+            existing?.CourtAppearanceDateTime,
+            input.CourtAppearanceDateTime,
+            existing?.DefendantDemandedEarlierHearing ?? false,
+            demandedEarlierHearing,
+            previousCourtAppearanceZone);
 
         if (existing is null)
         {

@@ -201,6 +201,15 @@ internal static class AuditLogEntryFactory
                 $"Incident voided (was {voided.PreviousStatus}). Reason: {voided.Reason}");
         }
 
+        // The court appearance and the earlier-hearing demand live on the offense details, which raise no events of
+        // their own (#219): the message names the old and new values of both, so the log alone shows how the appearance
+        // time and the demand changed. The other offense details (the court location among them) are not covered.
+        if (domainEvent is CitationCourtAppearanceChangedDomainEvent appearance)
+        {
+            return new AuditLogMetadata("Information", "Citation", "CourtAppearanceChanged",
+                Truncate(DescribeCourtAppearanceChange(appearance), AuditMessageMaxLength));
+        }
+
         // Settings changes name the key and both values, e.g. TimeZoneId (#125).
         if (domainEvent is AgencyConfigurationSetDomainEvent set)
         {
@@ -457,6 +466,59 @@ internal static class AuditLogEntryFactory
             "System",
             eventName,
             eventName);
+    }
+
+    /// <summary>
+    /// "Court appearance changed from 2026-12-01 09:00 to 2026-12-08 09:00." and, when the demand changed,
+    /// "Defendant demanded an earlier hearing (minimum days to appearance waived)." or that it is no longer recorded.
+    /// "No longer recorded" rather than "withdrawn": it may also be dropped because the offense details were cleared, or
+    /// because the agency's state no longer lets the demand waive the minimum, and nobody withdrew it. The times are the
+    /// wall-clock times as entered, so they are written as stored, never converted, with the abbreviation of the zone
+    /// they are read in ("CST", "CDT"; time-handling decision, display rule 5). A time the zone does not resolve to one
+    /// offset (the repeated or skipped hour) names the zone instead.
+    /// </summary>
+    internal static string DescribeCourtAppearanceChange(CitationCourtAppearanceChangedDomainEvent change)
+    {
+        var parts = new List<string>(2);
+        var zone = AgencyTimeZone.TryFind(change.CourtAppearanceTimeZoneId, out var found) ? found : null;
+        // The old time in the zone it was read in, which a save that moved the zone leaves behind; with no zone known
+        // for it, the old time is shown as stored rather than in a zone it was never in.
+        var previousZone = AgencyTimeZone.TryFind(change.PreviousCourtAppearanceTimeZoneId, out var foundPrevious)
+            ? foundPrevious
+            : null;
+
+        if (change.PreviousAppearance != change.Appearance)
+        {
+            parts.Add((change.PreviousAppearance, change.Appearance) switch
+            {
+                (null, { } set) => $"Court appearance set to {FormatAppearance(set, zone)}.",
+                ({ } was, null) => $"Court appearance removed (was {FormatAppearance(was, previousZone)}).",
+                ({ } was, { } now) => $"Court appearance changed from {FormatAppearance(was, previousZone)} to {FormatAppearance(now, zone)}.",
+                _ => "Court appearance changed.",
+            });
+        }
+
+        if (change.PreviousDemandedEarlierHearing != change.DemandedEarlierHearing)
+        {
+            parts.Add(change.DemandedEarlierHearing
+                ? "Defendant demanded an earlier hearing (minimum days to appearance waived)."
+                : "Defendant's demand for an earlier hearing no longer recorded (minimum days to appearance apply).");
+        }
+
+        return parts.Count == 0 ? "Court appearance unchanged." : string.Join(" ", parts);
+    }
+
+    internal static string FormatAppearance(DateTime wallClock, TimeZoneInfo? zone)
+    {
+        var text = wallClock.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        if (zone is null)
+            return text;
+
+        var local = DateTime.SpecifyKind(wallClock, DateTimeKind.Unspecified);
+        if (zone.IsAmbiguousTime(local) || zone.IsInvalidTime(local))
+            return $"{text} ({AgencyTimeZone.IanaId(zone)})";
+
+        return $"{text} {AgencyTimeZone.Abbreviation(zone.IsDaylightSavingTime(local), zone.GetUtcOffset(local), zone)}";
     }
 
     private static object? ReadProperty(object target, string propertyName) =>
