@@ -249,6 +249,12 @@ Modules.Records.Application.Picklists.Queries.GetPicklistTypes.GetPicklistTypesQ
 Modules.Records.Application.Printing.Commands.GetAgencyPrintLogoQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
 Modules.Records.Application.Printing.Commands.RemoveAgencyPrintLogoCommand	Admin	administration
 Modules.Records.Application.Printing.Commands.SetAgencyPrintLogoCommand	Admin	administration
+Modules.Records.Application.Printing.Export.ExportArrestListCommand	Admin,Analyst,Command,Records,Supervisor	records
+Modules.Records.Application.Printing.Export.ExportCaseListCommand	Admin,Analyst,Command,Records,Supervisor	records
+Modules.Records.Application.Printing.Export.ExportCitationListCommand	Admin,Analyst,Command,Records,Supervisor	records
+Modules.Records.Application.Printing.Export.ExportIncidentListCommand	Admin,Analyst,Command,Records,Supervisor	records
+Modules.Records.Application.Printing.Export.ExportLocationListCommand	Admin,Analyst,Command,Records,Supervisor	records
+Modules.Records.Application.Printing.Export.ExportNameListCommand	Admin,Analyst,Command,Records,Supervisor	records
 Modules.Records.Application.Relationships.Queries.GetRecordRelationships.GetRecordRelationshipsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
 Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions.SetAgencyRolePermissionsCommand	Admin	administration
 Modules.Records.Application.Roles.Queries.GetAgencyRoles.GetAgencyRolesQuery	Admin	administration
