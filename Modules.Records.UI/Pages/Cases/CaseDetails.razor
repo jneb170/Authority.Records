@@ -257,9 +257,11 @@ else
                                     }
                                 </select>
                             </FormField>
-                            <FormField Label="@($"Done on ({Clock.ZoneLabel(_performedLocal)})")" For="case-activity-when" Required="true">
+                            <FormField Label="@($"Done on ({PerformedZoneLabel})")" For="case-activity-when" Required="true">
                                 <input id="case-activity-when" type="datetime-local" class="form-control"
-                                       @bind="_performedLocal" @bind:format="yyyy-MM-ddTHH:mm" max="@Clock.Now.ToString("yyyy-MM-ddTHH:mm")" />
+                                       @bind="_performedLocal" @bind:format="yyyy-MM-ddTHH:mm" @bind:after="OnPerformedChanged" max="@Clock.Now.ToString("yyyy-MM-ddTHH:mm")" />
+                                <EnteredTimePrompt IdPrefix="case-activity-when" Local="_performedLocal" Choice="_performedChoice"
+                                                   ChoiceChanged="OnPerformedChoiceChanged" UseSuggested="OnPerformedSuggestionUsed" />
                             </FormField>
                             <FormField Label="Supplement (optional)" For="case-activity-narrative">
                                 <select id="case-activity-narrative" class="form-select" @bind="_narrativeRaw">
@@ -619,9 +621,11 @@ else
                                         @if (_taskForm == TaskForm.Complete)
                                         {
                                             <div class="record-grid-3">
-                                                <FormField Label="@($"Done on ({Clock.ZoneLabel(_performedLocal)})")" For="case-task-done-when" Required="true">
+                                                <FormField Label="@($"Done on ({PerformedZoneLabel})")" For="case-task-done-when" Required="true">
                                                     <input id="case-task-done-when" type="datetime-local" class="form-control form-control-sm"
-                                                           @bind="_performedLocal" @bind:format="yyyy-MM-ddTHH:mm" max="@Clock.Now.ToString("yyyy-MM-ddTHH:mm")" />
+                                                           @bind="_performedLocal" @bind:format="yyyy-MM-ddTHH:mm" @bind:after="OnPerformedChanged" max="@Clock.Now.ToString("yyyy-MM-ddTHH:mm")" />
+                                                    <EnteredTimePrompt IdPrefix="case-task-done-when" Local="_performedLocal" Choice="_performedChoice"
+                                                                       ChoiceChanged="OnPerformedChoiceChanged" UseSuggested="OnPerformedSuggestionUsed" />
                                                 </FormField>
                                                 <FormField Label="Supplement (optional)" For="case-task-done-narrative">
                                                     <select id="case-task-done-narrative" class="form-select form-select-sm" @bind="_narrativeRaw">
@@ -859,6 +863,8 @@ else
     private IReadOnlyList<NarrativeDto> _narratives = [];
     private string? _activityType;
     private DateTime _performedLocal;
+    // #134: the answer when _performedLocal happened twice as the clocks went back. Cleared whenever the time changes.
+    private AmbiguousTimeChoice? _performedChoice;
     private string _narrativeRaw = string.Empty;
     private string? _summary;
     private Guid? _strikingId;
@@ -1039,6 +1045,7 @@ else
             _summary = null;
             _narrativeRaw = string.Empty;
             _performedLocal = TrimToMinute(Clock.Now);
+            _performedChoice = null;
             try
             {
                 _activityTypes = await PicklistService.GetItemsAsync(PicklistTypes.CaseActivityType);
@@ -1087,8 +1094,10 @@ else
                         _actionError = "Choose the type of activity.";
                         return;
                     }
+                    if (!TryReadPerformed(out var performedUtc))
+                        return;
                     await CaseService.LogActivityAsync(
-                        id, _activityType, Clock.ToUtc(_performedLocal), _summary ?? string.Empty,
+                        id, _activityType, performedUtc, _summary ?? string.Empty,
                         Guid.TryParse(_narrativeRaw, out var narrativeId) ? narrativeId : null);
                     done = "Activity logged.";
                     break;
@@ -1225,6 +1234,7 @@ else
         _taskText = null;
         _narrativeRaw = string.Empty;
         _performedLocal = TrimToMinute(Clock.Now);
+        _performedChoice = null;
         _taskDue = task.DueOn;
         _assigneeRaw = task.AssigneeUserId.ToString();
         try
@@ -1252,8 +1262,10 @@ else
             switch (_taskForm)
             {
                 case TaskForm.Complete:
+                    if (!TryReadPerformed(out var completedUtc))
+                        return;
                     await CaseService.CompleteTaskAsync(
-                        taskId, Clock.ToUtc(_performedLocal), _taskText ?? string.Empty,
+                        taskId, completedUtc, _taskText ?? string.Empty,
                         Guid.TryParse(_narrativeRaw, out var narrativeId) ? narrativeId : null);
                     done = "Task done. The work is in the activity log.";
                     break;
@@ -1283,6 +1295,33 @@ else
     }
 
     private static DateTime TrimToMinute(DateTime t) => new(t.Year, t.Month, t.Day, t.Hour, t.Minute, 0, t.Kind);
+
+    /// <summary>The zone "Done on" is labelled with (#134), following the user's answer for a repeated hour.</summary>
+    private string PerformedZoneLabel => DateTimeLocalInputHelper.EntryZoneLabel(_performedLocal, _performedChoice, Clock);
+
+    private void OnPerformedChanged() => _performedChoice = null;
+
+    private void OnPerformedChoiceChanged(AmbiguousTimeChoice? choice) => _performedChoice = choice;
+
+    private void OnPerformedSuggestionUsed(DateTime suggested)
+    {
+        _performedLocal = suggested;
+        _performedChoice = null;
+    }
+
+    /// <summary>
+    /// Reads "Done on" in the agency's zone under its AmbiguousLocalTime and NonexistentLocalTime settings (#134), as
+    /// the incident screen reads Occurred On: the case commands take a UTC instant, so the screen resolves a repeated
+    /// or skipped hour before converting. Sets the action error and returns false while the time awaits an answer.
+    /// </summary>
+    private bool TryReadPerformed(out DateTime utc)
+    {
+        if (DateTimeLocalInputHelper.TryReadEntry(_performedLocal, _performedChoice, Clock, out utc, out var problem))
+            return true;
+
+        _actionError = problem;
+        return false;
+    }
 
     private async Task OpenCaseAsync()
     {

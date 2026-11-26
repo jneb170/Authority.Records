@@ -51,8 +51,13 @@ public static class FilingPacketBuilder
             .Select(c => c.Value)
             .FirstOrDefaultAsync(cancellationToken);
         var dateTimePattern = TimeDisplayFormats.DateTimePattern(timeDisplay);
-        string Local(DateTime utc, string? format = null)
-            => TimeZoneInfo.ConvertTimeFromUtc(CaseCommandSupport.AsUtc(utc), zone).ToString(format ?? dateTimePattern, CultureInfo.InvariantCulture);
+        // Every printed time carries the abbreviation in force at that instant (#134), so a packet whose times span a
+        // daylight-saving change shows CST and CDT where each applies; "Times shown in" alone cannot say which.
+        string Local(DateTime utc)
+        {
+            var instant = CaseCommandSupport.AsUtc(utc);
+            return $"{TimeZoneInfo.ConvertTimeFromUtc(instant, zone).ToString(dateTimePattern, CultureInfo.InvariantCulture)} {AgencyTimeZone.Abbreviation(zone, instant)}";
+        }
 
         var incident = await db.Incidents.AsNoTracking()
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete])

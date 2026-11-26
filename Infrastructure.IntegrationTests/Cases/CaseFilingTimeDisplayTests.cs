@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Cases.Commands.ExportFilingPacket;
+using Modules.Records.Application.Cases.Commands.LogCaseActivity;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
@@ -20,7 +21,7 @@ public sealed partial class CaseManagementFlowTests
         ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
         var preview = await Send(new ExportFilingPacketCommand(await StartFilingAsync(s), null));
 
-        Assert.Matches(new Regex(@"^\d{2}/\d{2}/\d{4} \d{2}:\d{2}$"), preview.GeneratedAt);
+        Assert.Matches(new Regex(@"^\d{2}/\d{2}/\d{4} \d{2}:\d{2} C[DS]T$"), preview.GeneratedAt);
         Assert.Matches(new Regex(@"^\d{2}/\d{2}/\d{4} \d{2}:\d{2} C[DS]T$"), preview.Arrest!.ArrestedAt);
     }
 
@@ -37,7 +38,23 @@ public sealed partial class CaseManagementFlowTests
         ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
         var preview = await Send(new ExportFilingPacketCommand(await StartFilingAsync(s), null));
 
-        Assert.Matches(new Regex(@"^\d{2}/\d{2}/\d{4} \d{1,2}:\d{2} (AM|PM)$"), preview.GeneratedAt);
+        Assert.Matches(new Regex(@"^\d{2}/\d{2}/\d{4} \d{1,2}:\d{2} (AM|PM) C[DS]T$"), preview.GeneratedAt);
         Assert.Matches(new Regex(@"^\d{2}/\d{2}/\d{4} \d{1,2}:\d{2} (AM|PM) C[DS]T$"), preview.Arrest!.ArrestedAt);
+    }
+
+    [Fact]
+    public async Task The_filing_packet_labels_each_time_with_the_zone_in_force_at_that_instant()
+    {
+        var s = await FilingSetupAsync();
+
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        // Noon Central on each side of daylight saving: 17:00 UTC is 12:00 CDT in July, 18:00 UTC is 12:00 CST in January.
+        await Send(new LogCaseActivityCommand(s.CaseId, "Canvass", new DateTime(2026, 7, 15, 17, 0, 0, DateTimeKind.Utc), "Summer canvass."));
+        await Send(new LogCaseActivityCommand(s.CaseId, "Canvass", new DateTime(2026, 1, 15, 18, 0, 0, DateTimeKind.Utc), "Winter canvass."));
+        var preview = await Send(new ExportFilingPacketCommand(await StartFilingAsync(s), null));
+
+        Assert.Equal("07/15/2026 12:00 CDT", Assert.Single(preview.Activities, a => a.Summary == "Summer canvass.").PerformedAt);
+        Assert.Equal("01/15/2026 12:00 CST", Assert.Single(preview.Activities, a => a.Summary == "Winter canvass.").PerformedAt);
+        Assert.All(preview.Activities, a => Assert.Matches(new Regex(@" C[DS]T$"), a.PerformedAt));
     }
 }
