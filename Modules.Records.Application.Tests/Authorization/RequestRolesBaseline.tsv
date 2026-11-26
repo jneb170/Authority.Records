@@ -118,6 +118,7 @@ Modules.Records.Application.Configurations.Commands.UpdateNameAutoLinking.Update
 Modules.Records.Application.Configurations.Queries.GetAgencyConfiguration.GetAgencyConfigurationQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
 Modules.Records.Application.Configurations.Queries.GetAgencyConfigurations.GetAgencyConfigurationsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
 Modules.Records.Application.Configurations.Queries.GetAgencyStateSettings.GetAgencyStateSettingsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
+Modules.Records.Application.Configurations.Queries.GetClientSettings.GetClientSettingsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
 Modules.Records.Application.Configurations.Queries.GetNameIndexSettings.GetNameIndexSettingsQuery	Admin
 Modules.Records.Application.Incidents.Commands.AcquireIncidentLock.AcquireIncidentLockCommand	Admin,Investigator,Officer,Records,Supervisor
 Modules.Records.Application.Incidents.Commands.ArchiveIncident.ArchiveIncidentCommand	Admin,Supervisor

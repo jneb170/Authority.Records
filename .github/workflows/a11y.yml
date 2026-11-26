@@ -1,6 +1,7 @@
 name: Accessibility
 
-# Runs the axe-core crawl (scripts/demo-browser/a11y.js) on every pull request to master
+# Runs the axe-core crawl (scripts/demo-browser/a11y.js), then the React app's Playwright tests (web/e2e), on every
+# pull request to master
 # (issue #132). It starts a local, production-equivalent instance of the app on this
 # runner (scripts/run-local-demo.sh: published UI host, Production environment, SQLite,
 # seeded demo data), signs in as a demo visitor and as the local admin, and checks the
@@ -46,17 +47,42 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
+      # The React app in web/ is built by run-local-demo.sh and checked at /app (Documents/specs/frontend-shell.md).
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
       - name: Install Playwright and axe-core
         run: |
           npm install --no-save --no-package-lock playwright@1.63.0
           npx playwright install --with-deps chromium
           (cd scripts/demo-browser && npm ci)
+          (cd web && npm ci --no-audit --no-fund)
 
       - name: Start the app
         run: scripts/run-local-demo.sh --fresh
 
       - name: Crawl
         run: node scripts/demo-browser/a11y.js
+
+      # The React app's end-to-end tests, against the same instance (web/e2e, web/playwright.config.ts). The crawl
+      # has enrolled the local admin's second factor by now; the sign-in test accepts either step for that account.
+      - name: Front-end end-to-end tests
+        if: success() || failure()
+        working-directory: web
+        run: npx playwright test
+
+      - name: Upload the end-to-end report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-report
+          path: |
+            web/playwright-report
+            web/test-results
+          if-no-files-found: ignore
 
       - name: Upload the report
         if: always()

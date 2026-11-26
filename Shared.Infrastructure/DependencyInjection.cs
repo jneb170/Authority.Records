@@ -230,6 +230,7 @@ public static class DependencyInjection
         // User Lookup (display names for audit info)
         // -------------------------------------------------------
         services.AddScoped<IUserLookupService, UserLookupService>();
+        services.AddScoped<IAgencyNameLookup, AgencyNameLookup>();
         services.AddScoped<ICaseAssigneeDirectory, CaseAssigneeDirectory>();
         services.AddScoped<IDemoAccountDirectory, DemoAccountDirectory>();
         services.Configure<MugshotStorageOptions>(configuration.GetSection(MugshotStorageOptions.SectionName));
