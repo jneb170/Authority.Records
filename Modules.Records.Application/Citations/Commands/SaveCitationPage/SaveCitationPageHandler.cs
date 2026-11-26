@@ -66,6 +66,9 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
             .FirstOrDefaultAsync(cancellationToken);
         var enteredCourtAppearance = request.OffenseDetails?.CourtAppearanceDateTime;
         var courtAppearanceTimeEntered = enteredCourtAppearance is not null && enteredCourtAppearance != storedCourtAppearance;
+        // The zone the stored appearance is read in, before UpdateDetails may move it to this save's entry zone, so the
+        // audit entry shows the old time in the zone it was in (#219).
+        var previousCourtAppearanceZone = citation.CourtAppearanceTimeZoneId ?? citation.TimeZoneId;
 
         citation.SetLocation(request.LocationId, _modificationContext);
         var defendantNameId = name?.Id;
@@ -146,6 +149,7 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
             _dbContext,
             citation,
             request.OffenseDetails,
+            previousCourtAppearanceZone,
             cancellationToken);
 
         await CitationSupplementalDataWriter.ApplyViolationFlagsAsync(

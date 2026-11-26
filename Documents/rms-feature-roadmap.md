@@ -484,7 +484,7 @@ restart.
 
 ### 1.4 Complete audit
 
-Effort M · Value 5 · Status: changes and prosecutor filing-packet exports audited; views, searches, prints, sign-ins and other exports not · Depends on: none
+Effort M · Value 5 · Status: being built (`Documents/specs/1.4-complete-audit.md`); changes, prosecutor filing-packet exports and a citation's court appearance and earlier-hearing demand audited; views, searches, prints, sign-ins and other exports not · Depends on: none
 
 **Why.** CJIS requires audit of access, not just change. Mark43 now markets in-app CJIS
 audit logs.
@@ -492,9 +492,9 @@ audit logs.
 **Scope.**
 - Audit record views (at least for restricted and person records), searches with their
   criteria, exports, prints, sign-in success and failure, and permission changes.
-- Audit changes to a citation's offense details, which raise no domain event today: the
-  court appearance time, and the earlier-hearing demand that waives the minimum days to
-  appearance (#219).
+- Audit changes to a citation's offense details: the court appearance time, and the
+  earlier-hearing demand that waives the minimum days to appearance (#219). Done:
+  `CitationCourtAppearanceChangedDomainEvent`.
 - Make audit tamper-evident (for example a hash chain), and alert if audit writing fails.
 - Set a stated audit retention, and keep cleanup jobs away from audit tables.
 - An audit search screen for the agency's security officer, filtered by user, record and
